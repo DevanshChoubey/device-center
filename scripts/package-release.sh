@@ -7,7 +7,7 @@
 #   LICENSE, LICENSING.md, NOTICE           our licence and the upstream notices
 #   README.md, CHANGELOG.md
 #   licenses/Inter-OFL-1.1.txt              licence of the embedded Inter font
-#   SOURCE                                  where the corresponding source is (GPL-3.0 section 6)
+#   SOURCE                                  where the corresponding source is (AGPL-3.0 section 6)
 #   licenses/Apache-2.0.txt                 verbatim Apache-2.0 text, for crates without their own
 #   THIRD-PARTY-LICENSES.md                 every crate linked into the binaries, with its SPDX id
 #   licenses/third-party/<crate>-<version>/ the crate's LICENSE*, LICENCE*, COPYING*, UNLICENSE*,

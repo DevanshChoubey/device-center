@@ -1,7 +1,7 @@
 # Brands
 
 This file lists every brand device-center supports or plans to support, with its status and
-roadmap. It is as of 2026-11-30.
+roadmap. It is as of 2026-12-05.
 
 How it relates to [devices.md](devices.md):
 
@@ -35,18 +35,18 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 is being verified on the owner's hardware |
 | Sony (protocol v2) | Supported (Untested) | BudsLink `sonySocketV2.js` at `c7d169b` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`); hardware check pending | [devices.md](devices.md); ported, derived fixtures, not verified on hardware (Untested); LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM5, WH-1000XM6, WH-CH720N; ten-band EQ and noise-adaptation noise-control writes are not ported |
 | Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro only (the app's device page and five sub pages, and `dcx`). **Recognised only:** Galaxy Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro: detected, no reading or setting, they pair as normal audio devices. Nothing is tested on Galaxy hardware, so nothing is Verified |
-| Apple AirPods and Beats | Planned | upstream `airpods/` | L2CAP (see caveats) | M6 (2nd) | 30 models |
-| Nothing and CMF | Planned | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models |
-| Soundcore | Planned | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | 2 models |
-| Bose | Planned | upstream `boseBuds/` | RFCOMM (serial UUID) | M6 (5th) | 7 models |
-| Google Fast Pair (cross-brand) | Planned | upstream `gfps/` | RFCOMM (Fast Pair message stream UUID) | M6 (rest) | No model list; matched by service UUID |
-| Google Pixel Buds | Planned | upstream `googleBuds/` | RFCOMM (Maestro service UUID) | M6 (rest) | No model list; matched by service UUID |
-| OPPO and OnePlus | Planned | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 1 OnePlus model (see Realme) |
-| Realme | Planned | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models |
-| Xiaomi and Redmi | Planned | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models |
-| Sennheiser | Planned | upstream `senhBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | 8 models |
-| Edifier | Planned | upstream `edifierBuds/` | GATT (BLE) | M6 (rest) | 1 model |
-| Cambridge Audio | Planned | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | 1 model |
+| Apple AirPods and Beats | Supported (Untested) | upstream `airpods/` | L2CAP PSM `0x1001` (see caveats) | M6 (2nd) | 30 models: batteries and charging; noise control (read, and changed in `dcx` only) on the models that have it, [airpods-id-audit.md](airpods-id-audit.md); not tested on hardware |
+| Nothing and CMF | Supported (Untested) | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models (22 ids), [devices.md](devices.md). **Settings in `dcx` only** (`dcx status`, `dcx set <device> nothing …`): noise control, equalizer preset, enhanced bass, low latency, in-ear detection, personalised noise cancelling, spatial audio, multipoint, and battery and firmware. The app lists the device with its battery and link and points at `dcx` (docs/m2-mock-gaps.md, G100). Some features are disabled on some models because sources disagree ([nothing-id-audit.md](nothing-id-audit.md)). No Nothing hardware here, so nothing is Verified |
+| Soundcore | Supported (Untested) | upstream `soundcore/` | RFCOMM (per-model vendor service UUID) | M6 (4th) | Liberty 4 NC: controls in `dcx`; the app lists it (device page and battery, no controls: the mock has no Soundcore screens yet). Liberty 5 Pro: recognised only, it uses a newer protocol. Nothing is tested on Soundcore hardware, so nothing is Verified; the volume limiter, LDAC and the host list are shown, never set |
+| Bose | Supported (Untested) | BudsLink `boseBuds/` at `c7d169b` | RFCOMM (serial UUID) | M6 (5th) | 7 models, [devices.md](devices.md). **Settings in `dcx`:** QuietComfort Ultra Earbuds, QuietComfort 35, QuietComfort 35 II. **Battery, firmware and what else they report, no settings:** QuietComfort Earbuds II, QuietComfort Ultra Earbuds (2nd Gen), QuietComfort Ultra Headphones and (2nd Gen). Ids and layouts: [bose-id-audit.md](bose-id-audit.md). Nothing is tested on Bose hardware |
+| Google Fast Pair (cross-brand) | Supported (Untested) | BudsLink `gfps/` at `c7d169b` | RFCOMM (Fast Pair message stream UUID) | M6 (rest); plan `2026-11-30-brand-gfps` | No model list; matched by service UUID. Any device advertising the Fast Pair message stream that no brand module claims: battery, noise control, firmware and model ID in `dcx`, as far as the device reports them; the app lists battery and link only. Several devices report no noise control, and only Pixel Buds were seen answering it: [gfps-id-audit.md](gfps-id-audit.md). Not tested on hardware. Pixel Buds are excluded (they get their own module) |
+| Google Pixel Buds | Supported (Untested) | BudsLink `googleBuds/` at `c7d169b` | RFCOMM (Maestro service UUID) | M6 (rest) | One entry, Pixel Buds, matched by the Maestro UUID; settings in `dcx` only. Listed in the app with battery. Captures exist for the Pro and the Pro 2 only (`pixel-id-audit.md`) |
+| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | OnePlus Buds 4 only; no OPPO model upstream. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
+| Realme | Supported (Untested) | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models: Buds Air 7, Air 7 Pro, Air 8, Wireless 3 (read only), Wireless 5 ANC. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
+| Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models: battery and firmware; six read settings; the Redmi Buds 6 Play changes its equalizer preset, low latency and gestures, in `dcx` only, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
+| Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | 6 of 8 models: battery; the Momentum 4 Wireless reads noise cancelling, adaptive and anti-wind and changes the first two, in `dcx` only, [sennheiser-id-audit.md](sennheiser-id-audit.md); HDB 630 and Momentum Wireless 5 have one source and are left out; not tested on hardware |
+| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read, and changed in `dcx` only) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
+| Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, and noise control and mono in `dcx` only, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | Jabra | Research needed | None known | Not known | Later | None |
 | JBL and Harman | Research needed | None known | Not known | Later | None |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
@@ -59,19 +59,34 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
 | Technics and Panasonic | Research needed | None known | Not known | Later | None |
 
+A device that matches a brand module and Fast Pair is handled by the brand module (plan `2026-11-30-brand-gfps`, Recognition).
+
 No protocol detail is claimed for the Research needed brands. Upstream has no directory for
 them.
 
 ## Transport caveats
 
 - AirPods and Beats need L2CAP: `Unsupported` on Windows, reason "L2CAP not available on
-  Windows" (spec section 9.2). Upstream connects with L2CAP PSM
-  4097 as its fallback (`airpods/airpodsDevice.js`).
+  Windows" (spec sections 5.3 and 9.2), and on macOS, reason "L2CAP devices are not supported on macOS
+  yet" (IOBluetooth has L2CAP; device-center does not use it yet). Upstream connects with L2CAP PSM
+  4097 as its fallback (`airpods/airpodsDevice.js`). On Linux, `dc-transport` opens PSM 4097
+  (`0x1001`) directly as a packet channel (`LinkProfile::L2cap`), as MagicPodsCore and librepods
+  do; not tried on a real device yet.
 - Spec section 9.2 also lists "some Bose" as needing L2CAP. Upstream `boseBuds/` uses the
   serial profile only, so this is unconfirmed until the port is read.
-- Edifier uses GATT, so it needs the BLE half of each backend, not RFCOMM.
-- Windows and macOS have no Bluetooth transport yet (`devices.md`), so every brand is Linux-only
-  today.
+- Edifier uses GATT, so it needs the BLE half of each backend, not RFCOMM. On Linux,
+  `dc-transport` opens it (`LinkProfile::Gatt`) on the LE peer whose manufacturer data names the
+  classic address, after up to 30 s of LE discovery when BlueZ has not seen it in range. Discovery
+  runs at most once per connection of the device; without a peer the device shows "no Edifier
+  control channel found" until it reconnects. Not tried on a real device yet. The NeoBuds Pro 3 answers the same frames over RFCOMM (marcwgls), which
+  this app does not open.
+- Windows (WinRT) and macOS (IOBluetooth) have a Bluetooth transport that opens RFCOMM links
+  only. Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
+  as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods and Beats
+  (L2CAP) and Edifier (GATT) stay Linux only: on Windows and macOS their readings say why
+  ("L2CAP not available on Windows", "Bluetooth LE (GATT) devices are not supported on Windows
+  yet", and the macOS equivalents). Adding a device from the app or `dcx pair`, and `dcx connect`
+  and `dcx disconnect`, are Linux only.
 - Transport is read from how each upstream socket class connects (`socketByProfile.js`,
   `socketByGatt.js`). A family marked RFCOMM opens a service UUID through the BlueZ profile
   manager.
@@ -107,7 +122,7 @@ Names come from the upstream `deviceConfigs/` folders. Where a config has no `na
 - AirPods 4th Gen, AirPods 4th Gen with ANC
 - AirPods 5th Gen, AirPods 5th Gen with Wireless Charging Case
 - AirPods Pro, AirPods Pro 2nd Gen, AirPods Pro 2nd Gen USB-C, AirPods Pro 3rd Gen
-- AirPods Max, AirPods Max USB-C, AirPods Max2
+- AirPods Max, AirPods Max USB-C, AirPods Max 2
 - Beats Fit Pro, Beats Flex, Beats Solo 3, Beats Solo 4, Beats Solo Buds, Beats Solo Pro
 - Beats Studio 3, Beats Studio Buds, Beats Studio Buds Plus, Beats Studio Pro, Beats X
 - Powerbeats 3, Powerbeats 4, Powerbeats Fit, Powerbeats Pro, Powerbeats Pro 2
@@ -132,7 +147,7 @@ Three pairs of files differ only in letter case (`NothingEara`/`NothingEarA`,
 <summary>Soundcore (<code>soundcore/</code>, 2)</summary>
 
 - Soundcore Liberty 4 NC
-- Soundcore Liberty 5 Pro
+- Soundcore Liberty 5 Pro (recognised only)
 
 </details>
 
@@ -187,9 +202,9 @@ Upstream has no OPPO-named model. The family name `opoBuds` and the README discl
 <summary>Sennheiser (<code>senhBuds/</code>, 8)</summary>
 
 - Accentum Wireless, Accentum Plus Wireless, Accentum True Wireless
-- HDB 630
+- HDB 630 (not supported: one source)
 - Momentum True Wireless 3, Momentum True Wireless 4
-- Momentum Wireless 4, Momentum Wireless 5
+- Momentum 4 Wireless, Momentum Wireless 5 (not supported: one source)
 
 </details>
 
@@ -208,4 +223,5 @@ Upstream has no OPPO-named model. The family name `opoBuds` and the README discl
 </details>
 
 Sony models are in [devices.md](devices.md). Google Fast Pair and Pixel Buds have no
-`deviceConfigs/` folder upstream, so there is no model list for them.
+`deviceConfigs/` folder upstream, so there is no model list for them. Pixel Buds are one generic
+entry until captures show per-model differences.

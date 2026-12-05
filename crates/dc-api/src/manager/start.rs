@@ -27,6 +27,8 @@ fn api_error(e: TransportError) -> ApiError {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::Timeout
+        | TransportError::ServiceNotFound
+        | TransportError::NotOnThisPlatform
         | TransportError::Os(_)
         | TransportError::PermissionDenied => ApiError::Transport(e.to_string()),
     }

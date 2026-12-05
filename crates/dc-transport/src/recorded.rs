@@ -27,6 +27,8 @@
 //!   (as BlueZ disconnects a removed device), emits [`TransportEvent::Changed`], and from then on
 //!   `paired_devices` is empty and `open` and `forget` fail with [`TransportError::NotPaired`].
 //!   [`RecordedTransport::forgets`] counts the successful calls.
+//! - `connect` and `disconnect` do what the OS would: they set "connected per the OS" as
+//!   `set_connected` does, and emit `Connected` or `Disconnected`.
 //! - State is shared behind a `std::sync::Mutex` that is never held across an `.await`; clones
 //!   share it.
 
@@ -101,6 +103,14 @@ impl RecordedTransport {
         self.connected.send_replace(connected);
     }
 
+    fn os_link(&self, addr: BtAddr, connected: bool) -> Result<(), TransportError> {
+        if addr != self.device.addr || lock(&self.shared).forgotten {
+            return Err(TransportError::NotPaired);
+        }
+        self.set_connected(connected);
+        Ok(())
+    }
+
     /// Drops each link `ms` milliseconds after that link was opened.
     #[must_use]
     pub fn disconnect_at(mut self, ms: u64) -> Self {
@@ -146,7 +156,10 @@ impl Transport for RecordedTransport {
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            let LinkProfile::Rfcomm { .. } = profile;
+            // Every kind replays the same fixture: one recorded chunk is one read (a packet, or a
+            // GATT notification).
+            let (LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } | LinkProfile::Gatt { .. }) =
+                profile;
             if self.busy {
                 return Err(TransportError::ProfileBusy);
             }
@@ -188,6 +201,22 @@ impl Transport for RecordedTransport {
             // A removed device is disconnected too; open links end and say so.
             self.set_connected(false);
             emit(&self.shared, TransportEvent::Changed(addr));
+            Ok(())
+        })
+    }
+
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            self.os_link(addr, true)?;
+            emit(&self.shared, TransportEvent::Connected(addr));
+            Ok(())
+        })
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            self.os_link(addr, false)?;
+            emit(&self.shared, TransportEvent::Disconnected(addr));
             Ok(())
         })
     }
@@ -291,7 +320,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use dc_protocol::model::SONY_V1_UUID;
+    use dc_protocol::model::{SONY_V1_UUID, Uuid128};
     use tokio::sync::mpsc::error::TryRecvError;
     use tokio::time::{Instant, sleep};
 
@@ -355,6 +384,25 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn connect_and_disconnect_move_the_os_link_and_say_so() {
+        // our rule A5: the event is what confirms; the model of `Device1.Connect`/`Disconnect`.
+        let t = transport("");
+        let mut events = t.events();
+        assert_eq!(t.disconnect(ADDR).await, Ok(()));
+        assert_eq!(
+            events.recv().await,
+            Some(TransportEvent::Disconnected(ADDR))
+        );
+        assert!(!t.paired_devices().await.unwrap()[0].connected);
+        assert_eq!(t.connect(ADDR).await, Ok(()));
+        assert_eq!(events.recv().await, Some(TransportEvent::Connected(ADDR)));
+        assert!(t.paired_devices().await.unwrap()[0].connected);
+        let other = BtAddr([9; 6]);
+        assert_eq!(t.connect(other).await, Err(TransportError::NotPaired));
+        assert_eq!(t.disconnect(other).await, Err(TransportError::NotPaired));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn replays_in_lines_on_time_and_checks_out() {
         let t = transport("0 out 3e 0c 00\n120 in 3e 01 3c\n");
         let mut link = t.open(ADDR, PROFILE).await.unwrap();
@@ -362,6 +410,35 @@ mod tests {
         link.tx.send(vec![0x3e, 0x0c, 0x00]).await.unwrap();
         assert_eq!(link.rx.recv().await, Some(vec![0x3e, 0x01, 0x3c]));
         assert!(opened.elapsed() >= Duration::from_millis(120));
+        assert_eq!(t.mismatches(), Vec::<String>::new());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_l2cap_link_replays_each_line_as_one_packet() {
+        let t = transport("0 out 01 02\n10 in 03\n10 in 04 05\n");
+        let mut link = t
+            .open(ADDR, LinkProfile::L2cap { psm: 0x1001 })
+            .await
+            .unwrap();
+        link.tx.send(vec![0x01, 0x02]).await.unwrap();
+        assert_eq!(link.rx.recv().await, Some(vec![0x03]));
+        assert_eq!(link.rx.recv().await, Some(vec![0x04, 0x05]));
+        assert_eq!(t.mismatches(), Vec::<String>::new());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_gatt_link_replays_each_line_as_one_notification() {
+        let t = transport("0 out 01 02\n10 in 03\n10 in 04 05\n");
+        let profile = LinkProfile::Gatt {
+            manufacturer: 0x07E0,
+            notify: Uuid128([1; 16]),
+            write: Uuid128([2; 16]),
+            discover: true,
+        };
+        let mut link = t.open(ADDR, profile).await.unwrap();
+        link.tx.send(vec![0x01, 0x02]).await.unwrap();
+        assert_eq!(link.rx.recv().await, Some(vec![0x03]));
+        assert_eq!(link.rx.recv().await, Some(vec![0x04, 0x05]));
         assert_eq!(t.mismatches(), Vec::<String>::new());
     }
 

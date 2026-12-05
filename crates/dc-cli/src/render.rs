@@ -3,10 +3,11 @@
 
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
-    PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 use dc_core::{
-    Battery, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
+    Battery, Brand, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+    WriteState,
 };
 use jiff::tz::TimeZone;
 
@@ -41,6 +42,25 @@ pub(crate) fn link(l: LinkState) -> String {
         LinkState::NotConnected { last_seen: Some(t) } => {
             format!("not connected (last seen {})", clock_time(t))
         }
+    }
+}
+
+/// The device's link line. A connected device that has stopped answering (60 s of silence and
+/// no reply to the one status request that followed) reads "not responding", with the time of its
+/// last frame; its readings are already stale as of then ([`DeviceSnapshot::shown`]).
+pub(crate) fn link_of(s: &DeviceSnapshot) -> String {
+    match (s.silence, s.link) {
+        (Silence::Silent { last_frame }, LinkState::Connected { .. }) => {
+            format!("not responding (no reply since {})", clock_time(last_frame))
+        }
+        (
+            Silence::Answering | Silence::Silent { .. },
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. },
+        ) => link(s.link),
     }
 }
 
@@ -267,6 +287,44 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
     }
+    if let Some(pixel) = &s.pixel {
+        return crate::render_pixel::lines(pixel);
+    }
+    if let Some(gfps) = &s.gfps {
+        return crate::render_gfps::lines(gfps);
+    }
+    if let Some(bose) = &s.bose {
+        return crate::render_bose::lines(bose);
+    }
+    if let Some(nothing) = &s.nothing {
+        return crate::render_nothing::lines(nothing);
+    }
+    if let Some(soundcore) = &s.soundcore {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Nothing is known of this model's settings: one line, not a list of guesses.
+            let why = reading(&soundcore.ambient, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
+        return crate::render_soundcore::lines(soundcore);
+    }
+    if let Some(oppo) = &s.oppo {
+        return crate::render_oppo::lines(oppo);
+    }
+    if let Some(cambridge) = &s.cambridge {
+        return crate::render_cambridge::lines(cambridge);
+    }
+    if let Some(xiaomi) = &s.xiaomi {
+        return crate::render_xiaomi::lines(xiaomi);
+    }
+    if let Some(sennheiser) = &s.sennheiser {
+        return crate::render_sennheiser::lines(sennheiser);
+    }
+    if let Some(airpods) = &s.airpods {
+        return crate::render_airpods::lines(airpods);
+    }
+    if let Some(edifier) = &s.edifier {
+        return crate::render_edifier::lines(edifier);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -318,11 +376,15 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if s.parts.is_empty() && s.battery.is_empty() {
         let why = match s.link {
             LinkState::Connected { .. } if !s.identified => NOT_IDENTIFIED_YET.to_owned(),
-            LinkState::Connected { .. } if s.model.is_none() => {
-                ReadError::ModelNotRecognised.to_string()
-            }
-            LinkState::Connected { .. }
-            | LinkState::Connecting
+            // OPPO-family earbuds name their model themselves: until they do, it is not known.
+            LinkState::Connected { .. } => match s.oppo.as_ref().map(|o| &o.noise_control) {
+                Some(Reading::Error(why)) => why.to_string(),
+                None if s.model.is_some() => not_read(),
+                Some(Reading::Value { .. } | Reading::Unsupported { .. }) | None => {
+                    ReadError::ModelNotRecognised.to_string()
+                }
+            },
+            LinkState::Connecting
             | LinkState::Reconnecting { .. }
             | LinkState::Lost { .. }
             | LinkState::NotConnected { .. } => not_read(),
@@ -344,9 +406,22 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy device has none of the Sony noise control and equalizer lines: its own come
-    // with `settings_lines`.
-    if s.galaxy.is_none() {
+    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair, Pixel, OPPO-family, Cambridge, Xiaomi,
+    // Sennheiser or AirPods device has none of the Sony noise control and equalizer lines: its own come with
+    // `settings_lines`.
+    if s.galaxy.is_none()
+        && s.nothing.is_none()
+        && s.soundcore.is_none()
+        && s.bose.is_none()
+        && s.gfps.is_none()
+        && s.pixel.is_none()
+        && s.oppo.is_none()
+        && s.cambridge.is_none()
+        && s.xiaomi.is_none()
+        && s.sennheiser.is_none()
+        && s.airpods.is_none()
+        && s.edifier.is_none()
+    {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -390,11 +465,38 @@ pub(crate) fn name(s: &DeviceSnapshot) -> String {
 
 /// The device and its model, as messages name them: "Studio Cans (WH-1000XM4)".
 pub(crate) fn device(s: &DeviceSnapshot) -> String {
-    format!("{} ({})", name(s), model_text(s, "model not recognised"))
+    format!("{} ({})", name(s), model(s))
+}
+
+/// The model as messages name it. An OPPO-family table name carries no brand, so the brand the
+/// earbuds were recognised as goes in front ("Realme Buds Air 7").
+pub(crate) fn model(s: &DeviceSnapshot) -> String {
+    let model = model_text(s, "model not recognised");
+    if s.oppo.is_none() {
+        return model.to_owned();
+    }
+    match s.brand {
+        Some(Brand::OnePlus) => format!("OnePlus {model}"),
+        Some(Brand::Realme) => format!("Realme {model}"),
+        Some(
+            Brand::Sony
+            | Brand::Samsung
+            | Brand::Google
+            | Brand::Nothing
+            | Brand::Soundcore
+            | Brand::Bose
+            | Brand::CambridgeAudio
+            | Brand::Xiaomi
+            | Brand::Sennheiser
+            | Brand::Apple
+            | Brand::Edifier,
+        )
+        | None => model.to_owned(),
+    }
 }
 
 pub(crate) fn header(s: &DeviceSnapshot) -> String {
-    format!("{}, id {}: {}", device(s), s.id.short(), link(s.link))
+    format!("{}, id {}: {}", device(s), s.id.short(), link_of(s))
 }
 
 /// `dcx list`: short id, name, model, link.
@@ -403,19 +505,41 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
         "{}  {:<20}  {:<16}  {}",
         s.id.short(),
         s.name.as_deref().unwrap_or("(no name)"),
-        model_text(s, "not recognised"),
-        link(s.link)
+        s.model
+            .map_or_else(|| model_text(s, "not recognised").to_owned(), |_| model(s)),
+        link_of(s)
     )
 }
 
-/// What to do about a busy control channel. A Galaxy session has its own copy (provenance:
-/// owner-approved copy, 2026-11-30): it must not tell the user to stop `sonyd`.
+/// What to do about a busy control channel. A Galaxy or Pixel session has its own copy
+/// (provenance: owner-approved copy, 2026-11-30, applied to Pixel by plan call 12): it must not
+/// tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    match &s.galaxy {
-        Some(_) => {
+    let earbuds = s
+        .galaxy
+        .as_ref()
+        .map(drop)
+        .or(s.soundcore.as_ref().map(drop))
+        .or(s.pixel.as_ref().map(drop))
+        .or(s.oppo.as_ref().map(drop))
+        .or(s.cambridge.as_ref().map(drop))
+        .or(s.xiaomi.as_ref().map(drop))
+        .or(s.sennheiser.as_ref().map(drop))
+        .or(s.airpods.as_ref().map(drop))
+        .or(s.edifier.as_ref().map(drop));
+    match (earbuds, &s.nothing) {
+        (Some(()), _) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()
         }
-        None => format!(
+        (None, Some(_)) => format!(
+            "Another app is using the control channel of {}. Close it and try again.",
+            device(s)
+        ),
+        // provenance: plan wording for Fast Pair (same shape as Galaxy's, no `sonyd`)
+        (None, None) if s.gfps.is_some() => {
+            "Another app is using the device's control channel; close it and try again".to_owned()
+        }
+        (None, None) => format!(
             "Another app is using the control channel of {}. Close it (for example: systemctl \
              --user stop sonyd) and try again.",
             device(s)
@@ -436,6 +560,45 @@ mod tests {
             Some("WH-1000XM4"),
             Some(DeviceClass::Headphones),
         )
+    }
+
+    // A connected device that stopped answering reads "not responding" with its last frame time,
+    // and its battery reads stale (rules A1, A2); an answering one reads as connected.
+    // derived-doc: the owner's brief for the reconnect check (60 s silence, 5 s reply wait) and his
+    // 2026-12-01 "Yes, change it" (design/mock/NOTES.md): "not responding", not "reconnecting".
+    #[test]
+    fn a_silent_device_reads_not_responding_and_its_values_stale() {
+        let at = Timestamp::from_millis(1_000);
+        let mut s = snapshot();
+        s.link = LinkState::Connected { since: at };
+        s.battery = vec![PartReading {
+            part: Part::Left,
+            reading: Reading::Value {
+                value: Battery {
+                    percent: Percent::new(40).unwrap(),
+                    charging: Some(true),
+                },
+                freshness: Freshness::Live { received_at: at },
+            },
+        }];
+        assert!(
+            link_of(&s).starts_with("connected since"),
+            "{}",
+            link_of(&s)
+        );
+        s.silence = Silence::Silent { last_frame: at };
+        let shown = s.shown();
+        assert_eq!(
+            link_of(&shown),
+            format!("not responding (no reply since {})", clock_time(at))
+        );
+        assert!(header(&shown).contains("not responding (no reply since"));
+        assert!(list_line(&shown).contains("not responding (no reply since"));
+        let lines = status_lines(&shown);
+        let battery = lines.iter().find(|(l, _)| l == "Battery, left");
+        let text = battery.map_or_default(|(_, t)| t.as_str());
+        assert!(text.contains("stale since"), "{lines:?}");
+        assert!(!text.contains("live"), "{lines:?}");
     }
 
     #[test]
@@ -668,5 +831,12 @@ mod tests {
             let (_, text) = lines.iter().find(|(l, _)| l == label).unwrap();
             assert_eq!(text, "—  the device is not connected", "{label}");
         }
+    }
+
+    #[test]
+    fn family_label_shows_before_connect() {
+        let mut s = snapshot();
+        s.model = Some(dc_api::oppo::FAMILY_LABEL);
+        assert_eq!(device(&s), "Studio Cans (OPPO, OnePlus or Realme earbuds)");
     }
 }

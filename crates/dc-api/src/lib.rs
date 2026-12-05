@@ -8,21 +8,54 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+pub mod airpods;
+pub mod alerts;
+mod bose_snapshot;
+
+/// Bose types: its readings, settings and the value types they carry.
+pub mod bose {
+    pub use crate::bose_snapshot::{
+        AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
+        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+    };
+}
+
+pub mod cambridge;
 mod confirm;
 mod console;
+pub mod control;
 mod device_id;
+pub mod edifier;
 mod error;
 mod events;
 pub mod frames;
 mod galaxy_snapshot;
+mod gfps_snapshot;
+pub mod json;
 mod manager;
+pub mod nothing;
+pub mod oppo;
 mod pairing;
+pub mod pause;
+pub mod pixel;
+mod pixel_snapshot;
+mod refused;
 mod scan;
+pub mod sennheiser;
 mod session;
 mod snapshot;
+pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
+pub mod xiaomi;
+
+use std::time::Duration;
+
+/// How long a session waits for the reply to a request (upstream `waitForResponse`'s 5 s). A
+/// front end uses it as the deadline of "the first read is in flight": past it on a young link, a
+/// reading still not read is no longer being waited for, so no placeholder may shimmer for it.
+pub const REPLY_WAIT: Duration = Duration::from_secs(5);
 
 /// The `tracing` targets of device-center's own crates that `dcx --log` may show. No third-party
 /// crate belongs here: bluer and zbus log object paths that hold addresses (D7). The front ends
@@ -39,11 +72,11 @@ pub const LOG_TARGETS: &[&str] = &[
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use console::attach_parent_console;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
-pub use error::ApiError;
+pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
 pub use manager::{
-    DEFAULT_BACKOFF_MS, DeviceManager, EVENTS_CLOSED_HINT, ManagerConfig, REFUSAL_RETRY_HINT,
-    SYSTEM_START_TIMEOUT,
+    DEFAULT_BACKOFF_MS, DeviceManager, EVENTS_CLOSED_HINT, LinkChange, ManagerConfig,
+    REFUSAL_RETRY_HINT, SYSTEM_START_TIMEOUT,
 };
 pub use pairing::{
     Answer, CancelReason, CodeKind, LISTED_WITHIN, PAIR_TIMEOUT, PairDone, PairFailure, PairView,
@@ -51,9 +84,10 @@ pub use pairing::{
 };
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
-    AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
-    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
-    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Speak2ChatSensitivity,
-    Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
+    AmbientCustom, AncState, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
+    NcAsmSetting, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport,
+    Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold,
+    WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

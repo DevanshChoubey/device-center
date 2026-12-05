@@ -12,7 +12,8 @@ use super::device::{
 };
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
-use super::home::{alerts, is_listed_connected, is_live_for, mode_line, recognised, tone};
+use super::home::{alerts, device_standing, is_live_for, mode_line, recognised, tone};
+use super::loading::first_read;
 use super::time::{Now, at_phrase};
 
 /// The colour of a battery ring.
@@ -53,6 +54,12 @@ pub enum NavSub {
     Warn(String),
     /// A line for a device that is not connected: "Last seen …".
     Seen(String),
+    /// The charge is being read: a block where the charge goes, then `what` after " · "
+    /// (design/mock/index.html:915, commit c447411: a 24x9 block, then " · Connecting…").
+    Reading {
+        /// What follows the block: "Connecting…" while the link comes up.
+        what: String,
+    },
 }
 
 /// The line of a Galaxy device that was never read on this run (design/mock/index.html:845).
@@ -83,6 +90,8 @@ impl NavSub {
                 }
             }
             NavSub::Warn(text) | NavSub::Seen(text) => (None, text.clone()),
+            // The block is drawn where the lead goes (and spoken as "Battery: not read yet").
+            NavSub::Reading { what } => (None, format!(" · {what}")),
         }
     }
 }
@@ -111,9 +120,9 @@ pub struct NavItem {
 /// The sidebar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nav {
-    /// Devices with a link, including one that dropped.
+    /// Devices whose link is up now.
     pub connected: Vec<NavItem>,
-    /// Devices without one.
+    /// Devices whose link is not up (lost, reconnecting, connecting, not connected), in that order.
     pub not_connected: Vec<NavItem>,
     /// The Needs attention count on Home. The same list as the Home page's.
     pub badge: usize,
@@ -162,7 +171,31 @@ fn ring(parts: &[BatteryView], live: bool) -> RingView {
     }
 }
 
+/// The line of a row: the mock's skeleton line while every battery part is still being read
+/// (`reading(d)`, design/mock/index.html:915), else [`line`].
 fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &Now) -> NavSub {
+    match (first_read(snapshot, now), line(snapshot, link, parts, now)) {
+        (
+            true,
+            NavSub::Status {
+                percent: None,
+                what,
+            },
+        ) => NavSub::Reading { what },
+        (true, NavSub::Seen(what)) if matches!(link, LinkView::Connecting { earlier: None }) => {
+            NavSub::Reading { what }
+        }
+        (
+            _,
+            plain @ (NavSub::Status { .. }
+            | NavSub::Warn(_)
+            | NavSub::Seen(_)
+            | NavSub::Reading { .. }),
+        ) => plain,
+    }
+}
+
+fn line(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &Now) -> NavSub {
     // design/mock/index.html:846: a Galaxy state that replaces the settings is "<charge> · <note>"
     // (:849), also while the link is coming up.
     if galaxy_home::undimmed(snapshot) {
@@ -190,6 +223,8 @@ fn sub(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: &
         LinkView::Earlier { .. } => NavSub::Warn(fresh_line(link, now, true).text),
         // design/mock/index.html:786
         LinkView::Lost { at } => NavSub::Warn(format!("Link lost {}", at_phrase(at, now))),
+        // design/mock/index.html:854 (`Not responding…`): the link is up and nothing reconnects.
+        LinkView::NotResponding { .. } => NavSub::Warn("Not responding…".to_owned()),
         // design/mock/index.html:786 (`Reconnecting…`); G41: a connection attempt over values
         // kept from an earlier link says the same, as the page does.
         LinkView::Reconnecting { .. } | LinkView::Connecting { earlier: Some(_) } => {
@@ -225,12 +260,16 @@ pub fn nav(devices: &[DeviceSnapshot], now: &Now) -> Nav {
     let (mut connected, mut not_connected) = (Vec::new(), Vec::new());
     for (position, snapshot) in listed {
         let row = item(snapshot, position, now);
-        if is_listed_connected(snapshot) {
+        let standing = device_standing(snapshot);
+        if standing.is_up() {
             connected.push(row);
         } else {
-            not_connected.push(row);
+            not_connected.push((standing.rank(), row));
         }
     }
+    // Lost first, then Reconnecting and Connecting, then Not connected; stable within a rank.
+    not_connected.sort_by_key(|(rank, _)| *rank);
+    let not_connected = not_connected.into_iter().map(|(_, row)| row).collect();
     Nav {
         connected,
         not_connected,
@@ -321,6 +360,17 @@ mod tests {
             lost_at: at("2026-11-25T14:29:00Z"),
         };
         assert_eq!(first(&[back]).sub, NavSub::Warn("Reconnecting…".to_owned()));
+
+        // derived-doc: design/mock/index.html:854 (`silent`: "Not responding…", this commit; owner
+        // approval 2026-12-01 in design/mock/NOTES.md).
+        let mut silent = studio_cans(72);
+        silent.silence = dc_api::Silence::Silent {
+            last_frame: at("2026-11-25T14:29:00Z"),
+        };
+        assert_eq!(
+            first(&[crate::core::drawn(&silent)]).sub,
+            NavSub::Warn("Not responding…".to_owned())
+        );
 
         let off = first(&[gym_buds()]);
         assert_eq!(

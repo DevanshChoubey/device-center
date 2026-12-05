@@ -32,10 +32,13 @@ use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::time::Duration;
 
+use std::sync::Arc;
+
+use bluer::l2cap::{SeqPacket, SocketAddr as L2capAddr};
 use bluer::rfcomm::stream::{OwnedReadHalf, OwnedWriteHalf};
 use bluer::rfcomm::{Profile, ProfileHandle, ReqError, Role, Stream};
 use bluer::{
-    Adapter, AdapterEvent, Address, Device, DeviceEvent, DeviceProperty, ErrorKind,
+    Adapter, AdapterEvent, Address, AddressType, Device, DeviceEvent, DeviceProperty, ErrorKind,
     InternalErrorKind, Session, Uuid,
 };
 use dc_protocol::model::Uuid128;
@@ -51,7 +54,7 @@ use crate::radio::{ADAPTER_POLL, PairError, PairSession, ScanSession};
 use crate::redact::sanitize;
 use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
-    bluez_pair, bluez_scan,
+    bluez_gatt, bluez_pair, bluez_scan,
 };
 
 /// Overall limit for `open`: register, connect and accept.
@@ -61,6 +64,9 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_GRACE: Duration = Duration::from_secs(1);
 /// Largest chunk read from the RFCOMM stream at once.
 const READ_CHUNK: usize = 1024;
+/// Largest L2CAP packet read at once; a longer packet is cut short by the kernel, so this is the
+/// most an L2CAP channel can carry (65535).
+const PACKET_MAX: usize = 65_535;
 /// Capacity of each `Link` channel.
 const LINK_CAPACITY: usize = 64;
 /// Capacity of each `events()` subscriber.
@@ -74,7 +80,7 @@ const NOT_CONNECTED: &str = "org.bluez.Error.NotConnected";
 pub(crate) enum Stage {
     /// Finding or querying the adapter.
     Adapter,
-    /// Finding or querying a device.
+    /// Finding, querying, connecting or disconnecting a device.
     Device,
     /// `ProfileManager1.RegisterProfile`.
     Register,
@@ -305,12 +311,23 @@ impl BluezTransport {
         }
     }
 
-    /// Checks the device and registers the client profile for `uuid`.
-    async fn prepare(
-        &self,
-        address: Address,
-        uuid: Uuid,
-    ) -> Result<(Device, ProfileHandle), TransportError> {
+    /// The paired device at `addr`.
+    async fn paired(&self, addr: BtAddr) -> Result<Device, TransportError> {
+        let dev_err = |e: bluer::Error| map_bluer_error(&e, Stage::Device);
+        let device = self
+            .adapter()
+            .await?
+            .device(Address(addr.0))
+            .map_err(dev_err)?;
+        if device.is_paired().await.map_err(dev_err)? {
+            Ok(device)
+        } else {
+            Err(TransportError::NotPaired)
+        }
+    }
+
+    /// The device, if it is paired and connected.
+    async fn connected(&self, address: Address) -> Result<Device, TransportError> {
         let dev_err = |e: bluer::Error| map_bluer_error(&e, Stage::Device);
         let adapter = self.adapter().await?;
         let device = adapter.device(address).map_err(dev_err)?;
@@ -320,6 +337,49 @@ impl BluezTransport {
         if !device.is_connected().await.map_err(dev_err)? {
             return Err(TransportError::NotConnected);
         }
+        Ok(device)
+    }
+
+    /// Opens an L2CAP channel to `psm` on a device that is paired and connected, so the connect
+    /// never pages a device that is away.
+    async fn open_l2cap(&self, address: Address, psm: u16) -> Result<Link, TransportError> {
+        let deadline = Instant::now()
+            .checked_add(OPEN_TIMEOUT)
+            .unwrap_or_else(Instant::now);
+        timeout_at(deadline, self.connected(address))
+            .await
+            .map_err(|_| TransportError::Timeout)??;
+        let target = L2capAddr::new(address, AddressType::BrEdr, psm);
+        let packets = timeout_at(deadline, SeqPacket::connect(target))
+            .await
+            .map_err(|_| TransportError::Timeout)?
+            .map_err(|e| TransportError::Os(sanitize(&e.to_string())))?;
+        let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
+        let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
+        self.runtime
+            .spawn(supervise_packets(Arc::new(packets), from_host, to_host));
+        Ok(Link { rx, tx })
+    }
+
+    /// Opens a GATT link on the second address of a device that is paired and connected.
+    async fn open_gatt(&self, target: bluez_gatt::GattTarget) -> Result<Link, TransportError> {
+        let deadline = Instant::now()
+            .checked_add(OPEN_TIMEOUT)
+            .unwrap_or_else(Instant::now);
+        timeout_at(deadline, self.connected(Address(target.classic.0)))
+            .await
+            .map_err(|_| TransportError::Timeout)??;
+        let adapter = self.adapter().await?;
+        bluez_gatt::open(adapter, target, &self.runtime).await
+    }
+
+    /// Checks the device and registers the client profile for `uuid`.
+    async fn prepare(
+        &self,
+        address: Address,
+        uuid: Uuid,
+    ) -> Result<(Device, ProfileHandle), TransportError> {
+        let device = self.connected(address).await?;
         // BlueZ refuses a second registration of a UUID with NotPermitted ("UUID already
         // registered", `profile.c` `register_profile`), which maps to ProfileBusy.
         let handle = self
@@ -426,6 +486,49 @@ async fn read_loop(mut reader: OwnedReadHalf, to_host: mpsc::Sender<Vec<u8>>) {
                     break;
                 }
             }
+        }
+    }
+}
+
+/// Runs an L2CAP link: one task receives, one sends, each chunk one packet. It ends as
+/// [`supervise`] does, and dropping both tasks closes the channel.
+async fn supervise_packets(
+    packets: Arc<SeqPacket>,
+    from_host: mpsc::Receiver<Vec<u8>>,
+    to_host: mpsc::Sender<Vec<u8>>,
+) {
+    let mut receiving = tokio::spawn(receive_packets(Arc::clone(&packets), to_host));
+    let mut sending = tokio::spawn(send_packets(packets, from_host));
+    tokio::select! {
+        _ = &mut receiving => {}
+        _ = &mut sending => {}
+    }
+    receiving.abort();
+    sending.abort();
+}
+
+/// Device to host: one packet per chunk, until the channel closes, an error or `rx` closing.
+async fn receive_packets(packets: Arc<SeqPacket>, to_host: mpsc::Sender<Vec<u8>>) {
+    let mut buf = vec![0u8; PACKET_MAX];
+    loop {
+        tokio::select! {
+            () = to_host.closed() => break,
+            received = packets.recv(&mut buf) => {
+                let Ok(n) = received else { break };
+                let Some(packet) = buf.get(..n).filter(|p| !p.is_empty()) else { break };
+                if to_host.send(packet.to_vec()).await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// Host to device: each chunk is sent as one packet, until `tx` is dropped or a send fails.
+async fn send_packets(packets: Arc<SeqPacket>, mut from_host: mpsc::Receiver<Vec<u8>>) {
+    while let Some(chunk) = from_host.recv().await {
+        if packets.send(&chunk).await.is_err() {
+            break;
         }
     }
 }
@@ -552,7 +655,25 @@ impl Transport for BluezTransport {
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            let LinkProfile::Rfcomm { service } = profile;
+            let service = match profile {
+                LinkProfile::Rfcomm { service } => service,
+                LinkProfile::L2cap { psm } => return self.open_l2cap(Address(addr.0), psm).await,
+                LinkProfile::Gatt {
+                    manufacturer,
+                    notify,
+                    write,
+                    discover,
+                } => {
+                    let target = bluez_gatt::GattTarget {
+                        classic: addr,
+                        manufacturer,
+                        notify,
+                        write,
+                        discover,
+                    };
+                    return self.open_gatt(target).await;
+                }
+            };
             let deadline = Instant::now()
                 .checked_add(OPEN_TIMEOUT)
                 .unwrap_or_else(Instant::now);
@@ -577,6 +698,28 @@ impl Transport for BluezTransport {
             // unknown device, which `Stage::Device` maps to `NotPaired`.
             adapter
                 .remove_device(Address(addr.0))
+                .await
+                .map_err(|e| map_bluer_error(&e, Stage::Device))
+        })
+    }
+
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            let device = self.paired(addr).await?;
+            device
+                .connect()
+                .await
+                .map_err(|e| map_bluer_error(&e, Stage::Device))
+        })
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            // Also cancels a `Connect` BlueZ has not answered yet (bluer 0.17.4 src/device.rs
+            // `disconnect`).
+            let device = self.paired(addr).await?;
+            device
+                .disconnect()
                 .await
                 .map_err(|e| map_bluer_error(&e, Stage::Device))
         })

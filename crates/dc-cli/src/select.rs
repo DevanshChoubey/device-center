@@ -77,6 +77,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
         LinkState::Lost { .. } | LinkState::NotConnected { .. } => true,
         // Nothing is read until the OS identifies the device, so there is nothing to wait for (I3).
         LinkState::Connected { .. } if !s.identified => true,
+        LinkState::Connected { .. } if s.gfps.is_some() => gfps_settled(s),
         LinkState::Connected { .. } => {
             // Every part of the model needs an answer ("not reported" is one). A recognised
             // model has battery parts; none listed means none read yet.
@@ -84,7 +85,9 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 .parts
                 .iter()
                 .any(|part| !s.battery.iter().any(|p| p.part == *part));
-            let battery_waiting = (s.model.is_some() && s.battery.is_empty())
+            // An OPPO-family device whose model is not identified has no parts to wait for.
+            let no_parts_expected = s.oppo.is_some() && s.parts.is_empty();
+            let battery_waiting = (s.model.is_some() && s.battery.is_empty() && !no_parts_expected)
                 || part_missing
                 || s.battery.iter().any(|p| waiting(&p.reading));
             !(battery_waiting
@@ -92,8 +95,34 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && pixel_settled(s)
+                && nothing_settled(s)
+                && soundcore_settled(s)
+                && bose_settled(s)
+                && oppo_settled(s)
+                && !s.cambridge.as_ref().is_some_and(|c| waiting(&c.mono))
+                && xiaomi_settled(s)
+                && sennheiser_settled(s)
+                && airpods_settled(s)
+                && !s
+                    .edifier
+                    .as_ref()
+                    .is_some_and(|e| waiting(&e.noise_control))
         }
     }
+}
+
+/// Whether a connected Fast Pair device has said what it will say: the battery parts it has
+/// learned and the noise control readings have this link's answer (a value, or no reply within
+/// the session's 5 s). The firmware and the model ID are only ever pushed, never asked for, so
+/// they are not waited for.
+fn gfps_settled(s: &DeviceSnapshot) -> bool {
+    let Some(g) = &s.gfps else {
+        return true;
+    };
+    !(s.battery.iter().any(|p| waiting(&p.reading))
+        || waiting(&g.noise_control)
+        || waiting(&g.noise_modes))
 }
 
 /// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
@@ -119,6 +148,211 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.ambient_custom))
 }
 
+/// Whether every Pixel Buds reading has this link's answer (a device without them has none to
+/// wait for).
+fn pixel_settled(s: &DeviceSnapshot) -> bool {
+    let Some(p) = &s.pixel else {
+        return true;
+    };
+    !(waiting(&p.noise_control)
+        || waiting(&p.noise_modes)
+        || waiting(&p.volume_eq)
+        || waiting(&p.eq)
+        || waiting(&p.eq_preset)
+        || waiting(&p.last_saved_eq))
+}
+
+/// Whether every Bose reading has this link's answer (a device without them has none to wait
+/// for).
+fn bose_settled(s: &DeviceSnapshot) -> bool {
+    let Some(b) = &s.bose else {
+        return true;
+    };
+    !(b.in_ear.iter().any(|p| waiting(&p.reading))
+        || waiting(&b.anr)
+        || waiting(&b.noise_cancelling)
+        || waiting(&b.audio_mode)
+        || waiting(&b.eq)
+        || waiting(&b.spatial)
+        || waiting(&b.multipoint)
+        || waiting(&b.auto_answer)
+        || waiting(&b.auto_pause)
+        || waiting(&b.auto_transparency)
+        || waiting(&b.sidetone)
+        || waiting(&b.voice_prompts)
+        || waiting(&b.auto_power_off))
+}
+
+/// Whether a write to a Bose setting waits for the device.
+fn bose_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.bose.as_ref().is_some_and(|b| {
+        pending(&b.anr)
+            || pending(&b.noise_cancelling)
+            || pending(&b.audio_mode)
+            || pending(&b.eq)
+            || pending(&b.spatial)
+            || pending(&b.multipoint)
+            || pending(&b.auto_answer)
+            || pending(&b.auto_pause)
+            || pending(&b.auto_transparency)
+            || pending(&b.sidetone)
+            || pending(&b.voice_prompts)
+            || pending(&b.auto_power_off)
+    })
+}
+
+/// Whether every Nothing reading has this link's answer (a device without them has none to
+/// wait for).
+fn nothing_settled(s: &DeviceSnapshot) -> bool {
+    let Some(n) = &s.nothing else {
+        return true;
+    };
+    !(waiting(&n.model_id)
+        || waiting(&n.noise_control)
+        || waiting(&n.personalized_anc)
+        || waiting(&n.eq_preset)
+        || waiting(&n.enhanced_bass)
+        || waiting(&n.low_latency)
+        || waiting(&n.in_ear_detection)
+        || waiting(&n.spatial_audio)
+        || waiting(&n.multipoint))
+}
+
+/// Whether every Soundcore reading has this link's answer (a device without them has none to
+/// wait for).
+fn soundcore_settled(s: &DeviceSnapshot) -> bool {
+    let Some(r) = &s.soundcore else {
+        return true;
+    };
+    !(waiting(&r.ambient)
+        || waiting(&r.nc_mode)
+        || waiting(&r.manual_level)
+        || waiting(&r.adaptive_level)
+        || waiting(&r.transparency)
+        || waiting(&r.transport)
+        || waiting(&r.wind_noise)
+        || waiting(&r.environment_detection)
+        || waiting(&r.equalizer)
+        || r.gestures.iter().any(|g| waiting(&g.reading))
+        || waiting(&r.cycle)
+        || r.flags.iter().any(|f| waiting(&f.reading))
+        || waiting(&r.auto_power_off)
+        || waiting(&r.volume_limit)
+        || waiting(&r.ldac)
+        || waiting(&r.multipoint)
+        || waiting(&r.hosts))
+}
+
+/// Whether a write to a Soundcore setting waits for the device.
+fn soundcore_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.soundcore.as_ref().is_some_and(|r| {
+        pending(&r.ambient)
+            || pending(&r.nc_mode)
+            || pending(&r.manual_level)
+            || pending(&r.transparency)
+            || pending(&r.transport)
+            || pending(&r.wind_noise)
+            || pending(&r.environment_detection)
+            || pending(&r.equalizer)
+            || r.gestures.iter().any(|g| pending(&g.reading))
+            || pending(&r.cycle)
+            || r.flags.iter().any(|f| pending(&f.reading))
+            || pending(&r.auto_power_off)
+    })
+}
+/// Whether every OPPO-family reading has this link's answer (a device without them has none to
+/// wait for).
+/// Whether connected Xiaomi earbuds have answered every setting their model reads on this link.
+fn xiaomi_settled(s: &DeviceSnapshot) -> bool {
+    let Some(x) = &s.xiaomi else {
+        return true;
+    };
+    !(waiting(&x.noise_control)
+        || waiting(&x.eq_preset)
+        || waiting(&x.low_latency)
+        || waiting(&x.gestures))
+}
+
+/// Whether a connected Sennheiser device has answered every setting its model reads on this link.
+fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
+    let Some(h) = &s.sennheiser else {
+        return true;
+    };
+    !(waiting(&h.noise_cancelling) || waiting(&h.adaptive) || waiting(&h.anti_wind))
+}
+
+/// Whether a connected AirPods or Beats device has reported every setting its model has on this
+/// link (a value, or no reply within the session's 5 s).
+fn airpods_settled(s: &DeviceSnapshot) -> bool {
+    let Some(a) = &s.airpods else {
+        return true;
+    };
+    !(waiting(&a.noise_control) || waiting(&a.conversational_awareness))
+}
+
+fn oppo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(o) = &s.oppo else {
+        return true;
+    };
+    !(waiting(&o.noise_control)
+        || waiting(&o.eq_preset)
+        || waiting(&o.bass_level)
+        || waiting(&o.in_ear_detection)
+        || waiting(&o.game_mode)
+        || waiting(&o.dual_connection)
+        || waiting(&o.wind_noise)
+        || waiting(&o.vocal_enhancement)
+        || waiting(&o.spatial_audio)
+        || waiting(&o.high_res)
+        || waiting(&o.dynamic_bass)
+        || waiting(&o.auto_answer))
+}
+
+/// Whether a write to an OPPO-family setting waits for the device.
+fn oppo_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.oppo.as_ref().is_some_and(|o| {
+        pending(&o.noise_control)
+            || pending(&o.eq_preset)
+            || pending(&o.bass_level)
+            || pending(&o.in_ear_detection)
+            || pending(&o.game_mode)
+            || pending(&o.dual_connection)
+            || pending(&o.wind_noise)
+            || pending(&o.vocal_enhancement)
+            || pending(&o.spatial_audio)
+            || pending(&o.high_res)
+            || pending(&o.dynamic_bass)
+            || pending(&o.auto_answer)
+    })
+}
+
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
@@ -137,7 +371,27 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.dsee)
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
-        || pending(&s.voice_notifications);
+        || pending(&s.voice_notifications)
+        || soundcore_pending(s)
+        || bose_pending(s)
+        || oppo_pending(s)
+        || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
+        || s.sennheiser
+            .as_ref()
+            .is_some_and(|h| pending(&h.noise_cancelling) || pending(&h.adaptive))
+        || s.airpods
+            .as_ref()
+            .is_some_and(|a| pending(&a.noise_control))
+        || s.edifier
+            .as_ref()
+            .is_some_and(|e| pending(&e.noise_control))
+        || s.xiaomi.as_ref().is_some_and(|x| {
+            pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
+        })
+        || s.pixel
+            .as_ref()
+            .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))
+        || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
             || pending(&g.ambient_level)
@@ -153,6 +407,15 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             || pending(&g.one_earbud)
             || pending(&g.outside_double_tap)
             || pending(&g.ambient_custom)
+    }) || s.nothing.as_ref().is_some_and(|n| {
+        pending(&n.noise_control)
+            || pending(&n.personalized_anc)
+            || pending(&n.eq_preset)
+            || pending(&n.enhanced_bass)
+            || pending(&n.low_latency)
+            || pending(&n.in_ear_detection)
+            || pending(&n.spatial_audio)
+            || pending(&n.multipoint)
     })
 }
 

@@ -1,6 +1,6 @@
-//! The app's settings (Task 19): the head and the Privacy group.
+//! The app's settings (Task 19): the head, the General group's Appearance row and the Privacy group.
 //!
-//! The mock's General group (tray, login, alerts) belongs to M4 and is not drawn (G13). The
+//! The mock's other General rows (tray, login, alerts) belong to M4 and are not drawn (G13). The
 //! Privacy rows are facts about this build (no network, no update check, what the log never
 //! holds), so they are drawn as they are, with no chevron: their sub screens are not in the mock.
 
@@ -9,14 +9,20 @@ use egui::{Rect, Sense, Ui, WidgetInfo, WidgetType, vec2};
 use super::Intent;
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::prefs::Appearance;
 use crate::theme::text::HOME_TITLE;
 use crate::theme::tokens::Palette;
 use crate::widgets::galley;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::row::{RowSpec, row};
+use crate::widgets::row::{RowSpec, row, row_with};
+use crate::widgets::seg::seg;
 
 /// The page head (`.home-head h1`).
 pub const HEAD: &str = "Settings";
+/// The title of the General group.
+pub const GENERAL: &str = "General";
+/// The title of the Appearance row.
+pub const APPEARANCE: &str = "Appearance";
 /// The title of the group.
 pub const PRIVACY: &str = "Privacy";
 
@@ -56,9 +62,9 @@ pub const PRIVACY_ROWS: [PrivacyRow; 3] = [
 const HEAD_PAD_TOP: f32 = 26.0;
 const HEAD_PAD_SIDE: f32 = 4.0;
 
-/// Draws the screen into the page's column (see [`super`]). It shows no state of a device, so it
-/// reads nothing from `core` and asks for nothing.
-pub fn show(ui: &mut Ui, _core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+/// Draws the screen into the page's column (see [`super`]). It shows no state of a device; it
+/// reads the theme choice from `core` and returns it again when another one is clicked.
+pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     ui.add_space(HEAD_PAD_TOP);
     let available = ui.available_width();
     let head = galley(
@@ -82,6 +88,7 @@ pub fn show(ui: &mut Ui, _core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opt
     });
     ui.painter().galley(rect.min, head, pal.text);
 
+    let intent = general(ui, core, svgs, pal);
     group_title(ui, PRIVACY, pal);
     group(ui, pal, |ui| {
         for r in PRIVACY_ROWS {
@@ -100,5 +107,31 @@ pub fn show(ui: &mut Ui, _core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opt
             );
         }
     });
-    None
+    intent
+}
+
+/// The General group: Appearance, a title and its line at the left and the System / Light / Dark
+/// control at the right, System first and the default.
+// derived-doc: design/mock/index.html:814-817, commit ae45a25 (`.row.noicon`, `.seg`)
+fn general(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let now = core.appearance();
+    let mut picked = None;
+    group_title(ui, GENERAL, pal);
+    group(ui, pal, |ui| {
+        let spec = RowSpec {
+            icon: None,
+            title: APPEARANCE,
+            sub: Some(now.sub()),
+            value: None,
+            chevron: false,
+            danger: false,
+        };
+        row_with(ui, svgs, &spec, pal, |ui| {
+            let labels = Appearance::ALL.map(Appearance::label);
+            let on = Appearance::ALL.iter().position(|a| *a == now);
+            let clicked = seg(ui, &labels, on, true, pal);
+            picked = clicked.and_then(|i| Appearance::ALL.get(i).copied());
+        });
+    });
+    picked.filter(|a| *a != now).map(Intent::SetAppearance)
 }

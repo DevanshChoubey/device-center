@@ -8,10 +8,22 @@
 //!   as advertising the Sony protocol v1 UUID, with the modalias `bluetooth:<the model's modalias
 //!   prefix>` so that it matches that model. A Galaxy Buds model name such as `Galaxy Buds Pro`
 //!   presents the device with the Galaxy MEP and SPP UUIDs and the model's first colour-id UUID,
-//!   and no modalias. Without `model` it advertises no Sony UUID and is listed as not
+//!   and no modalias. A Nothing or CMF model name such as `Nothing Ear` presents the device with
+//!   the Nothing vendor UUID alone (the device then reports its own model id; `name` is only what
+//!   the name says). A Bose model name such as
+//!   `QuietComfort 35 II` presents the device with the Bose and SPP UUIDs and the modalias
+//!   `bluetooth:v009Ep<product id>d0000`. An AirPods or Beats model name such as `AirPods Pro`
+//!   presents the device with the Apple accessory UUID and the modalias
+//!   `bluetooth:v004Cp<product id>d0000`; its link is an L2CAP one. A Xiaomi or Redmi model name such as `Redmi Buds 6 Play`,
+//!   or `Xiaomi or Redmi earbuds`, presents the device with the Xiaomi service UUID alone (the
+//!   earbuds then report their own ids). `Pixel Buds`
+//!   presents the device with the Maestro service UUID only, and no modalias. `Edifier earbuds`
+//!   presents the device with Edifier's serial service UUID alone; its link is a GATT one on the
+//!   earbuds' second LE address. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
-//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one.
-//!   Absent means v1; any other value is refused.
+//! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
+//!   `gfps` advertises the Google Fast Pair message stream UUID and no model (a `model` header
+//!   is then refused). Absent means v1; any other value is refused.
 //! - `modalias` (optional): overrides the modalias built from `model`.
 //! - `replay` (optional): `busy` makes every `open` fail as if another app held the control
 //!   channel, as [`ReplayOptions::busy`] does (so `dcx --replay` can replay it from a file).
@@ -33,18 +45,30 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dc_core::Clock;
+use dc_protocol::airpods::models::{AIRPODS_MODELS, AIRPODS_UUID};
+use dc_protocol::bose::models::BOSE_MODELS;
+use dc_protocol::cambridge::models::{MODEL as CAMBRIDGE_MODEL, QUALCOMM_UUIDS};
+use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::galaxy::models::match_galaxy;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID};
+use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
+use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
+use dc_protocol::oppo::models::{FAMILY_LABEL, OPPO_MODELS};
+use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
+use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
+use dc_protocol::xiaomi::frame::decode_frame;
+use dc_protocol::xiaomi::messages::{OP_CHALLENGE, PHONE_REQUEST};
+use dc_protocol::xiaomi::models::{XIAOMI_MODELS, XIAOMI_UUID};
 use dc_transport::{
-    BoxFuture, Link, LinkProfile, RecordedTransport, Transport, TransportError, TransportEvent,
-    parse,
+    BoxFuture, Dir, Link, LinkProfile, RecordedTransport, Transport, TransportError,
+    TransportEvent, parse,
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
-use crate::frames::{FrameSink, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_HEADER, PROTOCOL_V2, Tap};
+use crate::xiaomi::FAMILY_LABEL as XIAOMI_FAMILY;
 use crate::{DeviceManager, ManagerConfig, Repaint};
 
 /// An opaque transport for [`DeviceManager::start`] and [`start_on`].
@@ -109,12 +133,32 @@ pub fn recorded(
     Ok(Arc::new(replayed_device(fixture_text, options)?))
 }
 
-/// What a test sees of, and does to, the forgets of a transport made by [`recorded_probed`].
+/// What a test sees of, and does to, the forgets of a transport made by [`recorded_probed`], and
+/// how the OS answers its connects and disconnects ([`ForgetProbe::answer_links`]).
 #[derive(Debug, Clone, Default)]
 pub struct ForgetProbe {
     calls: Arc<AtomicUsize>,
     refuse: Arc<AtomicBool>,
     keep_listed: Arc<AtomicBool>,
+    links: Arc<std::sync::Mutex<LinkAnswer>>,
+}
+
+/// How a probed transport's OS answers a connect or a disconnect.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LinkAnswer {
+    /// As the recorded device does: the device connects or disconnects, and the OS reports it.
+    #[default]
+    Os,
+    /// The call never answers (a request that is still waiting).
+    Hang,
+    /// The call fails as if the device did not answer.
+    Fail,
+    /// The call fails because the Bluetooth adapter is off.
+    BluetoothOff,
+    /// The call fails because there is no Bluetooth adapter.
+    NoAdapter,
+    /// The call fails because this system cannot connect devices.
+    NotHere,
 }
 
 impl ForgetProbe {
@@ -135,6 +179,45 @@ impl ForgetProbe {
     /// open for as long as a test wants to look at it.
     pub fn keep_listed(&self, on: bool) {
         self.keep_listed.store(on, Ordering::SeqCst);
+    }
+
+    /// Makes the OS answer every later connect and disconnect this way.
+    pub fn answer_links(&self, answer: LinkAnswer) {
+        *self
+            .links
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = answer;
+    }
+
+    fn link_answer(&self) -> LinkAnswer {
+        *self
+            .links
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Replayed {
+    /// A connect (`connect`) or disconnect as the probe says the OS answers it.
+    fn change_link(
+        &self,
+        addr: BtAddr,
+        connect: bool,
+    ) -> BoxFuture<'_, Result<(), TransportError>> {
+        let answer = self
+            .probe
+            .as_ref()
+            .map_or(LinkAnswer::Os, ForgetProbe::link_answer);
+        let failure = match answer {
+            LinkAnswer::Os if connect => return self.inner.connect(addr),
+            LinkAnswer::Os => return self.inner.disconnect(addr),
+            LinkAnswer::Hang => return Box::pin(std::future::pending()),
+            LinkAnswer::Fail => TransportError::Timeout,
+            LinkAnswer::BluetoothOff => TransportError::AdapterOff,
+            LinkAnswer::NoAdapter => TransportError::AdapterMissing,
+            LinkAnswer::NotHere => TransportError::NotOnThisPlatform,
+        };
+        Box::pin(async move { Err(failure) })
     }
 }
 
@@ -198,6 +281,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
     let service = match fixture.header_value(PROTOCOL_HEADER) {
         None => SONY_V1_UUID,
         Some(PROTOCOL_V2) => SONY_V2_UUID,
+        Some(PROTOCOL_GFPS) => GFPS_UUID,
         Some(_) => {
             return Err(ReplayError::Fixture(
                 "protocol must be v2 when present".to_owned(),
@@ -205,9 +289,24 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         }
     };
     let (uuids, mut modalias) = match fixture.header_value("model") {
+        // A Fast Pair device has no model of ours: it advertises the message stream UUID only.
+        None if service == GFPS_UUID => (vec![GFPS_UUID], None),
+        Some(_) if service == GFPS_UUID => {
+            return Err(ReplayError::Fixture(
+                "protocol gfps takes no model header".to_owned(),
+            ));
+        }
         Some(model) => {
-            if let Some(uuids) = galaxy_uuids(model) {
+            if let Some(uuids) = uuids_alone(model) {
                 (uuids, None)
+            } else if model == PIXEL_MODEL {
+                (vec![GOOGLE_MAESTRO_UUID], None)
+            } else if NOTHING_MODELS.iter().any(|m| m.name == model) {
+                (vec![NOTHING_UUID], None)
+            } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
+                (vec![SPP_UUID, vendor_uuid(m.code)], None)
+            } else if let Some((uuids, modalias)) = by_product_id(model) {
+                (uuids, Some(modalias))
             } else {
                 let prefix = SONY_MODELS
                     .iter()
@@ -252,6 +351,73 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         timer: OnceLock::new(),
         probe: None,
     })
+}
+
+/// The services and modalias of a model recognised by the product id in its modalias.
+fn by_product_id(model: &str) -> Option<(Vec<Uuid128>, String)> {
+    if let Some(m) = AIRPODS_MODELS.iter().find(|m| m.name == model) {
+        return Some((
+            vec![AIRPODS_UUID],
+            format!("bluetooth:v004Cp{:04X}d0000", m.product_id),
+        ));
+    }
+    BOSE_MODELS.iter().find(|m| m.name == model).map(|m| {
+        (
+            vec![BOSE_UUID, SPP_UUID],
+            format!("bluetooth:v009Ep{:04x}d0000", m.product_id),
+        )
+    })
+}
+
+/// The services of a model that is recognised without a modalias or a product id.
+fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
+    let cambridge =
+        || (model == CAMBRIDGE_MODEL).then(|| [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat());
+    galaxy_uuids(model)
+        .or_else(|| oppo_uuids(model))
+        .or_else(cambridge)
+        .or_else(|| xiaomi_uuids(model))
+        .or_else(|| sennheiser_uuids(model))
+        .or_else(|| (model == crate::edifier::FAMILY_LABEL).then(|| vec![EDIFIER_UUID]))
+}
+
+/// Sennheiser devices are recognised by their service alone; the model is read from the model id
+/// the fixture replays.
+fn sennheiser_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    let known = SENNHEISER_MODELS.iter().any(|m| m.name == model);
+    (model == crate::sennheiser::FAMILY_LABEL || known).then(|| vec![SENNHEISER_UUID])
+}
+
+/// Xiaomi and Redmi earbuds are recognised by their service alone; the model is read from the ids
+/// the fixture replays.
+fn xiaomi_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    (model == XIAOMI_FAMILY || XIAOMI_MODELS.iter().any(|m| m.name == model))
+        .then(|| vec![XIAOMI_UUID])
+}
+
+/// The handshake challenge a Xiaomi fixture's first `out` line sends, if it has one: a manager
+/// replaying the fixture must send the same one ([`ManagerConfig::xiaomi_challenge`]), or its
+/// first write does not match and the replay closes the link.
+#[must_use]
+pub fn replay_challenge(fixture_text: &str) -> Option<[u8; 16]> {
+    let fixture = parse(fixture_text).ok()?;
+    let line = fixture.lines.iter().find(|l| l.dir == Dir::Out)?;
+    let frame = decode_frame(&line.bytes).ok()?;
+    if frame.kind != PHONE_REQUEST || frame.opcode != OP_CHALLENGE {
+        return None;
+    }
+    // `01`, then the challenge.
+    match frame.payload.as_slice() {
+        [0x01, challenge @ ..] => challenge.try_into().ok(),
+        _ => None,
+    }
+}
+
+/// An OPPO-family device is recognised by its service alone; the model is read from the product id
+/// the fixture replays.
+fn oppo_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    (model == FAMILY_LABEL || OPPO_MODELS.iter().any(|m| m.label() == model))
+        .then(|| vec![OPPO_UUID])
 }
 
 fn header_millis(
@@ -336,10 +502,21 @@ impl Transport for Replayed {
         self.inner.forget(addr)
     }
 
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.change_link(addr, true)
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.change_link(addr, false)
+    }
+
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
         self.inner.events()
     }
 }
+
+/// The header `model` value that presents the device as Pixel Buds.
+const PIXEL_MODEL: &str = dc_protocol::pixel::models::PIXEL_BUDS.name;
 
 /// The UUIDs a Galaxy Buds model advertises: MEP, SPP and the first colour id the detector
 /// resolves to that model (found by asking the detector itself, so there is no second table).
@@ -432,6 +609,31 @@ impl Transport for Many {
         })
     }
 
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            for device in &self.devices {
+                // A device with another address answers `NotPaired`.
+                match device.connect(addr).await {
+                    Err(TransportError::NotPaired) => {}
+                    result => return result,
+                }
+            }
+            Err(TransportError::NotPaired)
+        })
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            for device in &self.devices {
+                match device.disconnect(addr).await {
+                    Err(TransportError::NotPaired) => {}
+                    result => return result,
+                }
+            }
+            Err(TransportError::NotPaired)
+        })
+    }
+
     /// Merges every device's events. Needs a tokio runtime to forward them; outside one the
     /// stream is empty.
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
@@ -472,6 +674,60 @@ mod tests {
             .uuids
     }
 
+    // derived-upstream: boseBudsConfig.js BoseBudsModelList (`QC35SE.js` id 4020, the QuietComfort
+    // 35 II), c7d169b; the modalias form is `v009Ep<id>d` (boseBudsDevice.js).
+    #[test]
+    fn replay_model_header_resolves_bose() {
+        let text = "# model: QuietComfort 35 II\n# address: 02:00:00:00:00:01\n";
+        let device = replayed_device(text, ReplayOptions::default()).unwrap();
+        let listed = futures_ready(device.paired_devices()).unwrap().remove(0);
+        assert_eq!(listed.uuids, vec![dc_protocol::model::BOSE_UUID, SPP_UUID]);
+        assert_eq!(
+            listed.modalias.as_deref(),
+            Some("bluetooth:v009Ep4020d0000")
+        );
+    }
+
+    // The `model` header of a Nothing or CMF model presents the vendor UUID (plan task 6).
+    #[test]
+    fn replay_header_presents_nothing_uuid() {
+        let text = "# model: Nothing Ear\n# address: 02:00:00:00:00:21\n";
+        assert_eq!(advertised(text), vec![NOTHING_UUID]);
+        let cmf = "# model: CMF Buds 2 Plus\n# address: 02:00:00:00:00:21\n";
+        assert_eq!(advertised(cmf), vec![NOTHING_UUID]);
+    }
+
+    // plan Task 5 (ours): `protocol: gfps` with no model advertises the Fast Pair UUID only
+    #[test]
+    fn gfps_protocol_header_gives_the_fast_pair_uuid() {
+        let text = "# protocol: gfps\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(text), vec![GFPS_UUID]);
+        let with_model = "# protocol: gfps\n# model: WH-1000XM4\n# address: 02:00:00:00:00:01\n";
+        assert!(replayed_device(with_model, ReplayOptions::default()).is_err());
+        let other = "# protocol: v3\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(
+            replayed_device(other, ReplayOptions::default()).err(),
+            Some(ReplayError::Fixture(
+                "protocol must be v2 when present".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn pixel_fixture_header_presents_maestro() {
+        // The Maestro service is what makes a device a Pixel (dc_protocol::pixel, c7d169b).
+        let text = "# model: Pixel Buds\n# address: 02:00:00:00:00:01\n";
+        assert_eq!(advertised(text), vec![GOOGLE_MAESTRO_UUID]);
+    }
+    // The family is recognised by its service alone; a fixture names the model it replays.
+    #[test]
+    fn model_header_realme_buds_air_7_advertises_oppo_uuid() {
+        for model in ["Realme Buds Air 7", FAMILY_LABEL] {
+            let text = format!("# model: {model}\n# address: 02:00:00:00:00:01\n");
+            assert_eq!(advertised(&text), vec![OPPO_UUID], "{model}");
+        }
+    }
+
     #[test]
     fn replay_protocol_header_selects_v2() {
         let v2 = "# protocol: v2\n# model: WH-1000XM5\n# address: 02:00:00:00:00:01\n";
@@ -488,7 +744,9 @@ mod tests {
     }
 }
 
-pub use dc_protocol::model::{GALAXY_MEP_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
+pub use dc_protocol::model::{
+    GALAXY_MEP_UUID, GOOGLE_MAESTRO_UUID, SONY_V2_UUID, SPP_UUID, Uuid128,
+};
 /// A 128-bit service UUID (`PairStep::Uuids`), and the Galaxy and serial-port UUIDs a script lists.
 /// A Bluetooth address, as a script names a device, and a device listed as paired from the start
 /// (`RadioScript::paired`).

@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "device": {
+    "id": "ID",
+    "name": "Studio Cans",
+    "model": "WH-1000XM4",
+    "maker": "sony",
+    "kind": "headphones",
+    "link": { "state": "connected", "at_ms": 0 },
+    "readings": {
+      "battery": { "state": "read", "at_ms": 80, "value": { "percent": 72, "charging": false } },
+      "firmware": { "state": "read", "at_ms": 40, "value": "2.5.0" },
+      "listening": {
+        "state": "read",
+        "at_ms": 120,
+        "value": { "mode": "noise-cancelling", "ambient_level": 0, "focus_on_voice": false }
+      },
+      "equalizer": {
+        "state": "read",
+        "at_ms": 100,
+        "value": { "preset": "custom-1", "bands": [0, 2, 3, 0, -1, 1] }
+      },
+      "speak_to_chat": { "state": "read", "at_ms": 220, "value": false },
+      "speak_to_chat_config": {
+        "state": "read",
+        "at_ms": 240,
+        "value": { "sensitivity": "high", "duration": "long" }
+      },
+      "dsee": { "state": "read", "at_ms": 160, "value": false },
+      "pause_when_taken_off": { "state": "read", "at_ms": 180, "value": true },
+      "auto_power_off": { "state": "read", "at_ms": 200, "value": "when-taken-off" },
+      "voice_notifications": { "state": "read", "at_ms": 140, "value": true },
+      "paired_devices": { "state": "read", "at_ms": 260, "value": [] }
+    }
+  }
+}

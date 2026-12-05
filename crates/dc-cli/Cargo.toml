@@ -1,7 +1,7 @@
 [package]
 name = "dc-cli"
 description = "dcx: the device-center command-line tool (list, status, set, watch, record, scan, pair)."
-version = "0.1.2"
+version = "0.1.7"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -34,6 +34,8 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 dc-api = { path = "../dc-api", features = ["fake-radio"] }
 tempfile = "3"
 tracing.workspace = true
+# Reads what `dcx --json` prints.
+serde_json = "1"
 # Paused clock for the scan and pairing tests.
 tokio = { workspace = true, features = ["test-util"] }
 

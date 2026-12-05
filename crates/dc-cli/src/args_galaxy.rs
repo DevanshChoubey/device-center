@@ -51,7 +51,9 @@ pub(crate) enum GalaxyChange {
         /// The wait.
         timeout: TimeoutArg,
     },
-    /// Select an equalizer preset.
+    /// Equalizer preset (turned off in this version while a safety fix is checked).
+    ///
+    /// The command is refused and nothing is sent.
     EqPreset {
         /// The preset.
         preset: GalaxyEqArg,
@@ -317,7 +319,7 @@ fn ambient_custom(
                 crate::render::device(s),
                 reading.map_or_else(
                     || "the device has no Galaxy Buds readings".to_owned(),
-                    crate::reason
+                    |r| crate::reason(r, s.silence)
                 )
             ),
         )),

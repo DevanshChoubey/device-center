@@ -6,15 +6,18 @@ use std::time::{Duration, Instant};
 
 use dc_api::{
     ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
-    Ticket,
+    Silence, Ticket,
 };
 use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
 use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
 use crate::add::{AddFlow, AddIntent};
+use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::Boot;
 use crate::forgets::Forgets;
+use crate::link_requests::{LinkRequest, LinkRequests};
+use crate::prefs::{Appearance, Prefs, Settings};
 use crate::route::Route;
 use crate::writes::Writes;
 
@@ -24,6 +27,8 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(2);
 const EVENTS_PER_TICK: usize = 512;
 /// The shortest wait between idle frames.
 const MIN_IDLE: Duration = Duration::from_secs(1);
+/// How soon the app looks again for the answer of a worker that opens the Bluetooth settings.
+const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
 
 /// What one [`AppCore::tick`] found.
@@ -71,12 +76,17 @@ pub struct AppCore {
     pub(crate) writes: Writes,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
+    /// The connects and disconnects asked for here, and how the last of each device ended.
+    link_requests: LinkRequests,
     /// The Forget dialog that is open: the device it is for, and the confirmation made when it
     /// was opened (used up by Confirm, dropped by Cancel).
     forget_dialog: Option<(DeviceId, Confirmation)>,
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
+    /// Each device's link as the manager reports it, before [`drawn`] holds a silent device at
+    /// Reconnecting. A silent spell is not a new link, so the refusals are keyed on this.
+    real_links: BTreeMap<DeviceId, LinkState>,
     /// A new page was shown and its scroll area has not been reset yet.
     scroll_reset: bool,
     /// The device page is scrolled past [`SCROLLED_AFTER`](crate::theme::size::SCROLLED_AFTER).
@@ -85,6 +95,10 @@ pub struct AppCore {
     /// ends would.
     #[cfg(feature = "test-seams")]
     pub(crate) frames: FrameRequests,
+    /// The app's own preferences (Settings), and their file.
+    pub(crate) settings: Settings,
+    /// The hand-off to the system's Bluetooth settings (P0-3).
+    bluetooth: Handoff,
     clock: Clock,
     tz: TimeZone,
 }
@@ -116,15 +130,98 @@ impl AppCore {
             add: AddFlow::default(),
             writes: Writes::new(),
             forgets: Forgets::new(),
+            link_requests: LinkRequests::new(),
             forget_dialog: None,
             links: BTreeMap::new(),
+            real_links: BTreeMap::new(),
             scroll_reset: false,
             scrolled: false,
             #[cfg(feature = "test-seams")]
             frames: FrameRequests::OnDemand,
+            settings: Settings::default(),
+            // No lookup here: the unit tests and the rig never probe the machine, so they draw no
+            // button unless they give a target. The app starts the lookup (`with_bluetooth`).
+            bluetooth: Handoff::new(Detection::skipped()),
             clock,
             tz,
         }
+    }
+
+    /// The core with the Bluetooth settings hand-off over `detection` (the app starts the lookup
+    /// on a worker thread; a test gives the target it wants).
+    #[must_use]
+    pub fn with_bluetooth(mut self, detection: Detection) -> Self {
+        self.bluetooth = Handoff::new(detection);
+        self
+    }
+
+    /// Replaces the Bluetooth settings hand-off with one over `detection` (a test's seam: the rig
+    /// is built before it knows which panel the test wants).
+    #[cfg(feature = "test-seams")]
+    pub fn use_bluetooth(&mut self, detection: Detection) {
+        self.bluetooth = Handoff::new(detection);
+    }
+
+    /// Whether the Bluetooth settings hand-off is waiting to hear from a worker (a lookup or a
+    /// launch): the app asks for a frame every 100 ms until it does.
+    pub fn bluetooth_settings_waiting(&self) -> bool {
+        self.bluetooth.waiting()
+    }
+
+    /// Whether this system has a Bluetooth settings panel the app can open: "Open Bluetooth
+    /// settings" is drawn only then (a button that cannot act is never shown, G56).
+    pub fn bluetooth_settings_available(&self) -> bool {
+        self.bluetooth.available()
+    }
+
+    /// Opens the system's Bluetooth settings (the button's click). Starts a worker and returns
+    /// at once; a failure is read back with [`AppCore::bluetooth_settings_error`].
+    pub(crate) fn open_bluetooth_settings(&mut self) {
+        self.bluetooth.open();
+        self.link_requests.settings_opened();
+    }
+
+    /// Asks the OS to connect (`connect`) or disconnect the device (a Connect or Disconnect
+    /// button). One request per device; refused here, with nothing sent, while one is waiting or
+    /// when there is no manager. Returns whether it was sent. The device's snapshot says when the
+    /// OS has done it (rule A5); until then the pages draw the request ([`AppCore::link_request`]).
+    pub(crate) fn request_link(&mut self, id: DeviceId, connect: bool) -> bool {
+        let Some(manager) = &self.manager else {
+            return false;
+        };
+        let sent = self.link_requests.request(manager, id, connect);
+        self.refresh();
+        sent
+    }
+
+    /// How the device's last connect or disconnect stands: waiting, or how it ended while that
+    /// still applies (see [`LinkRequests`]).
+    pub fn link_request(&self, id: DeviceId) -> Option<LinkRequest> {
+        self.link_requests.of(id)
+    }
+
+    /// The sentence of the last failed attempt to open the Bluetooth settings, until the next.
+    pub fn bluetooth_settings_error(&self) -> Option<String> {
+        self.bluetooth.error_line()
+    }
+
+    /// The core with the preferences read at start-up, which are written back into `dir` when
+    /// there is one. Without this the core keeps its defaults in memory only.
+    #[must_use]
+    pub fn with_prefs(mut self, prefs: Prefs, dir: Option<std::path::PathBuf>) -> Self {
+        self.settings = Settings::new(prefs, dir);
+        self
+    }
+
+    /// The theme choice (Settings > Appearance).
+    pub fn appearance(&self) -> Appearance {
+        self.settings.appearance()
+    }
+
+    /// Takes a new theme choice. The caller applies it to egui; the file is written by the
+    /// settings thread.
+    pub fn set_appearance(&mut self, appearance: Appearance) {
+        self.settings.set_appearance(appearance);
     }
 
     /// Takes in what happened since the last call: the boot result, device events (the device
@@ -135,13 +232,20 @@ impl AppCore {
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         changed |= !self.writes.poll().is_empty();
         changed |= !self.forgets.poll().is_empty();
+        changed |= !self.link_requests.poll().is_empty();
         let add_wake = self.add.poll(self.clock.now());
+        let bluetooth_changed = self.bluetooth.poll();
         if changed {
             self.refresh();
         }
+        let mut repaint_after = self.repaint_after(add_wake);
+        if self.bluetooth.waiting() {
+            // Hear the worker's answer within a few frames; it ends when the answer comes.
+            repaint_after = repaint_after.min(BLUETOOTH_POLL);
+        }
         TickOutcome {
-            changed,
-            repaint_after: Some(self.repaint_after(add_wake)),
+            changed: changed | bluetooth_changed,
+            repaint_after: Some(repaint_after),
         }
     }
 
@@ -385,7 +489,14 @@ impl AppCore {
     /// Reads the device list again, as a front end must treat a shut-down manager's devices.
     fn refresh(&mut self) {
         if let Some(manager) = &self.manager {
-            self.devices = manager.devices();
+            let reported = manager.devices();
+            self.real_links = reported.iter().map(|d| (d.id, d.link)).collect();
+            self.devices = reported.iter().map(drawn).collect();
+            for device in &mut self.devices {
+                if self.link_requests.of(device.id) == Some(LinkRequest::Connecting) {
+                    device.link = connecting(device.link);
+                }
+            }
         }
         self.add
             .set_listed(self.devices.iter().map(|d| d.id).collect());
@@ -396,6 +507,7 @@ impl AppCore {
             let since = *self.not_live_since.get_or_insert_with(|| self.clock.now());
             for device in &mut self.devices {
                 device.link = not_connected(device.link);
+                self.real_links.insert(device.id, device.link);
                 device.make_stale(since);
             }
         }
@@ -408,7 +520,12 @@ impl AppCore {
     /// link closed would come back as the current state on the next link.
     fn expire_refusals(&mut self) {
         for device in &self.devices {
-            let link = match device.link {
+            let real = self
+                .real_links
+                .get(&device.id)
+                .copied()
+                .unwrap_or(device.link);
+            let link = match real {
                 LinkState::Connected { since } => Some(since),
                 LinkState::Connecting
                 | LinkState::Reconnecting { .. }
@@ -416,6 +533,7 @@ impl AppCore {
                 | LinkState::NotConnected { .. } => None,
             };
             if self.links.insert(device.id, link) != Some(link) {
+                self.link_requests.link_changed(device.id, link.is_some());
                 self.writes.forget_refusal(device.id);
                 self.forgets.forget_refusal(device.id);
                 // BlueZ drops the link before it removes the device, so a drop is no reason
@@ -428,6 +546,7 @@ impl AppCore {
         // A device that left the list is no longer one to wait for.
         let listed: Vec<DeviceId> = self.devices.iter().map(|d| d.id).collect();
         self.forgets.retain_forgotten(&listed);
+        self.link_requests.retain(&listed);
     }
 
     /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise
@@ -440,6 +559,72 @@ impl AppCore {
         }
         let minute = until_next_minute(self.clock.now());
         add_wake.map_or(minute, |w| w.max(MIN_IDLE).min(minute))
+    }
+
+    /// The time to the soonest skeleton deadline: a connected link younger than the reply deadline
+    /// still shows placeholders for what it has not read, and they turn to text when it passes.
+    /// One wake, not a loop (the sweep's own frames are asked for by the skeleton, not here).
+    /// `None` when no skeleton was painted last frame (`painted` is 0): nothing waits then.
+    pub fn skeleton_wake(&self, painted: u32) -> Option<Duration> {
+        if painted == 0 {
+            return None;
+        }
+        self.skeleton_deadline()
+    }
+
+    /// The time until the next skeleton deadline, whether or not one is on screen.
+    pub fn skeleton_deadline(&self) -> Option<Duration> {
+        let (at, tz) = self.now();
+        let now = crate::view::time::Now { at, tz };
+        self.devices
+            .iter()
+            .filter_map(|d| crate::view::skeleton::time_left(&d.link, &now))
+            .min()
+            // A millisecond past, so the check sees the deadline passed.
+            .map(|left| left.saturating_add(Duration::from_millis(1)))
+    }
+}
+
+/// A device as the screens draw it. One that stopped answering (`Silence::Silent`: nothing for
+/// 60 s and no reply to the one status request that followed) has its link held at `Reconnecting`
+/// from its last frame, so every control stays off as on a dropped link, and every reading is
+/// stale as of then, so nothing shows as live or polled (rules A1, A2). The screens tell that
+/// pair from a real reconnect by the silence it still carries and say "Not responding…"
+/// ([`LinkView::NotResponding`](crate::view::LinkView)). Any other device is drawn as it is.
+pub(crate) fn drawn(snapshot: &DeviceSnapshot) -> DeviceSnapshot {
+    let mut shown = snapshot.shown();
+    match (shown.silence, shown.link) {
+        // Only a live link is shown as not responding.
+        (Silence::Silent { last_frame }, LinkState::Connected { .. }) => {
+            shown.link = LinkState::Reconnecting {
+                lost_at: last_frame,
+            };
+        }
+        // A link already Lost, Connecting, Reconnecting or not connected says what it says: the
+        // verdict is dropped, so `Reconnecting` with a silence is always the silent case above
+        // (the session also clears the verdict when a link drops).
+        (
+            Silence::Silent { .. },
+            LinkState::Connecting
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. },
+        ) => shown.silence = Silence::Answering,
+        (Silence::Answering, _) => {}
+    }
+    shown
+}
+
+/// The link drawn while a connect asked for here waits for the OS (design/mock/index.html
+/// `fView`): a lost link is drawn reconnecting from the time it was lost, one that is not
+/// connected is drawn connecting; one the OS already reports otherwise is drawn as it is.
+fn connecting(link: LinkState) -> LinkState {
+    match link {
+        LinkState::Lost { at } => LinkState::Reconnecting { lost_at: at },
+        LinkState::NotConnected { .. } => LinkState::Connecting,
+        LinkState::Connecting | LinkState::Connected { .. } | LinkState::Reconnecting { .. } => {
+            link
+        }
     }
 }
 
@@ -838,6 +1023,39 @@ mod tests {
         assert!(
             !core.add.is_active(),
             "the Add flow was entered again by the boot"
+        );
+    }
+
+    // derived-doc: owner ruling 2026-12-01 (design/mock/NOTES.md "Skeleton loading", Ends): a
+    // still placeholder (reduced motion) turns to text at the reply deadline. The wake is asked
+    // for only while a skeleton was painted, only for a young connected link, and never loops.
+    #[test]
+    fn the_skeleton_wake_needs_a_painted_skeleton_and_a_young_connected_link() {
+        use dc_api::DeviceSnapshot;
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"));
+        let now = core.now().0.as_millis();
+        let mut d =
+            DeviceSnapshot::not_connected(dc_core::DeviceId::from_bytes([1; 16]), None, None, None);
+        d.link = LinkState::Connected {
+            since: Timestamp::from_millis(now - 1_000),
+        };
+        core.devices = vec![d.clone()];
+        let wake = core.skeleton_wake(1);
+        // 4 s left, plus the millisecond past.
+        assert_eq!(wake, Some(Duration::from_millis(4_001)));
+        assert_eq!(core.skeleton_wake(0), None, "nothing painted, no wake");
+
+        d.link = LinkState::Connected {
+            since: Timestamp::from_millis(now - 6_000),
+        };
+        core.devices = vec![d.clone()];
+        assert_eq!(core.skeleton_wake(1), None, "past the deadline");
+        d.link = LinkState::Connecting;
+        core.devices = vec![d];
+        assert_eq!(
+            core.skeleton_wake(1),
+            None,
+            "connecting has no deadline to wake for"
         );
     }
 

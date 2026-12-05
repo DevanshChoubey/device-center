@@ -81,6 +81,37 @@ pub enum LinkProfile {
         /// The service UUID.
         service: Uuid128,
     },
+    /// A classic L2CAP link to this protocol service multiplexer, one packet per chunk each way.
+    /// Opened only to a device that is paired and already connected.
+    L2cap {
+        /// The PSM.
+        psm: u16,
+    },
+    /// A Bluetooth LE GATT link on a second, LE address of the device, one chunk per notification
+    /// or write each way. The LE address is the one whose manufacturer data for `manufacturer`
+    /// starts with the paired device's address (see [`claims_address`]); it is looked for only
+    /// while the paired device is connected. Writes go without response.
+    Gatt {
+        /// The Bluetooth company id of the manufacturer data.
+        manufacturer: u16,
+        /// The characteristic the device notifies on.
+        notify: Uuid128,
+        /// The characteristic written to.
+        write: Uuid128,
+        /// Whether the open may run LE discovery when BlueZ does not already hear the LE address.
+        /// `false` uses a known address only and answers [`TransportError::ServiceNotFound`]
+        /// at once without one. Discovery can disturb the audio, so a caller allows it at most
+        /// once per connection of the paired device.
+        discover: bool,
+    },
+}
+
+/// Whether manufacturer data names `classic` as the address of the device it belongs to: its first
+/// six bytes are that address, in the order it is written. Nothing else (a shared tail of the
+/// address, a name) makes an LE address the paired device's.
+#[must_use]
+pub fn claims_address(data: &[u8], classic: BtAddr) -> bool {
+    data.get(..6) == Some(&classic.0[..])
 }
 
 /// An open byte link. It is closed when `rx` yields `None`; dropping the `Link` closes it.
@@ -147,6 +178,14 @@ pub enum TransportError {
     /// The device did not answer in time.
     #[error("the device did not answer in time")]
     Timeout,
+    /// The device does not offer the control channel asked for (no LE address claims it, or the
+    /// address lacks the characteristics). Trying again will not help until the device connects
+    /// again.
+    #[error("the device offers no such control channel")]
+    ServiceNotFound,
+    /// device-center cannot do this on this system.
+    #[error("not available on this system")]
+    NotOnThisPlatform,
     /// The OS Bluetooth stack reported an error.
     #[error("Bluetooth stack error: {0}")]
     Os(String),
@@ -187,6 +226,21 @@ pub trait Transport: Send + Sync {
     /// This is irreversible from here and is a sensitive action (rule A4): callers confirm it with
     /// the user first. [`TransportError::NotPaired`] if the OS does not know the address.
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>>;
+    /// Asks the OS to connect a paired device.
+    ///
+    /// `Ok` means only that the OS accepted the request: the device is connected once the OS reports
+    /// it, by [`TransportEvent::Connected`] or in a listing read later. Dropping the future does not undo a
+    /// request the OS already has. The default is [`TransportError::NotOnThisPlatform`].
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        let _ = addr;
+        Box::pin(async { Err(TransportError::NotOnThisPlatform) })
+    }
+    /// Asks the OS to disconnect a device; it stays paired. Confirmed as for
+    /// [`Transport::connect`], by [`TransportEvent::Disconnected`], with the same default.
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        let _ = addr;
+        Box::pin(async { Err(TransportError::NotOnThisPlatform) })
+    }
     /// A bounded stream of OS connection events.
     ///
     /// Backend contract: when the adapter goes off or away, the stream delivers
@@ -252,5 +306,28 @@ mod tests {
         ] {
             assert_eq!(BtAddr::parse(bad), None, "{bad:?}");
         }
+    }
+
+    // derived-upstream: socketByGatt.js `_mfgClaimsAddress` (:168-181, c7d169b). The data is that
+    // of the X5 Pro BudsLink logged (`08 f0 b6 7e f9 f0 02 10`, edifierBudsSocket.js:58), with
+    // the address part ours.
+    #[test]
+    fn manufacturer_data_claims_an_address_by_its_first_six_bytes() {
+        let classic = BtAddr([0x02, 0, 0, 0, 0, 0x01]);
+        assert!(claims_address(
+            &[0x02, 0, 0, 0, 0, 0x01, 0x02, 0x10],
+            classic
+        ));
+        assert!(claims_address(&[0x02, 0, 0, 0, 0, 0x01], classic));
+        // the same tail, another vendor part; reversed; too short
+        assert!(!claims_address(
+            &[0x03, 0, 0, 0, 0, 0x01, 0x02, 0x10],
+            classic
+        ));
+        assert!(!claims_address(
+            &[0x01, 0, 0, 0, 0, 0x02, 0x02, 0x10],
+            classic
+        ));
+        assert!(!claims_address(&[0x02, 0, 0, 0, 0], classic));
     }
 }

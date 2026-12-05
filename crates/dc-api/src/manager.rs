@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Clock, DeviceId};
+use dc_protocol::soundcore::guard::model_off;
 use dc_transport::{BtAddr, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -33,7 +34,7 @@ use tracing::{debug, info, warn};
 
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap};
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap};
 use crate::galaxy_snapshot::has_session;
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
@@ -42,6 +43,7 @@ use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod kind;
+mod link_change;
 mod refusal;
 mod start;
 mod supervisor;
@@ -51,6 +53,7 @@ pub(crate) use kind::Kind;
 use refusal::{clear_refusals, mark_refused_events_closed, refusal};
 use table::relist;
 
+pub use link_change::LinkChange;
 pub use start::SYSTEM_START_TIMEOUT;
 
 /// The default reconnect backoff, in milliseconds; the last delay repeats.
@@ -88,6 +91,10 @@ pub struct ManagerConfig {
     /// `dcx --trace-frames` and `dcx record`; see [`frames`](crate::frames)). `None` by default:
     /// raw frames are never logged unless asked for (rule D8).
     pub frames: Option<FrameSink>,
+    /// The challenge a Xiaomi session sends in its handshake. `None` by default: a fresh random
+    /// one on every link. Replays fix it, so the recorded answer matches (see
+    /// [`testing::replay_challenge`](crate::testing::replay_challenge)).
+    pub xiaomi_challenge: Option<[u8; 16]>,
 }
 
 impl ManagerConfig {
@@ -97,6 +104,7 @@ impl ManagerConfig {
             id_key,
             reconnect_backoff_ms: DEFAULT_BACKOFF_MS.to_vec(),
             frames: None,
+            xiaomi_challenge: None,
         }
     }
 
@@ -122,6 +130,10 @@ impl fmt::Debug for ManagerConfig {
             .field("id_key", &"<hidden>")
             .field("reconnect_backoff_ms", &self.reconnect_backoff_ms)
             .field("frames", &self.frames)
+            .field(
+                "xiaomi_challenge",
+                &self.xiaomi_challenge.map(|_| "<fixed>"),
+            )
             .finish()
     }
 }
@@ -136,6 +148,8 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::NotConnected => "not connected",
         TransportError::ProfileBusy => "profile busy",
         TransportError::Timeout => "timeout",
+        TransportError::NotOnThisPlatform => "not on this platform",
+        TransportError::ServiceNotFound => "no such control channel",
         TransportError::Os(_) => "OS Bluetooth stack error",
         TransportError::Unsupported { .. } => "unsupported",
         TransportError::PermissionDenied => "permission denied",
@@ -188,6 +202,8 @@ struct Entry {
     /// ended but before the manager has stored its refusal is lost; it most likely belongs to the
     /// connection just refused.
     refused: Option<&'static str>,
+    /// Connecting and disconnecting it on request.
+    link: link_change::LinkRequests,
 }
 
 /// State shared by the manager task, the supervisors and the front-end handle.
@@ -268,6 +284,11 @@ impl Shared {
     /// events may not report, such as a forget).
     pub(crate) fn request_relist(&self) {
         self.relist.notify_one();
+    }
+
+    /// A copy of the snapshot of device `id`, if the manager lists it.
+    pub(crate) fn snapshot_of(&self, id: DeviceId) -> Option<DeviceSnapshot> {
+        self.devices().get(&id).map(|e| e.state.borrow().clone())
     }
 
     /// Whether the manager lists device `id` now.
@@ -360,10 +381,27 @@ impl DeviceManager {
             .values()
             .map(|e| e.state.borrow().clone())
             .collect();
-        list.sort_by(|a, b| {
-            (a.name.is_none(), &a.name, a.id).cmp(&(b.name.is_none(), &b.name, b.id))
-        });
+        sort(&mut list);
         list
+    }
+
+    /// Another handle to the same manager, which does not end it when dropped.
+    #[cfg(unix)]
+    pub(crate) fn handle(&self) -> Self {
+        Self {
+            shared: Arc::clone(&self.shared),
+            shutdown: None,
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn runtime(&self) -> &Handle {
+        self.shared.runtime()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
+        self.shared.shutdown_signal()
     }
 
     /// Answered `Ok` once the paired devices have been listed for the first time, or with the
@@ -432,9 +470,20 @@ impl DeviceManager {
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(Kind::Gfps(_)) => Some(PROTOCOL_GFPS),
             Some(
                 Kind::SonyV1 { .. }
                 | Kind::Galaxy(..)
+                | Kind::Pixel(_)
+                | Kind::Nothing { .. }
+                | Kind::Soundcore(..)
+                | Kind::Bose(_)
+                | Kind::Oppo { .. }
+                | Kind::Cambridge
+                | Kind::Xiaomi
+                | Kind::Sennheiser
+                | Kind::Airpods(_)
+                | Kind::Edifier
                 | Kind::NotRecognised
                 | Kind::NotIdentifiedYet
                 | Kind::NeedsModalias,
@@ -556,8 +605,16 @@ impl DeviceManager {
 /// ticket: every link is closed and every event stream ends.
 impl Drop for DeviceManager {
     fn drop(&mut self) {
-        self.shared.cancel.send_replace(true);
+        // `None`: a second handle, or `shutdown` has cancelled already.
+        if self.shutdown.is_some() {
+            self.shared.cancel.send_replace(true);
+        }
     }
+}
+
+/// The order front ends list devices in; see [`DeviceManager::devices`].
+pub(crate) fn sort(list: &mut [DeviceSnapshot]) {
+    list.sort_by(|a, b| (a.name.is_none(), &a.name, a.id).cmp(&(b.name.is_none(), &b.name, b.id)));
 }
 
 /// The session a request for this device goes to, or why there is none.
@@ -573,7 +630,23 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) => match &entry.control {
+        Kind::Soundcore(model, _) if let Some(reason) = model_off(model) => {
+            Err(ApiError::NotSupported { reason })
+        }
+        Kind::SonyV1 { .. }
+        | Kind::SonyV2 { .. }
+        | Kind::Galaxy(..)
+        | Kind::Nothing { .. }
+        | Kind::Soundcore(..)
+        | Kind::Bose(_)
+        | Kind::Pixel(_)
+        | Kind::Oppo { .. }
+        | Kind::Cambridge
+        | Kind::Xiaomi
+        | Kind::Sennheiser
+        | Kind::Airpods(_)
+        | Kind::Edifier
+        | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
             Control::Refused(reason) => Err(ApiError::NotSupported { reason }),
@@ -628,24 +701,25 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 // The OS unpaired a device on our request: list again without waiting for its
                 // own event, which a lost one would never deliver.
                 () = shared.relist.notified() => {}
-                event = events.recv(), if events_open => match event {
-                    // A new connection allows one more open of a refused device.
-                    Some(TransportEvent::Connected(addr)) => clear_refusals(&shared, addr),
-                    // The adapter came, went or switched: the listing below is what clears a
-                    // stale `AdapterOff` or `AdapterMissing` (rule A1), so nothing else to do.
-                    Some(
-                        TransportEvent::Disconnected(_)
-                        | TransportEvent::Changed(_)
-                        | TransportEvent::Adapter,
-                    ) => {}
-                    None => {
+                event = events.recv(), if events_open => {
+                    let Some(event) = event else {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
                         events_open = false;
                         // A refused device has no supervisor, so nothing would list it again.
                         mark_refused_events_closed(&shared);
                         continue;
+                    };
+                    match event {
+                        // A new connection allows one more open of a refused device.
+                        TransportEvent::Connected(addr) => clear_refusals(&shared, addr),
+                        // The adapter came, went or switched: the listing below is what clears a
+                        // stale `AdapterOff` or `AdapterMissing` (rule A1).
+                        TransportEvent::Disconnected(_)
+                        | TransportEvent::Changed(_)
+                        | TransportEvent::Adapter => {}
                     }
-                },
+                    link_change::note_event(&shared, event);
+                }
             }
             // An event, or a supervisor ended (the device may have come back meanwhile).
             let listed = or_cancelled(
@@ -683,8 +757,48 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
     }
 }
 
+/// What the brand test modules (`*_tests.rs`) take from this module through `use super::*`.
+#[cfg(test)]
+use {
+    crate::snapshot::SettingsSupport,
+    dc_core::{Brand, DeviceClass, ReadError, Reading},
+    dc_protocol::model::Uuid128,
+    dc_protocol::nothing::models::NOTHING_UUID,
+    dc_transport::PairedDevice,
+};
+
+/// The session a device of this kind runs, as the brand test modules ask for it.
+#[cfg(test)]
+fn session_kind(kind: Kind) -> Option<supervisor::SessionKind> {
+    kind.session()
+}
+
 #[cfg(test)]
 mod galaxy_tests;
+#[cfg(test)]
+mod nothing_tests;
+
+#[cfg(test)]
+mod gfps_tests;
+
+#[cfg(test)]
+mod pixel_tests;
+
+#[cfg(test)]
+mod airpods_tests;
+#[cfg(test)]
+mod cambridge_tests;
+#[cfg(test)]
+mod edifier_tests;
+#[cfg(test)]
+mod oppo_tests;
+#[cfg(test)]
+mod sennheiser_tests;
+#[cfg(test)]
+mod xiaomi_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod bose_tests;

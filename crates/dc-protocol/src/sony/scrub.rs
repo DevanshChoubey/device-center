@@ -29,7 +29,7 @@
 //! masked, so the recording can say so.
 //! A frame is held back until its end byte arrives, so chunks that split a frame come out joined.
 
-use super::frame::{Frame, HEADER, MAX_FRAME_BYTES, TRAILER, decode_frame, encode};
+use super::frame::{Frame, HEADER, MAX_FRAME_BYTES, TRAILER, decode_frame, encode_unchecked};
 
 /// `PERI_RET_PARAM` (sonyConfig.js `PTV1T2`).
 const PERI_RET_PARAM: u8 = 0x37;
@@ -194,7 +194,7 @@ impl Scrubber {
             out.bytes.extend_from_slice(raw);
         } else {
             out.masked = out.masked.saturating_add(masked);
-            out.bytes.extend(encode(&Frame {
+            out.bytes.extend(encode_unchecked(&Frame {
                 kind: frame.kind,
                 seq: frame.seq,
                 payload,
@@ -472,7 +472,7 @@ mod tests {
     }
 
     fn frame(payload: &[u8]) -> Vec<u8> {
-        encode(&Frame {
+        encode_unchecked(&Frame {
             kind: MessageType::from_byte(0x0e),
             seq: 0,
             payload: payload.to_vec(),
@@ -528,7 +528,7 @@ mod tests {
         ) {
             let mut stream = Vec::new();
             for (kind, seq, payload) in &payloads {
-                stream.extend(encode(&Frame {
+                stream.extend(encode_unchecked(&Frame {
                     kind: MessageType::from_byte(*kind),
                     seq: *seq,
                     payload: payload.clone(),

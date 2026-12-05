@@ -22,9 +22,10 @@ use rig::{Rig, ThemeMode};
 /// The Studio Cans card as assistive tools name it: the name, "card", and the mode line.
 const CARD: &str = "Studio Cans card, Noise Cancelling";
 
-/// The page column: the screen is given at most 700 points (`.content-inner`,
-/// design/mock/index.html:156).
-const COLUMN: f32 = 700.0;
+/// The page column: Home is given at most 760 points (`.content-inner.home`,
+/// design/mock/index.html:157, derived-doc; decided by the controller on the owner's delegation,
+/// 2026-12-01, design/mock/NOTES.md). Other pages keep 700 (:156).
+const COLUMN: f32 = 760.0;
 /// `.cards gap` (design/mock/index.html:281).
 const CARDS_GAP: f32 = 12.0;
 
@@ -33,13 +34,15 @@ fn home_dark_lists_the_connected_xm4_and_nothing_to_attend_to() {
     // derived-doc: design/mock/index.html:583-602, commit 2428585 (`pageHome`): h1, the count line, the card with
     // its mode, battery and freshness; the Needs attention group is hidden when it has no rows
     // (docs/m2-mock-gaps.md G9). The mock's own list has four connected devices; the app lists
-    // the XM4 only (plan call 8), so the line reads 1 and 0.
+    // the XM4 only (plan call 8), so the line reads "1 connected" with no zero part (design/mock
+    // index.html `headLine`, commit 49b3c2b, UX review P0-2).
     let rig = Rig::state("home.dark");
     assert_eq!(rig.count("Your devices"), 1);
-    assert_eq!(rig.count("1 connected · 0 not connected"), 1);
+    assert_eq!(rig.count("1 connected"), 1);
     assert_eq!(rig.count(CARD), 1, "the card of Studio Cans names its mode");
     // The card's small battery and freshness line (design/mock/index.html:298-301, :537, commit 2428585).
-    assert_eq!(rig.count("Headphones 72%"), 1);
+    // design/mock/index.html:794 `mini()`, commit 49b3c2b: a lone part is named "Battery".
+    assert_eq!(rig.count("Battery 72%"), 1);
     // Two nodes: the sidebar's group title and the card's line.
     assert_eq!(rig.count("Connected"), 2);
     // G9: no group, so no title and no sidebar badge.
@@ -50,8 +53,8 @@ fn home_dark_lists_the_connected_xm4_and_nothing_to_attend_to() {
 
 #[test]
 fn the_page_column_holds_the_head_and_the_card() {
-    // derived-doc: design/mock/index.html:156, :281-283, commit 2428585 (`.content-inner max-width: 700px`; two
-    // equal columns with a 12 px gap: one card is (700 - 12) / 2 wide, at the column's left).
+    // derived-doc: design/mock/index.html:156, :281-283, commit 2428585 (`.content-inner.home max-width: 760px`, :157; two
+    // equal columns with a 12 px gap: one card is (760 - 12) / 2 wide, at the column's left).
     let rig = Rig::state("home.dark");
     let (given, end) = rig.screen_probe().expect("the shell recorded the screen");
     assert_eq!(given.width(), COLUMN);
@@ -99,11 +102,14 @@ fn stale_home_says_the_link_was_lost_and_shows_the_values_as_old() {
     // derived-doc: design/mock/index.html:589, commit 2428585: the mock keeps the mode on a card whose link was lost; the orange line
     // says the values are from before.
     assert_eq!(rig.count(CARD), 1);
+    // design/mock/index.html `linkUp`, commit 49b3c2b (P0-2): a lost link is not connected, so
+    // the sidebar draws no empty Connected group and the card has no live line.
     assert_eq!(
         rig.count("Connected"),
-        1,
-        "only the sidebar's title: no live line"
+        0,
+        "no Connected group, no live line"
     );
+    assert_eq!(rig.count("Not connected"), 1, "the sidebar's group title");
     // The alert is a link row: it opens the device.
     let id = rig.device().id;
     rig.click("Studio Cans lost connection at 14:29");
@@ -129,7 +135,7 @@ fn a_low_battery_is_listed_and_counted() {
         2,
         "the group title and the badge"
     );
-    assert_eq!(rig.count("Headphones 12%"), 1);
+    assert_eq!(rig.count("Battery 12%"), 1);
     // The badge's number is its value (the group title has none): one row, so 1.
     assert_eq!(rig.numbers_of("Needs attention"), vec![1.0]);
     let id = rig.device().id;
@@ -177,7 +183,7 @@ fn reconnected_device_shows_nothing_old_as_live() {
     );
     // The one "Connected" left is the sidebar's group title: the card has no plain line.
     assert_eq!(rig.count("Connected"), 1, "no plain, live-looking line");
-    assert_eq!(rig.count("Headphones 72%"), 1, "the value is still drawn");
+    assert_eq!(rig.count("Battery 72%"), 1, "the value is still drawn");
     // ... and drawn Old: the card is in the off style and its battery bar is the old colour.
     let now = dc_app::view::time::Now {
         at: rig.now(),

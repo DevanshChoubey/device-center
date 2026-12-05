@@ -83,9 +83,10 @@ and any later upstream.
    stubs, `todo!` or commented-out code is merged.
 5. Every `#[allow(...)]` has a `reason = "..."`. Prefer `#[expect(...)]`.
 6. Public items in library crates are documented (`missing_docs`).
-7. Dependencies are checked by `cargo-deny`: permissive, GPL-3.0-compatible licences only (MIT,
-   Apache-2.0, BSD-2/3, ISC, Zlib, Unicode-3.0, MPL-2.0), no known advisories, crates.io sources
-   only. GPL-3.0-or-later is allowed for our own workspace crates, named one by one.
+7. Dependencies are checked by `cargo-deny`: permissive licences compatible with GPL-3.0 and
+   AGPL-3.0 only (MIT, Apache-2.0, BSD-2/3, ISC, Zlib, Unicode-3.0, MPL-2.0), no known advisories,
+   crates.io sources only. AGPL-3.0-or-later is allowed for our own workspace crates, named one by
+   one.
 8. C/C++ dependencies must build on Windows, macOS and Linux in CI with no manual install step
    (vendored/bundled features). On Linux, BlueZ is reached over D-Bus (`bluer` or `zbus`), not
    by linking `libbluetooth`.
@@ -115,6 +116,8 @@ and any later upstream.
 5. One query path for device state: every battery figure, reading, mode and setting on screen comes from
    `dc-api`. The UI never decodes frames or derives state.
 6. No global mutable state. Configuration and the clock (`Clock` value) are passed in.
+   One exception: `dc_core::constants` keeps one copy of each constant text or list read back from the running
+   app. It is bounded, and only ever answers with a value equal to the one it was given.
 7. Modules over 800 lines get split, unless generated or one coherent table of cases (a model
    capability table may be one).
 8. Crate boundaries are frozen per wave: a task may not change another crate's public interface;
@@ -189,9 +192,13 @@ and any later upstream.
 
 ## G. Upstream (BudsLink and later sources)
 
-1. device-center ports BudsLink's device protocols, so the ported code is a derivative work under
-   GPL-3.0-or-later. Every file that contains ported logic starts with a header naming the
-   BudsLink source file(s) and commit it was ported from, and keeps the upstream copyright line.
+1. device-center ports BudsLink's device protocols, so the ported code is a derivative work of
+   BudsLink, which is GPL-3.0-or-later. Some of that code traces through BudsLink to AGPL-3.0
+   projects (Gadgetbridge for Sony, ear-web and earctl for Nothing), so the whole work, every
+   crate and binary, is AGPL-3.0-or-later (`LICENSING.md`). Every file that contains ported logic
+   starts with a header naming the BudsLink source file(s) and commit it was ported from, and
+   keeps the upstream copyright line, which states the upstream file's licence. A ported file
+   with expressions also found in an AGPL-3.0 project adds a line naming it (see `NOTICE`).
 2. Port the behaviour, not the structure. Frame layouts, opcodes, checksums, timeouts and model
    tables are translated faithfully; the Rust structure is ours.
 3. `docs/upstream-sync.md` records the BudsLink commit each brand module was last synced to.
@@ -200,10 +207,48 @@ and any later upstream.
 4. A bug found in upstream behaviour is reported to BudsLink (issue or pull request) and the link
    recorded in `docs/upstream-sync.md`. A local deviation from upstream is listed there with its
    reason until upstream agrees or rejects it.
-5. BudsLink's copyright notice is kept in `NOTICE` and credited in the README.
+5. BudsLink's copyright notice is kept in `NOTICE` and credited in the README, with the AGPL-3.0
+   projects its Sony and Nothing code traces to.
 6. Other device classes (watches, bands, rings) may port from other open-source projects. Before
    the first line is ported from a new upstream, its licence is checked and the owner agrees in
-   writing in `docs/upstream-sync.md`. GPL-3.0-compatible sources only; an AGPL-3.0 source (for
-   example Gadgetbridge) means the affected crates become AGPL-3.0-or-later, which is the
-   owner's decision, made before porting. Each upstream gets its own NOTICE entry and rows in
-   `docs/upstream-sync.md`.
+   writing in `docs/upstream-sync.md`. Sources must be compatible with AGPL-3.0-or-later (for
+   example GPL-3.0 or AGPL-3.0 projects such as Gadgetbridge, or permissive ones); the owner
+   decided on 2026-12-05 that the whole work is AGPL-3.0-or-later. Each upstream gets its own
+   NOTICE entry and rows in `docs/upstream-sync.md`.
+
+## H. Wire safety
+
+Written after v0.1.3 sent Samsung's RF test command as "equalizer"
+(`docs/incidents/2026-12-01-galaxy-rf-test-mode.md`). A wrong byte on a real device can brick it, so
+what we may send is data, checked in production.
+
+1. Every protocol has a production allowlist of the commands it sends and a denylist of commands it
+   must never send, both enforced at the encode path. A command on neither list is refused (fail
+   closed), with a typed error, never a panic. Galaxy: `galaxy/guard.rs`. Sony: `sony/guard.rs`.
+   Nothing: `nothing/guard.rs`. Soundcore: `soundcore/guard.rs`. Bose: `bose/guard.rs`.
+   Fast Pair: `gfps/guard.rs`. Pixel Buds: `pixel/guard.rs`. OPPO family: `oppo/guard.rs`.
+   Cambridge Audio: `cambridge/guard.rs`. Xiaomi and Redmi: `xiaomi/guard.rs`. Sennheiser:
+   `sennheiser/guard.rs`. AirPods and Beats: `airpods/guard.rs`.
+   Edifier: `edifier/guard.rs`.
+   Each new brand adds its own before its first write.
+2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
+   device (rule G). The second source (GalaxyBudsClient, Gadgetbridge,
+   mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
+   a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and
+   `docs/sony-id-audit.md` list every id and its sources.
+3. A new write stays disabled (a typed `Disabled` with a reason shown in the app and CLI) until it
+   is verified on hardware or dual-sourced. Where a second source disagrees or names something
+   else, we do not guess a corrected value: the command stays disabled until a capture settles it.
+4. The guard tests are never loosened, skipped or deleted to get green. Adding a command to an
+   allowlist is a reviewed safety decision in its own change, with the second source named.
+5. A write is confirmed only by a message the device is known to send: an observed capture, or a
+   second source, must show that it answers the read-back on demand after connecting, or which
+   acknowledgement carries the value. v0.1.5 waited for a status the Galaxy Buds Pro never send, so
+   every change that worked was reported as failed. Each brand's session tests cover a device that
+   only acknowledges, one that resends old messages, one that answers late and one that sends
+   updates nobody asked for.
+6. A device is shown as not responding only after it left unanswered a request it is known to answer
+   at any time on a link, shown by a capture or a second source (named in the session's `probe.rs`).
+   Without one, the session has no silence check: a quiet device is connected until the link drops.
+   v0.1.5 asked the Galaxy Buds Pro for a status they never send on request and turned their controls
+   off. No test recording may invent the reply that such a check waits for.

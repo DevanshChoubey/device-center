@@ -6,6 +6,7 @@
 # name: Studio Cans
 # note: hand-written init exchange; frames computed by hand from the upstream framing algorithm; values and support lists are synthetic inputs, not observed (protocol 2.0, firmware 1.2.3, T1 list 28 50 6b, T2 list 32, single 80 percent not charging, Bright 0 2 3 0 -1 1, Ambient voice on level 12); device ACKs carry 1 - seq by symmetry with _encodeAck (not observed)
 # settings-reads: after the noise-control reply the session reads, in our order, voice notifications, DSEE, pause when taken off, auto power off, speak-to-chat, speak-to-chat configuration, paired hosts; upstream `_getCurrentState` (sonySocketV2.js :1383-1474) reads auto power off before the equalizer, DSEE before noise control, then pause, speak-to-chat, the ambient-sound button, the speak-to-chat configuration, voice notifications, the pairing mode and the paired hosts; we do not read the ambient-sound button or the pairing mode (not ported); replies are laid out as sonySocketV2.js reads them (_parseVoiceNotifications, _parseAudioUpsampling, _parsePauseWhenTakenOff, _parseAutomaticPowerOff, _parseSpeakToChatEnable, _parseSpeakToChatConfig, _parseDeviceList), frames computed by hand from the framing algorithm; values are synthetic: voice on, DSEE on, pause on, auto power off when taken off, speak-to-chat off, configuration High/Long, an empty paired-host list (37 02 00 00)
+# wire-safety: removed the exchange for C2 46/03 (turned off by the wire guard, docs/sony-id-audit.md); sequence numbers and checksums recomputed by refit.py
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c
@@ -34,31 +35,27 @@
 130 in 3e 01 01 00 00 00 00 02 3c
 140 in 3e 0c 00 00 00 00 07 67 17 01 01 01 01 0c a1 3c
 140 out 3e 01 01 00 00 00 00 02 3c
-140 out 3e 0e 01 00 00 00 02 46 03 5a 3c
-150 in 3e 01 00 00 00 00 00 01 3c
-150 out 3e 0c 00 00 00 00 02 e6 01 f5 3c
-160 in 3e 0e 01 00 00 00 04 47 03 00 00 5d 3c
-160 out 3e 01 00 00 00 00 00 01 3c
-170 in 3e 01 01 00 00 00 00 02 3c
-170 out 3e 0c 01 00 00 00 02 f6 01 06 3c
-180 in 3e 0c 00 00 00 00 03 e7 01 01 f8 3c
-180 out 3e 01 01 00 00 00 00 02 3c
-190 in 3e 01 00 00 00 00 00 01 3c
-190 out 3e 0c 00 00 00 00 02 26 05 39 3c
-200 in 3e 0c 01 00 00 00 03 f7 01 00 08 3c
-200 out 3e 01 00 00 00 00 00 01 3c
-210 in 3e 01 01 00 00 00 00 02 3c
-210 out 3e 0c 01 00 00 00 02 f6 0c 11 3c
-220 in 3e 0c 00 00 00 00 04 27 05 10 00 4c 3c
-220 out 3e 01 01 00 00 00 00 02 3c
-230 in 3e 01 00 00 00 00 00 01 3c
-230 out 3e 0c 00 00 00 00 02 fa 0c 14 3c
-240 in 3e 0c 01 00 00 00 04 f7 0c 01 01 16 3c
-240 out 3e 01 00 00 00 00 00 01 3c
-250 in 3e 01 01 00 00 00 00 02 3c
-250 out 3e 0e 01 00 00 00 02 36 02 49 3c
-260 in 3e 0c 00 00 00 00 04 fb 0c 01 02 1a 3c
-260 out 3e 01 01 00 00 00 00 02 3c
-270 in 3e 01 00 00 00 00 00 01 3c
-280 in 3e 0e 01 00 00 00 04 37 02 00 00 4c 3c
-280 out 3e 01 00 00 00 00 00 01 3c
+150 out 3e 0c 01 00 00 00 02 e6 01 f6 3c
+170 in 3e 01 00 00 00 00 00 01 3c
+170 out 3e 0c 00 00 00 00 02 f6 01 05 3c
+180 in 3e 0c 01 00 00 00 03 e7 01 01 f9 3c
+180 out 3e 01 00 00 00 00 00 01 3c
+190 in 3e 01 01 00 00 00 00 02 3c
+190 out 3e 0c 01 00 00 00 02 26 05 3a 3c
+200 in 3e 0c 00 00 00 00 03 f7 01 00 07 3c
+200 out 3e 01 01 00 00 00 00 02 3c
+210 in 3e 01 00 00 00 00 00 01 3c
+210 out 3e 0c 00 00 00 00 02 f6 0c 10 3c
+220 in 3e 0c 01 00 00 00 04 27 05 10 00 4d 3c
+220 out 3e 01 00 00 00 00 00 01 3c
+230 in 3e 01 01 00 00 00 00 02 3c
+230 out 3e 0c 01 00 00 00 02 fa 0c 15 3c
+240 in 3e 0c 00 00 00 00 04 f7 0c 01 01 15 3c
+240 out 3e 01 01 00 00 00 00 02 3c
+250 in 3e 01 00 00 00 00 00 01 3c
+250 out 3e 0e 00 00 00 00 02 36 02 48 3c
+260 in 3e 0c 01 00 00 00 04 fb 0c 01 02 1b 3c
+260 out 3e 01 00 00 00 00 00 01 3c
+270 in 3e 01 01 00 00 00 00 02 3c
+280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c
+280 out 3e 01 01 00 00 00 00 02 3c

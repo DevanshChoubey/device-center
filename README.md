@@ -1,7 +1,7 @@
 # device-center (working name)
 
 [![ci](https://github.com/DevanshChoubey/device-center/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DevanshChoubey/device-center/actions/workflows/ci.yml)
-[![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSING.md)
+[![licence: AGPL-3.0-or-later](https://img.shields.io/badge/licence-AGPL--3.0--or--later-blue.svg)](LICENSING.md)
 [![rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)](rust-toolchain.toml)
 
 One open-source desktop app for your personal Bluetooth devices, on Linux, Windows and macOS:
@@ -18,10 +18,10 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 | Area | State |
 | :--- | :--- |
-| `dcx` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (untested on hardware). `dcx scan` and `dcx pair` add a device (Linux only) |
+| `dcx` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (only noise control tried on hardware). `dcx scan` and `dcx pair` add a device, `dcx connect` and `dcx disconnect` connect or disconnect one (Linux only) |
 | Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dcx`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux. See [CHANGELOG.md](CHANGELOG.md) |
-| Samsung Galaxy Buds | Controls for the Buds Pro only, untested on hardware; the other 12 models are recognised and nothing more |
-| Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
+| Samsung Galaxy Buds | Controls for the Buds Pro only, of which noise control was tried on hardware; the other 12 models are recognised and nothing more |
+| Windows and macOS | Bluetooth backends written (WinRT, IOBluetooth) for devices on an RFCOMM link; **unverified until tested on hardware**. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) are Linux only. Adding, connecting and disconnecting devices from device-center are Linux only |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
 
 Brands and roadmap: [docs/brands.md](docs/brands.md).
@@ -64,11 +64,11 @@ The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
 ## Install
 
 Prebuilt binaries are on the [releases page](https://github.com/DevanshChoubey/device-center/releases).
-**Only the Linux builds reach Bluetooth devices**, through a running BlueZ (`bluetoothd`), the
-usual Linux Bluetooth service. The Windows and macOS builds install and open, but cannot reach
-Bluetooth devices yet: the app shows "device-center could not start: device-center reaches
-Bluetooth devices only on Linux so far", and `dcx` prints the same error. Windows and macOS support
-is in progress. What each release supports is listed in [CHANGELOG.md](CHANGELOG.md).
+The Linux builds reach Bluetooth devices through a running BlueZ (`bluetoothd`), the usual Linux
+Bluetooth service. The Windows and macOS builds reach paired devices on an RFCOMM link through the
+system's own Bluetooth (WinRT, IOBluetooth); they are **unverified until tested on hardware**
+(docs/devices.md). On macOS, allow device-center (and the terminal you run `dcx` from) to use
+Bluetooth when asked. What each release supports is listed in [CHANGELOG.md](CHANGELOG.md).
 
 Check any download first: `sha256sum --check --ignore-missing SHA256SUMS` (macOS:
 `shasum -a 256 --check --ignore-missing SHA256SUMS`) must print `OK` for your file.
@@ -148,8 +148,10 @@ the code is tested without a device.
 
 ## Using `dcx` (command line)
 
-`dcx` is the command-line front end (Linux only for now). Stop any other app that holds the
-headphones' control channel first (for example `systemctl --user stop sonyd`).
+`dcx` is the command-line front end (Linux only for now). While the desktop app runs, `dcx`
+asks it instead of Bluetooth, except for `scan`, `pair`, `record`, `--trace-frames` and `--replay`; both
+must be the same version. Stop any other program that holds the headphones' control channel first (for
+example `systemctl --user stop sonyd`).
 
 ```bash
 cargo run -p dc-cli -- list                          # short id, name, model, link
@@ -211,8 +213,11 @@ To report a security problem, see [SECURITY.md](SECURITY.md). Do not open a publ
 
 ## Licence
 
-GPL-3.0-or-later, because device-center ports BudsLink. See [LICENSING.md](LICENSING.md) and
-[NOTICE](NOTICE).
+AGPL-3.0-or-later. device-center ports BudsLink (GPL-3.0-or-later), and some of the Sony and Nothing
+code it ported traces through BudsLink to AGPL-3.0 projects (Gadgetbridge, ear-web and earctl), so
+the whole work is AGPL-3.0-or-later. Releases up to 0.1.6 were labelled GPL-3.0-or-later. The app has
+no network interaction, so the AGPL's network clause has no practical effect. See
+[LICENSING.md](LICENSING.md) and [NOTICE](NOTICE).
 
 device-center is not affiliated with BudsLink or with any headphone manufacturer. Brand and product
 names are trademarks of their owners and are used only to say what works with what.

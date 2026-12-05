@@ -1,0 +1,505 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), soundcoreConfig.js (SoundcoreConfiguration :6-9,
+// vendorUuidForModel :13-15), soundcoreDevice.js (findModelByUuids :43-46, isSoundcore :48-54),
+// soundcoreSocket.js (TX_INTERVAL_MS :17, postConnectInitialization :40-47, :160-167, :183-195),
+// deviceConfigs/Liberty-4-NC.js and deviceConfigs/Liberty-5-Pro.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Soundcore model table, the state layout of a model and detection by UUID.
+//!
+//! Recognition is by UUID only, as upstream `isSoundcore`: the device must list the serial port
+//! UUID and the model's vendor UUID. The name is never used. A vendor UUID with a model code that
+//! is not in the table is not recognised; upstream's fall-back to the first model is not ported.
+
+use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
+
+/// The first 14 bytes of every Soundcore vendor UUID, `0cf12d31-fac3-4553-bd80-d6832e7b`
+/// (`soundcoreConfig.js:11` `SoundcoreVendorUuidPrefix`).
+pub const VENDOR_UUID_PREFIX: [u8; 14] = [
+    0x0c, 0xf1, 0x2d, 0x31, 0xfa, 0xc3, 0x45, 0x53, 0xbd, 0x80, 0xd6, 0x83, 0x2e, 0x7b,
+];
+
+/// The vendor UUID of the model with this code: the prefix, then the two code bytes
+/// (`soundcoreConfig.js:13-15` `vendorUuidForModel`; upstream writes the code as four hex digits,
+/// so `[0x39, 0x47]` is `3947`).
+#[must_use]
+pub fn vendor_uuid(code: [u8; 2]) -> Uuid128 {
+    let mut bytes = [0u8; 16];
+    for (slot, byte) in bytes
+        .iter_mut()
+        .zip(VENDOR_UUID_PREFIX.iter().chain(code.iter()))
+    {
+        *slot = *byte;
+    }
+    Uuid128(bytes)
+}
+
+/// Whether the UUID starts with the Soundcore vendor prefix, whatever model code follows.
+#[must_use]
+pub fn is_vendor_uuid(uuid: &Uuid128) -> bool {
+    uuid.0
+        .iter()
+        .zip(VENDOR_UUID_PREFIX.iter())
+        .all(|(a, b)| a == b)
+}
+
+/// A Soundcore model, one per upstream device config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SoundcoreModelId {
+    /// Soundcore Liberty 4 NC (A3947).
+    Liberty4Nc,
+    /// Soundcore Liberty 5 Pro (A3956).
+    Liberty5Pro,
+}
+
+/// A one-byte on/off setting of the state, each with its own set command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Flag {
+    /// `sound-leak-compensation`.
+    SoundLeakCompensation,
+    /// `gaming-mode`.
+    GamingMode,
+    /// `touch-tone`.
+    TouchTone,
+    /// `surround-sound`.
+    SurroundSound,
+    /// `auto-play-pause`.
+    AutoPlayPause,
+    /// `wearing-tone`.
+    WearingTone,
+    /// `touch-lock`.
+    TouchLock,
+    /// `low-battery-prompt`.
+    LowBatteryPrompt,
+}
+
+/// Where a flag sits in the state body and the command that sets it (`flags` in the config).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlagSlot {
+    /// Which flag.
+    pub flag: Flag,
+    /// Offset of its byte in the `01 01` body.
+    pub offset: usize,
+    /// The set command.
+    pub command: [u8; 2],
+}
+
+/// How a button is pressed, with the id the set command carries (`ButtonId`,
+/// `soundcoreConfig.js:145-150`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Press {
+    /// One tap (wire 2).
+    Single,
+    /// Two taps (wire 0).
+    Double,
+    /// Touch and hold (wire 1).
+    Long,
+    /// Three taps (wire 5).
+    Triple,
+}
+
+/// Which earbud (`ButtonSide`, `soundcoreConfig.js:152-155`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Side {
+    /// The left earbud (wire 0).
+    Left,
+    /// The right earbud (wire 1).
+    Right,
+}
+
+/// One touch gesture: a press on a side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Button {
+    /// The press.
+    pub press: Press,
+    /// The side.
+    pub side: Side,
+}
+
+const fn button(press: Press, side: Side) -> Button {
+    Button { press, side }
+}
+
+/// Offsets into the body of the `01 01` state frame (the config's `*Offset` keys).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateLayout {
+    /// The exact body length the offsets are valid for (`stateBodyLength`).
+    pub body_len: usize,
+    /// Left and right battery levels; charging flags follow (`batteryOffset`).
+    pub battery: usize,
+    /// The case battery level (`caseBatteryOffset`).
+    pub case_battery: usize,
+    /// The 7-byte sound modes block (`soundModesOffset`).
+    pub sound_modes: usize,
+    /// Left firmware string, offset and length (`firmware.version`).
+    pub firmware_left: (usize, usize),
+    /// Right firmware string, offset and length (`firmware.version2`).
+    pub firmware_right: (usize, usize),
+    /// The serial number, offset and length (`serial`). Kept only for the scrubber: it is never
+    /// decoded.
+    pub serial: (usize, usize),
+    /// The multipoint on/off byte (`dualEnabledOffset`).
+    pub dual_enabled: usize,
+    /// The one-byte settings, in upstream's order (`flags`).
+    pub flags: [FlagSlot; 8],
+    /// Auto power off: enabled byte, then a duration index (`autoPowerOff.offset`).
+    pub auto_power_off: usize,
+    /// Volume limit: enabled, dB, refresh rate (`limitHighVolume.offset`).
+    pub limit_volume: usize,
+    /// The touch gestures: 8 pairs of (enabled, action) bytes (`buttons.offset`).
+    pub buttons: usize,
+    /// The noise-control cycle byte (`ambientCycleOffset`).
+    pub ambient_cycle: usize,
+    /// The 71-byte equalizer block (`equalizer.offset`).
+    pub equalizer: usize,
+}
+
+/// When the session may send, as upstream does it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timing {
+    /// Wait after the link opens before the first request; firmware 08.61 drops an earlier one
+    /// (`postConnectInitialization`, `soundcoreSocket.js:40-47`).
+    pub connect_delay_ms: u64,
+    /// The least time between two frames we send (`TX_INTERVAL_MS`, `:17`).
+    pub tx_gap_ms: u64,
+    /// Wait after the LDAC reply before asking for the hosts (`:125`).
+    pub devices_after_ldac_ms: u64,
+    /// Wait after the first state before asking for the hosts when LDAC never answers (`:164`).
+    pub devices_without_ldac_ms: u64,
+    /// How long a reply or read-back is waited for. Ours, the same 5 s the other sessions use.
+    pub reply_wait_ms: u64,
+}
+
+/// The one timing every ported model uses.
+pub const TIMING: Timing = Timing {
+    connect_delay_ms: 100,
+    tx_gap_ms: 250,
+    devices_after_ldac_ms: 100,
+    devices_without_ldac_ms: 1500,
+    reply_wait_ms: 5000,
+};
+
+/// One Soundcore model, translated from its upstream device config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundcoreModel {
+    /// Which model.
+    pub id: SoundcoreModelId,
+    /// The model's name without the brand, as the app shows it.
+    pub name: &'static str,
+    /// The full name upstream uses (`name`).
+    pub upstream_name: &'static str,
+    /// The model code as two bytes (`modelCode`, `3947` is `[0x39, 0x47]`).
+    pub code: [u8; 2],
+    /// The highest bud battery level the device reports (`batteryMaxLevel`).
+    pub battery_max: u8,
+    /// The highest case battery level (`caseBatteryMaxLevel`).
+    pub case_battery_max: u8,
+    /// Where each value sits in the state body.
+    pub layout: StateLayout,
+    /// The auto power off durations in minutes, by index (`autoPowerOff.durations`).
+    pub auto_power_off_minutes: [u16; 4],
+    /// The editable equalizer bands (`equalizer.freqs.length`).
+    pub eq_bands: u8,
+    /// The custom equalizer range in dB, plus or minus (`equalizer.range`).
+    pub eq_range_db: u8,
+    /// The model has LDAC (`ldac`).
+    pub ldac: bool,
+    /// The model has multipoint (`dualConnection`).
+    pub dual_connection: bool,
+    /// The gestures in the order of the state body (`buttons.order`).
+    pub button_order: [Button; 8],
+    /// Timing, see [`Timing`].
+    pub timing: Timing,
+}
+
+const LAYOUT: StateLayout = StateLayout {
+    body_len: 159,
+    battery: 2,
+    case_battery: 139,
+    sound_modes: 126,
+    firmware_left: (6, 5),
+    firmware_right: (11, 5),
+    serial: (16, 16),
+    dual_enabled: 147,
+    flags: [
+        FlagSlot {
+            flag: Flag::SoundLeakCompensation,
+            offset: 141,
+            command: [0x10, 0x86],
+        },
+        FlagSlot {
+            flag: Flag::GamingMode,
+            offset: 143,
+            command: [0x10, 0x85],
+        },
+        FlagSlot {
+            flag: Flag::TouchTone,
+            offset: 144,
+            command: [0x01, 0x83],
+        },
+        FlagSlot {
+            flag: Flag::SurroundSound,
+            offset: 148,
+            command: [0x02, 0x86],
+        },
+        FlagSlot {
+            flag: Flag::AutoPlayPause,
+            offset: 152,
+            command: [0x01, 0x81],
+        },
+        FlagSlot {
+            flag: Flag::WearingTone,
+            offset: 153,
+            command: [0x01, 0x8C],
+        },
+        FlagSlot {
+            flag: Flag::TouchLock,
+            offset: 156,
+            command: [0x04, 0x86],
+        },
+        FlagSlot {
+            flag: Flag::LowBatteryPrompt,
+            offset: 157,
+            command: [0x10, 0x82],
+        },
+    ],
+    auto_power_off: 154,
+    limit_volume: 149,
+    buttons: 109,
+    ambient_cycle: 125,
+    equalizer: 37,
+};
+
+const BUTTON_ORDER: [Button; 8] = [
+    button(Press::Single, Side::Left),
+    button(Press::Single, Side::Right),
+    button(Press::Double, Side::Left),
+    button(Press::Double, Side::Right),
+    button(Press::Long, Side::Left),
+    button(Press::Long, Side::Right),
+    button(Press::Triple, Side::Left),
+    button(Press::Triple, Side::Right),
+];
+
+/// Every ported model, the Liberty 4 NC first (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`).
+/// The two configs differ only in name and model code.
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 2] = [
+    SoundcoreModel {
+        id: SoundcoreModelId::Liberty4Nc,
+        name: "Liberty 4 NC",
+        upstream_name: "Soundcore Liberty 4 NC",
+        code: [0x39, 0x47],
+        battery_max: 5,
+        case_battery_max: 5,
+        layout: LAYOUT,
+        auto_power_off_minutes: [10, 20, 30, 60],
+        eq_bands: 8,
+        eq_range_db: 6,
+        ldac: true,
+        dual_connection: true,
+        button_order: BUTTON_ORDER,
+        timing: TIMING,
+    },
+    SoundcoreModel {
+        id: SoundcoreModelId::Liberty5Pro,
+        name: "Liberty 5 Pro",
+        upstream_name: "Soundcore Liberty 5 Pro",
+        code: [0x39, 0x56],
+        battery_max: 5,
+        case_battery_max: 5,
+        layout: LAYOUT,
+        auto_power_off_minutes: [10, 20, 30, 60],
+        eq_bands: 8,
+        eq_range_db: 6,
+        ldac: true,
+        dual_connection: true,
+        button_order: BUTTON_ORDER,
+        timing: TIMING,
+    },
+];
+
+/// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundcoreMatch {
+    /// The model's table entry.
+    pub model: &'static SoundcoreModel,
+    /// The model's vendor UUID, which is the service the session opens.
+    pub profile: Uuid128,
+}
+
+/// Recognises a Soundcore device by UUID only (`soundcoreDevice.js:43-54` `isSoundcore`): the
+/// device must list the serial port UUID and the vendor UUID of a table model. A vendor UUID
+/// without the serial port is not recognised (upstream: some models have no serial port), and a
+/// vendor UUID with an unknown model code is not either. The name is never used.
+#[must_use]
+pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
+    if !facts.uuids.contains(&SPP_UUID) {
+        return None;
+    }
+    SOUNDCORE_MODELS.iter().find_map(|model| {
+        let profile = vendor_uuid(model.code);
+        facts
+            .uuids
+            .contains(&profile)
+            .then_some(SoundcoreMatch { model, profile })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts<'a>(uuids: &'a [Uuid128], name: Option<&'a str>) -> DeviceFacts<'a> {
+        DeviceFacts {
+            name,
+            modalias: None,
+            uuids,
+        }
+    }
+
+    fn uuid(text: &str) -> Uuid128 {
+        Uuid128::parse(text).unwrap()
+    }
+
+    const COMMANDS: [([u8; 2], usize, Flag); 8] = [
+        ([0x10, 0x86], 141, Flag::SoundLeakCompensation),
+        ([0x10, 0x85], 143, Flag::GamingMode),
+        ([0x01, 0x83], 144, Flag::TouchTone),
+        ([0x02, 0x86], 148, Flag::SurroundSound),
+        ([0x01, 0x81], 152, Flag::AutoPlayPause),
+        ([0x01, 0x8c], 153, Flag::WearingTone),
+        ([0x04, 0x86], 156, Flag::TouchLock),
+        ([0x10, 0x82], 157, Flag::LowBatteryPrompt),
+    ];
+
+    fn assert_entry(m: &SoundcoreModel) {
+        let l = &m.layout;
+        assert_eq!(l.body_len, 159);
+        assert_eq!(l.battery, 2);
+        assert_eq!(l.case_battery, 139);
+        assert_eq!(l.sound_modes, 126);
+        assert_eq!(l.firmware_left, (6, 5));
+        assert_eq!(l.firmware_right, (11, 5));
+        assert_eq!(l.serial, (16, 16));
+        assert_eq!(l.dual_enabled, 147);
+        for (slot, (command, offset, flag)) in l.flags.iter().zip(COMMANDS) {
+            assert_eq!(
+                (slot.command, slot.offset, slot.flag),
+                (command, offset, flag)
+            );
+        }
+        assert_eq!(l.auto_power_off, 154);
+        assert_eq!(l.limit_volume, 149);
+        assert_eq!(l.buttons, 109);
+        assert_eq!(l.ambient_cycle, 125);
+        assert_eq!(l.equalizer, 37);
+        assert_eq!(m.battery_max, 5);
+        assert_eq!(m.case_battery_max, 5);
+        assert_eq!(m.auto_power_off_minutes, [10, 20, 30, 60]);
+        assert_eq!((m.eq_bands, m.eq_range_db), (8, 6));
+        assert!(m.ldac && m.dual_connection);
+        let order: Vec<(Press, Side)> = m.button_order.iter().map(|b| (b.press, b.side)).collect();
+        assert_eq!(
+            order,
+            [
+                (Press::Single, Side::Left),
+                (Press::Single, Side::Right),
+                (Press::Double, Side::Left),
+                (Press::Double, Side::Right),
+                (Press::Long, Side::Left),
+                (Press::Long, Side::Right),
+                (Press::Triple, Side::Left),
+                (Press::Triple, Side::Right),
+            ]
+        );
+        assert_eq!(
+            m.timing,
+            Timing {
+                connect_delay_ms: 100,
+                tx_gap_ms: 250,
+                devices_after_ldac_ms: 100,
+                devices_without_ldac_ms: 1500,
+                reply_wait_ms: 5000,
+            }
+        );
+    }
+
+    // derived-upstream: deviceConfigs/Liberty-4-NC.js:1-71 (offsets, flags with their command
+    // pairs, autoPowerOff durations, buttons.order, equalizer freqs and range), c7d169b; timing
+    // from soundcoreSocket.js:17 (TX_INTERVAL_MS), :42 (100), :125 (100), :164 (1500), c7d169b.
+    #[test]
+    fn liberty_4_nc_entry_is_translated() {
+        let m = &SOUNDCORE_MODELS[0];
+        assert_eq!(m.id, SoundcoreModelId::Liberty4Nc);
+        assert_eq!(m.name, "Liberty 4 NC");
+        assert_eq!(m.upstream_name, "Soundcore Liberty 4 NC");
+        assert_eq!(m.code, [0x39, 0x47]);
+        assert_entry(m);
+    }
+
+    // derived-upstream: deviceConfigs/Liberty-5-Pro.js:1-71, c7d169b (identical to the
+    // Liberty 4 NC but for the name and the model code 3956).
+    #[test]
+    fn liberty_5_pro_entry_is_translated() {
+        let m = &SOUNDCORE_MODELS[1];
+        assert_eq!(m.id, SoundcoreModelId::Liberty5Pro);
+        assert_eq!(m.name, "Liberty 5 Pro");
+        assert_eq!(m.upstream_name, "Soundcore Liberty 5 Pro");
+        assert_eq!(m.code, [0x39, 0x56]);
+        assert_entry(m);
+    }
+
+    // derived-upstream: soundcoreConfig.js:11-15 (vendorUuidForModel) with modelCode '3947' and
+    // '3956' from the two device configs, c7d169b.
+    #[test]
+    fn vendor_uuids() {
+        assert_eq!(
+            vendor_uuid(SOUNDCORE_MODELS[0].code),
+            uuid("0cf12d31-fac3-4553-bd80-d6832e7b3947")
+        );
+        assert_eq!(
+            vendor_uuid(SOUNDCORE_MODELS[1].code),
+            uuid("0cf12d31-fac3-4553-bd80-d6832e7b3956")
+        );
+        assert!(is_vendor_uuid(&uuid(
+            "0cf12d31-fac3-4553-bd80-d6832e7b9999"
+        )));
+        assert!(!is_vendor_uuid(&SPP_UUID));
+    }
+
+    // derived-upstream: soundcoreDevice.js:48-54 (isSoundcore needs SPP and a model UUID), c7d169b.
+    #[test]
+    fn spp_and_vendor_uuid_match() {
+        let vendor = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3947");
+        let found = match_soundcore(&facts(&[SPP_UUID, vendor], None)).unwrap();
+        assert_eq!(found.model.id, SoundcoreModelId::Liberty4Nc);
+        assert_eq!(found.profile, vendor);
+        let pro = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3956");
+        let found = match_soundcore(&facts(&[pro, SPP_UUID], None)).unwrap();
+        assert_eq!(found.model.id, SoundcoreModelId::Liberty5Pro);
+    }
+
+    // derived-upstream: soundcoreDevice.js:51 ("Some Soundcore models share the vendor uuid prefix
+    // but have no serial port"), c7d169b.
+    #[test]
+    fn vendor_uuid_without_spp_is_none() {
+        let vendor = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3947");
+        assert_eq!(match_soundcore(&facts(&[vendor], None)), None);
+    }
+
+    // derived-upstream: soundcoreDevice.js:81-82 falls back to the first model for an unknown
+    // code; we do not port that fall-back (plan call 9), c7d169b.
+    #[test]
+    fn unknown_model_code_is_none() {
+        let other = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3951");
+        assert_eq!(match_soundcore(&facts(&[SPP_UUID, other], None)), None);
+    }
+
+    // derived-upstream: soundcoreDevice.js:43-54 never reads the name, c7d169b.
+    #[test]
+    fn name_alone_is_none() {
+        assert_eq!(
+            match_soundcore(&facts(&[SPP_UUID], Some("Soundcore Liberty 4 NC"))),
+            None
+        );
+    }
+}

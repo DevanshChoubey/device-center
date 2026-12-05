@@ -3,7 +3,7 @@
 use crate::time::Timestamp;
 
 /// Where the connection to a device stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LinkState {
     /// A connection attempt is in progress.
     Connecting,

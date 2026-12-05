@@ -8,9 +8,9 @@
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
 
-use crate::TransportError;
 #[cfg(target_os = "macos")]
-use crate::{BoxFuture, Link, LinkProfile, Transport};
+use crate::{BoxFuture, Link, Transport};
+use crate::{LinkProfile, TransportError};
 #[cfg(target_os = "macos")]
 use dc_transport_macos::{EVENT_CAPACITY, MacBluetooth};
 #[cfg(target_os = "macos")]
@@ -52,7 +52,7 @@ impl Transport for MacTransport {
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            let LinkProfile::Rfcomm { service } = profile;
+            let service = rfcomm_service(profile)?;
             let raw = self
                 .bluetooth
                 .open_rfcomm(addr.0, service.0)
@@ -95,6 +95,25 @@ use dc_transport_macos::{MacError, PnpId, RawDevice, RawEvent};
 
 use crate::modalias::modalias_from_pnp;
 use crate::{BtAddr, PairedDevice, TransportEvent};
+
+/// The RFCOMM service a link profile opens. The other link kinds are refused with a reason for the
+/// user: IOBluetooth has L2CAP and `CoreBluetooth` has GATT, but device-center does not use them
+/// on macOS yet.
+#[cfg_attr(
+    not(any(test, target_os = "macos")),
+    expect(dead_code, reason = "only the macOS transport calls it")
+)]
+pub(crate) fn rfcomm_service(profile: LinkProfile) -> Result<Uuid128, TransportError> {
+    match profile {
+        LinkProfile::Rfcomm { service } => Ok(service),
+        LinkProfile::L2cap { .. } => Err(TransportError::Unsupported {
+            reason: "L2CAP devices are not supported on macOS yet",
+        }),
+        LinkProfile::Gatt { .. } => Err(TransportError::Unsupported {
+            reason: "Bluetooth LE (GATT) devices are not supported on macOS yet",
+        }),
+    }
+}
 
 /// Maps a macOS error to the transport's error. Text is fixed English, never an OS string.
 #[cfg_attr(
@@ -193,6 +212,32 @@ pub(crate) fn to_event(e: RawEvent) -> TransportEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Both texts are this build's own wording, not from a document: the spec's macOS row lists
+    // IOBluetooth L2CAP and CoreBluetooth GATT as available, and device-center does not use them
+    // yet. Both are refusals, never a retryable error.
+    #[test]
+    fn only_rfcomm_links_open_and_the_others_are_refused_with_a_reason() {
+        let service = Uuid128([7; 16]);
+        assert_eq!(rfcomm_service(LinkProfile::Rfcomm { service }), Ok(service));
+        assert_eq!(
+            rfcomm_service(LinkProfile::L2cap { psm: 0x1001 }),
+            Err(TransportError::Unsupported {
+                reason: "L2CAP devices are not supported on macOS yet"
+            })
+        );
+        assert_eq!(
+            rfcomm_service(LinkProfile::Gatt {
+                manufacturer: 1,
+                notify: Uuid128([1; 16]),
+                write: Uuid128([2; 16]),
+                discover: true,
+            }),
+            Err(TransportError::Unsupported {
+                reason: "Bluetooth LE (GATT) devices are not supported on macOS yet"
+            })
+        );
+    }
 
     #[test]
     fn raw_device_maps_with_modalias_and_sorted_uuids() {

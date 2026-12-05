@@ -11,31 +11,34 @@ use egui::{
     WidgetInfo, WidgetType, pos2, vec2,
 };
 
-use super::Intent;
 use super::galaxy_sub::write_line;
-use super::headphones::{FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, footnote_of};
+use super::headphones::{
+    FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, disconnect_row, footnote_of,
+};
+use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
-use crate::route::Route;
+use crate::route::{Route, SubPage};
 use crate::theme::color::{Mix, mix};
 use crate::theme::size::{
     GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS, RANGE_MARGIN, RANGE_THUMB,
     SLIDER_ROW_GAP, SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
+    STATUS_LINE_PAD_BOTTOM,
 };
 use crate::theme::text::{HERO_MODEL, HERO_NAME, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::{GALAXY_TONE, Palette};
 use crate::view::device::{art_for, display_name, model_label};
-use crate::view::galaxy::GalaxyStatus;
 use crate::view::galaxy::page::{AmbView, AncView, GalaxyPage, HeroView, ModeGroup, page};
-use crate::view::headphones::{BannerTone, hero_is_off, hero_tone};
+use crate::view::galaxy::{GalaxyStatus, WriteLine};
+use crate::view::headphones::{hero_is_off, hero_tone};
+use crate::view::loading::more_row_width;
 use crate::view::time::Now;
-use crate::widgets::banner::{BannerKind, banner};
-use crate::widgets::battery::batteries;
+use crate::widgets::battery::batteries_with;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::modes::{ModesOutcome, modes_galaxy};
-use crate::widgets::row::{RowSpec, row, row_act, row_with};
+use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
 use crate::widgets::slider::{RangeOutcome, range, slider_row_columns};
 use crate::widgets::{faded, galley, half_leading_lift, radius};
@@ -84,21 +87,21 @@ pub fn show(
 ) -> Option<Intent> {
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let view = page(device, &core.writes, &now)?;
+    let view = page(device, &core.writes, &now, core.link_request(device.id))?;
     ui.push_id(("galaxy", device.id), |ui| {
         hero(ui, core, device, &view.hero, view.status, svgs, pal);
-        if let Some(note) = &view.banner {
-            let kind = match note.tone {
-                BannerTone::Warn => BannerKind::Warn,
-                BannerTone::Info => BannerKind::Info,
-                BannerTone::Err => BannerKind::Err,
-            };
-            banner(ui, kind, &note.bold, &note.rest, svgs, pal);
+        let open = view
+            .banner
+            .as_ref()
+            .and_then(|n| note_banner(ui, core, device.id, n, svgs, pal));
+        bluetooth_error(ui, core, svgs, pal);
+        if view.hero.loading {
+            return open.or(loading_page(ui, core, device, svgs, pal));
         }
         if view.status != GalaxyStatus::Ready {
             // The mock's `gs`: the About group and Forget only (:1076).
-            super::galaxy_sub::gs_about(ui, device, svgs, pal);
-            return forget(ui, core, device, svgs, pal);
+            super::galaxy_sub::gs_about(ui, device, false, svgs, pal);
+            return open.or(forget(ui, core, device, svgs, pal));
         }
         let tone = hero_tone(core.devices(), device);
         let mut intent = None;
@@ -111,10 +114,85 @@ pub fn show(
         if let Some(text) = &view.footnote {
             footnote_of(ui, text, pal);
         }
-        intent.or(go).or(gone)
+        open.or(intent).or(go).or(gone)
     })
     .inner
 }
+
+/// The Connecting page below the banner (design/mock/index.html:1117-1123, commit c447411): every
+/// group is a placeholder until the earbuds answer. Changes are off, so it returns no write.
+fn loading_page(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    group_title(ui, "Earbuds", pal);
+    group(ui, pal, |ui| {
+        for title in ["Left earbud", "Right earbud"] {
+            let spec = RowSpec {
+                icon: None,
+                title,
+                sub: None,
+                value: None,
+                chevron: false,
+                danger: false,
+            };
+            row_loading(ui, svgs, &spec, RowLoading::Value(EARBUD_WIDTH), pal);
+        }
+    });
+    group_title(ui, "Listening mode", pal);
+    group(ui, pal, |ui| {
+        // A snapshot from before the first read has no mode list; the Galaxy models' lists are
+        // Noise Cancelling, Ambient and Off (design/mock/index.html:548, :555, :570).
+        let count = match device.listening_modes.len() {
+            0 => GALAXY_MODE_COUNT,
+            n => n,
+        };
+        modes_loading(ui, count, false, pal);
+    });
+    group_title(ui, "More", pal);
+    group(ui, pal, |ui| {
+        for (page, icon, color, title) in [
+            (SubPage::GalaxyNoise, Icon::Nc, NOISE_COLOR, "Noise Control"),
+            (SubPage::GalaxySound, Icon::Sound, SOUND_COLOR, "Sound"),
+            (
+                SubPage::GalaxyAmbient,
+                Icon::Ambient,
+                AMBIENT_COLOR,
+                "Ambient Sound",
+            ),
+            (
+                SubPage::GalaxyControls,
+                Icon::Hand,
+                CONTROLS_COLOR,
+                "Controls & Gestures",
+            ),
+        ] {
+            let spec = RowSpec {
+                icon: Some((icon, color)),
+                title,
+                sub: None,
+                value: None,
+                chevron: true,
+                danger: false,
+            };
+            let width = more_row_width(page);
+            row_loading(ui, svgs, &spec, RowLoading::Sub(width), pal);
+        }
+    });
+    super::galaxy_sub::gs_about(ui, device, true, svgs, pal);
+    let gone = forget(ui, core, device, svgs, pal);
+    footnote_of(ui, "Changes are off until the earbuds answer.", pal);
+    gone
+}
+
+/// The modes of a Galaxy model, for the strip placeholder before they are known.
+const GALAXY_MODE_COUNT: usize = 3;
+
+/// The width of an earbud's wear value block (`skValueRow("Left earbud", 90)`, :1120).
+const EARBUD_WIDTH: f32 = 90.0;
 
 /// "Earbuds": one row per earbud (mock :1047-1048).
 fn earbuds(ui: &mut Ui, view: &GalaxyPage, svgs: &mut Svgs, pal: &Palette) {
@@ -231,11 +309,14 @@ fn listening(
                 AmbView::Missing(why) => missing_row(ui, "Ambient level", why, svgs, pal),
             }
         }
-        if (mode.anc.is_some() || mode.amb.is_some())
-            && write_line(ui, &mode.line, mode.line_enabled, pal)
-            && let Some(retry) = mode.line_retry
-        {
-            ask(retry);
+        if mode.anc.is_some() || mode.amb.is_some() {
+            let again = write_line(ui, &mode.line, mode.line_enabled, pal);
+            if !matches!(mode.line, WriteLine::None) {
+                ui.add_space(STATUS_LINE_PAD_BOTTOM);
+            }
+            if let (true, Some(retry)) = (again, mode.line_retry) {
+                ask(retry);
+            }
         }
     });
     intent
@@ -271,12 +352,18 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
     let width = ui.available_width();
     let shown = i8::try_from(level).unwrap_or(0);
     let text = format!("{level} of 3");
-    let value = galley(ui, &text, ROW_VALUE, pal.text_2, f32::INFINITY);
+    let value = galley(ui, &text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let columns = slider_row_columns(
         width - 2.0 * SLIDER_ROW_PAD_X,
         value.size().x.max(WIDE_VALUE),
     );
-    let label = galley(ui, "Ambient level", SLIDER_LABEL, pal.text_2, columns.label);
+    let label = galley(
+        ui,
+        "Ambient level",
+        SLIDER_LABEL,
+        pal.text_2a,
+        columns.label,
+    );
     let content = label.size().y.max(value.size().y);
     let (rect, _) = ui.allocate_exact_size(
         vec2(width, SLIDER_ROW_PAD_TOP + content + SLIDER_ROW_PAD_BOTTOM),
@@ -292,7 +379,7 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
         Rect::from_min_size(label_at, label.size()),
         "Ambient level",
     );
-    ui.painter().galley(label_at, label, pal.text_2);
+    ui.painter().galley(label_at, label, pal.text_2a);
     let at = pos2(right - value.size().x, middle - value.size().y / 2.0);
     named_text(
         ui,
@@ -300,7 +387,7 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
         Rect::from_min_size(at, value.size()),
         &text,
     );
-    ui.painter().galley(at, value, pal.text_2);
+    ui.painter().galley(at, value, pal.text_2a);
     let track_left = left + columns.label + SLIDER_ROW_GAP + RANGE_MARGIN;
     let slider = Rect::from_min_max(
         pos2(track_left, middle - RANGE_THUMB / 2.0),
@@ -476,16 +563,17 @@ fn hero_text(
         &*ui,
         &model_label(device),
         HERO_MODEL,
-        pal.text_2,
+        pal.text_2a,
         text_width,
     );
     let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
     model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
-    ui.painter().galley(model_rect.min, model, pal.text_2);
+    ui.painter().galley(model_rect.min, model, pal.text_2a);
     ui.add_space(HERO_ROW_GAP);
     fresh(ui, &view.fresh, true, pal);
     ui.add_space(HERO_ROW_GAP);
-    batteries(ui, &view.batteries, svgs, pal);
+    let loading = view.batteries_loading.clone();
+    batteries_with(ui, &view.batteries, &loading, svgs, pal);
 }
 
 /// The hero's background: the tone's 14% over the card, two radial glows and a border
@@ -549,7 +637,9 @@ fn forget(
     };
     let enabled = !pending;
     let mut clicked = false;
+    let mut disconnect = None;
     group(ui, pal, |ui| {
+        disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
             title: FORGET_TITLE,
@@ -560,5 +650,5 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    (clicked && enabled).then_some(Intent::OpenForget(device.id))
+    disconnect.or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }

@@ -26,7 +26,9 @@
   --card: #ffffff;
   --text: #12141b;
   --text-2: rgba(18, 20, 27, 0.6);
-  --text-3: rgba(18, 20, 27, 0.36);
+  --text-3: rgba(18, 20, 27, 0.36);   /* legacy values, pinned by crates/dc-app/tests/tokens.rs until the screen PR */
+  --text-2a: rgba(18, 20, 27, 0.66);  /* contrast-safe replacements, used by every rule (P0-5) */
+  --text-3a: rgba(18, 20, 27, 0.54);
   --sep: rgba(18, 20, 27, 0.07);
   --fill: rgba(18, 20, 27, 0.06);
   --fill-2: rgba(18, 20, 27, 0.12);
@@ -34,6 +36,16 @@
   --green: #22b455;
   --orange: #f08a00;
   --red: #e5372d;
+  /* Contrast-safe text and ink tokens (UX review P0-5; ratios in NOTES.md). The fills above stay for dots, bars,
+     icons and tints; text and filled-button labels use these. */
+  --orange-text: #8f4b00;
+  --red-text: #c62d24;
+  --green-text: #0f6b34;
+  --on-accent: #ffffff;   /* label on a primary button (--accent fill) */
+  --on-tone: #14163a;     /* label on the selected mode, any device tone, both themes */
+  --on-orange: #1f1100;   /* label on an orange fill (Home badge) */
+  --on-status: #ffffff;   /* label or glyph on a --red-text or --green-text fill */
+  --focus: var(--accent); /* keyboard focus ring: 2 pt, 2 pt offset */
   --shadow: 0 40px 100px rgba(10, 12, 40, 0.45), 0 8px 24px rgba(10, 12, 40, 0.2);
   --float: 0 12px 40px rgba(10, 12, 40, 0.14), inset 0 1px 0 var(--glass-hi);
   --tone: var(--accent);
@@ -50,6 +62,8 @@
   --text: #f3f4f8;
   --text-2: rgba(236, 238, 246, 0.62);
   --text-3: rgba(236, 238, 246, 0.36);
+  --text-2a: rgba(236, 238, 246, 0.8);
+  --text-3a: rgba(236, 238, 246, 0.54);
   --sep: rgba(255, 255, 255, 0.07);
   --fill: rgba(255, 255, 255, 0.07);
   --fill-2: rgba(255, 255, 255, 0.14);
@@ -57,6 +71,11 @@
   --green: #3ddc6f;
   --orange: #ffaa33;
   --red: #ff5a50;
+  --orange-text: #ffaa33;
+  --red-text: #ff5a50;
+  --green-text: #3ddc6f;
+  --on-accent: #14163a;
+  --on-status: #14163a;
   --shadow: 0 40px 100px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
   --float: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 var(--glass-hi);
 }
@@ -68,7 +87,11 @@ body {
   min-height: 100vh; padding: 32px; gap: 28px;
 }
 button { font: inherit; color: inherit; }
-button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* P0-4: one ring for every focusable control: 2 pt --focus, 2 pt offset, keyboard focus only (:focus-visible).
+   !important so the pending dashed outlines and the slider's outline:none cannot hide it. */
+:focus-visible { outline: 2px solid var(--focus) !important; outline-offset: 2px !important; }
+.group:has(:focus-visible) { overflow: visible; }   /* the group clips its rows; let the ring show */
+.row:focus-visible { border-radius: 16px; }
 .hidden { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 0s !important; } }
 
@@ -76,7 +99,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .window {
   width: 1140px; height: 780px; background: var(--window); border-radius: 26px;
   backdrop-filter: blur(60px) saturate(1.6); -webkit-backdrop-filter: blur(60px) saturate(1.6);
-  box-shadow: var(--shadow); display: grid; grid-template-columns: 272px 1fr; overflow: hidden;
+  box-shadow: var(--shadow); display: grid; grid-template-columns: 272px 1fr; grid-template-rows: minmax(0, 1fr); overflow: hidden;
   position: relative; flex-shrink: 0;
 }
 .sidebar {
@@ -85,17 +108,33 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
   backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8);
 }
 .titlebar { height: 46px; display: flex; align-items: center; padding: 0 16px; gap: 8px; flex-shrink: 0; }
+/* Window chrome follows the OS (P0-1, proposed). One element per variant, last in the DOM so the window buttons
+   come last in the tab order and are never the first Tab stop. The title bar itself is not focusable. */
+.winctl { position: absolute; z-index: 30; display: none; }
+body[data-chrome="mac"] .winctl.mac { display: flex; left: 26px; top: 27px; gap: 8px; }
+body[data-chrome="right"] .winctl.right { display: flex; right: 14px; top: 10px; gap: 2px; padding: 2px; border-radius: 999px;
+  background: var(--glass); border: 1px solid var(--line); box-shadow: var(--float);
+  backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8); }
+/* macOS traffic-light sizes (also read by crates/dc-app/tests/tokens.rs as .dots) */
 .dots { display: flex; gap: 8px; }
 .dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
-.dots i:nth-child(1) { background: #ff5f57; } .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
+.winctl.mac button { width: 12px; height: 12px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
+.winctl.mac button:nth-child(1) { background: #ff5f57; } .winctl.mac button:nth-child(2) { background: #febc2e; } .winctl.mac button:nth-child(3) { background: #28c840; }
+.winctl.right button { width: 40px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--text); cursor: pointer; display: grid; place-items: center; }
+.winctl.right button:hover { background: var(--fill-2); }
+.winctl.right button.close:hover { background: var(--red-text); color: var(--on-status); }
+.winctl.right svg { width: 12px; height: 12px; }
+body[data-chrome="right"] .content { padding-top: 54px; }
+body[data-chrome="right"] .main-bar:not(:empty) + .content { padding-top: 64px; }
+body[data-chrome="right"] .main-bar { right: 170px; }
 .search {
   margin: 2px 12px 8px; height: 32px; border-radius: 999px; background: var(--fill); display: flex;
-  align-items: center; gap: 7px; padding: 0 12px; color: var(--text-3);
+  align-items: center; gap: 7px; padding: 0 12px; color: var(--text-2a);
 }
 .search svg { width: 14px; height: 14px; }
 .nav { overflow-y: auto; padding: 0 8px 12px; flex: 1; }
-.nav-label { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-2); padding: 18px 10px 6px; }
-.nav-label small { font-weight: 500; color: var(--text-3); font-size: 11.5px; }
+.nav-label { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-2a); padding: 18px 10px 6px; }
+.nav-label small { font-weight: 500; color: var(--text-2a); font-size: 11.5px; }
 .nav-item {
   display: flex; align-items: center; gap: 11px; min-height: 52px; padding: 6px 10px 6px 7px; border-radius: 16px;
   cursor: pointer; border: 0; background: none; width: 100%; text-align: left; transition: background .15s;
@@ -112,20 +151,20 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
   background: color-mix(in srgb, var(--tone) 26%, transparent); color: color-mix(in srgb, var(--tone) 65%, var(--text));
 }
 .nav-chip svg { width: 17px; height: 17px; }
-.nav-avatar .bolt { position: absolute; right: -1px; bottom: -1px; width: 15px; height: 15px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; }
+.nav-avatar .bolt { position: absolute; right: -1px; bottom: -1px; width: 15px; height: 15px; border-radius: 50%; background: var(--green-text); color: var(--on-status); display: grid; place-items: center; }
 .nav-avatar .bolt svg { width: 10px; height: 10px; }
 .nav-text { flex: 1; min-width: 0; line-height: 1.25; }
 .nav-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; font-weight: 600; font-size: 13.5px; }
-.nav-sub { font-size: 11.5px; color: var(--text-2); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-sub { font-size: 11.5px; color: var(--text-2a); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav-sub b { font-weight: 600; color: var(--text); }
-.nav-sub.warn { color: var(--orange); }
+.nav-sub.warn { color: var(--orange-text); }
 .nav-item.dim { --tone: #8b90a0; }
-.nav-item.dim .nav-name { color: var(--text-2); font-weight: 500; }
-.nav-item.dim .nav-sub b { color: var(--text-2); font-weight: 500; }
+.nav-item.dim .nav-name { color: var(--text-2a); font-weight: 500; }
+.nav-item.dim .nav-sub b { color: var(--text-2a); font-weight: 500; }
 .nav-home { min-height: 40px; padding-left: 12px; }
 .nav-home .nav-chip { width: 28px; height: 28px; background: var(--fill); color: var(--text); }
 .nav-home.active { --tone: var(--accent); }
-.nav-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--orange); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.nav-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--orange); color: var(--on-orange); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
 .sidebar-foot { padding: 10px; display: flex; gap: 8px; }
 .add-btn {
   flex: 1; height: 38px; border-radius: 999px; border: 1px solid var(--line); cursor: pointer; font-weight: 600;
@@ -133,7 +172,7 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 }
 .add-btn:hover, .gear-btn:hover { background: var(--fill-2); }
 .add-btn svg { width: 16px; height: 16px; }
-.gear-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--fill); cursor: pointer; display: grid; place-items: center; color: var(--text-2); }
+.gear-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--fill); cursor: pointer; display: grid; place-items: center; color: var(--text-2a); }
 .gear-btn svg { width: 18px; height: 18px; }
 .add-btn.active, .gear-btn.active { background: color-mix(in srgb, var(--accent) 25%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text); }
 
@@ -154,11 +193,12 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .main-title { font-size: 13px; font-weight: 600; }
 .content { overflow-y: auto; flex: 1; padding: 22px 28px 48px; }
 .content-inner { max-width: 700px; margin: 0 auto; }
+.content-inner.home { max-width: 760px; }
 .main-bar:not(:empty) + .content { padding-top: 64px; }
 
 /* ---------- Building blocks ---------- */
 .group-title { font-family: var(--display); font-size: 17px; font-weight: 650; letter-spacing: -0.01em; margin: 30px 6px 10px; }
-.group { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
+.group { container: grp / inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
 .row { display: flex; align-items: center; gap: 14px; min-height: 54px; padding: 10px 16px; position: relative; }
 .row + .row::before { content: ""; position: absolute; top: 0; right: 16px; left: 60px; border-top: 1px solid var(--sep); }
 .row.plain + .row.plain::before, .row.noicon + .row::before, .row + .row.noicon::before { left: 16px; }
@@ -171,11 +211,11 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 .row-icon svg { width: 16px; height: 16px; }
 .row-main { flex: 1; min-width: 0; }
 .row-title { display: block; font-size: 13.5px; font-weight: 500; }
-.row-sub { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
-.row-value { color: var(--text-2); }
-.chev { width: 12px; height: 12px; color: var(--text-3); flex-shrink: 0; }
-.danger { color: var(--red); }
-.footnote { font-size: 12px; color: var(--text-2); margin: 9px 16px 0; line-height: 1.45; }
+.row-sub { display: block; font-size: 12px; color: var(--text-2a); margin-top: 2px; line-height: 1.35; }
+.row-value { color: var(--text-2a); }
+.chev { width: 12px; height: 12px; color: var(--text-3a); flex-shrink: 0; }
+.danger { color: var(--red-text); }
+.footnote { font-size: 12px; color: var(--text-2a); margin: 9px 16px 0; line-height: 1.45; }
 
 .switch { width: 44px; height: 26px; border-radius: 13px; background: var(--fill-2); position: relative; border: 0; cursor: pointer; flex-shrink: 0; transition: background .2s; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); transition: left .2s; }
@@ -186,8 +226,8 @@ button:focus-visible, [data-go]:focus-visible { outline: 2px solid var(--accent)
 
 .btn { height: 32px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--fill); cursor: pointer; font-weight: 600; transition: background .15s; }
 .btn:hover { background: var(--fill-2); }
-.btn.primary { background: var(--accent); color: #fff; }
-.btn.red { background: var(--red); color: #fff; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.red { background: var(--red-text); color: var(--on-status); }
 .btn.small { height: 26px; padding: 0 12px; font-size: 12px; }
 
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 3px; background: var(--fill-2); outline: none; }
@@ -196,10 +236,10 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 input[type=range]:disabled { opacity: .4; }
 
 /* Freshness capsule (rule A2) */
-.fresh { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); }
+.fresh { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2a); }
 .fresh i { width: 7px; height: 7px; border-radius: 50%; display: block; background: var(--text-3); flex-shrink: 0; }
 .fresh.live i { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent); }
-.fresh.stale { color: var(--orange); }
+.fresh.stale { color: var(--orange-text); }
 .fresh.stale i { background: var(--orange); }
 .fresh.off i { background: transparent; border: 1.5px solid var(--text-3); }
 
@@ -219,25 +259,25 @@ input[type=range]:disabled { opacity: .4; }
 .hero-art svg { width: 100%; height: 100%; }
 .hero.off .hero-art { opacity: .55; }
 .hero-name { font-family: var(--display); font-size: 36px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; }
-.hero-model { color: var(--text-2); font-size: 14px; margin-top: -4px; }
+.hero-model { color: var(--text-2a); font-size: 14px; margin-top: -4px; }
 .hero .fresh {
   justify-self: start; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--glass);
   border: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: var(--text);
 }
-.hero .fresh.stale { color: var(--orange); }
+.hero .fresh.stale { color: var(--orange-text); }
 .batteries { display: flex; gap: 14px; margin-top: 10px; }
 .batt { flex: 1; max-width: 150px; min-width: 0; }
 .batt-num { font-family: var(--display); font-size: 40px; font-weight: 300; letter-spacing: -0.04em; line-height: 1; display: flex; align-items: baseline; gap: 4px; }
-.batt-num small { font-size: 17px; font-weight: 500; color: var(--text-2); letter-spacing: 0; }
+.batt-num small { font-size: 17px; font-weight: 500; color: var(--text-2a); letter-spacing: 0; }
 .batt-num .bolt { width: 16px; height: 16px; color: var(--green); align-self: center; }
-.batt-num.unknown { color: var(--text-3); }
+.batt-num.unknown { color: var(--text-3a); }
 .batt-bar { height: 5px; border-radius: 3px; background: var(--fill-2); margin: 10px 0 7px; overflow: hidden; }
 .batt-bar b { display: block; height: 100%; border-radius: 3px; background: var(--green); }
 .batt-bar b.mid { background: var(--orange); }
 .batt-bar b.low { background: var(--red); }
 .batt-bar b.old { background: var(--text-3); }
-.batt-label { font-size: 12px; color: var(--text-2); }
-.batt.stale .batt-num { color: var(--text-2); }
+.batt-label { font-size: 12px; color: var(--text-2a); }
+.batt.stale .batt-num { color: var(--text-2a); }
 
 .banner {
   display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 18px; margin-top: 14px;
@@ -245,9 +285,9 @@ input[type=range]:disabled { opacity: .4; }
 }
 .banner svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; }
 .banner.warn { background: color-mix(in srgb, var(--orange) 12%, var(--surface)); border-color: color-mix(in srgb, var(--orange) 30%, transparent); }
-.banner.warn svg { color: var(--orange); }
-.banner.info svg { color: var(--text-2); }
-.banner.err svg { color: var(--red); }
+.banner.warn svg { color: var(--orange-text); }
+.banner.info svg { color: var(--text-2a); }
+.banner.err svg { color: var(--red-text); }
 .banner .grow { flex: 1; }
 .banner b { font-weight: 600; }
 
@@ -258,26 +298,28 @@ input[type=range]:disabled { opacity: .4; }
 }
 .mode {
   border: 0; background: none; border-radius: 999px; height: 46px; cursor: pointer; position: relative;
-  display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-2); transition: background .2s, color .2s;
+  display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-2a); transition: background .2s, color .2s;
+  overflow: hidden; padding: 0 10px; min-width: 0;   /* each segment centres its own content in its own equal cell and clips at the cell (P0-7) */
 }
 .mode:hover { color: var(--text); }
-.mode svg { width: 20px; height: 20px; }
-.mode span { font-size: 13px; font-weight: 600; min-width: 0; line-height: 1.15; text-align: center; }
-.mode.on { background: var(--tone); color: #fff; box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); }
+.mode svg { width: 20px; height: 20px; flex-shrink: 0; }
+.mode span { font-size: 13px; font-weight: 600; min-width: 0; line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container grp (max-width: 640px) { .modes:not(.six) .mode svg { display: none; } }   /* under 640 pt of content: no icons, one-line labels */
+.mode.on { background: var(--tone); color: var(--on-tone); box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); }
 .mode.pending { outline: 2px dashed var(--tone); outline-offset: -3px; color: var(--text); }
 .mode .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tone); border-right-color: transparent; animation: spin .8s linear infinite; }
 .mode:disabled { cursor: default; opacity: .45; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.mode-status { padding: 0 20px 14px; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 8px; min-height: 18px; }
-.mode-status.err { color: var(--red); }
+.mode-status { padding: 0 20px 14px; font-size: 12px; color: var(--text-2a); display: flex; align-items: center; gap: 8px; min-height: 18px; }
+.mode-status.err { color: var(--red-text); }
 .slider-row { display: flex; align-items: center; gap: 14px; padding: 6px 16px 16px; }
-.slider-row .lbl { font-size: 12.5px; color: var(--text-2); width: 100px; }
-.slider-row .val { width: 28px; text-align: right; color: var(--text-2); }
+.slider-row .lbl { font-size: 12.5px; color: var(--text-2a); width: 100px; }
+.slider-row .val { width: 28px; text-align: right; color: var(--text-2a); }
 
 /* ---------- Home ---------- */
 .home-head { padding: 26px 4px 0; }
 .home-head h1 { font-family: var(--display); font-size: 34px; font-weight: 700; margin: 0; letter-spacing: -0.03em; }
-.home-head p { margin: 4px 0 0; color: var(--text-2); font-size: 14px; }
+.home-head p { margin: 4px 0 0; color: var(--text-2a); font-size: 14px; }
 .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .card {
   border-radius: 24px; padding: 18px; cursor: pointer; display: flex; gap: 16px; align-items: center; text-align: left;
@@ -293,49 +335,50 @@ input[type=range]:disabled { opacity: .4; }
 .card.off .card-art { opacity: .5; filter: none; }
 .card-main { flex: 1; min-width: 0; }
 .card-name { font-family: var(--display); font-weight: 650; font-size: 16px; letter-spacing: -0.01em; display: block; }
-.card-mode { color: var(--text-2); font-size: 12.5px; display: block; margin-top: 2px; }
+.card-mode { color: var(--text-2a); font-size: 12.5px; display: block; margin-top: 2px; }
 .card .fresh { margin-top: 8px; font-size: 11.5px; }
 .minibatt { display: flex; gap: 12px; margin-top: 9px; }
-.mb { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
+.mb { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2a); }
 .mb-bar { width: 24px; height: 11px; border-radius: 4px; border: 1.5px solid var(--text-3); padding: 1px; position: relative; }
 .mb-bar::after { content: ""; position: absolute; right: -4px; top: 2.5px; width: 2px; height: 3px; border-radius: 0 1px 1px 0; background: var(--text-3); }
 .mb-bar b { display: block; height: 100%; border-radius: 2px; background: var(--green); }
 .mb-bar b.low { background: var(--red); }
 .mb-bar b.mid { background: var(--orange); }
+.mb.unk { color: var(--text-2a); white-space: nowrap; }
 .mb strong { color: var(--text); font-weight: 600; }
 .mb-bar b.old { background: var(--text-3); }
-.minibatt.stale .mb strong { color: var(--text-2); font-weight: 500; }
+.minibatt.stale .mb strong { color: var(--text-2a); font-weight: 500; }
 
 /* ---------- Sub pages ---------- */
 .eq { display: flex; justify-content: space-between; gap: 6px; padding: 22px 20px 10px; height: 230px; }
 .eq-band { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; }
 .eq-band input { writing-mode: vertical-lr; direction: rtl; width: 6px; height: 150px; }
-.eq-band span { font-size: 11px; color: var(--text-2); }
+.eq-band span { font-size: 11px; color: var(--text-2a); }
 .eq-band b { font-size: 12px; font-weight: 600; }
 .seg { display: inline-flex; background: var(--fill); border-radius: 999px; padding: 3px; }
 .seg button { border: 0; background: none; padding: 5px 14px; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 500; }
 .seg button.on { background: var(--card); box-shadow: 0 2px 8px rgba(0,0,0,.15); font-weight: 600; }
 .metric { display: flex; align-items: baseline; gap: 5px; }
 .metric b { font-family: var(--display); font-size: 30px; font-weight: 300; letter-spacing: -0.03em; }
-.metric span { color: var(--text-2); }
+.metric span { color: var(--text-2a); }
 .metrics { display: grid; grid-template-columns: repeat(3, 1fr); }
 .metrics > div { padding: 16px; }
 .metrics > div + div { border-left: 1px solid var(--sep); }
-.metrics .k { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+.metrics .k { font-size: 12px; color: var(--text-2a); display: flex; align-items: center; gap: 6px; }
 .metrics .k svg { width: 13px; height: 13px; }
 .spark { width: 100%; height: 34px; margin-top: 6px; }
 
 /* ---------- Dialog ---------- */
 .scrim { position: absolute; inset: 0; background: rgba(5,6,15,.35); display: grid; place-items: center; z-index: 20; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .dialog { width: 380px; background: var(--window); border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--shadow); padding: 26px 24px 20px; text-align: center; backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8); }
-.dialog-icon { width: 58px; height: 58px; margin: 0 auto 12px; color: var(--orange); }
+.dialog-icon { width: 58px; height: 58px; margin: 0 auto 12px; color: var(--orange-text); }
 .dialog-icon svg { width: 100%; height: 100%; }
 .dialog h2 { font-family: var(--display); font-size: 18px; letter-spacing: -0.01em; margin: 0 0 6px; }
-.dialog p { margin: 0 0 10px; color: var(--text-2); line-height: 1.5; }
+.dialog p { margin: 0 0 10px; color: var(--text-2a); line-height: 1.5; }
 .facts { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; margin: 14px 0 16px; }
 .facts div { display: flex; justify-content: space-between; gap: 10px; padding: 9px 14px; font-size: 12.5px; }
 .facts div + div { border-top: 1px solid var(--sep); }
-.facts span { color: var(--text-2); }
+.facts span { color: var(--text-2a); }
 .dialog-actions { display: flex; gap: 8px; }
 .dialog-actions .btn { flex: 1; height: 38px; }
 
@@ -360,20 +403,20 @@ input[type=range]:disabled { opacity: .4; }
 .tray .modes.many .mode svg { display: none; }
 .tray-foot { border-top: 1px solid var(--sep); margin-top: 6px; padding: 10px 10px 4px; display: flex; justify-content: space-between; }
 .tray-foot button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; padding: 0; }
-.tray-off { color: var(--text-2); font-size: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; }
+.tray-off { color: var(--text-2a); font-size: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; }
 .tray-off .card-art { width: 28px; height: 28px; opacity: .5; filter: none; }
 
 /* ---------- Galaxy Buds and pairing additions (proposed, not yet approved) ---------- */
-.tag { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--fill); color: var(--text-2); white-space: nowrap; }
-.tag.ok { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green); }
-.tag.warn { background: color-mix(in srgb, var(--orange) 20%, transparent); color: var(--orange); }
+.tag { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--fill); color: var(--text-2a); white-space: nowrap; }
+.tag.ok { background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green-text); }
+.tag.warn { background: color-mix(in srgb, var(--orange) 20%, transparent); color: var(--orange-text); }
 .row-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .seg button.pending { outline: 2px dashed var(--tone, var(--accent)); outline-offset: -2px; }
 .seg.g button:disabled { opacity: .4; cursor: default; }
 .seg.g button.pending:disabled, .chip.pending:disabled, .modes .mode.pending:disabled { opacity: 1; }
-.tag.likely { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.tag.likely { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.chip { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line, rgba(128,128,128,.35)); background: transparent; color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.chip { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line, rgba(128,128,128,.35)); background: transparent; color: var(--text-2a); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--tone, var(--accent)) 22%, transparent); color: var(--text); border-color: var(--tone, var(--accent)); }
 .chip[aria-pressed="true"]::before { content: "✓"; font-size: 11px; }
 .chip.pending { outline: 2px dashed var(--tone, var(--accent)); outline-offset: 1px; }
@@ -382,23 +425,60 @@ input[type=range]:disabled { opacity: .4; }
 .modes.six .mode { height: 38px; padding: 0 2px; }
 .modes.six .mode span { font-size: 12.5px; }
 .slider-row .val.wide { width: 52px; }
-.status-line { padding: 10px 20px 0; font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 8px; }
-.status-line.err { color: var(--red); }
+.status-line { padding: 10px 20px 0; font-size: 12px; color: var(--text-2a); display: flex; align-items: center; gap: 8px; }
+.status-line.err { color: var(--red-text); }
+.group .status-line { padding-bottom: 14px; }
 .spin-s { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; flex-shrink: 0; }
 .empty { text-align: center; padding: 54px 28px 50px; }
-.empty .ico { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--fill); color: var(--text-2); }
+.empty .ico { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--fill); color: var(--text-2a); }
 .empty .ico svg { width: 26px; height: 26px; }
 .empty h2 { font-family: var(--display); font-size: 18px; letter-spacing: -0.01em; margin: 0 0 6px; }
-.empty p { margin: 0 auto; max-width: 420px; color: var(--text-2); line-height: 1.5; }
-.step-ico { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--fill); color: var(--text-3); }
+.empty p { margin: 0 auto; max-width: 420px; color: var(--text-2a); line-height: 1.5; }
+.step-ico { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--fill); color: var(--text-3a); }
 .step-ico svg { width: 12px; height: 12px; }
-.step-ico.done { background: color-mix(in srgb, var(--green) 22%, transparent); color: var(--green); }
-.step-ico.bad { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red); }
+.step-ico.done { background: color-mix(in srgb, var(--green) 22%, transparent); color: var(--green-text); }
+.step-ico.bad { background: color-mix(in srgb, var(--red) 20%, transparent); color: var(--red-text); }
 .flow-actions { display: flex; gap: 8px; justify-content: center; margin-top: 18px; }
 .flow-actions .btn { height: 38px; padding: 0 22px; }
 .passkey { font-family: var(--display); font-size: 42px; font-weight: 300; letter-spacing: .1em; margin: 6px 0 12px; }
-.code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-3); text-align: left; }
-.dialog-icon.ok { color: var(--green); } .dialog-icon.bt { color: var(--accent); }
+.code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-2a); text-align: left; }
+.dialog-icon.ok { color: var(--green-text); } .dialog-icon.bt { color: var(--accent); }
+
+/* ---------- Window size states (P0-1, proposed): resizable, minimum 720 x 560, default 1140 x 780 ---------- */
+body[data-win="860"] .window { width: 860px; height: 700px; }
+body[data-win="760"] .window { width: 760px; height: 640px; }
+body[data-win="720"] .window { width: 720px; height: 560px; }
+/* Below 900 pt the sidebar collapses to a 72 pt rail: Home, one battery ring per device (name and status in the
+   tooltip and the accessible name), a thin rule between Connected and Not connected, Add (+) and Settings. */
+body[data-rail] .window { grid-template-columns: 82px 1fr; }
+body[data-rail] .search, body[data-rail] .nav-text, body[data-rail] .nav-label small, body[data-rail] .nav-label.g1, body[data-rail] .nav-empty, body[data-rail] .add-btn .lbl { display: none; }
+body[data-rail] .nav { padding: 0 8px 12px; }
+body[data-rail] .nav-item { justify-content: center; padding: 6px 0; position: relative; }
+body[data-rail] .nav-home { padding-left: 0; }
+body[data-rail] .nav-badge { position: absolute; top: 2px; right: 6px; min-width: 18px; height: 18px; padding: 0 4px; font-size: 10.5px; }
+body[data-rail] .nav-label { font-size: 0; height: 0; padding: 0; margin: 8px 14px; border-top: 1px solid var(--sep); }
+body[data-rail] .sidebar-foot { flex-direction: column; align-items: center; }
+body[data-rail] .add-btn { flex: none; width: 44px; height: 44px; padding: 0; }
+body[data-rail] .content { padding-left: 20px; padding-right: 20px; }
+body[data-rail] .home-head h1 { font-size: 30px; }
+body[data-rail] .hero { grid-template-columns: 130px 1fr; padding: 24px; gap: 8px 22px; }
+body[data-rail] .hero-art { width: 130px; height: 130px; }
+body[data-rail] .hero-name { font-size: 30px; }
+body[data-rail] .cards { grid-template-columns: 1fr; }
+body[data-rail] .batteries, body[data-rail] .batt { max-width: none; }
+
+/* ---------- Home with no devices: first run (P0-6, proposed) ---------- */
+.first-run { text-align: center; margin: 12vh auto 0; max-width: 440px; padding-top: 6px; }
+.first-run .fr-art { display: flex; justify-content: center; gap: 18px; color: var(--text-3a); --card: transparent; }
+.first-run .fr-art svg { width: 120px; height: 120px; }
+.first-run h2 { font-family: var(--display); font-size: 22px; font-weight: 650; letter-spacing: -0.01em; margin: 18px 0 8px; }
+.first-run p { margin: 0 auto; color: var(--text-2a); font-size: 13.5px; line-height: 1.5; max-width: 420px; }
+.first-run .btn.primary { height: 38px; padding: 0 26px; margin-top: 22px; font-size: 13.5px; }
+.first-run small { display: block; margin-top: 14px; font-size: 12px; color: var(--text-2a); }
+.nav-empty { margin: 8px 12px; font-size: 12px; color: var(--text-2a); }
+.card.off .btn, .tray-off .btn { white-space: nowrap; }
+.card-main .btn.small { margin-top: 10px; }
+.tray-off { flex-wrap: wrap; }
 
 body[data-shot] { padding: 0; display: block; min-height: 0; }
 body[data-shot] .mockpanel { display: none; }
@@ -424,6 +504,66 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
 .mockpanel select { width: 100%; background: #222; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 4px 6px; font: inherit; }
 .mockpanel .collapse { position: absolute; top: 8px; right: 10px; background: none; border: 0; color: #888; cursor: pointer; }
 .mockpanel.min > *:not(h3):not(.collapse) { display: none; }
+
+/* ---------- Skeleton loading (proposed 2026-12-01, pending owner approval) ----------
+   A placeholder stands only where a read is in flight right now (rule A1). One soft diagonal
+   highlight sweeps across the whole screen on a single shared clock (--sk-t, 0 to 1): each block
+   shows the slice of that one band that falls on it, so every skeleton lights up in step.
+   Colours are the existing tokens (--fill-2 base, --glass-hi highlight). */
+@property --sk-t { syntax: "<number>"; inherits: true; initial-value: 0; }
+@keyframes sk-sweep { 0% { --sk-t: 0; } 78% { --sk-t: 1; } 100% { --sk-t: 1; } }
+body.has-sk { animation: sk-sweep 1.7s cubic-bezier(.45, .05, .45, .95) infinite; }
+.sk {
+  --sk-base: var(--fill-2); --sk-hi: var(--glass-hi); --sk-band: 380;
+  display: inline-block; vertical-align: middle; border-radius: 7px; position: relative; flex-shrink: 0;
+  background-color: var(--sk-base);
+  background-image: linear-gradient(105deg, transparent 0%, transparent 22%, var(--sk-hi) 50%, transparent 78%, transparent 100%);
+  background-repeat: no-repeat; background-size: calc(var(--sk-band) * 1px) 100%;
+  background-position: calc((var(--sk-t) * (var(--sk-win, 1400) + var(--sk-band)) - var(--sk-band) - var(--ox, 0)) * 1px) 0;
+}
+.sk-ring { position: absolute; inset: 0; width: 40px; height: 40px; border-radius: 50%; background-size: calc(var(--sk-band) * 1px) 100%;
+  -webkit-mask: radial-gradient(circle closest-side, transparent 17.2px, #000 17.6px, #000 19.7px, transparent 20.1px);
+  mask: radial-gradient(circle closest-side, transparent 17.2px, #000 17.6px, #000 19.7px, transparent 20.1px); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.batt-bar.reading { background: none; }
+.row.reading .row-icon { opacity: .55; }
+.row.reading .row-sub { display: flex; align-items: center; height: 17px; }
+.modes.sk-modes .sk { height: 46px; border-radius: 999px; width: 100%; }
+.tray .modes.sk-modes .sk { height: 30px; }
+.nav-sub .sk, .card-mode .sk { margin-right: 4px; }
+/* Reduced motion: a still placeholder, no sweep and no animation. */
+@media (prefers-reduced-motion: reduce) { .sk { background-image: none; } body.has-sk { animation: none; } }
+body[data-skt].has-sk { animation: none; }
+body[data-motion="reduced"] .sk { background-image: none; }
+body[data-motion="reduced"].has-sk { animation: none; }
+
+/* ---------- Features (proposed 2026-12-05, not owner-approved): drawn only with "Proposed features" shown ---------- */
+.f-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.btn[data-fx] { white-space: nowrap; flex-shrink: 0; }
+.card-main .btn[data-fx] { display: block; }
+.banner .f-acts { max-width: 180px; }
+.f-busy { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2a); white-space: nowrap; }
+.card-main .f-busy { margin-top: 10px; }
+.f-ico { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; background: var(--fill); color: var(--text-2a); cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
+.f-ico:hover { background: var(--fill-2); color: var(--text); }
+.f-ico[aria-pressed="true"] { background: var(--red-text); color: var(--on-status); }
+.f-ico.pending { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.f-ico svg { width: 14px; height: 14px; }
+.f-keys { display: inline-flex; gap: 4px; }
+.f-keys kbd { font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 7px; background: var(--fill); border: 1px solid var(--line); color: var(--text); }
+.f-pick { padding: 0 16px 14px; }
+.f-pick .chips { justify-content: flex-start; }
+.f-toast { width: 340px; background: var(--window); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; backdrop-filter: blur(50px) saturate(1.8); -webkit-backdrop-filter: blur(50px) saturate(1.8); line-height: 1.4; }
+.f-toast .row-icon { margin-top: 2px; }
+.f-toast small { display: block; font-size: 11px; color: var(--text-2a); }
+.f-toast b { display: block; font-weight: 600; }
+.f-menu { width: 300px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; font-size: 13px; }
+.f-menu div { padding: 6px 10px 6px 26px; border-radius: 6px; display: flex; justify-content: space-between; gap: 12px; position: relative; }
+.f-menu div.h { font-weight: 600; padding-left: 10px; }
+.f-menu div.dis { color: var(--text-2a); }
+.f-menu div.on::before { content: "✓"; position: absolute; left: 9px; }
+.f-menu hr { border: 0; border-top: 1px solid var(--sep); margin: 5px 4px; }
+body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter: none; }
 </style>
 </head>
 <body data-theme="dark" data-blur="on">
@@ -431,11 +571,11 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
 <!-- ======================= Main window ======================= -->
 <div class="window" id="window">
   <aside class="sidebar">
-    <div class="titlebar"><div class="dots"><i></i><i></i><i></i></div></div>
+    <div class="titlebar"></div>
     <div class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search</div>
     <nav class="nav" id="nav"></nav>
     <div class="sidebar-foot">
-      <button class="add-btn" data-go="add" id="addBtn"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4.5v11M4.5 10h11"/></svg>Add device</button>
+      <button class="add-btn" data-go="add" id="addBtn"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4.5v11M4.5 10h11"/></svg><span class="lbl">Add device</span></button>
       <button class="gear-btn" data-go="settings" id="gearBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg></button>
     </div>
   </aside>
@@ -444,6 +584,15 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
     <div class="content" id="content"><div class="content-inner" id="page"></div></div>
   </section>
   <div id="dialog"></div>
+  <!-- Window buttons: last in the DOM, so last in the tab order (P0-4). Linux and Windows draw them on the right, macOS keeps traffic lights on the left (P0-1). -->
+  <div class="winctl right" role="group" aria-label="Window controls">
+    <button aria-label="Minimize" title="Minimize"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 6h8"/></svg></button>
+    <button aria-label="Maximize" title="Maximize"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="8" height="8" rx="1"/></svg></button>
+    <button class="close" aria-label="Close" title="Close"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+  </div>
+  <div class="winctl mac" role="group" aria-label="Window controls">
+    <button aria-label="Close" title="Close"></button><button aria-label="Minimize" title="Minimize"></button><button aria-label="Zoom" title="Zoom"></button>
+  </div>
 </div>
 
 <!-- ======================= Tray / menu-bar popover ======================= -->
@@ -452,7 +601,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
     <span>Wed 14:32</span>
     <button class="tray-btn" id="trayBtn" title="Device Center"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 11a6 6 0 0 1 12 0"/><rect x="2.8" y="10.5" width="3.4" height="5.5" rx="1.4"/><rect x="13.8" y="10.5" width="3.4" height="5.5" rx="1.4"/></svg></button>
   </div>
-  <div class="tray" id="tray"></div>
+  <div class="hidden" id="ftoast"></div><div class="tray" id="tray"></div>
 </div>
 
 <!-- ======================= Mock states (not part of the app) ======================= -->
@@ -460,12 +609,25 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <button class="collapse" id="collapse">–</button>
   <h3>Mock states</h3>
   <div class="note">Not part of the app. Switches the states every screen must draw.</div>
-  <label>Theme</label>
+  <label>System theme</label>
   <select id="m-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
   <label>Window material</label>
   <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
+  <h4>New features (proposed 5 Dec 2026)</h4>
+  <label>Proposed features</label>
+  <select id="m-feat"><option value="off">Hidden (the screens as they are)</option><option value="on">Shown</option></select>
+  <label>Show a state</label>
+  <select id="m-scene"></select>
+  <h4>UX review P0 (proposed)</h4>
+  <label>Window size (sidebar collapses below 900)</label>
+  <select id="m-win"><option value="1140">1140 × 780 (default)</option><option value="860">860 × 700 (rail)</option><option value="760">760 × 640 (rail)</option><option value="720">720 × 560 (minimum, rail)</option></select>
+  <label>Window chrome (follows the OS)</label>
+  <select id="m-chrome"><option value="right">Linux and Windows: buttons on the right</option><option value="mac">macOS: traffic lights on the left</option></select>
+  <label>Devices</label>
+  <select id="m-devices"><option value="all">The mock's devices</option><option value="none">None (first run)</option></select>
+  <h4>Mock devices</h4>
   <label>Headphones link (WH-1000XM4)</label>
-  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option></select>
+  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="connecting">Connecting (first read in flight)</option></select>
   <label>Battery reading</label>
   <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
   <label>Device answer to writes</label>
@@ -474,7 +636,7 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <select id="m-watch"><option value="synced">Synced</option><option value="syncing">Syncing</option><option value="notsupported">Feature not on model</option></select>
   <h4>Galaxy Buds Pro (proposed)</h4>
   <label>Link</label>
-  <select id="m-glink"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="off">Not connected (nothing read this run)</option><option value="connecting">Connecting</option><option value="busy">Control channel in use</option></select>
+  <select id="m-glink"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="off">Not connected (nothing read this run)</option><option value="connecting">Connecting</option><option value="busy">Control channel in use</option></select>
   <label>Wear and battery</label>
   <select id="m-gwear"><option value="normal">Both in ears, all known</option><option value="oneCase">Right bud in case</option><option value="bothClosed">Both in closed case</option><option value="budOff">Right bud not reported</option><option value="caseNR">Case not reported</option><option value="lowBud">Left bud low (12%)</option></select>
   <label>Readings</label>
@@ -483,6 +645,10 @@ body[data-blur="off"] .dialog, body[data-blur="off"] .scrim {
   <select id="m-gmodel"><option value="pro">Galaxy Buds Pro</option><option value="buds2">Galaxy Buds2 (not ported)</option></select>
   <label>Paired with this computer</label>
   <select id="m-gpaired"><option value="yes">Yes</option><option value="no">No</option></select>
+  <h4>Skeleton loading (proposed)</h4>
+  <div class="note">Headphones link and Galaxy link both have "Connecting". Add device has "Scanning, first seconds".</div>
+  <label>Shimmer motion</label>
+  <select id="m-motion"><option value="system">Follow system (sweeps)</option><option value="reduced">Reduced motion (still)</option></select>
   <h4>Add device (proposed)</h4>
   <label>State</label>
   <select id="m-add"></select>
@@ -547,8 +713,10 @@ const S = {
   view: "home", dev: null, sub: null, scrolled: false,
   pending: null,          // { dev, field, value, prev, state: "pending" | "failed" }
   dialog: null,
-  mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
-    glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan" },
+  f: {}, fTimer: null,   // Features (proposed)
+  mock: { feat: "off", scene: "", theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
+    win: "1140", chrome: "right", devices: "all", glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan", motion: "system" },
+  appearance: "system",  // Settings › Appearance: "system" follows the desktop (the mock panel's System theme)
   addTarget: null, addTimer: null
 };
 
@@ -596,8 +764,13 @@ function view(id) {
     if (S.mock.batt === "charging") d.parts[0].charging = true;
     d.mode = D.xm4.mode; d.eq = D.xm4.eq;
   }
+  if (id === "xm4" && d.link === "connecting") {
+    d.link = "unsupported"; d.gs = "connecting"; d.parts.forEach(p => { p.pct = null; p.note = "not read yet"; });
+    d.freshText = d.freshShort = d.navNote = "Connecting…"; delete d.mode;
+  }
   if (id === "buds") d.mode = D.buds.mode;
   if (id === "gbp") viewGalaxy(d);
+  if (FX()) fView(d);
   if (id === "watch" && S.mock.watch === "syncing") d.link = "syncing";
   return d;
 }
@@ -607,16 +780,36 @@ function freshness(d, short) {
     case "snapshot": return `<span class="fresh"><i></i>${short ? "Read " + (d.id === "xm4" ? "2 min ago" : d.seen) : "Connected · last read " + (d.id === "xm4" ? "2 min ago" : d.seen)}</span>`;
     case "syncing": return `<span class="fresh live"><i></i>Syncing…</span>`;
     case "stale": return `<span class="fresh stale"><i></i>${short ? "Link lost 14:29" : "Link lost at 14:29 · showing values from then"}</span>`;
-    case "reconnecting": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
-    case "off": return d.unread ? `<span class="fresh off"><i></i>${short ? "Not connected" : "Not connected · nothing read yet"}</span>` : `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
+    case "reconnecting": if (d.cx === "connecting" && short) return `<span class="fresh stale"><i></i>Reconnecting…</span>`; return `<span class="fresh stale"><i></i>Reconnecting… · values from ${d.at || "14:29"}</span>`;
+    case "silent": return `<span class="fresh stale"><i></i>Not responding… · values from 14:29</span>`;
+    case "off": if (d.cx === "failed" && short) return `<span class="fresh stale"><i></i>Could not connect</span>`; return d.unread ? `<span class="fresh off"><i></i>${short ? "Not connected" : "Not connected · nothing read yet"}</span>` : `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
     case "unsupported": return `<span class="fresh"><i></i>${(short ? d.freshShort : d.freshText) || "Connected · audio only"}</span>`;
   }
 }
 const isLiveish = d => d.link === "live" || d.link === "snapshot" || d.link === "syncing";
 
+/* ---------- Skeleton (proposed): only while a first read is in flight, never over a stale value ---------- */
+const reading = d => d.gs === "connecting";
+const sk = (w, h, r) => `<span class="sk" aria-hidden="true" style="width:${typeof w === "number" ? w + "px" : w};height:${h}px${r != null ? ";border-radius:" + r + "px" : ""}"></span>`;
+const vh = t => `<span class="vh">${t}</span>`;
+function skModes(d, compact) {
+  const n = D[d.id].modes.length;
+  return `<div class="modes sk-modes" style="--n:${n}" aria-busy="true">${Array.from({ length: n }, () => sk("100%", 46, 999)).join("")}${vh("Listening mode: not read yet")}</div>` +
+    (compact ? "" : `<div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div>`);
+}
+const skRow = (icon, color, title, w) => `<div class="row reading ${icon ? "" : "noicon"}" aria-busy="true">${icon ? `<span class="row-icon" style="--c:${color}">${icon}</span>` : ""}<span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sk(w, 10, 5)}${vh("Not read yet")}</span></span></div>`;
+const skValueRow = (title, w) => `<div class="row noicon" aria-busy="true"><span class="row-main"><span class="row-title">${title}</span></span><span class="row-value">${sk(w, 12, 6)}${vh("Not read yet")}</span></div>`;
+function skSync() {
+  const els = document.querySelectorAll(".sk");
+  document.body.classList.toggle("has-sk", els.length > 0);
+  document.documentElement.style.setProperty("--sk-win", innerWidth + 260);
+  els.forEach(e => { const r = e.getBoundingClientRect(); e.style.setProperty("--ox", (r.left + (r.top + r.height / 2) * 0.268).toFixed(1)); });
+}
+
 /* ---------- Battery ---------- */
 function batteries(d) {
   const stale = !isLiveish(d);
+  if (reading(d)) return `<div class="batteries">${d.parts.map(p => `<div class="batt" aria-busy="true"><div class="batt-num">${sk("72%", 34, 10)}</div><div class="batt-bar reading">${sk("100%", 5, 3)}</div><div class="batt-label">${p.label}${vh(" battery: not read yet")}</div></div>`).join("")}</div>`;
   return `<div class="batteries">${d.parts.map(p => {
     const cls = stale ? "old" : p.pct == null ? "" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
     return `<div class="batt ${stale ? "stale" : ""}">
@@ -626,16 +819,22 @@ function batteries(d) {
   }).join("")}</div>`;
 }
 function mini(d) {
+  if (d.cx === "connecting") return "";   // proposed: no old battery values on a card or in the tray while connecting
   const stale = !isLiveish(d) && d.link !== "unsupported";
-  return `<div class="minibatt ${stale ? "stale" : ""}">${d.parts.map(p => {
-    if (p.pct == null) return `<span class="mb"><span class="mb-bar"></span>${d.parts.length > 1 ? p.label[0] + " " : ""}—</span>`;
+  if (reading(d)) return `<div class="minibatt">${d.parts.map(p => `<span class="mb" aria-busy="true">${sk(24, 11, 4)}${d.parts.length > 1 ? p.label[0] + " " : ""}${sk(26, 10, 5)}${vh("Battery: not read yet")}</span>`).join("")}</div>`;
+  // Unknown case: omitted (Needs attention says why). Unknown bud or single part: a muted "R —" on the same baseline, no empty outline.
+  const multi = d.parts.length > 1, name = p => p.label;
+  return `<div class="minibatt ${stale ? "stale" : ""}">${d.parts.filter(p => !(multi && p.pct == null && p.key === "case")).map(p => {
+    const lab = multi ? p.label[0] + " " : "";
+    if (p.pct == null) return `<span class="mb unk" role="img" title="${multi ? name(p) + " battery" : "Battery"} not reported" aria-label="${multi ? name(p) + " battery" : "Battery"} not reported">${multi ? lab : "Battery "}—</span>`;
     const cls = stale ? "old" : p.pct <= 15 ? "low" : p.pct <= 30 ? "mid" : "";
-    return `<span class="mb"><span class="mb-bar"><b class="${cls}" style="width:${p.pct}%"></b></span>${d.parts.length > 1 ? p.label[0] + " " : ""}<strong>${p.pct}%</strong></span>`;
+    const nm = `${multi ? name(p) : "Battery"} ${p.pct}%`;
+    return `<span class="mb" role="img" title="${nm}" aria-label="${nm}"><span class="mb-bar"><b class="${cls}" style="width:${p.pct}%"></b></span>${lab}<strong>${p.pct}%</strong></span>`;
   }).join("")}</div>`;
 }
 
 /* ---------- Rows ---------- */
-const row = (o) => `<div class="row ${o.link ? "link" : ""} ${o.icon ? "" : "noicon"}" ${o.go ? `data-go="${o.go}"` : ""} ${o.act ? `data-act="${o.act}"` : ""}>
+const row = (o) => `<div class="row ${o.link ? "link" : ""} ${o.icon ? "" : "noicon"}" ${o.link || o.act ? 'role="button" tabindex="0"' : ""} ${o.go ? `data-go="${o.go}"` : ""} ${o.act ? `data-act="${o.act}"` : ""}>
   ${o.icon ? `<span class="row-icon" style="--c:${o.color || "var(--accent)"}">${o.icon}</span>` : ""}
   <span class="row-main"><span class="row-title ${o.danger ? "danger" : ""}">${o.title}</span>${o.sub ? `<span class="row-sub">${o.sub}</span>` : ""}</span>
   ${o.value != null ? `<span class="row-value">${o.value}</span>` : ""}${o.right || ""}${o.link ? I.chev : ""}</div>`;
@@ -647,26 +846,47 @@ const sw = (on, key, disabled) => {
 /* =================================================================================
    Pages
    ================================================================================= */
+/* P0-2 (proposed, controller ruling 2026-12-01): group by whether the link is up now. Connected = Live, Snapshot,
+   Syncing, Earlier, NoValues, Busy, NotResponding, audio only. Not connected = Not connected, Connecting,
+   Reconnecting, Link lost. "Connecting" is link "unsupported" + gs "connecting" in this mock. */
+const linkUp = d => !(d.link === "off" || d.link === "stale" || d.link === "reconnecting" || d.gs === "connecting");
+const downRank = d => d.link === "stale" ? 0 : d.link === "reconnecting" || d.gs === "connecting" ? 1 : 2;   // Lost, then Reconnecting and Connecting, then Not connected
+function groups() { const all = order().map(view); return { up: all.filter(linkUp), down: all.filter(d => !linkUp(d)).sort((a, b) => downRank(a) - downRank(b)) }; }
+/* Head line: only non-zero parts. Problems are listed apart from plain "not connected"; a device is counted once. */
+function headLine(g) {
+  const c = k => g.down.filter(k).length, silent = g.up.filter(d => d.link === "silent").length;
+  const n = [[g.up.length, "connected" + (silent ? ` (${silent} not responding)` : "")], [c(d => d.link === "stale"), "link lost"], [c(d => d.link === "reconnecting"), "reconnecting"],
+    [c(d => d.gs === "connecting"), "connecting"], [c(d => d.link === "off"), "not connected"]];
+  return n.filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(" · ");
+}
+/* P0-3: no Connect button until dc-api has a connect call (gap G6). Lost and Not connected get a hand-off to the OS settings. */
+const btBtn = (cls) => `<button class="btn small ${cls || ""}" data-bt="1" title="Opens your system's Bluetooth settings">Open Bluetooth settings</button>`;
 function pageHome() {
-  const live = order().map(view).filter(d => d.link !== "off");
-  const off = order().map(view).filter(d => d.link === "off");
-  const card = d => `<button class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
+  const g = groups(), live = g.up, off = g.down;
+  const card = d => `<div class="card ${isLiveish(d) || d.link === "unsupported" ? "" : "off"}" role="button" tabindex="0" data-dev="${d.id}" style="--tone:${isLiveish(d) || d.link === "unsupported" ? d.tone : "#7d8293"}">
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
-        <span class="card-mode">${d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
-        ${mini(d)}${freshness(d, true)}</span></button>`;
+        <span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
+        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${d.link === "off" || d.link === "stale" ? cBtn(d) : ""}</span></div>`;
+  if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
+    <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
+      <h2>Add your headphones or earbuds</h2>
+      <p>Device Center shows battery and changes settings on supported models, fully offline.</p>
+      <button class="btn primary" data-go="add">Add device</button>
+      <small>Works with Galaxy Buds and Sony WH-1000XM4 today</small></div>`;
   const xm = view("xm4");
   const alerts = [];
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
-  if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
+  if (xm.link === "silent") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans stopped responding at 14:29", sub: "Not responding. Waiting for the device.", link: true, go: "dev:xm4" }));
+  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? FX() ? "Values are from before then." : "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
   if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
   galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
   return `
-    <div class="home-head"><h1>Your devices</h1><p>${live.length} connected · ${off.length} not connected</p></div>
+    <div class="home-head"><h1>Your devices</h1><p>${headLine(g)}</p></div>
     <div class="group-title">Needs attention</div><div class="group">${alerts.join("")}</div>
-    <div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>
-    <div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>`;
+    ${live.length ? `<div class="group-title">Connected</div><div class="cards">${live.map(card).join("")}</div>` : ""}
+    ${off.length ? `<div class="group-title">Not connected</div><div class="cards">${off.map(card).join("")}</div>` : ""}`;
 }
 
 function modesBlock(d, compact) {
@@ -674,12 +894,14 @@ function modesBlock(d, compact) {
   const can = isLiveish(d) && !d.modeOff, lock = d.id === "gbp" && S.pending && S.pending.state === "pending";
   const buttons = d.modes.map(m => {
     const on = d.mode === m, pend = p && p.state === "pending" && p.value === m;
-    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" ${can && !lock ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : MODE_LABEL[m]}</span></button>`;
+    // P0-7: with four modes the strip uses the short labels (the full name stays in the tooltip, the accessible name and the status line).
+    const short = d.modes.length > 3 && !compact ? { wind: "Wind", ambient: "Ambient" }[m] : null;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" data-mode="${d.id}:${m}" title="${MODE_LABEL[m]}" aria-label="${MODE_LABEL[m]}" ${can && !lock ? "" : "disabled"}>${pend && !compact ? '<span class="spin"></span>' : ""}${I[m]}<span>${compact && m === "nc" ? "Cancel" : compact && m === "ambient" ? "Ambient" : compact && m === "wind" ? "Wind" : short || MODE_LABEL[m]}</span></button>`;
   }).join("");
   if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";
   if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
-  else if (!can) status = `<div class="mode-status">Last known mode. Connect the device to change it.</div>`;
+  else if (!can) status = `<div class="mode-status">${{ stale: "Mode from 14:29 · controls are off while disconnected", reconnecting: "Mode from " + (d.at || "14:29") + " · controls come back when it reconnects", silent: "Mode from 14:29 · controls are off while it is not responding" }[d.link] || "Last known mode · controls are off while not connected"}</div>`;
   else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;
   else if (p && p.state === "failed") status = `<div class="mode-status err">${d.name} did not confirm ${MODE_LABEL[p.value]}. Still on ${MODE_LABEL[d.mode]}. <button class="btn small" data-retry="1">Try again</button></div>`;
   else if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
@@ -695,14 +917,24 @@ function hero(d) {
     <div class="hero-name">${d.name}</div><div class="hero-model">${d.model}</div>${freshness(d)}${batteries(d)}</div>`;
 }
 function linkBanner(d) {
-  if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Battery and settings below are from then and may have changed. Controls are off until it reconnects.</span><button class="btn small primary">Reconnect</button></div>`;
-  if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29.</span><button class="btn small">Stop</button></div>`;
-  if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then.</span><button class="btn small primary">Connect</button></div>`;
+  const fb = fBanner(d); if (fb) return fb;
+  if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the headphones answer.</span></div>`;
+  if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Values below are from then. Turn ${d.name} on or bring them closer, then connect them in your Bluetooth settings.</span>${btBtn()}</div>`;
+  if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29. Controls come back when ${d.name} answers.</span></div>`;
+  if (d.link === "silent") return `<div class="banner warn">${I.warn}<span class="grow"><b>Not responding…</b> Values below are from 14:29.</span></div>`;
+  if (d.link === "off") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Last seen ${d.seen}. Values below are from then. Connect ${d.name} in your Bluetooth settings; this page fills in when it answers.</span>${btBtn()}</div>`;
   return "";
 }
 
 function pageHeadphones(d) {
   const can = isLiveish(d);
+  if (reading(d)) return `${hero(d)}${linkBanner(d)}
+    <div class="group-title">Listening mode</div><div class="group">${skModes(d)}</div>
+    <div class="group-title">More</div>
+    <div class="group">${skRow(I.sound, "#e5487a", "Sound", 200)}${skRow(I.hand, "#8a5cf5", "Controls & Gestures", 230)}${skRow(I.battery, "var(--green)", "Battery", 120)}${skRow(I.link, "var(--accent)", "Connection", 190)}${skRow(I.about, "#8e8e93", "About", 110)}</div>
+    <div class="group-title"> </div>
+    <div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+    <p class="footnote">Changes are off until the headphones answer.</p>`;
   return `${hero(d)}${linkBanner(d)}
     <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}</div>
     <div class="group-title">More</div>
@@ -710,11 +942,11 @@ function pageHeadphones(d) {
       ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${d.eq.preset} · DSEE Extreme on`, link: true, go: "sub:sound" })}
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: "Touch panel, Speak-to-Chat, quick attention", link: true, go: "sub:controls" })}
       ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: `Auto power off: ${d.features.autoOff ? "On" : "Off"}`, link: true, go: "sub:battery" })}
-      ${row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: `${d.about.codec} · connected to 2 devices`, link: true, go: "sub:connection" })}
-      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
+      ${row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: FX() ? (can ? fval("codec", "LDAC").now : "Not connected") : `${d.about.codec} · connected to 2 devices`, link: true, go: "sub:connection" })}
+      ${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
     </div>
     <div class="group-title"> </div>
-    <div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+    <div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
     <p class="footnote">Every setting shows what the headphones last confirmed. ${can ? "" : "Changes are off while not connected."}</p>`;
 }
 
@@ -729,12 +961,12 @@ function pageEarbuds(d) {
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: "Touch and hold: switch noise control", link: true, go: "sub:controls" })}
       ${row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: "Pause when a bud comes out", link: true, go: "sub:ear" })}
       ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: "Charging notifications on", link: true, go: "sub:battery" })}
-      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
+      ${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
     </div>
     <div class="group-title"> </div>
     <div class="group">
       ${row({ icon: I.find, color: "var(--orange)", title: "Find My Buds…", sub: can ? "Plays a loud sound from the buds" : "Connect first to play a sound", link: can, act: can ? "find" : "" })}
-      ${row({ title: "Forget This Device…", danger: true, act: "forget" })}
+      ${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}
     </div>`;
 }
 
@@ -745,7 +977,7 @@ function pageWatch(d) {
     <div class="group-title">Today · synced ${d.link === "syncing" ? "now" : "4 min ago"}</div>
     <div class="group"><div class="metrics">
       <div><div class="k" style="color:var(--green)">${I.steps}Steps</div><div class="metric"><b>${d.health.steps.toLocaleString()}</b><span>steps</span></div>${spark("0,30 15,28 30,22 45,24 60,14 75,10 100,6", "var(--green)")}</div>
-      <div><div class="k" style="color:var(--red)">${I.heart}Heart rate</div>${ns ? `<div class="metric"><b style="font-size:15px;color:var(--text-2)">Not on this model</b></div><span class="row-sub">Galaxy Watch 6 does not send heart rate over this connection yet.</span>` : `<div class="metric"><b>${d.health.hr}</b><span>BPM · 14:28</span></div>${spark("0,18 12,20 24,14 36,22 48,16 60,19 72,12 84,17 100,15", "var(--red)")}`}</div>
+      <div><div class="k" style="color:var(--red)">${I.heart}Heart rate</div>${ns ? `<div class="metric"><b style="font-size:15px;color:var(--text-2a)">Not on this model</b></div><span class="row-sub">Galaxy Watch 6 does not send heart rate over this connection yet.</span>` : `<div class="metric"><b>${d.health.hr}</b><span>BPM · 14:28</span></div>${spark("0,18 12,20 24,14 36,22 48,16 60,19 72,12 84,17 100,15", "var(--red)")}`}</div>
       <div><div class="k" style="color:#8a5cf5">${I.moon}Sleep</div><div class="metric"><b style="font-size:20px">${d.health.sleep}</b></div><span class="row-sub">Last night</span></div>
     </div></div>
     <p class="footnote">${I.lock.replace('<svg', '<svg style="width:11px;height:11px;vertical-align:-1px"')} Health data stays on this computer. It is never sent anywhere unless you export it.</p>
@@ -759,7 +991,7 @@ function pageWatch(d) {
     <div class="group-title"> </div>
     <div class="group">
       ${row({ icon: I.find, color: "var(--orange)", title: "Find My Watch…", sub: "Rings and vibrates the watch", link: true, act: "findwatch" })}
-      ${row({ title: "Forget This Device…", danger: true, act: "forget" })}
+      ${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}
     </div>`;
 }
 
@@ -790,12 +1022,14 @@ function pageGeneric(title, rows, note) {
   return `<div class="group-title">${title}</div><div class="group">${rows.join("")}</div>${note ? `<p class="footnote">${note}</p>` : ""}`;
 }
 function pageSub(d) {
-  const can = isLiveish(d);
+  const can = isLiveish(d), fs = fSub(d);
+  if (fs) return fs;
   switch (S.sub) {
     case "sound": return pageSound(d);
     case "controls": return pageGeneric("Touch panel", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Speak-to-Chat</span><span class="row-sub">Pauses music and lets sound in when you talk</span></span>${sw(d.features ? d.features.speakToChat : false, "stc", !can)}</div>`,
-        row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]);
+        row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]) + (FX() && d.id === "xm4" ? fgrp("Wearing", [fr("Pause when you take them off", can ? "The headphones pause the music themselves." : "Last known: on", can ? ftog("xm4.pause", "on", "Pause when you take them off") : fdash),
+          fmsg("xm4.pause", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)]) + fgrp("Taps and swipes", [fr("Change what taps and swipes do", "Device Center cannot change this on Sony WH-1000XM4.", fdash)]) : "");
     case "battery": return pageGeneric("Battery", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Charging notifications</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "chg")}</div>`,
         `<div class="row noicon"><span class="row-main"><span class="row-title">Auto power off</span><span class="row-sub">Pauses, then powers off, when you take the headphones off. No timer.</span></span>${sw(d.features ? d.features.autoOff : false, "autoOff", !can)}</div>`], "Battery levels are read from the device itself, not estimated.");
@@ -812,10 +1046,12 @@ const SUB_TITLE = { "g-noise": "Noise Control", "g-sound": "Sound", "g-ambient":
 function pageSettings() {
   return `<div class="home-head"><h1>Settings</h1></div>
     <div class="group-title">General</div><div class="group">
-      <div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
+      <div class="row noicon"><span class="row-main"><span class="row-title">Appearance</span><span class="row-sub">${S.appearance === "system" ? "Follows your desktop's light or dark style" : "Stays " + S.appearance + " whatever the desktop uses"}</span></span>
+        <span class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${S.appearance === v ? "on" : ""}" data-appear="${v}">${l}</button>`).join("")}</span></div>
+      ${FX() ? fGeneral() : `<div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
-      <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>
-    </div>
+      <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>`}
+    </div>${fSettings()}
     <div class="group-title">Privacy</div><div class="group">
       ${row({ title: "Network", value: "None · works fully offline" })}
       ${row({ title: "Check for updates", value: "Off", link: true })}
@@ -830,6 +1066,7 @@ function navRing(d) {
   // Battery ring around the device chip: lowest known part; dashed when nothing is reported; grey when not live.
   const known = d.parts.filter(x => x.pct != null).map(x => x.pct);
   const live = isLiveish(d) || d.link === "unsupported";
+  if (reading(d)) return `<span class="sk sk-ring" aria-hidden="true"></span>`;
   const r = 18.5, c = 2 * Math.PI * r;
   const track = `<circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--fill-2)" stroke-width="2.5" ${known.length ? "" : 'stroke-dasharray="2.5 3.5"'}/>`;
   if (!known.length) return `<svg class="ringsvg" viewBox="0 0 40 40">${track}</svg>`;
@@ -844,34 +1081,38 @@ function navHtml() {
     const pct = known.length ? `<b>${Math.min(...known)}%</b>` : `<b>—</b>`;
     const active = S.view === "device" && S.dev === d.id;
     const what = d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? (d.link === "syncing" ? "Syncing…" : "Synced 4 min ago") : "Audio only");
-    const lost = d.link === "stale" || d.link === "reconnecting";
-    const sub = d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : "Reconnecting…") : `${pct} · ${what}`;
+    const lost = d.link === "stale" || d.link === "reconnecting" || d.link === "silent";
+    const sub = reading(d) ? `<span aria-busy="true">${sk(24, 9, 4)}${vh("Battery: not read yet")} · Connecting…</span>` : d.link === "off" ? (d.unread ? "Not connected · not read yet" : `Last seen ${d.seen}`) : lost ? (d.link === "stale" ? "Link lost at 14:29" : d.link === "silent" ? "Not responding…" : "Reconnecting…") : `${pct} · ${what}`;
     const charging = d.parts.some(x => x.charging) && live;
-    return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" style="--tone:${live ? d.tone : "#7d8293"}">
+    const plain = String(sub).replace(/<[^>]*>/g, "");
+    return `<button class="nav-item ${active ? "active" : ""} ${live ? "" : "dim"}" data-dev="${d.id}" title="${d.name} · ${plain}" aria-label="${d.name}, ${plain}" style="--tone:${live ? d.tone : "#7d8293"}">
       <span class="nav-avatar">${navRing(d)}<span class="nav-chip">${ART[d.cls].replace('stroke-width="3"', 'stroke-width="8"').replace(/fill="var\(--card\)"/g, 'fill="none"')}</span>${charging ? `<span class="bolt">${I.bolt}</span>` : ""}</span>
       <span class="nav-text"><span class="nav-name">${d.name}</span><span class="nav-sub ${lost ? "warn" : ""}">${sub}</span></span></button>`;
   };
-  const all = order().map(view);
-  const on = all.filter(d => d.link !== "off"), off = all.filter(d => d.link === "off");
+  const { up: on, down: off } = groups();
   const attention = homeAlertCount();
-  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
-    <div class="nav-label">Connected<small>${on.length}</small></div>${on.map(item).join("")}
-    <div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}`;
+  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home${attention ? ", " + attention + " need attention" : ""}"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
+    ${!on.length && !off.length ? '<p class="nav-empty">No devices yet</p>' : ""}
+    ${on.length ? `<div class="nav-label g1">Connected<small>${on.length}</small></div>${on.map(item).join("")}` : ""}
+    ${off.length ? `<div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}` : ""}`;
 }
 function homeAlertCount() {
+  if (!order().length) return 0;
   const xm = view("xm4");
   let n = 1 + galaxyAlerts().length; // Commute Buds case not reported, plus Galaxy Buds Pro
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) n++;
-  if (xm.link === "stale" || xm.link === "reconnecting") n++;
+  if (xm.link === "stale" || xm.link === "reconnecting" || xm.link === "silent") n++;
   if (S.pending && S.pending.state === "failed") n++;
   return n;
 }
 function trayHtml() {
-  const all = order().map(view);
-  const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${freshness(d, true)}</div>
-    ${mini(d)}${d.modes && isLiveish(d) ? modesBlock(d, true) : ""}</div>`;
-  return all.filter(d => d.link !== "off").map(dev).join("") +
-    all.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · not connected<button class="btn small" style="margin-left:auto">Connect</button></div>`).join("") +
+  const { up, down } = groups();
+  const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${fTrayBtns(d) || freshness(d, true)}</div>
+    ${mini(d)}${reading(d) ? skModes(d, true) : d.modes && isLiveish(d) ? modesBlock(d, true) : ""}${d.link === "stale" ? `<div style="margin:6px 0 6px 44px">${cBtn(d)}</div>` : ""}</div>`;
+  return (!up.length && !down.length ? `<div class="tray-off"><span class="card-art">${ART.headphones}</span>No devices yet<button class="btn small primary" style="margin-left:auto" data-go="add">Add device</button></div>` : "") +
+    up.map(dev).join("") +
+    down.filter(d => d.link !== "off").map(dev).join("") +
+    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · ${d.cx === "failed" ? "could not connect" : "not connected"}<span style="margin-left:auto">${cBtn(d)}</span></div>`).join("") +
     `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button></div>`;
 }
 function dialogHtml() {
@@ -888,19 +1129,27 @@ function dialogHtml() {
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1">Ring</button></div></div></div>`;
   return `<div class="scrim"><div class="dialog">
-      <div class="dialog-icon" style="color:var(--red)">${I.warn}</div><h2>Forget ${d.name}?</h2>
+      <div class="dialog-icon" style="color:var(--red-text)">${I.warn}</div><h2>Forget ${d.name}?</h2>
       <p>This unpairs it from this computer. To use it again you will have to pair it again.</p>
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Part</span><b>Whole device</b></div><div><span>Effect</span><b>Unpaired from this computer only</b></div></div>
       <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn red" data-close="1">Forget Device</button></div></div></div>`;
 }
 
 function render() {
-  document.body.dataset.theme = S.mock.theme;
-  document.body.dataset.blur = S.mock.blur;
+  const ae = document.activeElement, key = ae && ae.dataset && ae.closest("#nav,#page,#tray") ? Object.entries(ae.dataset).find(([k]) => /^(dev|go|mode|toggle|act|bt)$/.test(k)) : null;
+  renderInner();
+  if (key) { const el = document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`); if (el) el.focus(); }
+}
+function renderInner() {
+  document.body.dataset.theme = S.appearance === "system" ? S.mock.theme : S.appearance;
+  document.body.dataset.blur = S.mock.blur; document.body.dataset.motion = S.mock.motion;
+  document.body.dataset.win = S.mock.win; document.body.dataset.chrome = S.mock.chrome;
+  if (+S.mock.win < 900) document.body.dataset.rail = "1"; else delete document.body.dataset.rail;
   document.getElementById("nav").innerHTML = navHtml();
   document.getElementById("addBtn").classList.toggle("active", S.view === "add");
   document.getElementById("gearBtn").classList.toggle("active", S.view === "settings");
   document.getElementById("page").style.removeProperty("--tone");
+  document.getElementById("page").classList.toggle("home", S.view === "home");
   const bar = document.getElementById("mainbar"), page = document.getElementById("page");
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
   else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }
@@ -911,16 +1160,19 @@ function render() {
     page.style.setProperty("--tone", isLiveish(d) ? d.tone : "#7d8293");
     if (S.sub) {
       bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
-      page.innerHTML = d.fam === "galaxy" ? gBanner(d) + pageGSub(d) : linkBanner(d) + pageSub(d);
+      page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
       bar.innerHTML = S.scrolled ? `<span class="main-title">${d.name}</span>` : "";
-      page.innerHTML = d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
+      page.innerHTML = d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
     }
   }
   bar.classList.toggle("scrolled", S.scrolled);
-  document.getElementById("tray").innerHTML = trayHtml();
+  const tm = FX() && fv("tray") === "menu", tray = document.getElementById("tray"), toast = document.getElementById("ftoast");
+  tray.innerHTML = tm ? fMenu() : trayHtml(); tray.classList.toggle("tray", !tm);
+  toast.innerHTML = fToast(); toast.classList.toggle("hidden", !toast.innerHTML);
   document.getElementById("trayWrap").classList.toggle("hidden", S.mock.tray === "no");
   document.getElementById("dialog").innerHTML = dialogHtml();
+  skSync();
 }
 
 /* =================================================================================
@@ -928,7 +1180,9 @@ function render() {
    Buds Pro caps row; see docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md.
    ================================================================================= */
 const gbpListed = () => S.mock.gpaired === "yes" || (S.mock.add === "success" && addTargetId() === "gbp");
-const order = () => ORDER.filter(id => id !== "gbp" || gbpListed());
+const order = () => S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed());
+/* Equalizer changes are off (galaxy-rf-hotfix, owner-approved 2026-12-01): the presets show the reading, read-only, with this reason under them. */
+const EQ_OFF = "Equalizer changes are turned off in this version while a safety fix is checked.";
 const EQL = { off: "Off (flat)", bass: "Bass boost", soft: "Soft", dynamic: "Dynamic", clear: "Clear", treble: "Treble boost" };
 const TL = { va: "Assistant", nc: "Noise control", vol: "Volume", sp: "Spotify", otl: "Other (left action)", otr: "Other (right action)" };
 const TLN = { va: "voice assistant", nc: "noise control", vol: "volume", sp: "Spotify", otl: "other (left action)", otr: "other (right action)" };
@@ -960,7 +1214,7 @@ function gval(f, v) {
   }
 }
 function viewGalaxy(d) {
-  const g = S.mock.glink, un = S.mock.gmodel === "buds2", [L, R, C] = d.parts, w = S.mock.gwear;
+  const cg = FX() && S.mock.glink === "off" && { connecting: "connecting", up: "live" }[S.f["conn.gbp"]], g = cg || S.mock.glink, un = S.mock.gmodel === "buds2", [L, R, C] = d.parts, w = S.mock.gwear;
   d.wear = { l: "Wearing", r: "Wearing" };
   if (w === "oneCase") d.wear.r = "Case";
   if (w === "bothClosed") d.wear = { l: "ClosedCase", r: "ClosedCase" };
@@ -989,14 +1243,16 @@ function galaxyAlerts() {
   if (!gbpListed()) return [];
   const d = view("gbp"), a = [];
   if (d.gs === "busy") a.push({ icon: I.warn, color: "var(--red)", title: "Galaxy Buds Pro is in use by another app", sub: "Device Center keeps trying" });
-  if (d.link === "stale" || d.link === "reconnecting") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro lost connection at 14:29", sub: d.link === "stale" ? "Values are from before then." : "Values are from before then. Reconnecting automatically." });
+  if (d.link === "silent") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro stopped responding at 14:29", sub: "Not responding. Waiting for the device." });
+  else if (d.link === "stale" || d.link === "reconnecting") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro lost connection at 14:29", sub: d.link === "stale" ? "Values are from before then." : "Values are from before then. Reconnecting automatically." });
   const low = d.parts.slice(0, 2).filter(x => x.pct != null && x.pct <= 15);
   if (!d.gs && isLiveish(d) && low.length) a.push({ icon: I.battery, color: "var(--red)", title: `Galaxy Buds Pro ${low[0].label.toLowerCase()} earbud battery is low (${low[0].pct}%)`, sub: "Reported by the earbuds" });
   return a;
 }
 function gBanner(d) {
   if (d.gs === "busy") return `<div class="banner err">${I.warn}<span class="grow"><b>Another app is using the control channel.</b> The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.</span></div>`;
-  if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown.</span><button class="btn small primary">Connect</button></div>`;
+  if (d.gs === "unread" && FX()) return fBanner(d);
+  if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer.</span>${btBtn()}</div>`;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the earbuds answer.</span></div>`;
   if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not ported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
   return linkBanner(d);
@@ -1039,10 +1295,15 @@ function gOnOff(f) { const w = gnote(f); return w ? (w === "The earbuds did not 
 
 function pageGalaxy(d) {
   const can = isLiveish(d), g = D.gbp;
-  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "busy" || d.gs === "connecting" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "connecting" || d.gs === "unread" ? "Not read yet" : "" })}</div>`;
-  const forget = `<div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
+  const forget = `<div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  if (reading(d)) return `${hero(d)}${gBanner(d)}
+      <div class="group-title">Earbuds</div><div class="group">${skValueRow("Left earbud", 90)}${skValueRow("Right earbud", 90)}</div>
+      <div class="group-title">Listening mode</div><div class="group">${skModes(d)}</div>
+      <div class="group-title">More</div><div class="group">${skRow(I.nc, "#8a5cf5", "Noise Control", 210)}${skRow(I.sound, "#e5487a", "Sound", 190)}${skRow(I.ambient, "#14a3b8", "Ambient Sound", 200)}${skRow(I.hand, "#8a5cf5", "Controls & Gestures", 230)}</div>
+      ${about}${forget}<p class="footnote">Changes are off until the earbuds answer.</p>`;
   if (d.gs) return `${hero(d)}${gBanner(d)}${about}${forget}`;
-  const old = d.link === "stale" || d.link === "reconnecting" ? " · as of 14:29" : d.link === "off" ? " · last known" : "";
+  const old = d.link === "stale" || d.link === "reconnecting" || d.link === "silent" ? " · as of 14:29" : d.link === "off" ? " · last known" : "";
   const wearVal = s => (WEAR[s] || s) + old;
   const wear = `<div class="group-title">Earbuds</div><div class="group">
       ${row({ title: "Left earbud", value: wearVal(d.wear.l) })}${row({ title: "Right earbud", value: wearVal(d.wear.r) })}</div>`;
@@ -1061,7 +1322,7 @@ function pageGalaxy(d) {
       ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${eqSub} · ${balSub}`, link: true, go: "sub:g-sound" })}
       ${row({ icon: I.ambient, color: "#14a3b8", title: "Ambient Sound", sub: `Custom: ${gnote("custom") ? (gnote("custom") === "The earbuds did not answer" ? "no answer" : "not reported") : g.custom.on ? "on" : "off"} · Sidetone: ${gOnOff("sidetone")}`, link: true, go: "sub:g-ambient" })}
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: `Touch and hold: ${touchSub} · Touch lock: ${gOnOff("lock")}`, link: true, go: "sub:g-controls" })}
-      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: S.mock.gread === "nofw" ? "Firmware: not reported yet" : `Firmware ${g.about.firmware}`, link: true, go: "sub:g-about" })}
+      ${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: S.mock.gread === "nofw" ? "Firmware: not reported yet" : `Firmware ${g.about.firmware}`, link: true, go: "sub:g-about" })}
     </div>${forget}
     <p class="footnote">Every setting shows what the earbuds last confirmed. ${can ? "" : "Changes are off while not connected."}</p>`;
 }
@@ -1079,7 +1340,7 @@ function pageGSub(d) {
         gSwitch(d, "detect", "Voice detection", "Detect conversations"),
         (gnote("tmo") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Wait before it ends</span><span class="row-sub">${gnote("tmo")}</span></span><span class="row-value">—</span></div>` : side("Wait before it ends", gSeg(d, "tmo", [[5, "5 s"], [10, "10 s"], [15, "15 s"]])) + (gunrec("tmo") != null ? `<div class="status-line">Wait: ${gOut("tmo")}. Pick a value to set it.</div>` : ""))], null, ["detect", "tmo"]) +
       grp("Earbuds", [gSwitch(d, "oneBud", "Noise control with one earbud")], "Each setting shows what the earbuds last confirmed. A change shows as pending until they confirm it.", ["oneBud"]);
-    case "g-sound": return grp("Equalizer", [`<div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k && !gnote("eq") && gunrec("eq") == null ? "on" : ""} ${gTarget("eq", k) ? "pending" : ""}" data-gset="eq:${k}" ${can && !gnote("eq") && !gWait() ? "" : "disabled"}><span>${EQL[k]}</span></button>`).join("")}</div>${gnote("eq") ? `<div class="mode-status">${gnote("eq")}. Equalizer: —</div>` : gunrec("eq") != null ? `<div class="mode-status">Equalizer: ${gOut("eq").toLowerCase()}. No preset is selected.</div>` : ""}`], "Galaxy Buds Pro has presets only. There are no band sliders.", ["eq"]) +
+    case "g-sound": return grp("Equalizer", [`<div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k && !gnote("eq") && gunrec("eq") == null ? "on" : ""}" data-gset="eq:${k}" disabled><span>${EQL[k]}</span></button>`).join("")}</div><div class="mode-status">${EQ_OFF}${gnote("eq") ? ` ${gnote("eq")}. Equalizer: —` : gunrec("eq") != null ? ` Equalizer: ${gOut("eq").toLowerCase()}. No preset is selected.` : ""}</div>`], "Galaxy Buds Pro has presets only. There are no band sliders.", ["eq"]) +
       grp("Balance", [gnote("bal") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gnote("bal")}</span></span><span class="row-value">—</span></div>` : gunrec("bal") != null ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gOut("bal")}</span></span><span class="row-value">—</span></div>` : `<div class="slider-row"><span class="lbl">Left to right</span><input type="range" min="0" max="32" value="${g.bal}" data-gr="bal" ${can && !gWait() ? "" : "disabled"}><span class="val wide">${g.bal} of 32</span></div>`], null, ["bal"]);
     case "g-ambient": return grp("Custom ambient sound", [
         gSwitch(d, "custom", "Custom ambient sound", null),
@@ -1088,7 +1349,7 @@ function pageGSub(d) {
     case "g-controls": return grp("Touch panel", [gSwitch(d, "lock", "Lock the touchpad"), gSwitch(d, "dtap", "Double tap the outside edge for volume")], null, ["lock", "dtap"]) +
       grp("Touch and hold", ["l", "r"].map(tRow), "Other is an action the Samsung app defines for that earbud. Device Center cannot show what it does.", ["touch"]) +
       grp("Noise control cycle", gnote("cycle") ? [`<div class="row noicon"><span class="row-main"><span class="row-title">Modes in the cycle</span><span class="row-sub">${gnote("cycle")}</span></span><span class="row-value">—</span></div>`] : [side("Left earbud", cycle("l")), side("Right earbud", cycle("r"))], "Touch and hold steps through the modes you tick. Each earbud needs at least one.", ["cycle"]);
-    case "g-about": return grp("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: S.mock.gread === "nofw" ? "—" : g.about.firmware, sub: S.mock.gread === "nofw" ? "Not reported yet. The earbuds send it a moment after connecting." : "" })], "Firmware updates are done in the maker's app for now.");
+    case "g-about": return grp("About", [row({ title: "Model", value: d.model }), row({ title: "Firmware", value: S.mock.gread === "nofw" ? sk(64, 12, 6) + vh("Not read yet") : g.about.firmware, sub: S.mock.gread === "nofw" ? "Not reported yet. The earbuds send it a moment after connecting." : "" })], "Firmware updates are done in the maker's app for now.");
   }
   return "";
 }
@@ -1097,7 +1358,7 @@ function pageGSub(d) {
    Add device (proposed): scan, pick, confirm, pair, passkey, result. In-app pairing, Linux first.
    ================================================================================= */
 const ADD_STATES = [
-  ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
+  ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-first", "Scanning, first seconds (shimmer)"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
   ["bt-unavailable", "Bluetooth service not running"], ["confirm-galaxy", "Confirm pairing: Galaxy Buds Pro"], ["confirm-audio", "Confirm pairing: not recognised"],
   ["pairing", "Pairing in progress"], ["passkey-compare", "Passkey: compare the code"], ["passkey-enter", "Passkey: type a code"], ["passkey-show", "Passkey: type it on the device"],
   ["success", "Paired"], ["success-checking", "Paired, checking the model"], ["success-nomatch", "Paired, matches no supported model"], ["success-noinfo", "Paired, model information not reported"], ["fail-mismatch", "Failed: you said the codes did not match"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
@@ -1149,6 +1410,7 @@ function failPage(t, title, body) {
     ${tipBlock(t.tip)}
     <div class="flow-actions"><button class="btn" data-add="back">Back to nearby devices</button><button class="btn primary" data-add="pick:${addTargetId()}">Try again</button></div>`;
 }
+const skAddRow = () => `<div class="row noicon" aria-busy="true"><span class="row-main"><span class="row-title">${sk(150, 13, 6)}</span><span class="row-sub">${sk(250, 10, 5)}</span></span><span class="row-actions">${sk(54, 20, 999)}${sk(64, 26, 999)}</span><span class="vh">Searching for nearby devices</span></div>`;
 function pageAdd() {
   const st = S.mock.add, t = TARGETS[addTargetId()];
   const head = `<div class="home-head"><h1>Add a device</h1><p>Put the device in pairing mode. Only devices you choose are paired.</p></div>`;
@@ -1156,7 +1418,8 @@ function pageAdd() {
   switch (st) {
     case "bt-off": return head + emptyState(I2.bt, "Bluetooth is off", "Turn Bluetooth on in your system settings. This page starts scanning by itself when it is on.");
     case "no-adapter": return head + emptyState(I2.bt, "No Bluetooth adapter found", "Connect a Bluetooth adapter or check that it is enabled. Device Center looks again when one appears.");
-    case "bt-unavailable": return head + emptyState(I.warn, "The Bluetooth service is not running", "Start it from your system, then come back.", '<p style="margin-top:12px;font-size:12px;color:var(--text-3)">Bluetooth error: the Bluetooth service did not answer.</p>');
+    case "bt-unavailable": return head + emptyState(I.warn, "The Bluetooth service is not running", "Start it from your system, then come back.", '<p style="margin-top:12px;font-size:12px;color:var(--text-3a)">Bluetooth error: the Bluetooth service did not answer.</p>');
+    case "scan-first": return head + `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${skAddRow()}${skAddRow()}${skAddRow()}</div>` + note;
     case "scan-empty": return head + `<div class="group-title">Nearby · scanning</div><div class="group"><div class="row noicon"><span class="row-main"><span class="row-title">No devices found yet</span><span class="row-sub">Check that the device is on and in pairing mode, and close to this computer. Devices already paired are in the sidebar.</span></span><span class="spin-s"></span></div></div>` + note;
     case "pairing": case "passkey-compare": case "passkey-enter": case "passkey-show": {
       const waiting = st === "pairing" ? stepRow("busy", "Pairing with this computer…", "Stops by itself after 60 seconds") : stepRow("busy", "Waiting for you…", st === "passkey-compare" ? "Confirm the code" : st === "passkey-enter" ? "Type the code" : "Type the code on the device");
@@ -1168,7 +1431,7 @@ function pageAdd() {
     case "success": return `${flowHero(t, '<span class="fresh live"><i></i>Paired</span>', t.tone)}
         <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("done", "Recognised as " + t.model, "Matched by the model information it reported. Controls are untested on hardware.")}${stepRow("busy", "Connecting to read battery and settings…")}</div>
         <div class="flow-actions"><button class="btn" data-add="again">Add another device</button><button class="btn primary" data-add="open">Open ${t.name}</button></div>`;
-    case "success-checking": return `${flowHero({ ...t, model: "Checking the model…" }, '<span class="fresh"><i></i>Paired · checking the model</span>', t.tone)}
+    case "success-checking": return `${flowHero({ ...t, model: `<span aria-busy="true">${sk(160, 14, 7)}${vh("Model: not read yet")}</span>` }, '<span class="fresh"><i></i>Paired · checking the model</span>', t.tone)}
         <div class="group-title">Progress</div><div class="group">${stepRow("done", "Paired with this computer", "It is now in the sidebar")}${stepRow("busy", "Checking the model…", "Waiting for the model information the device reports. Device Center shows no controls until it knows.")}</div>
         <div class="flow-actions"><button class="btn" data-add="again">Add another device</button></div>`;
     case "success-nomatch": return `${flowHero({ ...t, model: "No supported model" }, '<span class="fresh"><i></i>Paired · audio only</span>', t.tone)}
@@ -1184,7 +1447,7 @@ function pageAdd() {
     case "fail-rejected": return failPage(t, "Pairing was rejected.", `${t.name} refused the pairing, or did not accept the code it was given.`);
     case "fail-notmode-galaxy": case "fail-notmode-xm5": case "fail-notmode-other": return failPage(t, `Could not reach ${t.name}.`, "It may be switched off, out of range or not in pairing mode. Device Center cannot tell which.");
   }
-  const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("");
+  const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("") + skAddRow();
   const more = `<p class="footnote"><button class="btn small" data-add="${all ? "audioonly" : "showall"}">${all ? "Show audio devices only" : "Show all nearby"}</button> ${all ? "" : "· other devices seen in this scan are hidden"}</p>`;
   return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") +
     `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + more + note;
@@ -1240,6 +1503,269 @@ function gwrite(f, v) {
   write("gbp", f, v);
 }
 
+/* =================================================================================
+   Features (proposed 2026-12-05, not owner-approved). Drawn only when "Proposed features" is shown,
+   so every approved screen renders exactly as before while it is hidden.
+   S.f holds one state per control. A click goes to its pending state and only then to "confirmed"
+   or "not confirmed" (rule A5), following the mock's "Device answer to writes".
+   ================================================================================= */
+const FX = () => S.mock.feat === "on";
+const fv = (k, def) => S.f[k] ?? (def === undefined ? "ok" : def);
+const IF = {
+  mic: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2"/><path d="M3.5 7.8a4.5 4.5 0 0 0 9 0M8 12.3v2"/></svg>',
+  micoff: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5.8 6V4a2.2 2.2 0 0 1 4.4 0v3M3.5 7.8a4.5 4.5 0 0 0 7.4 3.4M8 12.3v2M2.5 2.5l11 11"/></svg>',
+  unlink: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2M2.5 2.5l11 11"/></svg>'
+};
+D.desk = { id: "desk", tone: "#b8860b", cls: "earbuds", name: "Desk Buds", model: "Soundcore Liberty 4 NC", brand: "Soundcore", link: "live", seen: "now", navNote: "Touch controls",
+  parts: [{ key: "l", label: "Left", pct: 77 }, { key: "r", label: "Right", pct: 79 }, { key: "case", label: "Case", pct: 55 }], about: { firmware: "01.82", codec: "AAC" } };
+
+D.trip = { id: "trip", tone: "#4fb0e8", cls: "earbuds", name: "Travel Buds", model: "Bose QuietComfort Ultra Earbuds", brand: "Bose", link: "live", seen: "now", navNote: "Connected devices",
+  parts: [{ key: "l", label: "Left", pct: 88 }, { key: "r", label: "Right", pct: 86 }, { key: "case", label: "Case", pct: 70 }], about: { firmware: "1.6.9", codec: "AAC" } };
+
+/* data-fx="key:pending:confirmed:failed". An empty pending state is a choice this app keeps itself, so it applies at once. */
+const fbtn = (label, fx, cls, title, aria) => `<button class="btn small ${cls || ""}" data-fx="${fx}" ${title ? `title="${title}"` : ""} ${aria ? `aria-label="${aria}"` : ""}>${label}</button>`;
+const fbusy = t => `<span class="f-busy"><span class="spin-s"></span>${t}</span>`;
+const fsw = (on, fx, name, o) => `<button class="switch ${on ? "on" : ""} ${o && o.pending ? "pending" : ""}" role="switch" aria-checked="${!!on}" aria-label="${name}" data-fx="${fx}" ${o && (o.disabled || o.pending) ? "disabled" : ""}></button>`;
+const fr = (title, sub, ctl) => `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span>${ctl || ""}</div>`;
+const fwait = t => `<div class="status-line" role="status"><span class="spin-s"></span>${t}</div>`;
+const ferr = (t, fx) => `<div class="status-line err" role="status">${t}${fx ? " " + fbtn("Try again", fx) : ""}</div>`;
+const fgrp = (title, rows, note) => `<div class="group-title">${title}</div><div class="group">${rows.filter(Boolean).join("")}</div>${note ? `<p class="footnote">${note}</p>` : ""}`;
+/* A changeable value is "now" (confirmed), "now>wanted" (waiting) or "now!wanted" (not confirmed): the old value stays on screen until the new one is confirmed. */
+const fval = (k, def) => { const m = /^([^>!]*)([>!]?)(.*)$/.exec(fv(k, def)); return { now: m[1], wait: m[2] === ">" ? m[3] : null, bad: m[2] === "!" ? m[3] : null }; };
+const fto = (k, now, next) => `${k}:${now}>${next}:${next}:${now}!${next}`;
+const ftog = (k, def, name, off) => { const v = fval(k, def), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), name, { pending: !!v.wait, disabled: off }); };
+const fmsg = (k, def, wait, bad) => { const v = fval(k, def); return v.wait ? fwait(wait) : v.bad ? ferr(bad(v.now, v.bad), fto(k, v.now, v.bad)) : ""; };
+const fdash = '<span class="row-value">—</span>';
+
+/* ---------- 1. Connect and disconnect: the operating system confirms ---------- */
+const fcx = id => `conn.${id}:connecting:up:failed`;
+const fdx = id => `conn.${id}:disconnecting:down:disfailed`;
+function fView(d) {
+  const c = d.cx = fv("conn." + d.id, "");
+  if (!c || d.gs === "connecting") return;
+  if (c === "connecting") { d.at = d.link === "stale" ? "14:29" : d.seen === "now" || !d.seen ? "14:32" : d.seen; d.link = "reconnecting"; }
+  else if (c === "up") { d.link = "live"; d.seen = "now"; }
+  else if (c === "down") { d.link = "off"; d.seen = "today, 14:32"; }
+  else if (c === "disconnecting" || c === "disfailed") d.link = "live";
+  else d.link = "off";
+}
+/* Where "Open Bluetooth settings" stands today. It stays as the way out when connecting is refused or not possible. */
+function cBtn(d) {
+  if (!FX()) return btBtn();
+  if (d.cx === "nobackend" || d.cx === "btoff" || d.cx === "noadapter") return btBtn();
+  /* The accessible name keeps the visible words and says which device (copy approved by the coordinator 2026-12-05). */
+  return d.cx === "failed" ? fbtn("Try again", fcx(d.id), "primary", `Connect ${d.name} to this computer`, `Try again to connect ${d.name} to this computer`)
+    : fbtn("Connect", fcx(d.id), "primary", `Connect ${d.name} to this computer`, `Connect ${d.name} to this computer`);
+}
+function fBanner(d) {
+  if (!FX()) return "";
+  const B = (k, i, h, t, b) => `<div class="banner ${k}">${i}<span class="grow"><b>${h}</b> ${t}</span>${b ? `<span class="f-acts">${b}</span>` : ""}</div>`;
+  const then = d.unread ? "" : " Values below are from then.";
+  switch (d.cx) {
+    case "connecting": return d.gs ? "" : B("info", I.info, "Reconnecting…", `Waiting for ${d.name} to answer. Values below are from ${d.at}.`);
+    case "failed": return B("err", I.warn, `Could not connect to ${d.name}.`, "It may be switched off, out of range or busy with another device. Device Center cannot tell which.", cBtn(d) + btBtn());
+    case "btoff": return B("err", I.warn, "Bluetooth is off.", "Nothing was connected. Turn Bluetooth on, then connect.", btBtn());
+    /* No adapter, and a disconnect with no time known: copy approved by the coordinator 2026-12-05 (G111). */
+    case "noadapter": return B("err", I.warn, "No Bluetooth adapter found.", "Nothing was connected. Device Center needs a Bluetooth adapter to connect devices.", btBtn());
+    case "nobackend": return B("info", I.info, "Not connected.", `Device Center cannot connect devices on this system. Connect ${d.name} in your Bluetooth settings.`, btBtn());
+    case "down": return B("info", I.info, "You disconnected it at 14:32.", `Device Center does not reconnect it by itself.${then}`, cBtn(d));
+    case "downunseen": return B("info", I.info, "You disconnected it.", "Device Center does not reconnect it by itself.", cBtn(d));
+    case "disfailed": return B("err", I.warn, `${d.name} did not disconnect.`, "It is still connected.", fbtn("Try again", fdx(d.id)));
+    case "disconnecting": return B("info", I.info, "Disconnecting…", "Waiting for Bluetooth to confirm.");
+  }
+  if (d.gs === "unread") return B("info", I.info, "Not connected.", "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown.", cBtn(d));
+  if (d.link === "off") return B("info", I.info, "Not connected.", `Last seen ${d.seen}.${then}`, cBtn(d));
+  if (d.link === "stale") return B("warn", I.warn, "Connection lost at 14:29.", `Values below are from then. Turn ${d.name} on or bring them closer, then connect.`, cBtn(d));
+  return "";
+}
+function discRow(d) {
+  if (!FX() || !linkUp(d)) return "";
+  return fr("Disconnect", "Stops using it on this computer. It stays paired.", d.cx === "disconnecting" ? fbusy("Disconnecting…") : fbtn("Disconnect", fdx(d.id), "", `Disconnect ${d.name} from this computer`));
+}
+
+/* ---------- 2. Microphone: the sound system confirms ---------- */
+function pageMicrophone(d) {
+  const m = fv("mic"), live = isLiveish(d), keep = fval("mic.keep", "off").now === "on";
+  if (!live) return fgrp("Microphone", [fr("Mute microphone", "Not connected", fdash), fr("Keep music quality", "Not connected", fdash)], "The microphone can be changed while the device is connected.");
+  if (m === "nosystem") return fgrp("Microphone", [fr("Mute microphone", "This computer's sound system does not let Device Center change it.", fdash), fr("Keep music quality", "Needs WirePlumber. This computer uses PulseAudio.", fdash)]);
+  const now = keep ? ["Music quality", "The headset microphone is off."] : m === "call" ? ["Call quality", "An app is using the headset microphone, so music sounds worse."] : ["Music quality", "No app is using the headset microphone."];
+  const sys = "Waiting for the sound system to confirm…";
+  return fgrp("Microphone", [fr("Sound now", now[1], `<span class="row-value">${now[0]}</span>`),
+      keep ? fr("Mute microphone", "The headset microphone is off while music quality is kept.", fdash) : fr("Mute microphone", "Apps on this computer hear silence from this headset.", ftog("mic.mute", "off", "Mute microphone")),
+      !keep && fmsg("mic.mute", "off", sys, n => n === "on" ? "The sound system did not unmute the microphone. It is still muted." : "The sound system did not mute the microphone. It is still on.")]) +
+    fgrp("When an app wants the microphone", [fr("Keep music quality", "Apps use another microphone of this computer. The headset does not switch to call quality.", ftog("mic.keep", "off", "Keep music quality")),
+      fmsg("mic.keep", "off", sys, n => n === "on" ? "The sound system did not accept the change. Music quality is still kept." : "The sound system did not accept the change. The headset still switches to call quality.")],
+      "This changes this computer only. Phones connected to the headset are not affected.") +
+    (keep && m === "nomic" ? `<div class="banner warn">${I.warn}<span class="grow"><b>This computer has no other microphone.</b> Apps hear nothing from you while music quality is kept.</span></div>` : "");
+}
+
+/* ---------- 3 and 6. Connected devices (the headset confirms) and codec (the sound system confirms) ---------- */
+/* Multipoint per brand, as the guards stand: Sony reports its list and its write is never sent; Bose and some Nothing models can be switched; Soundcore is read only. */
+function pageFConn(d) {
+  const live = isLiveish(d), c = fv("codec.os"), sup = d.id === "xm4", two = fval("mp.two", "on"), off = fv("mp") === "readonly", peers = d.id === "xm4" || d.id === "trip" || d.id === "desk";
+  const host = (n, t, k) => fr(n, "", `<span class="tag ${k}">${t}</span>`);
+  let dev, note = "";
+  if (!peers) dev = [fr("Connect to two devices", `Device Center cannot change this on ${d.model}.`, fdash)];
+  else if (!live) dev = [fr("Connected devices", "Not connected, so the list is not known.", fdash)];
+  else if (sup) {
+    dev = [host("This computer", "Playing", "ok"), host("Work phone", "Connected", "ok"), host("Old tablet", "Not connected", "")];
+    note = "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.";
+  } else if (d.id === "desk") dev = [fr("Connect to two devices", "Device Center only reads this on Soundcore.", '<span class="row-value">On</span>')];
+  else dev = [fr("Connect to two devices", off ? "Turned off for this model until it is checked on a real device." : two.now === "on" ? "Turning it off disconnects the other device." : "The earbuds keep one connection at a time.", off ? '<span class="row-value">On</span>' : ftog("mp.two", "on", "Connect to two devices")),
+      fmsg("mp.two", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`), fr("Connected devices", "Device Center does not read the list on this model.", fdash)];
+  const list = sup ? ["LDAC", "AAC", "SBC"] : ["AAC", "SBC"], cv = fval("codec", list[0]), cur = list.includes(cv.now) ? cv.now : list[0];
+  const chips = `<span class="chips">${list.map(x => `<button class="chip ${cv.wait === x ? "pending" : ""}" aria-pressed="${x === cur}" ${x === cur ? "" : `data-fx="${fto("codec", cur, x)}"`} ${cv.wait ? "disabled" : ""}>${x}</button>`).join("")}</span>`;
+  const codec = !live ? [fr("Codec", "Not connected", fdash)]
+    : c === "os" ? [fr("Codec", "This system chooses the codec and does not let apps read or change it.", fdash)]
+    : c === "readonly" ? [fr("Codec", "This system chooses the codec. Apps can read it but not change it.", `<span class="row-value">${list[0]}</span>`)]
+    : c === "call" ? [fr("Codec", "Call quality is in use. The music codec can be changed after the call.", '<span class="row-value">mSBC</span>')]
+    : [fr("Codec", "Music stops for a moment when it changes.", chips), fmsg("codec", list[0], `Waiting for the sound system to switch to ${cv.wait}…`, n => `The sound system did not switch. Still on ${n}.`)];
+  return fgrp("Connected devices", dev, note) + fgrp("Sound codec", codec, live && c === "ok" ? "Only codecs that both the device and this computer offer are listed." : "") +
+    fgrp("Address", [row({ title: "Bluetooth address", value: "Hidden", sub: "Shown only on request" })]);
+}
+
+/* ---------- 5. Taps and buttons: the earbuds confirm ---------- */
+const TAPS = { single: ["Tap once", "Play or pause"], double: ["Tap twice", "Next track"], triple: ["Tap three times", "Previous track"], hold: ["Touch and hold", "Noise control"] };
+const TAP_ACTS = ["Play or pause", "Next track", "Previous track", "Volume up", "Volume down", "Noise control", "Voice assistant", "Nothing"];
+function pageTaps(d) {
+  const t = fv("taps"), live = isLiveish(d), side = fv("tapside", "Left"), open = fv("tapopen", ""), key = k => `tap.${side}.${k}`;
+  const all = Object.keys(TAPS).map(k => fval(key(k), TAPS[k][1])), busy = all.some(v => v.wait), locked = !live || t === "off";
+  const rows = Object.keys(TAPS).map((k, i) => {
+    const v = all[i], isOpen = !locked && open === k, shown = t === "unrec" && k === "triple" ? "Unrecognised value (9)" : v.now;
+    return `<div class="row noicon ${locked ? "" : "link"}" ${locked ? "" : `role="button" tabindex="0" aria-expanded="${isOpen}" data-fx="tapopen::${isOpen ? "" : k}:"`}><span class="row-main"><span class="row-title">${TAPS[k][0]}</span>${live ? "" : '<span class="row-sub">Last known</span>'}</span><span class="row-value">${shown}</span>${locked ? "" : I.chev.replace('class="chev"', `class="chev" style="transform:rotate(${isOpen ? 270 : 90}deg)"`)}</div>` +
+      (isOpen ? `<div class="f-pick"><span class="chips">${TAP_ACTS.map(a => `<button class="chip ${v.wait === a ? "pending" : ""}" aria-pressed="${a === shown}" ${a === shown ? "" : `data-fx="${fto(key(k), v.now, a)}"`} ${busy ? "disabled" : ""}>${a}</button>`).join("")}</span></div>` : "") +
+      fmsg(key(k), TAPS[k][1], `Waiting for ${d.name} to confirm ${v.wait}…`, n => `${d.name} did not confirm the change. Still ${n}.`);
+  });
+  return `<div class="group-title" style="display:flex;justify-content:space-between;align-items:center">Touch controls<span class="seg" style="font-family:var(--font);letter-spacing:0">${["Left", "Right"].map(s => `<button class="${s === side ? "on" : ""}" aria-pressed="${s === side}" data-fx="tapside::${s}:">${s}</button>`).join("")}</span></div>
+    <div class="group">${rows.join("")}</div><p class="footnote">${t === "off" ? "Changes are turned off for this model until the command is checked against a second source." : live ? `Each line shows what the ${side.toLowerCase()} earbud last confirmed.` : "Changes are off while not connected."}</p>`;
+}
+
+/* ---------- 10. Pause when an earbud comes out: this app pauses the players on this computer ---------- */
+function pageFEar(d) {
+  const e = fv("ear"), live = isLiveish(d), on = fv("ear.pause", "on") === "on", res = fv("ear.resume", "on") === "on";
+  if (e === "os") return fgrp("On this computer", [fr("Pause when an earbud comes out", "This system does not let apps pause other players.", fdash)]);
+  if (e === "nowear") return fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]);
+  const now = !live ? "Not connected" : e === "out" ? "Right earbud is out. Music was paused at 14:32." : e === "noplayer" ? "Right earbud is out." : e === "unknown" ? "The earbuds have not said whether they are worn. Nothing is paused until they do." : "Both earbuds are in your ears.";
+  return fgrp("On this computer", [
+      fr("Pause when an earbud comes out", now, fsw(on, `ear.pause::${on ? "off" : "on"}:`, "Pause when an earbud comes out")),
+      fr("Resume when it goes back in", "Only music that Device Center paused. Music you paused yourself stays paused.", fsw(on && res, `ear.resume::${res ? "off" : "on"}:`, "Resume when it goes back in", { disabled: !on })),
+      e === "noplayer" && ferr("The earbud came out at 14:32. The player did not pause, so the music may still be playing.")],
+    live ? "A lost connection is never read as an earbud coming out." : "Both settings are kept and work again when the earbuds connect.");
+}
+
+/* ---------- Pages and rows that hold the above ---------- */
+function fRows(d) {
+  if (!FX()) return "";
+  const live = isLiveish(d), m = fv("mic"), codec = d.id === "xm4" ? "LDAC" : "AAC", out = [];
+  if (d.id === "desk") out.push(row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: "Taps and touch and hold, per earbud", link: true, go: "sub:f-taps" }));
+  if (d.id === "gbp" || d.id === "desk") out.push(row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: d.id === "desk" ? "Not read on this model" : "Pause when an earbud comes out", link: true, go: "sub:f-ear" }));
+  if (d.id !== "xm4") out.push(row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: live ? codec : "Not connected", link: true, go: "sub:f-conn" }));
+  out.push(row({ icon: IF.mic, color: "#d9534f", title: "Microphone", sub: !live ? "Not connected" : m === "nosystem" ? "Not available on this computer" : fval("mic.keep", "off").now === "on" ? "Off · keeps music quality" : fval("mic.mute", "off").now === "on" ? "Muted" : m === "call" ? "In use · call quality" : "Not in use", link: true, go: "sub:f-mic" }));
+  return out.join("");
+}
+const pageDesk = d => `${hero(d)}${linkBanner(d)}<div class="group-title">More</div><div class="group">${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
+  <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+  <p class="footnote">The other settings of this model have no screen yet. They are in the dcx command.</p>`;
+function fSub(d) {
+  if (!FX()) return "";
+  switch (S.sub) {
+    case "f-mic": return pageMicrophone(d);
+    case "f-conn": case "connection": return pageFConn(d);
+    case "f-taps": return pageTaps(d);
+    case "f-ear": case "ear": return d.id === "desk" ? fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]) : pageFEar(d);
+  }
+  return "";
+}
+Object.assign(SUB_TITLE, { "f-mic": "Microphone", "f-conn": "Connection", "f-taps": "Touch Controls", "f-ear": "Ear Detection" });
+
+/* ---------- Settings: tray, login, alerts, shortcuts, command line ---------- */
+function fGeneral() {
+  const t = fv("tray"), l = fv("login.os"), a = fv("alerts"), on = k => fv(k, "on") === "on";
+  return fr("Show in menu bar / system tray", t === "none" ? "This desktop has no tray. On GNOME, the AppIndicator extension adds one." : "Closing the window keeps Device Center running there.", t === "none" ? fdash : fsw(on("s.tray"), `s.tray::${on("s.tray") ? "off" : "on"}:`, "Show in tray")) +
+    fr("Open at login", l === "blocked" ? "Turned off in your system's startup settings. Turn it on there." : "Starts in the tray, with no window.", l === "blocked" ? fdash : ftog("login", "on", "Open at login")) +
+    (l === "blocked" ? "" : fmsg("login", "on", "Waiting for the system to confirm…", n => `The system did not accept the change. Still ${n}.`)) +
+    fr("Low-battery alerts", a === "blocked" ? "Notifications are turned off for Device Center in your system settings." : a === "none" ? "This desktop has no notification service." : "At 20%, 10% and 5%", a === "ok" ? fsw(on("s.alerts"), `s.alerts::${on("s.alerts") ? "off" : "on"}:`, "Low-battery alerts") : fdash);
+}
+function fSettings() {
+  if (!FX()) return "";
+  const k = fv("keys"), s = fv("svc"), keys = x => `<span class="f-keys">${x.map(c => `<kbd>${c}</kbd>`).join("")}</span>`, none = '<span class="row-value">Not set</span>';
+  const A = [["Next listening mode", ["Ctrl", "Alt", "N"]], ["Mute or unmute the microphone", ["Ctrl", "Alt", "M"]], ["Connect or disconnect headphones", ["Ctrl", "Alt", "H"]]];
+  const right = (i) => k === "set" || k === "used" && i !== 1 ? keys(A[i][1]) : k === "record" || k === "used" ? (k === "record" && i === 1 ? '<span class="row-actions"><span class="f-busy">Press the keys…</span>' + fbtn("Cancel", "keys::own:") + "</span>" : fbtn("Set…", "keys::record:")) : k === "own" ? fbtn("Set…", "keys::record:") : none;
+  const rows = k === "os" ? [fr("Shortcuts", "This desktop does not offer global shortcuts to apps. You can bind a dcx command in your desktop's keyboard settings.", fdash)] : [
+    ...A.map((a, i) => fr(a[0], k === "used" && i === 1 ? "Ctrl Alt M is already used by another app. Nothing was set." : "", right(i))),
+    k === "wait" && fwait("Waiting for your desktop. Choose the keys in its window."),
+    k === "refused" && ferr("Your desktop did not set any keys.", "keys:wait:set:refused"),
+    ["ok", "set"].includes(k) && fr("Keys", "Your desktop asks you for the keys and may change them.", fbtn(k === "set" ? "Change…" : "Choose keys…", "keys:wait:set:refused"))];
+  return fgrp("Shortcuts", rows, k === "os" ? "" : "Shortcuts act on the headphones this computer plays to. Connect uses the ones you used last. If there are none, nothing changes and a notification says so.") +
+    fgrp("Command line", [fr("dcx and shortcuts", s === "other" ? "Another Device Center is already running for you. This window uses that one." : s === "failed" ? "Device Center could not open its local connection. dcx cannot change devices while this app runs." : "Go through this app while it runs. Only your user account can use it, and nothing goes over the network.", `<span class="row-value">${s === "failed" ? "Not available" : "Ready"}</span>`)],
+      "Ringing, forgetting a device and other sensitive actions still ask first, naming the device, model, part and effect.");
+}
+
+/* ---------- Tray: quick buttons, the text menu, notifications ---------- */
+function fTrayBtns(d) {
+  if (!FX() || !linkUp(d) || d.gs || !["headphones", "earbuds"].includes(d.cls)) return "";
+  const key = d.id === "xm4" ? "mic.mute" : "mic.mute." + d.id, v = fval(key, "off"), muted = v.now === "on", none = fv("mic") === "nosystem" || d.id === "xm4" && fval("mic.keep", "off").now === "on";
+  return (d.link === "live" ? `<span class="fresh live" role="img" title="Connected" aria-label="Connected"><i></i></span>` : freshness(d, true)) + (none ? "" : `<button class="f-ico ${v.wait ? "pending" : ""}" aria-pressed="${muted}" aria-label="Mute the microphone of ${d.name}" title="${muted ? "Muted. Click to unmute" : "Mute the microphone"}" ${v.wait ? "disabled" : ""} data-fx="${fto(key, v.now, muted ? "off" : "on")}">${muted ? IF.micoff : IF.mic}</button>`) +
+    `<button class="f-ico ${d.cx === "disconnecting" ? "pending" : ""}" aria-label="Disconnect ${d.name}" title="Disconnect" data-fx="${fdx(d.id)}">${IF.unlink}</button>`;
+}
+function fMenu() {
+  const { up, down } = groups(), pct = d => { const k = d.parts.filter(p => p.pct != null && p.key !== "case").map(p => (d.parts.length > 1 ? p.label[0] + " " : "") + p.pct + "%"); return k.length ? k.join(" · ") : "—"; };
+  return `<div class="f-menu" role="menu">${up.filter(d => ["headphones", "earbuds"].includes(d.cls)).map(d => `<div class="h" role="menuitem"><span>${d.name}</span><span>${pct(d)}</span></div>${(d.modes || []).map(m => `<div class="${m === d.mode ? "on" : ""}" role="menuitemradio" aria-checked="${m === d.mode}">${MODE_LABEL[m]}</div>`).join("")}<div role="menuitem">Mute microphone</div><div role="menuitem">Disconnect</div>`).join("<hr>")}<hr>
+    ${down.map(d => `<div class="h" role="menuitem"><span>Connect ${d.name}</span></div>`).join("")}<hr><div class="h" role="menuitem">Open Device Center</div><div class="h" role="menuitem">Settings…</div><div class="h" role="menuitem">Quit</div></div>`;
+}
+const TOASTS = {
+  low: [I.battery, "var(--red)", "Studio Cans battery is low", "10% left, reported at 14:32."],
+  lowbud: [I.battery, "var(--red)", "Galaxy Buds Pro: left earbud battery is low", "5% left, reported at 14:32."],
+  paused: [I.ear, "#14a3b8", "Music paused", "The right earbud of Galaxy Buds Pro came out."],
+  mode: [I.sound, "var(--accent)", "Studio Cans: Ambient Sound", "Confirmed by the headphones."],
+  modefail: [I.warn, "var(--orange)", "Studio Cans did not confirm the change", "Still on Noise Cancelling."],
+  nodev: [I.link, "var(--orange)", "No headphones connected", "The shortcut changed nothing."],
+  background: [I.info, "var(--accent)", "Device Center is still running", "Open or quit it from the tray. Settings has a switch for this."]
+};
+function fToast() {
+  const t = FX() && TOASTS[fv("toast", "")];
+  return t ? `<div class="f-toast" role="status"><span class="row-icon" style="--c:${t[1]}">${t[0]}</span><span><small>Device Center</small><b>${t[2]}</b>${t[3]}</span></div>` : "";
+}
+function fxRun(s) {
+  const [k, wait, ok, bad] = s.split(":"); clearTimeout(S.fTimer);
+  if (!wait) { S.f[k] = ok; return render(); }
+  S.f[k] = wait; render();
+  S.fTimer = setTimeout(() => { S.f[k] = S.mock.write === "none" ? bad : ok; render(); }, S.mock.write === "none" ? 2500 : S.mock.write === "slow" ? 2200 : 900);
+}
+
+/* Every new state by name: the "Show a state" list in the panel, or #scene=<name> in the address. */
+const X = { view: "device", dev: "xm4" }, G = { view: "device", dev: "gbp" }, FE = { view: "device", dev: "fe" }, DK = { view: "device", dev: "desk" }, TC = { view: "device", dev: "trip" }, SET = { view: "settings" };
+const SCENES = {
+  "Connect and disconnect": {
+    "connect-home": ["Home, not connected: Connect", { view: "home" }], "connect": ["Not connected: Connect", FE], "connect-lost": ["Connection lost: Connect", { ...X, mock: { link: "stale" } }], "connect-unread": ["Nothing read yet: Connect", { ...G, mock: { glink: "off" } }],
+    "connect-wait": ["Connecting", { ...FE, f: { "conn.fe": "connecting" } }], "connect-home-wait": ["Home, connecting", { view: "home", f: { "conn.fe": "connecting" } }], "connect-failed": ["Did not connect", { ...FE, f: { "conn.fe": "failed" } }], "connect-home-failed": ["Home, did not connect", { view: "home", f: { "conn.fe": "failed" } }], "connect-btoff": ["Refused: Bluetooth is off", { ...FE, f: { "conn.fe": "btoff" } }], "connect-noadapter": ["Refused: no Bluetooth adapter", { ...FE, f: { "conn.fe": "noadapter" } }],
+    "connect-os": ["Not possible on this system", { ...FE, f: { "conn.fe": "nobackend" } }], "disconnect": ["Connected: Disconnect", X], "disconnect-wait": ["Disconnecting", { ...X, f: { "conn.xm4": "disconnecting" } }], "disconnect-failed": ["Did not disconnect", { ...X, f: { "conn.xm4": "disfailed" } }], "disconnected": ["You disconnected it", { ...X, f: { "conn.xm4": "down" } }], "disconnected-unseen": ["You disconnected it, no time known", { ...X, f: { "conn.xm4": "downunseen" } }] },
+  "Tray, alerts and login": {
+    "tray": ["Tray popover with quick buttons", { view: "home" }], "tray-call": ["Tray, microphone muted", { view: "home", f: { mic: "call", "mic.mute": "on" } }], "tray-menu": ["Tray as a text menu (some Linux desktops)", { view: "home", f: { tray: "menu" } }], "alert-low": ["Alert: headphones low", { view: "home", f: { toast: "low" } }], "alert-bud": ["Alert: one earbud low", { view: "home", f: { toast: "lowbud" } }],
+    "background": ["First time the window closes to the tray", { view: "home", f: { toast: "background" } }], "settings": ["Settings", SET], "tray-none": ["Desktop has no tray", { ...SET, f: { tray: "none" } }], "login-wait": ["Open at login, waiting", { ...SET, f: { login: "on>off" } }], "login-failed": ["Open at login, refused", { ...SET, f: { login: "on!off" } }], "login-blocked": ["Open at login, blocked by the system", { ...SET, f: { "login.os": "blocked" } }],
+    "alerts-blocked": ["Alerts blocked by the system", { ...SET, f: { alerts: "blocked" } }], "alerts-none": ["No notification service", { ...SET, f: { alerts: "none" } }] },
+  "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }]]
+    .map(([id, l, f]) => [id, [l, { ...X, sub: "f-mic", f }]]).concat([["mic-off", ["Not connected", { ...FE, sub: "f-mic" }]]])),
+  "Connected devices": { "devices": ["List, read only (Sony)", { ...X, sub: "connection" }], "devices-switch": ["Two devices: on (Bose)", { ...TC, sub: "f-conn" }], "devices-single": ["Two devices: off", { ...TC, sub: "f-conn", f: { "mp.two": "off" } }], "devices-wait": ["Change waiting", { ...TC, sub: "f-conn", f: { "mp.two": "on>off" } }], "devices-failed": ["Change not confirmed", { ...TC, sub: "f-conn", f: { "mp.two": "on!off" } }],
+    "devices-off": ["Change turned off for this model", { ...TC, sub: "f-conn", f: { mp: "readonly" } }], "devices-read": ["Read only (Soundcore)", { ...DK, sub: "f-conn" }], "devices-model": ["Not on this model", { ...G, sub: "f-conn" }], "devices-nc": ["Not connected", { ...X, sub: "connection", f: { "conn.xm4": "down" } }] },
+  "Codec": Object.fromEntries([["codec", "Choose", {}], ["codec-wait", "Switching", { codec: "LDAC>AAC" }], ["codec-done", "Switched to AAC", { codec: "AAC" }], ["codec-refused", "Refused", { codec: "LDAC!AAC" }], ["codec-call", "During a call", { "codec.os": "call" }], ["codec-read", "This system: read only", { "codec.os": "readonly" }], ["codec-os", "This system: not available", { "codec.os": "os" }]].map(([id, l, f]) => [id, [l, { ...X, sub: "connection", f }]])),
+  "Taps and buttons": { "taps": ["Current actions", { ...DK, sub: "f-taps" }], "taps-open": ["Choosing an action", { ...DK, sub: "f-taps", f: { tapopen: "double" } }], "taps-wait": ["Change waiting", { ...DK, sub: "f-taps", f: { tapopen: "double", "tap.Left.double": "Next track>Volume up" } }], "taps-failed": ["Change not confirmed", { ...DK, sub: "f-taps", f: { "tap.Left.double": "Next track!Volume up" } }], "taps-unrec": ["Unrecognised action", { ...DK, sub: "f-taps", f: { taps: "unrec" } }],
+    "taps-off": ["Changes turned off (no second source)", { ...DK, sub: "f-taps", f: { taps: "off" } }], "taps-nc": ["Not connected", { ...DK, sub: "f-taps", f: { "conn.desk": "down" } }], "taps-model": ["Not on this model", { ...X, sub: "controls" }], "desk": ["The earbuds' page", DK] },
+  "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
+    .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
+  "Shortcuts and command line": { "keys": ["None set", SET], "keys-wait": ["Desktop is asking", { ...SET, f: { keys: "wait" } }], "keys-set": ["Set", { ...SET, f: { keys: "set" } }], "keys-refused": ["Desktop refused", { ...SET, f: { keys: "refused" } }], "keys-own": ["Windows and macOS: set one", { ...SET, f: { keys: "own" } }], "keys-record": ["Windows and macOS: press the keys", { ...SET, f: { keys: "record" } }], "keys-used": ["Keys already in use", { ...SET, f: { keys: "used" } }], "keys-os": ["Not offered by this desktop", { ...SET, f: { keys: "os" } }],
+    "keys-done": ["Shortcut result", { view: "home", f: { toast: "mode" } }], "keys-failed": ["Shortcut not confirmed", { view: "home", f: { toast: "modefail" } }], "keys-nodev": ["Shortcut with nothing connected", { view: "home", f: { toast: "nodev" } }], "dcx-other": ["Already running", { ...SET, f: { svc: "other" } }], "dcx-failed": ["Local connection failed", { ...SET, f: { svc: "failed" } }] }
+};
+function applyScene(id) {
+  const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
+  const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = null;
+  Object.assign(S, { view: o.view, dev: o.dev || null, sub: o.sub || null, f: { ...(o.f || {}) }, scrolled: false });
+  Object.assign(S.mock, { feat: "on", scene: id, link: "live", glink: "live" }, o.mock);
+  for (const k of ["feat", "scene", "link", "glink"]) document.getElementById("m-" + k).value = S.mock[k];
+}
+document.getElementById("m-scene").innerHTML = '<option value="">Choose a state…</option>' + Object.entries(SCENES).map(([g, x]) => `<optgroup label="${g}">${Object.entries(x).map(([id, [l]]) => `<option value="${id}">${l}</option>`).join("")}</optgroup>`).join("");
+document.getElementById("m-scene").addEventListener("change", e => { applyScene(e.target.value); document.getElementById("content").scrollTop = 0; render(); });
+
 /* ---------- Writes: pending until the device confirms (rule A5) ---------- */
 function write(dev, field, value) {
   const prev = D[dev][field];
@@ -1251,9 +1777,12 @@ function write(dev, field, value) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc]");
+  const t = e.target.closest("[data-bt],[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear],[data-fx]");
   if (!t) return;
+  if (t.dataset.fx) return fxRun(t.dataset.fx);
+  if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);
+  if (t.dataset.appear) { S.appearance = t.dataset.appear; return render(); }
   if (t.dataset.gset) {
     const i = t.dataset.gset.indexOf(":"), f = t.dataset.gset.slice(0, i), raw = t.dataset.gset.slice(i + 1), v = /^\d+$/.test(raw) ? Number(raw) : raw;
     const [root, sub] = f.split(".");
@@ -1291,6 +1820,11 @@ document.addEventListener("click", e => {
   else if (t.dataset.close) { S.dialog = null; }
   render();
 });
+/* Keyboard: Enter and Space activate the rows and cards that are not native buttons. */
+document.addEventListener("keydown", e => {
+  const t = e.target;
+  if ((e.key === "Enter" || e.key === " ") && t.matches && t.matches('[role="button"]:not(button)')) { e.preventDefault(); t.click(); }
+});
 document.addEventListener("change", e => {
   const t = e.target.closest("[data-gr]"); if (!t) return;
   const [root, sub] = t.dataset.gr.split("."), v = Number(t.value);
@@ -1301,22 +1835,30 @@ document.getElementById("content").addEventListener("scroll", e => {
   if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
 });
 document.getElementById("m-add").innerHTML = ADD_STATES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-for (const k of ["theme", "blur", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add"]) {
+for (const k of ["feat", "theme", "blur", "win", "chrome", "devices", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {
   document.getElementById("m-" + k).addEventListener("change", e => {
     S.mock[k] = e.target.value; S.pending = null;
     if (k === "add") { clearTimeout(S.addTimer); S.addTimer = null; S.addTarget = null; S.view = "add"; S.sub = null; }
+    if (k === "feat") { clearTimeout(S.fTimer); S.f = {}; S.mock.scene = document.getElementById("m-scene").value = ""; if (S.mock.feat === "off") { S.view = "home"; S.sub = null; } }
+    if (k === "devices") { S.view = "home"; S.sub = null; }
+    if (k === "link" && e.target.value === "connecting") { S.view = "device"; S.dev = "xm4"; S.sub = null; }
     if (["glink", "gwear", "gread", "gmodel"].includes(k) && !(S.view === "device" && S.dev === "gbp")) { S.view = "device"; S.dev = "gbp"; S.sub = null; }
     render();
   });
 }
-/* Review aid: #theme=light&view=gbp&sub=g-sound&glink=stale&add=pairing&tray=no&panel=min&h=1500 sets a state from the address. */
+let focusAid = null;
+/* Review aid: #theme=light&appearance=dark&view=gbp&sub=g-sound&glink=stale&add=pairing&tray=no&panel=min&h=1500 sets a state from the address. */
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   if (k === "view") { if (v === "home" || v === "add" || v === "settings") S.view = v; else { S.view = "device"; S.dev = v; } }
   else if (k === "sub") S.sub = v;
+  else if (k === "appearance") S.appearance = v;
   else if (k === "dialog") S.dialog = { kind: v, dev: S.dev };
   else if (k === "panel" && v === "min") document.getElementById("mockpanel").classList.add("min");
   else if (k === "h") document.getElementById("window").style.height = v + "px";
   else if (k === "shot") document.body.dataset.shot = "1";
+  else if (k === "skt") { document.body.dataset.skt = v; document.body.style.setProperty("--sk-t", v); } // review aid: freeze the sweep at v (0 to 1)
+  else if (k === "focus") focusAid = v;   // review aid: #focus=<css selector> puts keyboard focus on that element after the first draw
+  else if (k === "scene") applyScene(v);   // a proposed feature state by name: #scene=connect-wait
   else if (k === "gmode") D.gbp.mode = v;
   else if (k === "pend") { const [f, val, state] = v.split("|"), value = JSON.parse(val); S.pending = { dev: "gbp", field: f, value, prev: D.gbp[f], prevLabel: gval(f, D.gbp[f]), state };
     if (state === "refused") S.pending.msg = "Each earbud needs at least one mode. Device Center did not send this change."; }
@@ -1324,9 +1866,15 @@ for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
 }
 if (S.mock.add !== "scan" && !location.hash.includes("view=")) S.view = "add";
 for (const k of Object.keys(S.mock)) { const el = document.getElementById("m-" + k); if (el) el.value = S.mock[k]; }
+let skFrame = 0;
+const skLater = () => { cancelAnimationFrame(skFrame); skFrame = requestAnimationFrame(skSync); };
+window.addEventListener("resize", skLater);
+document.getElementById("content").addEventListener("scroll", skLater);
+document.getElementById("nav").addEventListener("scroll", skLater);
 document.getElementById("collapse").addEventListener("click", () => document.getElementById("mockpanel").classList.toggle("min"));
 document.getElementById("trayBtn").addEventListener("click", () => document.getElementById("tray").classList.toggle("hidden"));
 render();
+if (focusAid) { const el = document.querySelector(focusAid); if (el) el.focus({ focusVisible: true }); }
 </script>
 </body>
 </html>

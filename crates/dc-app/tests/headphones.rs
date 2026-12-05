@@ -12,7 +12,7 @@ use dc_api::testing::ReplayOptions;
 use dc_api::{ListeningMode, Setting};
 use dc_app::theme::tokens::{Material, ThemeMode as Mode, palette};
 use dc_app::view::headphones::more_rows;
-use dc_app::view::labels::{ModeStatus, mode_block};
+use dc_app::view::labels::{EarlierWhy, ModeStatus, mode_block};
 use dc_app::widgets::switch::{SwitchState, switch};
 use dc_core::LinkState;
 use dc_core::Timestamp;
@@ -112,7 +112,7 @@ fn mode_click_shows_pending_then_confirmed() {
     );
     // The requested segment is drawn as waiting: no click, not marked as the mode.
     assert_eq!(rig.selected("Ambient Sound"), Some(false));
-    let block = mode_block(rig.device(), None)
+    let block = mode_block(rig.device(), &now_of(&rig), None)
         .into_block()
         .expect("the XM4 has listening modes");
     let ambient = block
@@ -193,16 +193,45 @@ fn try_again_sends_exactly_one_write() {
     rig.click("Ambient Sound");
     rig.at("14:28:07");
     assert!(rig.has("Try again"));
+    // The first read-back never got a reply. The session forgets that owed reply 30 s after its
+    // 5 s window, so a retry before then could not tell the device's late answer from its own.
+    rig.at("14:28:40");
+    assert!(rig.has("Try again"));
     rig.click("Try again");
     assert!(rig.core().write_pending(rig.device().id));
     // The fixture holds one retry: a second write, or a different one, is not in it and closes
     // the link, so a connected link and a confirmed mode are one write that matched.
-    rig.at("14:28:09");
+    rig.at("14:28:42");
     assert_eq!(rig.selected("Ambient Sound"), Some(true));
-    rig.at("14:28:30");
+    rig.at("14:29:05");
     assert!(connected(&rig));
     assert_eq!(rig.selected("Ambient Sound"), Some(true));
     assert!(!rig.has("Try again"));
+}
+
+// derived-doc: the session's owed-reply rule (docs in dc-api sony_v1.rs, Amendment 2): the first
+// read-back's reply never came, so for 35 s the next reply of that setting pays that debt and
+// cannot confirm a write. The fixture's one reply to the retry at t = 7 s is that reply: the
+// retry ends not confirmed, the mode stays as it was, and 'Try again' is offered again.
+#[test]
+fn try_again_within_35_s_of_a_dropped_reply_is_not_confirmed_again() {
+    let mut rig = at_the_click("xm4_mock_write_retry_soon_derived.txt");
+    rig.click("Ambient Sound");
+    rig.at("14:28:07");
+    assert!(rig.has("Try again"));
+    rig.click("Try again");
+    assert!(rig.core().write_pending(rig.device().id));
+    rig.at("14:28:20");
+    assert_eq!(
+        status(&rig),
+        ModeStatus::Failed {
+            requested: ListeningMode::Ambient,
+            still: ListeningMode::NoiseCancelling,
+        }
+    );
+    assert_eq!(rig.selected("Noise Cancelling"), Some(true));
+    assert!(rig.has("Try again"));
+    assert!(connected(&rig));
 }
 
 #[test]
@@ -246,7 +275,14 @@ fn link_drop_during_pending_mode() {
     assert!(rig.has("Reconnecting"));
     assert!(rig.has("Changes are off while not connected."));
     // What was confirmed stays shown, as the last known value, and nothing is outstanding.
-    assert_eq!(status(&rig), ModeStatus::LastKnown);
+    // derived-doc: design/mock/index.html:867, commit 49b3c2b: the mode line of a reconnect.
+    assert_eq!(
+        status(&rig),
+        ModeStatus::Earlier {
+            from: "14:28".to_owned(),
+            why: EarlierWhy::Reconnecting
+        }
+    );
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
     assert!(!rig.core().write_pending(rig.device().id));
     // Home says the link was lost, from the same snapshot.
@@ -275,12 +311,21 @@ fn link_drop_during_pending_mode() {
 #[test]
 fn stale_disables_controls() {
     let rig = Rig::state("headphones.dark.stale");
-    assert_eq!(status(&rig), ModeStatus::LastKnown);
+    // derived-doc: design/mock/index.html:867, commit 49b3c2b: the mode is dated, never current.
+    assert_eq!(
+        status(&rig),
+        ModeStatus::Earlier {
+            from: "14:29".to_owned(),
+            why: EarlierWhy::Disconnected
+        }
+    );
     for mode in ["Noise Cancelling", "Ambient Sound", "Off"] {
         assert!(rig.disabled(mode), "{mode} takes clicks on a lost link");
     }
     assert!(rig.has("Connection lost at 14:29."));
-    assert!(rig.has("Controls are off."));
+    // derived-doc: design/mock/index.html:1573 `fBanner` (New features, approved 2026-12-05):
+    // the way forward is Connect.
+    assert!(rig.has("Turn Studio Cans on or bring them closer, then connect."));
     assert!(rig.has("Changes are off while not connected."));
     // The last known mode is still marked, as the last known one.
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
@@ -306,7 +351,14 @@ fn a_request_refused_while_not_connected_leaves_the_mode_line_last_known() {
     rig.inject_intent(dc_app::screens::Intent::Write(id, setting));
     assert!(rig.core().write_refusal(id).is_some());
     assert!(!rig.core().write_pending(id));
-    assert!(matches!(refusal_status(&rig), ModeStatus::LastKnown));
+    // derived-doc: design/mock/index.html:867, commit 49b3c2b.
+    assert!(matches!(
+        refusal_status(&rig),
+        ModeStatus::Earlier {
+            why: EarlierWhy::Disconnected,
+            ..
+        }
+    ));
 }
 
 // derived-doc: docs/m2-mock-gaps.md G8 (a refusal shows on the mode line of the setting it was
@@ -401,7 +453,7 @@ fn ambient_slider_sends_on_release_only() {
     );
     rig.advance_ms(100);
     assert_eq!(confirmed(&rig), Some(12), "still the confirmed level");
-    let block = mode_block(rig.device(), None)
+    let block = mode_block(rig.device(), &now_of(&rig), None)
         .into_block()
         .expect("the XM4 has listening modes");
     assert_eq!(block.ambient.map(|a| a.level), Some(12));
@@ -533,12 +585,14 @@ fn a_frame_without_a_mode_line_leaves_none_of_an_earlier_frame() {
 }
 
 #[test]
-fn the_default_page_cannot_scroll_as_far_as_the_capsule_without_the_connection_row() {
-    // G39: the page with Forget and without Connection (G4) is 122 px past the window at
-    // 1140 x 780; the mock's has the Connection row, 54 px more, and reaches 176.
+fn the_default_page_scrolls_as_far_as_the_capsule_with_the_disconnect_row() {
+    // G39: the page with Forget and without Connection (G4) was 122 px past the window at
+    // 1140 x 780, short of the capsule's 150 px. The Disconnect row above Forget
+    // (design/mock/index.html `discRow`, New features, approved 2026-12-05) adds a two-line row,
+    // so the default page now reaches the capsule, as the mock's does.
     let mut rig = Rig::state("headphones.dark");
     rig.scroll(500.0);
-    assert_eq!(rig.count("Page title: Studio Cans"), 0);
+    assert_eq!(rig.count("Page title: Studio Cans"), 1);
     let (_, content) = rig.screen_probe().expect("the page was drawn");
     assert_eq!(content.bottom(), 780.0 - 48.0, "scrolled to the end");
 }
@@ -667,18 +721,38 @@ mod ink {
         );
     }
 
-    // derived-doc: design/mock/index.html:265 (`.mode span`: `min-width: 0`, centred), commit
-    // 2428585. Observed in `design/compare/headphones.dark.mock.png` (Chrome 142, 2026-11-30): the
-    // Wind segment's label wraps, so its span fills what the icon leaves and the icon stays at the
-    // segment's left (first ink column 551, 6 px in: the browser's button padding, gap G23). The
-    // app has no such padding, so its icon is at most as far in as the mock's.
+    // derived-doc: design/mock/index.html:301-306, commit 49b3c2b (P0-7, approved in PR #121:
+    // `.mode { padding: 0 10px; overflow: hidden }`, the label is `Wind`, one line). This replaces
+    // the test that pinned the icon at the segment's left because the old long label wrapped
+    // (observed in design/compare/headphones.dark.mock.png, Chrome 142, 2026-11-30, mock commit
+    // 2428585): the content is now centred in its own cell, 10 pt in from each edge at least.
     #[test]
-    fn a_wrapped_mode_label_leaves_the_icon_at_the_segments_left() {
-        let mut rig = Rig::state("headphones.dark");
-        let first = rig
-            .first_ink_column(543..640, 372..402, 110)
-            .expect("the Wind icon is drawn");
-        assert!(first <= 551, "{first}");
+    fn the_wind_icon_sits_inside_its_own_segment() {
+        let rig = Rig::state("headphones.dark");
+        let cell = rig.rect_of("Wind Noise Reduction");
+        let (_, label, _) = rig
+            .painted_text_boxes()
+            .into_iter()
+            .find(|(t, r, _)| t == "Wind" && cell.contains_rect(*r))
+            .expect("the short label is drawn in the cell");
+        let icon = rig
+            .painted_icon_boxes()
+            .into_iter()
+            .find(|i| cell.contains_rect(*i))
+            .expect("the Wind icon is drawn in the cell");
+        // `.mode { justify-content: center; padding: 0 10px }`: icon, 8 pt gap and label are
+        // centred as one block, 10 pt in from each edge at least.
+        assert!(icon.right() < label.left(), "{icon:?} {label:?}");
+        assert!(icon.left() >= cell.left() + 10.0, "{icon:?} in {cell:?}");
+        assert!(
+            label.right() <= cell.right() - 10.0,
+            "{label:?} in {cell:?}"
+        );
+        let block = icon.union(label);
+        assert!(
+            (block.center().x - cell.center().x).abs() <= 1.0,
+            "block {block:?} is not centred in {cell:?}"
+        );
     }
 
     // derived-doc: design/mock/index.html:273 (`.slider-row`: padding 6 16 16, centred), :162
@@ -732,7 +806,7 @@ fn connecting_over_old_values_draws_the_reconnecting_marks() {
     let painted = paint_device(&rig, &device);
     for want in [
         "Reconnecting… · values from 14:29",
-        "Reconnecting… Values below are from 14:29.",
+        "Reconnecting… Values below are from 14:29. Controls come back when Studio Cans answers.",
     ] {
         assert!(painted.has(want), "{want:?} in {:?}", painted.texts);
     }
@@ -783,14 +857,18 @@ fn the_device_page_dates_its_marks_by_the_readings_it_draws() {
         (
             LinkState::Connecting,
             "Reconnecting… · values from 14:20",
-            Some("Reconnecting… Values below are from 14:20."),
+            Some(
+                "Reconnecting… Values below are from 14:20. Controls come back when Studio Cans answers.",
+            ),
         ),
         (
             LinkState::Reconnecting {
                 lost_at: t("2026-11-25T14:29:00Z"),
             },
             "Reconnecting… · values from 14:20",
-            Some("Reconnecting… Values below are from 14:20."),
+            Some(
+                "Reconnecting… Values below are from 14:20. Controls come back when Studio Cans answers.",
+            ),
         ),
         (
             LinkState::Connected {
@@ -834,4 +912,40 @@ mod connecting_snapshots {
             dc_app::screens::headphones::show(ui, rig.core(), &device, svgs, pal);
         });
     }
+}
+
+/// The rig's clock as the views take it.
+fn now_of(rig: &Rig) -> dc_app::view::time::Now {
+    let (at, tz) = rig.core().now();
+    dc_app::view::time::Now { at, tz }
+}
+
+// Review of PR #124 (the snapshot of the button): the banner's button is drawn inside the banner
+// and must not move what follows it. The error banner under it starts after the banner's bottom
+// edge, with the banner's own top margin between.
+#[test]
+fn the_banner_button_does_not_move_the_page_below_it() {
+    // The lost link's banner has one button, Connect, panel or not (`fBanner`, New features,
+    // approved 2026-12-05): the page below it stays where it is.
+    let plain = Rig::state("headphones.dark.stale");
+    let mut stale = Rig::state("headphones.dark.stale");
+    stale.with_panel("dc-no-such-panel");
+    let below = |rig: &Rig| rig.rect_of("Listening mode").top();
+    assert_eq!(below(&stale), below(&plain));
+    // A connect that failed offers "Try again" and the settings, which wrap into two rows
+    // (`.banner .f-acts { max-width: 180px }`); the error banner of a panel that did not open
+    // comes below that banner, never over it.
+    let mut with = Rig::state_probed("headphones.dark.stale");
+    with.with_panel("dc-no-such-panel");
+    with.answer_links(dc_api::testing::LinkAnswer::Fail);
+    with.click("Connect");
+    with.advance_ms(500);
+    with.click("Open Bluetooth settings");
+    with.wait_until_shown("Bluetooth settings did not open");
+    let banner = with.rect_containing("Could not connect to Studio Cans.");
+    let error = with.rect_containing("Bluetooth settings did not open");
+    assert!(
+        error.top() >= banner.bottom(),
+        "the error banner ({error:?}) overlaps the banner ({banner:?})"
+    );
 }

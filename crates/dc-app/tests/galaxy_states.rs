@@ -18,9 +18,9 @@ use std::time::Duration;
 
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{
-    AmbientCustom, ConversationTimeout, CycleSet, DeviceManager, DeviceSnapshot, GalaxyEq,
-    GalaxyReadings, GalaxySetting, ManagerConfig, NoiseControl, NoiseCycle, Repaint, Setting,
-    TouchAction, WriteOutcome,
+    AmbientCustom, ConversationTimeout, CycleSet, DeviceManager, DeviceSnapshot, GalaxyReadings,
+    GalaxySetting, ManagerConfig, NoiseControl, NoiseCycle, Repaint, Setting, TouchAction,
+    WriteOutcome,
 };
 use dc_app::boot::REPLAY_ID_KEY;
 use dc_core::{Clock, LinkState, Reading, Timestamp, WriteState};
@@ -144,7 +144,7 @@ fn write_cases() -> Vec<(&'static str, GalaxySetting)> {
             }),
         ),
         ("sidetone", GalaxySetting::Sidetone(true)),
-        ("eq", GalaxySetting::Eq(GalaxyEq::BassBoost)),
+        // No "eq": equalizer writes are turned off (galaxy-rf-hotfix), so none can wait.
         ("bal", GalaxySetting::StereoBalance(32)),
         (
             "touch",
@@ -269,12 +269,13 @@ fn the_rig_knows_exactly_the_galaxy_checklists_states() {
     assert_eq!(rig, checklist);
 }
 
-#[test]
-fn every_galaxy_state_builds_before_ui() {
-    // The M2 convention: the session is at the state's time and on its page, with no widget used
-    // yet. The clicks that make a `-pending`, `-failed` or `forget` state need controls the page
-    // tasks draw; each page task asserts `Rig::state(id)` for its own ids.
-    for id in Rig::all_galaxy_state_ids() {
+/// Builds every state of part `part`, one of `PARTS.len()` equal shares of all the states.
+///
+/// The M2 convention: the session is at the state's time and on its page, with no widget used
+/// yet. The clicks that make a `-pending`, `-failed` or `forget` state need controls the page
+/// tasks draw; each page task asserts `Rig::state(id)` for its own ids.
+fn build_before_ui(part: usize) {
+    for id in part_ids(part) {
         let rig = Rig::state_before_ui(&id);
         assert_eq!(
             rig.device().name.as_deref(),
@@ -282,6 +283,45 @@ fn every_galaxy_state_builds_before_ui() {
             "{id}"
         );
     }
+}
+
+fn part_ids(part: usize) -> impl Iterator<Item = String> {
+    Rig::all_galaxy_state_ids()
+        .into_iter()
+        .skip(part)
+        .step_by(PARTS.len())
+}
+
+/// One test for each part, so none takes long and they run at the same time.
+macro_rules! galaxy_states_build_before_ui {
+    ($($name:ident: $part:literal),+ $(,)?) => {
+        const PARTS: &[usize] = &[$($part),+];
+        $(
+            #[test]
+            fn $name() {
+                build_before_ui($part);
+            }
+        )+
+    };
+}
+
+galaxy_states_build_before_ui! {
+    galaxy_states_build_before_ui_0: 0,
+    galaxy_states_build_before_ui_1: 1,
+    galaxy_states_build_before_ui_2: 2,
+    galaxy_states_build_before_ui_3: 3,
+    galaxy_states_build_before_ui_4: 4,
+    galaxy_states_build_before_ui_5: 5,
+}
+
+#[test]
+fn the_parts_build_every_galaxy_state_once() {
+    let mut built: Vec<String> = PARTS.iter().flat_map(|p| part_ids(*p)).collect();
+    let mut all = Rig::all_galaxy_state_ids();
+    assert_eq!(built.len(), 150);
+    built.sort();
+    all.sort();
+    assert_eq!(built, all);
 }
 
 // The ids that need a device that was never connected, or an unported model whose link drops,
@@ -351,7 +391,7 @@ fn every_other_galaxy_state_is_not_on_the_pending_list() {
         .into_iter()
         .filter(|id| !pending.contains(id))
         .count();
-    assert_eq!(others, 154 - 6);
+    assert_eq!(others, 150 - 6);
 }
 
 #[test]

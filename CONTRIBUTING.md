@@ -57,7 +57,8 @@ numbers or unredacted captures to issues or PRs.
 
 ## Licensing and sign-off
 
-device-center is licensed GPL-3.0-or-later (see `LICENSING.md`), because it ports BudsLink.
+device-center is licensed AGPL-3.0-or-later (see `LICENSING.md`), because it ports BudsLink and
+some of that code traces to AGPL-3.0 projects.
 Contributions are accepted under the same licence. Sign off each commit (`git commit -s`) to
 certify the [Developer Certificate of Origin](https://developercertificate.org/). CI's `dco` job
 fails a pull request if any non-merge commit lacks a `Signed-off-by:` line.

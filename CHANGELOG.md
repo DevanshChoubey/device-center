@@ -1,7 +1,260 @@
 # Changelog
 
-All notable changes are listed here, newest first. This project is pre-alpha: nothing below has
-been checked on real hardware yet (see `docs/devices.md`).
+All notable changes are listed here, newest first. This project is pre-alpha: almost
+nothing below has been checked on real hardware yet (see `docs/devices.md`).
+
+## Unreleased
+
+### Added
+
+- Windows and macOS Bluetooth backends (not checked on a real device): device-center now lists paired devices,
+  reads them and changes their settings on Windows (WinRT) and macOS (IOBluetooth), for every device on an RFCOMM
+  link. **Windows and macOS are unverified until tested on hardware**; the owner's checks are in
+  `docs/m3-hardware-checklist.md`. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) say why they cannot be
+  read there. Adding a device, Connect and Disconnect stay Linux only; on macOS, Forget says to remove the device
+  in System Settings. A device the system has not identified yet reads "not identified yet", never "not
+  recognised" (`dcx --json` gives it `"identified": false`). If the system refuses Bluetooth (macOS privacy
+  settings), the device's readings say so and how to retry. `dcx --log <level>` writes diagnostics (never
+  addresses or names) to stderr, and on Windows `device-center --help` and `--version` print to the console.
+
+- Connect and Disconnect in the app. A lost or not-connected device has a Connect button on its card and its page;
+  a connected one has a Disconnect row above Forget. The app waits for the operating system to report the change and
+  says what happened: "Reconnecting…", "Could not connect", "Bluetooth is off", "Device Center cannot connect devices
+  on this system", "did not disconnect" or "You disconnected it at 14:32". It never shows a device as connected
+  before the system does. `dcx connect` and `dcx disconnect` now say when Bluetooth is off or there is no adapter.
+
+- Xiaomi and Redmi earbuds, 32 models (not checked on a real device): `dcx status` shows battery and firmware, and on
+  six models noise control, the equalizer preset, low latency or the touch gestures, as far as BudsLink's model files
+  name them. On the Redmi Buds 6 Play, `dcx set <device> xiaomi …` changes the equalizer preset, low latency and the
+  gestures, waiting for the earbuds to read the new value back. The app shows the battery and points at `dcx`.
+
+- Apple AirPods and Beats, 30 models (not checked on a real device): `dcx status` shows the batteries and charging,
+  and noise control on the models that have it. `dcx set <device> airpods
+  noise-control …` sets off, noise cancelling or transparency, waiting for the device to report the new mode. The
+  app shows the batteries and points at `dcx`. The link is a new kind for this app: an L2CAP channel (Linux).
+
+- Edifier earbuds (the X5 Pro, listed as "Edifier headphones or earbuds"; not checked on a real device): `dcx status`
+  shows the batteries, the firmware and noise control. `dcx set <device> edifier noise-control …` sets noise
+  cancelling, ambient or off, waiting for the earbuds to report the new mode. The app shows the batteries and points
+  at `dcx`. The link is a new kind for this app: GATT on the earbuds' second, LE address (Linux), looked for by LE
+  discovery at most once per connection.
+
+- Sennheiser, 6 models (not checked on a real device): `dcx status` shows the batteries, and on the Momentum 4
+  Wireless noise cancelling, adaptive noise cancelling and anti-wind. `dcx set <device> sennheiser …` turns noise
+  cancelling and adaptive noise cancelling on or off, waiting for the headset to read the new value back. The app
+  shows the battery and points at `dcx`.
+
+### Safety
+
+- Edifier earbuds are sent only four commands from a checked list, each in an observed X5 Pro log. Factory reset,
+  rename, disconnect, power off, pairing and the power-off timers are refused (`docs/edifier-id-audit.md`).
+- AirPods and Beats are sent only three packets from a checked list, each in both MagicPodsCore and librepods.
+  Adaptive noise control, the specific features packet, conversational awareness changes and renaming are refused
+  (`docs/airpods-id-audit.md`).
+- Sennheiser devices are sent only eight commands from a checked list, each seen on a real device by a source other
+  than BudsLink, and the link opens on the control service only. Ringing, paired-device changes, factory reset and the
+  transparency level are refused (`docs/sennheiser-id-audit.md`).
+- Xiaomi and Redmi earbuds are sent only commands from a checked list, each confirmed by a source other than
+  BudsLink. Noise control is never changed (the command BudsLink sends was seen stored and not applied), and
+  ringing, rebooting, firmware update and the serial number are refused (`docs/xiaomi-id-audit.md`).
+
+## 0.1.7
+
+### Added
+
+- While the app runs, `dcx` list, status, watch, set, connect and disconnect go through it, so both can be used
+  at once (Linux only, not checked on a real device). Both must be the same version. `dcx` from outside a
+  Flatpak probably does not find the app inside it.
+- Starting the app a second time brings its window to the front (Linux with X11, and macOS). When the window does
+  not come to the front within a few seconds, a second one opens, as before. That is usual on Wayland, where a
+  window cannot raise itself.
+- `dcx list`, `dcx status` and `dcx watch` print JSON with `--json` (`docs/json.md`).
+- `dcx connect <device>` and `dcx disconnect <device>` (Linux only, not checked on a real device). A change
+  counts once the system reports it, and a disconnected device stays paired.
+- OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC (not checked on a real
+  device): `dcx status` shows battery, firmware and settings. Except on the Wireless 3, `dcx set <device> oppo …`
+  changes noise control, the equalizer and switches such as game mode, as far as the model has them, waiting for
+  the earbuds to confirm. The app shows the battery and points at `dcx`.
+- Cambridge Audio Melomania A100 (not checked on a real device): `dcx status` shows battery and mono, and
+  `dcx set <device> cambridge …` changes noise control and mono, waiting for the earbuds to confirm. They do not
+  say which noise control mode is on. The app shows the battery and points at `dcx`.
+- Google Pixel Buds, except the A-Series (not checked on a real device): `dcx status` shows battery, firmware,
+  noise control, Volume EQ and the equalizer, and `dcx set <device> pixel …` changes the last three, waiting
+  for the buds to confirm. The app shows the battery and points at `dcx`.
+- Headphones and earbuds of any other maker that support Google Fast Pair (not checked on a real device):
+  `dcx status` shows battery, firmware, model ID and noise control, as far as the device reports them.
+  `dcx set <device> fast-pair noise-control off|transparency|adaptive|anc` changes noise control where the
+  device offers it, waiting for the device to confirm. The app shows the battery and points at `dcx`.
+
+### Safety
+
+- Only programs of the same user can connect to the app, through a Unix socket; no network port is opened.
+  Sensitive actions, such as forgetting a device, cannot be asked for that way.
+- Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
+  switching and everything else are refused. When a device refuses a change, `dcx` says why
+  (`docs/gfps-id-audit.md`).
+- Pixel Buds are sent only requests from a checked list, each confirmed by a source other than BudsLink. Serial
+  numbers, the wearer's sound exposure, audio switching and firmware update are never asked for
+  (`docs/pixel-id-audit.md`).
+- OnePlus and Realme earbuds are sent only commands from a checked list, each confirmed by a source other than
+  BudsLink. Ringing, firmware update, unpairing and ear scans are refused (`docs/oppo-id-audit.md`).
+- The Melomania A100 is sent only three commands, each confirmed by a source other than BudsLink
+  (`docs/cambridge-id-audit.md`).
+
+### Changed
+
+- Licence: now AGPL-3.0-or-later, because some of the Sony and Nothing code ported from BudsLink traces through
+  it to AGPL-3.0 projects (Gadgetbridge, ear-web and earctl). Releases up to 0.1.6 were labelled GPL-3.0-or-later.
+
+### Fixed
+
+- Linux: the window now has the ID its desktop file names, so the desktop can show the app's name and icon for it.
+- The `.deb` now installs the libraries the app needs to start on X11.
+
+## 0.1.6
+
+### Added
+
+- Seven Bose QuietComfort models (not checked on a real device): `dcx status` shows battery and firmware
+  on all of them. On the QC Ultra Earbuds, QC35 and QC35 II, `dcx set <device> bose …` changes settings such
+  as the mode or noise control, the equalizer, sidetone and voice prompts, waiting for the device to confirm.
+  The app shows the battery and points at `dcx` for settings where there are any.
+- Soundcore Liberty 4 NC in `dcx` (not checked on a real device): `dcx status` shows battery, firmware
+  and settings, and `dcx set <device> soundcore …` changes noise control, the equalizer, touch controls
+  and other settings, waiting for the earbuds to confirm. The app shows the earbuds with their battery
+  and points at `dcx` for settings. The Liberty 5 Pro is recognised but not supported yet.
+- Nothing and CMF earbuds, headphones and neckband in `dcx` (19 models, not checked on a real
+  device): `dcx status` shows battery, firmware and settings, and `dcx set <device> nothing …`
+  changes noise control, the equalizer preset, enhanced bass, low latency, in-ear detection,
+  spatial audio, personalised noise cancelling and multipoint, waiting for the device to confirm.
+  The app shows such a device with its battery and connection and points at `dcx` for settings.
+
+### Safety
+
+- Bose functions are sent only from a checked list, each confirmed by a source other than BudsLink. Factory
+  reset, power off, firmware update, ringing and unpairing are refused. What a model refuses or ignores is off
+  or read-only there, and `dcx` says why (`docs/bose-id-audit.md`).
+- Soundcore commands are sent only from a checked list, each confirmed by a source other than BudsLink.
+  Power off, deleting user data, ringing, unpairing and the volume limit are refused
+  (`docs/soundcore-id-audit.md`).
+- Nothing and CMF commands are sent only from a checked list, each confirmed by a source other than
+  BudsLink. Factory reset, firmware update, test modes, ringing and unpairing are refused. Where
+  sources disagree about a model, that feature is off or read-only there and `dcx` says why
+  (`docs/nothing-id-audit.md`).
+
+### Fixed
+
+- Galaxy Buds Pro: a change the earbuds took was reported as "did not confirm". The app now accepts
+  the earbuds' own acknowledgement, which names the setting and its value (from a recording of real
+  earbuds), and an old status they resend after connecting no longer undoes a newer one.
+- Galaxy Buds Pro: earbuds that had nothing to report for a minute were shown as "Not responding" with
+  their controls off. They now count as connected until the Bluetooth link drops.
+- A message about a change no longer touches the bottom edge of its card.
+
+## 0.1.5
+
+### Safety
+
+- The app only sends Galaxy and Sony commands that are on a list of checked ones, each confirmed by
+  a source other than BudsLink. Anything else, including factory reset, power off and test modes,
+  is refused before a byte reaches the device (`docs/sony-id-audit.md`, `docs/galaxy-id-audit.md`).
+- Turned off on newer Sony models (the WH-1000XM5 generation) until checked on real headphones:
+  voice notifications, the equalizer on models that list a less common equalizer type, and noise
+  control on models with only an ambient on/off setting. The app and `dcx` say why instead of
+  showing a value.
+
+### Changed
+
+- Home and the sidebar group devices by whether the link is up now. Connected holds devices with
+  a live link (also one that is not responding or has nothing read yet); Not connected holds
+  Link lost first, then Reconnecting and Connecting, then Not connected. The head line lists
+  only the non-zero parts ("1 connected · 1 link lost"), a group heading with no devices is
+  not drawn, and Link lost and Reconnecting cards keep their dated values.
+- A device whose link was lost, and one that is not connected, now have an "Open Bluetooth
+  settings" button on its card, banner and page. It opens the system's Bluetooth panel
+  (GNOME, KDE, Windows, macOS) without waiting for it, and says so if the panel cannot be
+  opened. There is still no Connect button.
+- First run: with no devices Home shows a heading, one line, an "Add device" button and the
+  brands the app works with.
+- A battery pill with no value is no longer drawn as an empty outline: an unknown earbud shows a
+  muted "R —", an unknown case is left out of cards and the tray row, and every pill has a
+  tooltip and an accessible name ("Case 82%", "Right battery not reported").
+- The window can be resized. It opens at 1140 x 780 (or 90% of the monitor if that is smaller),
+  shrinks to 720 x 560, and below 900 pt wide the sidebar becomes a narrow rail: Home, one
+  battery ring per device (name and status on hover), Add and Settings. It has resize edges and
+  corners of its own, and a double click on the top strip maximises it.
+- The window buttons follow the OS: minimize, maximize and close on the right on Linux and
+  Windows, traffic lights on the left on macOS.
+- Keyboard focus is visible: every control shows a 2 pt ring in the focus colour when focus
+  moves with Tab or the arrow keys (a mouse click shows none). Tab starts on Home; the window
+  buttons are the last stops, so a stray Tab and Enter no longer closes the app.
+
+### Fixed
+
+- Stale, lost and warning text, the selected listening mode, primary and red buttons, the Home
+  badge and secondary grey text now meet WCAG contrast (4.5:1 for text, 3:1 for large text and
+  UI parts) in the light and dark themes. The orange, red and green fills stay for dots, bars,
+  icons and tints; text uses new `orange-text`, `red-text` and `green-text` colours, and labels on
+  a coloured fill use `on-tone`, `on-accent`, `on-status` and `on-orange`. A test computes the
+  ratio of each pair from the theme.
+- WH-1000XM4 listening mode: the "Wind Noise Reduction" segment no longer overlaps the selected
+  pill. The four segments are equal cells that clip their own content, labels are one line (Noise
+  Cancelling, Wind, Ambient, Off; the full name stays in the tooltip, the accessible name and
+  the status line), and the icons are dropped when the window is narrow.
+
+## 0.1.4
+
+### Fixed (security)
+
+- Changing the equalizer on Galaxy Buds sent an RF test-mode command instead of an equalizer
+  change. On real Galaxy Buds Pro this renamed the earbuds "Buds_Pro_RF_Test" and dropped the
+  connection. The equalizer id we took from BudsLink is Samsung's RF test-mode command (the real
+  one is a different number). Equalizer changes on Galaxy Buds are turned off until the right
+  one is checked on real earbuds: the app shows the presets as read-only with the reason, and
+  `dcx set <device> eq-preset ...` refuses and says why. Reading the current equalizer still
+  works. A new test fails if any request could send a test, power, reset, factory, debug, log or
+  firmware-update command. An audit of every other Galaxy message id we send or read found no
+  other id that disagrees with GalaxyBudsClient (`docs/galaxy-id-audit.md`).
+
+### Changed
+
+- Home is a little wider (760 pt, other screens stay 700 pt), so a card's three batteries fit on
+  one row, even at 100%; in a narrower window they still start a second row inside the card.
+
+## 0.1.3
+
+### Added
+
+- Skeleton loading: while a device's first reading is on its way (the link is connecting, or up
+  for less than the 5 s reply deadline), its battery, listening mode, More rows, Galaxy earbud
+  rows, sidebar row, Home card and the Add device scan and model check show a soft placeholder
+  with one highlight sweeping across, instead of an empty or guessed value. Stale, unsupported,
+  failed and never-read values never show it. After the deadline the old text ("not read from the
+  device yet") returns. The app asks for frames only while a placeholder is on screen.
+
+- Reconnect check: after 60 s with no frame from a connected device, the session asks its status
+  once. With no frame within 5 s more, the device shows "Not responding…" (app) or "not responding (no
+  reply since HH:MM:SS)" (`dcx list`, `status`, `watch`) and its readings are stale as of its last
+  frame, instead of "synced N min ago" as if current. Any frame clears it. Sony (v1 and v2) and
+  Galaxy Buds Pro. The Home alert says "stopped responding" and "Waiting for the device", not that
+  the link was lost or reconnects.
+
+- Settings > General > Appearance: System (follows the desktop, the default), Light or Dark. It
+  applies at once and is kept in a small `settings` file in the app's data directory, read before
+  the window first draws. A missing, unreadable or unrecognised value means System. When the
+  desktop does not report a light or dark style, System draws the dark theme.
+
+### Changed
+
+- Home: a device that is not connected shows its status line only, no empty battery bars.
+
+### Fixed
+
+- Layout: battery pills that do not fit a Home card or the device page start a second row instead
+  of running past the card's edge; the freshness capsule wraps inside its box and always keeps the
+  time; long device names in the title and back capsules end in "…" with the full name on hover;
+  dialogs scroll in a short window and keep their buttons in view; the settings button no longer
+  draws a wedge at 125% and 150% scale.
 
 ## 0.1.2
 

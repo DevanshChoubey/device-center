@@ -13,6 +13,17 @@ pub struct Args {
     pub replay: Vec<PathBuf>,
 }
 
+impl Args {
+    /// Whether the app runs on recordings.
+    #[must_use]
+    pub fn is_replay(&self) -> bool {
+        #[cfg(feature = "replay")]
+        return !self.replay.is_empty();
+        #[cfg(not(feature = "replay"))]
+        false
+    }
+}
+
 /// Whether `args` (as from `std::env::args_os`, program name first) ask only for text that is
 /// printed and then the process exits: `--help`, `-h`, `--version` or `-V`. Arguments after a
 /// bare `--` are not flags. The Windows build uses it to attach to the parent console before

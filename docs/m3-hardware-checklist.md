@@ -1,8 +1,10 @@
-# M3 hardware checklist (owner)
+# Windows and macOS hardware checklist (owner)
 
-Use the test build from the track's PR: the **Checks** tab › the workflow run › **Artifacts**.
-After 0.2.0 the release files work too. Pair the WH-1000XM4 in the OS settings first and
-connect it. In every command below, `<id>` is the short id `dcx list` prints.
+The checks for the Windows (WinRT) and macOS (IOBluetooth) transports, on the owner's
+WH-1000XM4. Use the test build from the pull request: the **Checks** tab › the `test-build` (or
+`release`) workflow run › **Artifacts**. A release's files work too once one carries the
+transports. Pair the WH-1000XM4 in the OS settings first and connect it. In every command below,
+`<id>` is the short id `dcx list` prints. Never run these on a device you cannot pair again.
 
 **When a step fails, capture all of these and attach them to the report:**
 1. The OS version: Windows `winver`; macOS  › About This Mac.
@@ -26,9 +28,9 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 
 ### Windows (x86_64, Windows 10 22H2 or 11)
 
-- **W-0 Install.** Unzip `device-center-<v>-x86_64-pc-windows-msvc.zip`. Open PowerShell in the
-  folder. If SmartScreen blocks `device-center.exe`: **More info › Run anyway**. The build is
-  unsigned.
+- **W-0 Install.** Unzip `device-center-<v>-x86_64-pc-windows-msvc.zip` (the release's
+  `-setup.exe` installs the same two programs). Open PowerShell in the folder. If SmartScreen
+  blocks `device-center.exe`: **More info › Run anyway**. The build is unsigned.
 - **W-1 List.** `.\dcx.exe list`. Expect one line with a short id, the name, `WH-1000XM4` and
   `connected`.
   - "model not recognised" is a failure: capture `--log debug list`. The `listed` line shows the
@@ -125,6 +127,19 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   "no Bluetooth adapter". Enable the adapter: within about a minute (the lookup is retried 2 s,
   4 s, ... up to 60 s) the state clears and the devices appear. Record the delay and whether the
   log shows "no adapter to follow" lines meanwhile.
+- **W-11 Connect and Disconnect are refused.** The Windows transport cannot ask Windows to
+  connect or disconnect a device. With the XM4 connected, `.\dcx.exe disconnect <id>` must say
+  connecting and disconnecting devices is not available on this system and leave the XM4
+  connected. In the app, a not-connected XM4's Connect button must answer "Device Center cannot
+  connect devices on this system. Connect … in your Bluetooth settings." and never show it
+  connected before Windows does.
+- **W-12 Galaxy Buds Pro** (optional, if paired here). `.\dcx.exe status <id>` shows the model,
+  the battery of each earbud and the case, and noise control, as on Linux; `.\dcx.exe set <id>
+  noise-control anc` prints confirmed only when the earbuds report the change.
+- **W-13 L2CAP and GATT devices** (optional, only with AirPods, Beats or Edifier earbuds paired
+  here). The card and `dcx status` show "L2CAP not available on Windows" (AirPods, Beats) or
+  "Bluetooth LE (GATT) devices are not supported on Windows yet" (Edifier) on every reading,
+  never a battery and never "not connected" while Windows lists the device connected.
 - **W-10 Forget** (optional, sensitive; you will have to pair again).
   - In the app, open the headphones page › Forget. The dialog names the device and model;
     confirm.
@@ -133,11 +148,11 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 
 ### macOS (Apple silicon, macOS 11 or later)
 
-- **M-0 Install.** Open `device-center-<v>-aarch64-apple-darwin.dmg` and drag `device-center`
-  to Applications. The first launch: Finder › Applications › right-click `device-center` ›
-  **Open** › Open. It is ad-hoc signed; Gatekeeper warns once.
-- **M-1 Does `dcx` prompt or die** (do this first). In Terminal, run
-  `/Applications/device-center.app/Contents/MacOS/dcx list`.
+- **M-0 Install.** Open `device-center-<v>-aarch64-apple-darwin.dmg` and drag `Device Center`
+  to Applications. Copy `dcx`, which sits next to the app in the disk image, to a folder of your
+  own (for example `~/bin`). The first launch: Finder › Applications › right-click
+  `Device Center` › **Open** › Open. It is ad-hoc signed; Gatekeeper warns once.
+- **M-1 Does `dcx` prompt or die** (do this first). In Terminal, run `~/bin/dcx list`.
   - Expect a Bluetooth permission prompt, for Terminal or for `dcx`. Allow it.
   - If the process instead ends with "Abort trap", or the log mentions a missing usage
     description, record it: the embedded plist did not take effect.
@@ -145,7 +160,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     apps, not devices, but read it before sharing.
 - **M-2 App permission.** Launch the app. Expect the prompt to quote "device-center connects to
   the Bluetooth headphones you paired …". Allow it.
-- **M-3 List.** As W-1, with `…/MacOS/dcx list`.
+- **M-3 List.** As W-1, with `~/bin/dcx list`.
 - **M-4 Battery.** As W-3.
 - **M-5 Mode switch.** As W-4.
 - **M-6 Live change.** As W-5.
@@ -154,7 +169,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **M-9 App.** As W-8, without the console check.
 - **M-10 Permission denied.**
   - Turn off device-center (and Terminal) in System Settings › Privacy & Security › Bluetooth.
-    Run `…/dcx list`: expect exactly `Cannot list paired Bluetooth devices: Bluetooth error:
+    Run `~/bin/dcx list`: expect exactly `Cannot list paired Bluetooth devices: Bluetooth error:
     device-center is not allowed to use Bluetooth; allow it in the system's privacy settings`
     and exit 1.
   - With the XM4 still connected, open the app: the XM4 card shows that same reason followed by
@@ -165,6 +180,10 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     switch the XM4 off and on. Record which of the two was needed in the report.
   - Also check Bluetooth off (Control Center): expect `Cannot list paired Bluetooth devices:
     Bluetooth error: the Bluetooth adapter is switched off`.
+- **M-14 Connect and Disconnect are refused.** As W-11, with `~/bin/dcx`.
+- **M-15 Galaxy Buds Pro** (optional). As W-12.
+- **M-16 L2CAP and GATT devices** (optional). As W-13, with the macOS texts "L2CAP devices are
+  not supported on macOS yet" and "Bluetooth LE (GATT) devices are not supported on macOS yet".
 - **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
   unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
 - **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dcx list` shows its UUIDs and

@@ -4,8 +4,8 @@
 use dc_api::DeviceSnapshot;
 use egui::Ui;
 
-use super::Intent;
 use super::headphones::footnote_of;
+use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::route::SubPage;
@@ -13,13 +13,16 @@ use crate::theme::tokens::Palette;
 use crate::view::device::{LinkView, Scope, fresh_line, link_view_for, model_label};
 use crate::view::galaxy::page::gs_banner;
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
-use crate::view::headphones::{BannerTone, hero_tone, link_banner};
+use crate::view::headphones::{hero_tone, link_banner};
 use crate::view::sub::stale_since;
 use crate::view::time::{Now, day_time};
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::group::{group, group_title};
-use crate::widgets::row::{RowSpec, row};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_loading};
 use crate::widgets::status_line::{Retry, StatusLine, status_line};
+
+/// The width of the firmware version's block (`sk(64, 12, 6)`, design/mock/index.html:1117).
+const FIRMWARE_WIDTH: f32 = 64.0;
 
 pub mod about;
 pub mod ambient;
@@ -40,16 +43,19 @@ pub fn show(
     // A state that replaces the settings (the mock's `gs`) opens every page with its banner
     // (mock :913 `gBanner(d) + pageGSub(d)`, :997-1001) and then shows only the About group
     // (mock :1076), so no page can forget either.
-    if let Some(note) = status(device).and_then(|st| gs_banner(device, st)) {
-        draw_banner(ui, note.tone, &note.bold, &note.rest, svgs, pal);
-    }
-    if gs_about(ui, device, svgs, pal) {
-        return None;
+    let (at, tz) = core.now();
+    let now = Now { at, tz };
+    let open = status(device)
+        .and_then(|st| gs_banner(device, st, &now, core.link_request(device.id)))
+        .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
+    bluetooth_error(ui, core, svgs, pal);
+    if gs_about(ui, device, false, svgs, pal) {
+        return open;
     }
     // The link's banner opens every Galaxy sub page, once, here (mock :914, `linkBanner`;
     // :997-1002), so no page has to remember to draw it.
-    link_banner_of(ui, core, device, page, svgs, pal);
-    match page {
+    let open = open.or(link_banner_of(ui, core, device, page, svgs, pal));
+    let intent = match page {
         SubPage::GalaxyNoise => noise::show(ui, core, device, svgs, pal),
         SubPage::GalaxySound => sound::show(ui, core, device, svgs, pal),
         SubPage::GalaxyAmbient => ambient::show(ui, core, device, svgs, pal),
@@ -58,7 +64,8 @@ pub fn show(
         // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
         // Galaxy device that `is_galaxy`, so this is never asked to draw them.
         SubPage::Sound | SubPage::Controls | SubPage::Battery => None,
-    }
+    };
+    open.or(intent)
 }
 
 /// The tone of a Galaxy sub page: the device's, grey while it is not live (mock :911, `--tone`
@@ -77,12 +84,11 @@ fn link_banner_of(
     page: SubPage,
     svgs: &mut Svgs,
     pal: &Palette,
-) {
+) -> Option<Intent> {
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    if let Some(note) = link_banner(device, &now, Scope::Sub(page)) {
-        draw_banner(ui, note.tone, &note.bold, &note.rest, svgs, pal);
-    }
+    let open = link_banner(device, &now, Scope::Sub(page), core.link_request(device.id))
+        .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
     // G8, G40, as a Sony sub page draws them (`screens::sub`): a sub page has no capsule, so on a
     // live link over values from an earlier one it draws the device page's line, and on a current
     // link a reading it draws that is still from an earlier link is marked the same way. A
@@ -101,28 +107,13 @@ fn link_banner_of(
         }
         LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
+        | LinkView::NotResponding { .. }
         | LinkView::NotConnected { .. }
         | LinkView::Busy
         | LinkView::NoValues
         | LinkView::Connecting { .. } => {}
     }
-}
-
-/// Draws a banner of `tone`.
-fn draw_banner(
-    ui: &mut Ui,
-    tone: BannerTone,
-    bold: &str,
-    rest: &str,
-    svgs: &mut Svgs,
-    pal: &Palette,
-) {
-    let kind = match tone {
-        BannerTone::Warn => BannerKind::Warn,
-        BannerTone::Info => BannerKind::Info,
-        BannerTone::Err => BannerKind::Err,
-    };
-    banner(ui, kind, bold, rest, svgs, pal);
+    open
 }
 
 /// The line under a group about the write of one of its fields (mock `gMsg`, :1019-1027). Returns
@@ -188,6 +179,7 @@ pub(crate) fn grp_gated(
 pub(crate) fn gs_about(
     ui: &mut Ui,
     device: &DeviceSnapshot,
+    loading: bool,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> bool {
@@ -211,7 +203,12 @@ pub(crate) fn gs_about(
             sub: sub.as_deref(),
             ..plain("Firmware", Some("\u{2014}"))
         };
-        row(ui, svgs, &firmware, pal);
+        // design/mock/index.html:1117: the first read in flight, the version is a block.
+        if loading {
+            row_loading(ui, svgs, &firmware, RowLoading::Value(FIRMWARE_WIDTH), pal);
+        } else {
+            row(ui, svgs, &firmware, pal);
+        }
     });
     true
 }

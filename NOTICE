@@ -2,8 +2,8 @@ device-center
 Copyright (C) 2026 device-center contributors
 
 This program is free software: you can redistribute it and/or modify it under the terms of the
-GNU General Public License as published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version. See LICENSE.
+GNU Affero General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version. See LICENSE and LICENSING.md.
 
 -------------------------------------------------------------------------------------------------
 
@@ -15,6 +15,67 @@ device-center ports device protocol logic from BudsLink:
   Licensed under the GNU General Public License, version 3 or (at your option) any later version.
 
 Files containing ported logic name the BudsLink source file(s) and commit they were ported from.
+
+-------------------------------------------------------------------------------------------------
+
+Some of the protocol code that reached device-center through BudsLink has expressions that are also
+found in, and first appeared in, projects under the GNU Affero General Public License, version 3.
+BudsLink credits them in its source files. This is why device-center is AGPL-3.0-or-later
+(LICENSING.md).
+
+  Gadgetbridge - Android app for wearables and headphones
+  https://codeberg.org/Freeyourgadget/Gadgetbridge
+  By the Gadgetbridge contributors
+  Licensed under the GNU Affero General Public License, version 3.
+  What reached us, via BudsLink's Sony code: the decision logic of the Sony noise control reads
+  and writes (protocol v1 and v2) and of the v1 battery read, the frame constant names, and the
+  Sony model capability names. Files marked "Expressions also found in Gadgetbridge".
+  Also via BudsLink's Xiaomi and Redmi code, which its author says is mostly derived from
+  Gadgetbridge (BudsLink issue 46): the frame layout and parser, the order of the handshake and
+  its E21 tables, the message type, opcode and config id names, the target info attributes and
+  the model table. Files marked "Expressions also found in Gadgetbridge (AGPL-3.0)" in
+  crates/dc-protocol/src/xiaomi and crates/dc-api/src/session/xiaomi.
+  Separately, device-center reads Gadgetbridge's names and values (no code) as a second source
+  for Sony and Nothing ids (docs/upstream-sync.md). It is not a second source for Xiaomi ids,
+  since BudsLink took them from it.
+
+  ear-web - web client for Nothing earbuds
+  https://github.com/radiance-project/ear-web
+  By the radiance-project team
+  Licensed under the GNU Affero General Public License, version 3.
+
+  earctl - a Rust rewrite of ear-web's backend logic
+  https://github.com/DaanHessen/earctl
+  By DaanHessen
+  Licensed under the GNU Affero General Public License, version 3.
+
+  What reached us from ear-web and earctl, via BudsLink's Nothing code: the frame constant names
+  HEADER_LEN and CRC_LEN (BudsLink's first frame parser matched earctl's; it was rewritten since,
+  and ours follows the rewrite), and possibly the grouping of BudsLink's Nothing model tables,
+  which has not been compared with ear-web's. File marked "Expressions also found in earctl".
+
+-------------------------------------------------------------------------------------------------
+
+AirPods and Beats: BudsLink credits MagicPodsCore (https://github.com/steam3d/MagicPodsCore, by
+steam3d, GPL-3.0) and librepods (https://github.com/librepods-org/librepods, GPL-3.0) for its
+AirPods packets. device-center reads both as second sources for numbers and packet layouts only;
+no code is copied from them (docs/airpods-id-audit.md).
+
+-------------------------------------------------------------------------------------------------
+
+Edifier: BudsLink says its Edifier command numbers were recovered from Edifier's app. device-center
+takes only the numbers and layouts from BudsLink, as facts, and writes the code fresh. Frames of real
+devices from silverpoetry/HyperEars (https://github.com/silverpoetry/HyperEars, GPL-3.0) and
+marcwgls/earbuds-tray-windows (https://github.com/marcwgls/earbuds-tray-windows, GPL-3.0), and the
+service and characteristics from wh201906/mEDIFIER (https://github.com/wh201906/mEDIFIER, MIT), are
+read as second sources for facts only; no code is copied from them (docs/edifier-id-audit.md).
+
+-------------------------------------------------------------------------------------------------
+
+Sennheiser: BudsLink's Sennheiser command numbers trace to a file taken out of Sennheiser's app
+and published in a repository with no licence. device-center takes only the numbers and values
+from BudsLink, as facts, and writes the code fresh; nothing was copied from that file
+(docs/sennheiser-id-audit.md).
 
 -------------------------------------------------------------------------------------------------
 

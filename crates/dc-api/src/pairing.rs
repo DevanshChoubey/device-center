@@ -16,17 +16,19 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dc_core::{Brand, DeviceId};
+use dc_core::{Brand, DeviceId, ReadError, Reading};
 use dc_transport::{BOND_WATCH, BtAddr, PairError, PairEvent, PairSession};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
-use crate::ApiError;
+use crate::bose_snapshot::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
+use crate::{ApiError, DeviceSnapshot};
 use dc_protocol::model::Family;
+use dc_protocol::soundcore::guard::model_off;
 
 pub use dc_transport::{Answer, CancelReason, CodeKind, Prompt};
 
@@ -822,7 +824,8 @@ impl Attempt {
             if let Ok(Ok(list)) =
                 timeout(CALL_BOUND, self.shared.transport().paired_devices()).await
                 && let Some(device) = list.iter().find(|d| d.addr == self.addr)
-                && let Some(decided) = recognise(Kind::of(device))
+                && let Some(decided) =
+                    recognise_listed(Kind::of(device), self.shared.snapshot_of(self.id).as_ref())
             {
                 self.recognised = decided;
             }
@@ -898,10 +901,45 @@ async fn wait_until(at: Option<Instant>) {
 
 /// What a device's kind says about its model: `None` while the OS has not reported what the
 /// check needs.
+///
+/// An OPPO-family device is decided by its listed snapshot: its session sets model and brand from
+/// the product id (`Model`), or marks every reading `ModelNotRecognised` when the id is not in the
+/// table or never came (`NoMatch`); until then the check is still open.
+fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recognition> {
+    match kind {
+        Kind::Oppo { .. } => recognise_oppo(listed?),
+        Kind::Xiaomi => recognise_xiaomi(listed?),
+        Kind::Sennheiser => recognise_sennheiser(listed?),
+        Kind::NotRecognised
+        | Kind::NotIdentifiedYet
+        | Kind::NeedsModalias
+        | Kind::SonyV1 { .. }
+        | Kind::SonyV2 { .. }
+        | Kind::Galaxy(..)
+        | Kind::Pixel(_)
+        | Kind::Nothing { .. }
+        | Kind::Soundcore(..)
+        | Kind::Bose(_)
+        | Kind::Airpods(_)
+        | Kind::Edifier
+        | Kind::Gfps(_)
+        | Kind::Cambridge => recognise(kind),
+    }
+}
+
+/// [`recognise_listed`] for what the OS alone decides. An OPPO-family device and Xiaomi earbuds
+/// are not among it.
 fn recognise(kind: Kind) -> Option<Recognition> {
     match kind {
-        Kind::NeedsModalias | Kind::NotIdentifiedYet => None,
-        Kind::NotRecognised => Some(Recognition::NoMatch),
+        Kind::Oppo { .. }
+        | Kind::Xiaomi
+        | Kind::Sennheiser
+        | Kind::NeedsModalias
+        | Kind::NotIdentifiedYet => None,
+        // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
+        // approved Add device mock has no state for it, so the flow says "no match" and the
+        // device is listed with its Fast Pair readings afterwards.
+        Kind::NotRecognised | Kind::Gfps(_) => Some(Recognition::NoMatch),
         Kind::SonyV1 { model, .. } => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Sony,
@@ -912,10 +950,369 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Sony,
             support: sony_support(Family::SonyV2),
         }),
+        Kind::Bose(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Bose,
+            support: if has_settings(model) {
+                Support::CliOnly
+            } else {
+                Support::NotPorted
+            },
+        }),
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        Kind::Airpods(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Apple,
+            support: if model.noise_control.is_some() {
+                Support::CliOnly
+            } else {
+                Support::NotPorted
+            },
+        }),
+        // The model is not known (the classic device lists Edifier's serial service only), so the
+        // flow names the brand, as for a Nothing device whose name points at no model.
+        Kind::Edifier => Some(Recognition::Model {
+            name: EDIFIER_DEVICE,
+            brand: Brand::Edifier,
+            support: Support::CliOnly,
+        }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Samsung,
             support: galaxy_support(model),
         }),
+        Kind::Cambridge => Some(Recognition::Model {
+            name: crate::cambridge::MODEL,
+            brand: Brand::CambridgeAudio,
+            support: Support::CliOnly,
+        }),
+        Kind::Pixel(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Google,
+            support: Support::CliOnly,
+        }),
+        Kind::Soundcore(model, _) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Soundcore,
+            support: match model_off(model) {
+                Some(_) => Support::NotPorted,
+                None => Support::CliOnly,
+            },
+        }),
+        Kind::Nothing { by_name, .. } => Some(Recognition::Model {
+            name: by_name.map_or(NOTHING_DEVICE, |model| model.name),
+            brand: Brand::Nothing,
+            support: Support::CliOnly,
+        }),
+    }
+}
+
+/// What a Nothing or CMF device is called when its name points at no model.
+const NOTHING_DEVICE: &str = "device";
+
+/// What an Edifier device is called: its model is not known.
+const EDIFIER_DEVICE: &str = "headphones or earbuds";
+
+/// The model check of an OPPO-family device, from what its session has reported so far.
+fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
+    if let Some(model) = crate::oppo::model_of(listed) {
+        return Some(Recognition::Model {
+            name: model.name,
+            brand: model.brand,
+            support: Support::CliOnly,
+        });
+    }
+    // With no model, the model reading says why the session could not name it: the product id is
+    // not in the table (`Unsupported`), never answered (`NoReply`) or answered with something
+    // invalid. `NotReadYet`, `NotConnected` and the like leave the check open.
+    let unrecognised = listed
+        .oppo
+        .as_ref()
+        .is_some_and(|o| match &o.noise_control {
+            Reading::Unsupported { .. }
+            | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
+            Reading::Value { .. } | Reading::Error(_) => false,
+        });
+    unrecognised.then_some(Recognition::NoMatch)
+}
+
+/// Xiaomi or Redmi earbuds, as their listed snapshot says: the model the session named from the
+/// ids, or no match when the ids are in no table or the earbuds never said or failed the
+/// handshake. Until then the check is still open.
+fn recognise_xiaomi(listed: &DeviceSnapshot) -> Option<Recognition> {
+    if let Some(model) = crate::xiaomi::model_of(listed) {
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        let support = if crate::xiaomi::has_settings(model) {
+            Support::CliOnly
+        } else {
+            Support::NotPorted
+        };
+        return Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Xiaomi,
+            support,
+        });
+    }
+    let unrecognised = listed.xiaomi.as_ref().is_some_and(|x| match &x.eq_preset {
+        Reading::Unsupported { .. }
+        | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
+        Reading::Value { .. } | Reading::Error(_) => false,
+    });
+    unrecognised.then_some(Recognition::NoMatch)
+}
+
+/// A Sennheiser device, as its listed snapshot says: the model the session named from the model id,
+/// or no match when the id names no model we know or never came. Until then the check is still
+/// open.
+fn recognise_sennheiser(listed: &DeviceSnapshot) -> Option<Recognition> {
+    if let Some(model) = crate::sennheiser::model_of(listed) {
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        let support = if model.noise_control {
+            Support::CliOnly
+        } else {
+            Support::NotPorted
+        };
+        return Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Sennheiser,
+            support,
+        });
+    }
+    let unrecognised = listed
+        .sennheiser
+        .as_ref()
+        .is_some_and(|h| match &h.noise_cancelling {
+            Reading::Unsupported { .. }
+            | Reading::Error(ReadError::NoReply | ReadError::InvalidValue { .. }) => true,
+            Reading::Value { .. } | Reading::Error(_) => false,
+        });
+    unrecognised.then_some(Recognition::NoMatch)
+}
+
+#[cfg(test)]
+mod nothing_tests {
+    use super::*;
+    use dc_protocol::nothing::models::{NOTHING_UUID, model_by_name};
+
+    #[test]
+    fn pairing_recognises_nothing() {
+        let named = Kind::Nothing {
+            by_name: model_by_name("Nothing Ear (a)"),
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(named),
+            Some(Recognition::Model {
+                name: "Nothing Ear (a)",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
+        // a name that points at no model still pairs, called "device"
+        let unnamed = Kind::Nothing {
+            by_name: None,
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            recognise(unnamed),
+            Some(Recognition::Model {
+                name: "device",
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            })
+        );
+    }
+}
+
+#[cfg(test)]
+mod recognise_tests {
+    use super::*;
+
+    // our rule A1 (plan Task 6): a Bose model is recognised and offered to the CLI only.
+    #[test]
+    fn pairing_recognises_bose_as_cli_only() {
+        let model = dc_protocol::bose::models::model_by_id(
+            dc_protocol::bose::models::BoseModelId::QcUltraEarbuds,
+        );
+        let Some(Recognition::Model {
+            name,
+            brand,
+            support,
+        }) = recognise(Kind::Bose(model))
+        else {
+            panic!("not a model");
+        };
+        assert_eq!(name, "QuietComfort Ultra Earbuds");
+        assert_eq!(brand, Brand::Bose);
+        assert_eq!(support, Support::CliOnly);
+    }
+
+    // our rule A1: the Ultra Headphones have no setting in the CLI, so pairing does not promise one.
+    #[test]
+    fn pairing_promises_no_settings_for_a_bose_model_without_any() {
+        let model = dc_protocol::bose::models::model_by_id(
+            dc_protocol::bose::models::BoseModelId::QcUltraHeadphones,
+        );
+        assert!(matches!(
+            recognise(Kind::Bose(model)),
+            Some(Recognition::Model {
+                support: Support::NotPorted,
+                ..
+            })
+        ));
+    }
+}
+
+#[cfg(test)]
+mod oppo_tests {
+    use dc_core::DeviceClass;
+
+    use super::*;
+    use crate::oppo::{FAMILY_LABEL, oppo_unreadable};
+
+    fn family() -> DeviceSnapshot {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            None,
+            Some(FAMILY_LABEL),
+            Some(DeviceClass::Earbuds),
+        );
+        oppo_unreadable(&mut s, &ReadError::NotReadYet);
+        s
+    }
+
+    const OPPO: Kind = Kind::Oppo {
+        profile: dc_protocol::model::OPPO_UUID,
+    };
+
+    #[test]
+    fn oppo_without_brand_is_checking() {
+        assert_eq!(recognise_listed(OPPO, Some(&family())), None);
+        assert_eq!(recognise_listed(OPPO, None), None);
+    }
+
+    // derived-upstream: opoBudsConfig.js model list :10-17 (Realme Buds Air 7 is product id
+    // 064812), c7d169b
+    #[test]
+    fn oppo_with_brand_is_cli_only_model() {
+        let mut s = family();
+        s.brand = Some(Brand::Realme);
+        s.model = Some("Buds Air 7");
+        assert_eq!(
+            recognise_listed(OPPO, Some(&s)),
+            Some(Recognition::Model {
+                name: "Buds Air 7",
+                brand: Brand::Realme,
+                support: Support::CliOnly,
+            })
+        );
+    }
+
+    #[test]
+    fn oppo_unknown_product_id_is_no_match() {
+        // The session marks every reading `Unsupported`, naming the id.
+        let mut s = family();
+        s.oppo.as_mut().unwrap().noise_control = Reading::Unsupported {
+            reason: "this OPPO-family model (product id 0x123456) is not in the model table"
+                .to_owned(),
+        };
+        assert_eq!(recognise_listed(OPPO, Some(&s)), Some(Recognition::NoMatch));
+    }
+
+    #[test]
+    fn oppo_model_no_reply_is_no_match() {
+        // The session gave up on a product id that never answered: `NoReply` on every reading.
+        let mut s = family();
+        oppo_unreadable(&mut s, &ReadError::NoReply);
+        assert_eq!(recognise_listed(OPPO, Some(&s)), Some(Recognition::NoMatch));
+        // A device that is only not connected, or not read yet, is still being checked.
+        oppo_unreadable(&mut s, &ReadError::NotConnected);
+        assert_eq!(recognise_listed(OPPO, Some(&s)), None);
+    }
+}
+
+#[cfg(test)]
+mod sennheiser_tests {
+    use super::*;
+    use crate::sennheiser::{FAMILY_LABEL, SENNHEISER_MODELS, SennheiserReadings};
+
+    fn listed(model: Option<&'static str>, readings: SennheiserReadings) -> DeviceSnapshot {
+        let id = dc_core::DeviceId::from_bytes([7; 16]);
+        let mut s = DeviceSnapshot::not_connected(id, None, model, None);
+        s.sennheiser = Some(readings);
+        s
+    }
+
+    #[test]
+    fn the_model_id_decides() {
+        let waiting = SennheiserReadings::for_model(None, &ReadError::NotReadYet);
+        assert_eq!(
+            recognise_listed(Kind::Sennheiser, Some(&listed(Some(FAMILY_LABEL), waiting))),
+            None
+        );
+        let unknown = SennheiserReadings::unsupported("no such model");
+        assert_eq!(
+            recognise_listed(Kind::Sennheiser, Some(&listed(Some(FAMILY_LABEL), unknown))),
+            Some(Recognition::NoMatch)
+        );
+        for (model, support) in [
+            (&SENNHEISER_MODELS[0], Support::CliOnly),
+            (&SENNHEISER_MODELS[5], Support::NotPorted),
+        ] {
+            let readings = SennheiserReadings::for_model(Some(model), &ReadError::NotReadYet);
+            assert_eq!(
+                recognise_listed(Kind::Sennheiser, Some(&listed(Some(model.name), readings))),
+                Some(Recognition::Model {
+                    name: model.name,
+                    brand: Brand::Sennheiser,
+                    support,
+                })
+            );
+        }
+        assert_eq!(recognise(Kind::Sennheiser), None);
+    }
+}
+
+#[cfg(test)]
+mod airpods_tests {
+    use super::*;
+    use crate::airpods::AIRPODS_MODELS;
+
+    #[test]
+    fn a_model_with_noise_control_has_it_in_dcx_and_the_rest_pair_as_audio() {
+        let model = |name: &str| AIRPODS_MODELS.iter().find(|m| m.name == name).unwrap();
+        for (name, support) in [
+            ("AirPods Pro 2nd Gen", Support::CliOnly),
+            ("Beats Studio Pro", Support::CliOnly),
+            ("AirPods 2nd Gen", Support::NotPorted),
+        ] {
+            assert_eq!(
+                recognise_listed(Kind::Airpods(model(name)), None),
+                Some(Recognition::Model {
+                    name: model(name).name,
+                    brand: Brand::Apple,
+                    support
+                })
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod edifier_tests {
+    use super::*;
+
+    // The OS decides alone: the serial service names the maker, not the model, and the control
+    // link is opened only after pairing.
+    #[test]
+    fn edifier_earbuds_are_named_by_their_maker_before_any_link() {
+        assert_eq!(
+            recognise_listed(Kind::Edifier, None),
+            Some(Recognition::Model {
+                name: EDIFIER_DEVICE,
+                brand: Brand::Edifier,
+                support: Support::CliOnly,
+            })
+        );
     }
 }

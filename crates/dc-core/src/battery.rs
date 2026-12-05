@@ -3,7 +3,10 @@
 use crate::reading::Reading;
 
 /// A percentage from 0 to 100.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(into = "u8", try_from = "u8")]
 pub struct Percent(u8);
 
 impl Percent {
@@ -18,8 +21,22 @@ impl Percent {
     }
 }
 
+impl From<Percent> for u8 {
+    fn from(p: Percent) -> u8 {
+        p.0
+    }
+}
+
+impl TryFrom<u8> for Percent {
+    type Error = &'static str;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or("a percentage above 100")
+    }
+}
+
 /// A battery level. An unknown level is a missing reading, never 0%.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Battery {
     /// Charge level.
     pub percent: Percent,
@@ -28,7 +45,9 @@ pub struct Battery {
 }
 
 /// A separately reported piece of a device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Part {
     /// A device without parts, such as headphones or a watch.
     Single,
@@ -41,7 +60,7 @@ pub enum Part {
 }
 
 /// A reading tagged with the part it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PartReading<T> {
     /// Which part.
     pub part: Part,

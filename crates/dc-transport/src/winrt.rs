@@ -7,7 +7,7 @@ use dc_transport_windows::pick_pnp;
 use dc_transport_windows::{PnpId, RawDevice, RawEvent, WinError};
 
 use crate::modalias::modalias_from_pnp;
-use crate::{BtAddr, PairedDevice, TransportError, TransportEvent};
+use crate::{BtAddr, LinkProfile, PairedDevice, TransportError, TransportEvent};
 
 /// Attaches the process to its parent's console (see `dc_transport_windows::attach_parent_console`).
 #[cfg(target_os = "windows")]
@@ -22,7 +22,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
 #[cfg(target_os = "windows")]
-use crate::{BoxFuture, Link, LinkProfile, Transport};
+use crate::{BoxFuture, Link, Transport};
 
 /// Opens the WinRT Bluetooth stack.
 #[cfg(target_os = "windows")]
@@ -91,7 +91,7 @@ impl Transport for WinRtTransport {
         profile: LinkProfile,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            let LinkProfile::Rfcomm { service } = profile;
+            let service = rfcomm_service(profile)?;
             let raw = self
                 .bt
                 .open_rfcomm(addr.0, service.0)
@@ -140,6 +140,25 @@ pub(crate) fn forward(
         }
     });
     rx
+}
+
+/// The RFCOMM service a link profile opens. The other link kinds are refused with a reason for the
+/// user: Windows gives user-mode programs RFCOMM and GATT, and L2CAP only through a kernel-mode
+/// profile driver, which is out of scope (spec section 5.3); GATT is not built for Windows yet.
+#[cfg_attr(
+    not(any(test, target_os = "windows")),
+    expect(dead_code, reason = "only the WinRT transport calls it")
+)]
+pub(crate) fn rfcomm_service(profile: LinkProfile) -> Result<Uuid128, TransportError> {
+    match profile {
+        LinkProfile::Rfcomm { service } => Ok(service),
+        LinkProfile::L2cap { .. } => Err(TransportError::Unsupported {
+            reason: "L2CAP not available on Windows",
+        }),
+        LinkProfile::Gatt { .. } => Err(TransportError::Unsupported {
+            reason: "Bluetooth LE (GATT) devices are not supported on Windows yet",
+        }),
+    }
 }
 
 /// Maps a Windows error to the transport's error. Text is fixed English, never an OS string.
@@ -224,6 +243,33 @@ pub(crate) fn to_event(e: RawEvent) -> TransportEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // derived-doc: docs/superpowers/specs/2026-11-29-device-center-design.md section 5.3, the
+    // Windows row (L2CAP "Not available", reason "L2CAP not available on Windows"), read
+    // 2026-12-05. The GATT text is this build's own wording: WinRT has GATT, device-center does not
+    // use it yet. Both are refusals, never a retryable error.
+    #[test]
+    fn only_rfcomm_links_open_and_the_others_are_refused_with_a_reason() {
+        let service = Uuid128([7; 16]);
+        assert_eq!(rfcomm_service(LinkProfile::Rfcomm { service }), Ok(service));
+        assert_eq!(
+            rfcomm_service(LinkProfile::L2cap { psm: 0x1001 }),
+            Err(TransportError::Unsupported {
+                reason: "L2CAP not available on Windows"
+            })
+        );
+        assert_eq!(
+            rfcomm_service(LinkProfile::Gatt {
+                manufacturer: 1,
+                notify: Uuid128([1; 16]),
+                write: Uuid128([2; 16]),
+                discover: true,
+            }),
+            Err(TransportError::Unsupported {
+                reason: "Bluetooth LE (GATT) devices are not supported on Windows yet"
+            })
+        );
+    }
 
     #[test]
     fn os_errors_are_numeric() {

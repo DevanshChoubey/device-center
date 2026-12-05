@@ -176,7 +176,7 @@ impl GalaxyCaps {
 }
 
 /// What a touch-and-hold or tap option does (upstream `touchOptions` keys).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TouchAction {
     /// Voice assistant (`voiceAssistant`).
     VoiceAssistant,

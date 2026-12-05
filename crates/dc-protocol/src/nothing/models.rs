@@ -1,0 +1,650 @@
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), nothingBuds/nothingBudsConfig.js
+// (NothingBudsModelList :26-49, BatteryType :180-185), nothingBuds/nothingBudsDevice.js
+// (NothingBudsUUID :16, isNothingBuds :17-21), nothingBuds/nothingBudsSocket.js
+// (_getModelByName :335-356) and nothingBuds/deviceConfigs/*.js, commit
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Nothing and CMF model table: what each model reports and offers, as data (rule A10).
+//!
+//! One entry per model id upstream lists (22 ids, 19 names), in upstream's list order, which is
+//! also the order the name fallback tries them in.
+
+use crate::model::Uuid128;
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod upstream_rows;
+
+/// The vendor RFCOMM service every Nothing and CMF device offers
+/// (`nothingBudsDevice.js:16`, `aeac4a03-dff5-498f-843a-34487cf133eb`).
+pub const NOTHING_UUID: Uuid128 = Uuid128([
+    0xae, 0xac, 0x4a, 0x03, 0xdf, 0xf5, 0x49, 0x8f, 0x84, 0x3a, 0x34, 0x48, 0x7c, 0xf1, 0x33, 0xeb,
+]);
+
+/// Whether a device's advertised service UUIDs include the Nothing vendor service
+/// (`isNothingBuds`, `nothingBudsDevice.js:17-21`).
+#[must_use]
+pub fn is_nothing(uuids: &[Uuid128]) -> bool {
+    uuids.contains(&NOTHING_UUID)
+}
+
+/// Which battery parts a model reports (`batteryLR` + `batteryCase`, or `batterySingle`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatteryLayout {
+    /// Left bud, right bud and case.
+    Buds,
+    /// One battery (headphones, neckband).
+    Single,
+}
+
+/// A noise control mode a model can be in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum NoiseMode {
+    /// Noise control off.
+    Off,
+    /// Transparency (ambient sound).
+    Transparency,
+    /// Noise cancelling with no levels (`noiseCancellation.byte`).
+    NoiseCancelling,
+    /// Noise cancelling, low level.
+    AncLow,
+    /// Noise cancelling, mid level.
+    AncMid,
+    /// Noise cancelling, high level.
+    AncHigh,
+    /// Adaptive noise cancelling.
+    AncAdaptive,
+}
+
+/// A model's noise control bytes: raw byte and the mode it means on this model. Empty means the
+/// model has no noise control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoiseTable(pub &'static [(u8, NoiseMode)]);
+
+impl NoiseTable {
+    /// The mode a raw byte means on this model, or `None` when the table does not list it.
+    #[must_use]
+    pub fn mode(&self, raw: u8) -> Option<NoiseMode> {
+        self.0.iter().find(|(r, _)| *r == raw).map(|(_, m)| *m)
+    }
+
+    /// The raw byte of a mode on this model, or `None` when the model does not have the mode.
+    #[must_use]
+    pub fn raw(&self, mode: NoiseMode) -> Option<u8> {
+        self.0.iter().find(|(_, m)| *m == mode).map(|(r, _)| *r)
+    }
+
+    /// Whether the model has no noise control at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// An equalizer preset a model can have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EqPreset {
+    /// Balanced.
+    Balanced,
+    /// Voice.
+    Voice,
+    /// More treble.
+    MoreTreble,
+    /// More bass.
+    MoreBass,
+    /// Custom curve (its bands are not read or written, see the plan).
+    Custom,
+    /// Advanced (offered by upstream's UI; the device sets it itself).
+    Advanced,
+    /// Dirac.
+    Dirac,
+    /// Pop.
+    Pop,
+    /// Rock.
+    Rock,
+    /// Electronic.
+    Electronic,
+    /// Enhance vocals.
+    EnhanceVocals,
+    /// Classical.
+    Classical,
+}
+
+/// A model's equalizer bytes: raw byte and the preset it means. Empty means no equalizer preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EqTable(pub &'static [(u8, EqPreset)]);
+
+impl EqTable {
+    /// The preset a raw byte means on this model, or `None` when the table does not list it.
+    #[must_use]
+    pub fn mode(&self, raw: u8) -> Option<EqPreset> {
+        self.0.iter().find(|(r, _)| *r == raw).map(|(_, p)| *p)
+    }
+
+    /// The raw byte of a preset on this model, or `None` when the model does not have it.
+    #[must_use]
+    pub fn raw(&self, preset: EqPreset) -> Option<u8> {
+        self.0.iter().find(|(_, p)| *p == preset).map(|(r, _)| *r)
+    }
+}
+
+/// What a model has: one field per upstream flag the socket uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per upstream capability, kept as upstream names them"
+)]
+pub struct NothingCaps {
+    /// `eqListeningModeType`: the model reads and writes its preset through the listening-mode
+    /// messages (0x4050, 0xF01D) rather than the EQ ones (0x401F, 0xF010).
+    pub eq_listening_mode_type: bool,
+    /// `bassEnhance` with `bassEnhanceLevel`: the highest level, `None` when the model has no
+    /// enhanced bass.
+    pub enhanced_bass: Option<u8>,
+    /// `personalizeAnc`.
+    pub personalized_anc: bool,
+    /// `inEarDetection` (`inEar`).
+    pub in_ear_detection: bool,
+    /// `lowLatencyMode`.
+    pub low_latency: bool,
+    /// `spatialAudioSwitch`.
+    pub spatial_audio: bool,
+    /// `dualConnection`.
+    pub dual_connection: bool,
+    /// `dualConnectionReboot`: changing multipoint reboots the device.
+    pub dual_connection_reboot: bool,
+    /// `noUTCTimeUpdate`: recorded only; this app never sets the device clock.
+    pub no_utc_time_update: bool,
+}
+
+/// One model: its upstream id and name, the parts it reports, its byte tables and its features.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NothingModel {
+    /// The id the device reports (`modelId`), for example `0xB171`.
+    pub id: u16,
+    /// The model name as upstream writes it. Upstream's name pattern is "ends with this name".
+    pub name: &'static str,
+    /// The battery parts the model reports.
+    pub battery: BatteryLayout,
+    /// The noise control bytes; empty when the model has none.
+    pub noise: NoiseTable,
+    /// The equalizer preset bytes.
+    pub eq: EqTable,
+    /// The model's features.
+    pub caps: NothingCaps,
+}
+
+use BatteryLayout::{Buds, Single};
+use EqPreset::{
+    Advanced, Balanced, Classical, Custom, Dirac, Electronic, EnhanceVocals, MoreBass, MoreTreble,
+    Pop, Rock, Voice,
+};
+use NoiseMode::{AncAdaptive, AncHigh, AncLow, AncMid, NoiseCancelling, Off, Transparency};
+
+/// Levels high/mid/low and adaptive, off 05, transparency 07 (most models' `noiseControl`).
+const NC_LEVELS: NoiseTable = NoiseTable(&[
+    (0x01, AncHigh),
+    (0x02, AncMid),
+    (0x03, AncLow),
+    (0x04, AncAdaptive),
+    (0x05, Off),
+    (0x07, Transparency),
+]);
+/// Buds Pro (`BudsPro.js`): levels without adaptive.
+const NC_BUDS_PRO: NoiseTable = NoiseTable(&[
+    (0x01, AncHigh),
+    (0x02, AncMid),
+    (0x03, AncLow),
+    (0x05, Off),
+    (0x07, Transparency),
+]);
+/// Nothing ear (1) (`NothingEar1.js`): high and low only.
+const NC_EAR_1: NoiseTable = NoiseTable(&[
+    (0x01, AncHigh),
+    (0x03, AncLow),
+    (0x05, Off),
+    (0x07, Transparency),
+]);
+/// One noise cancelling byte (`CMFBuds2A.js`, `CMFBuds.js`, `CMFBudsNeo.js`).
+const NC_SINGLE: NoiseTable =
+    NoiseTable(&[(0x04, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
+/// Ear (Stick) (`EarStick.js`): off is 01.
+const NC_STICK: NoiseTable = NoiseTable(&[(0x01, Off), (0x04, NoiseCancelling)]);
+/// No noise control (`NothingEarOpen.js`).
+const NC_NONE: NoiseTable = NoiseTable(&[]);
+
+/// Balanced, voice, more treble, more bass, custom (`eqPreset` without `advance`).
+const EQ_BASIC: EqTable = EqTable(&[
+    (0x00, Balanced),
+    (0x01, Voice),
+    (0x02, MoreTreble),
+    (0x03, MoreBass),
+    (0x05, Custom),
+]);
+/// `EQ_BASIC` and advanced (`advance: 0x06`).
+const EQ_ADVANCED: EqTable = EqTable(&[
+    (0x00, Balanced),
+    (0x01, Voice),
+    (0x02, MoreTreble),
+    (0x03, MoreBass),
+    (0x05, Custom),
+    (0x06, Advanced),
+]);
+/// Nothing ear (1) (`NothingEar1.js`): no custom.
+const EQ_EAR_1: EqTable = EqTable(&[
+    (0x00, Balanced),
+    (0x01, Voice),
+    (0x02, MoreTreble),
+    (0x03, MoreBass),
+]);
+/// CMF Buds 2 Plus (`CMFBuds2Plus.js`): the listening-mode presets without Dirac.
+const EQ_LMT_PLUS: EqTable = EqTable(&[
+    (0x01, Rock),
+    (0x02, Electronic),
+    (0x03, Pop),
+    (0x04, EnhanceVocals),
+    (0x05, Classical),
+    (0x06, Custom),
+]);
+/// The listening-mode presets with Dirac at 00 (`CMFBuds2.js`, `CMFBudsPro2.js`, ...).
+const EQ_LMT_DIRAC_0: EqTable = EqTable(&[
+    (0x00, Dirac),
+    (0x01, Rock),
+    (0x02, Electronic),
+    (0x03, Pop),
+    (0x04, EnhanceVocals),
+    (0x05, Classical),
+    (0x06, Custom),
+]);
+/// CMF Buds 2a (`CMFBuds2A.js`): Dirac at 07.
+const EQ_LMT_DIRAC_7: EqTable = EqTable(&[
+    (0x07, Dirac),
+    (0x01, Rock),
+    (0x02, Electronic),
+    (0x03, Pop),
+    (0x04, EnhanceVocals),
+    (0x05, Classical),
+    (0x06, Custom),
+]);
+
+/// A caps value with every feature off, to build entries from.
+const NONE: NothingCaps = NothingCaps {
+    eq_listening_mode_type: false,
+    enhanced_bass: None,
+    personalized_anc: false,
+    in_ear_detection: false,
+    low_latency: false,
+    spatial_audio: false,
+    dual_connection: false,
+    dual_connection_reboot: false,
+    no_utc_time_update: false,
+};
+
+/// Every model upstream lists, in `NothingBudsModelList` order (`nothingBudsConfig.js:26-49`).
+/// Each entry's source is `deviceConfigs/<file>.js` (named per row).
+pub static NOTHING_MODELS: [NothingModel; 22] = [
+    // CMFBuds2Plus.js
+    NothingModel {
+        id: 0xB184,
+        name: "CMF Buds 2 Plus",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_LMT_PLUS,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // CMFBudsPro2.js
+    NothingModel {
+        id: 0xB172,
+        name: "CMF Buds Pro 2",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_LMT_DIRAC_0,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            dual_connection_reboot: true,
+            ..NONE
+        },
+    },
+    // CMFBudspro2.js
+    NothingModel {
+        id: 0xB187,
+        name: "CMF Buds Pro 2",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_LMT_DIRAC_0,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            dual_connection_reboot: true,
+            ..NONE
+        },
+    },
+    // CMFBuds2A.js
+    NothingModel {
+        id: 0xB185,
+        name: "CMF Buds 2a",
+        battery: Buds,
+        noise: NC_SINGLE,
+        eq: EQ_LMT_DIRAC_7,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // CMFBuds2.js
+    NothingModel {
+        id: 0xB179,
+        name: "CMF Buds 2",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_LMT_DIRAC_0,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // BudsPro.js
+    NothingModel {
+        id: 0xB163,
+        name: "Buds Pro",
+        battery: Buds,
+        noise: NC_BUDS_PRO,
+        eq: EQ_BASIC,
+        caps: NothingCaps {
+            in_ear_detection: true,
+            low_latency: true,
+            ..NONE
+        },
+    },
+    // CMFBuds.js
+    NothingModel {
+        id: 0xB168,
+        name: "CMF Buds",
+        battery: Buds,
+        noise: NC_SINGLE,
+        eq: EQ_LMT_DIRAC_0,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            dual_connection: true,
+            dual_connection_reboot: true,
+            ..NONE
+        },
+    },
+    // CMFBudsNeo.js
+    NothingModel {
+        id: 0xB193,
+        name: "CMF Buds Neo",
+        battery: Buds,
+        noise: NC_SINGLE,
+        eq: EQ_LMT_DIRAC_0,
+        caps: NothingCaps {
+            eq_listening_mode_type: true,
+            enhanced_bass: Some(5),
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // CMFHeadphonePro.js
+    NothingModel {
+        id: 0xB175,
+        name: "CMF Headphone Pro",
+        battery: Single,
+        noise: NC_LEVELS,
+        eq: EQ_BASIC,
+        caps: NothingCaps {
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // NeckbandPro.js
+    NothingModel {
+        id: 0xB164,
+        name: "Neckband Pro",
+        battery: Single,
+        noise: NC_LEVELS,
+        eq: EQ_BASIC,
+        caps: NothingCaps {
+            enhanced_bass: Some(5),
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            dual_connection_reboot: true,
+            ..NONE
+        },
+    },
+    // NothingHeadphone1.js
+    NothingModel {
+        id: 0xB170,
+        name: "Nothing Headphone (1)",
+        battery: Single,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // NothingEarA.js
+    NothingModel {
+        id: 0xB162,
+        name: "Nothing Ear (a)",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_BASIC,
+        caps: NothingCaps {
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // NothingEara.js
+    NothingModel {
+        id: 0xB183,
+        name: "Nothing Ear (a)",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_BASIC,
+        caps: NothingCaps {
+            enhanced_bass: Some(5),
+            in_ear_detection: true,
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // NothingEarOpen.js
+    NothingModel {
+        id: 0xB174,
+        name: "Nothing Ear (open)",
+        battery: Buds,
+        noise: NC_NONE,
+        eq: EQ_BASIC,
+        caps: NothingCaps {
+            low_latency: true,
+            ..NONE
+        },
+    },
+    // NothingEar3a.js
+    NothingModel {
+        id: 0xB190,
+        name: "Nothing Ear (3a)",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            in_ear_detection: true,
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            dual_connection_reboot: true,
+            ..NONE
+        },
+    },
+    // NothingEar3.js
+    NothingModel {
+        id: 0xB173,
+        name: "Nothing Ear (3)",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            personalized_anc: true,
+            in_ear_detection: true,
+            low_latency: true,
+            spatial_audio: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // Ear2.js
+    NothingModel {
+        id: 0xB155,
+        name: "Ear (2)",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            personalized_anc: true,
+            in_ear_detection: true,
+            low_latency: true,
+            dual_connection: true,
+            dual_connection_reboot: true,
+            ..NONE
+        },
+    },
+    // NothingEar1.js
+    NothingModel {
+        id: 0xB181,
+        name: "Nothing ear (1)",
+        battery: Buds,
+        noise: NC_EAR_1,
+        eq: EQ_EAR_1,
+        caps: NothingCaps {
+            low_latency: true,
+            no_utc_time_update: true,
+            ..NONE
+        },
+    },
+    // EarStick.js
+    NothingModel {
+        id: 0xB157,
+        name: "Ear (Stick)",
+        battery: Buds,
+        noise: NC_STICK,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            in_ear_detection: true,
+            low_latency: true,
+            ..NONE
+        },
+    },
+    // NothingEar.js
+    NothingModel {
+        id: 0xB171,
+        name: "Nothing Ear",
+        battery: Buds,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            enhanced_bass: Some(5),
+            personalized_anc: true,
+            in_ear_detection: true,
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // NothingHeadphonea.js
+    NothingModel {
+        id: 0xB198,
+        name: "Nothing Headphone (a)",
+        battery: Single,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            enhanced_bass: Some(3),
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+    // NothingHeadphoneA.js
+    NothingModel {
+        id: 0xB186,
+        name: "Nothing Headphone (a)",
+        battery: Single,
+        noise: NC_LEVELS,
+        eq: EQ_ADVANCED,
+        caps: NothingCaps {
+            enhanced_bass: Some(3),
+            low_latency: true,
+            dual_connection: true,
+            ..NONE
+        },
+    },
+];
+
+/// The model with this id, or `None` (`NothingBudsModelList.find(m => m.modelId === id)`,
+/// `nothingBudsSocket.js:358-377`).
+#[must_use]
+pub fn model_by_id(id: u16) -> Option<&'static NothingModel> {
+    NOTHING_MODELS.iter().find(|m| m.id == id)
+}
+
+/// The first model, in list order, whose name the device name ends with (case-sensitive), as
+/// upstream's `pattern.test(name)` does (`nothingBudsSocket.js:335-356`).
+///
+/// Upstream's Ear (3a) pattern has unescaped parentheses and so matches "Nothing Ear 3a" and never
+/// "Nothing Ear (3a)"; this matches the literal name (deviation, plan call 7).
+#[must_use]
+pub fn model_by_name(name: &str) -> Option<&'static NothingModel> {
+    NOTHING_MODELS.iter().find(|m| name.ends_with(m.name))
+}
+
+/// [`model_by_name`] for a device not yet connected, where nothing but the name is known: the
+/// name must also contain "Nothing" or "CMF", or start with "Ear (", so that another maker's
+/// "Pixel Buds Pro" never hints "Buds Pro" (plan call 7).
+#[must_use]
+pub fn hint_by_name(name: &str) -> Option<&'static NothingModel> {
+    let branded = name.contains("Nothing") || name.contains("CMF") || name.starts_with("Ear (");
+    if branded { model_by_name(name) } else { None }
+}

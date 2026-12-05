@@ -22,6 +22,7 @@
 // and `add` is Task 12's (`Rig::with_radio`, an `impl Rig` block); each writes only its own file.
 pub mod add;
 mod galaxy;
+pub mod window;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -303,6 +304,11 @@ fn epoch_ms(rfc3339: &str) -> i64 {
 #[cfg(feature = "snapshots")]
 const SNAPSHOT_SPINNER_SECONDS: f64 = 7.016_666_667;
 
+/// Where the skeletons' sweep is frozen in a snapshot: the mock's review aid `#skt=0.45`
+/// (design/mock/NOTES.md, "Review aids"), as a time on the frame clock.
+#[cfg(feature = "snapshots")]
+pub const SNAPSHOT_SKELETON_SECONDS: f64 = 0.8;
+
 /// The app on a recorded session. See the module documentation.
 pub struct Rig {
     // The harness (and with it the app and the manager handle) drops before the runtime its
@@ -385,6 +391,7 @@ impl Rig {
                 }
                 .map_err(|e| e.to_string())?;
                 let mut config = ManagerConfig::new(REPLAY_ID_KEY);
+                config.xiaomi_challenge = testing::replay_challenge(&text);
                 config.frames = Some(FrameSink::new(move |record| {
                     if record.direction == FrameDirection::ToDevice {
                         written_by_manager
@@ -477,6 +484,38 @@ impl Rig {
         Rig::build(id, false, false)
     }
 
+    /// Gives the app a Bluetooth settings panel started as `program` (no arguments), so the
+    /// "Open Bluetooth settings" buttons are drawn: the rig is built before a test knows which
+    /// program it wants. A program that does not exist makes a click end in the typed error.
+    pub fn with_panel(&mut self, program: &'static str) {
+        let target = dc_app::bluetooth_settings::Target { program, args: &[] };
+        self.harness
+            .state_mut()
+            .core_mut()
+            .use_bluetooth(dc_app::bluetooth_settings::Detection::found(Some(target)));
+        self.settle();
+    }
+
+    /// Lets the worker that started the panel report back: the real thread needs a moment, the
+    /// rig's clock does not move it.
+    ///
+    /// # Panics
+    /// When `shown` is not on the page after two seconds.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a page that never answers must stop the test"
+    )]
+    pub fn wait_until_shown(&mut self, shown: &str) {
+        for _ in 0..200 {
+            self.advance_ms(100);
+            if self.has(shown) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("{shown:?} never appeared");
+    }
+
     /// As [`Rig::state`], with the transport's forgets counted ([`Rig::forget_calls`]) and
     /// refusable ([`Rig::refuse_forgets`]).
     pub fn state_probed(id: &str) -> Rig {
@@ -502,6 +541,11 @@ impl Rig {
     /// [`Rig::state_probed`]): the time between the answer and the device leaving the list.
     pub fn keep_listed_after_forget(&self) {
         self.probe.keep_listed(true);
+    }
+
+    /// How the OS answers every later connect and disconnect (a rig of [`Rig::state_probed`]).
+    pub fn answer_links(&self, answer: dc_api::testing::LinkAnswer) {
+        self.probe.answer_links(answer);
     }
 
     /// Makes the transport refuse every later forget, as the OS would (a rig of
@@ -609,6 +653,44 @@ impl Rig {
             self.harness.get_by_label(label).click();
         }
         self.settle_spinning();
+    }
+
+    /// The top edge of the widget with this label.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has this label.
+    pub fn top_of(&self, label: &str) -> f32 {
+        self.rect_of(label).top()
+    }
+
+    /// Has the app write its preferences into `dir` (and read nothing from it).
+    pub fn use_prefs_dir(&mut self, dir: &std::path::Path) {
+        self.harness
+            .state_mut()
+            .core_mut()
+            .write_prefs_into(dir.to_owned());
+    }
+
+    /// The theme egui draws now (`ctx.theme()`).
+    pub fn egui_theme(&self) -> egui::Theme {
+        self.harness.ctx.theme()
+    }
+
+    /// The theme preference egui holds now.
+    pub fn egui_preference(&self) -> egui::ThemePreference {
+        self.harness.ctx.options(|o| o.theme_preference)
+    }
+
+    /// What the operating system says its theme is: `Some` of a theme, or `None` for a system
+    /// that does not say. Takes effect on the next frame.
+    pub fn set_os_theme(&mut self, theme: Option<egui::Theme>) {
+        self.harness.input_mut().system_theme = theme;
+        self.harness.run();
+    }
+
+    /// The theme choice the app holds.
+    pub fn appearance(&self) -> dc_app::prefs::Appearance {
+        self.harness.state().core().appearance()
     }
 
     /// Clicks every widget with this label, one after another, drawing frames until the app is
@@ -735,6 +817,52 @@ impl Rig {
                     if let Some(section) = t.galley.job.sections.first() {
                         out.push((t.galley.text().to_owned(), section.format.color, t.pos));
                     }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for clipped in &self.harness.output().shapes {
+            walk(&clipped.shape, &mut out);
+        }
+        out
+    }
+
+    /// Every text the last frame painted with the box it covers (its galley's rows, not just
+    /// where it starts) and the number of rows it was laid out in.
+    pub fn painted_text_boxes(&self) -> Vec<(String, egui::Rect, usize)> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "test support: only text shapes matter, whatever other shapes egui adds"
+        )]
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect, usize)>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Text(t) => {
+                    let rect = t.galley.rect.translate(t.pos.to_vec2());
+                    out.push((t.galley.text().to_owned(), rect, t.galley.rows.len()));
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for clipped in &self.harness.output().shapes {
+            walk(&clipped.shape, &mut out);
+        }
+        out
+    }
+
+    /// The bounds of every textured mesh (an icon) the last frame painted.
+    pub fn painted_icon_boxes(&self) -> Vec<egui::Rect> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "test support: only meshes matter, whatever other shapes egui adds"
+        )]
+        fn walk(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
+            match shape {
+                egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default() => {
+                    out.push(m.calc_bounds());
                 }
                 _ => {}
             }
@@ -896,6 +1024,39 @@ impl Rig {
         self.harness.get_by_label(label).rect()
     }
 
+    /// The rectangle of the one widget whose label contains `text`.
+    ///
+    /// # Panics
+    /// When no widget, or more than one, has such a label.
+    pub fn rect_containing(&self, text: &str) -> egui::Rect {
+        self.harness.get_by_label_contains(text).rect()
+    }
+
+    /// The rectangles of every widget whose label contains `text`.
+    pub fn rects_containing(&self, text: &str) -> Vec<egui::Rect> {
+        self.harness
+            .query_all_by_label_contains(text)
+            .map(|n| n.rect())
+            .collect()
+    }
+
+    /// Gives the window `width` x `height` pixels at `scale` pixels per point (the window is
+    /// `width / scale` points wide), and draws frames until the page has taken the new size.
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "test support: a size in pixels to points"
+    )]
+    pub fn resize(&mut self, width: f32, height: f32, scale: f32) {
+        self.harness
+            .set_size(egui::vec2(width / scale, height / scale));
+        self.harness.set_pixels_per_point(scale);
+        // A size or a scale applies on the next frame, and a card measures its text one frame
+        // before it draws it at the height it found.
+        self.harness.run_steps(6);
+        // A page with a spinner behind a dialog never rests; the sizes are taken by now.
+        let _ = self.harness.try_run();
+    }
+
     /// How many widgets have exactly this label.
     pub fn count(&self, label: &str) -> usize {
         self.harness.query_all_by_label(label).count()
@@ -1031,7 +1192,8 @@ impl Rig {
         self.harness.run_steps(60);
         // The pointer is not part of the page (it would show in a snapshot).
         self.harness.remove_cursor();
-        self.settle();
+        // A page can be scrolled while something on it waits (a disconnect's spinner).
+        self.settle_spinning();
     }
 
     /// Goes to a page of the XM4 or the app.
@@ -1084,6 +1246,8 @@ impl Rig {
         // would depend on how many frames ran, and a loaded machine runs more. The clock is frozen
         // at the time the committed pictures were taken at (the frame clock read 7.0167 s).
         dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
+        // The skeletons' sweep is frozen the same way (the mock's `#skt`).
+        dc_app::testing::freeze_skeleton(&self.harness.ctx, SNAPSHOT_SKELETON_SECONDS);
         self.settle_spinning();
         self.harness.snapshot(id);
     }
@@ -1098,6 +1262,7 @@ impl Rig {
         self.harness.remove_cursor();
         // As in `snapshot`: a pending segment's spinner must not depend on how many frames ran.
         dc_app::testing::freeze_spinner(&self.harness.ctx, SNAPSHOT_SPINNER_SECONDS);
+        dc_app::testing::freeze_skeleton(&self.harness.ctx, SNAPSHOT_SKELETON_SECONDS);
         self.settle_spinning();
         let options = egui_kittest::SnapshotOptions::new().output_path(dir);
         self.harness.snapshot_options(name, &options);
@@ -1188,14 +1353,15 @@ impl Rig {
     /// # Panics
     /// When the frames never stop: a page that asks for another frame after every frame is a bug
     /// (rule D9). A page with a spinner does that on purpose: see [`Rig::settle_spinning`].
-    #[expect(
-        clippy::panic,
-        reason = "test support: a page that never rests must stop the test"
-    )]
     fn settle(&mut self) {
         self.harness.state_mut().core_mut().tick();
         if let Err(error) = self.harness.try_run() {
-            panic!("the page never settled (rule D9): {error}");
+            // The Bluetooth hand-off polls a real worker thread every 100 ms until it answers:
+            // frames that go on are the wait, not a page that never rests.
+            assert!(
+                self.harness.state().core().bluetooth_settings_waiting(),
+                "the page never settled (rule D9): {error}"
+            );
         }
     }
 
@@ -1209,17 +1375,26 @@ impl Rig {
         self.harness.state_mut().core_mut().tick();
         if let Err(error) = self.harness.try_run() {
             assert!(
-                self.a_spinner_is_shown(),
+                self.a_spinner_is_shown()
+                    || self.harness.state().core().bluetooth_settings_waiting(),
                 "the page never settled and shows no spinner (rule D9): {error}"
             );
         }
     }
 
-    /// Whether a write is pending: the segment that waits for the device draws a spinner.
+    /// Whether a write or a disconnect is pending: what waits for the device or the OS draws a
+    /// spinner.
     fn a_spinner_is_shown(&self) -> bool {
+        // A skeleton that sweeps asks for a frame about 16 ms later; egui takes the frame step
+        // off that wait, so under the harness's 0.25 s step it is a frame after every frame.
+        if dc_app::testing::skeletons_painted(&self.harness.ctx) > 0 {
+            return true;
+        }
         let core = self.harness.state().core();
         core.devices().iter().any(|d| {
             core.write_pending(d.id)
+                // The Disconnect row's "Disconnecting…" turns while the OS has not answered.
+                || core.link_request(d.id) == Some(dc_app::link_requests::LinkRequest::Disconnecting)
                 || matches!(
                     &d.listening,
                     Reading::Value {
@@ -1273,7 +1448,7 @@ fn seconds_of_day(hh_mm_ss: &str) -> i64 {
 }
 
 /// The state ids of `docs/m2-mock-checklist.md`'s covering set, built from its rules (the
-/// checklist's own rows are checked against this list by `every_state_id_builds`).
+/// checklist's own rows are checked against this list by `the_rig_knows_exactly_the_checklists_states`).
 pub fn all_state_ids() -> Vec<String> {
     let mut ids = Vec::new();
     for theme in ["dark", "light"] {
@@ -1324,6 +1499,12 @@ pub struct Painted {
     pub fills: Vec<egui::Color32>,
     /// The palette the page was drawn with.
     pub pal: dc_app::theme::tokens::Palette,
+    /// The accessible label of every widget of the frame.
+    pub labels: Vec<String>,
+    /// How many skeleton blocks the frame painted.
+    pub skeletons: u32,
+    /// Whether the frame asked for another one (a repaint request of any delay).
+    pub repaint_requested: bool,
 }
 
 impl Painted {
@@ -1348,7 +1529,7 @@ impl Painted {
 /// it painted. A new helper: it does not touch the rig's own `painted_texts`.
 pub fn painted_screen(
     theme: ThemeMode,
-    draw: impl FnOnce(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
+    mut draw: impl FnMut(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
 ) -> Painted {
     fn walk(shape: &egui::Shape, texts: &mut Vec<String>, fills: &mut Vec<egui::Color32>) {
         match shape {
@@ -1367,6 +1548,7 @@ pub fn painted_screen(
         }
     }
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     dc_app::theme::fonts::install(&ctx);
     let pal = dc_app::theme::tokens::palette(theme, dc_app::theme::tokens::Material::Solid);
     let mut svgs = dc_app::paint::svg::Svgs::default();
@@ -1377,18 +1559,47 @@ pub fn painted_screen(
         )),
         ..egui::RawInput::default()
     };
-    let mut draw = Some(draw);
-    let mut output = ctx.run_ui(input, |ui| {
-        if let Some(draw) = draw.take() {
-            draw(ui, &mut svgs, &pal);
-        }
+    let mut output = ctx.run_ui(input.clone(), |ui| {
+        draw(ui, &mut svgs, &pal);
+        // What the app does once a frame, after its screens.
+        dc_app::paint::skeleton::end_frame(ui.ctx());
     });
     output.textures_delta.clear();
+    let skeletons = dc_app::testing::skeletons_painted(&ctx);
+    // egui asks for frames of its own while it settles (fonts, the first layout); frames a
+    // second apart show only what the page itself asks for.
+    let mut repaint_requested = false;
+    for step in 1..=6 {
+        let mut next = input.clone();
+        next.time = Some(f64::from(step));
+        let later = ctx.run_ui(next, |ui| {
+            draw(ui, &mut svgs, &pal);
+            dc_app::paint::skeleton::end_frame(ui.ctx());
+        });
+        repaint_requested = later
+            .viewport_output
+            .values()
+            .any(|v| v.repaint_delay != std::time::Duration::MAX);
+    }
     let (mut texts, mut fills) = (Vec::new(), Vec::new());
     for clipped in &output.shapes {
         walk(&clipped.shape, &mut texts, &mut fills);
     }
-    Painted { texts, fills, pal }
+    let labels = output
+        .platform_output
+        .accesskit_update
+        .iter()
+        .flat_map(|update| update.nodes.iter())
+        .filter_map(|(_, node)| node.label().or_else(|| node.value()).map(str::to_owned))
+        .collect();
+    Painted {
+        texts,
+        fills,
+        pal,
+        labels,
+        skeletons,
+        repaint_requested,
+    }
 }
 
 impl Rig {

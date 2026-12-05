@@ -12,30 +12,40 @@ use egui::{
     pos2, vec2,
 };
 
-use super::Intent;
+use super::{Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
+use crate::link_requests::LinkRequest;
 use crate::paint::gradient::Radial;
+use crate::paint::spinner::spinner;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
 use crate::route::{Route, SubPage};
 use crate::theme::color::{Mix, mix};
-use crate::theme::size::{GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS};
-use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME};
+use crate::theme::size::{
+    GROUP_TITLE_MARGIN_TOP, HERO_ART_SIZE, HERO_BORDER_RADIUS, STATUS_LINE_GAP, STATUS_LINE_SPIN,
+};
+use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME, STATUS_LINE};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
     Scope, art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
     model_label, settings_notice,
 };
 use crate::view::headphones::{
-    BannerTone, footnote as footnote_text, hero_is_off, hero_tone, link_banner, more_rows,
+    DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, footnote as footnote_text, hero_is_off,
+    hero_tone, link_banner, more_rows, offers_disconnect,
 };
 use crate::view::labels::{ModeView, mode_block};
+use crate::view::loading::{
+    CONNECTING_FOOTNOTE, battery_loading, connecting_banner, connecting_first_read,
+    listening_loading, more_row_loading, more_row_width,
+};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
-use crate::widgets::battery::batteries;
+use crate::widgets::battery::batteries_with;
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::modes::{ModesOutcome, modes};
-use crate::widgets::row::{RowSpec, row, row_act};
+use crate::widgets::modes::{ModesOutcome, modes, modes_loading};
+use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::slider::RangeOutcome;
 use crate::widgets::{faded, galley, half_leading_lift, radius};
 
@@ -93,25 +103,27 @@ pub fn show(
         let (at, tz) = core.now();
         let now = Now { at, tz };
         hero(ui, core, device, &now, svgs, pal);
-        if let Some(note) = link_banner(device, &now, Scope::Device) {
-            let kind = match note.tone {
-                BannerTone::Warn => BannerKind::Warn,
-                BannerTone::Info => BannerKind::Info,
-                BannerTone::Err => BannerKind::Err,
-            };
-            banner(ui, kind, &note.bold, &note.rest, svgs, pal);
-        }
+        // The Connecting page's own banner (design/mock/index.html:760, commit c447411), else
+        // the link's.
+        let note = connecting_banner(device)
+            .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
+        let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
+        bluetooth_error(ui, core, svgs, pal);
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
             footnote(ui, device, pal);
-            return forget;
+            return open.or(forget);
         }
-        let intent = listening(ui, core, device, svgs, pal);
-        let go = more(ui, device, svgs, pal);
+        let intent = listening(ui, core, device, &now, svgs, pal);
+        let go = more(ui, device, &now, svgs, pal);
         let forget = forget(ui, core, device, svgs, pal);
-        footnote(ui, device, pal);
-        intent.or(go).or(forget)
+        if connecting_first_read(device) {
+            footnote_of(ui, CONNECTING_FOOTNOTE, pal);
+        } else {
+            footnote(ui, device, pal);
+        }
+        open.or(intent).or(go).or(forget)
     })
     .inner
 }
@@ -219,16 +231,22 @@ fn hero_text(ui: &mut Ui, device: &DeviceSnapshot, now: &Now, svgs: &mut Svgs, p
         &*ui,
         &model_label(device),
         HERO_MODEL,
-        pal.text_2,
+        pal.text_2a,
         text_width,
     );
     let (model_rect, model_response) = ui.allocate_exact_size(model.size(), Sense::hover());
     model_response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, model.text()));
-    ui.painter().galley(model_rect.min, model, pal.text_2);
+    ui.painter().galley(model_rect.min, model, pal.text_2a);
     ui.add_space(HERO_ROW_GAP);
     fresh(ui, &fresh_line(&link_view(device), now, false), true, pal);
     ui.add_space(HERO_ROW_GAP);
-    batteries(ui, &battery_views(device), svgs, pal);
+    batteries_with(
+        ui,
+        &battery_views(device),
+        &battery_loading(device, now),
+        svgs,
+        pal,
+    );
 }
 
 /// The hero's background: the tone's 14% over the card, two radial glows and a border
@@ -274,17 +292,26 @@ fn listening(
     ui: &mut Ui,
     core: &AppCore,
     device: &DeviceSnapshot,
+    now: &Now,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
     // A line drawn in an earlier frame is not this frame's (test seam).
     #[cfg(feature = "test-seams")]
     crate::testing::clear_mode_status(ui.ctx());
+    // The read is in flight: the strip is a skeleton (design/mock/index.html:662-666, :774).
+    if listening_loading(device, now) && !device.listening_modes.is_empty() {
+        group_title(ui, "Listening mode", pal);
+        group(ui, pal, |ui| {
+            modes_loading(ui, device.listening_modes.len(), false, pal);
+        });
+        return None;
+    }
     let refusal = core
         .write_refusal(device.id)
         .filter(|(setting, _)| matches!(setting, Setting::Listening(_)))
         .map(|(_, error)| error);
-    let block = match mode_block(device, refusal) {
+    let block = match mode_block(device, now, refusal) {
         ModeView::Block(block) => block,
         // A model without a listening mode has no such group.
         ModeView::Unsupported => return None,
@@ -309,9 +336,9 @@ fn listening(
             return None;
         }
     };
+    group_title(ui, "Listening mode", pal);
     #[cfg(feature = "test-seams")]
     crate::testing::record_mode_status(ui.ctx(), &block.status);
-    group_title(ui, "Listening mode", pal);
     let tone = hero_tone(core.devices(), device);
     let mut outcome = ModesOutcome::None;
     group(ui, pal, |ui| {
@@ -360,7 +387,13 @@ fn write_for(
 }
 
 /// "More": the rows that open a sub page (:640-644).
-fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+fn more(
+    ui: &mut Ui,
+    device: &DeviceSnapshot,
+    now: &Now,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
     let rows = more_rows(device);
     group_title(ui, "More", pal);
     let mut go = None;
@@ -388,6 +421,12 @@ fn more(ui: &mut Ui, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) ->
                 chevron: true,
                 danger: false,
             };
+            // design/mock/index.html:775-779: the line under the title is a skeleton.
+            if more_row_loading(device, more_row.page, now) {
+                let width = more_row_width(more_row.page);
+                row_loading(ui, svgs, &spec, RowLoading::Sub(width), pal);
+                continue;
+            }
             if row(ui, svgs, &spec, pal).clicked() {
                 go = Some(Intent::Go(Route::Sub(device.id, more_row.page)));
             }
@@ -420,7 +459,9 @@ fn forget(
     };
     let enabled = !pending;
     let mut clicked = false;
+    let mut disconnect = None;
     group(ui, pal, |ui| {
+        disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
             title: FORGET_TITLE,
@@ -431,7 +472,70 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    (clicked && enabled).then_some(Intent::OpenForget(device.id))
+    disconnect.or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
+}
+
+/// The Disconnect row (design/mock/index.html `discRow`, New features, approved 2026-12-05),
+/// drawn inside the Forget group above "Forget This Device…" while the link is up. Its small
+/// "Disconnect" button sends the disconnect; while it waits, a spinner and "Disconnecting…"
+/// stand in its place (`fbusy`). Shared with the Galaxy page.
+pub(crate) fn disconnect_row(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    if !offers_disconnect(device) {
+        return None;
+    }
+    let waiting = core.link_request(device.id) == Some(LinkRequest::Disconnecting);
+    let spec = RowSpec {
+        icon: None,
+        title: DISCONNECT_TITLE,
+        sub: Some(DISCONNECT_SUB),
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    let mut clicked = false;
+    row_with(ui, svgs, &spec, pal, |ui| {
+        if waiting {
+            busy(ui, DISCONNECTING, pal);
+            return;
+        }
+        let button = btn(ui, DISCONNECT_TITLE, BtnKind::Plain, true, true, pal);
+        let name = format!("Disconnect {} from this computer", display_name(device));
+        ui.ctx()
+            .accesskit_node_builder(button.id, |node| node.set_label(name.clone()));
+        clicked = button.clicked();
+        button.on_hover_text(name);
+    });
+    clicked.then_some(Intent::Disconnect(device.id))
+}
+
+/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8).
+fn busy(ui: &mut Ui, text: &str, pal: &Palette) {
+    let words = galley(ui, text, STATUS_LINE, pal.text_2a, f32::INFINITY);
+    let size = vec2(
+        STATUS_LINE_SPIN + STATUS_LINE_GAP + words.size().x,
+        words.size().y.max(STATUS_LINE_SPIN),
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
+    spinner(
+        ui.painter(),
+        pos2(rect.left() + STATUS_LINE_SPIN / 2.0, rect.center().y),
+        pal.accent,
+    );
+    ui.painter().galley(
+        pos2(
+            rect.left() + STATUS_LINE_SPIN + STATUS_LINE_GAP,
+            rect.center().y - words.size().y / 2.0,
+        ),
+        words,
+        pal.text_2a,
+    );
 }
 
 /// The footnote under the groups (`.footnote`, margin 9px 16px 0). Shared with the sub pages.
@@ -447,12 +551,12 @@ pub(crate) fn footnote_of(ui: &mut Ui, text: &str, pal: &Palette) {
     let (top, side) = FOOTNOTE_MARGIN;
     ui.add_space(top);
     let wrap = ui.available_width() - 2.0 * side;
-    let galley = galley(ui, text, FOOTNOTE, pal.text_2, wrap);
+    let galley = galley(ui, text, FOOTNOTE, pal.text_2a, wrap);
     let (outer, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, galley.text()));
     ui.painter()
-        .galley(outer.min + vec2(side, 0.0), galley, pal.text_2);
+        .galley(outer.min + vec2(side, 0.0), galley, pal.text_2a);
 }
 
 #[cfg(test)]

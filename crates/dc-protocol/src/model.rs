@@ -1,5 +1,6 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyDevice.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+// Expressions also found in Gadgetbridge (AGPL-3.0); see NOTICE.
 
 //! Model table types and device matching. Pure: the caller reads the facts from the OS.
 
@@ -53,6 +54,11 @@ pub const SONY_V2_UUID: Uuid128 = Uuid128([
 pub const SPP_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x11, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
 ]);
+/// Bose BMAP service UUID (`boseBudsDevice.js:20` `BoseBudsUUID`,
+/// `00000000-deca-fade-deca-deafdecacaff`).
+pub const BOSE_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x00, 0x00, 0xde, 0xca, 0xfa, 0xde, 0xde, 0xca, 0xde, 0xaf, 0xde, 0xca, 0xca, 0xff,
+]);
 /// Samsung MEP service UUID (`galaxyBudsConfig.js:78` `SamsungMepSppUUID`,
 /// `f8620674-a1ed-41ab-a8b9-de9ad655729d`).
 pub const GALAXY_MEP_UUID: Uuid128 = Uuid128([
@@ -62,6 +68,23 @@ pub const GALAXY_MEP_UUID: Uuid128 = Uuid128([
 /// `00001102-0000-1000-8000-00805f9b34fd`).
 pub const GALAXY_LEGACY_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x11, 0x02, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfd,
+]);
+
+/// Google Fast Pair message stream UUID (`gfpsConfig.js:4` `GfpsUUID`,
+/// `df21fe2c-2515-4fdb-8886-f12c4d67927c`).
+pub const GFPS_UUID: Uuid128 = Uuid128([
+    0xdf, 0x21, 0xfe, 0x2c, 0x25, 0x15, 0x4f, 0xdb, 0x88, 0x86, 0xf1, 0x2c, 0x4d, 0x67, 0x92, 0x7c,
+]);
+/// Google Pixel Buds Maestro service UUID (`gfpsDevice.js:18`,
+/// `25e97ff7-24ce-4c4c-8951-f764a708f7b5`): a device that advertises it is not handled as Fast Pair.
+pub const GOOGLE_MAESTRO_UUID: Uuid128 = Uuid128([
+    0x25, 0xe9, 0x7f, 0xf7, 0x24, 0xce, 0x4c, 0x4c, 0x89, 0x51, 0xf7, 0x64, 0xa7, 0x08, 0xf7, 0xb5,
+]);
+
+/// The OPPO-family vendor RFCOMM service (`opoBudsDevice.js:16` `OpoBudsUUID`,
+/// `0000079a-d102-11e1-9b23-00025b00a5a5`).
+pub const OPPO_UUID: Uuid128 = Uuid128([
+    0x00, 0x00, 0x07, 0x9a, 0xd1, 0x02, 0x11, 0xe1, 0x9b, 0x23, 0x00, 0x02, 0x5b, 0x00, 0xa5, 0xa5,
 ]);
 
 /// What the OS tells us about a paired device before any connection.
@@ -245,6 +268,28 @@ pub fn match_device(facts: &DeviceFacts<'_>) -> MatchResult {
 
 #[cfg(test)]
 mod tests {
+    // derived-upstream: opoBudsDevice.js:16 `OpoBudsUUID`, c7d169b.
+    #[test]
+    fn oppo_uuid_is_upstream() {
+        assert_eq!(
+            Uuid128::parse("0000079a-d102-11e1-9b23-00025b00a5a5"),
+            Some(OPPO_UUID)
+        );
+    }
+
+    #[test]
+    fn no_other_family_shares_the_uuid() {
+        for other in [
+            SONY_V1_UUID,
+            SONY_V2_UUID,
+            SPP_UUID,
+            GALAXY_MEP_UUID,
+            GALAXY_LEGACY_UUID,
+        ] {
+            assert_ne!(OPPO_UUID, other);
+        }
+    }
+
     use super::*;
     use crate::sony::models::SONY_MODELS;
 

@@ -14,7 +14,17 @@
 
 mod adapter_off;
 mod basic;
+mod bose;
+mod edifier;
 mod forget;
 mod galaxy;
+mod gfps;
 mod helpers;
+mod json;
 mod lifecycle;
+mod link_change;
+mod nothing;
+mod nothing_replay;
+mod nothing_writes;
+mod pixel;
+mod soundcore;

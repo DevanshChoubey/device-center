@@ -176,6 +176,8 @@ pub(crate) struct Scripted {
     pub start: Instant,
     pub busy_opens: AtomicUsize,
     pub opens: Mutex<Vec<u128>>,
+    /// The profile of every open, in order.
+    pub profiles: Mutex<Vec<LinkProfile>>,
     pub modalias: Mutex<Option<String>>,
     /// Whether the OS has read the device's identity facts (true by default).
     pub identity_known: AtomicBool,
@@ -193,8 +195,26 @@ pub(crate) struct Scripted {
     pub listing_error: Mutex<Option<TransportError>>,
     /// When set, every listing from then on never answers.
     pub listing_hangs: AtomicBool,
+    /// How long each listing takes to arrive after it was read, in milliseconds.
+    pub listing_delay_ms: AtomicU64,
     /// How long each open takes before it answers, in milliseconds.
     pub open_delay_ms: AtomicU64,
+    /// How many opens are waiting for their answer now.
+    pub opening: AtomicUsize,
+    /// Every connect (`true`) and disconnect (`false`) asked for, with how many opens were
+    /// waiting at that moment. The call itself changes nothing: a test says what the OS reports.
+    pub link_calls: Mutex<Vec<(bool, usize)>>,
+    /// When set, every connect and disconnect fails with this error.
+    pub link_error: Mutex<Option<TransportError>>,
+}
+
+/// Counts an open as waiting until it is answered or dropped.
+struct Opening<'a>(&'a AtomicUsize);
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Scripted {
@@ -204,6 +224,7 @@ impl Scripted {
             start: Instant::now(),
             busy_opens: AtomicUsize::new(busy_opens),
             opens: Mutex::new(Vec::new()),
+            profiles: Mutex::new(Vec::new()),
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
             identity_known: AtomicBool::new(true),
             open_error: Mutex::new(None),
@@ -213,8 +234,29 @@ impl Scripted {
             listed: AtomicBool::new(true),
             listing_error: Mutex::new(None),
             listing_hangs: AtomicBool::new(false),
+            listing_delay_ms: AtomicU64::new(0),
             open_delay_ms: AtomicU64::new(0),
+            opening: AtomicUsize::new(0),
+            link_calls: Mutex::new(Vec::new()),
+            link_error: Mutex::new(None),
         }
+    }
+
+    fn link_call(&self, connect: bool) -> Result<(), TransportError> {
+        let opening = self.opening.load(Ordering::SeqCst);
+        self.link_calls.lock().unwrap().push((connect, opening));
+        match self.link_error.lock().unwrap().clone() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn link_calls(&self) -> Vec<(bool, usize)> {
+        self.link_calls.lock().unwrap().clone()
+    }
+
+    pub(crate) fn profiles(&self) -> Vec<LinkProfile> {
+        self.profiles.lock().unwrap().clone()
     }
 
     pub(crate) fn opens(&self) -> Vec<u128> {
@@ -252,6 +294,10 @@ impl Transport for Scripted {
                 d.modalias.clone_from(&self.modalias.lock().unwrap());
                 d.identity_known = self.identity_known.load(Ordering::SeqCst);
             }
+            let delay = self.listing_delay_ms.load(Ordering::SeqCst);
+            if delay > 0 {
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+            }
             Ok(list)
         })
     }
@@ -266,6 +312,9 @@ impl Transport for Scripted {
                 .lock()
                 .unwrap()
                 .push(self.start.elapsed().as_millis());
+            self.profiles.lock().unwrap().push(profile);
+            self.opening.fetch_add(1, Ordering::SeqCst);
+            let _opening = Opening(&self.opening);
             let delay = self.open_delay_ms.load(Ordering::SeqCst);
             if delay > 0 {
                 tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -294,6 +343,14 @@ impl Transport for Scripted {
             }
             self.inner.forget(addr).await
         })
+    }
+
+    fn connect(&self, _addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.link_call(true) })
+    }
+
+    fn disconnect(&self, _addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.link_call(false) })
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {

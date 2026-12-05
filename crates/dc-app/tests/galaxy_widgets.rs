@@ -263,7 +263,7 @@ fn a_pressed_chip_has_the_tone_fill_border_and_check() {
     assert_eq!(chip.fill, Color32::TRANSPARENT);
     assert_eq!(chip.stroke.color, pal.line);
     assert!(text_color(&off, "\u{2713}").is_none(), "no check when off");
-    assert_eq!(text_color(&off, "Ambient Sound"), Some(pal.text_2));
+    assert_eq!(text_color(&off, "Ambient Sound"), Some(pal.text_2a));
 }
 
 // derived-doc: design/mock/index.html:379-380: a pending chip has a dashed outline and keeps
@@ -273,12 +273,12 @@ fn a_pending_chip_is_dashed_and_a_disabled_one_is_dimmed() {
     let pal = dark();
     let pending = chip_state(false, true, false);
     assert!(dashes(&pending, GALAXY_TONE) > 0);
-    assert_eq!(text_color(&pending, "Ambient Sound"), Some(pal.text_2));
+    assert_eq!(text_color(&pending, "Ambient Sound"), Some(pal.text_2a));
     let disabled = chip_state(false, false, false);
     assert_eq!(dashes(&disabled, GALAXY_TONE), 0);
     assert_eq!(
         text_color(&disabled, "Ambient Sound"),
-        Some(pal.text_2.gamma_multiply(0.4))
+        Some(pal.text_2a.gamma_multiply(0.4))
     );
 }
 
@@ -313,12 +313,12 @@ fn the_status_line_is_red_for_an_error_and_reports_try_again() {
     let plain = line(false, false);
     assert_eq!(
         text_color(&plain, "Galaxy Buds Pro did not confirm Equalizer."),
-        Some(pal.text_2)
+        Some(pal.text_2a)
     );
     let mut failed = line(true, true);
     assert_eq!(
         text_color(&failed, "Galaxy Buds Pro did not confirm Equalizer."),
-        Some(pal.red)
+        Some(pal.red_text)
     );
     failed.get_by_label("Try again").click();
     failed.run();
@@ -373,5 +373,5 @@ fn a_galaxy_pending_mode_button_keeps_full_opacity_while_disabled() {
     };
     assert_eq!(ink(&galaxy, "Ambient Sound"), pal.text.a());
     assert!(ink(&other, "Ambient Sound") < pal.text.a());
-    assert!(ink(&galaxy, "Off") < pal.text_2.a());
+    assert!(ink(&galaxy, "Off") < pal.text_2a.a());
 }

@@ -17,8 +17,10 @@ mod rig;
 use dc_api::testing::ReplayOptions;
 use dc_api::{DeviceSnapshot, NoiseControl, WearState};
 use dc_app::route::{Route, SubPage};
+use dc_app::view::device::display_name;
 use dc_app::view::galaxy::page::{AmbView, AncView, GalaxyPage, page};
 use dc_app::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub};
+use dc_app::view::headphones::BannerAction;
 use dc_app::view::labels::ModeStatus;
 use dc_app::view::time::Now;
 use dc_app::writes::Writes;
@@ -44,7 +46,7 @@ fn now_of(rig: &Rig) -> Now {
 }
 
 fn page_of(rig: &Rig, device: &DeviceSnapshot) -> GalaxyPage {
-    page(device, &Writes::new(), &now_of(rig)).expect("a Galaxy device has a page")
+    page(device, &Writes::new(), &now_of(rig), None).expect("a Galaxy device has a page")
 }
 
 fn live() -> Freshness {
@@ -110,11 +112,25 @@ fn idle_wear_reads_out_of_the_case() {
 
 #[test]
 fn first_read_draws_connecting() {
-    // design/mock/index.html:982, :1000.
+    // design/mock/index.html:982, :1000 (banner), and :1117-1123 at commit c447411 (the skeleton
+    // page, approved 2026-12-01: the rows and groups are placeholders, not absent).
     let rig = state("first-read");
     assert!(rig.has("Connecting\u{2026}"));
     assert!(rig.has("Battery and settings appear when the earbuds answer."));
-    assert_eq!(rig.count("Left earbud"), 0, "no rows of values");
+    assert_eq!(rig.count("Left earbud"), 1, "the title of a row being read");
+    assert_eq!(rig.count("Right earbud"), 1);
+    assert_eq!(
+        rig.count("Not read yet"),
+        8,
+        "two earbuds, the strip, four More rows, the firmware"
+    );
+    // The firmware value is one of those blocks (the row keeps its title, no sub line).
+    assert!(rig.has("Firmware"));
+    assert_eq!(rig.description_of("Firmware"), None);
+    assert!(rig.has("Changes are off until the earbuds answer."));
+    for words in ["In ear", "Out of the case", "In the case"] {
+        assert!(!rig.has(words), "no guessed wear state: {words}");
+    }
 }
 
 #[test]
@@ -288,12 +304,6 @@ fn gs_states_show_banner_about_forget_only() {
             "Another app has the control channel",
         ),
         (
-            "connecting",
-            "Connecting\u{2026}",
-            "Battery and settings appear when the earbuds answer.",
-            "Not read yet",
-        ),
-        (
             "unported",
             "Galaxy Buds2 support is not ported yet.",
             "Device Center sees the earbuds but cannot read or change them.",
@@ -319,6 +329,30 @@ fn gs_states_show_banner_about_forget_only() {
         for button in ["Connect", "Reconnect", "Stop"] {
             assert_eq!(rig.count(button), 0, "{variant}: {button}");
         }
+    }
+}
+
+// design/mock/index.html:1117-1123 at commit c447411 (approved 2026-12-01): the Connecting page
+// keeps the banner, About and Forget, and draws the other groups as placeholders. It replaces the
+// `connecting` entry the test above had while the mock showed the banner, About and Forget alone.
+#[test]
+fn the_connecting_page_keeps_banner_about_forget_and_skeletons_the_rest() {
+    let rig = state("connecting");
+    assert!(rig.has("Connecting\u{2026} Battery and settings appear when the earbuds answer."));
+    assert!(rig.has("About") && rig.has("Forget This Device\u{2026}"));
+    for group in ["Earbuds", "Listening mode", "More"] {
+        assert!(rig.has(group), "{group}");
+    }
+    assert_eq!(
+        rig.count("Not read yet"),
+        8,
+        "two earbuds, the strip, four More rows, the firmware"
+    );
+    // The firmware value is one of those blocks (the row keeps its title, no sub line).
+    assert!(rig.has("Firmware"));
+    assert_eq!(rig.description_of("Firmware"), None);
+    for button in ["Connect", "Reconnect", "Stop"] {
+        assert_eq!(rig.count(button), 0, "{button}");
     }
 }
 
@@ -520,8 +554,8 @@ fn anc_level_of_two_or_more_is_a_missing_row() {
 
 #[test]
 fn galaxy_unread_banner_and_about() {
-    // design/mock/index.html:999 (the banner, without its Connect button, G56) and :1042 (the
-    // About sub line). The replay cannot build `unread` (interface request pending), so the
+    // derived-doc: design/mock/index.html:1571 `fBanner` (the banner with its Connect button,
+    // New features, approved 2026-12-05) and :1042 (the About sub line). The replay cannot build `unread` (interface request pending), so the
     // never-read snapshot is a first-read one with the link off and no last-seen time.
     let rig = state("first-read");
     let mut device = rig.device().clone();
@@ -534,6 +568,7 @@ fn galaxy_unread_banner_and_about() {
         banner.rest,
         "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
     );
+    assert_eq!(banner.actions, [BannerAction::Connect]);
     assert_eq!(
         about_firmware_sub(&device, GalaxyStatus::Unread).as_deref(),
         Some("Not read yet")
@@ -722,18 +757,41 @@ fn gs_banner_opens_every_galaxy_sub_page() {
 
 #[test]
 fn gs_banner_of_a_device_never_read() {
-    // design/mock/index.html:999 (the unread banner, without its Connect button: G56). The replay
-    // cannot build `unread` (interface request pending), so the never-read snapshot is a
-    // first-read one with the link off; the sub pages draw this same `gs_banner`.
+    // derived-doc: design/mock/index.html:1571 `fBanner` (the unread banner with its Connect
+    // button, New features, approved 2026-12-05; it replaced :999's Bluetooth settings hand-off).
+    // The replay cannot build `unread` (interface request pending), so the never-read snapshot is
+    // a first-read one with the link off; the sub pages draw this same `gs_banner`.
     let rig = state("first-read");
     let mut device = rig.device().clone();
     device.link = LinkState::NotConnected { last_seen: None };
-    let banner = dc_app::view::galaxy::page::gs_banner(&device, GalaxyStatus::Unread)
-        .expect("the unread banner");
+    let banner =
+        dc_app::view::galaxy::page::gs_banner(&device, GalaxyStatus::Unread, &now_of(&rig), None)
+            .expect("the unread banner");
     assert_eq!(banner.bold, "Not connected.");
     assert_eq!(
         banner.rest,
         "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+    );
+    assert_eq!(banner.actions, [BannerAction::Connect]);
+    // derived-doc: the same `fBanner`: a connect that failed speaks first, with "Try again" and
+    // the Bluetooth settings.
+    let failed = dc_app::view::galaxy::page::gs_banner(
+        &device,
+        GalaxyStatus::Unread,
+        &now_of(&rig),
+        Some(dc_app::link_requests::LinkRequest::ConnectFailed),
+    )
+    .expect("the failed banner");
+    assert_eq!(
+        failed.bold,
+        format!("Could not connect to {}.", display_name(&device))
+    );
+    assert_eq!(
+        failed.actions,
+        [
+            BannerAction::TryConnect,
+            BannerAction::OpenBluetoothSettings
+        ]
     );
 }
 

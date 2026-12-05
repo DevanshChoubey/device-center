@@ -1,0 +1,22 @@
+# provenance: observed
+# model: QuietComfort Ultra Earbuds (4072)
+# firmware: 4.9.32
+# os: Linux (BudsLink); the distribution is not stated
+# date: 2026-08-10
+# source: https://github.com/user-attachments/files/30900197/runtime.log
+#   (attached to https://github.com/maniacx/BudsLink/issues/36), read 2026-12-05
+# What this is: the frames of that log whose function this app sends or reads, one per line:
+#   milliseconds since the first one, direction (> to the device, < from it), the frame.
+# Left out: the serial number, names, Bluetooth addresses, paired devices and every other function.
+0 > 00 05 01 00
+31 < 00 05 03 0f 34 2e 39 2e 33 32 2b 67 64 65 36 32 61 39 62
+113 > 02 02 01 00
+127 < 02 02 03 0c 64 ff ff 01 64 ff ff 02 64 ff ff 04
+149 > 02 05 01 00
+207 < 02 05 03 01 00
+208 > 02 09 01 00
+263 < 02 09 04 01 04
+263 > 01 07 01 00
+319 < 01 07 03 0c f6 0a 00 00 f6 0a 00 01 f6 0a 00 02
+427 > 1f 03 01 00
+443 < 1f 03 03 01 00

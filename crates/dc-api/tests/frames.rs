@@ -514,6 +514,282 @@ async fn galaxy_link_on_spp_uses_the_galaxy_scrubber() {
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
 
+// derived-upstream: soundcoreSocket.js _handleState :133-171 and the Liberty-4-NC.js serial offset
+// 16..32, c7d169b: the fixture state frame (fictional serial `3947FICTION00001`) and the same frame
+// with the serial masked to `*`, the checksum recomputed by an independent script. The device
+// advertises SPP and the Liberty 4 NC vendor UUID `0cf12d31-fac3-4553-bd80-d6832e7b3947`.
+#[tokio::test(start_paused = true)]
+async fn soundcore_link_uses_the_soundcore_scrubber() {
+    use dc_protocol::model::{SPP_UUID, Uuid128};
+    use dc_protocol::soundcore::models::vendor_uuid;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let hex = |s: &str| -> Vec<u8> {
+        s.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    };
+    let state = hex(
+        "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d4",
+    );
+    let masked = hex(
+        "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 a0",
+    );
+    let profile: Uuid128 = vendor_uuid([0x39, 0x47]);
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x09]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Soundcore Liberty 4 NC".to_owned()),
+        modalias: None,
+        uuids: vec![SPP_UUID, profile],
+        connected: true,
+        identity_known: true,
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: state,
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service: profile })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
+// derived-upstream: boseBudsSocket.js _encodeBose :104-114 (header fn hi, fn lo, operator, len),
+// _parseAllBTDevices :1098-1123 (a count byte then 6-byte addresses), c7d169b, computed by hand:
+// a battery status (`02 02`, 75 %, kept) and a paired-device list (`04 04`, payload zeroed). The
+// device advertises the Bose and SPP UUIDs and the modalias of product 4072 (fictional address).
+#[tokio::test(start_paused = true)]
+async fn bose_link_uses_the_bose_scrubber() {
+    use dc_protocol::model::{BOSE_UUID, SPP_UUID};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let battery = [0x02, 0x02, 0x03, 0x04, 0x4b, 0, 0, 0];
+    let list = [0x04, 0x04, 0x03, 0x07, 0x01, 0x02, 0, 0, 0xaa, 0, 0x01];
+    let mut masked = battery.to_vec();
+    masked.extend([0x04, 0x04, 0x03, 0x07]);
+    masked.extend([0; 7]);
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0b]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: Some("bluetooth:v009Ep4072d0100".to_owned()),
+        uuids: vec![BOSE_UUID, SPP_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [battery.to_vec(), list.to_vec()].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service: SPP_UUID })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
+// rule D7: the A100 connects on the serial port UUID, so its name and services pick the scrubber. An
+// unknown message (here with text) is zeroed; the other scrubbers would keep or drop it.
+#[tokio::test(start_paused = true)]
+async fn a100_link_uses_its_own_scrubber() {
+    use dc_protocol::cambridge::models::QUALCOMM_UUIDS;
+    use dc_protocol::model::SPP_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0c]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Melomania A100".to_owned()),
+        modalias: None,
+        uuids: [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat(),
+        connected: true,
+        identity_known: true,
+    };
+    let head = [0xff, 3, 0, 2, 0x0b, 0x9e, 1, 5];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&head[..], b"S1"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service: SPP_UUID })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&head[..], &[0, 0]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
+// rule D7: a Xiaomi link is known by its service and gets its own scrubber. The name in a target
+// info reply (frame 293 of thetriu/OpenXia docs/auth-validation-results.md:380-392, derived-doc)
+// is zeroed and the firmware, ids and batteries the app reads pass.
+#[tokio::test(start_paused = true)]
+async fn xiaomi_link_uses_its_own_scrubber() {
+    use dc_protocol::xiaomi::models::XIAOMI_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0d]);
+    let device = PairedDevice {
+        addr,
+        name: None,
+        modalias: None,
+        uuids: vec![XIAOMI_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let head = [
+        0xfe, 0xdc, 0xba, 0x04, 0x02, 0x00, 0x36, 0x00, 0x02, 0x12, 0x00,
+    ];
+    let tail = [
+        0x05, 0x01, 0x20, 0x22, 0x20, 0x22, 0x02, 0x02, 0x0a, 0x05, 0x03, 0x27, 0x17, 0x50, 0x9b,
+        0x02, 0x04, 0x01, 0x02, 0x05, 0x00, 0x03, 0x06, 0x02, 0x02, 0x04, 0x07, 0xe4, 0xff, 0x64,
+        0x02, 0x0d, 0x01, 0xef,
+    ];
+    let name = b"Redmi Buds 6 Play";
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&head[..], name, &tail].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let service = XIAOMI_UUID;
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    // Every attribute the app does not read is zeroed: the name, and kinds 02, 04, 05, 06, 0D.
+    let mut masked_tail = tail;
+    for at in [8, 17, 20, 23, 24, 32] {
+        masked_tail[at] = 0;
+    }
+    assert_eq!(bytes, [&head[..], &[0; 17], &masked_tail].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
+// rule D7: a Sennheiser link is known by its service and gets its own scrubber. The name of a
+// paired phone (`1501`) is zeroed; the model id and battery the app reads pass.
+#[tokio::test(start_paused = true)]
+async fn sennheiser_link_uses_its_own_scrubber() {
+    use dc_protocol::sennheiser::models::SENNHEISER_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0e]);
+    let device = PairedDevice {
+        addr,
+        name: Some("MOMENTUM 4".to_owned()),
+        modalias: None,
+        uuids: vec![SENNHEISER_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let mut kept = vec![0xff, 3, 0, 6, 0x04, 0x95, 0x13, 0x06];
+    kept.extend(b"M4AEBT");
+    kept.extend([0xff, 3, 0, 1, 0x04, 0x95, 0x07, 0x03, 0x5a]);
+    let phone = [0xff, 3, 0, 5, 0x04, 0x95, 0x15, 0x01];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&kept[..], &phone, b"Alice"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let service = SENNHEISER_UUID;
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&kept[..], &phone, &[0; 5]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
+// rule D7: an L2CAP link is an AirPods one and gets its own scrubber, packet by packet. The device
+// info packet (`1D`: name and serial numbers) keeps only its header.
+#[tokio::test(start_paused = true)]
+async fn an_airpods_link_uses_its_own_scrubber() {
+    use dc_protocol::airpods::models::{AAP_PSM, AIRPODS_UUID};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0f]);
+    let device = PairedDevice {
+        addr,
+        name: Some("AirPods Pro".to_owned()),
+        modalias: Some("bluetooth:v004Cp2014d0000".to_owned()),
+        uuids: vec![AIRPODS_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let header = [0x04, 0, 0x04, 0, 0x1d, 0];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&header[..], b"Alice\0SN123\0"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::L2cap { psm: AAP_PSM })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&header[..], &[0; 12]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,
@@ -633,4 +909,109 @@ fn recording_header_with_protocol_line() {
         none,
         recording_header(Some("WH-1000XM4"), RecordedFrom::Device)
     );
+}
+
+// derived-doc: plan Task 9 policy (a link on the Maestro UUID is a Pixel link): the software
+// info from the buds carries a serial next to its version; the recording keeps the version and
+// stars the rest. Frames are laid out per googleBudsProtocol.js (c7d169b) by an independent script;
+// the serial and name are fictional.
+#[tokio::test(start_paused = true)]
+async fn pixel_link_uses_the_pixel_scrubber() {
+    use dc_protocol::model::GOOGLE_MAESTRO_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let info = |hex: &str| -> Vec<u8> {
+        hex.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    };
+    let received = info(
+        "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 44 fa 99 71 2a 1b 0a 09 0a 07 31 2e 32 2e 33 30 30 12 0e 0a 0c 53 4e 2d 41 42 43 31 32 33 58 59 5a 30 00 38 ff ff ff ff 0f ae 3d af 46 7e",
+    );
+    let masked = info(
+        "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 44 fa 99 71 2a 1b 0a 09 0a 07 31 2e 32 2e 33 30 30 12 0e 0a 0c 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 30 00 38 ff ff ff ff 0f af a6 c6 b7 7e",
+    );
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x09]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: None,
+        uuids: vec![GOOGLE_MAESTRO_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: received,
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(
+            addr,
+            LinkProfile::Rfcomm {
+                service: GOOGLE_MAESTRO_UUID,
+            },
+        )
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
+// rule D7: an Edifier link is its GATT link and gets its own scrubber. A now playing frame (50,
+// which carries song titles) has its payload zeroed and its sum made again; the device state the
+// app reads passes. observed: the device state is the X5 Pro's (BudsLink pull request 76,
+// 2026-08-17); the now playing frame is built from its layout with a title of ours.
+#[tokio::test(start_paused = true)]
+async fn edifier_link_uses_its_own_scrubber() {
+    use dc_protocol::edifier::models::{EDIFIER_UUID, MANUFACTURER, NOTIFY, WRITE};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0f]);
+    let device = PairedDevice {
+        addr,
+        name: Some("EDIFIER X5 Pro".to_owned()),
+        modalias: None,
+        uuids: vec![EDIFIER_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let state = [
+        0xbb, 0xec, 0xf2, 0x00, 0x06, 0xa6, 0xc1, 0xc1, 0xa5, 0xa6, 0xb4, 0xc6,
+    ];
+    let playing = [0xbb, 0xec, 0x50, 0x00, 0x02, 0xc4, 0xc7, 0x84];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&state[..], &playing].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let profile = LinkProfile::Gatt {
+        manufacturer: MANUFACTURER,
+        notify: NOTIFY,
+        write: WRITE,
+        discover: true,
+    };
+    let mut link = tapped.open(addr, profile).await.unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    let masked = [0xbb, 0xec, 0x50, 0x00, 0x02, 0xa5, 0xa5, 0x43];
+    assert_eq!(bytes, [&state[..], &masked].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }

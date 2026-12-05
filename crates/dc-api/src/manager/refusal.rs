@@ -19,6 +19,8 @@ pub(super) fn refusal(error: &TransportError) -> Option<&'static str> {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::Timeout
+        | TransportError::ServiceNotFound
+        | TransportError::NotOnThisPlatform
         | TransportError::Os(_) => None,
     }
 }

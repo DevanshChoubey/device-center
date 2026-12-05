@@ -2,7 +2,7 @@
 name = "dc-protocol-fuzz"
 version = "0.0.0"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "AGPL-3.0-or-later"
 publish = false
 
 [package.metadata]
@@ -28,8 +28,85 @@ doc = false
 bench = false
 
 [[bin]]
+name = "bose_frame"
+path = "fuzz_targets/bose_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "galaxy_frame"
 path = "fuzz_targets/galaxy_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pixel_frame"
+path = "fuzz_targets/pixel_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nothing_frame"
+path = "fuzz_targets/nothing_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "soundcore_frame"
+path = "fuzz_targets/soundcore_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gfps_frame"
+path = "fuzz_targets/gfps_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "oppo_frame"
+path = "fuzz_targets/oppo_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cambridge_frame"
+path = "fuzz_targets/cambridge_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xiaomi_frame"
+path = "fuzz_targets/xiaomi_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sennheiser_frame"
+path = "fuzz_targets/sennheiser_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "airpods_packet"
+path = "fuzz_targets/airpods_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "edifier_stream"
+path = "fuzz_targets/edifier_stream.rs"
 test = false
 doc = false
 bench = false

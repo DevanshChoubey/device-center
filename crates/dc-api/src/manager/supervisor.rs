@@ -15,9 +15,19 @@
 //!   `NotSupported`. The manager does not start another supervisor until the device reconnects
 //!   or the Bluetooth listing recovers from an error (see `Entry::refused`).
 //! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged.
+//! - `ServiceNotFound` on a GATT link: the device offers no control channel. `link = Connected`,
+//!   the readings say why ([`SessionKind::no_channel`]), and nothing is opened again until the OS
+//!   reports the device disconnected (the supervisor then ends; the manager starts a new one when
+//!   it connects again). On another link it is a failed attempt like `Timeout`.
+//!
+//! A GATT open may run LE discovery only on the first attempt of a supervisor, so at most once
+//! per connection of the device (owner ruling on #156: discovery can disturb the audio). Later
+//! attempts use an LE address BlueZ already hears.
 //!
 //! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
 //! (or the manager restarting it) reopen in a tight loop.
+//!
+//! While a disconnect asked for here waits for its answer, nothing is opened (see `link_change`).
 //!
 //! A device removed from the listing ends its supervisor at the next step (a listing, an open
 //! answering, a backoff); if it is listed again meanwhile, the new entry has its own supervisor
@@ -28,18 +38,53 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
+use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
+use dc_protocol::bose::models::BoseModel;
+use dc_protocol::edifier::models::{
+    MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY, WRITE as EDIFIER_WRITE,
+};
 use dc_protocol::galaxy::models::GalaxyModel;
-use dc_protocol::model::{ModelEntry, Uuid128};
+use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
+use dc_protocol::nothing::models::NothingModel;
+use dc_protocol::pixel::models::PixelModel;
+use dc_protocol::sennheiser::models::SENNHEISER_UUID;
+use dc_protocol::soundcore::models::SoundcoreModel;
+use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
+use super::link_change::Gate;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled, refusal};
+use super::{EVENTS_CLOSED_HINT, REFUSAL_RETRY_HINT};
 use crate::DeviceSnapshot;
+use crate::airpods::airpods_unreadable;
+use crate::bose_snapshot::bose_unreadable;
+use crate::cambridge::cambridge_unreadable;
+use crate::edifier::{edifier_unreadable, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
+use crate::gfps_snapshot::gfps_unreadable;
+use crate::nothing::nothing_unreadable;
+use crate::oppo::oppo_unreadable;
+use crate::pixel_snapshot::pixel_unreadable;
+use crate::refused::errors_to_refusal;
+use crate::sennheiser::sennheiser_unreadable;
+use crate::session::airpods::run_airpods;
+use crate::session::bose::run_bose;
+use crate::session::cambridge::run_cambridge;
+use crate::session::edifier::run_edifier;
 use crate::session::galaxy::run_galaxy;
+use crate::session::gfps::run_gfps;
+use crate::session::nothing::run_nothing;
+use crate::session::oppo::run_oppo;
+use crate::session::pixel::run_pixel;
+use crate::session::sennheiser::run_sennheiser;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
+use crate::session::soundcore::run_soundcore;
+use crate::session::xiaomi::run_xiaomi;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::soundcore::soundcore_unreadable;
+use crate::xiaomi::xiaomi_unreadable;
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
 /// it. A new family adds one variant and one arm in each method below.
@@ -66,22 +111,100 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Pixel Buds device, reached over RFCOMM on the Maestro service.
+    Pixel {
+        /// The model's table entry.
+        model: &'static PixelModel,
+    },
+    /// A Google Fast Pair device, reached over the Fast Pair RFCOMM service.
+    Gfps {
+        /// The RFCOMM service the message stream is on.
+        profile: Uuid128,
+    },
+    /// A Bose model, reached over RFCOMM on the SPP service.
+    Bose {
+        /// The model's table entry.
+        model: &'static BoseModel,
+    },
+    /// A Nothing or CMF device, reached over RFCOMM on the vendor service. The session learns the
+    /// model from the device; `by_name` is the guess its name gives.
+    Nothing {
+        /// The model the device name points at, if any.
+        by_name: Option<&'static NothingModel>,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+    /// An Anker Soundcore model, reached over RFCOMM on its vendor service.
+    Soundcore {
+        /// The model's table entry.
+        model: &'static SoundcoreModel,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+    /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
+    /// model is not known until the session reads the product id.
+    Oppo {
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+    /// A Melomania A100, reached over RFCOMM on the SPP service.
+    Cambridge,
+    /// Xiaomi or Redmi earbuds, reached over RFCOMM on the Xiaomi service. The model is not known
+    /// until the session reads the ids.
+    Xiaomi,
+    /// A Sennheiser device, reached over RFCOMM on its control service, never on a channel number.
+    /// The model is not known until the session reads the model id.
+    Sennheiser,
+    /// AirPods or Beats, reached over L2CAP on the accessory protocol's PSM.
+    Airpods {
+        /// The model, from the modalias.
+        model: &'static AirpodsModel,
+    },
+    /// Edifier earbuds, reached over GATT on their second, LE address.
+    Edifier,
 }
+
+/// Why an Edifier device shows nothing while its control channel cannot be found.
+pub(crate) const NO_EDIFIER_CHANNEL: &str =
+    "no Edifier control channel found; reconnect the device to try again";
 
 impl SessionKind {
     /// How to open this device's control channel.
-    fn profile(&self) -> LinkProfile {
+    pub(super) fn profile(&self) -> LinkProfile {
         match self {
             Self::SonyV1 { profile, .. }
             | Self::SonyV2 { profile, .. }
-            | Self::Galaxy { profile, .. } => LinkProfile::Rfcomm { service: *profile },
+            | Self::Galaxy { profile, .. }
+            | Self::Nothing { profile, .. }
+            | Self::Soundcore { profile, .. }
+            | Self::Oppo { profile }
+            | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
+            Self::Xiaomi => LinkProfile::Rfcomm {
+                service: XIAOMI_UUID,
+            },
+            Self::Sennheiser => LinkProfile::Rfcomm {
+                service: SENNHEISER_UUID,
+            },
+            Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
+            Self::Edifier => LinkProfile::Gatt {
+                manufacturer: EDIFIER_MANUFACTURER,
+                notify: EDIFIER_NOTIFY,
+                write: EDIFIER_WRITE,
+                discover: true,
+            },
+            Self::Pixel { .. } => LinkProfile::Rfcomm {
+                service: GOOGLE_MAESTRO_UUID,
+            },
         }
     }
 
-    /// Runs the session over `link` until it ends.
+    /// Runs the session over `link` until it ends. `challenge` is the fixed Xiaomi handshake
+    /// challenge of a replay, if any.
     async fn run(
         &self,
         link: dc_transport::Link,
+        challenge: Option<[u8; 16]>,
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
@@ -90,17 +213,46 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Pixel { model } => run_pixel(link, model, clock, state, commands).await,
+            Self::Nothing { by_name, .. } => {
+                run_nothing(link, *by_name, clock, state, commands).await
+            }
+            Self::Soundcore { model, .. } => {
+                run_soundcore(link, model, clock, state, commands).await
+            }
+            Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
+            Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
+            Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
+            Self::Cambridge => run_cambridge(link, clock, state, commands).await,
+            Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
+            Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
+            Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
+            Self::Edifier => run_edifier(link, clock, state, commands).await,
         }
     }
 
     /// Every reading becomes `Unsupported` with `reason` and the retry hint (see
-    /// [`sony_v1::refused`]).
+    /// [`sony_v1::refused`]), except what the model lacks, which keeps its own reason.
     pub(super) fn refused(&self, s: &mut DeviceSnapshot, reason: &str) {
         match self {
             Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
                 sony_v1::refused(s, model, reason);
             }
             Self::Galaxy { model, .. } => galaxy_refused(s, model, reason),
+            Self::Pixel { .. }
+            | Self::Nothing { .. }
+            | Self::Soundcore { .. }
+            | Self::Bose { .. }
+            | Self::Gfps { .. }
+            | Self::Oppo { .. }
+            | Self::Cambridge
+            | Self::Xiaomi
+            | Self::Sennheiser
+            | Self::Airpods { .. }
+            | Self::Edifier => {
+                self.unreadable(s, &ReadError::NotConnected);
+                errors_to_refusal(s, &format!("{reason} {REFUSAL_RETRY_HINT}"));
+            }
         }
     }
 
@@ -112,6 +264,20 @@ impl SessionKind {
                 sony_v1::refused_events_closed(s, model, reason);
             }
             Self::Galaxy { model, .. } => galaxy_refused_events_closed(s, model, reason),
+            Self::Pixel { .. }
+            | Self::Nothing { .. }
+            | Self::Soundcore { .. }
+            | Self::Bose { .. }
+            | Self::Gfps { .. }
+            | Self::Oppo { .. }
+            | Self::Cambridge
+            | Self::Xiaomi
+            | Self::Sennheiser
+            | Self::Airpods { .. }
+            | Self::Edifier => {
+                self.unreadable(s, &ReadError::NotConnected);
+                errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
+            }
         }
     }
 
@@ -123,6 +289,38 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Pixel { model } => pixel_unreadable(s, model, error),
+            Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
+            Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
+            Self::Bose { model } => bose_unreadable(s, model, error),
+            Self::Gfps { .. } => gfps_unreadable(s, error),
+            Self::Oppo { .. } => oppo_unreadable(s, error),
+            Self::Cambridge => cambridge_unreadable(s, error),
+            Self::Xiaomi => xiaomi_unreadable(s, error),
+            Self::Sennheiser => sennheiser_unreadable(s, error),
+            Self::Airpods { model } => airpods_unreadable(s, model, error),
+            Self::Edifier => edifier_unreadable(s, error),
+        }
+    }
+
+    /// The readings of a device that offers no control channel of this kind. Only a GATT link
+    /// answers `ServiceNotFound`; the other kinds never get here, and would show `NoReply`.
+    fn no_channel(&self, s: &mut DeviceSnapshot) {
+        match self {
+            Self::Edifier => edifier_unsupported(s, NO_EDIFIER_CHANNEL),
+            Self::SonyV1 { .. }
+            | Self::SonyV2 { .. }
+            | Self::Galaxy { .. }
+            | Self::Pixel { .. }
+            | Self::Nothing { .. }
+            | Self::Soundcore { .. }
+            | Self::Bose { .. }
+            | Self::Gfps { .. }
+            | Self::Oppo { .. }
+            | Self::Cambridge
+            | Self::Xiaomi
+            | Self::Sennheiser
+            | Self::Airpods { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }
@@ -179,6 +377,7 @@ pub(super) async fn run(
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
+    gate: Gate,
     span: Span,
 ) -> (
     DeviceId,
@@ -191,7 +390,10 @@ pub(super) async fn run(
         shared,
         state,
         os_connected,
+        gate,
         attempt: 0,
+        discovered: false,
+        parked: false,
         busy_since: None,
         last_seen: target.last_seen,
         target,
@@ -215,9 +417,14 @@ struct Supervisor {
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
+    gate: Gate,
     cancel: watch::Receiver<bool>,
     /// Index into the backoff schedule of the next delay.
     attempt: usize,
+    /// Whether a GATT open that could run LE discovery was made already.
+    discovered: bool,
+    /// Whether the device was found to offer no control channel.
+    parked: bool,
     /// When the control channel was first found busy, while it stays busy.
     busy_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
@@ -251,6 +458,15 @@ impl Supervisor {
         }
     }
 
+    /// Waits while a disconnect asked for here is being answered; `Err` if it went through.
+    async fn may_open(&mut self) -> Result<(), Exit> {
+        match or_cancelled(&mut self.cancel, self.gate.may_open()).await {
+            Some(true) => Ok(()),
+            Some(false) => Err(Exit::Gone),
+            None => Err(Exit::Shutdown),
+        }
+    }
+
     async fn serve(&mut self) -> Exit {
         loop {
             if let Err(exit) = self.attempt_once().await {
@@ -267,12 +483,23 @@ impl Supervisor {
         if self.removed() {
             return Err(Exit::Gone);
         }
-        let profile = self.target.kind.profile();
+        self.may_open().await?;
+        let mut profile = self.target.kind.profile();
+        if let LinkProfile::Gatt { discover, .. } = &mut profile {
+            *discover = !self.discovered;
+            self.discovered = true;
+        }
+        let opening = self.gate.opening().await;
         let opened = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
+            () = self.gate.closed() => {
+                debug!("a disconnect was asked for while opening");
+                return Ok(());
+            }
             opened = self.shared.transport().open(self.target.addr, profile) => opened,
         };
+        drop(opening);
         if self.removed() {
             debug!("device left the listing while opening");
             return Err(Exit::Gone);
@@ -307,19 +534,9 @@ impl Supervisor {
             TransportError::NotConnected
             | TransportError::NotPaired
             | TransportError::AdapterMissing
-            | TransportError::AdapterOff => {
-                if self.listed_connected().await? {
-                    debug!(
-                        error = error_kind(&error),
-                        "open failed though the device is listed connected; retrying on the backoff"
-                    );
-                    Ok(())
-                } else {
-                    debug!(error = error_kind(&error), "device cannot be reached");
-                    Err(Exit::Gone)
-                }
-            }
-            TransportError::Timeout | TransportError::Os(_) => {
+            | TransportError::AdapterOff => self.unreachable(&error).await,
+            TransportError::ServiceNotFound => self.not_found().await,
+            TransportError::Timeout | TransportError::NotOnThisPlatform | TransportError::Os(_) => {
                 debug!(
                     error = error_kind(&error),
                     "open failed; retrying on the backoff"
@@ -333,10 +550,13 @@ impl Supervisor {
     async fn session(&mut self, link: dc_transport::Link) -> Result<SessionEnd, Exit> {
         let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
         self.set_control(Control::Session(commands.clone()));
-        let session =
-            self.target
-                .kind
-                .run(link, self.shared.clock().clone(), self.state.clone(), rx);
+        let session = self.target.kind.run(
+            link,
+            self.shared.config().xiaomi_challenge,
+            self.shared.clock().clone(),
+            self.state.clone(),
+            rx,
+        );
         tokio::pin!(session);
         let result = tokio::select! {
             biased;
@@ -364,6 +584,7 @@ impl Supervisor {
     /// The link dropped (the session set `Lost { at }`): reconnect if the OS still reports the
     /// device connected.
     async fn lost(&mut self) -> Result<(), Exit> {
+        self.may_open().await?;
         if !self.listed_connected().await? {
             return Err(Exit::Gone);
         }
@@ -379,6 +600,56 @@ impl Supervisor {
             s.link = LinkState::Reconnecting { lost_at };
         });
         Ok(())
+    }
+
+    /// The device could not be reached: retried on the backoff while the OS still lists it
+    /// connected (the listing and the open can disagree), the end of the supervisor otherwise.
+    async fn unreachable(&mut self, error: &TransportError) -> Result<(), Exit> {
+        if self.listed_connected().await? {
+            debug!(
+                error = error_kind(error),
+                "open failed though the device is listed connected; retrying on the backoff"
+            );
+            Ok(())
+        } else {
+            debug!(error = error_kind(error), "device cannot be reached");
+            Err(Exit::Gone)
+        }
+    }
+
+    /// The open found no such channel: on a GATT link the device has none (see
+    /// [`Self::no_channel`]); on another link it is a failed attempt.
+    async fn not_found(&mut self) -> Result<(), Exit> {
+        match self.target.kind.profile() {
+            LinkProfile::Gatt { .. } => self.no_channel().await,
+            LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => {
+                debug!("open found no such channel; retrying on the backoff");
+                Ok(())
+            }
+        }
+    }
+
+    /// The device offers no control channel: say so, and open nothing until the OS reports it
+    /// disconnected. Always `Err`: the supervisor ends then, or on shutdown.
+    async fn no_channel(&mut self) -> Result<(), Exit> {
+        info!("no control channel found; waiting for the device to connect again");
+        self.parked = true;
+        let now = self.now();
+        let kind = self.target.kind;
+        self.state.send_modify(|s| {
+            if !matches!(s.link, LinkState::Connected { .. }) {
+                s.link = LinkState::Connected { since: now };
+            }
+            kind.no_channel(s);
+        });
+        if !self.listed_connected().await? {
+            return Err(Exit::Gone);
+        }
+        tokio::select! {
+            biased;
+            () = cancelled(&mut self.cancel) => Err(Exit::Shutdown),
+            () = gone(&mut self.os_connected) => Err(Exit::Gone),
+        }
     }
 
     /// The channel is busy: the device is connected but cannot be read.
@@ -422,8 +693,9 @@ impl Supervisor {
         });
         let now = self.now();
         let kind = self.target.kind;
-        let busy = self.busy_since.is_some();
+        let busy = self.busy_since.is_some() || self.parked;
         let last_seen = self.last_seen;
+        let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {
             let before = s.clone();
             s.link = match (s.link, exit) {
@@ -459,6 +731,12 @@ impl Supervisor {
                     Exit::Refused(_),
                 ) => LinkState::Connected { since: now },
             };
+            // A device disconnected on request was not lost.
+            if asked && let LinkState::Lost { at } = s.link {
+                s.link = LinkState::NotConnected {
+                    last_seen: Some(at),
+                };
+            }
             if let Exit::Refused(reason) = exit {
                 kind.refused(s, reason);
             } else if busy {
@@ -489,4 +767,26 @@ fn refused_open(error: &TransportError) -> Result<(), Exit> {
 /// Resolves once the OS no longer reports the device connected (or the device was removed).
 async fn gone(os_connected: &mut watch::Receiver<bool>) {
     let _ = os_connected.wait_for(|c| !*c).await;
+}
+
+#[cfg(test)]
+mod nothing_tests {
+    use super::*;
+    use dc_protocol::nothing::models::NOTHING_UUID;
+
+    // derived-upstream: nothingBudsDevice.js:16-21 (the control channel is the vendor RFCOMM
+    // service), c7d169b.
+    #[test]
+    fn nothing_profile_is_vendor_rfcomm() {
+        let kind = SessionKind::Nothing {
+            by_name: None,
+            profile: NOTHING_UUID,
+        };
+        assert_eq!(
+            kind.profile(),
+            LinkProfile::Rfcomm {
+                service: NOTHING_UUID
+            }
+        );
+    }
 }

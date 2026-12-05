@@ -16,26 +16,23 @@ use super::{
     out_of_range, status, status_copy, touch_label, unrecognised, value_label, wear_cell,
     write_line,
 };
+use crate::link_requests::LinkRequest;
 use crate::route::SubPage;
 use crate::view::device::{
     BatteryView, FreshKind, FreshLine, Level, LinkView, Scope, batteries, can_write, fresh_line,
     link_view,
 };
-use crate::view::headphones::{BannerTone, link_banner};
+use crate::view::headphones::{
+    BannerAction, BannerTone, LinkBanner, link_banner, request_link_banner,
+};
 use crate::view::labels::{ModeBlock, ModeButton, ModeStatus, mode_label};
+use crate::view::loading::battery_loading;
+use crate::view::skeleton::link_in_flight;
 use crate::view::time::{Now, clock_time};
 use crate::writes::Writes;
 
-/// The banner under the hero.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PageBanner {
-    /// Its tone.
-    pub tone: BannerTone,
-    /// The bold lead.
-    pub bold: String,
-    /// The rest of the text.
-    pub rest: String,
-}
+/// The banner under the hero: the same banner as a headphones page's.
+pub type PageBanner = LinkBanner;
 
 /// The hero's freshness capsule and batteries.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +41,13 @@ pub struct HeroView {
     pub fresh: FreshLine,
     /// One part per battery the model has.
     pub batteries: Vec<BatteryView>,
+    /// The first read is in flight (Connecting, and the link is younger than the reply
+    /// deadline): the page is the mock's skeleton page (design/mock/index.html:1117-1123,
+    /// commit c447411).
+    pub loading: bool,
+    /// Per battery part: still being read, so the hero draws a block for it. Only the parts no
+    /// reading answered yet; a part already read keeps its value. All false unless `loading`.
+    pub batteries_loading: Vec<bool>,
 }
 
 /// One earbud's row of the "Earbuds" group (mock :1047-1048).
@@ -156,6 +160,7 @@ fn is_live(link: &LinkView) -> bool {
         | LinkView::Busy
         | LinkView::Lost { .. }
         | LinkView::Reconnecting { .. }
+        | LinkView::NotResponding { .. }
         | LinkView::NotConnected { .. } => false,
     }
 }
@@ -308,6 +313,13 @@ fn refusal_for<'a>(
     match setting {
         Setting::Galaxy(g) if fields.contains(&field_of(g)) => Some(error),
         Setting::Galaxy(_)
+        | Setting::Pixel(_)
+        | Setting::Oppo(_)
+        | Setting::Cambridge(_)
+        | Setting::Xiaomi(_)
+        | Setting::Sennheiser(_)
+        | Setting::Airpods(_)
+        | Setting::Edifier(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
@@ -316,7 +328,11 @@ fn refusal_for<'a>(
         | Setting::Dsee(_)
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)
-        | Setting::VoiceNotifications(_) => None,
+        | Setting::VoiceNotifications(_)
+        | Setting::Bose(_)
+        | Setting::Nothing(_)
+        | Setting::Soundcore(_)
+        | Setting::Gfps(_) => None,
     }
 }
 
@@ -678,11 +694,21 @@ fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<MoreRow> 
 /// The banner of a state that replaces the settings (mock :998-1001), drawn on the device page
 /// and on every sub page (mock :913 `gBanner(d) + pageGSub(d)`). `None` for
 /// [`GalaxyStatus::Ready`].
-pub fn gs_banner(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<PageBanner> {
+///
+/// `request` is the device's connect or disconnect asked for here, if any: while the earbuds are
+/// unread it speaks first (design/mock/index.html `fBanner`, New features).
+pub fn gs_banner(
+    s: &DeviceSnapshot,
+    st: GalaxyStatus,
+    now: &Now,
+    request: Option<LinkRequest>,
+) -> Option<PageBanner> {
     let banner = |tone, bold: String, rest: &str| PageBanner {
         tone,
         bold,
         rest: rest.to_owned(),
+        actions: Vec::new(),
+        retry_without_settings: false,
     };
     match st {
         GalaxyStatus::Ready => None,
@@ -691,11 +717,20 @@ pub fn gs_banner(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<PageBanner> {
             "Another app is using the control channel.".to_owned(),
             "The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.",
         )),
-        GalaxyStatus::Unread => Some(banner(
-            BannerTone::Info,
-            "Not connected.".to_owned(),
-            "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown.",
-        )),
+        // design/mock/index.html `fBanner` (New features, approved 2026-12-05): a refused or
+        // failed connect speaks first; otherwise Connect is the way forward (G6 closed).
+        GalaxyStatus::Unread => request
+            .and_then(|r| request_link_banner(s, now, Scope::Device, r))
+            .or_else(|| {
+                Some(PageBanner {
+                    actions: vec![BannerAction::Connect],
+                    ..banner(
+                        BannerTone::Info,
+                        "Not connected.".to_owned(),
+                        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown.",
+                    )
+                })
+            }),
         GalaxyStatus::Connecting => Some(banner(
             BannerTone::Info,
             "Connecting\u{2026}".to_owned(),
@@ -793,6 +828,7 @@ fn hero_link(s: &DeviceSnapshot, g: &GalaxyReadings) -> LinkView {
             | LinkView::Busy
             | LinkView::Lost { .. }
             | LinkView::Reconnecting { .. }
+            | LinkView::NotResponding { .. }
             | LinkView::NotConnected { .. },
             _,
         ) => link,
@@ -800,7 +836,14 @@ fn hero_link(s: &DeviceSnapshot, g: &GalaxyReadings) -> LinkView {
 }
 
 /// The page of the Galaxy device `s`, or `None` when it is not a Galaxy device.
-pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<GalaxyPage> {
+///
+/// `request` is the device's connect or disconnect asked for here, if any.
+pub fn page(
+    s: &DeviceSnapshot,
+    writes: &Writes,
+    now: &Now,
+    request: Option<LinkRequest>,
+) -> Option<GalaxyPage> {
     let g = s.galaxy.as_ref()?;
     let st = status(s)?;
     let link = hero_link(s, g);
@@ -811,26 +854,29 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<GalaxyPage
         },
         None => fresh_line(&link, now, false),
     };
+    let loading = st == GalaxyStatus::Connecting && link_in_flight(&s.link, now);
     let hero = HeroView {
         fresh,
         batteries: hero_batteries(s, st),
+        loading,
+        batteries_loading: if loading {
+            battery_loading(s, now)
+        } else {
+            vec![false; s.parts.len()]
+        },
     };
     if st != GalaxyStatus::Ready {
         return Some(GalaxyPage {
             status: st,
             hero,
-            banner: gs_banner(s, st),
+            banner: gs_banner(s, st, now, request),
             earbuds: Vec::new(),
             mode: None,
             more: Vec::new(),
             footnote: None,
         });
     }
-    let banner = link_banner(s, now, Scope::Device).map(|b| PageBanner {
-        tone: b.tone,
-        bold: b.bold,
-        rest: b.rest,
-    });
+    let banner = link_banner(s, now, Scope::Device, request);
     let mut footnote = "Every setting shows what the earbuds last confirmed.".to_owned();
     if !is_live(&link) {
         footnote.push_str(" Changes are off while not connected.");

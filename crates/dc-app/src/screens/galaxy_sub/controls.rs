@@ -27,7 +27,7 @@ use crate::widgets::chips::{ChipSpec, chips};
 use crate::widgets::galley;
 use crate::widgets::row::{RowSpec, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
-use crate::widgets::status_line::{Retry, StatusLine, status_line};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// Where the page remembers that it refused a cycle, per device.
@@ -297,7 +297,7 @@ fn touch_row(
                     spinning: false,
                     retry: Retry::None,
                 };
-                status_line(ui, &line, pal);
+                status_line_in_card(ui, &line, pal);
             }
             clicked
         }

@@ -14,7 +14,7 @@ use dc_api::{
 use dc_core::{Brand, DeviceId};
 
 use crate::add::{AddFlow, AddIntent, FlowStep, Notice};
-use crate::view::device::brand_label;
+use crate::view::device::brand_model_label;
 
 /// The device shown for a page: a scanned row, as the flow's pages name it.
 #[derive(Clone, PartialEq, Eq)]
@@ -101,8 +101,7 @@ impl Target {
     /// `"<brand label> <model>"` of the hint, if there is one.
     #[must_use]
     pub fn hinted_model(&self) -> Option<String> {
-        self.hint
-            .map(|h| format!("{} {}", brand_label(h.brand), h.model))
+        self.hint.map(|h| brand_model_label(h.brand, h.model))
     }
 
     /// The hero's model line while the device is not paired: `"Likely <brand label> <model>"`
@@ -119,7 +118,31 @@ impl Target {
         match self.hint {
             None => ArtKind::Mic,
             Some(h) => match h.brand {
-                Brand::Samsung => ArtKind::Earbuds,
+                // Nothing's over-ear models say "Headphone" in their names; the neckband and the
+                // earbuds are drawn as earbuds.
+                Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
+                Brand::Bose if !h.model.contains("Earbuds") => ArtKind::Headphones,
+                // Sennheiser's earbuds are the True Wireless models.
+                Brand::Sennheiser if !h.model.contains("True Wireless") => ArtKind::Headphones,
+                // Apple's headbands are the AirPods Max and the Beats Solo and Studio headphones.
+                Brand::Apple
+                    if h.model.contains("Max")
+                        || (h.model.starts_with("Beats S") && !h.model.contains("Buds")) =>
+                {
+                    ArtKind::Headphones
+                }
+                Brand::Google
+                | Brand::Bose
+                | Brand::Samsung
+                | Brand::Nothing
+                | Brand::Soundcore
+                | Brand::OnePlus
+                | Brand::Realme
+                | Brand::CambridgeAudio
+                | Brand::Xiaomi
+                | Brand::Sennheiser
+                | Brand::Apple
+                | Brand::Edifier => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -136,6 +159,18 @@ impl Target {
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
                 Brand::Sony => ToneKind::Sony,
+                // The mock has no tone for these.
+                Brand::Nothing
+                | Brand::Soundcore
+                | Brand::Bose
+                | Brand::Google
+                | Brand::OnePlus
+                | Brand::Realme
+                | Brand::CambridgeAudio
+                | Brand::Xiaomi
+                | Brand::Sennheiser
+                | Brand::Apple
+                | Brand::Edifier => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }
@@ -662,9 +697,8 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
                     format!("Likely {}", h.model),
                     TagKind::Likely,
                     format!(
-                        "From its name only. Confirmed as a {} {}, or not, once it is paired.",
-                        brand_label(h.brand),
-                        h.model
+                        "From its name only. Confirmed as a {}, or not, once it is paired.",
+                        brand_model_label(h.brand, h.model)
                     ),
                     RowButton::Pair,
                 ),
@@ -804,6 +838,10 @@ pub struct HeroView {
     pub tone: Option<ToneKind>,
     /// The drawing.
     pub art: ArtKind,
+    /// The model is being checked: the line under the name is a block, not text (design/mock/
+    /// index.html:1253, commit c447411). Ends when the model watch times out and the page says
+    /// the model was not reported.
+    pub model_pending: bool,
 }
 
 /// The tone of a note under the hero.
@@ -907,6 +945,7 @@ fn hero_of(
         capsule_kind,
         tone: tone.then(|| target.tone()),
         art: target.art(),
+        model_pending: false,
     }
 }
 
@@ -1041,7 +1080,7 @@ fn success_page(
     support: Support,
     listed: bool,
 ) -> FlowPage {
-    let label = format!("{} {model}", brand_label(brand));
+    let label = brand_model_label(brand, model);
     let mut steps = vec![
         paired_step(listed, false),
         step(
@@ -1073,13 +1112,16 @@ fn success_page(
 /// The page while the model is not known yet.
 fn checking_page(target: &Target, listed: bool) -> FlowPage {
     FlowPage {
-        hero: hero_of(
-            target,
-            "Checking the model\u{2026}".to_owned(),
-            "Paired \u{b7} checking the model",
-            CapsuleKind::Plain,
-            true,
-        ),
+        hero: HeroView {
+            model_pending: true,
+            ..hero_of(
+                target,
+                "Checking the model\u{2026}".to_owned(),
+                "Paired \u{b7} checking the model",
+                CapsuleKind::Plain,
+                true,
+            )
+        },
         note: None,
         steps: vec![
             paired_step(listed, false),
@@ -1277,11 +1319,85 @@ impl std::fmt::Debug for AddView {
 mod tests {
     use super::*;
 
+    fn nothing_target(model: &'static str) -> Target {
+        Target {
+            id: dc_core::DeviceId::from_bytes([8; 16]),
+            name: "Pocket Buds".to_owned(),
+            hint: Some(Hint {
+                model,
+                brand: Brand::Nothing,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        }
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 (the over-ear models
+    // say "Headphone" in their upstream names; the mock has no Nothing art or tone), 2026-11-30.
+    #[test]
+    fn nothing_headphone_art_is_headphones() {
+        assert_eq!(
+            nothing_target("Nothing Headphone (1)").art(),
+            ArtKind::Headphones
+        );
+        assert_eq!(nothing_target("CMF Buds Pro 2").art(), ArtKind::Earbuds);
+        assert_eq!(nothing_target("Neckband Pro").art(), ArtKind::Earbuds);
+        assert_eq!(nothing_target("CMF Buds Pro 2").tone(), ToneKind::Neutral);
+    }
+
+    #[test]
+    fn nothing_hint_label_is_not_doubled() {
+        assert_eq!(
+            nothing_target("Nothing Ear (a)").hinted_model().as_deref(),
+            Some("Nothing Ear (a)")
+        );
+        assert_eq!(
+            nothing_target("CMF Buds 2").likely_line(),
+            "Likely Nothing CMF Buds 2"
+        );
+    }
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-soundcore.md Task 1: the mock has no
+    // Soundcore art or tone, so a Soundcore hint draws neutral earbuds.
+    #[test]
+    fn soundcore_hint_is_neutral_earbuds() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Trail Buds".to_owned(),
+            hint: Some(Hint {
+                model: "Liberty 4 NC",
+                brand: Brand::Soundcore,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        };
+        assert_eq!(target.art(), ArtKind::Earbuds);
+        assert_eq!(target.tone(), ToneKind::Neutral);
+    }
+
     #[test]
     fn six_digit_codes_are_spaced_in_the_middle() {
         assert_eq!(spaced("482915"), "482 915");
         assert_eq!(spaced("0000"), "0000");
         assert_eq!(spaced("12345a"), "12345a");
+    }
+
+    // Provenance: owner ruling 2026-11-30 (Pixel plan, "Owner rulings" 1): `Brand::Google` is an
+    // earbuds brand with the neutral tone, since the mock has no Google tone (mock first).
+    #[test]
+    fn google_hint_art_and_tone() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Pocket Buds".to_owned(),
+            hint: Some(Hint {
+                model: "Pixel Buds",
+                brand: Brand::Google,
+                support: Support::InApp,
+            }),
+            audio_looking: true,
+        };
+        assert_eq!(target.art(), ArtKind::Earbuds);
+        assert_eq!(target.tone(), ToneKind::Neutral);
     }
 
     // Provenance: coordinator ruling (gap row for a pairing that ended not connected): step

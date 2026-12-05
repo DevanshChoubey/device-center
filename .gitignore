@@ -7,3 +7,4 @@
 /.claude
 __pycache__/
 *.pyc
+/fuzz/target

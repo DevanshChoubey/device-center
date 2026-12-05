@@ -1,7 +1,7 @@
 //! The count badge (mock `.nav-badge`, design/mock/index.html:128): an orange pill with the
 //! count in white, drawn only when the count is not 0 (:795).
 
-use egui::{Color32, Response, Sense, Ui, WidgetInfo, WidgetType, vec2};
+use egui::{Response, Sense, Ui, WidgetInfo, WidgetType, vec2};
 
 use super::{galley, radius};
 use crate::theme::size::{NAV_BADGE_HEIGHT, NAV_BADGE_MIN_WIDTH, NAV_BADGE_PAD_X};
@@ -18,7 +18,7 @@ pub fn badge(ui: &mut Ui, count: usize, pal: &Palette) -> Response {
         return ui.allocate_response(vec2(0.0, 0.0), Sense::hover());
     }
     let text = count.to_string();
-    let galley = galley(ui, &text, NAV_BADGE, Color32::WHITE, f32::INFINITY);
+    let galley = galley(ui, &text, NAV_BADGE, pal.on_orange, f32::INFINITY);
     let width = (galley.size().x + 2.0 * NAV_BADGE_PAD_X).max(NAV_BADGE_MIN_WIDTH);
     let (rect, response) = ui.allocate_exact_size(vec2(width, NAV_BADGE_HEIGHT), Sense::hover());
     // The node exposes the count as its value (what a tool announces is up to its platform).
@@ -28,6 +28,6 @@ pub fn badge(ui: &mut Ui, count: usize, pal: &Palette) -> Response {
     });
     let painter = ui.painter();
     painter.rect_filled(rect, radius(NAV_BADGE_HEIGHT), pal.orange);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, pal.on_orange);
     response
 }

@@ -2,12 +2,18 @@
 
 use std::fmt;
 
-use crate::session::galaxy::{Stale, visit_galaxy};
+pub use crate::gfps_snapshot::{AncState, GfpsReadings, GfpsSetting};
+use crate::pixel_snapshot::{PixelReadings, PixelSetting};
+use dc_core::constants::Constants;
+use serde::de::{Deserialize, Deserializer, Error as _};
+
+use crate::session::galaxy::{Stale, StaleKeepingWrites, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
     Timestamp, WriteState,
 };
 
+use crate::bose_snapshot::{BoseReadings, BoseSetting};
 pub use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
     NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
@@ -19,7 +25,7 @@ pub use dc_protocol::sony::v1::{
 };
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Equalizer {
     /// The selected preset.
     pub preset: EqPreset,
@@ -32,7 +38,7 @@ pub struct Equalizer {
 /// The Bluetooth address the device reports is deliberately not kept: it is not needed to show
 /// the list and must not reach a log or a front end. The name is personal too, so [`fmt::Debug`]
 /// prints only whether the host is connected and playing.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PairedHost {
     /// The name the device shows for the host.
     pub name: String,
@@ -55,7 +61,7 @@ impl fmt::Debug for PairedHost {
 /// What a front end can do with a device's settings through dc-api today. The device manager
 /// sets it from the model's family; a front end draws a control only where the answer is
 /// [`SettingsSupport::Full`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SettingsSupport {
     /// The settings can be read and written (Sony protocol v1), or the device has none to draw
     /// (a model that is not recognised).
@@ -64,8 +70,27 @@ pub enum SettingsSupport {
     /// the app has no screens for yet (a Galaxy Buds Pro, and Sony protocol v2: the approved mock
     /// has no v2 screens or mode list). A front end draws the readings and no control.
     CliOnly,
+    /// A model whose session reads its battery and firmware and has no setting to change yet, in the
+    /// app or the CLI (four of the Bose models, and a Fast Pair device that has not reported noise control).
+    ReadingsOnly,
     /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
     NotSupported,
+}
+
+/// Whether a connected device has answered recently. The session sets it; see
+/// `session::watchdog` for the timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Silence {
+    /// The device sent a frame within the last 60 s, or has not been silent long enough to ask,
+    /// or answered the one status request that followed the silence.
+    Answering,
+    /// The device sent nothing for 60 s, was asked its normal status once, and did not answer
+    /// within 5 s. The link is still open, but nothing it showed is known to be current: front
+    /// ends draw "Not responding…" over the readings (rules A1, A2). Any frame clears it.
+    Silent {
+        /// When the last frame arrived. The readings are no newer than this.
+        last_frame: Timestamp,
+    },
 }
 
 /// Everything known about one device, as of the moment it was published.
@@ -73,14 +98,15 @@ pub enum SettingsSupport {
 /// Every reading carries its freshness or a typed reason it has none (rules A1, A2). A setting
 /// that can be changed is a [`WriteState`]: the value shown is always the last one the device
 /// confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DeviceSnapshot {
     /// Stable device id.
     pub id: DeviceId,
     /// The device's name, if the OS reports one.
     pub name: Option<String>,
     /// The matched model name, if recognised.
-    pub model: Option<&'static str>,
+    #[serde(deserialize_with = "dc_core::constants::optional_text")]
+    pub model: Option<dc_core::constants::Text>,
     /// Whether the OS has read the facts that identify the device. `false` means the model is
     /// unknown because it is unread, not because the device is unsupported: it is listed as "not
     /// identified yet" until the OS reads them (rule A1). Always `true` on a device whose model
@@ -93,12 +119,17 @@ pub struct DeviceSnapshot {
     /// The listening modes the model has, in the model's order. Empty when the model is not
     /// recognised or its listening control is not ported. The mode last read is
     /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
+    #[serde(deserialize_with = "listening_modes")]
     pub listening_modes: &'static [ListeningMode],
     /// Where the connection stands.
     pub link: LinkState,
+    /// Whether the open link is answering. Always [`Silence::Answering`] unless `link` is
+    /// connected. Front ends draw a silent link through [`DeviceSnapshot::shown`].
+    pub silence: Silence,
     /// The battery parts the model reports (left, right, case, or the single battery), in the
     /// model's order. Empty when the model is not recognised. A front end lists every one of
     /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
+    #[serde(deserialize_with = "parts")]
     pub parts: &'static [Part],
     /// Battery per part, in the model's part order. A part appears once it has been read.
     pub battery: Vec<PartReading<Battery>>,
@@ -126,6 +157,50 @@ pub struct DeviceSnapshot {
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
     pub galaxy: Option<GalaxyReadings>,
+    /// The readings only Pixel Buds have; `None` on every other device. On a Pixel device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub pixel: Option<PixelReadings>,
+    /// The readings only Nothing and CMF devices have; `None` on every other device. On such a
+    /// device the battery, parts and firmware are in the generic fields above and every Sony-only
+    /// field is `Unsupported`.
+    pub nothing: Option<crate::nothing::NothingReadings>,
+    /// The readings only Soundcore earbuds have; `None` on every other device. On a Soundcore
+    /// device the battery, parts and firmware are in the generic fields above and every
+    /// Sony-only field is `Unsupported`.
+    pub soundcore: Option<crate::soundcore::SoundcoreReadings>,
+    /// The readings only Bose devices have; `None` on every other device. On a Bose device the
+    /// battery, parts and firmware are in the generic fields above and every Sony-only field is
+    /// `Unsupported`.
+    pub bose: Option<BoseReadings>,
+    /// The readings only Google Fast Pair devices have; `None` on every other device. On a Fast
+    /// Pair device the battery, parts, class and firmware are in the generic fields above and
+    /// every Sony-only field is `Unsupported`.
+    pub gfps: Option<GfpsReadings>,
+    /// The readings only OPPO-family earbuds have (`OnePlus`, Realme); `None` on every other
+    /// device. On such a device the battery, parts and firmware are in the generic fields above
+    /// and every Sony-only field is `Unsupported`.
+    pub oppo: Option<crate::oppo::OppoReadings>,
+    /// The readings only Cambridge Audio earbuds have; `None` on every other device. On such a
+    /// device the battery and parts are in the generic fields above, and the firmware and every
+    /// Sony-only field are `Unsupported`.
+    pub cambridge: Option<crate::cambridge::CambridgeReadings>,
+    /// The readings only Xiaomi and Redmi earbuds have; `None` on every other device. On such a
+    /// device the battery, parts and firmware are in the generic fields above and every Sony-only
+    /// field is `Unsupported`.
+    pub xiaomi: Option<crate::xiaomi::XiaomiReadings>,
+    /// The readings only Sennheiser devices have; `None` on every other device. On such a device
+    /// the battery and parts are in the generic fields above, and the firmware and every Sony-only
+    /// field are `Unsupported`.
+    pub sennheiser: Option<crate::sennheiser::SennheiserReadings>,
+    /// The readings only AirPods and Beats have; `None` on every other device. On such a device
+    /// the battery and parts are in the generic fields above, and the firmware and every Sony-only
+    /// field are `Unsupported`.
+    pub airpods: Option<crate::airpods::AirpodsReadings>,
+    /// The readings only Edifier earbuds have; `None` on every other device. On such a device the
+    /// batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub edifier: Option<crate::edifier::EdifierReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -136,32 +211,90 @@ impl DeviceSnapshot {
     /// changed. Front ends call it when they must show a device whose manager has gone, and the
     /// sessions call it when a link drops, so both mark the same readings.
     pub fn make_stale(&mut self, since: Timestamp) {
+        self.stale_all(since, true);
+    }
+
+    /// [`DeviceSnapshot::make_stale`]; with `end_writes` false a pending write stays pending
+    /// (the link is up and its window is still open), only its freshness turns stale.
+    fn stale_all(&mut self, since: Timestamp, end_writes: bool) {
         use crate::session::reading::time_out;
         fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
             let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
             *reading = old.make_stale(since);
         }
         // A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
-        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp) {
+        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end: bool) {
             let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-            *reading = time_out(old).make_stale(since);
+            *reading = if end { time_out(old) } else { old }.make_stale(since);
         }
         for part in &mut self.battery {
             stale(&mut part.reading, since);
         }
         stale(&mut self.firmware, since);
         stale(&mut self.paired_hosts, since);
-        stale_write(&mut self.listening, since);
-        stale_write(&mut self.equalizer, since);
-        stale_write(&mut self.speak_to_chat, since);
-        stale_write(&mut self.speak_to_chat_config, since);
-        stale_write(&mut self.dsee, since);
-        stale_write(&mut self.pause_when_taken_off, since);
-        stale_write(&mut self.auto_power_off, since);
-        stale_write(&mut self.voice_notifications, since);
+        stale_write(&mut self.listening, since, end_writes);
+        stale_write(&mut self.equalizer, since, end_writes);
+        stale_write(&mut self.speak_to_chat, since, end_writes);
+        stale_write(&mut self.speak_to_chat_config, since, end_writes);
+        stale_write(&mut self.dsee, since, end_writes);
+        stale_write(&mut self.pause_when_taken_off, since, end_writes);
+        stale_write(&mut self.auto_power_off, since, end_writes);
+        stale_write(&mut self.voice_notifications, since, end_writes);
         if let Some(g) = self.galaxy.as_mut() {
-            visit_galaxy(g, &mut Stale(since));
+            if end_writes {
+                visit_galaxy(g, &mut Stale(since));
+            } else {
+                visit_galaxy(g, &mut StaleKeepingWrites(since));
+            }
         }
+        if let Some(p) = self.pixel.as_mut() {
+            p.make_stale(since, end_writes);
+        }
+        if let Some(b) = self.bose.as_mut() {
+            b.make_stale(since, end_writes);
+        }
+        if let Some(s) = self.soundcore.as_mut() {
+            s.make_stale(since, end_writes);
+        }
+        if let Some(n) = self.nothing.as_mut() {
+            n.make_stale(since, end_writes);
+        }
+        if let Some(g) = self.gfps.as_mut() {
+            stale_write(&mut g.noise_control, since, end_writes);
+            stale(&mut g.noise_modes, since);
+            stale(&mut g.model_id, since);
+        }
+        if let Some(o) = self.oppo.as_mut() {
+            o.make_stale(since, end_writes);
+        }
+        if let Some(c) = self.cambridge.as_mut() {
+            c.make_stale(since, end_writes);
+        }
+        if let Some(x) = self.xiaomi.as_mut() {
+            x.make_stale(since, end_writes);
+        }
+        if let Some(h) = self.sennheiser.as_mut() {
+            h.make_stale(since, end_writes);
+        }
+        if let Some(a) = self.airpods.as_mut() {
+            a.make_stale(since, end_writes);
+        }
+        if let Some(e) = self.edifier.as_mut() {
+            e.make_stale(since, end_writes);
+        }
+    }
+
+    /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
+    /// reading is stale as of the last frame (so none shows as live or polled), and the link is
+    /// left as it is. A write still pending stays pending: the link is up and its own window
+    /// decides it. An answering device is returned unchanged.
+    #[must_use]
+    pub fn shown(&self) -> Self {
+        let mut shown = self.clone();
+        if let Silence::Silent { last_frame } = shown.silence {
+            shown.stale_all(last_frame, false);
+        }
+        shown
     }
 
     /// A device that is not connected and has never been read: no model parts known
@@ -183,6 +316,7 @@ impl DeviceSnapshot {
             brand: None,
             listening_modes: &[],
             link: LinkState::NotConnected { last_seen: None },
+            silence: Silence::Answering,
             parts: &[],
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),
@@ -196,9 +330,35 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             galaxy: None,
+            pixel: None,
+            nothing: None,
+            soundcore: None,
+            bose: None,
+            gfps: None,
+            oppo: None,
+            cambridge: None,
+            xiaomi: None,
+            sennheiser: None,
+            airpods: None,
+            edifier: None,
             settings: SettingsSupport::Full,
         }
     }
+}
+
+static MODES: Constants<[ListeningMode]> = Constants::new();
+static PARTS: Constants<[Part]> = Constants::new();
+
+fn listening_modes<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [ListeningMode], D::Error> {
+    MODES
+        .keep(Deserialize::deserialize(d)?)
+        .ok_or_else(|| D::Error::custom("too many different lists of modes"))
+}
+
+fn parts<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [Part], D::Error> {
+    PARTS
+        .keep(Deserialize::deserialize(d)?)
+        .ok_or_else(|| D::Error::custom("too many different lists of parts"))
 }
 
 /// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
@@ -219,7 +379,7 @@ pub(crate) fn listening_modes_of(caps: &SonyCaps) -> &'static [ListeningMode] {
 }
 
 /// A setting a front end can ask the device to change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Setting {
     /// Noise control: mode, focus on voice and ambient level.
     Listening(NcAsmSetting),
@@ -241,10 +401,32 @@ pub enum Setting {
     VoiceNotifications(bool),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
+    /// A Pixel Buds setting; only a Pixel Buds session accepts it.
+    Pixel(PixelSetting),
+    /// A Nothing or CMF setting; only a Nothing session accepts it.
+    Nothing(crate::nothing::NothingSetting),
+    /// A Soundcore setting; only a Soundcore session accepts it.
+    Soundcore(crate::soundcore::SoundcoreSetting),
+    /// A Bose setting; only a Bose session accepts it.
+    Bose(BoseSetting),
+    /// A Google Fast Pair setting; only a Fast Pair session accepts it.
+    Gfps(GfpsSetting),
+    /// An OPPO-family setting; only an OPPO-family session accepts it.
+    Oppo(crate::oppo::OppoSetting),
+    /// A Cambridge Audio setting; only a Cambridge Audio session accepts it.
+    Cambridge(crate::cambridge::CambridgeSetting),
+    /// A Xiaomi or Redmi setting; only a Xiaomi session accepts it.
+    Xiaomi(crate::xiaomi::XiaomiSetting),
+    /// A Sennheiser setting; only a Sennheiser session accepts it.
+    Sennheiser(crate::sennheiser::SennheiserSetting),
+    /// An AirPods or Beats setting; only an AirPods session accepts it.
+    Airpods(crate::airpods::AirpodsSetting),
+    /// An Edifier setting; only an Edifier session accepts it.
+    Edifier(crate::edifier::EdifierSetting),
 }
 
 /// How a write ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WriteOutcome {
     /// The device reported exactly the requested value.
     Confirmed,
@@ -385,6 +567,113 @@ mod tests {
         );
     }
 
+    fn pixel_with(f: impl FnOnce(&mut crate::pixel::PixelReadings)) -> DeviceSnapshot {
+        use dc_protocol::pixel::models::PIXEL_BUDS;
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([4; 16]),
+            None,
+            Some(PIXEL_BUDS.name),
+            Some(DeviceClass::Earbuds),
+        );
+        crate::pixel_snapshot::pixel_unreadable(&mut s, &PIXEL_BUDS, &ReadError::NotConnected);
+        f(s.pixel.as_mut().unwrap());
+        s
+    }
+
+    // Rule A2: a dropped link turns every Pixel value stale and leaves the rest as they were.
+    #[test]
+    fn make_stale_marks_pixel_readings() {
+        use crate::pixel::{AncState, EqBands, NoiseMode, PixelEqPreset};
+        let live = Freshness::Live { received_at: t(5) };
+        let mut s = pixel_with(|p| {
+            p.noise_control = Reading::Value {
+                value: WriteState::Confirmed(AncState::Known(NoiseMode::Off)),
+                freshness: live,
+            };
+            p.noise_modes = Reading::Value {
+                value: vec![NoiseMode::Off],
+                freshness: live,
+            };
+            p.eq_preset = Reading::Value {
+                value: PixelEqPreset::Default,
+                freshness: live,
+            };
+            p.last_saved_eq = Reading::Value {
+                value: EqBands::new([0; 5]).unwrap(),
+                freshness: Freshness::Stale { since: t(1) },
+            };
+            p.volume_eq = Reading::Unsupported {
+                reason: "the buds do not report volume EQ".to_owned(),
+            };
+        });
+        s.make_stale(t(9));
+        let p = s.pixel.unwrap();
+        let stale = Freshness::Stale { since: t(9) };
+        assert_eq!(
+            p.noise_control,
+            Reading::Value {
+                value: WriteState::Confirmed(AncState::Known(NoiseMode::Off)),
+                freshness: stale,
+            }
+        );
+        assert_eq!(
+            p.noise_modes,
+            Reading::Value {
+                value: vec![NoiseMode::Off],
+                freshness: stale,
+            }
+        );
+        assert_eq!(
+            p.eq_preset,
+            Reading::Value {
+                value: PixelEqPreset::Default,
+                freshness: stale,
+            }
+        );
+        // Already stale: keeps its own time. Unsupported and errors are unchanged.
+        assert_eq!(
+            p.last_saved_eq,
+            Reading::Value {
+                value: EqBands::new([0; 5]).unwrap(),
+                freshness: Freshness::Stale { since: t(1) },
+            }
+        );
+        assert_eq!(
+            p.volume_eq,
+            Reading::Unsupported {
+                reason: "the buds do not report volume EQ".to_owned(),
+            }
+        );
+        assert_eq!(p.eq, Reading::Error(ReadError::NotConnected));
+    }
+
+    // Rule A5: a dropped link times a pending Pixel write out.
+    #[test]
+    fn make_stale_times_out_a_pending_pixel_write() {
+        use crate::pixel::{AncState, NoiseMode};
+        let mut s = pixel_with(|p| {
+            p.noise_control = Reading::Value {
+                value: WriteState::Pending {
+                    requested: AncState::Known(NoiseMode::Transparency),
+                    last_confirmed: AncState::Known(NoiseMode::Off),
+                    since: t(4),
+                },
+                freshness: Freshness::Live { received_at: t(5) },
+            };
+        });
+        s.make_stale(t(9));
+        assert_eq!(
+            s.pixel.unwrap().noise_control,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: AncState::Known(NoiseMode::Transparency),
+                    last_confirmed: AncState::Known(NoiseMode::Off),
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+    }
+
     // Rule A5: a Sony write is never shown as applied; a dropped link times a pending write out.
     #[test]
     fn make_stale_times_out_pending_sony_writes() {
@@ -421,6 +710,49 @@ mod tests {
             s.speak_to_chat,
             Reading::Value {
                 value: WriteState::NotConfirmed { .. },
+                freshness: Freshness::Stale { .. },
+            }
+        ));
+    }
+
+    // Rule A5 and the reconnect check: a silent device's link is still up, so a write waiting on
+    // its 5 s window is still pending while shown (stale, not "not confirmed" early). Only a
+    // dropped link ends it (`make_stale`).
+    #[test]
+    fn shown_keeps_a_pending_write_pending_while_silent() {
+        use crate::GalaxyEq;
+        let pending = |requested| WriteState::Pending {
+            requested,
+            last_confirmed: false,
+            since: t(4),
+        };
+        let mut s = galaxy_with(|g| {
+            g.eq = Reading::Value {
+                value: WriteState::Pending {
+                    requested: GalaxyEq::Clear,
+                    last_confirmed: GalaxyEq::Dynamic,
+                    since: t(4),
+                },
+                freshness: Freshness::Live { received_at: t(5) },
+            };
+        });
+        s.dsee = Reading::Value {
+            value: pending(true),
+            freshness: Freshness::Live { received_at: t(5) },
+        };
+        s.silence = Silence::Silent { last_frame: t(9) };
+        let shown = s.shown();
+        assert_eq!(
+            shown.dsee,
+            Reading::Value {
+                value: pending(true),
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
+        assert!(matches!(
+            shown.galaxy.unwrap().eq,
+            Reading::Value {
+                value: WriteState::Pending { .. },
                 freshness: Freshness::Stale { .. },
             }
         ));
@@ -468,5 +800,62 @@ mod tests {
         let s = DeviceSnapshot::not_connected(DeviceId::from_bytes([1; 16]), None, None, None);
         assert_eq!(s.brand, None);
         assert_eq!(s.listening_modes, []);
+    }
+
+    // our rule A2: a Fast Pair device's readings turn stale with its link (a pending noise
+    // control write is covered by `make_stale_times_out_a_pending_gfps_write`)
+    #[test]
+    fn make_stale_stales_gfps() {
+        let live = Freshness::Live { received_at: t(5) };
+        let mut s = crate::gfps_snapshot::gfps_snapshot(DeviceId::from_bytes([4; 16]), None);
+        let mut g = s.gfps.take().unwrap();
+        g.noise_control = Reading::Value {
+            value: WriteState::Confirmed(crate::AncState::Off),
+            freshness: live,
+        };
+        g.noise_modes = Reading::Value {
+            value: vec![crate::AncState::Off],
+            freshness: live,
+        };
+        g.model_id = Reading::Value {
+            value: 7,
+            freshness: live,
+        };
+        s.gfps = Some(g);
+        s.make_stale(t(9));
+        let g = s.gfps.unwrap();
+        let stale = Freshness::Stale { since: t(9) };
+        assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
+    }
+
+    // our rule A5: a pending Fast Pair noise control write is never left pending on a dropped
+    // link; it ends as not confirmed (swapping `stale_write` for `stale` would leave it pending)
+    #[test]
+    fn make_stale_times_out_a_pending_gfps_write() {
+        use crate::AncState;
+        let mut s = crate::gfps_snapshot::gfps_snapshot(DeviceId::from_bytes([4; 16]), None);
+        let mut g = s.gfps.take().unwrap();
+        g.noise_control = Reading::Value {
+            value: WriteState::Pending {
+                requested: AncState::Transparency,
+                last_confirmed: AncState::Off,
+                since: t(4),
+            },
+            freshness: Freshness::Live { received_at: t(5) },
+        };
+        s.gfps = Some(g);
+        s.make_stale(t(9));
+        assert_eq!(
+            s.gfps.unwrap().noise_control,
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: AncState::Transparency,
+                    last_confirmed: AncState::Off,
+                },
+                freshness: Freshness::Stale { since: t(9) },
+            }
+        );
     }
 }

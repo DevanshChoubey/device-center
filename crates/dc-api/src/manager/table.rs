@@ -10,7 +10,7 @@ use tracing::{debug, info_span};
 
 use super::kind::Kind;
 use super::refusal::follow_refused;
-use super::{Control, Entry, Shared, Supervisors, error_kind, supervisor};
+use super::{Control, Entry, Shared, Supervisors, error_kind, link_change, supervisor};
 use crate::device_id::device_id;
 use crate::{ApiError, DeviceSnapshot};
 
@@ -27,6 +27,9 @@ pub(super) async fn relist(
     recovering: bool,
     events_open: bool,
 ) -> Result<(), ApiError> {
+    for entry in shared.devices().values_mut() {
+        entry.link.listing_starts();
+    }
     let list = match shared.transport.paired_devices().await {
         Ok(list) => list,
         Err(error) => {
@@ -79,7 +82,7 @@ pub(super) async fn relist(
         }
         (shared.repaint)();
     }
-    for (id, addr, kind, state, os_connected) in start {
+    for (id, addr, kind, state, os_connected, gate) in start {
         let span = info_span!("device", device = %id.short());
         let last_seen = supervisor::connecting(&state);
         supervisors.spawn(supervisor::run(
@@ -92,6 +95,7 @@ pub(super) async fn relist(
             },
             state,
             os_connected,
+            gate,
             span,
         ));
     }
@@ -108,6 +112,8 @@ fn radio_unavailable(error: &TransportError) -> bool {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::Timeout
+        | TransportError::NotOnThisPlatform
+        | TransportError::ServiceNotFound
         | TransportError::Os(_)
         | TransportError::Unsupported { .. }
         | TransportError::PermissionDenied => false,
@@ -155,6 +161,7 @@ type Start = (
     supervisor::SessionKind,
     watch::Sender<DeviceSnapshot>,
     watch::Receiver<bool>,
+    link_change::Gate,
 );
 
 /// What a listing knows beyond the devices in it.
@@ -200,9 +207,11 @@ fn upsert(
             os_connected: watch::Sender::new(device.connected),
             supervised: false,
             refused: None,
+            link: link_change::LinkRequests::new(),
         }
     });
     entry.os_connected.send_replace(device.connected);
+    entry.link.listed(device.connected);
     if entry.kind != kind && !entry.supervised {
         debug!(device = %id.short(), ?kind, "model match changed");
         entry.kind = kind;
@@ -223,12 +232,10 @@ fn upsert(
         }
         renamed
     });
-    // Not recognised, or a Galaxy layout that is not ported: no session, the link follows the OS.
+    // No session reads this kind (not recognised, not identified yet, a Galaxy layout that is
+    // not ported, a Soundcore model turned off): the link follows the OS.
     let Some(session) = entry.kind.session() else {
-        entry
-            .state
-            .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
-        return None;
+        return follow_os_link(entry, device.connected, now);
     };
     if entry.refused.is_some() {
         follow_refused(entry, session, device.connected, listing);
@@ -238,6 +245,14 @@ fn upsert(
     }
 }
 
+/// A device no session reads: only its link is shown, as the system reports it.
+fn follow_os_link(entry: &Entry, connected: bool, now: Timestamp) -> Option<Start> {
+    entry
+        .state
+        .send_if_modified(|s| os_link(&mut s.link, connected, now));
+    None
+}
+
 /// What a new supervisor needs, if the device is connected and has none yet.
 fn start_when_connected(
     id: DeviceId,
@@ -245,7 +260,7 @@ fn start_when_connected(
     connected: bool,
     kind: supervisor::SessionKind,
 ) -> Option<Start> {
-    if !connected || entry.supervised {
+    if !connected || entry.supervised || !entry.link.may_open() {
         return None;
     }
     entry.supervised = true;
@@ -255,6 +270,7 @@ fn start_when_connected(
         kind,
         entry.state.clone(),
         entry.os_connected.subscribe(),
+        entry.link.gate(),
     ))
 }
 

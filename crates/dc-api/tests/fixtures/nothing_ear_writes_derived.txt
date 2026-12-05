@@ -1,0 +1,35 @@
+# provenance: derived-upstream
+# upstream: nothingBudsSocket.js:275-333,456-500 (init), the setters and parsers for noise control (ANC_SET/ANC_RET) and enhanced bass (ENHANCED_BASS_SET/_RET/_NTFY), c7d169b, computed by hand from the algorithm (independent script)
+# model: Nothing Ear
+# address: 02:00:00:00:00:21
+# name: Pocket Buds
+# note: device control bytes copied from the host encoder; not observed. After the init exchange: set noise control to high noise cancelling (SET, GET, reply high), then enhanced bass on level 4 (SET, GET, state push, reply)
+0 out 55 60 01 01 c0 00 00 01 24 df
+0 out 55 60 01 01 f0 00 00 02 6b de
+0 out 55 60 01 1c c0 00 00 03 49 1c
+20 in 55 60 01 1c 40 02 00 03 71 b1 b4 7d
+20 out 55 60 01 07 c0 00 00 04 6c dc
+40 in 55 60 01 07 40 07 00 04 03 02 48 03 41 04 a8 26 80
+40 out 55 60 01 1f c0 00 00 05 8d 1e
+60 in 55 60 01 1f 40 01 00 05 03 9e 46
+60 out 55 60 01 42 c0 00 00 06 20 d2
+80 in 55 60 01 42 40 08 00 06 32 2e 30 2e 39 2e 39 38 06 25
+80 out 55 60 01 0e c0 00 00 07 f0 dc
+100 in 55 60 01 0e 40 03 00 07 01 01 01 48 98
+100 out 55 60 01 41 c0 00 00 08 e5 16
+120 in 55 60 01 41 40 01 00 08 02 56 68
+120 out 55 60 01 1e c0 00 00 09 b0 db
+160 in 55 60 01 1e 40 03 00 09 01 07 00 89 1c
+160 out 55 60 01 4e c0 00 00 0a 30 d6
+180 in 55 60 01 4e 40 02 00 0a 01 06 72 0c
+180 out 55 60 01 27 c0 00 00 0b ad 1f
+200 in 55 60 01 27 40 01 00 0b 01 1f 5f
+400 in 55 60 01 01 e0 05 00 21 02 02 47 03 41 1d e0
+500 in 55 60 01 03 e0 03 00 22 01 03 00 e2 a7
+1000 out 55 60 01 0f f0 03 00 0c 01 01 00 fb 7b
+1000 out 55 60 01 1e c0 00 00 0d b1 18
+1020 in 55 60 01 1e 40 03 00 0d 01 01 00 8b 8c
+2000 out 55 60 01 51 f0 02 00 0e 01 08 46 f8
+2000 out 55 60 01 4e c0 00 00 0f f0 d5
+2020 in 55 60 01 51 70 02 00 0e 01 08 59 38
+2040 in 55 60 01 4e 40 02 00 0f 01 08 e3 c9

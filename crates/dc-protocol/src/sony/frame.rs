@@ -1,5 +1,6 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyConfig.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+// Expressions also found in Gadgetbridge (AGPL-3.0); see NOTICE.
 
 //! Sony frame codec: start byte, escaped body, escaped checksum, end byte.
 //!
@@ -8,6 +9,8 @@
 //! modulo 256.
 
 use thiserror::Error;
+
+use super::guard::{Dialect, Refusal, check};
 
 /// Start-of-frame byte.
 pub(super) const HEADER: u8 = 0x3E;
@@ -104,13 +107,57 @@ pub enum FrameError {
     /// The frame grew past the size limit before an end byte arrived.
     #[error("frame is too long")]
     TooLong,
+    /// The frame carries a command this app must never send (see [`super::guard::NEVER_SENT`]).
+    #[error("command {opcode:#04x} ({name}) must never be sent")]
+    NeverSent {
+        /// The opcode.
+        opcode: u8,
+        /// Its upstream name.
+        name: &'static str,
+    },
+    /// The frame carries a command that is turned off (see [`super::guard::DISABLED_COMMANDS`]).
+    #[error("{reason}")]
+    Disabled {
+        /// The reason shown to the user.
+        reason: &'static str,
+    },
+    /// The frame carries a command that is on no list of commands we send, or is of a kind that
+    /// carries none. The guard fails closed.
+    #[error("not a command we send")]
+    NotListed,
 }
 
-/// Encodes a frame to wire bytes.
+impl From<Refusal> for FrameError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::NeverSent { opcode, name } => FrameError::NeverSent { opcode, name },
+            Refusal::Disabled { reason } => FrameError::Disabled { reason },
+            Refusal::NotListed { .. } => FrameError::NotListed,
+        }
+    }
+}
+
+/// Encodes a frame for sending to a device of the given protocol dialect.
+///
+/// The wire guard runs here, in production (`docs/engineering-rules.md`, "Wire safety"): a
+/// command on [`super::guard::NEVER_SENT`], a command that is turned off, and a command that is on
+/// no list of commands we send are refused, and nothing is encoded. An ACK (empty payload) passes.
 ///
 /// A payload longer than `u32::MAX` bytes cannot be described by the length field; its length is
 /// written saturated, and a decoder then reports [`FrameError::BadLength`].
-pub fn encode(frame: &Frame) -> Vec<u8> {
+///
+/// # Errors
+/// [`FrameError::NeverSent`], [`FrameError::Disabled`] or [`FrameError::NotListed`].
+pub fn encode(dialect: Dialect, frame: &Frame) -> Result<Vec<u8>, FrameError> {
+    check(dialect, frame.kind, &frame.payload)?;
+    Ok(encode_unchecked(frame))
+}
+
+/// Encodes a frame without the wire guard. Framing only: used to re-encode a recorded frame after
+/// masking (`scrub`) and by codec tests. Never use it to send: a test
+/// (`guard::tests::only_the_codec_and_the_scrubber_skip_the_guard`) fails if any other file calls
+/// it.
+pub(super) fn encode_unchecked(frame: &Frame) -> Vec<u8> {
     let declared = u32::try_from(frame.payload.len()).unwrap_or(u32::MAX);
     let mut body = Vec::with_capacity(frame.payload.len().saturating_add(6));
     body.push(frame.kind.to_byte());
@@ -253,7 +300,7 @@ mod tests {
             payload: vec![0x00, 0x00],
         };
         assert_eq!(
-            encode(&f),
+            encode_unchecked(&f),
             vec![
                 0x3E, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x0E, 0x3C
             ]
@@ -270,7 +317,7 @@ mod tests {
         };
         // body 0C 01 00 00 00 01 3C, checksum 0C+01+01+3C = 0x4A
         assert_eq!(
-            encode(&f),
+            encode_unchecked(&f),
             vec![
                 0x3E, 0x0C, 0x01, 0x00, 0x00, 0x00, 0x01, 0x3D, 0x2C, 0x4A, 0x3C
             ]
@@ -287,7 +334,7 @@ mod tests {
         };
         // body 01 00 00 00 00 02 3E 3D, checksum 01+02+3E+3D = 0x7E
         assert_eq!(
-            encode(&f),
+            encode_unchecked(&f),
             vec![
                 0x3E, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02, 0x3D, 0x2E, 0x3D, 0x2D, 0x7E, 0x3C
             ]
@@ -304,13 +351,13 @@ mod tests {
             payload: vec![0x31],
         };
         assert_eq!(
-            encode(&f),
+            encode_unchecked(&f),
             vec![
                 0x3E, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x31, 0x3D, 0x2E, 0x3C
             ]
         );
         let mut d = Decoder::new();
-        assert_eq!(d.push(&encode(&f)), vec![Ok(f)]);
+        assert_eq!(d.push(&encode_unchecked(&f)), vec![Ok(f)]);
     }
 
     // derived-upstream: sonyConfig.js MessageType (ACK 0x01, COMMAND_1 0x0C, COMMAND_2 0x0E), c7d169b
@@ -327,12 +374,12 @@ mod tests {
     // derived-upstream: sonySocketBase.js processData (discard until 3E, split on 3C, keep remainder), c7d169b, computed by hand from the algorithm
     #[test]
     fn decoder_handles_split_joined_and_noise() {
-        let a = encode(&Frame {
+        let a = encode_unchecked(&Frame {
             kind: MessageType::Ack,
             seq: 1,
             payload: vec![],
         });
-        let b = encode(&Frame {
+        let b = encode_unchecked(&Frame {
             kind: MessageType::Command1,
             seq: 0,
             payload: vec![0x11, 0x00, 0x48, 0x00],
@@ -352,7 +399,7 @@ mod tests {
     // derived-upstream: sonySocketBase.js _decodeSonyMessage (checksum mismatch rejects frame), c7d169b, computed by hand from the algorithm
     #[test]
     fn bad_checksum_is_an_error_and_decoder_continues() {
-        let mut bad = encode(&Frame {
+        let mut bad = encode_unchecked(&Frame {
             kind: MessageType::Command1,
             seq: 0,
             payload: vec![0x01, 0x02],
@@ -366,7 +413,7 @@ mod tests {
             seq: 1,
             payload: vec![0x07],
         };
-        bad.extend(encode(&good));
+        bad.extend(encode_unchecked(&good));
         let mut d = Decoder::new();
         assert_eq!(
             d.push(&bad),
@@ -420,7 +467,7 @@ mod tests {
             payload: vec![0x11, 0x22],
         };
         let mut bytes = vec![0x3E, 0xAA, 0xBB];
-        bytes.extend(encode(&good));
+        bytes.extend(encode_unchecked(&good));
         let mut d = Decoder::new();
         assert_eq!(d.push(&bytes), vec![Err(FrameError::TooShort), Ok(good)]);
     }
@@ -451,7 +498,7 @@ mod tests {
             payload: vec![],
         };
         let mut out = d.push(&junk);
-        out.extend(d.push(&encode(&good)));
+        out.extend(d.push(&encode_unchecked(&good)));
         assert_eq!(out, vec![Err(FrameError::TooLong), Ok(good)]);
     }
 
@@ -464,7 +511,7 @@ mod tests {
             seq: 0,
             payload: vec![0x00; 4087],
         };
-        let wire = encode(&f);
+        let wire = encode_unchecked(&f);
         assert_eq!(wire.len(), 4096);
         let mut d = Decoder::new();
         assert_eq!(d.push(&wire), vec![Ok(f)]);
@@ -480,7 +527,7 @@ mod tests {
         ) {
             let f = Frame { kind: MessageType::from_byte(kind), seq, payload };
             let mut d = Decoder::new();
-            prop_assert_eq!(d.push(&encode(&f)), vec![Ok(f)]);
+            prop_assert_eq!(d.push(&encode_unchecked(&f)), vec![Ok(f)]);
         }
 
         #[test]
@@ -489,7 +536,7 @@ mod tests {
             cuts in proptest::collection::vec(1usize..40, 1..20),
         ) {
             let f = Frame { kind: MessageType::Command2, seq: 1, payload };
-            let wire = encode(&f);
+            let wire = encode_unchecked(&f);
             let mut d = Decoder::new();
             let mut out = Vec::new();
             let mut rest: &[u8] = &wire;

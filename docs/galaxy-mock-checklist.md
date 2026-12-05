@@ -8,6 +8,12 @@ Tasks 12 (`all_add_state_ids`) and 16 (`all_galaxy_state_ids`) build exactly the
 Panel settings are the mock's debug panel controls (`m-glink`, `m-gwear`, `m-gread`, `m-gmodel`, `m-write`)
 that reproduce the state. Cells naming mock line numbers or click steps (pending, failed, refused, ambient, off, idle, home failed) were derived by reading the mock's JS, not by driving the panel; Task 14 confirms them. `first-read` (ruling 15) and `unported-off` have no panel control.
 
+Removed 2026-12-01 (galaxy-rf-hotfix): `galaxy-sound.<theme>.eq-pending` and `.eq-failed`. Equalizer
+changes are turned off (the id BudsLink uses for them is Samsung's RF test command), so an equalizer
+write can no longer wait or fail; the presets are read-only with the reason under them.
+
+Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `NOTES.md`) now draws the Galaxy Sound presets read-only with the reason line under them, by the controller's ruling, so the `galaxy-sound.*` rows below match the mock again.
+
 | id | mock anchor | panel settings | result |
 | --- | --- | --- | --- |
 | `galaxy-device.dark` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
@@ -121,8 +127,6 @@ that reproduce the state. Cells naming mock line numbers or click steps (pending
 | `galaxy-sound.dark.unrec` | mock :1082-1083 | m-gread: Unrecognised values | ✅ with gap G79 |
 | `galaxy-sound.dark.invalid` | mock :1082-1083 | m-gread: Values out of range | ✅ match |
 | `galaxy-sound.dark.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ✅ with gap G6, G78 (sound: also G79) |
-| `galaxy-sound.dark.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | ✅ with gap G79 |
-| `galaxy-sound.dark.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | ✅ with gap G79 |
 | `galaxy-sound.dark.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
 | `galaxy-sound.dark.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
 | `galaxy-sound.light` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G79 |
@@ -130,8 +134,6 @@ that reproduce the state. Cells naming mock line numbers or click steps (pending
 | `galaxy-sound.light.unrec` | mock :1082-1083 | m-gread: Unrecognised values | ✅ with gap G79 |
 | `galaxy-sound.light.invalid` | mock :1082-1083 | m-gread: Values out of range | ✅ match |
 | `galaxy-sound.light.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ✅ with gap G6, G78 (sound: also G79) |
-| `galaxy-sound.light.eq-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | ✅ with gap G79 |
-| `galaxy-sound.light.eq-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | ✅ with gap G79 |
 | `galaxy-sound.light.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
 | `galaxy-sound.light.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
 | `galaxy-controls.dark` | mock :1088-1090 | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |

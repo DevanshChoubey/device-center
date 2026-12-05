@@ -15,6 +15,7 @@
 use thiserror::Error;
 
 use super::frame::{Frame, FrameError};
+use super::guard;
 use super::models::{GalaxyCaps, GalaxyModel, Layout};
 
 mod values;
@@ -46,7 +47,11 @@ mod id {
     pub(super) const TOUCH: u8 = 0x92;
     pub(super) const OUTSIDE_DOUBLE_TAP: u8 = 0x95;
     pub(super) const NOISE_REDUCTION: u8 = 0x9B;
-    pub(super) const EQUALIZER: u8 = 0x56;
+    // There is no EQUALIZER id on purpose. BudsLink's `EQUALIZER: 0x56` is Samsung's RF test-mode
+    // command (GalaxyBudsClient `RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); sending it renamed
+    // real earbuds and dropped the link. The equalizer id is 0x86 (134) per GalaxyBudsClient
+    // `MsgIds.EQUALIZER`, commit da9da2783f865b97c560e78c5153bc0228c72674. Equalizer writes are
+    // re-enabled only after a hardware check.
     pub(super) const FIRMWARE: u8 = 0x68;
 }
 
@@ -95,6 +100,18 @@ pub enum MessageError {
     NotPorted {
         /// The feature.
         what: &'static str,
+    },
+    /// The feature is turned off in this version while a safety fix is checked.
+    #[error("{what} changes are turned off in this version while a safety fix is checked")]
+    Disabled {
+        /// The feature.
+        what: &'static str,
+    },
+    /// The request encodes an id that is not on the list of ids we send (see [`super::guard`]).
+    #[error("message {id:#04x} is not one this app sends")]
+    NotSent {
+        /// The id.
+        id: u8,
     },
     /// Status messages of this layout are not decoded yet.
     #[error("status layout {layout:?} is not ported yet")]
@@ -231,11 +248,13 @@ pub enum Message {
     Touch(TouchAndHold),
     /// The firmware version (0x68).
     Firmware(String),
-    /// An acknowledgement (0x42). `id` is the first payload byte, which upstream does not read;
-    /// it is not verified to be the acknowledged id, so it never confirms a write on its own.
+    /// An acknowledgement (0x42): the id of the message the earbuds took, then the value they took
+    /// (see [`Request::acknowledged_by`]). Upstream ignores it.
     Ack {
-        /// First payload byte.
+        /// The acknowledged message id.
         id: u8,
+        /// What follows it: the value, in the layout of the request. Empty when there is none.
+        value: Vec<u8>,
     },
     /// A message we do not decode; only the id and length are kept (rule A9).
     Unknown {
@@ -443,6 +462,7 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
         id::FIRMWARE => Message::Firmware(firmware(frame)?),
         id::ACK => Message::Ack {
             id: require(frame, 0)?,
+            value: frame.payload.get(1..).unwrap_or_default().to_vec(),
         },
         other => Message::Unknown {
             id: other,
@@ -464,7 +484,7 @@ pub enum Request {
     SetAmbientLevel(u8),
     /// Set the noise-cancelling level (0x83).
     SetAncLevel(u8),
-    /// Set the equalizer (0x56).
+    /// Set the equalizer. Never encoded: see [`MessageError::Disabled`].
     SetEq(GalaxyEq),
     /// Lock or unlock the touchpad (0x90).
     SetTouchLock(bool),
@@ -549,7 +569,8 @@ impl Request {
     /// [`MessageError::NotOnModel`] when the model lacks the feature;
     /// [`MessageError::OutOfRange`] for a level outside the model's range or a noise cycle that
     /// leaves a side with no mode; [`MessageError::Unknown`] for an `Unknown(raw)` value;
-    /// [`MessageError::NotPorted`] for a wire form that is not ported yet.
+    /// [`MessageError::NotPorted`] for a wire form that is not ported yet;
+    /// [`MessageError::Disabled`] for the equalizer, which is never encoded.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
         let (id, payload) = match self {
@@ -573,7 +594,8 @@ impl Request {
                 )?;
                 (id::ANC_LEVEL, vec![level])
             }
-            Request::SetEq(eq) => (id::EQUALIZER, vec![eq.wire()?]),
+            // Turned off: BudsLink's id for this (0x56) is the RF test command. See `id`.
+            Request::SetEq(_) => return Err(MessageError::Disabled { what: "equalizer" }),
             Request::SetTouchLock(lock) => {
                 if uses_advanced_touch(caps) {
                     return Err(MessageError::NotPorted {
@@ -628,7 +650,48 @@ impl Request {
                 )
             }
         };
+        check_sent(id)?;
         Ok(Frame { id, payload })
+    }
+
+    /// Whether an acknowledgement (0x42) of `id` with `value` says the earbuds took this setting.
+    ///
+    /// It must name this request's id and start with every byte this request sent; some carry
+    /// more after them. Observed on a Galaxy Buds Pro for noise control (2026-12-05). For the
+    /// other settings the value's place is `GalaxyBudsClient`'s `AcknowledgementDecoder`, commit
+    /// da9da2783f865b97c560e78c5153bc0228c72674, which reads none for the stereo balance, so an
+    /// acknowledgement does not confirm that one.
+    #[must_use]
+    pub fn acknowledged_by(&self, model: &GalaxyModel, id: u8, value: &[u8]) -> bool {
+        match self {
+            Request::SetNoiseControl(_)
+            | Request::SetAmbientLevel(_)
+            | Request::SetAncLevel(_)
+            | Request::SetTouchLock(_)
+            | Request::SetTouch(_)
+            | Request::SetNoiseCycle(_)
+            | Request::SetDetectConversations(_)
+            | Request::SetConversationTimeout(_)
+            | Request::SetSidetone(_)
+            | Request::SetOneEarbud(_)
+            | Request::SetOutsideDoubleTap(_)
+            | Request::SetAmbientCustom(_) => self.frame(model).is_ok_and(|sent| {
+                sent.id == id && !sent.payload.is_empty() && value.starts_with(&sent.payload)
+            }),
+            Request::ExtendedStatus
+            | Request::ManagerInfo
+            | Request::SetEq(_)
+            | Request::SetStereoBalance(_) => false,
+        }
+    }
+}
+
+/// The wire guard on a request's id: only ids on [`guard::SENT_IDS`] may leave [`Request::frame`].
+fn check_sent(id: u8) -> Result<(), MessageError> {
+    if guard::is_sent(id) {
+        Ok(())
+    } else {
+        Err(MessageError::NotSent { id })
     }
 }
 

@@ -1,5 +1,6 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyConfig.js, sonySocketV1.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+// Expressions also found in Gadgetbridge (AGPL-3.0); see NOTICE.
 
 //! Sony protocol v1 messages: request payloads and reply/notification decoding.
 
@@ -9,6 +10,7 @@ use dc_core::{Battery, Part, Percent};
 use thiserror::Error;
 
 use super::frame::MessageType;
+use super::guard::{Dialect, Refusal, check};
 use crate::model::SonyCaps;
 
 /// Highest ambient-sound level the device accepts.
@@ -137,6 +139,34 @@ pub enum MessageError {
         /// What is not ported.
         what: &'static str,
     },
+    /// The request is turned off by the wire guard: its command has no second source (rule "Wire
+    /// safety"), so it stays off until it is verified on hardware. `reason` is shown to the user.
+    #[error("{reason}")]
+    Disabled {
+        /// Why it is off.
+        reason: &'static str,
+    },
+    /// The wire guard refused a command that must never be sent.
+    #[error("command {opcode:#04x} ({name}) must never be sent")]
+    NeverSent {
+        /// The opcode.
+        opcode: u8,
+        /// Its upstream name.
+        name: &'static str,
+    },
+    /// The wire guard refused a command that is on no list of commands we send.
+    #[error("not a command we send")]
+    NotSent,
+}
+
+impl From<Refusal> for MessageError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::NeverSent { opcode, name } => MessageError::NeverSent { opcode, name },
+            Refusal::Disabled { reason } => MessageError::Disabled { reason },
+            Refusal::NotListed { .. } => MessageError::NotSent,
+        }
+    }
 }
 
 /// Which battery a battery request or reply is about.
@@ -170,7 +200,7 @@ impl BatteryKind {
 }
 
 /// Listening mode (noise control).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ListeningMode {
     /// Noise cancelling on.
     NoiseCancelling,
@@ -183,7 +213,7 @@ pub enum ListeningMode {
 }
 
 /// A noise-control / ambient-sound setting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NcAsmSetting {
     /// The listening mode.
     pub mode: ListeningMode,
@@ -194,7 +224,7 @@ pub struct NcAsmSetting {
 }
 
 /// Speak-to-chat microphone sensitivity. Open set: unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Speak2ChatSensitivity {
     /// Automatic.
     Auto,
@@ -229,7 +259,7 @@ impl Speak2ChatSensitivity {
 }
 
 /// How long speak-to-chat waits before ending. Open set: unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Speak2ChatTimeout {
     /// Short.
     Short,
@@ -268,7 +298,7 @@ impl Speak2ChatTimeout {
 }
 
 /// Speak-to-chat configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SpeakToChatConfig {
     /// Microphone sensitivity.
     pub sensitivity: Speak2ChatSensitivity,
@@ -277,7 +307,7 @@ pub struct SpeakToChatConfig {
 }
 
 /// Idle time before the device powers off on its own. Open set: unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PowerOffTime {
     /// After 5 minutes.
     Min5,
@@ -317,7 +347,7 @@ impl PowerOffTime {
 
 /// Automatic power off. Which variants exist depends on the model: `WhenTakenOff` on models
 /// without timed power off, `After` on models with it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AutoPowerOff {
     /// Never powers off on its own.
     Off,
@@ -328,7 +358,7 @@ pub enum AutoPowerOff {
 }
 
 /// Equalizer preset. Open set: firmware may add presets, so unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EqPreset {
     /// Flat (`0x00`).
     Off,
@@ -540,8 +570,17 @@ impl Request {
     /// [`ListeningMode::Wind`] on a model without wind-noise reduction, for a timed
     /// [`AutoPowerOff`] on a model without timed power off, or for
     /// [`AutoPowerOff::WhenTakenOff`] on a model with it, or [`MessageError::NotPorted`] for
-    /// [`Request::SupportFunctions2`].
+    /// [`Request::SupportFunctions2`]; [`MessageError::Disabled`], [`MessageError::NeverSent`] or
+    /// [`MessageError::NotSent`] from the wire guard (`super::guard`).
     pub fn payload(&self, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
+        let payload = self.build_unguarded(caps)?;
+        // The wire guard, in production: a payload that is not on the list of commands we send
+        // does not leave this function.
+        check(Dialect::V1, self.message_type(), &payload)?;
+        Ok(payload)
+    }
+
+    pub(super) fn build_unguarded(&self, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
         self.validate()?;
         Ok(match self {
             Request::ProtocolInfo => vec![OP_GET_PROTOCOL_INFO, 0x00],

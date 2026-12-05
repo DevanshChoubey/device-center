@@ -1,0 +1,130 @@
+// Uses the GAIA frame layout of `crate::gaia`, ported from BudsLink
+// (https://github.com/maniacx/BudsLink), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The
+// masking rules are ours.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Masking a recorded Sennheiser stream, for `dcx record` fixtures (rule D7).
+//!
+//! The payloads this app sends or reads are small numbers, or the model id, and pass. Every other
+//! payload may hold anything (a serial number, the names of paired phones), so its bytes become `00`; that counts once in
+//! [`Scrubbed::masked`]. Bytes outside a frame, and an unfinished frame at the end, become `00` and
+//! count once in [`Scrubbed::unmasked`].
+
+use super::frame::{Piece, VENDOR, parse, take};
+use crate::sony::scrub::Scrubbed;
+
+/// Whether a payload of this length holds only numbers we know.
+fn passes(vendor: u16, command: u16, len: usize) -> bool {
+    vendor == VENDOR
+        && match command {
+            // requests, acknowledgements
+            0x1206 | 0x0007 | 0x0603 | 0x0602 | 0x1A05 | 0x1A04 | 0x1A01 | 0x1A00 | 0x0107
+            | 0x1B04 | 0x1B00 => len <= 2,
+            // errors, and whether noise cancelling is on
+            0x1386 | 0x0187 | 0x0783 | 0x0782 | 0x1B85 | 0x1B84 | 0x1B81 | 0x1B80 | 0x1B05
+            | 0x1A85 => len <= 1,
+            // the model id, such as `M4AEBT Black`
+            0x1306 => len <= 64,
+            0x0703 | 0x0683 | 0x0702 | 0x0682 => len <= 3,
+            0x1B01 | 0x1A81 => len <= 8,
+            _ => false,
+        }
+}
+
+/// Masks one direction of one link.
+#[derive(Debug, Clone, Default)]
+pub struct SennheiserScrubber {
+    pending: Vec<u8>,
+}
+
+impl SennheiserScrubber {
+    /// A scrubber for one direction of a link.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Takes the next chunk.
+    pub fn push(&mut self, bytes: &[u8]) -> Scrubbed {
+        self.pending.extend_from_slice(bytes);
+        let mut out = Scrubbed::default();
+        while let Some(piece) = take(&mut self.pending) {
+            match piece {
+                Piece::Junk(junk) => {
+                    out.bytes
+                        .resize(out.bytes.len().saturating_add(junk.len()), 0);
+                    out.unmasked = out.unmasked.saturating_add(1);
+                }
+                Piece::Frame {
+                    mut raw,
+                    payload_at,
+                    ..
+                } => {
+                    let known = parse(&raw, payload_at)
+                        .is_some_and(|f| passes(f.vendor, f.command, f.payload.len()));
+                    if let Some(payload) = raw.get_mut(payload_at..)
+                        && !known
+                        && payload.iter().any(|b| *b != 0)
+                    {
+                        payload.fill(0);
+                        out.masked = out.masked.saturating_add(1);
+                    }
+                    out.bytes.extend(raw);
+                }
+            }
+        }
+        out
+    }
+
+    /// Ends the stream.
+    pub fn finish(&mut self) -> Scrubbed {
+        let left = std::mem::take(&mut self.pending);
+        Scrubbed {
+            unmasked: u32::from(!left.is_empty()),
+            bytes: vec![0; left.len()],
+            ..Scrubbed::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // rule D7; the frames are captures named in `messages`' tests
+    #[test]
+    fn known_numbers_pass_and_everything_else_is_zeroed() {
+        let mut known = vec![0xFF, 3, 0, 1, 0x04, 0x95, 7, 3, 0x5A];
+        known.extend([0xFF, 4, 0, 3, 0x04, 0x95, 6, 0x83, 0x50, 0x50, 0x3C]);
+        known.extend([0xFF, 3, 0, 6, 0x04, 0x95, 0x1B, 1, 1, 2, 2, 0, 3, 1]);
+        known.extend([0xFF, 3, 0, 6, 0x04, 0x95, 0x13, 6]);
+        known.extend(b"M4AEBT");
+        let out = SennheiserScrubber::new().push(&known);
+        assert_eq!(
+            (out.bytes.as_slice(), out.masked, out.unmasked),
+            (&known[..], 0, 0)
+        );
+
+        // a serial number from the Qualcomm vendor, the name of a paired phone, and a battery
+        // message longer than any we read
+        for (head, body) in [
+            ([0xFF, 3, 0, 2, 0, 0x1D, 1, 3], &b"S1"[..]),
+            ([0xFF, 3, 0, 2, 0x04, 0x95, 0x15, 1], &b"Al"[..]),
+            ([0xFF, 3, 0, 4, 0x04, 0x95, 7, 3], &[1, 2, 3, 4][..]),
+        ] {
+            let out = SennheiserScrubber::new().push(&[&head[..], body].concat());
+            assert_eq!(out.bytes, [&head[..], &vec![0; body.len()]].concat());
+            assert_eq!((out.masked, out.unmasked), (1, 0));
+        }
+    }
+
+    #[test]
+    fn bytes_outside_a_frame_are_zeroed_and_counted() {
+        let mut s = SennheiserScrubber::new();
+        let out = s.push(b"name\xFF\x03\x00");
+        assert_eq!((out.bytes, out.unmasked), (vec![0; 4], 1));
+        let end = s.finish();
+        assert_eq!((end.bytes, end.unmasked), (vec![0; 3], 1));
+        assert_eq!(SennheiserScrubber::new().finish(), Scrubbed::default());
+    }
+}

@@ -42,7 +42,7 @@ fn scopes() -> Vec<Scope> {
 }
 
 /// mock :629 over values from the drop at 14:29.
-const RECONNECTING_1429: &str = "Reconnecting\u{2026} Values below are from 14:29.";
+const RECONNECTING_1429: &str = "Reconnecting\u{2026} Values below are from 14:29. Controls come back when Galaxy Buds Pro answers.";
 
 /// What `galaxy_sub::show` paints for `page` of `device`, with the rig's clock.
 fn painted(rig: &Rig, device: &DeviceSnapshot, page: SubPage) -> Painted {
@@ -276,7 +276,9 @@ fn a_galaxy_page_dates_its_banner_by_the_readings_it_draws() {
         device.link = link;
         for (page, time) in MIXED {
             let p = painted(&rig, &device, page);
-            let want = format!("Reconnecting\u{2026} Values below are from {time}.");
+            let want = format!(
+                "Reconnecting\u{2026} Values below are from {time}. Controls come back when Galaxy Buds Pro answers."
+            );
             assert!(
                 p.has(&want),
                 "{link:?} {page:?}: want {want:?} in {:?}",
@@ -294,6 +296,7 @@ fn a_galaxy_page_dates_its_banner_by_the_readings_it_draws() {
             | LinkView::NoValues
             | LinkView::Busy
             | LinkView::Lost { .. }
+            | LinkView::NotResponding { .. }
             | LinkView::NotConnected { .. }) => panic!("{link:?}: {other:?}"),
         };
         assert_eq!(device_from, Some(at(&rig, "14:20")), "{link:?}");

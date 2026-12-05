@@ -77,13 +77,17 @@
 
 pub mod add;
 pub mod add_dialogs;
+mod bar;
+mod chrome;
 pub mod confirm;
 pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
 pub mod home;
+mod rail;
 pub mod settings;
 pub mod shell;
+mod sidebar;
 pub mod sub;
 
 pub use shell::shell;
@@ -112,6 +116,86 @@ pub enum Intent {
     ConfirmDialog,
     /// Cancel the open dialog: nothing is sent.
     CancelDialog,
+    /// A choice on Settings > Appearance. The shell applies it at once: it is the app's own
+    /// preference, not a device state, so nothing waits for a device.
+    SetAppearance(crate::prefs::Appearance),
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
+    /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or
+    /// banner, P0-3). The shell starts it on a worker thread and never waits.
+    OpenBluetoothSettings,
+    /// Ask the OS to connect the device (a Connect or Try again button). The OS confirms it
+    /// through the device's snapshot (rule A5).
+    Connect(DeviceId),
+    /// Ask the OS to disconnect the device (the Disconnect row, or Try again after a disconnect
+    /// that failed). It stays paired, so nothing is asked first (NOTES.md, New features).
+    Disconnect(DeviceId),
+}
+
+/// Draws a link or status banner of device `id`, with its buttons; returns the intent a clicked
+/// button asks for. Every screen's banner goes through here, so a button reads the same
+/// everywhere.
+pub(crate) fn note_banner(
+    ui: &mut egui::Ui,
+    core: &crate::core::AppCore,
+    id: DeviceId,
+    note: &crate::view::headphones::LinkBanner,
+    svgs: &mut crate::paint::svg::Svgs,
+    pal: &crate::theme::tokens::Palette,
+) -> Option<Intent> {
+    use crate::view::headphones::{BannerAction, BannerTone};
+    use crate::widgets::banner::{BannerKind, banner_with_actions};
+    use crate::widgets::button::BtnKind;
+    // A button that cannot act is never drawn (G56): no panel found, no settings button.
+    let actions: Vec<BannerAction> = note.shown_actions(core.bluetooth_settings_available());
+    let kind = match note.tone {
+        BannerTone::Warn => BannerKind::Warn,
+        BannerTone::Info => BannerKind::Info,
+        BannerTone::Err => BannerKind::Err,
+    };
+    let buttons: Vec<(&str, BtnKind)> = actions
+        .iter()
+        .map(|a| {
+            let kind = if a.primary() {
+                BtnKind::Primary
+            } else {
+                BtnKind::Plain
+            };
+            (a.label(), kind)
+        })
+        .collect();
+    let (_, clicked) = banner_with_actions(ui, kind, &note.bold, &note.rest, &buttons, svgs, pal);
+    clicked
+        .and_then(|i| actions.get(i).copied())
+        .map(|a| action_intent(id, a))
+}
+
+/// What a banner button asks for.
+pub(crate) fn action_intent(id: DeviceId, action: crate::view::headphones::BannerAction) -> Intent {
+    use crate::view::headphones::BannerAction;
+    match action {
+        BannerAction::Connect | BannerAction::TryConnect => Intent::Connect(id),
+        BannerAction::TryDisconnect => Intent::Disconnect(id),
+        BannerAction::OpenBluetoothSettings => Intent::OpenBluetoothSettings,
+    }
+}
+
+/// Draws the line that says the Bluetooth settings did not open, when the last attempt failed (an
+/// error banner naming what failed and what to do, rule B3). Nothing is drawn otherwise.
+pub(crate) fn bluetooth_error(
+    ui: &mut egui::Ui,
+    core: &crate::core::AppCore,
+    svgs: &mut crate::paint::svg::Svgs,
+    pal: &crate::theme::tokens::Palette,
+) {
+    if let Some(line) = core.bluetooth_settings_error() {
+        crate::widgets::banner::banner(
+            ui,
+            crate::widgets::banner::BannerKind::Err,
+            &line,
+            "",
+            svgs,
+            pal,
+        );
+    }
 }

@@ -1,0 +1,19 @@
+# provenance: derived-doc
+# source: https://github.com/thetriu/OpenXia/blob/f2650cfbc62f8ebbd3c6ded9baac4027053c8f60/docs/auth-validation-results.md#L63-L114 (the official app's handshake with a Redmi Buds 6 Play, byte for byte, with its challenge) and #L380-L392 (the target info attributes of frame 293); https://github.com/creeperkafasi/redmi-buds-linux/blob/e8a9b48b7c15cd4a9dec2fc9d1779a7a1bafad6a/PROTOCOL.md (the battery report and the settings layouts), read 2026-12-05
+# model: Redmi Buds 6 Play
+# address: 02:00:00:00:00:01
+# name: Redmi Buds 6 Play
+# note: the settings read, its values and the times are ours
+0 out fe dc ba c4 50 00 12 00 01 67 c6 69 73 51 ff 4a ec 29 cd ba ab f2 fb e3 46 ef
+0 in fe dc ba 07 50 00 13 00 00 01 12 95 3f fa 34 f0 b8 75 cd 3b 68 50 b9 74 85 6c ef
+0 out fe dc ba c4 51 00 03 01 01 00 ef
+0 in fe dc ba 04 51 00 03 00 01 01 ef
+0 in fe dc ba c7 50 00 12 02 01 0c 69 ea ea 3a 76 0b 4c 2e 22 34 e9 a5 e4 59 5c ef
+0 out fe dc ba 04 50 00 13 00 02 01 a9 b3 89 a0 be 9d cd 42 d7 68 43 5f 85 53 c7 bf ef
+0 in fe dc ba c7 51 00 03 03 01 00 ef
+0 out fe dc ba 04 51 00 03 00 03 01 ef
+0 out fe dc ba c4 02 00 05 02 ff ff ff ff ef
+10 in fe dc ba 04 02 00 36 00 02 12 00 52 65 64 6d 69 20 42 75 64 73 20 36 20 50 6c 61 79 05 01 20 22 20 22 02 02 0a 05 03 27 17 50 9b 02 04 01 02 05 00 03 06 02 02 04 07 e4 ff 64 02 0d 01 ef
+10 out fe dc ba c4 f3 00 07 03 00 02 00 07 00 2f ef
+20 in fe dc ba 04 f3 00 19 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 04 05 03 00 07 00 03 00 2f 00 ef
+300 in fe dc ba c7 0e 00 06 03 04 00 64 c6 64 ef

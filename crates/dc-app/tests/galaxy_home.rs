@@ -137,7 +137,8 @@ fn busy_alert_and_nav_note() {
     assert_eq!(h.alerts[0].kind, AlertKind::ChannelBusy);
 }
 
-// mock :991: the stale row and the reconnecting row
+// mock :991, :1247 (`FX()`, New features, approved 2026-12-05): the stale row and the
+// reconnecting row
 #[test]
 fn stale_and_reconnecting_alerts() {
     let (h, _, _) = home_of("galaxy-home.dark.stale");
@@ -249,7 +250,9 @@ fn card_mode_line() {
 fn card_batteries_use_the_part_note() {
     let (h, _, _) = home_of("galaxy-home.dark.busy");
     let b = &h.connected[0].batteries;
-    assert_eq!(b.len(), 3);
+    // derived-doc: design/mock/index.html (NOTES "Unknown parts", commit 6047e05): the unknown
+    // case is left out of a card, so two of the three parts remain.
+    assert_eq!(b.len(), 2);
     assert!(b.iter().all(|p| p.percent.is_none()));
     assert!(b.iter().all(|p| p.note.as_deref() == Some("not read")));
     let (h, _, _) = home_of("galaxy-home.dark.unported");
@@ -261,8 +264,12 @@ fn card_batteries_use_the_part_note() {
     );
 }
 
-// mock :654, :849: a state that replaces the settings is "unsupported", not off: the device
-// stays under Connected and its card is not dimmed
+// mock :654, :849: a state that replaces the settings is "unsupported", not off: a device whose
+// link is up stays under Connected and its card is not dimmed. The "connecting" state is a link
+// that is up with nothing read yet (`LinkState::Connected`, `LinkView::NoValues`; NOTES "Sidebar
+// groups": NoValues and Syncing are Connected). A device whose link is down and being
+// re-established is `LinkState::Connecting`, listed under Not connected (`linkUp`, :815).
+// The head line has no zero part (`headLine`, commit 49b3c2b).
 #[test]
 fn busy_connecting_and_unported_stay_in_connected_and_undimmed() {
     for id in [
@@ -273,7 +280,7 @@ fn busy_connecting_and_unported_stay_in_connected_and_undimmed() {
         let (h, n, _) = home_of(id);
         assert_eq!(h.connected.len(), 1, "{id}");
         assert!(!h.connected[0].off, "{id}");
-        assert_eq!(h.head, "1 connected \u{b7} 0 not connected", "{id}");
+        assert_eq!(h.head, "1 connected", "{id}");
         assert_eq!(n.connected.len(), 1, "{id}");
         assert!(!n.connected[0].dim, "{id}");
     }

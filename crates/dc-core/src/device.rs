@@ -3,7 +3,9 @@
 use std::fmt::{self, Write as _};
 
 /// What kind of device it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum DeviceClass {
     /// Over-ear or on-ear headphones.
     Headphones,
@@ -22,16 +24,42 @@ pub enum DeviceClass {
 }
 
 /// The maker's protocol family.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Brand {
     /// Sony.
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Google (Pixel Buds).
+    Google,
+    /// Nothing (Nothing and CMF).
+    Nothing,
+    /// Soundcore (Anker).
+    Soundcore,
+    /// Bose.
+    Bose,
+    /// `OnePlus` (earbuds that speak the OPPO-family protocol).
+    OnePlus,
+    /// `Realme` (earbuds that speak the OPPO-family protocol).
+    Realme,
+    /// Cambridge Audio.
+    CambridgeAudio,
+    /// Xiaomi, and its Redmi earbuds.
+    Xiaomi,
+    /// Sennheiser.
+    Sennheiser,
+    /// Apple, and its Beats.
+    Apple,
+    /// Edifier.
+    Edifier,
 }
 
 /// A stable 16-byte device identifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct DeviceId([u8; 16]);
 
 impl DeviceId {
@@ -69,6 +97,14 @@ impl fmt::Display for DeviceId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // derived-doc: docs/superpowers/plans/2026-11-30-brand-bose.md Task 1 (the derive order;
+    // new brands append).
+    #[test]
+    fn brand_order_is_stable() {
+        assert!(Brand::Sony < Brand::Samsung);
+        assert!(Brand::Samsung < Brand::Bose);
+    }
 
     #[test]
     fn device_id_short_is_8_hex() {

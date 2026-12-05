@@ -113,6 +113,20 @@ async fn model_check_not_reported_after_15_s() {
     );
 }
 
+// derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 and call 9: the label is
+// "Nothing", 2026-11-30.
+#[test]
+fn nothing_brand_label() {
+    assert_eq!(super::super::brand_label(Brand::Nothing), "Nothing");
+}
+
+// derived-doc: docs/superpowers/plans/2026-11-30-brand-soundcore.md "Owner rulings" 3: the label
+// is "Soundcore", the product brand upstream uses, 2026-11-30.
+#[test]
+fn soundcore_brand_label() {
+    assert_eq!(super::super::brand_label(Brand::Soundcore), "Soundcore");
+}
+
 #[test]
 fn recognised_lines_by_support() {
     // Ruling 6 (G51): a recognised model with no controls. mock :1169 and the copy table for the rest.
