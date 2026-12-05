@@ -180,6 +180,7 @@ extern "C-unwind" fn perform(info: *mut c_void) {
             // A turn later than any delegate callback: free retired delegates, sweep dead links.
             super::open::on_turn();
             super::notify::on_turn();
+            super::link::on_turn();
             state.queue.perform_step(DRAIN_CAP, |job| {
                 // A job that ran the loop and stopped it ends the queue: the jobs behind it are
                 // dropped, so their callers see `Stopped`, not a run on a stopping thread.

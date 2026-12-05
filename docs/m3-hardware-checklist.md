@@ -127,12 +127,18 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   "no Bluetooth adapter". Enable the adapter: within about a minute (the lookup is retried 2 s,
   4 s, ... up to 60 s) the state clears and the devices appear. Record the delay and whether the
   log shows "no adapter to follow" lines meanwhile.
-- **W-11 Connect and Disconnect are refused.** The Windows transport cannot ask Windows to
-  connect or disconnect a device. With the XM4 connected, `.\dcx.exe disconnect <id>` must say
-  connecting and disconnecting devices is not available on this system and leave the XM4
-  connected. In the app, a not-connected XM4's Connect button must answer "Device Center cannot
-  connect devices on this system. Connect … in your Bluetooth settings." and never show it
-  connected before Windows does.
+- **W-11 Connect and Disconnect (audio devices only).** Windows connects and disconnects only
+  Bluetooth audio devices for apps, through its audio driver's one-shot reconnect and disconnect.
+  (1) With the XM4 connected, `.\dcx.exe disconnect <id>` must say it is disconnected only after
+  Windows reports it (the Bluetooth settings show it "Paired", not "Connected"), within 30 s. If it
+  answers "The system did not report … disconnected in time", record whether the XM4 disconnected
+  anyway. (2) `.\dcx.exe connect <id>` brings it back, again only once Windows reports it, and
+  music plays through it. (3) The same from the app: Disconnect on the XM4 page, then Connect on
+  its card; the page never shows it connected or disconnected before the Bluetooth settings do.
+  The XM4 must never get "Windows lets apps connect only Bluetooth audio devices".
+  (4) Optional, with a paired device that is not an audio device (a phone, a mouse):
+  `.\dcx.exe connect <id>` must say "Windows lets apps connect only Bluetooth audio devices"
+  and change nothing.
 - **W-12 Galaxy Buds Pro** (optional, if paired here). `.\dcx.exe status <id>` shows the model,
   the battery of each earbud and the case, and noise control, as on Linux; `.\dcx.exe set <id>
   noise-control anc` prints confirmed only when the earbuds report the change.
@@ -192,7 +198,16 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
     switch the XM4 off and on. Record which of the two was needed in the report.
   - Also check Bluetooth off (Control Center): expect `Cannot list paired Bluetooth devices:
     Bluetooth error: the Bluetooth adapter is switched off`.
-- **M-14 Connect and Disconnect are refused.** As W-11, with `~/bin/dcx`.
+- **M-14 Connect and Disconnect.** As W-11 (1) to (3), with `~/bin/dcx`: Disconnect closes the
+  XM4's Bluetooth link and Connect opens it again, each shown only once macOS reports it (the
+  Bluetooth menu's state). Record whether audio comes back on its own after Connect (macOS
+  opens the link; the headphones choose their profiles). Any paired device can be tried on
+  macOS, not only audio ones. Connect is asynchronous on the IOBluetooth thread: during a
+  connect to a switched-off XM4 (about 5 s), another device's connect or disconnect must still
+  show up in `dcx list`. Record any disconnect that takes more than a second to answer
+  (`closeConnection` waits on that thread). Optional: with Device Center's Bluetooth access turned off in
+  System Settings > Privacy & Security > Bluetooth, Connect must say "Device Center is not
+  allowed to use Bluetooth."
 - **M-15 Galaxy Buds Pro** (optional). As W-12.
 - **M-16 L2CAP and GATT devices** (optional). As W-13, with the macOS texts "L2CAP devices are
   not supported on macOS yet" and "Bluetooth LE (GATT) devices are not supported on macOS yet".

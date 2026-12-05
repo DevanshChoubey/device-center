@@ -51,6 +51,13 @@ pub enum WinError {
     /// A `RadioState` that is neither on nor off (Unknown or an unlisted value).
     #[error("Windows radio state {0}")]
     RadioState(i32),
+    /// The device is not an audio device, and Windows connects and disconnects only those for apps
+    /// (`audio_link`).
+    #[error("{}", crate::audio_link::AUDIO_ONLY)]
+    NotAudio,
+    /// The device may be an audio device, but Windows lists no audio endpoint for it.
+    #[error("Windows lists no audio endpoint for this device")]
+    NoAudioEndpoint,
 }
 
 /// Maps a `BluetoothError` value; `None` is `Success`.

@@ -206,6 +206,9 @@ pub(crate) struct Scripted {
     pub link_calls: Mutex<Vec<(bool, usize)>>,
     /// When set, every connect and disconnect fails with this error.
     pub link_error: Mutex<Option<TransportError>>,
+    /// When set, every connect and disconnect call never returns (a blocking OS call still
+    /// running, as macOS `openConnection`).
+    pub link_hangs: AtomicBool,
 }
 
 /// Counts an open as waiting until it is answered or dropped.
@@ -239,6 +242,7 @@ impl Scripted {
             opening: AtomicUsize::new(0),
             link_calls: Mutex::new(Vec::new()),
             link_error: Mutex::new(None),
+            link_hangs: AtomicBool::new(false),
         }
     }
 
@@ -346,11 +350,23 @@ impl Transport for Scripted {
     }
 
     fn connect(&self, _addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
-        Box::pin(async move { self.link_call(true) })
+        Box::pin(async move {
+            let answer = self.link_call(true);
+            if self.link_hangs.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            answer
+        })
     }
 
     fn disconnect(&self, _addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
-        Box::pin(async move { self.link_call(false) })
+        Box::pin(async move {
+            let answer = self.link_call(false);
+            if self.link_hangs.load(Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            answer
+        })
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {

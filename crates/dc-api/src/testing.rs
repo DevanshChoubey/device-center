@@ -159,6 +159,10 @@ pub enum LinkAnswer {
     NoAdapter,
     /// The call fails because this system cannot connect devices.
     NotHere,
+    /// The call fails as Windows refuses a device that is not an audio device.
+    AudioOnly,
+    /// The call fails because the system does not let the app use Bluetooth.
+    NotAllowed,
 }
 
 impl ForgetProbe {
@@ -216,6 +220,10 @@ impl Replayed {
             LinkAnswer::BluetoothOff => TransportError::AdapterOff,
             LinkAnswer::NoAdapter => TransportError::AdapterMissing,
             LinkAnswer::NotHere => TransportError::NotOnThisPlatform,
+            LinkAnswer::AudioOnly => TransportError::Unsupported {
+                reason: crate::AUDIO_ONLY,
+            },
+            LinkAnswer::NotAllowed => TransportError::PermissionDenied,
         };
         Box::pin(async move { Err(failure) })
     }
