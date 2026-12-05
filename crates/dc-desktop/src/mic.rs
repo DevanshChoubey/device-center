@@ -38,7 +38,12 @@ mod core_audio_windows;
 #[cfg(windows)]
 pub use core_audio_windows::WindowsMicrophones;
 
-#[cfg(target_os = "macos")]
+// Compiled for tests on every target: its Keep music quality logic runs over a fake Core Audio.
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(unreachable_pub, reason = "public on macOS, where `mic` re-exports it")
+)]
 mod core_audio_macos;
 #[cfg(target_os = "macos")]
 pub use core_audio_macos::MacMicrophones;

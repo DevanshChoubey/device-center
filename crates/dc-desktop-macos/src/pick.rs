@@ -23,8 +23,9 @@ pub struct InputDevice {
     pub transport: Transport,
     /// Whether its input is muted; `None` when it has no mute control.
     pub muted: Option<bool>,
-    /// Whether an app records from it now.
-    pub running: bool,
+    /// Whether an app records from it now; `None` when that cannot be read (never taken as
+    /// "not running").
+    pub running: Option<bool>,
 }
 
 impl std::fmt::Debug for InputDevice {
@@ -63,7 +64,7 @@ mod tests {
             uid: format!("device-{id}"),
             transport,
             muted: Some(false),
-            running: false,
+            running: Some(false),
         }
     }
 

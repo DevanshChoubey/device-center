@@ -198,8 +198,10 @@ pub fn input_devices() -> Result<Vec<InputDevice>, AudioError> {
                 uid: uid(id)?,
                 transport: transport(id),
                 muted: muted(id),
+                // A failed read is not known, never "not running" (rule A1).
                 running: read_u32("running", id, &address(RUNNING_SOMEWHERE, GLOBAL))
-                    .is_ok_and(|r| r != 0),
+                    .ok()
+                    .map(|r| r != 0),
             })
         })
         .collect())

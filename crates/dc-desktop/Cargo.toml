@@ -53,6 +53,8 @@ fake = []
 
 [dev-dependencies]
 tempfile = "3"
+# The pure types of the macOS microphone, so its logic is tested on every target over a fake.
+dc-desktop-macos.workspace = true
 
 [lints]
 workspace = true
