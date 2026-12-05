@@ -2,6 +2,7 @@
 //! listing rules, raw data) everywhere, and the WinRT calls in `sys` on Windows only.
 
 pub mod addr;
+pub mod audio_link;
 pub mod error;
 pub mod guid;
 pub mod link;
@@ -13,6 +14,7 @@ pub mod stream;
 pub mod watch_rule;
 
 pub use addr::*;
+pub use audio_link::{AUDIO_ONLY, AudioEndpoint, Plan};
 pub use error::*;
 pub use guid::*;
 pub use link::{LinkClosed, LinkIo, start as start_link};

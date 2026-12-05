@@ -9,6 +9,10 @@ use dc_transport_windows::{PnpId, RawDevice, RawEvent, WinError};
 use crate::modalias::modalias_from_pnp;
 use crate::{BtAddr, LinkProfile, PairedDevice, TransportError, TransportEvent};
 
+/// Why Windows cannot connect or disconnect a device that is not an audio device
+/// ([`TransportError::Unsupported`]'s reason; see `dc_transport_windows::audio_link`).
+pub use dc_transport_windows::AUDIO_ONLY;
+
 /// Attaches the process to its parent's console (see `dc_transport_windows::attach_parent_console`).
 #[cfg(target_os = "windows")]
 pub use dc_transport_windows::attach_parent_console;
@@ -35,8 +39,9 @@ pub(crate) fn open_system() -> BoxFuture<'static, Result<Arc<dyn Transport>, Tra
 
 /// The Windows Bluetooth stack as a [`Transport`].
 ///
-/// Listing, forgetting, opening an RFCOMM link and connection events work; `scan` and `pair` keep
-/// the trait's `NotOnThisPlatform` defaults. The events come from a `DeviceWatcher`, a connection
+/// Listing, forgetting, opening an RFCOMM link, connecting and disconnecting (audio devices only,
+/// through the audio driver) and connection events work; `scan` and `pair` keep the trait's
+/// `NotOnThisPlatform` defaults. The events come from a `DeviceWatcher`, a connection
 /// handler per paired device and the radio's state (`pending` until hardware steps W-5 to W-9).
 /// A radio change is reported as `Changed` for one device, not `Disconnected` for each: the
 /// manager lists again on any event, which is what the `Transport::events` contract needs.
@@ -106,6 +111,14 @@ impl Transport for WinRtTransport {
 
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         Box::pin(async move { self.bt.forget(addr.0).await.map_err(map_error) })
+    }
+
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.bt.connect(addr.0).await.map_err(map_error) })
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.bt.disconnect(addr.0).await.map_err(map_error) })
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
@@ -196,6 +209,10 @@ pub(crate) fn map_error(e: WinError) -> TransportError {
         WinError::UnpairStatus(c) => {
             TransportError::Os(format!("Windows could not remove the device (status {c})"))
         }
+        WinError::NotAudio => TransportError::Unsupported { reason: AUDIO_ONLY },
+        WinError::NoAudioEndpoint => {
+            TransportError::Os("Windows lists no audio endpoint for this device".to_owned())
+        }
     }
 }
 
@@ -268,6 +285,23 @@ mod tests {
             Err(TransportError::Unsupported {
                 reason: "Bluetooth LE (GATT) devices are not supported on Windows yet"
             })
+        );
+    }
+
+    // derived-doc: Ksmedia.h one-shot properties (dc_transport_windows::audio_link, read
+    // 2026-12-06): Windows connects only audio devices for apps. The reason's words are the
+    // coordinator's (G119); the app keys its banner on this exact constant.
+    #[test]
+    fn a_device_that_is_not_audio_is_refused_with_the_audio_only_reason() {
+        assert_eq!(
+            map_error(WinError::NotAudio),
+            TransportError::Unsupported {
+                reason: "Windows lets apps connect only Bluetooth audio devices"
+            }
+        );
+        assert_eq!(
+            map_error(WinError::NoAudioEndpoint),
+            TransportError::Os("Windows lists no audio endpoint for this device".to_owned())
         );
     }
 

@@ -125,6 +125,67 @@ fn connect_os_says_this_system_cannot_connect() {
     assert_eq!(rig.count(CONNECT), 0);
 }
 
+// derived-doc: design/mock/index.html `fBanner` case "audioonly" (G119, copy waiting for
+// approval). The mock shows it on a watch; the app has no page for a device that is not an audio
+// device yet, so the headphones page stands in, with the same banner.
+#[test]
+fn connect_os_audio_says_windows_connects_only_audio_devices() {
+    let mut rig = lost_page();
+    rig.with_panel("dc-no-such-panel");
+    click_answered(&mut rig, CONNECT, LinkAnswer::AudioOnly);
+    assert_eq!(request(&rig), Some(LinkRequest::AudioOnly));
+    assert!(rig.has("Not connected."));
+    assert!(rig.has(
+        "Windows lets apps connect only Bluetooth audio devices. Connect Studio Cans in your Bluetooth settings."
+    ));
+    assert_eq!(rig.count(SETTINGS), 1);
+    assert_eq!(rig.count(CONNECT), 0);
+}
+
+// derived-doc: design/mock/index.html `fBanner` case "disaudioonly" (G119): no "Try again",
+// which could never work.
+#[test]
+fn disconnect_os_audio_says_it_is_still_connected_and_points_to_the_settings() {
+    let mut rig = live_page_end();
+    rig.with_panel("dc-no-such-panel");
+    click_answered(&mut rig, DISCONNECT_BUTTON, LinkAnswer::AudioOnly);
+    assert_eq!(request(&rig), Some(LinkRequest::AudioOnly));
+    rig.scroll(-500.0);
+    assert!(rig.has("Studio Cans is still connected."));
+    assert!(rig.has(
+        "Windows lets apps disconnect only Bluetooth audio devices. Disconnect it in your Bluetooth settings."
+    ));
+    assert_eq!(rig.count(SETTINGS), 1);
+    assert_eq!(rig.count("Try again"), 0);
+}
+
+// derived-doc: design/mock/index.html `fBanner` case "denied" (G119; the coordinator's words).
+#[test]
+fn connect_denied_says_bluetooth_is_not_allowed_and_offers_try_again() {
+    let mut rig = lost_page();
+    click_answered(&mut rig, CONNECT, LinkAnswer::NotAllowed);
+    assert_eq!(request(&rig), Some(LinkRequest::NotAllowed));
+    assert!(rig.has("Device Center is not allowed to use Bluetooth."));
+    assert!(rig.has("Allow it in the system's privacy settings, then try again."));
+    click_answered(&mut rig, "Try again", LinkAnswer::Hang);
+    assert_eq!(request(&rig), Some(LinkRequest::Connecting));
+}
+
+// derived-doc: design/mock/index.html `fBanner` case "disdenied" (G119).
+#[test]
+fn disconnect_denied_says_bluetooth_is_not_allowed_and_it_is_still_connected() {
+    let mut rig = live_page_end();
+    click_answered(&mut rig, DISCONNECT_BUTTON, LinkAnswer::NotAllowed);
+    assert_eq!(request(&rig), Some(LinkRequest::NotAllowed));
+    rig.scroll(-500.0);
+    assert!(rig.has("Device Center is not allowed to use Bluetooth."));
+    assert!(rig.has(
+        "Allow it in the system's privacy settings, then try again. Studio Cans is still connected."
+    ));
+    click_answered(&mut rig, "Try again", LinkAnswer::Hang);
+    assert_eq!(request(&rig), Some(LinkRequest::Disconnecting));
+}
+
 // derived-doc: design/mock/index.html:870 (`cBtn` on a `stale` card).
 #[test]
 fn connect_home_card_connects_without_opening_the_device() {
@@ -283,6 +344,38 @@ mod snapshots {
     #[test]
     fn connect_os() {
         scene("os", || answered(lost_page(), CONNECT, LinkAnswer::NotHere));
+    }
+
+    #[test]
+    fn connect_os_audio() {
+        scene("os_audio", || {
+            answered(lost_page(), CONNECT, LinkAnswer::AudioOnly)
+        });
+    }
+
+    #[test]
+    fn connect_denied() {
+        scene("denied", || {
+            answered(lost_page(), CONNECT, LinkAnswer::NotAllowed)
+        });
+    }
+
+    #[test]
+    fn disconnect_os_audio() {
+        scene("disconnect_os_audio", || {
+            let mut rig = answered(live_page_end(), DISCONNECT_BUTTON, LinkAnswer::AudioOnly);
+            rig.scroll(-500.0);
+            rig
+        });
+    }
+
+    #[test]
+    fn disconnect_denied() {
+        scene("disconnect_denied", || {
+            let mut rig = answered(live_page_end(), DISCONNECT_BUTTON, LinkAnswer::NotAllowed);
+            rig.scroll(-500.0);
+            rig
+        });
     }
 
     #[test]

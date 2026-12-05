@@ -7,6 +7,13 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Connect and Disconnect on Windows and macOS, in the app and `dcx` (not checked on a real device). On macOS they
+  open and close the device's Bluetooth link. Windows lets apps connect and disconnect only Bluetooth audio devices
+  (through its audio driver), so headphones and earbuds work there and any other device says so and points to the
+  Bluetooth settings. As on Linux, a device shows as connected or disconnected only when the system reports it. A
+  connect or disconnect the system's privacy settings refuse now says "Device Center is not allowed to use
+  Bluetooth" and how to try again.
+
 - The tray menu mutes and unmutes each connected headset's microphone ("Mute microphone", "Unmute microphone"), changing
   only when the sound system confirms.
 
@@ -27,7 +34,7 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   reads them and changes their settings on Windows (WinRT) and macOS (IOBluetooth), for every device on an RFCOMM
   link. **Windows and macOS are unverified until tested on hardware**; the owner's checks are in
   `docs/m3-hardware-checklist.md`. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) say why they cannot be
-  read there. Adding a device, Connect and Disconnect stay Linux only; on macOS, Forget says to remove the device
+  read there. Adding a device stays Linux only; on macOS, Forget says to remove the device
   in System Settings. A device the system has not identified yet reads "not identified yet", never "not
   recognised" (`dcx --json` gives it `"identified": false`). If the system refuses Bluetooth (macOS privacy
   settings), the device's readings say so and how to retry. `dcx --log <level>` writes diagnostics (never

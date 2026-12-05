@@ -152,12 +152,18 @@ impl Card {
             // An attempt is running: no button (`fView` draws the card as reconnecting).
             Some(LinkRequest::Connecting | LinkRequest::Disconnecting) => None,
             Some(LinkRequest::ConnectFailed) => Some(CardAction::TryAgain),
-            Some(LinkRequest::BluetoothOff | LinkRequest::NoAdapter | LinkRequest::NotOnSystem) => {
-                Some(CardAction::OpenBluetoothSettings)
-            }
-            Some(LinkRequest::DisconnectFailed | LinkRequest::Disconnected) | None => {
-                Some(CardAction::Connect)
-            }
+            Some(
+                LinkRequest::BluetoothOff
+                | LinkRequest::NoAdapter
+                | LinkRequest::NotOnSystem
+                | LinkRequest::AudioOnly,
+            ) => Some(CardAction::OpenBluetoothSettings),
+            // `cBtn` keeps Connect after Bluetooth was not allowed; the page's banner says why
+            // (gap G119).
+            Some(
+                LinkRequest::DisconnectFailed | LinkRequest::Disconnected | LinkRequest::NotAllowed,
+            )
+            | None => Some(CardAction::Connect),
         }
     }
 }
@@ -174,6 +180,8 @@ impl Card {
                 }
                 Some(
                     LinkRequest::NotOnSystem
+                    | LinkRequest::AudioOnly
+                    | LinkRequest::NotAllowed
                     | LinkRequest::Connecting
                     | LinkRequest::Disconnecting
                     | LinkRequest::ConnectFailed
@@ -287,7 +295,11 @@ impl HomeView {
                     card.batteries.clear();
                 }
                 Some(
-                    LinkRequest::BluetoothOff | LinkRequest::NoAdapter | LinkRequest::NotOnSystem,
+                    LinkRequest::BluetoothOff
+                    | LinkRequest::NoAdapter
+                    | LinkRequest::NotOnSystem
+                    | LinkRequest::AudioOnly
+                    | LinkRequest::NotAllowed,
                 ) if card.standing.needs_the_user() => {
                     card.batteries.clear();
                 }
@@ -297,6 +309,8 @@ impl HomeView {
                     | LinkRequest::BluetoothOff
                     | LinkRequest::NoAdapter
                     | LinkRequest::NotOnSystem
+                    | LinkRequest::AudioOnly
+                    | LinkRequest::NotAllowed
                     | LinkRequest::DisconnectFailed
                     | LinkRequest::Disconnected,
                 )
@@ -957,6 +971,7 @@ mod tests {
             LinkRequest::BluetoothOff,
             LinkRequest::NoAdapter,
             LinkRequest::NotOnSystem,
+            LinkRequest::AudioOnly,
         ] {
             assert!(
                 cards(Some(refused))
@@ -983,6 +998,18 @@ mod tests {
             [Some(CardAction::TryAgain)]
         );
         assert_eq!(without(LinkRequest::NotOnSystem), [None]);
+        assert_eq!(without(LinkRequest::AudioOnly), [None]);
+        // G119: after Bluetooth was not allowed the card keeps Connect (`cBtn`) and no old
+        // batteries; the page's banner says why.
+        assert!(
+            cards(Some(LinkRequest::NotAllowed))
+                .iter()
+                .all(|(a, _, b)| *a == Some(CardAction::Connect) && *b)
+        );
+        assert_eq!(
+            without(LinkRequest::NotAllowed),
+            [Some(CardAction::Connect)]
+        );
         assert_eq!(
             without(LinkRequest::ConnectFailed),
             [Some(CardAction::TryAgain)]

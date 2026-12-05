@@ -230,6 +230,53 @@ async fn only_the_os_event_confirms_a_connect() {
     assert_eq!(t.link_calls(), vec![(true, 0)]);
 }
 
+// Coordinator ruling (b), point 3: the call's success (Windows: the driver "made an attempt";
+// macOS: openConnection returned) is never the confirmation. With no event and a listing that
+// still says not connected, the request ends unconfirmed at the manager's limit.
+#[tokio::test(start_paused = true)]
+async fn a_connect_the_os_accepted_but_never_reported_is_not_confirmed() {
+    let t = scripted();
+    t.inner.set_connected(false);
+    let mut h = start(t.clone());
+    let s = h.until("listed", |d| d.len() == 1).await.remove(0);
+    let ticket = h.manager().connect(&s.id);
+    asked(&t).await;
+    sleep(Duration::from_secs(29)).await;
+    assert!(unanswered(&ticket));
+    assert_eq!(
+        answer(&ticket).await,
+        Err(ApiError::LinkNotConfirmed { connected: true })
+    );
+    assert!(not_connected(&h.devices()[0]));
+    assert_eq!(t.link_calls(), vec![(true, 0)]);
+}
+
+// G119: Windows refuses a device that is not an audio device, for connect and disconnect alike,
+// with the reason the app keys its banner on.
+#[tokio::test(start_paused = true)]
+async fn a_device_windows_will_not_connect_is_refused_with_its_reason() {
+    for connect in [true, false] {
+        let t = scripted();
+        t.inner.set_connected(!connect);
+        *t.link_error.lock().unwrap() = Some(TransportError::Unsupported {
+            reason: dc_api::AUDIO_ONLY,
+        });
+        let mut h = start(t.clone());
+        let s = h.until("listed", |d| d.len() == 1).await.remove(0);
+        let ticket = if connect {
+            h.manager().connect(&s.id)
+        } else {
+            h.manager().disconnect(&s.id)
+        };
+        assert_eq!(
+            answer(&ticket).await,
+            Err(ApiError::NotSupported {
+                reason: "Windows lets apps connect only Bluetooth audio devices"
+            })
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_connect_the_os_cannot_make_says_so() {
     let t = scripted();

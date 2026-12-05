@@ -1,5 +1,5 @@
-//! The WinRT calls: adapter state, listing and forget. Tests never reach this module (rule E5);
-//! the hardware checklist covers it.
+//! The WinRT calls: adapter state, listing, forget, connect and disconnect. Tests never reach this
+//! module (rule E5); the hardware checklist covers it.
 
 mod adapter;
 mod cancel;
@@ -7,6 +7,11 @@ mod cancel;
 #[allow(unsafe_code, reason = "Win32 console FFI")]
 mod console;
 mod forget;
+// The audio driver's one-shot connect and disconnect go through Core Audio and kernel streaming,
+// COM APIs whose every call is unsafe in the windows crate; only this module gets the allowance.
+#[allow(unsafe_code, reason = "Core Audio and kernel-streaming COM FFI")]
+mod ks;
+mod link;
 mod list;
 mod open;
 mod watch;
@@ -86,6 +91,27 @@ impl WinBluetooth {
     /// `paired_devices`; or Windows' own failure.
     pub async fn forget(&self, addr: [u8; 6]) -> Result<(), WinError> {
         forget::forget(addr).await
+    }
+
+    /// Asks Windows' Bluetooth audio driver to connect the paired device at `addr`. Checks the
+    /// adapter first. `Ok` means only that the driver made an attempt; the connection event
+    /// confirms it. The Core Audio calls run on a blocking thread of the runtime `new` captured.
+    ///
+    /// # Errors
+    /// [`WinError::NotPaired`]; the adapter errors of `paired_devices`; [`WinError::NotAudio`] for
+    /// a device that is not an audio device; [`WinError::NoAudioEndpoint`] for one whose audio
+    /// endpoints Windows does not list; or Windows' own failure.
+    pub async fn connect(&self, addr: [u8; 6]) -> Result<(), WinError> {
+        link::change_link(&self.handle, addr, true).await
+    }
+
+    /// Asks Windows' Bluetooth audio driver to disconnect the device at `addr`; it stays paired.
+    /// As [`WinBluetooth::connect`].
+    ///
+    /// # Errors
+    /// As [`WinBluetooth::connect`].
+    pub async fn disconnect(&self, addr: [u8; 6]) -> Result<(), WinError> {
+        link::change_link(&self.handle, addr, false).await
     }
 
     /// Opens an RFCOMM link to the service `service` (UUID bytes in text order) of the device at

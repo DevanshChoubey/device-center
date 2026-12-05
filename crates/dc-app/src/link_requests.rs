@@ -7,13 +7,14 @@
 //! `fView`, `fBanner`). One request per device at a time.
 //!
 //! What a failure leaves on screen ends when the device's link changes to connected, or, for a
-//! disconnect that failed, when its link changes at all. "Bluetooth is off" and "no adapter" also
+//! disconnect that failed, a device Windows will not connect or disconnect (not an audio device)
+//! and Bluetooth refused by the privacy settings, when its link changes at all. "Bluetooth is off" and "no adapter" also
 //! end when the user opens the Bluetooth settings from them (gap G111: the mock gives that state
 //! no other way back to Connect). "You disconnected it" ends when the device connects again.
 
 use std::collections::BTreeMap;
 
-use dc_api::{ApiError, DeviceManager, LinkChange, Ticket};
+use dc_api::{AUDIO_ONLY, ApiError, DeviceManager, LinkChange, Ticket};
 use dc_core::DeviceId;
 
 /// How a device's connect or disconnect stands, as the pages draw it.
@@ -31,6 +32,12 @@ pub enum LinkRequest {
     NoAdapter,
     /// This system cannot connect devices (`connect-os`).
     NotOnSystem,
+    /// Windows connects and disconnects only audio devices for apps, and this is not one
+    /// (`connect-os-audio`, `disconnect-os-audio`; gap G119).
+    AudioOnly,
+    /// The system's privacy settings do not let Device Center use Bluetooth (`connect-denied`,
+    /// `disconnect-denied`; gap G119).
+    NotAllowed,
     /// The last disconnect did not disconnect the device (`disconnect-failed`).
     DisconnectFailed,
     /// The user disconnected the device from here and it has not connected since
@@ -47,6 +54,8 @@ impl LinkRequest {
             | LinkRequest::BluetoothOff
             | LinkRequest::NoAdapter
             | LinkRequest::NotOnSystem
+            | LinkRequest::AudioOnly
+            | LinkRequest::NotAllowed
             | LinkRequest::DisconnectFailed
             | LinkRequest::Disconnected => false,
         }
@@ -71,6 +80,8 @@ pub fn outcome(connect: bool, answer: &Result<LinkChange, ApiError>) -> Option<L
     match error {
         ApiError::BluetoothOff => Some(LinkRequest::BluetoothOff),
         ApiError::NoBluetoothAdapter => Some(LinkRequest::NoAdapter),
+        ApiError::PermissionDenied => Some(LinkRequest::NotAllowed),
+        ApiError::NotSupported { reason } if *reason == AUDIO_ONLY => Some(LinkRequest::AudioOnly),
         ApiError::NotSupported { .. } if connect => Some(LinkRequest::NotOnSystem),
         // The app is closing: nothing is drawn any more.
         ApiError::Shutdown => None,
@@ -88,7 +99,6 @@ pub fn outcome(connect: bool, answer: &Result<LinkChange, ApiError>) -> Option<L
         | ApiError::ConnectFailed
         | ApiError::LinkNotConfirmed { .. }
         | ApiError::TooManyRequests
-        | ApiError::PermissionDenied
         | ApiError::IdKey(_)
         | ApiError::Startup(_) => Some(failed),
     }
@@ -145,9 +155,19 @@ impl LinkRequests {
     }
 
     /// The device's link changed: to connected (`connected`) everything ended is dropped;
-    /// otherwise only a failed disconnect is, as "it is still connected" no longer holds.
+    /// otherwise only what may say "it is still connected" is: a failed disconnect, a device
+    /// Windows will not disconnect, and Bluetooth not allowed.
     pub fn link_changed(&mut self, id: DeviceId, connected: bool) {
-        if connected || self.ended.get(&id) == Some(&LinkRequest::DisconnectFailed) {
+        if connected
+            || matches!(
+                self.ended.get(&id),
+                Some(
+                    LinkRequest::DisconnectFailed
+                        | LinkRequest::AudioOnly
+                        | LinkRequest::NotAllowed
+                )
+            )
+        {
             self.ended.remove(&id);
         }
     }
@@ -196,6 +216,10 @@ mod tests {
     #[test]
     fn refusals_say_why_only_where_the_mock_has_a_state_for_it() {
         let not_here = ApiError::NotSupported { reason: "no" };
+        // The reason Windows' transport gives (dc-transport `winrt::map_error`, G119).
+        let audio_only = ApiError::NotSupported {
+            reason: "Windows lets apps connect only Bluetooth audio devices",
+        };
         for (connect, error, shown) in [
             (true, ApiError::ConnectFailed, LinkRequest::ConnectFailed),
             (
@@ -208,6 +232,10 @@ mod tests {
             (true, ApiError::NoBluetoothAdapter, LinkRequest::NoAdapter),
             (true, not_here.clone(), LinkRequest::NotOnSystem),
             (false, not_here, LinkRequest::DisconnectFailed),
+            (true, audio_only.clone(), LinkRequest::AudioOnly),
+            (false, audio_only, LinkRequest::AudioOnly),
+            (true, ApiError::PermissionDenied, LinkRequest::NotAllowed),
+            (false, ApiError::PermissionDenied, LinkRequest::NotAllowed),
             (
                 false,
                 ApiError::Transport("x".to_owned()),
@@ -229,6 +257,9 @@ mod tests {
             (LinkRequest::ConnectFailed, false, true),
             (LinkRequest::Disconnected, true, false),
             (LinkRequest::ConnectFailed, true, false),
+            (LinkRequest::AudioOnly, false, false),
+            (LinkRequest::NotAllowed, false, false),
+            (LinkRequest::AudioOnly, true, false),
         ] {
             r.ended.insert(id, ended);
             r.link_changed(id, connected);

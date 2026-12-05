@@ -91,6 +91,9 @@ pub const LOG_TARGETS: &[&str] = &[
 
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use console::attach_parent_console;
+/// The reason of [`ApiError::NotSupported`] when Windows refuses to connect or disconnect a device
+/// that is not an audio device; front ends compare against it to show their own copy.
+pub use dc_transport::winrt::AUDIO_ONLY;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
