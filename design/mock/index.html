@@ -536,6 +536,34 @@ body.has-sk { animation: sk-sweep 1.7s cubic-bezier(.45, .05, .45, .95) infinite
 body[data-skt].has-sk { animation: none; }
 body[data-motion="reduced"] .sk { background-image: none; }
 body[data-motion="reduced"].has-sk { animation: none; }
+
+/* ---------- Features (proposed 2026-12-05, not owner-approved): drawn only with "Proposed features" shown ---------- */
+.f-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.btn[data-fx] { white-space: nowrap; flex-shrink: 0; }
+.card-main .btn[data-fx] { display: block; }
+.banner .f-acts { max-width: 180px; }
+.f-busy { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2a); white-space: nowrap; }
+.card-main .f-busy { margin-top: 10px; }
+.f-ico { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; background: var(--fill); color: var(--text-2a); cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
+.f-ico:hover { background: var(--fill-2); color: var(--text); }
+.f-ico[aria-pressed="true"] { background: var(--red-text); color: var(--on-status); }
+.f-ico.pending { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.f-ico svg { width: 14px; height: 14px; }
+.f-keys { display: inline-flex; gap: 4px; }
+.f-keys kbd { font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 7px; background: var(--fill); border: 1px solid var(--line); color: var(--text); }
+.f-pick { padding: 0 16px 14px; }
+.f-pick .chips { justify-content: flex-start; }
+.f-toast { width: 340px; background: var(--window); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; backdrop-filter: blur(50px) saturate(1.8); -webkit-backdrop-filter: blur(50px) saturate(1.8); line-height: 1.4; }
+.f-toast .row-icon { margin-top: 2px; }
+.f-toast small { display: block; font-size: 11px; color: var(--text-2a); }
+.f-toast b { display: block; font-weight: 600; }
+.f-menu { width: 300px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; font-size: 13px; }
+.f-menu div { padding: 6px 10px 6px 26px; border-radius: 6px; display: flex; justify-content: space-between; gap: 12px; position: relative; }
+.f-menu div.h { font-weight: 600; padding-left: 10px; }
+.f-menu div.dis { color: var(--text-2a); }
+.f-menu div.on::before { content: "✓"; position: absolute; left: 9px; }
+.f-menu hr { border: 0; border-top: 1px solid var(--sep); margin: 5px 4px; }
+body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter: none; }
 </style>
 </head>
 <body data-theme="dark" data-blur="on">
@@ -573,7 +601,7 @@ body[data-motion="reduced"].has-sk { animation: none; }
     <span>Wed 14:32</span>
     <button class="tray-btn" id="trayBtn" title="Device Center"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 11a6 6 0 0 1 12 0"/><rect x="2.8" y="10.5" width="3.4" height="5.5" rx="1.4"/><rect x="13.8" y="10.5" width="3.4" height="5.5" rx="1.4"/></svg></button>
   </div>
-  <div class="tray" id="tray"></div>
+  <div class="hidden" id="ftoast"></div><div class="tray" id="tray"></div>
 </div>
 
 <!-- ======================= Mock states (not part of the app) ======================= -->
@@ -585,6 +613,11 @@ body[data-motion="reduced"].has-sk { animation: none; }
   <select id="m-theme"><option value="dark">Dark</option><option value="light">Light</option></select>
   <label>Window material</label>
   <select id="m-blur"><option value="on">Translucent, blurred (default)</option><option value="off">Linux, no desktop blur</option></select>
+  <h4>New features (proposed 5 Dec 2026)</h4>
+  <label>Proposed features</label>
+  <select id="m-feat"><option value="off">Hidden (the screens as they are)</option><option value="on">Shown</option></select>
+  <label>Show a state</label>
+  <select id="m-scene"></select>
   <h4>UX review P0 (proposed)</h4>
   <label>Window size (sidebar collapses below 900)</label>
   <select id="m-win"><option value="1140">1140 × 780 (default)</option><option value="860">860 × 700 (rail)</option><option value="760">760 × 640 (rail)</option><option value="720">720 × 560 (minimum, rail)</option></select>
@@ -680,7 +713,8 @@ const S = {
   view: "home", dev: null, sub: null, scrolled: false,
   pending: null,          // { dev, field, value, prev, state: "pending" | "failed" }
   dialog: null,
-  mock: { theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
+  f: {}, fTimer: null,   // Features (proposed)
+  mock: { feat: "off", scene: "", theme: "dark", link: "live", batt: "known", write: "confirm", watch: "synced", tray: "yes", blur: "on",
     win: "1140", chrome: "right", devices: "all", glink: "live", gwear: "normal", gread: "normal", gmodel: "pro", gpaired: "yes", add: "scan", motion: "system" },
   appearance: "system",  // Settings › Appearance: "system" follows the desktop (the mock panel's System theme)
   addTarget: null, addTimer: null
@@ -736,6 +770,7 @@ function view(id) {
   }
   if (id === "buds") d.mode = D.buds.mode;
   if (id === "gbp") viewGalaxy(d);
+  if (FX()) fView(d);
   if (id === "watch" && S.mock.watch === "syncing") d.link = "syncing";
   return d;
 }
@@ -745,9 +780,9 @@ function freshness(d, short) {
     case "snapshot": return `<span class="fresh"><i></i>${short ? "Read " + (d.id === "xm4" ? "2 min ago" : d.seen) : "Connected · last read " + (d.id === "xm4" ? "2 min ago" : d.seen)}</span>`;
     case "syncing": return `<span class="fresh live"><i></i>Syncing…</span>`;
     case "stale": return `<span class="fresh stale"><i></i>${short ? "Link lost 14:29" : "Link lost at 14:29 · showing values from then"}</span>`;
-    case "reconnecting": return `<span class="fresh stale"><i></i>Reconnecting… · values from 14:29</span>`;
+    case "reconnecting": if (d.cx === "connecting" && short) return `<span class="fresh stale"><i></i>Reconnecting…</span>`; return `<span class="fresh stale"><i></i>Reconnecting… · values from ${d.at || "14:29"}</span>`;
     case "silent": return `<span class="fresh stale"><i></i>Not responding… · values from 14:29</span>`;
-    case "off": return d.unread ? `<span class="fresh off"><i></i>${short ? "Not connected" : "Not connected · nothing read yet"}</span>` : `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
+    case "off": if (d.cx === "failed" && short) return `<span class="fresh stale"><i></i>Could not connect</span>`; return d.unread ? `<span class="fresh off"><i></i>${short ? "Not connected" : "Not connected · nothing read yet"}</span>` : `<span class="fresh off"><i></i>${short ? "Last seen " + d.seen : "Not connected · last seen " + d.seen}</span>`;
     case "unsupported": return `<span class="fresh"><i></i>${(short ? d.freshShort : d.freshText) || "Connected · audio only"}</span>`;
   }
 }
@@ -784,6 +819,7 @@ function batteries(d) {
   }).join("")}</div>`;
 }
 function mini(d) {
+  if (d.cx === "connecting") return "";   // proposed: no old battery values on a card or in the tray while connecting
   const stale = !isLiveish(d) && d.link !== "unsupported";
   if (reading(d)) return `<div class="minibatt">${d.parts.map(p => `<span class="mb" aria-busy="true">${sk(24, 11, 4)}${d.parts.length > 1 ? p.label[0] + " " : ""}${sk(26, 10, 5)}${vh("Battery: not read yet")}</span>`).join("")}</div>`;
   // Unknown case: omitted (Needs attention says why). Unknown bud or single part: a muted "R —" on the same baseline, no empty outline.
@@ -831,7 +867,7 @@ function pageHome() {
       <span class="card-art">${ART[d.cls]}</span>
       <span class="card-main"><span class="card-name">${d.name}</span>
         <span class="card-mode">${reading(d) ? `<span aria-busy="true">${sk(120, 11, 5)}${vh("Mode: not read yet")}</span>` : d.navNote || (d.modes ? MODE_LABEL[d.mode] : d.cls === "watch" ? d.health.steps.toLocaleString() + " steps today" : "No controls for this model")}</span>
-        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${d.link === "off" || d.link === "stale" ? btBtn() : ""}</span></div>`;
+        ${d.link === "off" ? "" : mini(d)}${freshness(d, true)}${d.link === "off" || d.link === "stale" ? cBtn(d) : ""}</span></div>`;
   if (!live.length && !off.length) return `<div class="home-head"><h1>Your devices</h1></div>
     <div class="first-run"><div class="fr-art" aria-hidden="true">${ART.headphones}${ART.earbuds}</div>
       <h2>Add your headphones or earbuds</h2>
@@ -842,7 +878,7 @@ function pageHome() {
   const alerts = [];
   if (xm.parts[0].pct != null && xm.parts[0].pct <= 15) alerts.push(row({ icon: I.battery, color: "var(--red)", title: "Studio Cans battery is low (12%)", sub: "Reported live at 14:32", link: true, go: "dev:xm4" }));
   if (xm.link === "silent") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans stopped responding at 14:29", sub: "Not responding. Waiting for the device.", link: true, go: "dev:xm4" }));
-  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
+  else if (xm.link === "stale" || xm.link === "reconnecting") alerts.push(row({ icon: I.link, color: "var(--orange)", title: "Studio Cans lost connection at 14:29", sub: xm.link === "stale" ? FX() ? "Values are from before then." : "Values are from before then. Connect it in your Bluetooth settings." : "Values are from before then. Reconnecting automatically.", link: true, go: "dev:xm4" }));
   if (S.pending && S.pending.state === "failed") alerts.push(row({ icon: I.warn, color: "var(--red)", title: `${D[S.pending.dev].name} did not confirm a change`, sub: S.pending.dev === "gbp" ? `${GN[S.pending.field]}: still ${gval(S.pending.field, D.gbp[S.pending.field])}` : `Still on ${S.pending.prevLabel}`, link: true, go: "dev:" + S.pending.dev }));
   galaxyAlerts().forEach(a => alerts.push(row({ ...a, link: true, go: "dev:gbp" })));
   alerts.push(row({ icon: I.battery, color: "var(--orange)", title: "Commute Buds case: battery not reported", sub: "Open the case near the buds to read it", link: false }));
@@ -865,7 +901,7 @@ function modesBlock(d, compact) {
   if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";
   if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
-  else if (!can) status = `<div class="mode-status">${{ stale: "Mode from 14:29 · controls are off while disconnected", reconnecting: "Mode from 14:29 · controls come back when it reconnects", silent: "Mode from 14:29 · controls are off while it is not responding" }[d.link] || "Last known mode · controls are off while not connected"}</div>`;
+  else if (!can) status = `<div class="mode-status">${{ stale: "Mode from 14:29 · controls are off while disconnected", reconnecting: "Mode from " + (d.at || "14:29") + " · controls come back when it reconnects", silent: "Mode from 14:29 · controls are off while it is not responding" }[d.link] || "Last known mode · controls are off while not connected"}</div>`;
   else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;
   else if (p && p.state === "failed") status = `<div class="mode-status err">${d.name} did not confirm ${MODE_LABEL[p.value]}. Still on ${MODE_LABEL[d.mode]}. <button class="btn small" data-retry="1">Try again</button></div>`;
   else if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
@@ -881,6 +917,7 @@ function hero(d) {
     <div class="hero-name">${d.name}</div><div class="hero-model">${d.model}</div>${freshness(d)}${batteries(d)}</div>`;
 }
 function linkBanner(d) {
+  const fb = fBanner(d); if (fb) return fb;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the headphones answer.</span></div>`;
   if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Values below are from then. Turn ${d.name} on or bring them closer, then connect them in your Bluetooth settings.</span>${btBtn()}</div>`;
   if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29. Controls come back when ${d.name} answers.</span></div>`;
@@ -896,7 +933,7 @@ function pageHeadphones(d) {
     <div class="group-title">More</div>
     <div class="group">${skRow(I.sound, "#e5487a", "Sound", 200)}${skRow(I.hand, "#8a5cf5", "Controls & Gestures", 230)}${skRow(I.battery, "var(--green)", "Battery", 120)}${skRow(I.link, "var(--accent)", "Connection", 190)}${skRow(I.about, "#8e8e93", "About", 110)}</div>
     <div class="group-title"> </div>
-    <div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+    <div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
     <p class="footnote">Changes are off until the headphones answer.</p>`;
   return `${hero(d)}${linkBanner(d)}
     <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}</div>
@@ -905,11 +942,11 @@ function pageHeadphones(d) {
       ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${d.eq.preset} · DSEE Extreme on`, link: true, go: "sub:sound" })}
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: "Touch panel, Speak-to-Chat, quick attention", link: true, go: "sub:controls" })}
       ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: `Auto power off: ${d.features.autoOff ? "On" : "Off"}`, link: true, go: "sub:battery" })}
-      ${row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: `${d.about.codec} · connected to 2 devices`, link: true, go: "sub:connection" })}
-      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
+      ${row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: FX() ? (can ? fval("codec", "LDAC").now : "Not connected") : `${d.about.codec} · connected to 2 devices`, link: true, go: "sub:connection" })}
+      ${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
     </div>
     <div class="group-title"> </div>
-    <div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+    <div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
     <p class="footnote">Every setting shows what the headphones last confirmed. ${can ? "" : "Changes are off while not connected."}</p>`;
 }
 
@@ -924,12 +961,12 @@ function pageEarbuds(d) {
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: "Touch and hold: switch noise control", link: true, go: "sub:controls" })}
       ${row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: "Pause when a bud comes out", link: true, go: "sub:ear" })}
       ${row({ icon: I.battery, color: "var(--green)", title: "Battery", sub: "Charging notifications on", link: true, go: "sub:battery" })}
-      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
+      ${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}
     </div>
     <div class="group-title"> </div>
     <div class="group">
       ${row({ icon: I.find, color: "var(--orange)", title: "Find My Buds…", sub: can ? "Plays a loud sound from the buds" : "Connect first to play a sound", link: can, act: can ? "find" : "" })}
-      ${row({ title: "Forget This Device…", danger: true, act: "forget" })}
+      ${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}
     </div>`;
 }
 
@@ -954,7 +991,7 @@ function pageWatch(d) {
     <div class="group-title"> </div>
     <div class="group">
       ${row({ icon: I.find, color: "var(--orange)", title: "Find My Watch…", sub: "Rings and vibrates the watch", link: true, act: "findwatch" })}
-      ${row({ title: "Forget This Device…", danger: true, act: "forget" })}
+      ${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}
     </div>`;
 }
 
@@ -985,12 +1022,14 @@ function pageGeneric(title, rows, note) {
   return `<div class="group-title">${title}</div><div class="group">${rows.join("")}</div>${note ? `<p class="footnote">${note}</p>` : ""}`;
 }
 function pageSub(d) {
-  const can = isLiveish(d);
+  const can = isLiveish(d), fs = fSub(d);
+  if (fs) return fs;
   switch (S.sub) {
     case "sound": return pageSound(d);
     case "controls": return pageGeneric("Touch panel", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Speak-to-Chat</span><span class="row-sub">Pauses music and lets sound in when you talk</span></span>${sw(d.features ? d.features.speakToChat : false, "stc", !can)}</div>`,
-        row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]);
+        row({ title: "Touch and hold", value: "Noise control", link: true }), row({ title: "Quick Attention", value: "On", link: true })]) + (FX() && d.id === "xm4" ? fgrp("Wearing", [fr("Pause when you take them off", can ? "The headphones pause the music themselves." : "Last known: on", can ? ftog("xm4.pause", "on", "Pause when you take them off") : fdash),
+          fmsg("xm4.pause", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)]) + fgrp("Taps and swipes", [fr("Change what taps and swipes do", "Device Center cannot change this on Sony WH-1000XM4.", fdash)]) : "");
     case "battery": return pageGeneric("Battery", [
         `<div class="row noicon"><span class="row-main"><span class="row-title">Charging notifications</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "chg")}</div>`,
         `<div class="row noicon"><span class="row-main"><span class="row-title">Auto power off</span><span class="row-sub">Pauses, then powers off, when you take the headphones off. No timer.</span></span>${sw(d.features ? d.features.autoOff : false, "autoOff", !can)}</div>`], "Battery levels are read from the device itself, not estimated.");
@@ -1009,10 +1048,10 @@ function pageSettings() {
     <div class="group-title">General</div><div class="group">
       <div class="row noicon"><span class="row-main"><span class="row-title">Appearance</span><span class="row-sub">${S.appearance === "system" ? "Follows your desktop's light or dark style" : "Stays " + S.appearance + " whatever the desktop uses"}</span></span>
         <span class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${S.appearance === v ? "on" : ""}" data-appear="${v}">${l}</button>`).join("")}</span></div>
-      <div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
+      ${FX() ? fGeneral() : `<div class="row noicon"><span class="row-main"><span class="row-title">Show in menu bar / system tray</span></span>${sw(true, "s1")}</div>
       <div class="row noicon"><span class="row-main"><span class="row-title">Open at login</span></span>${sw(true, "s2")}</div>
-      <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>
-    </div>
+      <div class="row noicon"><span class="row-main"><span class="row-title">Low-battery alerts</span><span class="row-sub">At 20%, 10% and 5%</span></span>${sw(true, "s3")}</div>`}
+    </div>${fSettings()}
     <div class="group-title">Privacy</div><div class="group">
       ${row({ title: "Network", value: "None · works fully offline" })}
       ${row({ title: "Check for updates", value: "Off", link: true })}
@@ -1068,12 +1107,12 @@ function homeAlertCount() {
 }
 function trayHtml() {
   const { up, down } = groups();
-  const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${freshness(d, true)}</div>
-    ${mini(d)}${reading(d) ? skModes(d, true) : d.modes && isLiveish(d) ? modesBlock(d, true) : ""}${d.link === "stale" ? `<div style="margin:6px 0 6px 44px">${btBtn()}</div>` : ""}</div>`;
+  const dev = d => `<div class="tray-dev" style="--tone:${d.tone}"><div class="tray-top"><span class="card-art">${ART[d.cls]}</span><span class="tray-name">${d.name}</span>${fTrayBtns(d) || freshness(d, true)}</div>
+    ${mini(d)}${reading(d) ? skModes(d, true) : d.modes && isLiveish(d) ? modesBlock(d, true) : ""}${d.link === "stale" ? `<div style="margin:6px 0 6px 44px">${cBtn(d)}</div>` : ""}</div>`;
   return (!up.length && !down.length ? `<div class="tray-off"><span class="card-art">${ART.headphones}</span>No devices yet<button class="btn small primary" style="margin-left:auto" data-go="add">Add device</button></div>` : "") +
     up.map(dev).join("") +
     down.filter(d => d.link !== "off").map(dev).join("") +
-    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · not connected<span style="margin-left:auto">${btBtn()}</span></div>`).join("") +
+    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · ${d.cx === "failed" ? "could not connect" : "not connected"}<span style="margin-left:auto">${cBtn(d)}</span></div>`).join("") +
     `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button></div>`;
 }
 function dialogHtml() {
@@ -1121,14 +1160,16 @@ function renderInner() {
     page.style.setProperty("--tone", isLiveish(d) ? d.tone : "#7d8293");
     if (S.sub) {
       bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
-      page.innerHTML = d.fam === "galaxy" ? gBanner(d) + pageGSub(d) : linkBanner(d) + pageSub(d);
+      page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
       bar.innerHTML = S.scrolled ? `<span class="main-title">${d.name}</span>` : "";
-      page.innerHTML = d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
+      page.innerHTML = d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
     }
   }
   bar.classList.toggle("scrolled", S.scrolled);
-  document.getElementById("tray").innerHTML = trayHtml();
+  const tm = FX() && fv("tray") === "menu", tray = document.getElementById("tray"), toast = document.getElementById("ftoast");
+  tray.innerHTML = tm ? fMenu() : trayHtml(); tray.classList.toggle("tray", !tm);
+  toast.innerHTML = fToast(); toast.classList.toggle("hidden", !toast.innerHTML);
   document.getElementById("trayWrap").classList.toggle("hidden", S.mock.tray === "no");
   document.getElementById("dialog").innerHTML = dialogHtml();
   skSync();
@@ -1139,7 +1180,7 @@ function renderInner() {
    Buds Pro caps row; see docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md.
    ================================================================================= */
 const gbpListed = () => S.mock.gpaired === "yes" || (S.mock.add === "success" && addTargetId() === "gbp");
-const order = () => S.mock.devices === "none" ? [] : ORDER.filter(id => id !== "gbp" || gbpListed());
+const order = () => S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed());
 /* Equalizer changes are off (galaxy-rf-hotfix, owner-approved 2026-12-01): the presets show the reading, read-only, with this reason under them. */
 const EQ_OFF = "Equalizer changes are turned off in this version while a safety fix is checked.";
 const EQL = { off: "Off (flat)", bass: "Bass boost", soft: "Soft", dynamic: "Dynamic", clear: "Clear", treble: "Treble boost" };
@@ -1173,7 +1214,7 @@ function gval(f, v) {
   }
 }
 function viewGalaxy(d) {
-  const g = S.mock.glink, un = S.mock.gmodel === "buds2", [L, R, C] = d.parts, w = S.mock.gwear;
+  const cg = FX() && S.mock.glink === "off" && { connecting: "connecting", up: "live" }[S.f["conn.gbp"]], g = cg || S.mock.glink, un = S.mock.gmodel === "buds2", [L, R, C] = d.parts, w = S.mock.gwear;
   d.wear = { l: "Wearing", r: "Wearing" };
   if (w === "oneCase") d.wear.r = "Case";
   if (w === "bothClosed") d.wear = { l: "ClosedCase", r: "ClosedCase" };
@@ -1210,6 +1251,7 @@ function galaxyAlerts() {
 }
 function gBanner(d) {
   if (d.gs === "busy") return `<div class="banner err">${I.warn}<span class="grow"><b>Another app is using the control channel.</b> The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.</span></div>`;
+  if (d.gs === "unread" && FX()) return fBanner(d);
   if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer.</span>${btBtn()}</div>`;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the earbuds answer.</span></div>`;
   if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not ported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
@@ -1254,7 +1296,7 @@ function gOnOff(f) { const w = gnote(f); return w ? (w === "The earbuds did not 
 function pageGalaxy(d) {
   const can = isLiveish(d), g = D.gbp;
   const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
-  const forget = `<div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  const forget = `<div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   if (reading(d)) return `${hero(d)}${gBanner(d)}
       <div class="group-title">Earbuds</div><div class="group">${skValueRow("Left earbud", 90)}${skValueRow("Right earbud", 90)}</div>
       <div class="group-title">Listening mode</div><div class="group">${skModes(d)}</div>
@@ -1280,7 +1322,7 @@ function pageGalaxy(d) {
       ${row({ icon: I.sound, color: "#e5487a", title: "Sound", sub: `Equalizer: ${eqSub} · ${balSub}`, link: true, go: "sub:g-sound" })}
       ${row({ icon: I.ambient, color: "#14a3b8", title: "Ambient Sound", sub: `Custom: ${gnote("custom") ? (gnote("custom") === "The earbuds did not answer" ? "no answer" : "not reported") : g.custom.on ? "on" : "off"} · Sidetone: ${gOnOff("sidetone")}`, link: true, go: "sub:g-ambient" })}
       ${row({ icon: I.hand, color: "#8a5cf5", title: "Controls & Gestures", sub: `Touch and hold: ${touchSub} · Touch lock: ${gOnOff("lock")}`, link: true, go: "sub:g-controls" })}
-      ${row({ icon: I.about, color: "#8e8e93", title: "About", sub: S.mock.gread === "nofw" ? "Firmware: not reported yet" : `Firmware ${g.about.firmware}`, link: true, go: "sub:g-about" })}
+      ${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: S.mock.gread === "nofw" ? "Firmware: not reported yet" : `Firmware ${g.about.firmware}`, link: true, go: "sub:g-about" })}
     </div>${forget}
     <p class="footnote">Every setting shows what the earbuds last confirmed. ${can ? "" : "Changes are off while not connected."}</p>`;
 }
@@ -1461,6 +1503,264 @@ function gwrite(f, v) {
   write("gbp", f, v);
 }
 
+/* =================================================================================
+   Features (proposed 2026-12-05, not owner-approved). Drawn only when "Proposed features" is shown,
+   so every approved screen renders exactly as before while it is hidden.
+   S.f holds one state per control. A click goes to its pending state and only then to "confirmed"
+   or "not confirmed" (rule A5), following the mock's "Device answer to writes".
+   ================================================================================= */
+const FX = () => S.mock.feat === "on";
+const fv = (k, def) => S.f[k] ?? (def === undefined ? "ok" : def);
+const IF = {
+  mic: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="5.8" y="1.8" width="4.4" height="7.4" rx="2.2"/><path d="M3.5 7.8a4.5 4.5 0 0 0 9 0M8 12.3v2"/></svg>',
+  micoff: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5.8 6V4a2.2 2.2 0 0 1 4.4 0v3M3.5 7.8a4.5 4.5 0 0 0 7.4 3.4M8 12.3v2M2.5 2.5l11 11"/></svg>',
+  unlink: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2M2.5 2.5l11 11"/></svg>'
+};
+D.desk = { id: "desk", tone: "#b8860b", cls: "earbuds", name: "Desk Buds", model: "Soundcore Liberty 4 NC", brand: "Soundcore", link: "live", seen: "now", navNote: "Touch controls",
+  parts: [{ key: "l", label: "Left", pct: 77 }, { key: "r", label: "Right", pct: 79 }, { key: "case", label: "Case", pct: 55 }], about: { firmware: "01.82", codec: "AAC" } };
+
+D.trip = { id: "trip", tone: "#4fb0e8", cls: "earbuds", name: "Travel Buds", model: "Bose QuietComfort Ultra Earbuds", brand: "Bose", link: "live", seen: "now", navNote: "Connected devices",
+  parts: [{ key: "l", label: "Left", pct: 88 }, { key: "r", label: "Right", pct: 86 }, { key: "case", label: "Case", pct: 70 }], about: { firmware: "1.6.9", codec: "AAC" } };
+
+/* data-fx="key:pending:confirmed:failed". An empty pending state is a choice this app keeps itself, so it applies at once. */
+const fbtn = (label, fx, cls, title) => `<button class="btn small ${cls || ""}" data-fx="${fx}" ${title ? `title="${title}"` : ""}>${label}</button>`;
+const fbusy = t => `<span class="f-busy"><span class="spin-s"></span>${t}</span>`;
+const fsw = (on, fx, name, o) => `<button class="switch ${on ? "on" : ""} ${o && o.pending ? "pending" : ""}" role="switch" aria-checked="${!!on}" aria-label="${name}" data-fx="${fx}" ${o && (o.disabled || o.pending) ? "disabled" : ""}></button>`;
+const fr = (title, sub, ctl) => `<div class="row noicon"><span class="row-main"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span>${ctl || ""}</div>`;
+const fwait = t => `<div class="status-line" role="status"><span class="spin-s"></span>${t}</div>`;
+const ferr = (t, fx) => `<div class="status-line err" role="status">${t}${fx ? " " + fbtn("Try again", fx) : ""}</div>`;
+const fgrp = (title, rows, note) => `<div class="group-title">${title}</div><div class="group">${rows.filter(Boolean).join("")}</div>${note ? `<p class="footnote">${note}</p>` : ""}`;
+/* A changeable value is "now" (confirmed), "now>wanted" (waiting) or "now!wanted" (not confirmed): the old value stays on screen until the new one is confirmed. */
+const fval = (k, def) => { const m = /^([^>!]*)([>!]?)(.*)$/.exec(fv(k, def)); return { now: m[1], wait: m[2] === ">" ? m[3] : null, bad: m[2] === "!" ? m[3] : null }; };
+const fto = (k, now, next) => `${k}:${now}>${next}:${next}:${now}!${next}`;
+const ftog = (k, def, name, off) => { const v = fval(k, def), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), name, { pending: !!v.wait, disabled: off }); };
+const fmsg = (k, def, wait, bad) => { const v = fval(k, def); return v.wait ? fwait(wait) : v.bad ? ferr(bad(v.now, v.bad), fto(k, v.now, v.bad)) : ""; };
+const fdash = '<span class="row-value">—</span>';
+
+/* ---------- 1. Connect and disconnect: the operating system confirms ---------- */
+const fcx = id => `conn.${id}:connecting:up:failed`;
+const fdx = id => `conn.${id}:disconnecting:down:disfailed`;
+function fView(d) {
+  const c = d.cx = fv("conn." + d.id, "");
+  if (!c || d.gs === "connecting") return;
+  if (c === "connecting") { d.at = d.link === "stale" ? "14:29" : d.seen === "now" || !d.seen ? "14:32" : d.seen; d.link = "reconnecting"; }
+  else if (c === "up") { d.link = "live"; d.seen = "now"; }
+  else if (c === "down") { d.link = "off"; d.seen = "today, 14:32"; }
+  else if (c === "disconnecting" || c === "disfailed") d.link = "live";
+  else d.link = "off";
+}
+/* Where "Open Bluetooth settings" stands today. It stays as the way out when connecting is refused or not possible. */
+function cBtn(d) {
+  if (!FX()) return btBtn();
+  if (d.cx === "nobackend" || d.cx === "btoff") return btBtn();
+  return fbtn(d.cx === "failed" ? "Try again" : "Connect", fcx(d.id), "primary", `Connect ${d.name} to this computer`);
+}
+function fBanner(d) {
+  if (!FX()) return "";
+  const B = (k, i, h, t, b) => `<div class="banner ${k}">${i}<span class="grow"><b>${h}</b> ${t}</span>${b ? `<span class="f-acts">${b}</span>` : ""}</div>`;
+  const then = d.unread ? "" : " Values below are from then.";
+  switch (d.cx) {
+    case "connecting": return d.gs ? "" : B("info", I.info, "Reconnecting…", `Waiting for ${d.name} to answer. Values below are from ${d.at}.`);
+    case "failed": return B("err", I.warn, `Could not connect to ${d.name}.`, "It may be switched off, out of range or busy with another device. Device Center cannot tell which.", cBtn(d) + btBtn());
+    case "btoff": return B("err", I.warn, "Bluetooth is off.", "Nothing was connected. Turn Bluetooth on, then connect.", btBtn());
+    case "nobackend": return B("info", I.info, "Not connected.", `Device Center cannot connect devices on this system. Connect ${d.name} in your Bluetooth settings.`, btBtn());
+    case "down": return B("info", I.info, "You disconnected it at 14:32.", `Device Center does not reconnect it by itself.${then}`, cBtn(d));
+    case "disfailed": return B("err", I.warn, `${d.name} did not disconnect.`, "It is still connected.", fbtn("Try again", fdx(d.id)));
+    case "disconnecting": return B("info", I.info, "Disconnecting…", "Waiting for Bluetooth to confirm.");
+  }
+  if (d.gs === "unread") return B("info", I.info, "Not connected.", "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown.", cBtn(d));
+  if (d.link === "off") return B("info", I.info, "Not connected.", `Last seen ${d.seen}.${then}`, cBtn(d));
+  if (d.link === "stale") return B("warn", I.warn, "Connection lost at 14:29.", `Values below are from then. Turn ${d.name} on or bring them closer, then connect.`, cBtn(d));
+  return "";
+}
+function discRow(d) {
+  if (!FX() || !linkUp(d)) return "";
+  return fr("Disconnect", "Stops using it on this computer. It stays paired.", d.cx === "disconnecting" ? fbusy("Disconnecting…") : fbtn("Disconnect", fdx(d.id), "", `Disconnect ${d.name} from this computer`));
+}
+
+/* ---------- 2. Microphone: the sound system confirms ---------- */
+function pageMicrophone(d) {
+  const m = fv("mic"), live = isLiveish(d), keep = fval("mic.keep", "off").now === "on";
+  if (!live) return fgrp("Microphone", [fr("Mute microphone", "Not connected", fdash), fr("Keep music quality", "Not connected", fdash)], "The microphone can be changed while the device is connected.");
+  if (m === "nosystem") return fgrp("Microphone", [fr("Mute microphone", "This computer's sound system does not let Device Center change it.", fdash), fr("Keep music quality", "Needs WirePlumber. This computer uses PulseAudio.", fdash)]);
+  const now = keep ? ["Music quality", "The headset microphone is off."] : m === "call" ? ["Call quality", "An app is using the headset microphone, so music sounds worse."] : ["Music quality", "No app is using the headset microphone."];
+  const sys = "Waiting for the sound system to confirm…";
+  return fgrp("Microphone", [fr("Sound now", now[1], `<span class="row-value">${now[0]}</span>`),
+      keep ? fr("Mute microphone", "The headset microphone is off while music quality is kept.", fdash) : fr("Mute microphone", "Apps on this computer hear silence from this headset.", ftog("mic.mute", "off", "Mute microphone")),
+      !keep && fmsg("mic.mute", "off", sys, n => n === "on" ? "The sound system did not unmute the microphone. It is still muted." : "The sound system did not mute the microphone. It is still on.")]) +
+    fgrp("When an app wants the microphone", [fr("Keep music quality", "Apps use another microphone of this computer. The headset does not switch to call quality.", ftog("mic.keep", "off", "Keep music quality")),
+      fmsg("mic.keep", "off", sys, n => n === "on" ? "The sound system did not accept the change. Music quality is still kept." : "The sound system did not accept the change. The headset still switches to call quality.")],
+      "This changes this computer only. Phones connected to the headset are not affected.") +
+    (keep && m === "nomic" ? `<div class="banner warn">${I.warn}<span class="grow"><b>This computer has no other microphone.</b> Apps hear nothing from you while music quality is kept.</span></div>` : "");
+}
+
+/* ---------- 3 and 6. Connected devices (the headset confirms) and codec (the sound system confirms) ---------- */
+/* Multipoint per brand, as the guards stand: Sony reports its list and its write is never sent; Bose and some Nothing models can be switched; Soundcore is read only. */
+function pageFConn(d) {
+  const live = isLiveish(d), c = fv("codec.os"), sup = d.id === "xm4", two = fval("mp.two", "on"), off = fv("mp") === "readonly", peers = d.id === "xm4" || d.id === "trip" || d.id === "desk";
+  const host = (n, t, k) => fr(n, "", `<span class="tag ${k}">${t}</span>`);
+  let dev, note = "";
+  if (!peers) dev = [fr("Connect to two devices", `Device Center cannot change this on ${d.model}.`, fdash)];
+  else if (!live) dev = [fr("Connected devices", "Not connected, so the list is not known.", fdash)];
+  else if (sup) {
+    dev = [host("This computer", "Playing", "ok"), host("Work phone", "Connected", "ok"), host("Old tablet", "Not connected", "")];
+    note = "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.";
+  } else if (d.id === "desk") dev = [fr("Connect to two devices", "Device Center only reads this on Soundcore.", '<span class="row-value">On</span>')];
+  else dev = [fr("Connect to two devices", off ? "Turned off for this model until it is checked on a real device." : two.now === "on" ? "Turning it off disconnects the other device." : "The earbuds keep one connection at a time.", off ? '<span class="row-value">On</span>' : ftog("mp.two", "on", "Connect to two devices")),
+      fmsg("mp.two", "on", `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`), fr("Connected devices", "Device Center does not read the list on this model.", fdash)];
+  const list = sup ? ["LDAC", "AAC", "SBC"] : ["AAC", "SBC"], cv = fval("codec", list[0]), cur = list.includes(cv.now) ? cv.now : list[0];
+  const chips = `<span class="chips">${list.map(x => `<button class="chip ${cv.wait === x ? "pending" : ""}" aria-pressed="${x === cur}" ${x === cur ? "" : `data-fx="${fto("codec", cur, x)}"`} ${cv.wait ? "disabled" : ""}>${x}</button>`).join("")}</span>`;
+  const codec = !live ? [fr("Codec", "Not connected", fdash)]
+    : c === "os" ? [fr("Codec", "This system chooses the codec and does not let apps read or change it.", fdash)]
+    : c === "readonly" ? [fr("Codec", "This system chooses the codec. Apps can read it but not change it.", `<span class="row-value">${list[0]}</span>`)]
+    : c === "call" ? [fr("Codec", "Call quality is in use. The music codec can be changed after the call.", '<span class="row-value">mSBC</span>')]
+    : [fr("Codec", "Music stops for a moment when it changes.", chips), fmsg("codec", list[0], `Waiting for the sound system to switch to ${cv.wait}…`, n => `The sound system did not switch. Still on ${n}.`)];
+  return fgrp("Connected devices", dev, note) + fgrp("Sound codec", codec, live && c === "ok" ? "Only codecs that both the device and this computer offer are listed." : "") +
+    fgrp("Address", [row({ title: "Bluetooth address", value: "Hidden", sub: "Shown only on request" })]);
+}
+
+/* ---------- 5. Taps and buttons: the earbuds confirm ---------- */
+const TAPS = { single: ["Tap once", "Play or pause"], double: ["Tap twice", "Next track"], triple: ["Tap three times", "Previous track"], hold: ["Touch and hold", "Noise control"] };
+const TAP_ACTS = ["Play or pause", "Next track", "Previous track", "Volume up", "Volume down", "Noise control", "Voice assistant", "Nothing"];
+function pageTaps(d) {
+  const t = fv("taps"), live = isLiveish(d), side = fv("tapside", "Left"), open = fv("tapopen", ""), key = k => `tap.${side}.${k}`;
+  const all = Object.keys(TAPS).map(k => fval(key(k), TAPS[k][1])), busy = all.some(v => v.wait), locked = !live || t === "off";
+  const rows = Object.keys(TAPS).map((k, i) => {
+    const v = all[i], isOpen = !locked && open === k, shown = t === "unrec" && k === "triple" ? "Unrecognised value (9)" : v.now;
+    return `<div class="row noicon ${locked ? "" : "link"}" ${locked ? "" : `role="button" tabindex="0" aria-expanded="${isOpen}" data-fx="tapopen::${isOpen ? "" : k}:"`}><span class="row-main"><span class="row-title">${TAPS[k][0]}</span>${live ? "" : '<span class="row-sub">Last known</span>'}</span><span class="row-value">${shown}</span>${locked ? "" : I.chev.replace('class="chev"', `class="chev" style="transform:rotate(${isOpen ? 270 : 90}deg)"`)}</div>` +
+      (isOpen ? `<div class="f-pick"><span class="chips">${TAP_ACTS.map(a => `<button class="chip ${v.wait === a ? "pending" : ""}" aria-pressed="${a === shown}" ${a === shown ? "" : `data-fx="${fto(key(k), v.now, a)}"`} ${busy ? "disabled" : ""}>${a}</button>`).join("")}</span></div>` : "") +
+      fmsg(key(k), TAPS[k][1], `Waiting for ${d.name} to confirm ${v.wait}…`, n => `${d.name} did not confirm the change. Still ${n}.`);
+  });
+  return `<div class="group-title" style="display:flex;justify-content:space-between;align-items:center">Touch controls<span class="seg" style="font-family:var(--font);letter-spacing:0">${["Left", "Right"].map(s => `<button class="${s === side ? "on" : ""}" aria-pressed="${s === side}" data-fx="tapside::${s}:">${s}</button>`).join("")}</span></div>
+    <div class="group">${rows.join("")}</div><p class="footnote">${t === "off" ? "Changes are turned off for this model until the command is checked against a second source." : live ? `Each line shows what the ${side.toLowerCase()} earbud last confirmed.` : "Changes are off while not connected."}</p>`;
+}
+
+/* ---------- 10. Pause when an earbud comes out: this app pauses the players on this computer ---------- */
+function pageFEar(d) {
+  const e = fv("ear"), live = isLiveish(d), on = fv("ear.pause", "on") === "on", res = fv("ear.resume", "on") === "on";
+  if (e === "os") return fgrp("On this computer", [fr("Pause when an earbud comes out", "This system does not let apps pause other players.", fdash)]);
+  if (e === "nowear") return fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]);
+  const now = !live ? "Not connected" : e === "out" ? "Right earbud is out. Music was paused at 14:32." : e === "noplayer" ? "Right earbud is out." : e === "unknown" ? "The earbuds have not said whether they are worn. Nothing is paused until they do." : "Both earbuds are in your ears.";
+  return fgrp("On this computer", [
+      fr("Pause when an earbud comes out", now, fsw(on, `ear.pause::${on ? "off" : "on"}:`, "Pause when an earbud comes out")),
+      fr("Resume when it goes back in", "Only music that Device Center paused. Music you paused yourself stays paused.", fsw(on && res, `ear.resume::${res ? "off" : "on"}:`, "Resume when it goes back in", { disabled: !on })),
+      e === "noplayer" && ferr("The earbud came out at 14:32. The player did not pause, so the music may still be playing.")],
+    live ? "A lost connection is never read as an earbud coming out." : "Both settings are kept and work again when the earbuds connect.");
+}
+
+/* ---------- Pages and rows that hold the above ---------- */
+function fRows(d) {
+  if (!FX()) return "";
+  const live = isLiveish(d), m = fv("mic"), codec = d.id === "xm4" ? "LDAC" : "AAC", out = [];
+  if (d.id === "desk") out.push(row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: "Taps and touch and hold, per earbud", link: true, go: "sub:f-taps" }));
+  if (d.id === "gbp" || d.id === "desk") out.push(row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: d.id === "desk" ? "Not read on this model" : "Pause when an earbud comes out", link: true, go: "sub:f-ear" }));
+  if (d.id !== "xm4") out.push(row({ icon: I.link, color: "var(--accent)", title: "Connection", sub: live ? codec : "Not connected", link: true, go: "sub:f-conn" }));
+  out.push(row({ icon: IF.mic, color: "#d9534f", title: "Microphone", sub: !live ? "Not connected" : m === "nosystem" ? "Not available on this computer" : fval("mic.keep", "off").now === "on" ? "Off · keeps music quality" : fval("mic.mute", "off").now === "on" ? "Muted" : m === "call" ? "In use · call quality" : "Not in use", link: true, go: "sub:f-mic" }));
+  return out.join("");
+}
+const pageDesk = d => `${hero(d)}${linkBanner(d)}<div class="group-title">More</div><div class="group">${fRows(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
+  <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+  <p class="footnote">The other settings of this model have no screen yet. They are in the dcx command.</p>`;
+function fSub(d) {
+  if (!FX()) return "";
+  switch (S.sub) {
+    case "f-mic": return pageMicrophone(d);
+    case "f-conn": case "connection": return pageFConn(d);
+    case "f-taps": return pageTaps(d);
+    case "f-ear": case "ear": return d.id === "desk" ? fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]) : pageFEar(d);
+  }
+  return "";
+}
+Object.assign(SUB_TITLE, { "f-mic": "Microphone", "f-conn": "Connection", "f-taps": "Touch Controls", "f-ear": "Ear Detection" });
+
+/* ---------- Settings: tray, login, alerts, shortcuts, command line ---------- */
+function fGeneral() {
+  const t = fv("tray"), l = fv("login.os"), a = fv("alerts"), on = k => fv(k, "on") === "on";
+  return fr("Show in menu bar / system tray", t === "none" ? "This desktop has no tray. On GNOME, the AppIndicator extension adds one." : "Closing the window keeps Device Center running there.", t === "none" ? fdash : fsw(on("s.tray"), `s.tray::${on("s.tray") ? "off" : "on"}:`, "Show in tray")) +
+    fr("Open at login", l === "blocked" ? "Turned off in your system's startup settings. Turn it on there." : "Starts in the tray, with no window.", l === "blocked" ? fdash : ftog("login", "on", "Open at login")) +
+    (l === "blocked" ? "" : fmsg("login", "on", "Waiting for the system to confirm…", n => `The system did not accept the change. Still ${n}.`)) +
+    fr("Low-battery alerts", a === "blocked" ? "Notifications are turned off for Device Center in your system settings." : a === "none" ? "This desktop has no notification service." : "At 20%, 10% and 5%", a === "ok" ? fsw(on("s.alerts"), `s.alerts::${on("s.alerts") ? "off" : "on"}:`, "Low-battery alerts") : fdash);
+}
+function fSettings() {
+  if (!FX()) return "";
+  const k = fv("keys"), s = fv("svc"), keys = x => `<span class="f-keys">${x.map(c => `<kbd>${c}</kbd>`).join("")}</span>`, none = '<span class="row-value">Not set</span>';
+  const A = [["Next listening mode", ["Ctrl", "Alt", "N"]], ["Mute or unmute the microphone", ["Ctrl", "Alt", "M"]], ["Connect or disconnect headphones", ["Ctrl", "Alt", "H"]]];
+  const right = (i) => k === "set" || k === "used" && i !== 1 ? keys(A[i][1]) : k === "record" || k === "used" ? (k === "record" && i === 1 ? '<span class="row-actions"><span class="f-busy">Press the keys…</span>' + fbtn("Cancel", "keys::own:") + "</span>" : fbtn("Set…", "keys::record:")) : k === "own" ? fbtn("Set…", "keys::record:") : none;
+  const rows = k === "os" ? [fr("Shortcuts", "This desktop does not offer global shortcuts to apps. You can bind a dcx command in your desktop's keyboard settings.", fdash)] : [
+    ...A.map((a, i) => fr(a[0], k === "used" && i === 1 ? "Ctrl Alt M is already used by another app. Nothing was set." : "", right(i))),
+    k === "wait" && fwait("Waiting for your desktop. Choose the keys in its window."),
+    k === "refused" && ferr("Your desktop did not set any keys.", "keys:wait:set:refused"),
+    ["ok", "set"].includes(k) && fr("Keys", "Your desktop asks you for the keys and may change them.", fbtn(k === "set" ? "Change…" : "Choose keys…", "keys:wait:set:refused"))];
+  return fgrp("Shortcuts", rows, k === "os" ? "" : "Shortcuts act on the headphones this computer plays to. Connect uses the ones you used last. If there are none, nothing changes and a notification says so.") +
+    fgrp("Command line", [fr("dcx and shortcuts", s === "other" ? "Another Device Center is already running for you. This window uses that one." : s === "failed" ? "Device Center could not open its local connection. dcx cannot change devices while this app runs." : "Go through this app while it runs. Only your user account can use it, and nothing goes over the network.", `<span class="row-value">${s === "failed" ? "Not available" : "Ready"}</span>`)],
+      "Ringing, forgetting a device and other sensitive actions still ask first, naming the device, model, part and effect.");
+}
+
+/* ---------- Tray: quick buttons, the text menu, notifications ---------- */
+function fTrayBtns(d) {
+  if (!FX() || !linkUp(d) || d.gs || !["headphones", "earbuds"].includes(d.cls)) return "";
+  const key = d.id === "xm4" ? "mic.mute" : "mic.mute." + d.id, v = fval(key, "off"), muted = v.now === "on", none = fv("mic") === "nosystem" || d.id === "xm4" && fval("mic.keep", "off").now === "on";
+  return (d.link === "live" ? `<span class="fresh live" role="img" title="Connected" aria-label="Connected"><i></i></span>` : freshness(d, true)) + (none ? "" : `<button class="f-ico ${v.wait ? "pending" : ""}" aria-pressed="${muted}" aria-label="Mute the microphone of ${d.name}" title="${muted ? "Muted. Click to unmute" : "Mute the microphone"}" ${v.wait ? "disabled" : ""} data-fx="${fto(key, v.now, muted ? "off" : "on")}">${muted ? IF.micoff : IF.mic}</button>`) +
+    `<button class="f-ico ${d.cx === "disconnecting" ? "pending" : ""}" aria-label="Disconnect ${d.name}" title="Disconnect" data-fx="${fdx(d.id)}">${IF.unlink}</button>`;
+}
+function fMenu() {
+  const { up, down } = groups(), pct = d => { const k = d.parts.filter(p => p.pct != null && p.key !== "case").map(p => (d.parts.length > 1 ? p.label[0] + " " : "") + p.pct + "%"); return k.length ? k.join(" · ") : "—"; };
+  return `<div class="f-menu" role="menu">${up.filter(d => ["headphones", "earbuds"].includes(d.cls)).map(d => `<div class="h" role="menuitem"><span>${d.name}</span><span>${pct(d)}</span></div>${(d.modes || []).map(m => `<div class="${m === d.mode ? "on" : ""}" role="menuitemradio" aria-checked="${m === d.mode}">${MODE_LABEL[m]}</div>`).join("")}<div role="menuitem">Mute microphone</div><div role="menuitem">Disconnect</div>`).join("<hr>")}<hr>
+    ${down.map(d => `<div class="h" role="menuitem"><span>Connect ${d.name}</span></div>`).join("")}<hr><div class="h" role="menuitem">Open Device Center</div><div class="h" role="menuitem">Settings…</div><div class="h" role="menuitem">Quit</div></div>`;
+}
+const TOASTS = {
+  low: [I.battery, "var(--red)", "Studio Cans battery is low", "10% left, reported at 14:32."],
+  lowbud: [I.battery, "var(--red)", "Galaxy Buds Pro: left earbud battery is low", "5% left, reported at 14:32."],
+  paused: [I.ear, "#14a3b8", "Music paused", "The right earbud of Galaxy Buds Pro came out."],
+  mode: [I.sound, "var(--accent)", "Studio Cans: Ambient Sound", "Confirmed by the headphones."],
+  modefail: [I.warn, "var(--orange)", "Studio Cans did not confirm the change", "Still on Noise Cancelling."],
+  nodev: [I.link, "var(--orange)", "No headphones connected", "The shortcut changed nothing."],
+  background: [I.info, "var(--accent)", "Device Center is still running", "Open or quit it from the tray. Settings has a switch for this."]
+};
+function fToast() {
+  const t = FX() && TOASTS[fv("toast", "")];
+  return t ? `<div class="f-toast" role="status"><span class="row-icon" style="--c:${t[1]}">${t[0]}</span><span><small>Device Center</small><b>${t[2]}</b>${t[3]}</span></div>` : "";
+}
+function fxRun(s) {
+  const [k, wait, ok, bad] = s.split(":"); clearTimeout(S.fTimer);
+  if (!wait) { S.f[k] = ok; return render(); }
+  S.f[k] = wait; render();
+  S.fTimer = setTimeout(() => { S.f[k] = S.mock.write === "none" ? bad : ok; render(); }, S.mock.write === "none" ? 2500 : S.mock.write === "slow" ? 2200 : 900);
+}
+
+/* Every new state by name: the "Show a state" list in the panel, or #scene=<name> in the address. */
+const X = { view: "device", dev: "xm4" }, G = { view: "device", dev: "gbp" }, FE = { view: "device", dev: "fe" }, DK = { view: "device", dev: "desk" }, TC = { view: "device", dev: "trip" }, SET = { view: "settings" };
+const SCENES = {
+  "Connect and disconnect": {
+    "connect-home": ["Home, not connected: Connect", { view: "home" }], "connect": ["Not connected: Connect", FE], "connect-lost": ["Connection lost: Connect", { ...X, mock: { link: "stale" } }], "connect-unread": ["Nothing read yet: Connect", { ...G, mock: { glink: "off" } }],
+    "connect-wait": ["Connecting", { ...FE, f: { "conn.fe": "connecting" } }], "connect-home-wait": ["Home, connecting", { view: "home", f: { "conn.fe": "connecting" } }], "connect-failed": ["Did not connect", { ...FE, f: { "conn.fe": "failed" } }], "connect-home-failed": ["Home, did not connect", { view: "home", f: { "conn.fe": "failed" } }], "connect-btoff": ["Refused: Bluetooth is off", { ...FE, f: { "conn.fe": "btoff" } }],
+    "connect-os": ["Not possible on this system", { ...FE, f: { "conn.fe": "nobackend" } }], "disconnect": ["Connected: Disconnect", X], "disconnect-wait": ["Disconnecting", { ...X, f: { "conn.xm4": "disconnecting" } }], "disconnect-failed": ["Did not disconnect", { ...X, f: { "conn.xm4": "disfailed" } }], "disconnected": ["You disconnected it", { ...X, f: { "conn.xm4": "down" } }] },
+  "Tray, alerts and login": {
+    "tray": ["Tray popover with quick buttons", { view: "home" }], "tray-call": ["Tray, microphone muted", { view: "home", f: { mic: "call", "mic.mute": "on" } }], "tray-menu": ["Tray as a text menu (some Linux desktops)", { view: "home", f: { tray: "menu" } }], "alert-low": ["Alert: headphones low", { view: "home", f: { toast: "low" } }], "alert-bud": ["Alert: one earbud low", { view: "home", f: { toast: "lowbud" } }],
+    "background": ["First time the window closes to the tray", { view: "home", f: { toast: "background" } }], "settings": ["Settings", SET], "tray-none": ["Desktop has no tray", { ...SET, f: { tray: "none" } }], "login-wait": ["Open at login, waiting", { ...SET, f: { login: "on>off" } }], "login-failed": ["Open at login, refused", { ...SET, f: { login: "on!off" } }], "login-blocked": ["Open at login, blocked by the system", { ...SET, f: { "login.os": "blocked" } }],
+    "alerts-blocked": ["Alerts blocked by the system", { ...SET, f: { alerts: "blocked" } }], "alerts-none": ["No notification service", { ...SET, f: { alerts: "none" } }] },
+  "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }]]
+    .map(([id, l, f]) => [id, [l, { ...X, sub: "f-mic", f }]]).concat([["mic-off", ["Not connected", { ...FE, sub: "f-mic" }]]])),
+  "Connected devices": { "devices": ["List, read only (Sony)", { ...X, sub: "connection" }], "devices-switch": ["Two devices: on (Bose)", { ...TC, sub: "f-conn" }], "devices-single": ["Two devices: off", { ...TC, sub: "f-conn", f: { "mp.two": "off" } }], "devices-wait": ["Change waiting", { ...TC, sub: "f-conn", f: { "mp.two": "on>off" } }], "devices-failed": ["Change not confirmed", { ...TC, sub: "f-conn", f: { "mp.two": "on!off" } }],
+    "devices-off": ["Change turned off for this model", { ...TC, sub: "f-conn", f: { mp: "readonly" } }], "devices-read": ["Read only (Soundcore)", { ...DK, sub: "f-conn" }], "devices-model": ["Not on this model", { ...G, sub: "f-conn" }], "devices-nc": ["Not connected", { ...X, sub: "connection", f: { "conn.xm4": "down" } }] },
+  "Codec": Object.fromEntries([["codec", "Choose", {}], ["codec-wait", "Switching", { codec: "LDAC>AAC" }], ["codec-done", "Switched to AAC", { codec: "AAC" }], ["codec-refused", "Refused", { codec: "LDAC!AAC" }], ["codec-call", "During a call", { "codec.os": "call" }], ["codec-read", "This system: read only", { "codec.os": "readonly" }], ["codec-os", "This system: not available", { "codec.os": "os" }]].map(([id, l, f]) => [id, [l, { ...X, sub: "connection", f }]])),
+  "Taps and buttons": { "taps": ["Current actions", { ...DK, sub: "f-taps" }], "taps-open": ["Choosing an action", { ...DK, sub: "f-taps", f: { tapopen: "double" } }], "taps-wait": ["Change waiting", { ...DK, sub: "f-taps", f: { tapopen: "double", "tap.Left.double": "Next track>Volume up" } }], "taps-failed": ["Change not confirmed", { ...DK, sub: "f-taps", f: { "tap.Left.double": "Next track!Volume up" } }], "taps-unrec": ["Unrecognised action", { ...DK, sub: "f-taps", f: { taps: "unrec" } }],
+    "taps-off": ["Changes turned off (no second source)", { ...DK, sub: "f-taps", f: { taps: "off" } }], "taps-nc": ["Not connected", { ...DK, sub: "f-taps", f: { "conn.desk": "down" } }], "taps-model": ["Not on this model", { ...X, sub: "controls" }], "desk": ["The earbuds' page", DK] },
+  "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
+    .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
+  "Shortcuts and command line": { "keys": ["None set", SET], "keys-wait": ["Desktop is asking", { ...SET, f: { keys: "wait" } }], "keys-set": ["Set", { ...SET, f: { keys: "set" } }], "keys-refused": ["Desktop refused", { ...SET, f: { keys: "refused" } }], "keys-own": ["Windows and macOS: set one", { ...SET, f: { keys: "own" } }], "keys-record": ["Windows and macOS: press the keys", { ...SET, f: { keys: "record" } }], "keys-used": ["Keys already in use", { ...SET, f: { keys: "used" } }], "keys-os": ["Not offered by this desktop", { ...SET, f: { keys: "os" } }],
+    "keys-done": ["Shortcut result", { view: "home", f: { toast: "mode" } }], "keys-failed": ["Shortcut not confirmed", { view: "home", f: { toast: "modefail" } }], "keys-nodev": ["Shortcut with nothing connected", { view: "home", f: { toast: "nodev" } }], "dcx-other": ["Already running", { ...SET, f: { svc: "other" } }], "dcx-failed": ["Local connection failed", { ...SET, f: { svc: "failed" } }] }
+};
+function applyScene(id) {
+  const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
+  const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = null;
+  Object.assign(S, { view: o.view, dev: o.dev || null, sub: o.sub || null, f: { ...(o.f || {}) }, scrolled: false });
+  Object.assign(S.mock, { feat: "on", scene: id, link: "live", glink: "live" }, o.mock);
+  for (const k of ["feat", "scene", "link", "glink"]) document.getElementById("m-" + k).value = S.mock[k];
+}
+document.getElementById("m-scene").innerHTML = '<option value="">Choose a state…</option>' + Object.entries(SCENES).map(([g, x]) => `<optgroup label="${g}">${Object.entries(x).map(([id, [l]]) => `<option value="${id}">${l}</option>`).join("")}</optgroup>`).join("");
+document.getElementById("m-scene").addEventListener("change", e => { applyScene(e.target.value); document.getElementById("content").scrollTop = 0; render(); });
+
 /* ---------- Writes: pending until the device confirms (rule A5) ---------- */
 function write(dev, field, value) {
   const prev = D[dev][field];
@@ -1472,8 +1772,9 @@ function write(dev, field, value) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-bt],[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear]");
+  const t = e.target.closest("[data-bt],[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear],[data-fx]");
   if (!t) return;
+  if (t.dataset.fx) return fxRun(t.dataset.fx);
   if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);
   if (t.dataset.appear) { S.appearance = t.dataset.appear; return render(); }
@@ -1529,10 +1830,11 @@ document.getElementById("content").addEventListener("scroll", e => {
   if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
 });
 document.getElementById("m-add").innerHTML = ADD_STATES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-for (const k of ["theme", "blur", "win", "chrome", "devices", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {
+for (const k of ["feat", "theme", "blur", "win", "chrome", "devices", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {
   document.getElementById("m-" + k).addEventListener("change", e => {
     S.mock[k] = e.target.value; S.pending = null;
     if (k === "add") { clearTimeout(S.addTimer); S.addTimer = null; S.addTarget = null; S.view = "add"; S.sub = null; }
+    if (k === "feat") { clearTimeout(S.fTimer); S.f = {}; S.mock.scene = document.getElementById("m-scene").value = ""; if (S.mock.feat === "off") { S.view = "home"; S.sub = null; } }
     if (k === "devices") { S.view = "home"; S.sub = null; }
     if (k === "link" && e.target.value === "connecting") { S.view = "device"; S.dev = "xm4"; S.sub = null; }
     if (["glink", "gwear", "gread", "gmodel"].includes(k) && !(S.view === "device" && S.dev === "gbp")) { S.view = "device"; S.dev = "gbp"; S.sub = null; }
@@ -1551,6 +1853,7 @@ for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   else if (k === "shot") document.body.dataset.shot = "1";
   else if (k === "skt") { document.body.dataset.skt = v; document.body.style.setProperty("--sk-t", v); } // review aid: freeze the sweep at v (0 to 1)
   else if (k === "focus") focusAid = v;   // review aid: #focus=<css selector> puts keyboard focus on that element after the first draw
+  else if (k === "scene") applyScene(v);   // a proposed feature state by name: #scene=connect-wait
   else if (k === "gmode") D.gbp.mode = v;
   else if (k === "pend") { const [f, val, state] = v.split("|"), value = JSON.parse(val); S.pending = { dev: "gbp", field: f, value, prev: D.gbp[f], prevLabel: gval(f, D.gbp[f]), state };
     if (state === "refused") S.pending.msg = "Each earbud needs at least one mode. Device Center did not send this change."; }
