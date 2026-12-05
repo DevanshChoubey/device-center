@@ -33,6 +33,11 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 - OnePlus and Realme earbuds are sent only commands from a checked list, each confirmed by a source other than
   BudsLink. Ringing, firmware update, unpairing and ear scans are refused (`docs/oppo-id-audit.md`).
 
+### Fixed
+
+- Linux: the window now has the ID its desktop file names, so the desktop can show the app's name and icon for it.
+- The `.deb` now installs the libraries the app needs to start on X11.
+
 ## 0.1.6
 
 ### Added
