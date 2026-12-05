@@ -20,7 +20,8 @@ pub const AUDIO_ONLY: &str = "Windows lets apps connect only Bluetooth audio dev
 /// `BluetoothMajorClass::AudioVideo`.
 ///
 /// derived-doc: <https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothmajorclass>
-/// (read 2026-12-06): Miscellaneous 0, Computer 1, Phone 2, `NetworkAccessPoint` 3, `AudioVideo` 4.
+/// (read 2026-12-06): Miscellaneous 0, Computer 1, Phone 2, `NetworkAccessPoint` 3, `AudioVideo` 4,
+/// Peripheral 5, Imaging 6, Wearable 7, Toy 8, Health 9.
 const MAJOR_AUDIO_VIDEO: i32 = 4;
 
 /// One Core Audio endpoint (render or capture, in any state), as the matching needs it: the
@@ -62,11 +63,16 @@ pub fn plan(container: u128, endpoints: Vec<AudioEndpoint>) -> Plan {
     out
 }
 
-/// Whether a device with this major class may be an audio device. An unread class (`None`) is not
-/// taken as "not audio": that would be a guess.
+/// `BluetoothMajorClass::Miscellaneous`, which is also what a class Windows has not read looks
+/// like (see [`MAJOR_AUDIO_VIDEO`] for the source).
+const MAJOR_MISCELLANEOUS: i32 = 0;
+
+/// Whether a device with this major class may be an audio device. An unread class (`None`) and
+/// Miscellaneous (0, which an unknown class reads as) are not taken as "not audio": that would be
+/// a guess.
 #[must_use]
 pub fn may_be_audio(major_class: Option<i32>) -> bool {
-    major_class.is_none_or(|major| major == MAJOR_AUDIO_VIDEO)
+    major_class.is_none_or(|major| major == MAJOR_AUDIO_VIDEO || major == MAJOR_MISCELLANEOUS)
 }
 
 /// What the answers of the filters (`sent`, one per filter of the [`Plan`]) mean for the request.
@@ -74,7 +80,7 @@ pub fn may_be_audio(major_class: Option<i32>) -> bool {
 /// One filter that took the property is enough: the driver made its attempt, and the OS event
 /// will say whether it worked. With no filter at all, the device is refused as
 /// [`WinError::NotAudio`] only when nothing hints that it is one: no endpoint of it was found,
-/// and its class is read and is not audio. Otherwise Windows has lost track of its audio side
+/// and its class is read and is neither audio nor Miscellaneous. Otherwise Windows has lost track of its audio side
 /// ([`WinError::NoAudioEndpoint`]).
 ///
 /// # Errors
@@ -149,11 +155,14 @@ mod tests {
 
     #[test]
     fn only_a_read_class_that_is_not_audio_says_not_audio() {
-        // derived-doc: BluetoothMajorClass (see MAJOR_AUDIO_VIDEO): AudioVideo 4, Wearable 7.
+        // derived-doc: BluetoothMajorClass (see MAJOR_AUDIO_VIDEO): Miscellaneous 0, Phone 2,
+        // AudioVideo 4, Peripheral 5, Wearable 7.
         assert!(may_be_audio(Some(4)));
         assert!(may_be_audio(None));
+        assert!(may_be_audio(Some(0)), "0 is also an unread class");
         assert!(!may_be_audio(Some(7)));
-        assert!(!may_be_audio(Some(0)));
+        assert!(!may_be_audio(Some(5)));
+        assert!(!may_be_audio(Some(2)));
     }
 
     #[test]

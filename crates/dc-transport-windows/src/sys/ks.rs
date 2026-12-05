@@ -8,11 +8,13 @@
 //! first connector, the part it is connected to, and that part's topology: the filter's device id.
 //! For each filter of the device, `IKsControl::KsProperty` gets `KSPROPSETID_BtAudio` with
 //! `KSPROPERTY_ONESHOT_RECONNECT` or `KSPROPERTY_ONESHOT_DISCONNECT`, no value
-//! (derived-doc: <https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/ksproperty-oneshot-reconnect>,
-//! `.../ksproperty-oneshot-disconnect` and `.../ksproperty-bluetooth-audio` (Windows 7 and later,
-//! a filter property, Get, `NULL` value); `KSPROPSETID_BtAudio` is
-//! `7FA06C40-B8F6-4C7E-8556-E8C33A12E54D` in Ksmedia.h; all read 2026-12-06). The constants come
-//! from the `windows` crate, which generates them from the same header.
+//! (derived-doc: <https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/ksproperty-oneshot-reconnect>
+//! and `.../ksproperty-oneshot-disconnect`, read 2026-12-06: Windows 7 and later, Get only, a
+//! filter property, `KSPROPERTY` descriptor, `NULL` value). The set id and property ids come from
+//! the `windows` crate 0.62.2, generated from Ksmedia.h: `KSPROPSETID_BtAudio`
+//! `7fa06c40-b8f6-4c7e-8556-e8c33a12e54d`, `KSPROPERTY_ONESHOT_RECONNECT` 0,
+//! `KSPROPERTY_ONESHOT_DISCONNECT` 1 (`src/Windows/Win32/Media/KernelStreaming/mod.rs:5470-5471`
+//! and `:6362`, read 2026-12-06).
 //!
 //! Runs on a blocking thread (every call here blocks). Not reached by tests (rule E5); the
 //! hardware checklist covers it.

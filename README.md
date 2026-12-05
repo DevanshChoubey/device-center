@@ -148,7 +148,7 @@ the code is tested without a device.
 
 ## Using `dcx` (command line)
 
-`dcx` is the command-line front end (Linux only for now). While the desktop app runs, `dcx`
+`dcx` is the command-line front end (`dcx.exe` on Windows; Windows and macOS are unverified until tested on hardware). While the desktop app runs, `dcx`
 asks it instead of Bluetooth, except for `scan`, `pair`, `record`, `--trace-frames` and `--replay`; both
 must be the same version. Stop any other program that holds the headphones' control channel first (for
 example `systemctl --user stop sonyd`).

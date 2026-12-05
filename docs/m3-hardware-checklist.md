@@ -135,10 +135,10 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   anyway. (2) `.\dcx.exe connect <id>` brings it back, again only once Windows reports it, and
   music plays through it. (3) The same from the app: Disconnect on the XM4 page, then Connect on
   its card; the page never shows it connected or disconnected before the Bluetooth settings do.
+  The XM4 must never get "Windows lets apps connect only Bluetooth audio devices".
   (4) Optional, with a paired device that is not an audio device (a phone, a mouse):
   `.\dcx.exe connect <id>` must say "Windows lets apps connect only Bluetooth audio devices"
-  and change nothing. (5) Optional: with Bluetooth access for apps turned off in Settings >
-  Privacy & security, Connect must say "Device Center is not allowed to use Bluetooth."
+  and change nothing.
 - **W-12 Galaxy Buds Pro** (optional, if paired here). `.\dcx.exe status <id>` shows the model,
   the battery of each earbud and the case, and noise control, as on Linux; `.\dcx.exe set <id>
   noise-control anc` prints confirmed only when the earbuds report the change.
@@ -191,7 +191,10 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   XM4's Bluetooth link and Connect opens it again, each shown only once macOS reports it (the
   Bluetooth menu's state). Record whether audio comes back on its own after Connect (macOS
   opens the link; the headphones choose their profiles). Any paired device can be tried on
-  macOS, not only audio ones. Optional: with Device Center's Bluetooth access turned off in
+  macOS, not only audio ones. The calls run off the IOBluetooth thread: record any connect or
+  disconnect that never returns (`dcx` still waiting after 30 s), and check that during a
+  connect to a switched-off XM4 (about 5 s) another device's connect or disconnect still shows
+  up in `dcx list`. Optional: with Device Center's Bluetooth access turned off in
   System Settings > Privacy & Security > Bluetooth, Connect must say "Device Center is not
   allowed to use Bluetooth."
 - **M-15 Galaxy Buds Pro** (optional). As W-12.

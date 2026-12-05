@@ -4,9 +4,13 @@
 //! (or down) or the attempt failed, after the page timeout at worst (derived-doc: objc2-io-bluetooth
 //! 0.3.2 `IOBluetoothDevice.rs:743-828`, Apple's header text, read 2026-12-06). So they run on a
 //! blocking thread of the runtime `start` captured, never on the `dc-iobluetooth` thread, whose
-//! run loop delivers the connection events that confirm the change. The device object is made,
-//! used and dropped on that blocking thread, inside one autorelease pool, and never crosses
-//! threads.
+//! run loop delivers the connection events that confirm the change. The device is looked up,
+//! used and released on that blocking thread, inside one autorelease pool. IOBluetooth may hand
+//! back the same shared device object the run-loop thread uses (`open.rs`, `notify.rs`); Apple
+//! does not document whether these two calls are safe off its thread, so the hardware checks
+//! (M-14) watch for a call that never returns and for events that stop meanwhile. The
+//! alternative, `openConnection:` with a target on the run-loop thread, keeps every IOBluetooth
+//! call on one thread but needs a delegate class; it is the fallback if M-14 fails.
 //!
 //! A call's answer only says what macOS did with the attempt; the manager waits for the connection
 //! event (rule A5).

@@ -251,6 +251,26 @@ async fn a_connect_the_os_accepted_but_never_reported_is_not_confirmed() {
     assert_eq!(t.link_calls(), vec![(true, 0)]);
 }
 
+// Ruling (b), point 2: a call that is still running at the manager's limit (macOS
+// `openConnection` blocks) ends the request unconfirmed; nothing waits past it.
+#[tokio::test(start_paused = true)]
+async fn a_connect_call_still_running_at_the_limit_is_not_confirmed() {
+    let t = scripted();
+    t.inner.set_connected(false);
+    t.link_hangs.store(true, Ordering::SeqCst);
+    let mut h = start(t.clone());
+    let s = h.until("listed", |d| d.len() == 1).await.remove(0);
+    let ticket = h.manager().connect(&s.id);
+    asked(&t).await;
+    sleep(Duration::from_secs(29)).await;
+    assert!(unanswered(&ticket));
+    assert_eq!(
+        answer(&ticket).await,
+        Err(ApiError::LinkNotConfirmed { connected: true })
+    );
+    assert!(not_connected(&h.devices()[0]));
+}
+
 // G119: Windows refuses a device that is not an audio device, for connect and disconnect alike,
 // with the reason the app keys its banner on.
 #[tokio::test(start_paused = true)]
