@@ -21,7 +21,7 @@
 )]
 
 #[cfg(unix)]
-use std::io::Read as _;
+use std::io::{BufRead as _, Read as _};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Child;
@@ -458,23 +458,51 @@ fn record_writes_a_replayable_fixture_with_address_and_name_replaced() {
     assert!(stdout(&out).contains("72%  read "));
 }
 
+/// Reads what the child prints, and interrupts it once `shown` is true of the text so far. After
+/// a minute it is interrupted anyway, and the caller's assertions say what is missing.
+#[cfg(unix)]
+fn interrupt_after(
+    child: &mut std::process::Child,
+    shown: impl Fn(&str) -> bool,
+) -> (std::process::ExitStatus, String) {
+    let stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+    let (send, lines) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in stdout.lines() {
+            if send.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut text = String::new();
+    while !shown(&text) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(line) = lines.recv_timeout(left) else {
+            break;
+        };
+        text.push_str(&line);
+        text.push('\n');
+    }
+    interrupt(child);
+    let status = child.wait().unwrap();
+    for line in lines {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    reader.join().unwrap();
+    (status, text)
+}
+
 #[cfg(unix)]
 #[test]
 fn watch_prints_changes_until_interrupted() {
     let env = Env::new();
     let fixture = env.fixture("init.txt", INIT);
     let mut child = spawn(&env, &["--replay", path(&fixture), "watch", "Studio Cans"]);
-    let mut stdout = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        stdout.read_to_string(&mut text).unwrap();
-        text
+    let (status, text) = interrupt_after(&mut child, |text| {
+        text.contains("72%  read ") && text.contains("Noise Cancelling")
     });
-    // Init takes 120 ms of fixture time; give it ample real time, then stop.
-    std::thread::sleep(Duration::from_secs(2));
-    interrupt(&child);
-    let status = child.wait().unwrap();
-    let text = reader.join().unwrap();
     eprintln!("{text}");
     assert_eq!(status.code(), Some(0));
     assert!(text.contains("Ctrl-C"), "{text}");
@@ -2138,16 +2166,12 @@ fn json_watch_prints_the_whole_device_on_each_line() {
     let fixture = env.fixture("xm4.txt", INIT);
     let args = ["--replay", path(&fixture), "--json", "watch", "Studio Cans"];
     let mut child = spawn(&env, &args);
-    let mut out = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        out.read_to_string(&mut text).unwrap();
-        text
+    let (status, text) = interrupt_after(&mut child, |text| {
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .any(|l| l["device"]["readings"]["battery"]["value"]["percent"] == 72)
     });
-    std::thread::sleep(Duration::from_secs(2));
-    interrupt(&child);
-    assert_eq!(child.wait().unwrap().code(), Some(0));
-    let text = reader.join().unwrap();
+    assert_eq!(status.code(), Some(0));
     let lines: Vec<serde_json::Value> = text
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())

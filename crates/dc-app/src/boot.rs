@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
+use dc_api::control::{Listener, Show};
 use dc_api::{DeviceManager, ManagerConfig, Repaint, load_or_create_id_key};
 use dc_core::Clock;
 
@@ -18,8 +19,9 @@ pub const REPLAY_ID_KEY: [u8; 32] = [0; 32];
 
 /// Where the devices come from.
 pub enum Source {
-    /// The operating system's Bluetooth stack.
-    System,
+    /// The operating system's Bluetooth stack. With a listener, `dcx` can ask this app; the
+    /// callback brings the window to the front.
+    System(Option<(Listener, Show)>),
     /// Recorded sessions, one fixture file per device.
     #[cfg(feature = "replay")]
     Replay(Vec<PathBuf>),
@@ -120,10 +122,16 @@ fn build(
     data_dir: DataDir,
 ) -> Result<DeviceManager, String> {
     match source {
-        Source::System => {
+        Source::System(control) => {
             let key = load_or_create_id_key(&data_dir()?).map_err(|e| e.to_string())?;
-            DeviceManager::start_system(clock, repaint, ManagerConfig::new(key))
-                .map_err(|e| format!("device-center could not start: {e}"))
+            // When this fails the listener is dropped: the app holds no device, so `dcx` is free
+            // to use Bluetooth itself.
+            let manager = DeviceManager::start_system(clock, repaint, ManagerConfig::new(key))
+                .map_err(|e| format!("device-center could not start: {e}"))?;
+            if let Some((listener, show)) = control {
+                manager.serve(listener, show);
+            }
+            Ok(manager)
         }
         #[cfg(feature = "replay")]
         Source::Replay(paths) => replay(&paths, clock, repaint),

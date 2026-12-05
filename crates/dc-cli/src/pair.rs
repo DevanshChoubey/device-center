@@ -256,7 +256,7 @@ fn adapter_notice(adapter: &AdapterView) -> Option<String> {
 /// Runs `dcx scan` on a small runtime of its own; the manager runs on its own threads.
 pub(crate) fn scan(app: &App, seconds: u64, all: bool) -> Result<u8, Failure> {
     block_on(run_scan(
-        &app.manager,
+        app.own()?,
         seconds,
         all,
         &mut StdTerminal::default(),
@@ -265,7 +265,7 @@ pub(crate) fn scan(app: &App, seconds: u64, all: bool) -> Result<u8, Failure> {
 
 /// Runs `dcx pair` on a small runtime of its own.
 pub(crate) fn pair(app: &App, target: &str) -> Result<u8, Failure> {
-    block_on(run_pair(&app.manager, target, &mut StdTerminal::default()))
+    block_on(run_pair(app.own()?, target, &mut StdTerminal::default()))
 }
 
 fn block_on(f: impl Future<Output = u8>) -> Result<u8, Failure> {

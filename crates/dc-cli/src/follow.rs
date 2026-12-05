@@ -128,7 +128,9 @@ fn watch_json(app: &App, query: &str) -> Result<u8, Failure> {
     let id = find(app, query)?.id;
     let mut last = String::new();
     while !interrupted.load(Ordering::SeqCst) {
-        let Some(now) = app.device(id) else {
+        let now = app.device(id);
+        app.still_there()?;
+        let Some(now) = now else {
             say(&json::removed(id))?;
             break;
         };
@@ -189,7 +191,7 @@ fn follow(
     let s = find(app, query)?;
     let mut recording = record
         .map(|p| {
-            let protocol = app.manager.protocol_header(&s.id);
+            let protocol = app.own()?.protocol_header(&s.id);
             Recording::create(p, &s, app.recorded_from, protocol)
         })
         .transpose()?;
@@ -215,7 +217,9 @@ fn follow(
                 rec.take(s.id, &r)?;
             }
         }
-        let Some(now) = app.device(s.id) else {
+        let now = app.device(s.id);
+        app.still_there()?;
+        let Some(now) = now else {
             say("The device is no longer paired.")?;
             break;
         };

@@ -121,7 +121,7 @@ pub enum ChargeState {
 }
 
 /// Active noise reduction on the `QuietComfort` 35 family.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AnrMode {
     /// Off.
     Off,
@@ -157,7 +157,7 @@ impl AnrMode {
 }
 
 /// Noise-cancelling level and switch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cnc {
     /// Level, 0 to the model's maximum.
     pub level: u8,
@@ -166,7 +166,7 @@ pub struct Cnc {
 }
 
 /// One equalizer band as reported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EqBand {
     /// Lowest gain.
     pub min: i8,
@@ -177,7 +177,7 @@ pub struct EqBand {
 }
 
 /// Spatial audio (`boseBudsDevice.js:763-774`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SpatialMode {
     /// 0.
     Off,
@@ -201,7 +201,7 @@ impl SpatialMode {
 }
 
 /// Sidetone level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Sidetone {
     /// Off.
     Off,
@@ -242,7 +242,7 @@ impl Sidetone {
 }
 
 /// A voice-prompt language (`VoicePrompt`, `boseBudsConfig.js:103-127`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Language {
     /// 0x00.
     EnglishUk,
@@ -370,7 +370,7 @@ impl Language {
 }
 
 /// Voice prompts as the device reports them (`_parseVoicePrompt` :1037-1057).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct VoicePrompts {
     /// Prompts on (bit 5 of byte 0).
     pub enabled: bool,

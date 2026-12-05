@@ -13,7 +13,7 @@ use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
 
 /// The readings only the Melomania A100 has.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CambridgeReadings {
     /// The noise control mode. The earbuds can be told to change it but never say which one is on,
     /// and their touch controls change it too, so this is always `Unsupported`.
@@ -23,7 +23,7 @@ pub struct CambridgeReadings {
 }
 
 /// A setting a front end can ask the earbuds to change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CambridgeSetting {
     /// Set the noise control mode.
     NoiseControl(NoiseControl),

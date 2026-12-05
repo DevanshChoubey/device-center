@@ -54,7 +54,7 @@ pub enum EqError {
 
 /// The equalizer presets, in upstream's order (`EqPresets`, `soundcoreConfig.js:194-217`). The
 /// same list serves the `HearID` favourite genre.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum EqPreset {
     /// Soundcore Signature (id 0).
     SoundcoreSignature,
@@ -207,7 +207,7 @@ impl EqPreset {
 }
 
 /// Which `HearID` curve is active (`HearIdType`, `soundcoreConfig.js:180-184`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HearIdKind {
     /// The initial test result (0).
     Initial,
@@ -231,7 +231,7 @@ impl HearIdKind {
 }
 
 /// What the equalizer is set to (`equalizerMode` and `equalizerInfo`, `:254-272`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EqState {
     /// One of the presets (or an id the table lacks).
     Preset(EqPreset),

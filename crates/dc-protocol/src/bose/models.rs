@@ -53,7 +53,7 @@ pub struct SidetoneValues {
 }
 
 /// A named equalizer preset (client-side band sets, never sent as such).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EqPreset {
     /// `flat`.
     Flat,

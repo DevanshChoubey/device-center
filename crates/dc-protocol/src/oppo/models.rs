@@ -15,7 +15,7 @@ use dc_core::Brand;
 pub const FAMILY_LABEL: &str = "OPPO, OnePlus or Realme earbuds";
 
 /// An ANC strength.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AncLevel {
     /// Chosen by the earbuds.
     Auto,
@@ -28,7 +28,7 @@ pub enum AncLevel {
 }
 
 /// A noise control mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NoiseMode {
     /// Noise control off.
     Off,
@@ -44,7 +44,7 @@ pub enum NoiseMode {
 }
 
 /// An equaliser preset. The ids are the model's own (`eqPreset` in each config).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum OppoEqPreset {
     /// `originalSound` ("Balanced").
     Balanced,
@@ -64,7 +64,7 @@ pub enum OppoEqPreset {
 ///
 /// `FindMyPhone` (`0x26`) is not here: it makes the phone ring, so it is a sensitive action and
 /// is left out of this port (owner ruling 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Feature {
     /// In-ear detection (`04`).
     InEarDetection,

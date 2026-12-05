@@ -357,3 +357,25 @@ async fn when_the_link_ends_nothing_stays_current_or_waiting() {
         assert!(matches!(&part.reading, Reading::Value { freshness, .. } if stale(freshness)));
     }
 }
+
+/// `dcx` reads the app's snapshots and sends it settings over the local connection, as JSON.
+#[tokio::test(start_paused = true)]
+async fn a_snapshot_and_its_settings_survive_json() {
+    let e = connect(&[(0, ASK), (10, ON), (20, BATTERY)]).await;
+    assert_eq!(e.levels(), [Some(98), Some(100), Some(78)]);
+    assert!(matches!(
+        e.mono(),
+        Reading::Value {
+            value: WriteState::Confirmed(true),
+            ..
+        }
+    ));
+    let s = e.state.borrow().clone();
+    let json = serde_json::to_string(&s).unwrap();
+    assert_eq!(serde_json::from_str::<DeviceSnapshot>(&json).unwrap(), s);
+    for setting in [SET_MONO, SET_ANC, SET_OFF] {
+        let json = serde_json::to_string(&setting).unwrap();
+        assert_eq!(serde_json::from_str::<Setting>(&json).unwrap(), setting);
+    }
+    e.check();
+}

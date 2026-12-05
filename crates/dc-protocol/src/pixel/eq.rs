@@ -13,8 +13,23 @@
 use super::messages::MessageError;
 
 /// Five EQ band gains, each finite and -6 to 6 dB.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "[u32; 5]", try_from = "[u32; 5]")]
 pub struct EqBands([u32; 5]);
+
+impl From<EqBands> for [u32; 5] {
+    fn from(bands: EqBands) -> Self {
+        bands.0
+    }
+}
+
+impl TryFrom<[u32; 5]> for EqBands {
+    type Error = MessageError;
+
+    fn try_from(bits: [u32; 5]) -> Result<Self, Self::Error> {
+        Self::from_bits(bits)
+    }
+}
 
 impl EqBands {
     /// Bands of whole decibels, or `None` when any gain is outside -6 to 6.

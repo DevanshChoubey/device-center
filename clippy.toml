@@ -10,3 +10,13 @@ allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-print-in-tests = true
 doc-valid-idents = ["BudsLink", "BlueZ", "WinRT", "IOBluetooth", "RFCOMM", "L2CAP", "D-Bus", "egui", "eframe", "EQ", "ANC", "AirPods", "device-center", ".."]
+# No network (rule D6): `dcx` reaches the app through a Unix socket.
+disallowed-types = [
+    "std::net::TcpListener",
+    "std::net::TcpStream",
+    "std::net::UdpSocket",
+    { path = "tokio::net::TcpListener", allow-invalid = true },
+    { path = "tokio::net::TcpSocket", allow-invalid = true },
+    { path = "tokio::net::TcpStream", allow-invalid = true },
+    { path = "tokio::net::UdpSocket", allow-invalid = true },
+]
