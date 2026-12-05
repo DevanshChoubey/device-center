@@ -143,14 +143,16 @@ pub(super) fn check_ready() -> Result<(), MacError> {
     // SAFETY: a class method with no arguments, called on the run-loop thread.
     let controller = unsafe { IOBluetoothHostController::defaultController() }
         .ok_or(MacError::AdapterMissing)?;
-    // The generated `powerState()` declares an `int` return, but the method returns
-    // `BluetoothHCIPowerState` (`unsigned int`); objc2 rejects the mismatch in debug builds, so
-    // the read is sent with the real return type.
-    // SAFETY: `powerState` takes no arguments and the runtime reports its return type as `I`
-    // (`unsigned int`, observed in objc2's check on macos-latest CI, 2026-12-05); read on a live
-    // controller object.
-    let state: u32 = unsafe { msg_send![&*controller, powerState] };
-    from_power_state(state)
+    // The generated `powerState()` returns `BluetoothHCIPowerState` (encoded `I`, `unsigned
+    // int`), but the runtime declares the method as returning `int` (`i`); objc2 checks the
+    // encoding in debug builds and panics on the mismatch, so the read is sent as `int`.
+    // observed: objc2's check on macos-latest CI, 2026-12-05 ("expected return to have type code
+    // 'i', but found 'I'", for both the generated call and a `u32` send).
+    // SAFETY: `powerState` takes no arguments and returns `int` (the runtime encoding above);
+    // read on a live controller object.
+    let state: i32 = unsafe { msg_send![&*controller, powerState] };
+    // The documented states are small (0x00, 0x01, 0xFF); keep the bits of anything else.
+    from_power_state(state.cast_unsigned())
 }
 
 /// The paired `IOBluetoothDevice` objects; an empty list when macOS returns none.
@@ -309,10 +311,10 @@ fn pnp_id(device: &IOBluetoothDevice) -> Option<PnpId> {
 mod tests {
     use super::check_ready;
 
-    /// The ready check answers (`Ok` or a typed error) on any Mac, Bluetooth on or off. The
-    /// generated `powerState` binding declares `int`, while the method returns `unsigned int`;
-    /// objc2 checks that in debug builds and panicked on the `dc-iobluetooth` thread
-    /// (macos-latest CI, 2026-12-05, `dcx list` without an app).
+    /// The ready check answers (`Ok` or a typed error) on any Mac, Bluetooth on or off. It reaches
+    /// the power-state read only when Bluetooth access is allowed or not decided yet; the dc-cli
+    /// test `without_an_app_dcx_uses_bluetooth_itself` reached it on macos-latest CI, where the
+    /// read's return type mismatch panicked (2026-12-05).
     #[test]
     fn the_ready_check_answers_instead_of_panicking() {
         let _answer = check_ready();
