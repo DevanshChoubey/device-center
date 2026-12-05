@@ -426,6 +426,7 @@ Record firmware, OS, BlueZ version and date. Close the maker's phone app first, 
 `dcx record <id> --out <scratch>/a100.txt`, and commit it as an observed fixture.
 
 - Does `dcx status` show three batteries within 5 s, and mono?
+- Does the battery message come again later on the same connection?
 - Put one earbud in the closed case: which level does it report (`00`, `FF` or the last one)?
 - Does `dcx set <id> cambridge noise-control anc` confirm, and does the sound change? Try all three modes.
 - Change the mode with a touch: is any message sent?

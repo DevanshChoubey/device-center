@@ -77,7 +77,7 @@ pub static SENT: &[Sent] = &[
 /// Every command we know and must never send.
 pub static NEVER_SENT: &[NeverSent] = &[NeverSent {
     command: 0x000F,
-    name: "SET_AMBIENT_NOISE_MODE",
+    name: "ANC SET",
     why: "a real A100 neither answers it nor changes its mode",
 }];
 
@@ -162,7 +162,7 @@ mod tests {
         );
         assert_eq!(
             encode(0x000F, &[1]),
-            Err(Refusal::NeverSent("SET_AMBIENT_NOISE_MODE"))
+            Err(Refusal::NeverSent("ANC SET"))
         );
         assert_eq!(encode(0x000D, &[]), Err(Refusal::NotListed(0x000D)));
         assert_eq!(encode(0x000E, &[3]), Err(Refusal::Payload(0x000E)));

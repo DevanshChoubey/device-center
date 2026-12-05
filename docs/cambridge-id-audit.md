@@ -41,8 +41,9 @@ update, cannot be built at all.
 | `0309` | `00` off, `01` on | From the maker's app. The author says the question works on a real A100, but published no answer |
 | `0103` | Byte 1 to 3: charging (left, right, case). Byte 4 to 6: percent. 9 bytes | A published message of a real A100, `docs/battery-protocol.md` L48. BudsLink reads the same percent bytes |
 
-Charging `02` ("MIS_CHARGING", not explained) and `FF` are shown as unknown. A level of `00` or `FF` means that there is
-none, as in BudsLink. The second source shows `00` as 0%.
+Charging `02` ("MIS_CHARGING", not explained) and `FF` are shown as unknown. A level of `FF` means that there is
+none, as in BudsLink. `00` is shown as "not reported" too, to be safe: both sources read it as 0%, but BudsLink's shared
+helper (`deviceUtils.js:66`) takes it for no level when it combines the two earbuds.
 
 ## What confirms a write
 
@@ -62,4 +63,6 @@ send updates nobody asked for.
   (`FF 01 00 00 00 0A 03 00`) only if an answer does not come within a second, and found that noise control works without
   it. The app never sends it. If some firmware needs it, mono shows "no reply" and noise control "not confirmed".
 - **Silence check.** None (rule H6): nobody has shown that idle earbuds answer a request. Quiet earbuds stay connected.
+- **Battery updates.** The battery message is known to come after connecting. If it does not come again, the levels stay
+  as they were then; `dcx status` shows the time they were received.
 - **One connection.** The earbuds accept one control connection. The maker's phone app must be closed.

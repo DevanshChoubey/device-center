@@ -120,7 +120,7 @@ pub fn decode(frame: &Frame) -> Message {
 const fn cell(level: u8, charging: u8) -> Cell {
     Cell {
         level: match level {
-            // 0 is also what upstream takes for "no level" (deviceUtils.js:66)
+            // 0 is also what upstream takes for "no level" when it combines the earbuds (deviceUtils.js:66)
             0 | 0xFF => Level::NotReported,
             1..=100 => Level::Percent(level),
             _ => Level::Invalid(level),
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(message(0x0103, &[1, 0, 0]), Message::BatteryLength(3));
     }
 
-    // derived-doc: as above, docs/single-ear-mode.md#L79 and docs/audio-features.md#L36. An error
+    // derived-doc: as above, docs/single-ear-mode.md#L79 and docs/audio-features.md#L37. An error
     // frame (type 3 in `(feature << 9) | (type << 7) | command`) is no answer.
     #[test]
     fn only_the_known_answers_are_read() {
