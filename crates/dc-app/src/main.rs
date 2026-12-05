@@ -12,7 +12,7 @@ fn main() -> ExitCode {
         let _ = dc_api::attach_parent_console();
     }
     let args = dc_app::args::Args::parse();
-    match dc_app::run(args) {
+    match dc_app::run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let _ = writeln!(std::io::stderr().lock(), "device-center could not run: {e}");

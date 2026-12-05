@@ -119,8 +119,8 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: cargo check --workspace --all-targets --target ${{ matrix.target }}
-      # cfg-gated OS code is linted too, not just type-checked.
-      - run: cargo clippy --workspace --all-targets --target ${{ matrix.target }} -- -D warnings
+      # cfg-gated OS code is linted too, not just type-checked, with the same flags as the lint job.
+      - run: cargo clippy --workspace --all-targets --all-features --target ${{ matrix.target }} -- -D warnings
 
   boundaries:
     runs-on: ubuntu-latest

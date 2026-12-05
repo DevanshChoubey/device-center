@@ -402,8 +402,8 @@ clicks and follow "Device answer to writes".
 | New UI | Where | States drawn (`#scene=`) |
 | --- | --- | --- |
 | Connect, Disconnect | Home cards, device page banner, a Disconnect row above Forget, tray. Replaces "Open Bluetooth settings", which stays when connecting is refused or not possible | `connect`, `connect-lost`, `connect-unread`, `connect-wait`, `connect-failed`, `connect-btoff`, `connect-os`, `connect-home`, `connect-home-wait`, `connect-home-failed`, `disconnect`, `disconnect-wait`, `disconnect-failed`, `disconnected`, `connect-noadapter`, `disconnected-unseen` |
-| Tray buttons (mute, disconnect), text menu, notifications | The approved popover. The text menu is for desktops whose tray shows only menus | `tray`, `tray-call`, `tray-menu`, `alert-low`, `alert-bud`, `background` |
-| Tray, login and alert states | The approved Settings rows | `settings`, `tray-none`, `login-wait`, `login-failed`, `login-blocked`, `alerts-blocked`, `alerts-none` |
+| Tray buttons (mute, disconnect), text menu, notifications | The approved popover. The text menu is for desktops whose tray shows only menus | `tray`, `tray-call`, `tray-menu`, `alert-low`, `alert-bud`, `alert-case`, `alert-read`, `background` |
+| Tray, login and alert states | The approved Settings rows | `settings`, `tray-none`, `login-wait`, `login-failed`, `login-blocked`, `alerts-blocked`, `alerts-none`, `tray-os`, `login-os`, `alerts-os` |
 | Microphone page | New row in More | `mic`, `mic-call`, `mic-muted`, `mic-wait`, `mic-failed`, `mic-unmute-wait`, `mic-unmute-failed`, `mic-keep`, `mic-keep-nomic`, `mic-keep-wait`, `mic-keep-failed`, `mic-os`, `mic-off` |
 | Connected devices | Connection page | `devices`, `devices-switch`, `devices-single`, `devices-wait`, `devices-failed`, `devices-off`, `devices-read`, `devices-model`, `devices-nc` |
 | Sound codec | Connection page | `codec`, `codec-wait`, `codec-done`, `codec-refused`, `codec-call`, `codec-read`, `codec-os` |
@@ -413,6 +413,8 @@ clicks and follow "Device answer to writes".
 | Command line | Settings, new group | `dcx-other`, `dcx-failed` (the normal state is in `settings`) |
 
 **Connect copy added after approval (approved by the coordinator 2026-12-05; the owner may revise; gap G111).** `connect-noadapter`: "**No Bluetooth adapter found.** Nothing was connected. Device Center needs a Bluetooth adapter to connect devices." with "Open Bluetooth settings". `disconnected-unseen`: "**You disconnected it.** Device Center does not reconnect it by itself." when no time is known. The "Try again" button after a failed connect has the accessible name "Try again to connect {name} to this computer" (its title stays "Connect {name} to this computer"); Connect's accessible name is its title.
+
+**Tray, alert and login copy added after approval (approved by the coordinator 2026-12-05; the owner may revise; gap G111).** Settings rows on a system or in a run with no backend (Linux, Windows and macOS have one; a replay has none), each with a dash and no switch: `tray-os` "Device Center cannot show a tray icon on this system yet.", `login-os` "Device Center cannot open at login on this system yet.", `alerts-os` "Device Center cannot show notifications on this system yet." The tray popover's foot gains "Quit" after "Settings…". `alert-case`: "{name}: case battery is low" / "{n}% left, reported at hh:mm." `alert-read`: a reading the app asked for, rather than one the device sent by itself, says "read at hh:mm." in place of "reported at hh:mm.".
 
 **Approved screens that gain or change something when this is approved.** Home cards, the link banner and the
 tray (Connect in place of Open Bluetooth settings); the tray's "Connected" text becomes a dot with the word in its tooltip and

@@ -23,6 +23,12 @@ pub const MAX_BYTES: u64 = 4096;
 
 /// The key of [`Appearance`] in the file.
 const APPEARANCE_KEY: &str = "appearance";
+/// The key of [`Prefs::tray`].
+const TRAY_KEY: &str = "tray";
+/// The key of [`Prefs::alerts`].
+const ALERTS_KEY: &str = "alerts";
+/// The key of [`Prefs::told_background`].
+const TOLD_BACKGROUND_KEY: &str = "told-background";
 
 /// Which theme the app draws (Settings > General > Appearance).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,22 +119,64 @@ fn temp_name() -> String {
 }
 
 /// Everything stored.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefs {
     /// The theme choice.
     pub appearance: Appearance,
+    /// Show in menu bar / system tray: closing the window keeps the app running there. On by
+    /// default (owner, 2026-12-05: the mock's `settings` scene).
+    pub tray: bool,
+    /// Low-battery alerts. On by default (the mock's `settings` scene).
+    pub alerts: bool,
+    /// The one-time "still running" notice was shown (scene `background`).
+    pub told_background: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            appearance: Appearance::default(),
+            tray: true,
+            alerts: true,
+            told_background: false,
+        }
+    }
+}
+
+/// `on` or `off`; anything else is not understood.
+fn switch(value: &str) -> Option<bool> {
+    match value {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn word(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }
 
 impl Prefs {
-    /// Reads the stored text: the last `appearance` line wins; anything not understood is the
+    /// Reads the stored text: the last line of a key wins; anything not understood is the
     /// default.
     pub fn parse(text: &str) -> Self {
         let mut prefs = Self::default();
+        let defaults = Self::default();
         for line in text.lines() {
-            if let Some((key, value)) = line.split_once('=')
-                && key.trim() == APPEARANCE_KEY
-            {
-                prefs.appearance = Appearance::from_key(value.trim()).unwrap_or_default();
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                APPEARANCE_KEY => {
+                    prefs.appearance = Appearance::from_key(value).unwrap_or_default();
+                }
+                TRAY_KEY => prefs.tray = switch(value).unwrap_or(defaults.tray),
+                ALERTS_KEY => prefs.alerts = switch(value).unwrap_or(defaults.alerts),
+                TOLD_BACKGROUND_KEY => {
+                    prefs.told_background = switch(value).unwrap_or(defaults.told_background);
+                }
+                _ => {}
             }
         }
         prefs
@@ -136,7 +184,13 @@ impl Prefs {
 
     /// The text of the file.
     pub fn render(&self) -> String {
-        format!("{APPEARANCE_KEY}={}\n", self.appearance.key())
+        format!(
+            "{APPEARANCE_KEY}={}\n{TRAY_KEY}={}\n{ALERTS_KEY}={}\n{TOLD_BACKGROUND_KEY}={}\n",
+            self.appearance.key(),
+            word(self.tray),
+            word(self.alerts),
+            word(self.told_background),
+        )
     }
 
     /// Reads `dir/settings`. Only the first [`MAX_BYTES`] are read, and when the file is longer
@@ -279,6 +333,26 @@ impl Settings {
     /// Takes a new theme choice and queues it to be written. Never blocks.
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.prefs.appearance = appearance;
+        self.save();
+    }
+
+    /// Everything stored, as in use now.
+    pub fn prefs(&self) -> Prefs {
+        self.prefs
+    }
+
+    /// Takes a change of the tray, alerts or notice values and queues it to be written. They
+    /// apply at once: only this app keeps them (design/mock/NOTES.md, "Rules the drawings
+    /// follow").
+    pub fn update(&mut self, change: impl FnOnce(&mut Prefs)) {
+        let before = self.prefs;
+        change(&mut self.prefs);
+        if self.prefs != before {
+            self.save();
+        }
+    }
+
+    fn save(&self) {
         if let Some(writer) = &self.writer {
             writer.save(self.prefs);
         }
@@ -303,10 +377,50 @@ mod tests {
     fn every_choice_round_trips_through_the_file() {
         let dir = tempfile::tempdir().unwrap();
         for appearance in Appearance::ALL {
-            let prefs = Prefs { appearance };
+            let prefs = Prefs {
+                appearance,
+                ..Prefs::default()
+            };
             prefs.save(dir.path()).unwrap();
             assert_eq!(Prefs::load(dir.path()), prefs);
         }
+    }
+
+    #[test]
+    fn tray_alerts_and_the_notice_round_trip_and_default_to_the_mock() {
+        let dir = tempfile::tempdir().unwrap();
+        // derived-doc: design/mock/index.html scene `settings` (both switches on), approved by
+        // the owner 2026-12-05.
+        let defaults = Prefs::load(dir.path());
+        assert!(defaults.tray && defaults.alerts && !defaults.told_background);
+        let prefs = Prefs {
+            tray: false,
+            alerts: false,
+            told_background: true,
+            ..Prefs::default()
+        };
+        prefs.save(dir.path()).unwrap();
+        assert_eq!(Prefs::load(dir.path()), prefs);
+        assert_eq!(
+            prefs.render(),
+            "appearance=system\ntray=off\nalerts=off\ntold-background=on\n"
+        );
+    }
+
+    #[test]
+    fn a_switch_value_not_understood_is_its_default() {
+        let prefs = Prefs::parse("tray=maybe\nalerts=\ntold-background=yes\n");
+        assert_eq!(prefs, Prefs::default());
+        let prefs = Prefs::parse("tray=off\ntray=on\nalerts=off\n");
+        assert!(prefs.tray && !prefs.alerts);
+    }
+
+    #[test]
+    fn settings_update_keeps_the_change() {
+        let mut settings = Settings::default();
+        settings.update(|p| p.tray = false);
+        assert!(!settings.prefs().tray);
+        assert_eq!(settings.appearance(), Appearance::System);
     }
 
     #[test]
@@ -402,7 +516,12 @@ mod tests {
     fn start_up_applies_the_stored_theme_before_any_frame() {
         let dir = tempfile::tempdir().unwrap();
         for appearance in Appearance::ALL {
-            Prefs { appearance }.save(dir.path()).unwrap();
+            Prefs {
+                appearance,
+                ..Prefs::default()
+            }
+            .save(dir.path())
+            .unwrap();
             let ctx = egui::Context::default();
             let prefs = start_up(&ctx, Some(dir.path()));
             assert_eq!(prefs.appearance, appearance);
@@ -428,7 +547,10 @@ mod tests {
             Appearance::System,
             Appearance::Dark,
         ] {
-            writer.save(Prefs { appearance });
+            writer.save(Prefs {
+                appearance,
+                ..Prefs::default()
+            });
         }
         drop(writer);
         assert_eq!(Prefs::load(dir.path()).appearance, Appearance::Dark);

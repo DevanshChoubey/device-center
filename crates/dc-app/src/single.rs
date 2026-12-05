@@ -95,9 +95,10 @@ struct Waiting {
 }
 
 impl Front {
-    /// What the local connection calls for a second start.
+    /// What the local connection calls for a second start. `wake` reaches the window, or the
+    /// loop that runs while there is none (`run_loop::Waker`).
     #[must_use]
-    pub fn show(&self, ctx: egui::Context) -> Show {
+    pub fn show(&self, wake: dc_api::Repaint) -> Show {
         let waiting = Arc::clone(&self.0);
         Arc::new(move |shown| {
             let mut waiting = waiting.lock().unwrap_or_else(PoisonError::into_inner);
@@ -107,8 +108,15 @@ impl Front {
                 restored: false,
             });
             drop(waiting);
-            ctx.request_repaint();
+            wake();
         })
+    }
+
+    /// Whether a second start waits for a window.
+    pub fn waiting(&self) -> bool {
+        let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        waiting.retain(|w| !w.shown.is_closed());
+        !waiting.is_empty()
     }
 
     /// Brings the window to the front if a second start waits for it, and answers once it has the
@@ -139,6 +147,28 @@ impl Front {
 mod tests {
     use super::*;
 
+    /// The window's repaint, as the app's waker reaches it.
+    fn repaint_of(ctx: &egui::Context) -> dc_api::Repaint {
+        let ctx = ctx.clone();
+        Arc::new(move || ctx.request_repaint())
+    }
+
+    #[test]
+    fn a_second_start_is_seen_waiting_until_it_is_answered_or_gone() {
+        let front = Front::default();
+        assert!(!front.waiting());
+        let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&woken);
+        let (shown, answer) = oneshot::channel();
+        front.show(Arc::new(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }))(shown);
+        assert_eq!(woken.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(front.waiting());
+        drop(answer);
+        assert!(!front.waiting());
+    }
+
     /// A frame of a window that has the focus or not: what it asked of the window.
     fn frame(front: &Front, ctx: &egui::Context, focused: bool) -> Vec<egui::ViewportCommand> {
         let mut input = egui::RawInput::default();
@@ -161,7 +191,7 @@ mod tests {
     fn a_second_start_is_answered_once_the_window_has_the_focus() {
         let (front, ctx) = (Front::default(), egui::Context::default());
         let (shown, mut answer) = oneshot::channel();
-        front.show(ctx.clone())(shown);
+        front.show(repaint_of(&ctx))(shown);
         let asked = frame(&front, &ctx, false);
         assert!(asked.contains(&egui::ViewportCommand::Minimized(false)));
         assert!(asked.contains(&egui::ViewportCommand::Focus));
@@ -176,7 +206,7 @@ mod tests {
     fn a_window_that_wakes_up_late_stays_where_it_is() {
         let (front, ctx) = (Front::default(), egui::Context::default());
         let (shown, answer) = oneshot::channel();
-        front.show(ctx.clone())(shown);
+        front.show(repaint_of(&ctx))(shown);
         drop(answer);
         assert_eq!(frame(&front, &ctx, false), []);
     }

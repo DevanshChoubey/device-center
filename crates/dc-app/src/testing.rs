@@ -13,7 +13,12 @@ impl DcApp {
     /// own).
     pub fn from_core(core: AppCore) -> Self {
         Self {
-            core,
+            core: crate::CoreSlot::Owned(Box::new(core)),
+            tray_host: None,
+            close_mode: crate::CloseMode::Close,
+            visibility: crate::Visibility::Shown,
+            waker: None,
+            closed_to_tray: false,
             closing: false,
             svgs: Svgs::default(),
             // The macOS traffic lights, whatever the OS the tests run on: they are where the
@@ -43,6 +48,20 @@ impl DcApp {
         self.fitted = fitted;
     }
 
+    /// Closes to the tray as `mode` says, and starts hidden when `starts_hidden`, as Windows and
+    /// macOS do; the tests run it on any system.
+    pub fn set_close_mode(&mut self, mode: crate::CloseMode, starts_hidden: bool) {
+        self.close_mode = mode;
+        if starts_hidden && mode == crate::CloseMode::Hide {
+            self.visibility = crate::Visibility::StartsHidden;
+        }
+    }
+
+    /// Whether the window is hidden in the tray.
+    pub fn is_hidden(&self) -> bool {
+        self.visibility != crate::Visibility::Shown
+    }
+
     /// The core, to read the devices and the route.
     pub fn core(&self) -> &AppCore {
         &self.core
@@ -57,9 +76,7 @@ impl DcApp {
 impl AppCore {
     /// Writes the preferences into `dir`, keeping the ones in use.
     pub fn write_prefs_into(&mut self, dir: std::path::PathBuf) {
-        let prefs = crate::prefs::Prefs {
-            appearance: self.appearance(),
-        };
+        let prefs = self.settings.prefs();
         self.settings = crate::prefs::Settings::new(prefs, Some(dir));
     }
 

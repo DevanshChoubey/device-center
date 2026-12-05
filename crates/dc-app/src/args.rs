@@ -11,6 +11,10 @@ pub struct Args {
     #[cfg(feature = "replay")]
     #[arg(long, num_args = 1.., value_name = "FIXTURE")]
     pub replay: Vec<PathBuf>,
+    /// Start in the tray, with no window (what open at login starts). With the tray switch off,
+    /// or no tray, the window opens as usual.
+    #[arg(long)]
+    pub tray: bool,
 }
 
 impl Args {
@@ -48,7 +52,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::prints_and_exits;
+    use clap::Parser as _;
+
+    use super::*;
 
     #[test]
     fn help_and_version_flags_print_and_exit() {
@@ -65,5 +71,13 @@ mod tests {
         // The program name is not a flag, and flags after `--` are values.
         assert!(!prints_and_exits(["--help"]));
         assert!(!prints_and_exits(["device-center", "--", "--help"]));
+    }
+
+    #[test]
+    fn the_autostart_entrys_argument_starts_in_the_tray() {
+        let args =
+            Args::try_parse_from(["device-center", dc_api::desktop::login::TRAY_ARG]).unwrap();
+        assert!(args.tray);
+        assert!(!Args::try_parse_from(["device-center"]).unwrap().tray);
     }
 }

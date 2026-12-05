@@ -418,7 +418,7 @@ fn draw_card(
         pos2(inner.left(), inner.center().y - CARD_ART_SIZE / 2.0),
         vec2(CARD_ART_SIZE, CARD_ART_SIZE),
     );
-    paint_art(ui, art_rect, art, card, svgs, pal);
+    paint_art(ui, art_rect, (art, true), card, svgs, pal);
 
     let left = art_rect.right() + CARD_GAP;
     let top = inner.center().y - main.max(0.0) / 2.0;
@@ -479,6 +479,18 @@ fn card_text(
     } else {
         card.action_without_settings()?
     };
+    ui.add_space(CARD_BTN_MARGIN_TOP);
+    card_button(ui, card, action, pal)
+}
+
+/// The card's small button for `action` (mock `cBtn`), its accessible name naming the device;
+/// `Some(action)` when it was clicked. The tray draws the same button.
+pub(crate) fn card_button(
+    ui: &mut Ui,
+    card: &Card,
+    action: CardAction,
+    pal: &Palette,
+) -> Option<CardAction> {
     let (kind, name, hover) = match action {
         CardAction::Connect => (
             BtnKind::Primary,
@@ -496,7 +508,6 @@ fn card_text(
             "Opens your system's Bluetooth settings".to_owned(),
         ),
     };
-    ui.add_space(CARD_BTN_MARGIN_TOP);
     let button = btn(ui, action.label(), kind, true, true, pal);
     // Each card has one: the accessible name says which device it is for, and keeps the visible
     // words (label in name).
@@ -556,10 +567,18 @@ fn paint_card(ui: &Ui, rect: Rect, card: &Card, hovered: bool, pal: &Palette) {
     ));
 }
 
-/// The card's drawing: white (dark) or tone-dark (light) lines on the tone's card colour, with a
-/// drop shadow; an off card has neither shadow nor full opacity (`.card-art`, `.card.off
-/// .card-art`, design/mock/index.html:290-293).
-fn paint_art(ui: &Ui, rect: Rect, art: Art, card: &Card, svgs: &mut Svgs, pal: &Palette) {
+/// The card's drawing in `rect`: white (dark) or tone-dark (light) lines on the tone's card
+/// colour, with a drop shadow when `shadow`; an off card has neither shadow nor full opacity
+/// (`.card-art`, `.card.off .card-art`, design/mock/index.html:290-293). The tray leaves the shadow
+/// out (`.tray-top .card-art { filter: none }`, :395).
+pub(crate) fn paint_art(
+    ui: &Ui,
+    rect: Rect,
+    (art, shadow): (Art, bool),
+    card: &Card,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
     let (stroke, fill) = if pal.is_dark() {
         (
             Color32::WHITE,
@@ -571,15 +590,15 @@ fn paint_art(ui: &Ui, rect: Rect, art: Art, card: &Card, svgs: &mut Svgs, pal: &
             Color32::WHITE,
         )
     };
+    let flat = ArtStyle::Card {
+        drop_shadow: (0.0, 0.0, 0.0),
+    };
     let (style, opacity) = if card.off {
-        (
-            ArtStyle::Card {
-                drop_shadow: (0.0, 0.0, 0.0),
-            },
-            OFF_ART_OPACITY,
-        )
-    } else {
+        (flat, OFF_ART_OPACITY)
+    } else if shadow {
         (ArtStyle::card(), 1.0)
+    } else {
+        (flat, 1.0)
     };
     let texture = svgs.art(ui.ctx(), art, style, stroke, fill, rect.width());
     ui.painter().image(
