@@ -1,0 +1,388 @@
+// Facts (service UUID, product ids, batteries and features per model) from BudsLink
+// (https://github.com/maniacx/BudsLink), airpods/airpodsDevice.js (:21-44) and
+// airpods/deviceConfigs/*.js (:3-15), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. Every
+// product id is also in steam3d/MagicPodsCore (GPL-3.0) src/sdk/aap/enums/AapModelIds.h (:9-38),
+// commit 31714b419cd9b93368105d0dfb27f4b321a25818, read 2026-12-05; see
+// `docs/airpods-id-audit.md`. The code is ours.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Recognising Apple AirPods and Beats: the accessory service and the Apple product id in the
+//! modalias. Unlike most families the model is known before the link opens.
+
+use crate::model::{DeviceFacts, Uuid128};
+
+/// The Apple accessory service AirPods and Beats list. It only marks the family: the link itself is
+/// an L2CAP channel on [`AAP_PSM`].
+pub const AIRPODS_UUID: Uuid128 = Uuid128([
+    0x74, 0xec, 0x21, 0x72, 0x0b, 0xad, 0x4d, 0x01, 0x8f, 0x77, 0x99, 0x7b, 0x2b, 0xe0, 0x72, 0x2a,
+]);
+
+/// The L2CAP PSM of the accessory protocol (`0x1001`), the same in every source.
+pub const AAP_PSM: u16 = 0x1001;
+
+/// How a model reports its batteries, and what it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Body {
+    /// Over-ear or on-ear headphones: one battery.
+    Headphones,
+    /// Earphones joined by a cable or band: one battery.
+    Neckband,
+    /// True wireless earbuds: left, right and the case.
+    Earbuds,
+}
+
+/// Whether a model offers noise control off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Off {
+    /// Off is one of its modes.
+    Offered,
+    /// Off is a mode only while a listening mode setting is on, which this app cannot read, so off
+    /// is never sent to it.
+    NeedsListeningMode,
+}
+
+/// A model this app knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AirpodsModel {
+    /// The model name.
+    pub name: &'static str,
+    /// The Apple product id in its modalias.
+    pub product_id: u16,
+    /// What it is, and so its batteries.
+    pub body: Body,
+    /// Whether it has noise control, and whether off is one of its modes. `None`: it has none.
+    pub noise_control: Option<Off>,
+    /// Whether it reports conversational awareness.
+    pub conversational_awareness: bool,
+}
+
+/// Every model this app knows.
+pub static AIRPODS_MODELS: &[AirpodsModel] = &[
+    AirpodsModel {
+        name: "AirPods 1st Gen",
+        product_id: 0x2002,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "AirPods 2nd Gen",
+        product_id: 0x200F,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "AirPods 3rd Gen",
+        product_id: 0x2013,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "AirPods 4th Gen",
+        product_id: 0x2019,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "AirPods 4th Gen with ANC",
+        product_id: 0x201B,
+        body: Body::Earbuds,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: true,
+    },
+    AirpodsModel {
+        name: "AirPods 5th Gen",
+        product_id: 0x2036,
+        body: Body::Earbuds,
+        noise_control: Some(Off::NeedsListeningMode),
+        conversational_awareness: true,
+    },
+    AirpodsModel {
+        name: "AirPods 5th Gen with Wireless Charging Case",
+        product_id: 0x2030,
+        body: Body::Earbuds,
+        noise_control: Some(Off::NeedsListeningMode),
+        conversational_awareness: true,
+    },
+    AirpodsModel {
+        name: "AirPods Pro",
+        product_id: 0x200E,
+        body: Body::Earbuds,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "AirPods Pro 2nd Gen",
+        product_id: 0x2014,
+        body: Body::Earbuds,
+        noise_control: Some(Off::NeedsListeningMode),
+        conversational_awareness: true,
+    },
+    AirpodsModel {
+        name: "AirPods Pro 2nd Gen USB-C",
+        product_id: 0x2024,
+        body: Body::Earbuds,
+        noise_control: Some(Off::NeedsListeningMode),
+        conversational_awareness: true,
+    },
+    AirpodsModel {
+        name: "AirPods Pro 3rd Gen",
+        product_id: 0x2027,
+        body: Body::Earbuds,
+        noise_control: Some(Off::NeedsListeningMode),
+        conversational_awareness: true,
+    },
+    AirpodsModel {
+        name: "AirPods Max",
+        product_id: 0x200A,
+        body: Body::Headphones,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "AirPods Max USB-C",
+        product_id: 0x201F,
+        body: Body::Headphones,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "AirPods Max 2",
+        product_id: 0x202D,
+        body: Body::Headphones,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Fit Pro",
+        product_id: 0x2012,
+        body: Body::Earbuds,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Flex",
+        product_id: 0x2010,
+        body: Body::Neckband,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Solo 3",
+        product_id: 0x2006,
+        body: Body::Headphones,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Solo 4",
+        product_id: 0x2025,
+        body: Body::Headphones,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Solo Buds",
+        product_id: 0x2026,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Solo Pro",
+        product_id: 0x200C,
+        body: Body::Headphones,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Studio 3",
+        product_id: 0x2009,
+        body: Body::Headphones,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Studio Buds",
+        product_id: 0x2011,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Studio Buds Plus",
+        product_id: 0x2016,
+        body: Body::Earbuds,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats Studio Pro",
+        product_id: 0x2017,
+        body: Body::Headphones,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Beats X",
+        product_id: 0x2005,
+        body: Body::Neckband,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Powerbeats 3",
+        product_id: 0x2003,
+        body: Body::Neckband,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Powerbeats 4",
+        product_id: 0x200D,
+        body: Body::Neckband,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Powerbeats Fit",
+        product_id: 0x202F,
+        body: Body::Earbuds,
+        noise_control: Some(Off::Offered),
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Powerbeats Pro",
+        product_id: 0x200B,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+    AirpodsModel {
+        name: "Powerbeats Pro 2",
+        product_id: 0x201D,
+        body: Body::Earbuds,
+        noise_control: None,
+        conversational_awareness: false,
+    },
+];
+
+/// What detection decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AirpodsMatch {
+    /// A known model.
+    Model(&'static AirpodsModel),
+    /// The accessory service but no modalias yet: check again later.
+    NeedsModalias,
+}
+
+/// Decides whether a device is AirPods or Beats: the accessory service, and an Apple (`004C`)
+/// product id of the table in the modalias. Another vendor or product id is not this family.
+#[must_use]
+pub fn match_airpods(facts: &DeviceFacts<'_>) -> Option<AirpodsMatch> {
+    if !facts.uuids.contains(&AIRPODS_UUID) {
+        return None;
+    }
+    let modalias = match facts.modalias {
+        None | Some("") => return Some(AirpodsMatch::NeedsModalias),
+        Some(m) => m,
+    };
+    let product = product_id(modalias)?;
+    AIRPODS_MODELS
+        .iter()
+        .find(|m| m.product_id == product)
+        .map(AirpodsMatch::Model)
+}
+
+const VENDOR: &str = "v004Cp";
+
+/// The product id after the first `v004Cp` that four hex digits and a `d` follow.
+fn product_id(modalias: &str) -> Option<u16> {
+    let mut rest = modalias;
+    while let Some(at) = rest.find(VENDOR) {
+        let after = rest.get(at.saturating_add(VENDOR.len())..)?;
+        let digits = after.get(..4)?;
+        let tail = after.get(4..)?;
+        if digits.bytes().all(|b| b.is_ascii_hexdigit()) && tail.starts_with('d') {
+            return u16::from_str_radix(digits, 16).ok();
+        }
+        rest = after;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts<'a>(modalias: Option<&'a str>, uuids: &'a [Uuid128]) -> DeviceFacts<'a> {
+        DeviceFacts {
+            name: None,
+            modalias,
+            uuids,
+        }
+    }
+
+    #[test]
+    fn a_model_is_found_by_its_product_id() {
+        let uuids = [AIRPODS_UUID];
+        // derived-upstream: AirPodsPro2ndGen.js:4, AapModelIds.h:17
+        let m = match_airpods(&facts(Some("bluetooth:v004Cp2014d0B87"), &uuids));
+        assert!(matches!(m, Some(AirpodsMatch::Model(m)) if m.name == "AirPods Pro 2nd Gen"));
+        let m = match_airpods(&facts(Some("bluetooth:v004Cp200ad0001"), &uuids));
+        assert!(matches!(m, Some(AirpodsMatch::Model(m)) if m.body == Body::Headphones));
+    }
+
+    #[test]
+    fn no_service_another_vendor_or_an_unknown_product_is_not_this_family() {
+        let uuids = [AIRPODS_UUID];
+        assert_eq!(
+            match_airpods(&facts(Some("bluetooth:v004Cp2014d0001"), &[])),
+            None
+        );
+        assert_eq!(
+            match_airpods(&facts(Some("bluetooth:v004Dp2014d0001"), &uuids)),
+            None
+        );
+        // Beats 360 (MagicPodsCore only) is not in the table.
+        assert_eq!(
+            match_airpods(&facts(Some("bluetooth:v004Cp2038d0001"), &uuids)),
+            None
+        );
+        assert_eq!(
+            match_airpods(&facts(Some("bluetooth:v004Cp20"), &uuids)),
+            None
+        );
+    }
+
+    #[test]
+    fn without_a_modalias_it_is_asked_again() {
+        let uuids = [AIRPODS_UUID];
+        assert_eq!(
+            match_airpods(&facts(None, &uuids)),
+            Some(AirpodsMatch::NeedsModalias)
+        );
+        assert_eq!(
+            match_airpods(&facts(Some(""), &uuids)),
+            Some(AirpodsMatch::NeedsModalias)
+        );
+    }
+
+    #[test]
+    fn the_table_has_thirty_models_with_unique_product_ids() {
+        assert_eq!(AIRPODS_MODELS.len(), 30);
+        for (i, a) in AIRPODS_MODELS.iter().enumerate() {
+            assert!(
+                AIRPODS_MODELS
+                    .iter()
+                    .skip(i + 1)
+                    .all(|b| b.product_id != a.product_id)
+            );
+            // Conversational awareness only where there is noise control.
+            assert!(!a.conversational_awareness || a.noise_control.is_some());
+        }
+    }
+}
