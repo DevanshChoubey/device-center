@@ -96,6 +96,7 @@ async fn connect(lines: &[(u32, &str)]) -> Device {
         modalias: None,
         uuids: vec![SENNHEISER_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(&text).unwrap());
     let profile = LinkProfile::Rfcomm {

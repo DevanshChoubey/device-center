@@ -24,55 +24,34 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
-use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
-use dc_protocol::bose::models::{BoseMatch, BoseModel};
-use dc_protocol::cambridge::models::CambridgeMatch;
-use dc_protocol::edifier::models::is_edifier;
-use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
-use dc_protocol::gfps::recognise::match_gfps;
-use dc_protocol::model::{
-    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
-};
-use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
-use dc_protocol::oppo::models::FAMILY_LABEL;
-use dc_protocol::pixel::models::{PixelModel, match_pixel};
-use dc_protocol::sennheiser::models::is_sennheiser;
+use dc_core::{Clock, DeviceId};
 use dc_protocol::soundcore::guard::model_off;
-use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
-use dc_protocol::xiaomi::models::is_xiaomi;
-use dc_transport::{BtAddr, PairedDevice, Transport, TransportError};
+use dc_transport::{BtAddr, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
-use tracing::{debug, info, info_span, warn};
+use tracing::{debug, info, warn};
 
-use crate::airpods::airpods_unreadable;
-use crate::bose_snapshot::{bose_unreadable, has_settings};
-use crate::cambridge::{MODEL, cambridge_unreadable};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
-use crate::device_id::device_id;
-use crate::edifier::edifier_unreadable;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, bose_of, cambridge_of, galaxy_of};
-use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
-use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
-use crate::nothing::nothing_unreadable;
-use crate::oppo::oppo_unreadable;
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap};
+use crate::galaxy_snapshot::has_session;
 use crate::pairing::{self, Pairing};
-use crate::pixel_snapshot::pixel_unreadable;
 use crate::scan::Scan;
-use crate::sennheiser::sennheiser_unreadable;
 use crate::session::SessionCommand;
-use crate::snapshot::{SettingsSupport, listening_modes_of};
-use crate::soundcore::soundcore_unreadable;
 use crate::ticket::{Completer, Repaint, Ticket};
-use crate::xiaomi::xiaomi_unreadable;
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod kind;
 mod link_change;
+mod refusal;
 mod start;
 mod supervisor;
+mod table;
+
+pub(crate) use kind::Kind;
+use refusal::{clear_refusals, mark_refused_events_closed, refusal};
+use table::relist;
 
 pub use link_change::LinkChange;
 pub use start::SYSTEM_START_TIMEOUT;
@@ -84,7 +63,16 @@ pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
 /// so a reopen never runs in a busy loop (rule D9).
 const MIN_BACKOFF_MS: u64 = 100;
 
+/// Appended to a refusal's reason: how to make device-center try again.
+pub const REFUSAL_RETRY_HINT: &str =
+    "If this stays after you fix it, switch the headphones off and on to try again.";
+
+/// Appended to a refused device's reason once the OS event stream has ended.
+pub const EVENTS_CLOSED_HINT: &str = "device-center stopped receiving Bluetooth connection events, so it cannot tell whether this device is connected; restart device-center to check again.";
+
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
+/// Why a request is refused while the OS has not read the device's identity facts.
+const NOT_IDENTIFIED: &str = "this device has not been identified yet";
 /// Refusal for a Galaxy Buds model whose protocol layout is not ported.
 const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
 
@@ -150,390 +138,6 @@ impl fmt::Debug for ManagerConfig {
     }
 }
 
-/// What the model table says about a paired device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
-    /// No Sony UUID, or no table entry matches.
-    NotRecognised,
-    /// The UUIDs of a maker we know, but the OS has not reported the modalias (or the name, when that
-    /// decides) yet (re-checked on every event).
-    NeedsModalias,
-    /// A Sony protocol v2 model: a session can run.
-    SonyV2 {
-        model: &'static ModelEntry,
-        profile: Uuid128,
-    },
-    /// A Sony protocol v1 model: a session can run.
-    SonyV1 {
-        model: &'static ModelEntry,
-        profile: Uuid128,
-    },
-    /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
-    /// for a layout that is ported.
-    Galaxy(&'static GalaxyModel, Uuid128),
-    /// A Pixel Buds device, recognised by the Maestro service UUID alone.
-    Pixel(&'static PixelModel),
-    /// A Nothing or CMF device, recognised by its vendor UUID (never by name; the name only gives
-    /// a model to show until the device reports its own model id). A session always runs.
-    Nothing {
-        /// The model the device name points at, if any.
-        by_name: Option<&'static NothingModel>,
-        /// The RFCOMM service the control channel is on.
-        profile: Uuid128,
-    },
-    /// An Anker Soundcore model, recognised by its vendor UUID (never by name).
-    Soundcore(&'static SoundcoreModel, Uuid128),
-    /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
-    Bose(&'static BoseModel),
-    /// A device that advertises the Google Fast Pair message stream and that no brand module
-    /// claims (the last fallback, `not_recognised_or_gfps`). The UUID is the service the session
-    /// opens.
-    Gfps(Uuid128),
-    /// An OPPO-family device (`OnePlus`, Realme), recognised by its service UUID alone. The model
-    /// comes from the product id its session reads.
-    Oppo { profile: Uuid128 },
-    /// A Melomania A100, recognised by its UUIDs and name.
-    Cambridge,
-    /// Xiaomi or Redmi earbuds, recognised by their service UUID alone. The model comes from the
-    /// vendor and product id their session reads.
-    Xiaomi,
-    /// A Sennheiser device, recognised by its control service alone and only when no other family
-    /// claims the device. The model comes from the model id its session reads.
-    Sennheiser,
-    /// AirPods or Beats, recognised by the Apple accessory service and the Apple product id in the
-    /// modalias.
-    Airpods(&'static AirpodsModel),
-    /// Edifier earbuds, recognised by Edifier's serial service alone; the families matched before
-    /// it in [`Kind::of`] still win. The model is not known.
-    Edifier,
-}
-
-impl Kind {
-    pub(crate) fn of(device: &PairedDevice) -> Self {
-        // Galaxy first, with the same facts and the same call as the frame tap, so a device is
-        // never opened as Galaxy and recorded with another scrubber. The reverse is not
-        // guaranteed: a stale tap entry can leave a non-Galaxy device recorded with a not-masked
-        // warning (each unframed run counts as unmasked >= 1).
-        if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
-            return Self::Galaxy(model, profile);
-        }
-        match bose_of(device) {
-            Some(BoseMatch::Model(model)) => return Self::Bose(model),
-            Some(BoseMatch::NeedsModalias) => return Self::NeedsModalias,
-            None => {}
-        }
-        // The Apple accessory service with an Apple product id of the table decides before every
-        // later family, Fast Pair included: Beats that also list Fast Pair are opened as Beats.
-        let facts = DeviceFacts {
-            name: device.name.as_deref(),
-            modalias: device.modalias.as_deref(),
-            uuids: &device.uuids,
-        };
-        match match_airpods(&facts) {
-            Some(AirpodsMatch::Model(model)) => return Self::Airpods(model),
-            Some(AirpodsMatch::NeedsModalias) => return Self::NeedsModalias,
-            None => {}
-        }
-        // The Nothing vendor service decides before the Sony table and so before Fast Pair
-        // (owner ruling 5).
-        if is_nothing(&device.uuids) {
-            return Self::Nothing {
-                by_name: device.name.as_deref().and_then(model_by_name),
-                profile: NOTHING_UUID,
-            };
-        }
-        let facts = DeviceFacts {
-            name: device.name.as_deref(),
-            modalias: device.modalias.as_deref(),
-            uuids: &device.uuids,
-        };
-        // Pixel before Sony: the Maestro service is the whole of its match.
-        if let Some(model) = match_pixel(&facts) {
-            return Self::Pixel(model);
-        }
-        // Soundcore wins over every later family, Sony included, and so over a Fast Pair match.
-        if let Some(SoundcoreMatch { model, profile }) = match_soundcore(&facts) {
-            return Self::Soundcore(model, profile);
-        }
-        // The OPPO family wins over every later family (and so over a Fast Pair match).
-        if device.uuids.contains(&OPPO_UUID) {
-            return Self::Oppo { profile: OPPO_UUID };
-        }
-        match cambridge_of(device) {
-            Some(CambridgeMatch::A100) => return Self::Cambridge,
-            Some(CambridgeMatch::NeedsName) => return Self::NeedsModalias,
-            None => {}
-        }
-        // The Xiaomi service wins over the Sony table and so over a Fast Pair match.
-        if is_xiaomi(&facts) {
-            return Self::Xiaomi;
-        }
-        // Edifier's serial service is Edifier's alone; it wins over the Sony table and Fast Pair.
-        if is_edifier(&facts) {
-            return Self::Edifier;
-        }
-        match match_device(&facts) {
-            // Sennheiser comes after every other family, Sony included: a device of another maker
-            // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
-            MatchResult::NotSupported if is_sennheiser(&device.uuids) => Self::Sennheiser,
-            MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
-            MatchResult::NeedsModalias => Self::NeedsModalias,
-            MatchResult::Matched(ModelMatch {
-                model,
-                family: Family::SonyV2,
-                profile_uuid,
-            }) => Self::SonyV2 {
-                model,
-                profile: profile_uuid,
-            },
-            MatchResult::Matched(ModelMatch {
-                model,
-                family: Family::SonyV1,
-                profile_uuid,
-            }) => Self::SonyV1 {
-                model,
-                profile: profile_uuid,
-            },
-        }
-    }
-
-    /// The last fallback: a device no brand module claims is Fast Pair if it advertises the
-    /// message stream (and not the Pixel Buds Maestro UUID), else not recognised. A brand
-    /// module always wins over Fast Pair, so this is asked only after every brand said no.
-    fn not_recognised_or_gfps(device: &PairedDevice) -> Self {
-        let facts = DeviceFacts {
-            name: device.name.as_deref(),
-            modalias: device.modalias.as_deref(),
-            uuids: &device.uuids,
-        };
-        match match_gfps(&facts) {
-            Some(service) => Self::Gfps(service),
-            None => Self::NotRecognised,
-        }
-    }
-
-    /// Every reading of a device of this kind becomes unreadable because it is not connected,
-    /// except what the model lacks or cannot be recognised for (those say why, as at listing).
-    fn unreadable(self, s: &mut DeviceSnapshot) {
-        match self {
-            Self::NotRecognised | Self::NeedsModalias => {}
-            Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
-                crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
-            }
-            Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
-            Self::Pixel(model) => pixel_unreadable(s, model, &ReadError::NotConnected),
-            Self::Nothing { by_name, .. } => {
-                nothing_unreadable(s, by_name, &ReadError::NotConnected);
-            }
-            Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
-            Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
-            Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
-            Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
-            Self::Cambridge => cambridge_unreadable(s, &ReadError::NotConnected),
-            Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
-            Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
-            Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
-            Self::Edifier => edifier_unreadable(s, &ReadError::NotConnected),
-        }
-    }
-
-    /// The snapshot of a device of this kind that has no session: model readings, and the link
-    /// as the OS reports it (`connected_since` is when it was first seen connected).
-    fn snapshot(
-        self,
-        id: DeviceId,
-        name: Option<String>,
-        connected_since: Option<Timestamp>,
-    ) -> DeviceSnapshot {
-        let link = connected_since.map_or(LinkState::NotConnected { last_seen: None }, |since| {
-            LinkState::Connected { since }
-        });
-        match self {
-            Self::NotRecognised | Self::NeedsModalias => not_recognised_snapshot(id, name, link),
-            // The supervisor takes the link from here once the device is connected.
-            Self::SonyV1 { model, .. } => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.brand = Some(Brand::Sony);
-                s.parts = model.parts;
-                s.listening_modes = listening_modes_of(&model.caps);
-                s
-            }
-            // The brand and parts only: dc-api reads and writes a v2 device (the CLI confirms it),
-            // but the approved mock has no v2 screens or mode list, so a front end draws its
-            // readings and no control.
-            Self::SonyV2 { model, .. } => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.brand = Some(Brand::Sony);
-                s.parts = model.parts;
-                s.settings = SettingsSupport::CliOnly;
-                s
-            }
-            Self::Nothing { by_name, .. } => {
-                let mut s = DeviceSnapshot::not_connected(
-                    id,
-                    name,
-                    by_name.map(|m| m.name),
-                    by_name.map(crate::nothing::class_of),
-                );
-                s.brand = Some(Brand::Nothing);
-                nothing_unreadable(&mut s, by_name, &ReadError::NotConnected);
-                s.settings = SettingsSupport::CliOnly;
-                s
-            }
-            Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
-            Self::Bose(model) => bose_listed(id, name, model),
-            Self::Oppo { .. } => oppo_listed(id, name),
-            Self::Cambridge => cambridge_listed(id, name),
-            Self::Xiaomi => xiaomi_listed(id, name),
-            Self::Sennheiser => sennheiser_listed(id, name),
-            Self::Airpods(model) => airpods_listed(id, name, model),
-            Self::Edifier => edifier_listed(id, name),
-            Self::Galaxy(model, _) => {
-                let mut s = DeviceSnapshot::not_connected(
-                    id,
-                    name,
-                    Some(model.name),
-                    Some(DeviceClass::Earbuds),
-                );
-                s.brand = Some(Brand::Samsung);
-                galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
-                s.settings = if has_session(model) {
-                    SettingsSupport::CliOnly
-                } else {
-                    SettingsSupport::NotSupported
-                };
-                // Without a session nothing else follows the link; with one, the supervisor does.
-                if !has_session(model) {
-                    s.link = link;
-                }
-                s
-            }
-            // The brand, model and parts; the supervisor takes the link from here once the device
-            // is connected. The CLI reads and writes it; the approved mock has no Pixel screens.
-            Self::Pixel(model) => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.brand = Some(Brand::Google);
-                pixel_unreadable(&mut s, model, &ReadError::NotConnected);
-                s.settings = SettingsSupport::CliOnly;
-                s
-            }
-            // The supervisor takes the link from here once the device is connected.
-            Self::Gfps(_) => gfps_snapshot(id, name),
-        }
-    }
-}
-
-/// The snapshot of an OPPO-family device when it is first listed. The session fills in the model
-/// and brand from the product id; until then the family label stands in, with no brand.
-fn oppo_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(FAMILY_LABEL), Some(DeviceClass::Earbuds));
-    oppo_unreadable(&mut s, &ReadError::NotConnected);
-    s.settings = SettingsSupport::CliOnly;
-    s
-}
-
-/// The snapshot of a Melomania A100 when it is first listed.
-fn cambridge_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(id, name, Some(MODEL), Some(DeviceClass::Earbuds));
-    s.brand = Some(Brand::CambridgeAudio);
-    cambridge_unreadable(&mut s, &ReadError::NotConnected);
-    s.settings = SettingsSupport::CliOnly;
-    s
-}
-
-/// The snapshot of Xiaomi or Redmi earbuds when they are first listed. The session fills in the
-/// model from the ids the earbuds report; until then the family label stands in.
-fn xiaomi_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(
-        id,
-        name,
-        Some(crate::xiaomi::FAMILY_LABEL),
-        Some(DeviceClass::Earbuds),
-    );
-    s.brand = Some(Brand::Xiaomi);
-    xiaomi_unreadable(&mut s, &ReadError::NotConnected);
-    s.settings = SettingsSupport::CliOnly;
-    s
-}
-
-/// The snapshot of a Sennheiser device when it is first listed. The session fills in the model,
-/// its class and parts from the model id; until then the family label stands in.
-fn sennheiser_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(crate::sennheiser::FAMILY_LABEL), None);
-    s.brand = Some(Brand::Sennheiser);
-    sennheiser_unreadable(&mut s, &ReadError::NotConnected);
-    s.settings = SettingsSupport::ReadingsOnly;
-    s
-}
-
-/// The snapshot of an AirPods or Beats device when it is first listed.
-fn airpods_listed(
-    id: DeviceId,
-    name: Option<String>,
-    model: &'static AirpodsModel,
-) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(
-        id,
-        name,
-        Some(model.name),
-        Some(crate::airpods::class(model)),
-    );
-    s.brand = Some(Brand::Apple);
-    airpods_unreadable(&mut s, model, &ReadError::NotConnected);
-    s.settings = crate::airpods::settings_support(model);
-    s
-}
-
-/// The snapshot of a Bose device when it is first listed: settings in the CLI when the model has
-/// any, readings only otherwise.
-fn bose_listed(id: DeviceId, name: Option<String>, model: &'static BoseModel) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-    s.brand = Some(Brand::Bose);
-    bose_unreadable(&mut s, model, &ReadError::NotConnected);
-    s.settings = if has_settings(model) {
-        SettingsSupport::CliOnly
-    } else {
-        SettingsSupport::ReadingsOnly
-    };
-    s
-}
-
-/// The snapshot of Edifier earbuds when they are first listed. The model is not known; the family
-/// label stands in.
-fn edifier_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(id, name, Some(crate::edifier::FAMILY_LABEL), None);
-    s.brand = Some(Brand::Edifier);
-    edifier_unreadable(&mut s, &ReadError::NotConnected);
-    s.settings = SettingsSupport::CliOnly;
-    s
-}
-
-/// The snapshot of a Soundcore device when it is first listed.
-fn soundcore_listed(
-    id: DeviceId,
-    name: Option<String>,
-    model: &SoundcoreModel,
-    link: LinkState,
-) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
-    s.brand = Some(Brand::Soundcore);
-    soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
-    s.settings = if model_off(model).is_some() {
-        // Without a session nothing else follows the link.
-        s.link = link;
-        SettingsSupport::NotSupported
-    } else {
-        SettingsSupport::CliOnly
-    };
-    s
-}
-
 /// A transport error for logs: its kind only. `Os` text can carry OS device paths, which hold
 /// the address (rule D7), so it is never logged.
 pub(crate) fn error_kind(error: &TransportError) -> &'static str {
@@ -547,6 +151,8 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::NotOnThisPlatform => "not on this platform",
         TransportError::ServiceNotFound => "no such control channel",
         TransportError::Os(_) => "OS Bluetooth stack error",
+        TransportError::Unsupported { .. } => "unsupported",
+        TransportError::PermissionDenied => "permission denied",
     }
 }
 
@@ -574,6 +180,8 @@ pub(crate) enum Control {
     Idle,
     /// Another program holds the channel.
     Busy,
+    /// The OS refused the open; requests are answered `NotSupported` with this reason.
+    Refused(&'static str),
     /// A session runs; requests go here.
     Session(mpsc::Sender<SessionCommand>),
 }
@@ -586,6 +194,14 @@ struct Entry {
     /// Whether the OS reported the device connected at the last listing.
     os_connected: watch::Sender<bool>,
     supervised: bool,
+    /// Why the OS refused to open the control channel, while that refusal stands. While it is
+    /// `Some`, no supervisor is spawned. It is cleared by a `Connected` event for this device,
+    /// by a listing that reports the device disconnected, and by a listing that succeeds after
+    /// one that failed. `Changed` does not clear it: the OS sends it for any property update, and
+    /// neither does a model-match change. A `Connected` event that arrives after the supervisor
+    /// ended but before the manager has stored its refusal is lost; it most likely belongs to the
+    /// connection just refused.
+    refused: Option<&'static str>,
     /// Connecting and disconnecting it on request.
     link: link_change::LinkRequests,
 }
@@ -791,6 +407,10 @@ impl DeviceManager {
     /// Answered `Ok` once the paired devices have been listed for the first time, or with the
     /// error the first listing failed with (the manager keeps running and lists again on the
     /// next OS event). Lets a command-line tool wait before reading [`DeviceManager::devices`].
+    ///
+    /// Once answered, a ticket made later reports the latest listing, not the first: an error
+    /// such as "Bluetooth is off" clears after the adapter is switched on and a listing succeeds,
+    /// and comes back if the next one fails (rule A1). A ticket already answered is unchanged.
     pub fn listed(&self) -> Ticket<()> {
         let current = self.shared.listed.borrow().clone();
         if let Some(result) = current {
@@ -865,6 +485,7 @@ impl DeviceManager {
                 | Kind::Airpods(_)
                 | Kind::Edifier
                 | Kind::NotRecognised
+                | Kind::NotIdentifiedYet
                 | Kind::NeedsModalias,
             )
             | None => None,
@@ -898,7 +519,9 @@ impl DeviceManager {
     /// retried: a failure answers with its error and the device stays paired.
     ///
     /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
-    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`], and [`ApiError::Transport`] if the OS refused.
+    /// another device or an effect other than [`FORGET_EFFECT`], [`ApiError::DeviceUnknown`],
+    /// [`ApiError::NotSupported`] if this OS cannot unpair a device (the reason says where to do
+    /// it), and [`ApiError::Transport`] if the OS refused.
     /// A mismatched confirmation is refused before the transport is touched.
     pub fn forget(&self, id: &DeviceId, confirmation: Confirmation) -> Ticket<()> {
         // The token is for this effect only: a dialog that named another sentence (a ring, a
@@ -929,6 +552,9 @@ impl DeviceManager {
                     // was lost, or the list is out of date. List again so it leaves.
                     shared.relist.notify_one();
                     Err(ApiError::DeviceUnknown)
+                }
+                Some(Err(TransportError::Unsupported { reason })) => {
+                    Err(ApiError::NotSupported { reason })
                 }
                 Some(Err(error)) => {
                     debug!(device = %device, error = error_kind(&error), "forget failed");
@@ -998,6 +624,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::NotRecognised | Kind::NeedsModalias => Err(ApiError::NotSupported {
             reason: NOT_RECOGNISED,
         }),
+        Kind::NotIdentifiedYet => Err(ApiError::NotSupported {
+            reason: NOT_IDENTIFIED,
+        }),
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
@@ -1020,13 +649,18 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::Refused(reason) => Err(ApiError::NotSupported { reason }),
             Control::Idle => Err(ApiError::NotConnected),
         },
     }
 }
 
 /// The supervisor tasks; each ends with its device's id and snapshot channel.
-type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>)>;
+type Supervisors = JoinSet<(
+    DeviceId,
+    watch::Sender<DeviceSnapshot>,
+    Option<&'static str>,
+)>;
 
 /// The manager task: list, react to events and supervisor exits, shut down (also when the
 /// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
@@ -1036,8 +670,15 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
     let mut events = shared.transport.events();
     let mut events_open = true;
     let mut supervisors = Supervisors::new();
+    // Whether the last listing failed: the next one that succeeds retries refused opens.
+    let mut listing_failed = false;
     async {
-        let first = or_cancelled(&mut cancel, relist(&shared, &mut supervisors)).await;
+        let first = or_cancelled(
+            &mut cancel,
+            relist(&shared, &mut supervisors, listing_failed, events_open),
+        )
+        .await;
+        listing_failed = matches!(first, Some(Err(_)));
         shared
             .listed
             .send_replace(Some(first.unwrap_or(Err(ApiError::Shutdown))));
@@ -1048,12 +689,13 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
                     // Only the entry this supervisor served: a device removed and listed again
                     // is a new entry with its own supervisor.
-                    if let Ok((id, state)) = done
+                    if let Ok((id, state, refused)) = done
                         && let Some(entry) = shared.devices().get_mut(&id)
                         && entry.state.same_channel(&state)
                     {
                         entry.supervised = false;
-                        entry.control = Control::Idle;
+                        entry.refused = refused;
+                        entry.control = refused.map_or(Control::Idle, Control::Refused);
                     }
                 }
                 // The OS unpaired a device on our request: list again without waiting for its
@@ -1063,17 +705,43 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                     let Some(event) = event else {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
                         events_open = false;
+                        // A refused device has no supervisor, so nothing would list it again.
+                        mark_refused_events_closed(&shared);
                         continue;
                     };
+                    match event {
+                        // A new connection allows one more open of a refused device.
+                        TransportEvent::Connected(addr) => clear_refusals(&shared, addr),
+                        // The adapter came, went or switched: the listing below is what clears a
+                        // stale `AdapterOff` or `AdapterMissing` (rule A1).
+                        TransportEvent::Disconnected(_)
+                        | TransportEvent::Changed(_)
+                        | TransportEvent::Adapter => {}
+                    }
                     link_change::note_event(&shared, event);
                 }
             }
             // An event, or a supervisor ended (the device may have come back meanwhile).
-            if or_cancelled(&mut cancel, relist(&shared, &mut supervisors))
-                .await
-                .is_none()
-            {
+            let listed = or_cancelled(
+                &mut cancel,
+                relist(&shared, &mut supervisors, listing_failed, events_open),
+            )
+            .await;
+            let Some(listed) = listed else {
                 return;
+            };
+            listing_failed = listed.is_err();
+            // The latest listing, so an error clears when a later one succeeds (rule A1).
+            let changed = shared.listed.send_if_modified(|current| {
+                let same = current.as_ref() == Some(&listed);
+                if !same {
+                    *current = Some(listed);
+                }
+                !same
+            });
+            if changed {
+                // A front end that draws the listing error learns of it; no device event may follow.
+                (shared.repaint)();
             }
         }
     }
@@ -1089,284 +757,20 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
     }
 }
 
-/// Lists paired devices and brings the device table in line: adds and removes devices, updates
-/// names and model matches, and starts a supervisor for every connected Sony v1, Sony v2 or
-/// Galaxy device with a ported session and no supervisor yet.
-async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(), ApiError> {
-    for entry in shared.devices().values_mut() {
-        entry.link.listing_starts();
-    }
-    let list = match shared.transport.paired_devices().await {
-        Ok(list) => list,
-        Err(error) => {
-            debug!(error = error_kind(&error), "listing paired devices failed");
-            if radio_unavailable(&error) {
-                adapter_unavailable(shared);
-            }
-            return Err(ApiError::Transport(error.to_string()));
-        }
-    };
-    let now = shared.clock.now();
-    let mut changed = Vec::new();
-    let mut start = Vec::new();
-    {
-        let mut devices = shared.devices();
-        let seen: Vec<DeviceId> = list
-            .iter()
-            .map(|d| device_id(&shared.config.id_key, d.addr))
-            .collect();
-        devices.retain(|id, entry| {
-            let keep = seen.contains(id);
-            if !keep {
-                entry.os_connected.send_replace(false);
-                changed.push(*id);
-            }
-            keep
-        });
-        for (device, id) in list.iter().zip(seen) {
-            if let Some(ready) = upsert(shared, &mut devices, device, id, now, &mut changed) {
-                start.push(ready);
-            }
-        }
-    }
-    // Added and removed devices; later snapshot changes come through `forward_changes`.
-    if !changed.is_empty() {
-        for id in changed {
-            shared.hub.changed(id);
-        }
-        (shared.repaint)();
-    }
-    for (id, addr, kind, state, os_connected, gate) in start {
-        let span = info_span!("device", device = %id.short());
-        let last_seen = supervisor::connecting(&state);
-        supervisors.spawn(supervisor::run(
-            Arc::clone(shared),
-            supervisor::Target {
-                id,
-                addr,
-                kind,
-                last_seen,
-            },
-            state,
-            os_connected,
-            gate,
-            span,
-        ));
-    }
-    Ok(())
-}
+/// What the brand test modules (`*_tests.rs`) take from this module through `use super::*`.
+#[cfg(test)]
+use {
+    crate::snapshot::SettingsSupport,
+    dc_core::{Brand, DeviceClass, ReadError, Reading},
+    dc_protocol::model::Uuid128,
+    dc_protocol::nothing::models::NOTHING_UUID,
+    dc_transport::PairedDevice,
+};
 
-/// Whether a listing error says the radio itself is off or gone, so no device can be connected.
-/// Every other error is a failed read, not evidence about the devices (rule A1).
-fn radio_unavailable(error: &TransportError) -> bool {
-    match error {
-        TransportError::AdapterOff | TransportError::AdapterMissing => true,
-        TransportError::NotPaired
-        | TransportError::NotConnected
-        | TransportError::ProfileBusy
-        | TransportError::Timeout
-        | TransportError::NotOnThisPlatform
-        | TransportError::ServiceNotFound
-        | TransportError::Os(_) => false,
-    }
-}
-
-/// The adapter is off or missing: no device without a supervisor can still be connected, so each
-/// shows as not connected instead of keeping the link it had. A supervisor owns its device's link
-/// and readings and moves them itself (`Lost` with dated values when the link drops), so those
-/// entries are left alone; a `Lost` link is already not shown as connected and keeps its dated
-/// values.
-fn adapter_unavailable(shared: &Arc<Shared>) {
-    let now = shared.clock.now();
-    for entry in shared.devices().values_mut() {
-        if entry.supervised {
-            continue;
-        }
-        entry.os_connected.send_replace(false);
-        let kind = entry.kind;
-        entry.state.send_if_modified(|s| {
-            let last_seen = match s.link {
-                LinkState::Connected { .. } | LinkState::Connecting => now,
-                LinkState::Reconnecting { lost_at } => lost_at,
-                LinkState::Lost { .. } | LinkState::NotConnected { .. } => return false,
-            };
-            s.link = LinkState::NotConnected {
-                last_seen: Some(last_seen),
-            };
-            kind.unreadable(s);
-            true
-        });
-    }
-}
-
-type Start = (
-    DeviceId,
-    BtAddr,
-    supervisor::SessionKind,
-    watch::Sender<DeviceSnapshot>,
-    watch::Receiver<bool>,
-    link_change::Gate,
-);
-
-/// The snapshot of a device no brand module and no Fast Pair service claims: only its link.
-fn not_recognised_snapshot(id: DeviceId, name: Option<String>, link: LinkState) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(id, name, None, None);
-    s.link = link;
-    s.listening = Reading::Error(ReadError::ModelNotRecognised);
-    s.equalizer = Reading::Error(ReadError::ModelNotRecognised);
-    s.firmware = Reading::Error(ReadError::ModelNotRecognised);
-    s.speak_to_chat = Reading::Error(ReadError::ModelNotRecognised);
-    s.speak_to_chat_config = Reading::Error(ReadError::ModelNotRecognised);
-    s.dsee = Reading::Error(ReadError::ModelNotRecognised);
-    s.pause_when_taken_off = Reading::Error(ReadError::ModelNotRecognised);
-    s.auto_power_off = Reading::Error(ReadError::ModelNotRecognised);
-    s.voice_notifications = Reading::Error(ReadError::ModelNotRecognised);
-    s.paired_hosts = Reading::Error(ReadError::ModelNotRecognised);
-    s
-}
-
-/// Adds or updates one listed device. Returns what a new supervisor needs, if one should start.
-fn upsert(
-    shared: &Arc<Shared>,
-    devices: &mut BTreeMap<DeviceId, Entry>,
-    device: &PairedDevice,
-    id: DeviceId,
-    now: Timestamp,
-    changed: &mut Vec<DeviceId>,
-) -> Option<Start> {
-    let kind = Kind::of(device);
-    let since = device.connected.then_some(now);
-    let entry = devices.entry(id).or_insert_with(|| {
-        debug!(device = %id.short(), ?kind, "device listed");
-        changed.push(id);
-        let state = watch::Sender::new(kind.snapshot(id, device.name.clone(), since));
-        forward_changes(shared, id, &state);
-        Entry {
-            addr: device.addr,
-            kind,
-            state,
-            control: Control::Idle,
-            os_connected: watch::Sender::new(device.connected),
-            supervised: false,
-            link: link_change::LinkRequests::new(),
-        }
-    });
-    entry.os_connected.send_replace(device.connected);
-    entry.link.listed(device.connected);
-    if entry.kind != kind && !entry.supervised {
-        debug!(device = %id.short(), ?kind, "model match changed");
-        entry.kind = kind;
-        entry
-            .state
-            .send_replace(kind.snapshot(id, device.name.clone(), since));
-    }
-    let name = device.name.clone();
-    entry.state.send_if_modified(|s| {
-        let renamed = s.name != name;
-        if renamed {
-            s.name = name;
-        }
-        renamed
-    });
-    match session_kind(entry.kind) {
-        Some(kind) => start_when_connected(id, entry, device.connected, kind),
-        None => follow_os_link(entry, device.connected, now),
-    }
-}
-
-/// The session that reads a device of this kind, if one does.
+/// The session a device of this kind runs, as the brand test modules ask for it.
+#[cfg(test)]
 fn session_kind(kind: Kind) -> Option<supervisor::SessionKind> {
-    use supervisor::SessionKind;
-    Some(match kind {
-        Kind::NotRecognised | Kind::NeedsModalias => return None,
-        Kind::Galaxy(model, _) if !has_session(model) => return None,
-        Kind::Soundcore(model, _) if model_off(model).is_some() => return None,
-        Kind::Gfps(profile) => SessionKind::Gfps { profile },
-        Kind::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
-        Kind::Bose(model) => SessionKind::Bose { model },
-        Kind::Nothing { by_name, profile } => SessionKind::Nothing { by_name, profile },
-        Kind::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
-        Kind::Oppo { profile } => SessionKind::Oppo { profile },
-        Kind::Cambridge => SessionKind::Cambridge,
-        Kind::Xiaomi => SessionKind::Xiaomi,
-        Kind::Sennheiser => SessionKind::Sennheiser,
-        Kind::Airpods(model) => SessionKind::Airpods { model },
-        Kind::Edifier => SessionKind::Edifier,
-        Kind::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
-        Kind::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
-        Kind::Pixel(model) => SessionKind::Pixel { model },
-    })
-}
-
-/// A device no session reads: only its link is shown, as the system reports it.
-fn follow_os_link(entry: &Entry, connected: bool, now: Timestamp) -> Option<Start> {
-    entry
-        .state
-        .send_if_modified(|s| os_link(&mut s.link, connected, now));
-    None
-}
-
-/// What a new supervisor needs, if the device is connected and has none yet.
-fn start_when_connected(
-    id: DeviceId,
-    entry: &mut Entry,
-    connected: bool,
-    kind: supervisor::SessionKind,
-) -> Option<Start> {
-    if !connected || entry.supervised || !entry.link.may_open() {
-        return None;
-    }
-    entry.supervised = true;
-    Some((
-        id,
-        entry.addr,
-        kind,
-        entry.state.clone(),
-        entry.os_connected.subscribe(),
-        entry.link.gate(),
-    ))
-}
-
-/// The link of a device without a session follows what the OS reports. Returns whether it
-/// changed.
-fn os_link(link: &mut LinkState, connected: bool, now: Timestamp) -> bool {
-    let next = match (*link, connected) {
-        (LinkState::Connected { .. }, true) | (LinkState::NotConnected { .. }, false) => {
-            return false;
-        }
-        (
-            LinkState::Connecting
-            | LinkState::Reconnecting { .. }
-            | LinkState::Lost { .. }
-            | LinkState::NotConnected { .. },
-            true,
-        ) => LinkState::Connected { since: now },
-        (
-            LinkState::Connected { .. }
-            | LinkState::Connecting
-            | LinkState::Reconnecting { .. }
-            | LinkState::Lost { .. },
-            false,
-        ) => LinkState::NotConnected {
-            last_seen: Some(now),
-        },
-    };
-    *link = next;
-    true
-}
-
-/// Reports every change of the device's snapshot to subscribers and the front end, until the
-/// device is removed.
-fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<DeviceSnapshot>) {
-    let mut rx = state.subscribe();
-    let hub = Arc::clone(&shared.hub);
-    let repaint = Arc::clone(&shared.repaint);
-    shared.runtime.spawn(async move {
-        while rx.changed().await.is_ok() {
-            hub.changed(id);
-            repaint();
-        }
-    });
+    kind.session()
 }
 
 #[cfg(test)]

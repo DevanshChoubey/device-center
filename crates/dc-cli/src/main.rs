@@ -52,7 +52,12 @@ use dc_api::{
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 
 use crate::app::App;
-use crate::args::{Change, Cli, Command};
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
+use tracing_subscriber::{Layer as _, fmt};
+
+use crate::args::{Change, Cli, Command, LogLevel};
 
 /// How long `status` and `set` wait for a device's readings to settle. Init can take 35 s when
 /// the device does not answer (two requests asked three times, 5 s each, then 5 s for the rest).
@@ -89,6 +94,9 @@ impl From<io::Error> for Failure {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(level) = cli.log {
+        install_log(level);
+    }
     match run(&cli) {
         Ok(code) => ExitCode::from(code),
         Err(failure) => {
@@ -96,6 +104,29 @@ fn main() -> ExitCode {
             ExitCode::from(failure.code)
         }
     }
+}
+
+/// Sends `tracing` events of device-center's own crates to stderr. No third-party crate's events
+/// reach it: bluer and zbus log object paths that hold addresses (D7).
+fn install_log(level: LogLevel) {
+    let layer = fmt::layer()
+        .with_ansi(false)
+        .with_writer(io::stderr)
+        .with_filter(log_filter(level));
+    tracing_subscriber::registry().with(layer).init();
+}
+
+/// The filter `--log` uses: only device-center's own targets, at `level`.
+fn log_filter(level: LogLevel) -> Targets {
+    let level = match level {
+        LogLevel::Error => LevelFilter::ERROR,
+        LogLevel::Warn => LevelFilter::WARN,
+        LogLevel::Info => LevelFilter::INFO,
+        LogLevel::Debug => LevelFilter::DEBUG,
+    };
+    dc_api::LOG_TARGETS
+        .iter()
+        .fold(Targets::new(), |t, target| t.with_target(*target, level))
 }
 
 fn run(cli: &Cli) -> Result<u8, Failure> {
@@ -653,6 +684,46 @@ mod tests {
             panic!("refused although both were given");
         };
         assert_eq!((got.ambient_level, got.focus_on_voice), (3, false));
+    }
+
+    /// A writer that collects what the log layer writes.
+    #[derive(Clone, Default)]
+    struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl io::Write for Capture {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if let Ok(mut inner) = self.0.lock() {
+                inner.extend_from_slice(buf);
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn log_filter_drops_third_party_events_that_carry_addresses() {
+        let capture = Capture::default();
+        let layer = fmt::layer()
+            .with_ansi(false)
+            .with_writer({
+                let capture = capture.clone();
+                move || capture.clone()
+            })
+            .with_filter(log_filter(LogLevel::Debug));
+        let subscriber = tracing_subscriber::registry().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            let path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF";
+            tracing::debug!(target: "bluer", "object {path}");
+            tracing::debug!(target: "zbus", "object {path}");
+            tracing::debug!(target: "dc_api", "own event");
+        });
+        let text =
+            String::from_utf8(capture.0.lock().map_or_default(|b| b.clone())).unwrap_or_default();
+        assert!(text.contains("own event"), "{text}");
+        assert!(!text.contains("AA_BB_CC_DD_EE_FF"), "{text}");
+        assert!(!text.contains("object"), "{text}");
     }
 
     #[test]

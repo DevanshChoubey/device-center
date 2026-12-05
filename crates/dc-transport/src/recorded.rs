@@ -339,6 +339,7 @@ mod tests {
             modalias: None,
             uuids: vec![SONY_V1_UUID],
             connected: true,
+            identity_known: true,
         }
     }
 

@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use dc_protocol::galaxy::models::GalaxyModelId;
-use dc_protocol::model::{GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, SPP_UUID};
-use dc_transport::Transport;
+use dc_protocol::model::{GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+use dc_transport::{PairedDevice, Transport};
 
 use super::*;
 
@@ -16,6 +16,7 @@ fn galaxy_facts_device(uuids: Vec<Uuid128>, name: &str, addr: u8) -> PairedDevic
         modalias: None,
         uuids,
         connected: true,
+        identity_known: true,
     }
 }
 

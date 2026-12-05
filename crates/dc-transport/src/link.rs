@@ -66,6 +66,11 @@ pub struct PairedDevice {
     pub uuids: Vec<Uuid128>,
     /// Whether the OS says it is connected right now.
     pub connected: bool,
+    /// Whether the facts that identify the model (`modalias`, `uuids`) were read. `false` means
+    /// the OS has not read them for this device yet (for example macOS has no cached service
+    /// records), so they are empty because unread, not because the device has none. Nothing may
+    /// call such a device unsupported (rule A1).
+    pub identity_known: bool,
 }
 
 /// What kind of link to open.
@@ -127,6 +132,26 @@ pub enum TransportEvent {
     Disconnected(BtAddr),
     /// Some other property of the device changed.
     Changed(BtAddr),
+    /// The adapter appeared, powered on, powered off or went away. It names no device and
+    /// carries no state: the listing is the truth, so the manager lists again.
+    ///
+    /// This is the one place the adapter-event contract is written; every backend implements it
+    /// and tests its half:
+    /// 1. A backend emits it at every such transition, also when no device is paired, followed or
+    ///    connected. Without it a listing error (`AdapterOff`, `AdapterMissing`) would stay
+    ///    shown after the radio is back, and a front end would show stale state (rule A1).
+    /// 2. It is emitted once when the watch is armed, as well as on transitions, so a change
+    ///    between the manager's first listing and the arming is not lost. A relist is cheap and
+    ///    correct; a missed one is not.
+    /// 3. A missing adapter at start (an app started at login, before the controller is ready)
+    ///    does not end the stream. The backend retries until an adapter appears, and then emits
+    ///    this event. The stream ends only when the receiver is dropped or the cause is
+    ///    permanent (permission denied, no backend).
+    /// 4. Events may be coalesced or dropped when the queue is full, because the manager lists
+    ///    again after the last event it receives and the listing reads live state.
+    /// 5. A backend may also use it to ask for one relist that names no device, when it lost
+    ///    notifications it cannot attribute (a Windows queue overflow that dropped an `Updated`).
+    Adapter,
 }
 
 /// A boxed future, so [`Transport`] stays dyn-compatible.
@@ -164,11 +189,30 @@ pub enum TransportError {
     /// The OS Bluetooth stack reported an error.
     #[error("Bluetooth stack error: {0}")]
     Os(String),
+    /// This computer, adapter or OS cannot do what was asked, and retrying will not change it.
+    /// `reason` says why, in words for the user.
+    #[error("{reason}")]
+    Unsupported {
+        /// Why the request cannot be served here.
+        reason: &'static str,
+    },
+    /// The OS does not let device-center use Bluetooth until the user allows it.
+    #[error("{}", PERMISSION_DENIED)]
+    PermissionDenied,
 }
+
+/// The text of [`TransportError::PermissionDenied`], as a `&'static str` for callers that carry a
+/// refusal reason.
+pub const PERMISSION_DENIED: &str =
+    "device-center is not allowed to use Bluetooth; allow it in the system's privacy settings";
 
 /// The one seam to the OS Bluetooth stack.
 pub trait Transport: Send + Sync {
     /// Lists paired devices.
+    ///
+    /// Backend contract: while the adapter is off or missing, this never reports a device as
+    /// connected. It returns [`TransportError::AdapterOff`] or [`TransportError::AdapterMissing`],
+    /// or lists every paired device as not connected; leaving devices out of the list is allowed.
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>>;
     /// Opens a link to a paired, connected device.
     fn open(
@@ -198,6 +242,15 @@ pub trait Transport: Send + Sync {
         Box::pin(async { Err(TransportError::NotOnThisPlatform) })
     }
     /// A bounded stream of OS connection events.
+    ///
+    /// Backend contract: when the adapter goes off or away, the stream delivers
+    /// [`TransportEvent::Disconnected`] for every device last reported connected, or it ends. The
+    /// manager lists devices again only when an event arrives, so without one the list would
+    /// never be refreshed. A backend's hardware checks confirm that the platform's notifications
+    /// fire when the radio is switched off.
+    ///
+    /// Backend contract: it also delivers [`TransportEvent::Adapter`] when the adapter appears,
+    /// powers on or off or goes away, as that variant's documentation lists.
     fn events(&self) -> mpsc::Receiver<TransportEvent>;
     /// Starts scanning for devices that are in pairing mode. Dropping the [`ScanSession`] stops
     /// discovery.
@@ -220,6 +273,16 @@ pub trait Transport: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refusal_errors_display_their_reason() {
+        let reason = "this adapter has no classic Bluetooth";
+        assert_eq!(TransportError::Unsupported { reason }.to_string(), reason);
+        assert_eq!(
+            TransportError::PermissionDenied.to_string(),
+            PERMISSION_DENIED
+        );
+    }
 
     #[test]
     fn addr_debug_is_masked() {

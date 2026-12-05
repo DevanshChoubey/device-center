@@ -15,6 +15,7 @@ fn device(uuids: Vec<Uuid128>, name: Option<&str>, modalias: Option<&str>) -> Pa
         modalias: modalias.map(str::to_owned),
         uuids,
         connected: true,
+        identity_known: true,
     }
 }
 

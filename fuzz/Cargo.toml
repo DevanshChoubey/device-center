@@ -11,10 +11,18 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 dc-protocol = { path = "../crates/dc-protocol" }
+dc-transport-windows = { path = "../crates/dc-transport-windows" }
 
 [[bin]]
 name = "sony_frame"
 path = "fuzz_targets/sony_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "windows_sdp"
+path = "fuzz_targets/windows_sdp.rs"
 test = false
 doc = false
 bench = false

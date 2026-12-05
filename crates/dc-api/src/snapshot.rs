@@ -107,6 +107,11 @@ pub struct DeviceSnapshot {
     /// The matched model name, if recognised.
     #[serde(deserialize_with = "dc_core::constants::optional_text")]
     pub model: Option<dc_core::constants::Text>,
+    /// Whether the OS has read the facts that identify the device. `false` means the model is
+    /// unknown because it is unread, not because the device is unsupported: it is listed as "not
+    /// identified yet" until the OS reads them (rule A1). Always `true` on a device whose model
+    /// is recognised.
+    pub identified: bool,
     /// Kind of device, if recognised.
     pub class: Option<DeviceClass>,
     /// The maker, if the model is recognised.
@@ -306,6 +311,7 @@ impl DeviceSnapshot {
             id,
             name,
             model,
+            identified: true,
             class,
             brand: None,
             listening_modes: &[],

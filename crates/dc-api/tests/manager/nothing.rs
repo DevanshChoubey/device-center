@@ -25,6 +25,7 @@ fn nothing_device() -> PairedDevice {
         modalias: None,
         uuids: vec![SPP_UUID, NOTHING_UUID],
         connected: false,
+        identity_known: true,
     }
 }
 

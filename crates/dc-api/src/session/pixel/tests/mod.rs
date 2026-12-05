@@ -300,6 +300,7 @@ pub(super) async fn start_seeded(
         modalias: None,
         uuids: vec![GOOGLE_MAESTRO_UUID],
         connected: true,
+        identity_known: true,
     };
     let mut transport = RecordedTransport::new(device, parse(text).unwrap());
     if let Some(ms) = disconnect_ms {

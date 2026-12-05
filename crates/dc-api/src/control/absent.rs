@@ -23,6 +23,11 @@ pub fn claim() -> Claim {
 
 #[expect(missing_docs, reason = "documented on the Unix client")]
 impl Client {
+    /// No app is ever found here.
+    ///
+    /// # Errors
+    ///
+    /// Never; the `Result` matches the Unix client.
     pub fn find(_wake: Repaint) -> Result<Option<Self>, ControlError> {
         Ok(None)
     }
@@ -58,6 +63,10 @@ impl Client {
 
 impl DeviceManager {
     /// Never called on this system.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the same signature as the Unix server, which keeps the listener"
+    )]
     pub fn serve(&self, listener: Listener, _show: Show) {
         match listener.0 {}
     }

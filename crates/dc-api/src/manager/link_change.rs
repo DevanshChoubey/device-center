@@ -176,7 +176,7 @@ pub(super) fn note_event(shared: &Shared, event: TransportEvent) {
     let (addr, connected) = match event {
         TransportEvent::Connected(addr) => (addr, true),
         TransportEvent::Disconnected(addr) => (addr, false),
-        TransportEvent::Changed(_) => return,
+        TransportEvent::Changed(_) | TransportEvent::Adapter => return,
     };
     for entry in shared.devices().values_mut().filter(|e| e.addr == addr) {
         if let Some(pending) = &mut entry.link.pending
@@ -354,6 +354,8 @@ impl Request {
     fn refusal(&self, error: &TransportError) -> ApiError {
         match error {
             TransportError::NotOnThisPlatform => ApiError::NotSupported { reason: NOT_HERE },
+            TransportError::Unsupported { reason } => ApiError::NotSupported { reason },
+            TransportError::PermissionDenied => ApiError::Transport(error.to_string()),
             TransportError::NotPaired => ApiError::DeviceUnknown,
             TransportError::AdapterOff => ApiError::BluetoothOff,
             TransportError::AdapterMissing => ApiError::NoBluetoothAdapter,

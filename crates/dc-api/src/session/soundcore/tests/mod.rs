@@ -145,6 +145,7 @@ pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
         modalias: None,
         uuids: vec![SPP_UUID, vendor()],
         connected: true,
+        identity_known: true,
     };
     let mut transport = RecordedTransport::new(device, parse(text).unwrap());
     if let Some(ms) = disconnect_ms {

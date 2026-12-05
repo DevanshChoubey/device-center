@@ -19,6 +19,7 @@ fn device(uuids: Vec<Uuid128>, name: &str, addr: u8) -> PairedDevice {
         modalias: None,
         uuids,
         connected: false,
+        identity_known: true,
     }
 }
 
@@ -89,7 +90,9 @@ async fn relisting_keeps_session_model() {
         ManagerConfig::new([0; 32]),
     );
     let mut supervisors = JoinSet::new();
-    relist(&manager.shared, &mut supervisors).await.unwrap();
+    relist(&manager.shared, &mut supervisors, false, true)
+        .await
+        .unwrap();
     let id = manager.devices()[0].id;
     {
         let devices = manager.shared.devices();
@@ -100,7 +103,9 @@ async fn relisting_keeps_session_model() {
             s.parts = crate::oppo::parts(crate::oppo::model_by_label(Brand::Realme, "Buds Air 7"));
         });
     }
-    relist(&manager.shared, &mut supervisors).await.unwrap();
+    relist(&manager.shared, &mut supervisors, false, true)
+        .await
+        .unwrap();
     let s = manager.devices().remove(0);
     assert_eq!(s.model, Some("Buds Air 7"));
     assert_eq!(s.brand, Some(Brand::Realme));

@@ -47,6 +47,7 @@ pub(crate) fn xm4_device() -> PairedDevice {
         modalias: Some(XM4_MODALIAS.to_owned()),
         uuids: vec![SONY_V1_UUID],
         connected: true,
+        identity_known: true,
     }
 }
 
@@ -178,6 +179,8 @@ pub(crate) struct Scripted {
     /// The profile of every open, in order.
     pub profiles: Mutex<Vec<LinkProfile>>,
     pub modalias: Mutex<Option<String>>,
+    /// Whether the OS has read the device's identity facts (true by default).
+    pub identity_known: AtomicBool,
     /// When set, every open fails with this error (after the busy ones).
     pub open_error: Mutex<Option<TransportError>>,
     /// When set, every forget fails with this error and unpairs nothing.
@@ -187,7 +190,8 @@ pub(crate) struct Scripted {
     pub injected: Mutex<Vec<mpsc::Sender<TransportEvent>>>,
     /// Whether the device is in the paired-device listing (it is by default).
     pub listed: AtomicBool,
-    /// When set, every listing fails with this error (as BlueZ does while the adapter is off).
+    /// When set, every listing fails with this error (as BlueZ does while the adapter is off, or
+    /// macOS while Bluetooth access is denied).
     pub listing_error: Mutex<Option<TransportError>>,
     /// When set, every listing from then on never answers.
     pub listing_hangs: AtomicBool,
@@ -222,6 +226,7 @@ impl Scripted {
             opens: Mutex::new(Vec::new()),
             profiles: Mutex::new(Vec::new()),
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
+            identity_known: AtomicBool::new(true),
             open_error: Mutex::new(None),
             forget_error: Mutex::new(None),
             forget_calls: AtomicUsize::new(0),
@@ -258,6 +263,11 @@ impl Scripted {
         self.opens.lock().unwrap().clone()
     }
 
+    /// Drops every injected sender, so the manager's event stream ends.
+    pub(crate) fn close_events(&self) {
+        self.injected.lock().unwrap().clear();
+    }
+
     pub(crate) async fn inject(&self, event: TransportEvent) {
         let senders = self.injected.lock().unwrap().clone();
         for tx in senders {
@@ -282,6 +292,7 @@ impl Transport for Scripted {
             let mut list = self.inner.paired_devices().await?;
             for d in &mut list {
                 d.modalias.clone_from(&self.modalias.lock().unwrap());
+                d.identity_known = self.identity_known.load(Ordering::SeqCst);
             }
             let delay = self.listing_delay_ms.load(Ordering::SeqCst);
             if delay > 0 {

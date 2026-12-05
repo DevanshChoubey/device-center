@@ -89,6 +89,7 @@ async fn connect_text(text: &str) -> Device {
         modalias: None,
         uuids: vec![EDIFIER_UUID],
         connected: true,
+        identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(text).unwrap());
     let profile = LinkProfile::Gatt {

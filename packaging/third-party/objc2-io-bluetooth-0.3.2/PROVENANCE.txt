@@ -1,0 +1,8 @@
+objc2-io-bluetooth-0.3.2 ships no licence file in its crates.io package (Cargo.toml: license = "Zlib OR Apache-2.0 OR MIT").
+LICENSE.md is the upstream repository's licence statement, unchanged, at the commit the crate
+was published from (.cargo_vcs_info.json of the package):
+  https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
+The crate is offered under Zlib, Apache-2.0 or MIT; the MIT option is the one used here. LICENSE.md names the MIT licence but does not hold its text. LICENSE-MIT.txt is the MIT
+licence text, unchanged, from the SPDX License List:
+  https://github.com/spdx/license-list-data/blob/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MIT.txt
+Recorded 2026-11-30.

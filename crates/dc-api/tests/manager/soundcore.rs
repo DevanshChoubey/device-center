@@ -29,6 +29,7 @@ fn soundcore_device(code: [u8; 2]) -> PairedDevice {
         // 0cf12d31-fac3-4553-bd80-d6832e7b + the model code), c7d169b
         uuids: vec![SPP_UUID, vendor_uuid(code)],
         connected: true,
+        identity_known: true,
     }
 }
 

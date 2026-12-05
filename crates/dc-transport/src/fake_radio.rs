@@ -788,6 +788,7 @@ impl Facts {
             modalias: self.modalias.clone(),
             uuids: self.uuids.clone(),
             connected: false,
+            identity_known: true,
         }
     }
 }

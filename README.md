@@ -21,7 +21,7 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 | `dcx` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (only noise control tried on hardware). `dcx scan` and `dcx pair` add a device, `dcx connect` and `dcx disconnect` connect or disconnect one (Linux only) |
 | Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dcx`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux. See [CHANGELOG.md](CHANGELOG.md) |
 | Samsung Galaxy Buds | Controls for the Buds Pro only, of which noise control was tried on hardware; the other 12 models are recognised and nothing more |
-| Windows and macOS | Built and tested in CI; no Bluetooth backend yet |
+| Windows and macOS | Bluetooth backends written (WinRT, IOBluetooth) for devices on an RFCOMM link; **unverified until tested on hardware**. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) are Linux only. Adding, connecting and disconnecting devices from device-center are Linux only |
 | Real hardware | Nothing is marked Verified yet; see [docs/devices.md](docs/devices.md) |
 
 Brands and roadmap: [docs/brands.md](docs/brands.md).
@@ -64,11 +64,11 @@ The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
 ## Install
 
 Prebuilt binaries are on the [releases page](https://github.com/DevanshChoubey/device-center/releases).
-**Only the Linux builds reach Bluetooth devices**, through a running BlueZ (`bluetoothd`), the
-usual Linux Bluetooth service. The Windows and macOS builds install and open, but cannot reach
-Bluetooth devices yet: the app shows "device-center could not start: device-center reaches
-Bluetooth devices only on Linux so far", and `dcx` prints the same error. Windows and macOS support
-is in progress. What each release supports is listed in [CHANGELOG.md](CHANGELOG.md).
+The Linux builds reach Bluetooth devices through a running BlueZ (`bluetoothd`), the usual Linux
+Bluetooth service. The Windows and macOS builds reach paired devices on an RFCOMM link through the
+system's own Bluetooth (WinRT, IOBluetooth); they are **unverified until tested on hardware**
+(docs/devices.md). On macOS, allow device-center (and the terminal you run `dcx` from) to use
+Bluetooth when asked. What each release supports is listed in [CHANGELOG.md](CHANGELOG.md).
 
 Check any download first: `sha256sum --check --ignore-missing SHA256SUMS` (macOS:
 `shasum -a 256 --check --ignore-missing SHA256SUMS`) must print `OK` for your file.

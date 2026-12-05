@@ -28,11 +28,50 @@ impl Args {
     }
 }
 
+/// Whether `args` (as from `std::env::args_os`, program name first) ask only for text that is
+/// printed and then the process exits: `--help`, `-h`, `--version` or `-V`. Arguments after a
+/// bare `--` are not flags. The Windows build uses it to attach to the parent console before
+/// clap prints.
+#[must_use]
+pub fn prints_and_exits<I>(args: I) -> bool
+where
+    I: IntoIterator,
+    I::Item: AsRef<std::ffi::OsStr>,
+{
+    for arg in args.into_iter().skip(1) {
+        let arg = arg.as_ref();
+        if arg == "--" {
+            return false;
+        }
+        if arg == "--help" || arg == "-h" || arg == "--version" || arg == "-V" {
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use clap::Parser as _;
 
     use super::*;
+
+    #[test]
+    fn help_and_version_flags_print_and_exit() {
+        assert!(prints_and_exits(["device-center", "--help"]));
+        assert!(prints_and_exits(["device-center", "-h"]));
+        assert!(prints_and_exits(["device-center", "--version"]));
+        assert!(prints_and_exits(["device-center", "-V"]));
+    }
+
+    #[test]
+    fn other_arguments_do_not() {
+        assert!(!prints_and_exits(["device-center"]));
+        assert!(!prints_and_exits(["device-center", "--replay", "a.txt"]));
+        // The program name is not a flag, and flags after `--` are values.
+        assert!(!prints_and_exits(["--help"]));
+        assert!(!prints_and_exits(["device-center", "--", "--help"]));
+    }
 
     #[test]
     fn the_autostart_entrys_argument_starts_in_the_tray() {

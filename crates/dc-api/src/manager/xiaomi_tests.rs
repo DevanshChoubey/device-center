@@ -12,6 +12,7 @@ fn kind(uuids: &[Uuid128]) -> Kind {
         modalias: None,
         uuids: uuids.to_vec(),
         connected: false,
+        identity_known: true,
     })
 }
 

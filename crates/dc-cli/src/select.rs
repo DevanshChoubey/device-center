@@ -49,6 +49,8 @@ fn waiting<T>(r: &Reading<T>) -> bool {
 /// voice notifications, paired hosts) have their answer. Only a connected device is waited for.
 pub(crate) fn settings_settled(s: &DeviceSnapshot) -> bool {
     match s.link {
+        // Nothing will be read until the OS identifies the device: do not wait the settle limit.
+        LinkState::Connected { .. } if !s.identified => true,
         LinkState::Connected { .. } => {
             !(waiting(&s.speak_to_chat)
                 || waiting(&s.speak_to_chat_config)
@@ -73,6 +75,8 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
     match s.link {
         LinkState::Connecting | LinkState::Reconnecting { .. } => false,
         LinkState::Lost { .. } | LinkState::NotConnected { .. } => true,
+        // Nothing is read until the OS identifies the device, so there is nothing to wait for (I3).
+        LinkState::Connected { .. } if !s.identified => true,
         LinkState::Connected { .. } if s.gfps.is_some() => gfps_settled(s),
         LinkState::Connected { .. } => {
             // Every part of the model needs an answer ("not reported" is one). A recognised
@@ -581,6 +585,20 @@ mod tests {
             p.reading = Reading::Error(ReadError::NotReported);
         }
         assert!(settled(&s), "the device answered for every part");
+    }
+
+    #[test]
+    fn a_device_not_identified_yet_is_settled_at_once() {
+        // M3 review I3: its readings stay NotReadYet until the OS identifies it; waiting the
+        // settle limit would only delay the "not identified yet" answer.
+        let mut s = connected(device(3, "c"));
+        s.model = None;
+        s.identified = false;
+        s.listening = Reading::Error(ReadError::NotReadYet);
+        s.equalizer = Reading::Error(ReadError::NotReadYet);
+        s.firmware = Reading::Error(ReadError::NotReadYet);
+        assert!(settled(&s));
+        assert!(settings_settled(&s));
     }
 
     #[test]

@@ -12,6 +12,7 @@ fn device(modalias: Option<&str>, uuids: &[Uuid128]) -> PairedDevice {
         modalias: modalias.map(str::to_owned),
         uuids: uuids.to_vec(),
         connected: false,
+        identity_known: true,
     }
 }
 

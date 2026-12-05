@@ -327,6 +327,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         modalias,
         uuids,
         connected: true,
+        identity_known: true,
     };
     let busy = match fixture.header_value("replay") {
         None => options.busy,
