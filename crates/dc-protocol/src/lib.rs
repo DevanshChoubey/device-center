@@ -13,6 +13,7 @@ pub mod model;
 pub mod nothing;
 pub mod oppo;
 pub mod pixel;
+pub mod sennheiser;
 pub mod sony;
 pub mod soundcore;
 pub mod wire;
