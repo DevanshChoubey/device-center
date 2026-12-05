@@ -1532,6 +1532,11 @@ impl Rig {
         if core.mic_write_pending() {
             return true;
         }
+        // The Connection page's "Waiting for the sound system to switch to …" turns while a
+        // codec switch waits.
+        if core.codec_write_pending() {
+            return true;
+        }
         // Settings' "Waiting for the system to confirm…" turns while open at login waits.
         if matches!(
             core.desktop_rows().1,

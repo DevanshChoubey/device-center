@@ -29,7 +29,7 @@ use super::{
 use crate::DesktopError;
 
 /// A program that has not finished in this time is stopped and taken as failed.
-const TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(3);
 /// More output than this is not read (a `pw-dump` of a busy system is well under it).
 const MAX_OUTPUT: u64 = 16 * 1024 * 1024;
 /// The WirePlumber setting that switches a headset to call quality when an app records.
@@ -100,7 +100,7 @@ impl Microphones for WirePlumber {
 /// Runs `program` with `args` and returns what it printed. A program that is not installed, or
 /// that fails, means WirePlumber cannot be used ([`DesktopError::NoService`]); one that does not
 /// finish in `timeout` is stopped.
-fn run(program: &str, args: &[&str], timeout: Duration) -> Result<String, DesktopError> {
+pub(crate) fn run(program: &str, args: &[&str], timeout: Duration) -> Result<String, DesktopError> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())

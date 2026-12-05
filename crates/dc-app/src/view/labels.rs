@@ -20,6 +20,8 @@ pub fn sub_title(page: SubPage) -> &'static str {
         // design/mock/index.html `SUB_TITLE` (ear), New features 3.
         SubPage::GalaxyEar => "Ear Detection",
         SubPage::Microphone => "Microphone",
+        // design/mock/index.html `SUB_TITLE` (f-conn), New features 6.
+        SubPage::Connection => crate::view::connection::ROW_TITLE,
     }
 }
 

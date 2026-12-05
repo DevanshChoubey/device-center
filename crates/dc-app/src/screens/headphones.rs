@@ -389,6 +389,7 @@ fn write_for(
 /// The Microphone row's tile (design/mock/index.html `fRows`, `color: "#d9534f"`).
 pub(crate) const MIC_COLOR: Color32 = Color32::from_rgb(0xd9, 0x53, 0x4f);
 const MIC_ROW: &str = crate::view::microphone::ROW_TITLE;
+const CONNECTION_ROW: &str = crate::view::connection::ROW_TITLE;
 
 /// "More": the rows that open a sub page (:640-644).
 fn more(
@@ -419,9 +420,13 @@ fn more(
                 SubPage::GalaxyAmbient => (Icon::Ambient, GALAXY_AMBIENT_COLOR, "Ambient Sound"),
                 SubPage::GalaxyEar => (Icon::Ear, GALAXY_AMBIENT_COLOR, "Ear Detection"),
                 SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
+                SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
             };
+            let codec_sub =
+                (more_row.page == SubPage::Connection).then(|| core.codec_row_sub(device));
             let sub = match more_row.page {
                 SubPage::Microphone => Some(core.mic_row_sub(device)),
+                SubPage::Connection => codec_sub.as_deref(),
                 SubPage::Sound
                 | SubPage::Controls
                 | SubPage::Battery

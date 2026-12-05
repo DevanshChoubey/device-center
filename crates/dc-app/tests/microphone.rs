@@ -78,7 +78,8 @@ fn writes(remote: &Remote) -> Vec<MicCommand> {
             | Command::ShowTray(_)
             | Command::HideTray
             | Command::SetLogin(_)
-            | Command::Players(_) => None,
+            | Command::Players(_)
+            | Command::Codec(_) => None,
         })
         .collect()
 }

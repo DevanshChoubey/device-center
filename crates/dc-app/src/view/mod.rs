@@ -5,6 +5,7 @@
 //! earlier snapshot than the one it was handed.
 
 pub mod add;
+pub mod connection;
 pub mod device;
 pub mod galaxy;
 pub mod headphones;

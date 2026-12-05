@@ -35,6 +35,8 @@ jobs:
       - run: cargo fmt --all --check
       # The generated dc-app fixtures must match gen.py (headers carry mock cites).
       - run: python3 -I crates/dc-app/tests/fixtures/gen.py --check
+      # The pw-dump masking script (docs/codec-capture.md), on made-up captures.
+      - run: python3 -B -I scripts/test_mask_pw_dump.py
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo doc --workspace --no-deps
         env:
