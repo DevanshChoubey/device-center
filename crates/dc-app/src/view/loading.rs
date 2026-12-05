@@ -81,7 +81,8 @@ pub fn more_row_loading(snapshot: &DeviceSnapshot, page: SubPage, now: &Now) -> 
         SubPage::GalaxyNoise
         | SubPage::GalaxySound
         | SubPage::GalaxyAmbient
-        | SubPage::GalaxyControls => false,
+        | SubPage::GalaxyControls
+        | SubPage::GalaxyEar => false,
     }
 }
 
@@ -92,7 +93,7 @@ pub fn more_row_width(page: SubPage) -> f32 {
         SubPage::Controls | SubPage::GalaxyControls => 230.0,
         SubPage::Battery => 120.0,
         SubPage::About => 110.0,
-        SubPage::GalaxyNoise => 210.0,
+        SubPage::GalaxyNoise | SubPage::GalaxyEar => 210.0,
         SubPage::GalaxySound => 190.0,
     }
 }

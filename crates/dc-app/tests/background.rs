@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 
 use dc_api::desktop::fake::{self, Remote};
 use dc_api::desktop::login::LoginState;
-use dc_api::desktop::service::{Command, Event, TrayStatus};
+use dc_api::desktop::player::{PauseReport, PlayerToken};
+use dc_api::desktop::service::{Command, Event, PlayerCommand, TrayStatus};
 use dc_api::desktop::tray::{TrayEvent, TrayItem};
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{DeviceManager, ManagerConfig};
@@ -93,7 +94,10 @@ fn script(remote: Remote) -> Script {
                     Command::Notify(_) => {
                         remote.emit(Event::TrayEvent(TrayEvent::Activate));
                     }
-                    Command::ShowTray(_) | Command::HideTray | Command::SetLogin(_) => {}
+                    Command::ShowTray(_)
+                    | Command::HideTray
+                    | Command::SetLogin(_)
+                    | Command::Players(_) => {}
                 }
                 log2.lock().unwrap().push(command);
             }
@@ -105,7 +109,10 @@ fn script(remote: Remote) -> Script {
                             None
                         }
                     }),
-                    Command::Notify(_) | Command::HideTray | Command::SetLogin(_) => None,
+                    Command::Notify(_)
+                    | Command::HideTray
+                    | Command::SetLogin(_)
+                    | Command::Players(_) => None,
                 });
                 remote.emit(Event::TrayEvent(TrayEvent::Action(quit.unwrap())));
             }
@@ -253,7 +260,9 @@ fn quit_from_the_tray_with_no_window_ends_the_stretch() {
                 TrayItem::Action { label, action, .. } if label == "Quit" => Some(*action),
                 TrayItem::Action { .. } | TrayItem::Choice { .. } | TrayItem::Separator => None,
             }),
-            Command::Notify(_) | Command::HideTray | Command::SetLogin(_) => None,
+            Command::Notify(_) | Command::HideTray | Command::SetLogin(_) | Command::Players(_) => {
+                None
+            }
         })
         .unwrap();
     remote.emit(Event::TrayEvent(TrayEvent::Action(quit)));
@@ -261,4 +270,77 @@ fn quit_from_the_tray_with_no_window_ends_the_stretch() {
         run_loop::between_windows(&mut core, &sleeper, &front),
         run_loop::After::Quit
     );
+}
+
+// derived-doc: design/mock/index.html TOASTS `paused` (approved 2026-12-05): the earbud comes out
+// with no window open; the music is paused, the notification is shown, and back in resumes it.
+#[test]
+fn an_earbud_coming_out_with_no_window_pauses_notifies_and_resumes() {
+    // derived-upstream: BudsLink galaxyBudsSocket.js, commit c7d169b (the fixture's header).
+    const EAR_RIGHT: &str = include_str!("fixtures/galaxy_mock_ear_right_derived.txt");
+    let (waker, _sleeper) = Waker::new();
+    let manager_repaint = waker.repaint();
+    let source = Source::Built(Box::new(move || {
+        let transport =
+            testing::recorded(EAR_RIGHT, ReplayOptions::default()).map_err(|e| e.to_string())?;
+        DeviceManager::start(
+            transport,
+            Clock::system(),
+            manager_repaint,
+            ManagerConfig::new(REPLAY_ID_KEY),
+        )
+        .map_err(|e| e.to_string())
+    }));
+    let boot = Boot::start(source, Clock::system(), waker.repaint());
+    let (desktop, remote) = fake::desktop();
+    let mut core = AppCore::new(boot, Clock::system(), jiff::tz::TimeZone::UTC)
+        .with_desktop(DesktopHub::new(desktop, Instant::now()));
+    remote.emit(Event::Notifier(Ok(())));
+    // No window: only the core's ticks, as `run_loop::between_windows` makes them.
+    wait_for(&mut core, &remote, |c| {
+        matches!(c, Command::Players(PlayerCommand::Probe))
+    });
+    remote.emit(Event::Players(Ok(())));
+    let pause = wait_for(&mut core, &remote, |c| {
+        matches!(c, Command::Players(PlayerCommand::Pause { .. }))
+    });
+    let request = match pause {
+        Command::Players(PlayerCommand::Pause { request }) => Some(request),
+        Command::Players(_)
+        | Command::Notify(_)
+        | Command::ShowTray(_)
+        | Command::HideTray
+        | Command::SetLogin(_) => None,
+    }
+    .unwrap();
+    let player = PlayerToken::from_number(1);
+    remote.emit(Event::Paused {
+        request,
+        result: Ok(PauseReport {
+            paused: vec![player],
+            still_playing: 0,
+        }),
+    });
+    wait_for(&mut core, &remote, |c| {
+        matches!(c, Command::Notify(n) if n.summary == "Music paused"
+            && n.body == "The right earbud of Galaxy Buds Pro came out.")
+    });
+    wait_for(
+        &mut core,
+        &remote,
+        |c| matches!(c, Command::Players(PlayerCommand::Resume { players, .. }) if players == &[player]),
+    );
+    assert!(!core.needs_window(), "a pause never opens a window");
+}
+
+/// Ticks the core until the desktop is sent a command that `find` matches, and returns it.
+fn wait_for(core: &mut AppCore, remote: &Remote, find: impl Fn(&Command) -> bool) -> Command {
+    let mut found = None;
+    frames_until(core, |_| {
+        found = found
+            .take()
+            .or_else(|| remote.commands().into_iter().find(|c| find(c)));
+        found.is_some()
+    });
+    found.unwrap()
 }

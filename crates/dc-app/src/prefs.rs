@@ -29,6 +29,10 @@ const TRAY_KEY: &str = "tray";
 const ALERTS_KEY: &str = "alerts";
 /// The key of [`Prefs::told_background`].
 const TOLD_BACKGROUND_KEY: &str = "told-background";
+/// The key of [`EarPrefs::pause`].
+const EAR_PAUSE_KEY: &str = "ear-pause";
+/// The key of [`EarPrefs::resume`].
+const EAR_RESUME_KEY: &str = "ear-resume";
 
 /// Which theme the app draws (Settings > General > Appearance).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -130,6 +134,28 @@ pub struct Prefs {
     pub alerts: bool,
     /// The one-time "still running" notice was shown (scene `background`).
     pub told_background: bool,
+    /// Pause and resume music as earbuds come out and go back in.
+    pub ear: EarPrefs,
+}
+
+/// Ear Detection's two switches (design/mock/index.html `pageFEar`, "On this computer"). They are
+/// the app's, not a device's: one pair for every earbud. Both on by default (the mock's `ear`
+/// scene, approved 2026-12-05).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EarPrefs {
+    /// Pause when an earbud comes out.
+    pub pause: bool,
+    /// Resume when it goes back in (only with `pause`).
+    pub resume: bool,
+}
+
+impl Default for EarPrefs {
+    fn default() -> Self {
+        Self {
+            pause: true,
+            resume: true,
+        }
+    }
 }
 
 impl Default for Prefs {
@@ -139,6 +165,7 @@ impl Default for Prefs {
             tray: true,
             alerts: true,
             told_background: false,
+            ear: EarPrefs::default(),
         }
     }
 }
@@ -176,6 +203,8 @@ impl Prefs {
                 TOLD_BACKGROUND_KEY => {
                     prefs.told_background = switch(value).unwrap_or(defaults.told_background);
                 }
+                EAR_PAUSE_KEY => prefs.ear.pause = switch(value).unwrap_or(defaults.ear.pause),
+                EAR_RESUME_KEY => prefs.ear.resume = switch(value).unwrap_or(defaults.ear.resume),
                 _ => {}
             }
         }
@@ -185,11 +214,14 @@ impl Prefs {
     /// The text of the file.
     pub fn render(&self) -> String {
         format!(
-            "{APPEARANCE_KEY}={}\n{TRAY_KEY}={}\n{ALERTS_KEY}={}\n{TOLD_BACKGROUND_KEY}={}\n",
+            "{APPEARANCE_KEY}={}\n{TRAY_KEY}={}\n{ALERTS_KEY}={}\n{TOLD_BACKGROUND_KEY}={}\n\
+             {EAR_PAUSE_KEY}={}\n{EAR_RESUME_KEY}={}\n",
             self.appearance.key(),
             word(self.tray),
             word(self.alerts),
             word(self.told_background),
+            word(self.ear.pause),
+            word(self.ear.resume),
         )
     }
 
@@ -403,8 +435,27 @@ mod tests {
         assert_eq!(Prefs::load(dir.path()), prefs);
         assert_eq!(
             prefs.render(),
-            "appearance=system\ntray=off\nalerts=off\ntold-background=on\n"
+            "appearance=system\ntray=off\nalerts=off\ntold-background=on\near-pause=on\near-resume=on\n"
         );
+    }
+
+    #[test]
+    fn the_ear_switches_round_trip_and_default_to_the_mock() {
+        let dir = tempfile::tempdir().unwrap();
+        // derived-doc: design/mock/index.html `pageFEar` (`fv("ear.pause", "on")`,
+        // `fv("ear.resume", "on")`), approved 2026-12-05.
+        let defaults = Prefs::load(dir.path());
+        assert!(defaults.ear.pause && defaults.ear.resume);
+        for (pause, resume) in [(false, true), (true, false), (false, false)] {
+            let prefs = Prefs {
+                ear: EarPrefs { pause, resume },
+                ..Prefs::default()
+            };
+            prefs.save(dir.path()).unwrap();
+            assert_eq!(Prefs::load(dir.path()), prefs);
+        }
+        let prefs = Prefs::parse("ear-pause=off\near-resume=maybe\n");
+        assert!(!prefs.ear.pause && prefs.ear.resume);
     }
 
     #[test]

@@ -298,12 +298,15 @@ impl AppCore {
     /// changed, and the tray's menu. Returns whether anything to draw changed.
     fn tick_desktop(&mut self, devices_changed: bool) -> bool {
         let now = Instant::now();
+        let clock = self.clock.now();
+        self.desktop.set_clock(clock);
         let mut changed = self.desktop.poll(now);
         changed |= self.handle_tray_clicks();
         let prefs = self.settings.prefs();
         if devices_changed {
             self.desktop
                 .check_alerts(&self.devices, &self.tz, prefs.alerts);
+            changed |= self.desktop.check_ears(&self.devices, prefs.ear, clock);
         }
         // Once a shutdown has begun the devices are no longer live: the tray shows nothing new.
         if self.closing.is_none() {
@@ -399,6 +402,28 @@ impl AppCore {
     /// The low-battery alerts switch (Settings): applies at once.
     pub(crate) fn set_alerts(&mut self, on: bool) {
         self.settings.update(|p| p.alerts = on);
+    }
+
+    /// Ear Detection's two switches: apply at once (only this app keeps them).
+    pub(crate) fn set_ear(&mut self, ear: crate::prefs::EarPrefs) {
+        self.settings.update(|p| p.ear = ear);
+    }
+
+    /// Ear Detection's two switches, as stored.
+    pub fn ear_prefs(&self) -> crate::prefs::EarPrefs {
+        self.settings.prefs().ear
+    }
+
+    /// The Ear Detection page of `device`.
+    pub fn ear_page(&self, device: &DeviceSnapshot) -> crate::view::galaxy::ear::EarPage {
+        let ears = self.desktop.ears();
+        crate::view::galaxy::ear::ear_page(
+            device,
+            ears.players_here(),
+            ears.outcome(device.id),
+            self.settings.prefs().ear,
+            &self.tz,
+        )
     }
 
     /// The open-at-login switch (Settings): asks the system, which confirms by its read-back.

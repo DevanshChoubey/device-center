@@ -1,13 +1,16 @@
-//! The desktop around the device-center app: a tray icon and its menu, notifications, and opening
-//! at login.
+//! The desktop around the device-center app: a tray icon and its menu, notifications, opening at
+//! login, and pausing the media players of the computer.
 //!
 //! Headless: no UI crate (rule C2). Front ends reach it only through `dc_api::desktop` (rule C1).
 //! Every call that can block (D-Bus, files, the registry) runs on the [`service::Desktop`] thread, never on the
 //! caller's: the app sends [`service::Command`]s and reads [`service::Event`]s.
 //!
-//! - Linux: `StatusNotifierItem` tray (`ksni`), `org.freedesktop.Notifications`, XDG autostart.
-//! - Windows: `tray-icon`, toasts (`notify-rust`), the user's `Run` key (`winreg`).
-//! - macOS: `tray-icon`, `display notification` through `osascript`, a `LaunchAgent`.
+//! - Linux: `StatusNotifierItem` tray (`ksni`), `org.freedesktop.Notifications`, XDG autostart,
+//!   MPRIS players.
+//! - Windows: `tray-icon`, toasts (`notify-rust`), the user's `Run` key (`winreg`), the system
+//!   media sessions (`windows`).
+//! - macOS: `tray-icon`, `display notification` through `osascript`, a `LaunchAgent`; no player
+//!   control (see [`player`]).
 //!
 //! The Windows and macOS tray lives on the app's main thread ([`tray::MainTray`]); everything
 //! else runs on the desktop thread.
@@ -19,6 +22,7 @@ mod error;
 pub mod fake;
 pub mod login;
 pub mod notify;
+pub mod player;
 pub mod service;
 pub mod tray;
 

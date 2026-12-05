@@ -5,11 +5,15 @@
 //! at once.
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
+use std::sync::mpsc::{
+    Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, sync_channel,
+};
+use std::time::Duration;
 
 use crate::DesktopError;
 use crate::login::{LoginItem, LoginState};
 use crate::notify::{Notice, Notifier};
+use crate::player::{PauseReport, PlayerToken, Players, ResumeReport, Touched};
 use crate::tray::{EventSink, TrayBackend, TrayEvent, TrayModel};
 
 /// How many commands may wait for the desktop thread.
@@ -18,6 +22,8 @@ pub const COMMANDS: usize = 32;
 pub const EVENTS: usize = 64;
 /// At most this many events are taken in one [`Desktop::poll`].
 const EVENTS_PER_POLL: usize = EVENTS;
+/// While players paused for the app are watched, the thread looks at what they report this often.
+const PLAYERS_EVERY: Duration = Duration::from_millis(250);
 
 /// Called after every event, from the desktop thread or the tray's: must not block.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -34,6 +40,31 @@ pub enum Command {
     HideTray,
     /// Turn opening at login on or off. Answered with [`Event::Login`], read back after the change.
     SetLogin(bool),
+    /// Something of the media players.
+    Players(PlayerCommand),
+}
+
+/// What the app asks of the media players.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerCommand {
+    /// Ask whether players can be paused on this system. Answered with [`Event::Players`].
+    Probe,
+    /// Pause every player that plays. Answered with [`Event::Paused`]; each player it paused is
+    /// then watched, and reported with [`Event::PlayerTouched`] once someone uses it.
+    Pause {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+    },
+    /// Play these again, each only if it is still paused and nobody used it since. Answered with
+    /// [`Event::Resumed`].
+    Resume {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// The players, from an [`Event::Paused`].
+        players: Vec<PlayerToken>,
+    },
+    /// Stop watching these players: the app will not resume them.
+    Forget(Vec<PlayerToken>),
 }
 
 /// Whether the tray icon is shown.
@@ -69,6 +100,24 @@ pub enum Event {
         /// What the system reports now.
         read: Result<LoginState, DesktopError>,
     },
+    /// Whether players can be paused here, after a [`PlayerCommand::Probe`].
+    Players(Result<(), DesktopError>),
+    /// How a [`PlayerCommand::Pause`] went.
+    Paused {
+        /// The request's number.
+        request: u64,
+        /// The players paused (read back) and how many stayed playing, or why none could be.
+        result: Result<PauseReport, DesktopError>,
+    },
+    /// How a [`PlayerCommand::Resume`] went.
+    Resumed {
+        /// The request's number.
+        request: u64,
+        /// How many played again.
+        result: Result<ResumeReport, DesktopError>,
+    },
+    /// Someone used a player paused for the app (played, stopped or quit it): do not resume it.
+    PlayerTouched(PlayerToken),
 }
 
 /// The backends of one desktop. `None` is "not on this system".
@@ -80,14 +129,17 @@ pub struct Backends {
     pub login: Option<Box<dyn LoginItem>>,
     /// The tray icon.
     pub tray: Option<Box<dyn TrayBackend>>,
+    /// The media players.
+    pub players: Option<Box<dyn Players>>,
 }
 
 impl Backends {
     /// This system's backends, with the `login` item and `tray` the caller built (so nothing here
     /// reads the environment, and the tray of Windows and macOS can be a [`TrayProxy`] to the
     /// app's main thread). Notifications: the session bus's service on Linux, toasts on Windows,
-    /// `osascript` on macOS. Connecting to the bus may take a moment: give this to
-    /// [`Desktop::start`], which calls it on the desktop thread.
+    /// `osascript` on macOS. Players: MPRIS on Linux, the media sessions on Windows, none on
+    /// macOS. Connecting to the bus may take a moment: give this to [`Desktop::start`], which
+    /// calls it on the desktop thread.
     ///
     /// [`TrayProxy`]: crate::tray::TrayProxy
     #[must_use]
@@ -96,6 +148,7 @@ impl Backends {
             notifier: Some(system_notifier()),
             login,
             tray: Some(tray),
+            players: crate::player::for_this_system(),
         }
     }
 }
@@ -219,7 +272,24 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
     emit(login_event(backends.login.as_deref(), None));
     let sink = tray_sink(outbox.clone(), Arc::clone(wake));
     let mut tray_started = false;
-    while let Ok(command) = inbox.recv() {
+    let mut touched = Touched::default();
+    loop {
+        // Watched players are looked at between commands; otherwise the thread sleeps until one.
+        let next = if touched.watching() {
+            inbox.recv_timeout(PLAYERS_EVERY)
+        } else {
+            inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        if let Some(players) = backends.players.as_mut() {
+            for player in touched.observe(&players.observe()) {
+                emit(Event::PlayerTouched(player));
+            }
+        }
+        let command = match next {
+            Ok(command) => command,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         match command {
             Command::Notify(notice) => emit(Event::Notified(
                 backends
@@ -249,10 +319,73 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
                 emit(Event::Tray(TrayStatus::Hidden));
             }
             Command::SetLogin(on) => emit(login_event(backends.login.as_deref(), Some(on))),
+            Command::Players(command) => {
+                player_command(
+                    backends.players.as_deref_mut(),
+                    &mut touched,
+                    command,
+                    &emit,
+                );
+            }
         }
     }
     if let Some(tray) = backends.tray.as_mut() {
         tray.stop();
+    }
+}
+
+/// Runs a [`PlayerCommand`] on `players` (none: "not on this system").
+fn player_command(
+    players: Option<&mut (dyn Players + 'static)>,
+    touched: &mut Touched,
+    command: PlayerCommand,
+    emit: &impl Fn(Event),
+) {
+    let Some(players) = players else {
+        let none = DesktopError::NotOnThisSystem;
+        match command {
+            PlayerCommand::Probe => emit(Event::Players(Err(none))),
+            PlayerCommand::Pause { request } => emit(Event::Paused {
+                request,
+                result: Err(none),
+            }),
+            PlayerCommand::Resume { request, .. } => emit(Event::Resumed {
+                request,
+                result: Err(none),
+            }),
+            PlayerCommand::Forget(_) => {}
+        }
+        return;
+    };
+    match command {
+        PlayerCommand::Probe => emit(Event::Players(players.probe())),
+        PlayerCommand::Pause { request } => {
+            let result = players.pause_playing();
+            if let Ok(report) = &result {
+                touched.paused(&report.paused);
+            }
+            emit(Event::Paused { request, result });
+        }
+        PlayerCommand::Resume {
+            request,
+            players: asked,
+        } => {
+            // Only players nobody used since (what they reported was looked at just before this
+            // command): one reported used meanwhile is left alone.
+            let untouched: Vec<PlayerToken> = asked
+                .iter()
+                .copied()
+                .filter(|p| touched.is_watched(*p))
+                .collect();
+            touched.forget(&asked);
+            let left_alone = asked.len().saturating_sub(untouched.len());
+            let result = players.resume(&untouched).map(|mut report| {
+                report.skipped = report.skipped.saturating_add(left_alone);
+                report
+            });
+            emit(Event::Resumed { request, result });
+        }
+        PlayerCommand::Forget(asked) => touched.forget(&asked),
     }
 }
 
