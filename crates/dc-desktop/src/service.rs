@@ -10,8 +10,11 @@ use std::sync::mpsc::{
 };
 use std::time::Duration;
 
+use dc_core::DeviceId;
+
 use crate::DesktopError;
 use crate::login::{LoginItem, LoginState};
+use crate::mic::{MicReading, Microphones};
 use crate::notify::{Notice, Notifier};
 use crate::player::{PauseReport, PlayerToken, Players, ResumeReport, Touched};
 use crate::tray::{EventSink, TrayBackend, TrayEvent, TrayModel};
@@ -42,6 +45,32 @@ pub enum Command {
     SetLogin(bool),
     /// Something of the media players.
     Players(PlayerCommand),
+    /// Something of the headset microphone.
+    Mic(MicCommand),
+}
+
+/// What the app asks of the headset microphone. Each is answered with [`Event::Mic`]: the
+/// sound system's reading, after the change read back for a write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MicCommand {
+    /// Read the microphones.
+    Read,
+    /// Mute or unmute the microphone of a headset.
+    SetMute {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// The headset.
+        device: DeviceId,
+        /// Muted or not.
+        mute: bool,
+    },
+    /// Turn Keep music quality on or off.
+    SetKeep {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// On or off.
+        keep: bool,
+    },
 }
 
 /// What the app asks of the media players.
@@ -118,6 +147,13 @@ pub enum Event {
     },
     /// Someone used a player paused for the app (played, stopped or quit it): do not resume it.
     PlayerTouched(PlayerToken),
+    /// The headset microphone, after a [`Command::Mic`].
+    Mic {
+        /// The write's number; `None` for a [`MicCommand::Read`].
+        request: Option<u64>,
+        /// The reading (confirming the change, for a write), or why there is none.
+        result: Result<MicReading, DesktopError>,
+    },
 }
 
 /// The backends of one desktop. `None` is "not on this system".
@@ -131,6 +167,8 @@ pub struct Backends {
     pub tray: Option<Box<dyn TrayBackend>>,
     /// The media players.
     pub players: Option<Box<dyn Players>>,
+    /// The headset microphone.
+    pub mics: Option<Box<dyn Microphones>>,
 }
 
 impl Backends {
@@ -138,17 +176,23 @@ impl Backends {
     /// reads the environment, and the tray of Windows and macOS can be a [`TrayProxy`] to the
     /// app's main thread). Notifications: the session bus's service on Linux, toasts on Windows,
     /// `osascript` on macOS. Players: MPRIS on Linux, the media sessions on Windows, none on
-    /// macOS. Connecting to the bus may take a moment: give this to [`Desktop::start`], which
-    /// calls it on the desktop thread.
+    /// macOS. The headset microphone: `mics`, from [`crate::mic::for_this_system`]. Connecting to
+    /// the bus may take a moment: give this to [`Desktop::start`], which calls it on the desktop
+    /// thread.
     ///
     /// [`TrayProxy`]: crate::tray::TrayProxy
     #[must_use]
-    pub fn system(login: Option<Box<dyn LoginItem>>, tray: Box<dyn TrayBackend>) -> Self {
+    pub fn system(
+        login: Option<Box<dyn LoginItem>>,
+        tray: Box<dyn TrayBackend>,
+        mics: Option<Box<dyn Microphones>>,
+    ) -> Self {
         Self {
             notifier: Some(system_notifier()),
             login,
             tray: Some(tray),
             players: crate::player::for_this_system(),
+            mics,
         }
     }
 }
@@ -327,6 +371,7 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
                     &emit,
                 );
             }
+            Command::Mic(command) => emit(mic_command(backends.mics.as_deref_mut(), command)),
         }
     }
     if let Some(tray) = backends.tray.as_mut() {
@@ -387,6 +432,30 @@ fn player_command(
         }
         PlayerCommand::Forget(asked) => touched.forget(&asked),
     }
+}
+
+/// Runs a [`MicCommand`] on `mics` (none: "not on this system").
+fn mic_command(mics: Option<&mut (dyn Microphones + 'static)>, command: MicCommand) -> Event {
+    let (request, result) = match (mics, command) {
+        (None, MicCommand::Read) => (None, Err(DesktopError::NotOnThisSystem)),
+        (None, MicCommand::SetMute { request, .. } | MicCommand::SetKeep { request, .. }) => {
+            (Some(request), Err(DesktopError::NotOnThisSystem))
+        }
+        (Some(mics), MicCommand::Read) => (None, mics.read()),
+        (
+            Some(mics),
+            MicCommand::SetMute {
+                request,
+                device,
+                mute,
+            },
+        ) => (Some(request), mics.set_mute(device, mute)),
+        (Some(mics), MicCommand::SetKeep { request, keep }) => (Some(request), mics.set_keep(keep)),
+    };
+    if let Err(error) = &result {
+        tracing::debug!(%error, "the headset microphone was not read or changed");
+    }
+    Event::Mic { request, result }
 }
 
 /// Makes the change, if one was asked for, then reads the state back.

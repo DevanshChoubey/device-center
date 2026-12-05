@@ -63,6 +63,7 @@ pub fn show(
         SubPage::GalaxyControls => controls::show(ui, core, device, svgs, pal),
         SubPage::GalaxyEar => ear::show(ui, core, device, svgs, pal),
         SubPage::About => about::show(ui, core, device, svgs, pal),
+        SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
         // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
         // Galaxy device that `is_galaxy`, so this is never asked to draw them.
         SubPage::Sound | SubPage::Controls | SubPage::Battery => None,

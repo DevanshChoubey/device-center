@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Keeps `unsafe` confined to the src/sys/ of the platform FFI crates, dc-transport-macos and
-# dc-transport-windows (rule B1):
+# Keeps `unsafe` confined to the src/sys/ of the platform FFI crates, dc-transport-macos,
+# dc-transport-windows, dc-desktop-macos and dc-desktop-windows (rule B1):
 #  1. every other crate uses the workspace lint table;
 #  2. each platform crate's [lints.*] tables equal the root [workspace.lints.*] ones, except the
 #     four lines that tighten unsafe handling;
@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail=0
-platform_crates="crates/dc-transport-macos crates/dc-transport-windows"
+platform_crates="crates/dc-transport-macos crates/dc-transport-windows crates/dc-desktop-macos crates/dc-desktop-windows"
 is_platform() {
   for c in $platform_crates; do [ "$1" = "$c" ] && return 0; done
   return 1
@@ -78,7 +78,7 @@ done
 
 # Any crate, any file: the lint may be relaxed only in src/sys/mod.rs of a platform crate.
 allows=$(grep -rnE '(allow|expect)\(\s*unsafe_code' crates --include='*.rs' \
-  | grep -vE '^crates/dc-transport-(macos|windows)/src/sys/mod\.rs:' || true)
+  | grep -vE '^crates/dc-(transport|desktop)-(macos|windows)/src/sys/mod\.rs:' || true)
 if [ -n "$allows" ]; then
   echo "allow(unsafe_code) is only permitted in a platform crate's src/sys/mod.rs:"
   echo "$allows"

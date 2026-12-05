@@ -134,6 +134,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetMic(device, control, to)) => {
+            core.set_mic(device, control, to);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetLogin(on)) => {
             core.set_login(on);
             ui.ctx().request_repaint();
@@ -210,8 +215,9 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => !is_galaxy(device),
         SubPage::Sound | SubPage::Controls | SubPage::Battery => is_galaxy(device),
-        // Shared: the screen is chosen by family when it is drawn.
-        SubPage::About => false,
+        // Shared: the screen is chosen by family when it is drawn; the microphone is this
+        // computer's, the same for every family.
+        SubPage::About | SubPage::Microphone => false,
     };
     if mismatched {
         core.go(Route::Device(id));
@@ -464,10 +470,14 @@ fn sub_screen(
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => galaxy_sub::show(ui, core, device, page, svgs, pal),
-        SubPage::About if is_galaxy(device) => galaxy_sub::show(ui, core, device, page, svgs, pal),
-        SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::About => {
-            sub::show(ui, core, device, page, svgs, pal)
+        SubPage::About | SubPage::Microphone if is_galaxy(device) => {
+            galaxy_sub::show(ui, core, device, page, svgs, pal)
         }
+        SubPage::Sound
+        | SubPage::Controls
+        | SubPage::Battery
+        | SubPage::About
+        | SubPage::Microphone => sub::show(ui, core, device, page, svgs, pal),
     }
 }
 

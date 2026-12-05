@@ -71,9 +71,9 @@ and any later upstream.
 ## B. Code quality
 
 1. `unsafe` is forbidden (`unsafe_code = "forbid"`) in every crate except the named platform FFI
-   crates (`dc-transport-macos`, `dc-transport-windows`, created only when needed). Every
-   `unsafe` block there has a `// SAFETY:` comment, and the safe wrapper is the only public
-   surface.
+   crates (`dc-transport-macos`, `dc-transport-windows`, `dc-desktop-macos`,
+   `dc-desktop-windows`, created only when needed). Every `unsafe` block there has a
+   `// SAFETY:` comment, and the safe wrapper is the only public surface.
 2. Library crates do not panic on any input: no `unwrap`, `expect`, `panic!`, `unreachable!`,
    `todo!`, `unimplemented!`, or panicking indexing/slicing/arithmetic on outside data. Every
    byte from a device is outside data. Tests, benches and build scripts may use them.

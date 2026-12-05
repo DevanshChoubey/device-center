@@ -25,13 +25,24 @@ mod confirm;
 mod console;
 pub mod control;
 
-/// The desktop around the app: tray icon, notifications, open at login and the media players
-/// (`dc-desktop`), for front ends, which import only this crate (rule C1).
+/// The desktop around the app: tray icon, notifications, open at login, the media players and
+/// the headset microphone (`dc-desktop`), for front ends, which import only this crate (rule C1).
 #[cfg(feature = "desktop")]
 pub mod desktop {
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
-    pub use dc_desktop::{DesktopError, login, notify, player, service, tray};
+    pub use dc_desktop::{DesktopError, login, mic, notify, player, service, tray};
+
+    /// The ids the microphone backend names headsets by: the same ids the device manager gives
+    /// them under `key` (see [`load_or_create_id_key`](crate::load_or_create_id_key)). The
+    /// backend turns each address it reads into an id at once; no address reaches the app
+    /// (rule D7).
+    #[must_use]
+    pub fn mic_ids(key: [u8; 32]) -> mic::DeviceIds {
+        mic::DeviceIds::new(move |address| {
+            crate::device_id::device_id(&key, dc_transport::BtAddr(address))
+        })
+    }
 }
 mod device_id;
 pub mod edifier;

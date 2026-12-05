@@ -49,10 +49,10 @@ fn every_asset_file_is_used() -> std::io::Result<()> {
 }
 
 #[test]
-fn variants_are_the_mocks_32_icons_and_4_drawings() {
+fn variants_are_the_mocks_33_icons_and_4_drawings() {
     // derived-doc: the first mock's 27 icons plus the Add flow's `bt`, `check`, `cross` and `dot`
-    // (design/mock/index.html:1123-1128, `I2`, commit ad7aa27), and the tray's `unlink` (`IF`,
-    // New features, approved by the owner 2026-12-05).
-    assert_eq!(Icon::ALL.len(), 32);
+    // (design/mock/index.html:1123-1128, `I2`, commit ad7aa27), the tray's `unlink` and the
+    // Microphone row's `mic` (`IF`, New features, approved by the owner 2026-12-05).
+    assert_eq!(Icon::ALL.len(), 33);
     assert_eq!(Art::ALL.len(), 4);
 }

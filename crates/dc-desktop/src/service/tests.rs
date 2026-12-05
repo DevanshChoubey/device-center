@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::mic::{Headset, Keep, Quality};
 use crate::player::{Observation, Observations, PlayStatus};
 use crate::tray::{ActionId, TrayItem};
 
@@ -155,6 +156,7 @@ fn it_reports_the_service_and_login_at_start_and_notifies_on_request() {
         login: Some(Box::new(FakeLogin(Arc::clone(&state), true))),
         tray: None,
         players: None,
+        mics: None,
     };
     let (wake, woken) = wake_counter();
     let desktop = Desktop::start(move || backends, wake);
@@ -467,4 +469,169 @@ fn forgotten_players_are_no_longer_watched() {
     assert_eq!(events(&desktop, 1), [Event::Players(Ok(()))]);
     std::thread::sleep(PLAYERS_EVERY.saturating_mul(2));
     assert_eq!(desktop.poll(), []);
+}
+
+/// A sound system: a headset that mutes as asked, and Keep music quality that refuses to turn on
+/// when `refuse_keep`.
+struct FakeMics {
+    reading: MicReading,
+    refuse_keep: bool,
+}
+
+fn headset_id() -> DeviceId {
+    DeviceId::from_bytes([3; 16])
+}
+
+impl Microphones for FakeMics {
+    fn read(&mut self) -> Result<MicReading, DesktopError> {
+        Ok(self.reading.clone())
+    }
+    fn set_mute(&mut self, device: DeviceId, mute: bool) -> Result<MicReading, DesktopError> {
+        let headset = self
+            .reading
+            .headsets
+            .get_mut(&device)
+            .ok_or_else(|| DesktopError::Refused("not listed".into()))?;
+        headset.muted = mute;
+        Ok(self.reading.clone())
+    }
+    fn set_keep(&mut self, keep: bool) -> Result<MicReading, DesktopError> {
+        if self.refuse_keep {
+            return Err(DesktopError::Refused(
+                "the setting did not read back".into(),
+            ));
+        }
+        self.reading.keep = if keep { Keep::On } else { Keep::Off };
+        Ok(self.reading.clone())
+    }
+}
+
+fn unmuted() -> MicReading {
+    MicReading {
+        headsets: std::collections::BTreeMap::from([(
+            headset_id(),
+            Headset {
+                muted: false,
+                quality: Quality::Music,
+            },
+        )]),
+        keep: Keep::Off,
+        other_mic: true,
+    }
+}
+
+fn with_mics(refuse_keep: bool) -> Desktop {
+    let backends = Backends {
+        mics: Some(Box::new(FakeMics {
+            reading: unmuted(),
+            refuse_keep,
+        })),
+        ..Backends::default()
+    };
+    let (wake, _) = wake_counter();
+    let desktop = Desktop::start(move || backends, wake);
+    events(&desktop, 2);
+    desktop
+}
+
+#[test]
+fn with_no_microphone_backend_every_ask_is_not_on_this_system() {
+    let (wake, _) = wake_counter();
+    let desktop = Desktop::start(Backends::default, wake);
+    events(&desktop, 2);
+    desktop.send(Command::Mic(MicCommand::Read));
+    desktop.send(Command::Mic(MicCommand::SetMute {
+        request: 4,
+        device: headset_id(),
+        mute: true,
+    }));
+    desktop.send(Command::Mic(MicCommand::SetKeep {
+        request: 5,
+        keep: true,
+    }));
+    let none = Err(DesktopError::NotOnThisSystem);
+    assert_eq!(
+        events(&desktop, 3),
+        [
+            Event::Mic {
+                request: None,
+                result: none.clone()
+            },
+            Event::Mic {
+                request: Some(4),
+                result: none.clone()
+            },
+            Event::Mic {
+                request: Some(5),
+                result: none
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_read_and_each_write_are_answered_with_the_reading_that_confirms_them() {
+    let desktop = with_mics(false);
+    desktop.send(Command::Mic(MicCommand::Read));
+    desktop.send(Command::Mic(MicCommand::SetMute {
+        request: 1,
+        device: headset_id(),
+        mute: true,
+    }));
+    desktop.send(Command::Mic(MicCommand::SetKeep {
+        request: 2,
+        keep: true,
+    }));
+    let mut muted = unmuted();
+    if let Some(h) = muted.headsets.get_mut(&headset_id()) {
+        h.muted = true;
+    }
+    let mut kept = muted.clone();
+    kept.keep = Keep::On;
+    assert_eq!(
+        events(&desktop, 3),
+        [
+            Event::Mic {
+                request: None,
+                result: Ok(unmuted())
+            },
+            Event::Mic {
+                request: Some(1),
+                result: Ok(muted)
+            },
+            Event::Mic {
+                request: Some(2),
+                result: Ok(kept)
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_write_the_sound_system_refuses_is_answered_with_its_error() {
+    let desktop = with_mics(true);
+    desktop.send(Command::Mic(MicCommand::SetKeep {
+        request: 7,
+        keep: true,
+    }));
+    desktop.send(Command::Mic(MicCommand::SetMute {
+        request: 8,
+        device: DeviceId::from_bytes([9; 16]),
+        mute: true,
+    }));
+    assert_eq!(
+        events(&desktop, 2),
+        [
+            Event::Mic {
+                request: Some(7),
+                result: Err(DesktopError::Refused(
+                    "the setting did not read back".into()
+                ))
+            },
+            Event::Mic {
+                request: Some(8),
+                result: Err(DesktopError::Refused("not listed".into()))
+            },
+        ]
+    );
 }

@@ -9,6 +9,7 @@
 pub mod ear;
 pub mod icon;
 pub mod menu;
+pub mod mic;
 pub mod notice;
 
 use std::time::{Duration, Instant};
@@ -109,6 +110,8 @@ pub struct DesktopHub {
     patient_until: Instant,
     /// Pause when an earbud comes out.
     ears: ear::Ears,
+    /// The headset microphone.
+    mics: mic::Mics,
     /// The time the app's clock reads, for what a pause answer is dated with.
     clock_now: Option<dc_core::Timestamp>,
 }
@@ -132,6 +135,7 @@ impl DesktopHub {
             clicks: Vec::new(),
             patient_until: now.checked_add(TRAY_PATIENCE).unwrap_or(now),
             ears: ear::Ears::default(),
+            mics: mic::Mics::default(),
             clock_now: None,
         }
     }
@@ -205,6 +209,7 @@ impl DesktopHub {
                 self.ears.touched(player);
                 return false;
             }
+            Event::Mic { request, result } => return self.mics.answer(request, result, now),
         }
         true
     }
@@ -349,6 +354,36 @@ impl DesktopHub {
     /// Pause when an earbud comes out, for the Ear Detection page.
     pub fn ears(&self) -> &ear::Ears {
         &self.ears
+    }
+
+    /// A page that shows the microphone is open: reads it when due. Returns whether a reading
+    /// went out of date.
+    pub fn want_mic(&mut self, now: Instant) -> bool {
+        self.mics.want(&self.desktop, now)
+    }
+
+    /// What the Microphone page of `device` shows at `now`.
+    pub fn mic_state(
+        &self,
+        device: dc_core::DeviceId,
+        now: Instant,
+    ) -> crate::view::microphone::MicState<'_> {
+        self.mics.state(&self.desktop, device, now)
+    }
+
+    /// Whether a microphone change waits for the sound system's answer.
+    pub fn mic_write_pending(&self) -> bool {
+        self.mics.write_pending()
+    }
+
+    /// Asks the sound system to change the microphone of `device`.
+    pub fn set_mic(
+        &mut self,
+        device: dc_core::DeviceId,
+        control: crate::view::microphone::Control,
+        to: bool,
+    ) {
+        self.mics.set(&self.desktop, device, control, to);
     }
 
     /// Shows `notice`, if there is a desktop to show it.

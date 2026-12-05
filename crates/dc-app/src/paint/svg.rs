@@ -79,11 +79,13 @@ pub enum Icon {
     /// `assets/icons/unlink.svg`: the tray's Disconnect button (`IF.unlink`, New features,
     /// approved by the owner 2026-12-05).
     Unlink,
+    /// `assets/icons/mic.svg` (design/mock/index.html `IF.mic`).
+    Microphone,
 }
 
 impl Icon {
     /// Every icon, in the mock's order.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Chev,
         Self::Back,
         Self::Home,
@@ -116,6 +118,7 @@ impl Icon {
         Self::Cross,
         Self::Dot,
         Self::Unlink,
+        Self::Microphone,
     ];
 
     /// The SVG source, with `currentColor` still in it.
@@ -153,6 +156,7 @@ impl Icon {
             Self::Cross => include_str!("../../assets/icons/cross.svg"),
             Self::Dot => include_str!("../../assets/icons/dot.svg"),
             Self::Unlink => include_str!("../../assets/icons/unlink.svg"),
+            Self::Microphone => include_str!("../../assets/icons/mic.svg"),
         }
     }
 }
