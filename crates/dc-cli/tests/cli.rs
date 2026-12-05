@@ -1749,6 +1749,62 @@ fn momentum_4_status_and_noise_cancelling_read_back() {
     }
 }
 
+const AIRPODS_PRO_2: &str =
+    include_str!("../../dc-api/tests/fixtures/airpods_pro_2_init_derived.txt");
+
+// derived-doc: the values are those of the fixture; a change is answered with the same packet
+// (librepods docs/AAP Definitions.md L206), docs/airpods-id-audit.md.
+#[test]
+fn airpods_pro_2_status_and_noise_control_report() {
+    let env = Env::new();
+    let fixture = env.fixture("pro2.txt", AIRPODS_PRO_2);
+    let out = env.run(&["--replay", path(&fixture), "status", "AirPods Pro"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "99% (charging)"),
+        ("Battery, right", "100%"),
+        ("Battery, case", "17%"),
+        ("Noise control", "Noise cancelling"),
+        // Reported once at connect, never on a change (librepods L138): not shown as a value.
+        (
+            "Conversational awareness",
+            "—  the earbuds report it only when they connect, not when it changes",
+        ),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(text.contains("AirPods Pro 2nd Gen"), "{text}");
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = [
+        "set",
+        "AirPods Pro",
+        "airpods",
+        "noise-control",
+        "transparency",
+    ];
+    let change = "301 out 04 00 04 00 09 00 0d 03 00 00 00\n";
+    for (reply, code, says) in [
+        ("310 in 04 00 04 00 09 00 0d 03 00 00 00\n", 0, "Confirmed"),
+        // Another mode confirms nothing.
+        (
+            "310 in 04 00 04 00 09 00 0d 04 00 00 00\n",
+            3,
+            "Not confirmed: still on Adaptive",
+        ),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{AIRPODS_PRO_2}{change}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}
+
 #[test]
 fn set_nothing_noise_confirmed() {
     let env = Env::new();

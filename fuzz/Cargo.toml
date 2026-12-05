@@ -89,5 +89,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "airpods_packet"
+path = "fuzz_targets/airpods_packet.rs"
+test = false
+doc = false
+bench = false
+
 # Not a member of the main workspace.
 [workspace]

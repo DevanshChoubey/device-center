@@ -41,6 +41,7 @@ const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 /// The feature named when this session is asked for a Sennheiser setting.
 const FEATURE_SENNHEISER: &str = "Sennheiser settings";
+const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -73,6 +74,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Cambridge(_) => FEATURE_CAMBRIDGE,
         Setting::Xiaomi(_) => FEATURE_XIAOMI,
         Setting::Sennheiser(_) => FEATURE_SENNHEISER,
+        Setting::Airpods(_) => FEATURE_AIRPODS,
     }
 }
 
@@ -282,6 +284,7 @@ impl Session {
             Setting::Cambridge(_) => Err(self.not_on_model(FEATURE_CAMBRIDGE)),
             Setting::Xiaomi(_) => Err(self.not_on_model(FEATURE_XIAOMI)),
             Setting::Sennheiser(_) => Err(self.not_on_model(FEATURE_SENNHEISER)),
+            Setting::Airpods(_) => Err(self.not_on_model(FEATURE_AIRPODS)),
         }
     }
 

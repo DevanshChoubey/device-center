@@ -124,6 +124,13 @@ impl Target {
                 Brand::Bose if !h.model.contains("Earbuds") => ArtKind::Headphones,
                 // Sennheiser's earbuds are the True Wireless models.
                 Brand::Sennheiser if !h.model.contains("True Wireless") => ArtKind::Headphones,
+                // Apple's headbands are the AirPods Max and the Beats Solo and Studio headphones.
+                Brand::Apple
+                    if h.model.contains("Max")
+                        || (h.model.starts_with("Beats S") && !h.model.contains("Buds")) =>
+                {
+                    ArtKind::Headphones
+                }
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -133,7 +140,8 @@ impl Target {
                 | Brand::Realme
                 | Brand::CambridgeAudio
                 | Brand::Xiaomi
-                | Brand::Sennheiser => ArtKind::Earbuds,
+                | Brand::Sennheiser
+                | Brand::Apple => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -159,7 +167,8 @@ impl Target {
                 | Brand::Realme
                 | Brand::CambridgeAudio
                 | Brand::Xiaomi
-                | Brand::Sennheiser => ToneKind::Neutral,
+                | Brand::Sennheiser
+                | Brand::Apple => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }

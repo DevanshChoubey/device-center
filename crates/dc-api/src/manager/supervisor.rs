@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
+use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
@@ -40,6 +41,7 @@ use tracing::{Instrument as _, Span, debug, info};
 use super::link_change::Gate;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
+use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
@@ -48,6 +50,7 @@ use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::sennheiser::sennheiser_unreadable;
+use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
 use crate::session::galaxy::run_galaxy;
@@ -132,6 +135,11 @@ pub(crate) enum SessionKind {
     /// A Sennheiser device, reached over RFCOMM on its control service, never on a channel number.
     /// The model is not known until the session reads the model id.
     Sennheiser,
+    /// AirPods or Beats, reached over L2CAP on the accessory protocol's PSM.
+    Airpods {
+        /// The model, from the modalias.
+        model: &'static AirpodsModel,
+    },
 }
 
 impl SessionKind {
@@ -152,6 +160,7 @@ impl SessionKind {
                 service: SENNHEISER_UUID,
             },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
                 service: GOOGLE_MAESTRO_UUID,
             },
@@ -185,6 +194,7 @@ impl SessionKind {
             Self::Cambridge => run_cambridge(link, clock, state, commands).await,
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
+            Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
         }
     }
 
@@ -205,6 +215,7 @@ impl SessionKind {
             Self::Cambridge => cambridge_unreadable(s, error),
             Self::Xiaomi => xiaomi_unreadable(s, error),
             Self::Sennheiser => sennheiser_unreadable(s, error),
+            Self::Airpods { model } => airpods_unreadable(s, model, error),
         }
     }
 }

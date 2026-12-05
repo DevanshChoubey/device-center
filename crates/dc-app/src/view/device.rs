@@ -688,6 +688,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
         Brand::CambridgeAudio => "Cambridge Audio",
         Brand::Xiaomi => "Xiaomi",
         Brand::Sennheiser => "Sennheiser",
+        Brand::Apple => "Apple",
         Brand::Bose => "Bose",
         Brand::Soundcore => "Soundcore",
         Brand::Nothing => "Nothing",

@@ -70,6 +70,7 @@ const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 /// The feature named when this session is asked for a Sennheiser setting.
 const FEATURE_SENNHEISER: &str = "Sennheiser settings";
+const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -459,6 +460,7 @@ impl Session {
             Setting::Cambridge(_) => return Err(self.not_on_model(FEATURE_CAMBRIDGE)),
             Setting::Xiaomi(_) => return Err(self.not_on_model(FEATURE_XIAOMI)),
             Setting::Sennheiser(_) => return Err(self.not_on_model(FEATURE_SENNHEISER)),
+            Setting::Airpods(_) => return Err(self.not_on_model(FEATURE_AIRPODS)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

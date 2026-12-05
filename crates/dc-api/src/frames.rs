@@ -23,6 +23,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
+use dc_protocol::airpods::scrub::AirpodsScrubber;
 use dc_protocol::bose::models::{BoseMatch, match_bose};
 use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
@@ -428,7 +429,13 @@ impl Transport for Tap {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .contains(&addr);
-                let LinkProfile::Rfcomm { service } = profile;
+                let service = match profile {
+                    LinkProfile::Rfcomm { service } => service,
+                    // Only AirPods and Beats are reached over L2CAP.
+                    LinkProfile::L2cap { .. } => {
+                        return TapScrubber::Airpods(AirpodsScrubber::new());
+                    }
+                };
                 // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
                 // family's or the model's own), so it decides before the Galaxy and Sony checks.
                 match galaxy {
@@ -524,6 +531,8 @@ enum TapScrubber {
     Xiaomi(XiaomiScrubber),
     /// Sennheiser frames.
     Sennheiser(SennheiserScrubber),
+    /// AirPods packets, one per chunk.
+    Airpods(AirpodsScrubber),
 }
 
 impl TapScrubber {
@@ -540,6 +549,7 @@ impl TapScrubber {
             TapScrubber::Cambridge(s) => s.push(bytes),
             TapScrubber::Xiaomi(s) => s.push(bytes),
             TapScrubber::Sennheiser(s) => s.push(bytes),
+            TapScrubber::Airpods(s) => s.push(bytes),
         }
     }
 
@@ -556,6 +566,7 @@ impl TapScrubber {
             TapScrubber::Cambridge(s) => s.finish(),
             TapScrubber::Xiaomi(s) => s.finish(),
             TapScrubber::Sennheiser(s) => s.finish(),
+            TapScrubber::Airpods(s) => s.finish(),
         }
     }
 }

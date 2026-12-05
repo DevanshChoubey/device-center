@@ -392,6 +392,37 @@ async fn sennheiser_readings() {
     assert_eq!(r["firmware"]["state"], "unsupported");
 }
 
+// derived-doc: the values are those of the fixture (a real AirPods Pro 2's battery report).
+#[tokio::test(start_paused = true)]
+async fn airpods_readings() {
+    let r = readings(
+        include_str!("../fixtures/airpods_pro_2_init_derived.txt"),
+        500,
+    )
+    .await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control conversational_awareness",
+    );
+    assert_values(
+        &r,
+        "live",
+        &json!({
+            "battery_left": { "percent": 99, "charging": true },
+            "battery_right": { "percent": 100, "charging": false },
+            "battery_case": { "percent": 17, "charging": false },
+            "noise_control": "noise-cancelling",
+        }),
+    );
+    assert_eq!(r["firmware"]["state"], "unsupported");
+    // Reported once at connect and never on a change (librepods `docs/AAP Definitions.md` L138).
+    assert_eq!(r["conversational_awareness"]["state"], "unsupported");
+    assert_eq!(
+        r["conversational_awareness"]["reason"],
+        "the earbuds report it only when they connect, not when it changes"
+    );
+}
+
 // derived-upstream: the values are those of the dcx test
 // bose_status_shows_every_reading_with_freshness, derived from boseBudsSocket.js c7d169b.
 #[tokio::test(start_paused = true)]

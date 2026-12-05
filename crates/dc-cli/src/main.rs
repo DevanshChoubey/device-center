@@ -10,6 +10,7 @@
 
 mod app;
 mod args;
+mod args_airpods;
 mod args_bose;
 mod args_cambridge;
 mod args_galaxy;
@@ -24,6 +25,7 @@ mod follow;
 mod oppo;
 mod pair;
 mod render;
+mod render_airpods;
 mod render_bose;
 mod render_cambridge;
 mod render_galaxy;
@@ -365,6 +367,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Cambridge { change } => Ok(change.setting()),
         Change::Xiaomi { change } => Ok(change.setting()),
         Change::Sennheiser { change } => Ok(change.setting()),
+        Change::Airpods { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -472,6 +475,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Sennheiser(sennheiser) => match &s.sennheiser {
             Some(readings) => render_sennheiser::confirmed_value(readings, sennheiser),
             None => Err("the device has no Sennheiser readings".to_owned()),
+        },
+        Setting::Airpods(airpods) => match &s.airpods {
+            Some(readings) => render_airpods::confirmed_value(readings, airpods),
+            None => Err("the device has no AirPods readings".to_owned()),
         },
     };
     match shown {
