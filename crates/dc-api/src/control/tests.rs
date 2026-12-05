@@ -7,7 +7,6 @@
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use dc_core::{Clock, DeviceId, Reading, Timestamp, WriteState};
@@ -27,6 +26,11 @@ const INIT: &str = include_str!("../../tests/fixtures/xm4_init_derived.txt");
 
 fn quiet() -> Repaint {
     Arc::new(|| {})
+}
+
+/// A window that never comes to the front.
+fn unseen() -> Show {
+    Arc::new(drop)
 }
 
 fn base() -> tempfile::TempDir {
@@ -50,7 +54,7 @@ fn listen(base: &Path) -> Listener {
 /// An app on the recorded headphones, and a client of it that has every device.
 fn app(base: &Path) -> (DeviceManager, Client) {
     let manager = manager();
-    manager.serve(listen(base), quiet());
+    manager.serve(listen(base), unseen());
     let client = Client::find_in(base, quiet()).unwrap().unwrap();
     client.listed().wait().unwrap();
     (manager, client)
@@ -158,17 +162,23 @@ fn one_app_runs_at_a_time_and_a_crash_leaves_nothing_in_the_way() {
 }
 
 #[test]
-fn a_second_start_brings_the_window_to_the_front() {
+fn the_app_answers_show_only_once_the_window_is_in_front() {
     let base = base();
-    let shown = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&shown);
+    let (asked, window) = std::sync::mpsc::sync_channel(1);
     let manager = manager();
-    let show: Repaint = Arc::new(move || flag.store(true, Ordering::SeqCst));
+    let show: Show = Arc::new(move |shown| asked.send(shown).unwrap());
     manager.serve(listen(base.path()), show);
     let client = Client::find_in(base.path(), quiet()).unwrap().unwrap();
-    assert!(!shown.load(Ordering::SeqCst));
-    assert_eq!(client.show().wait(), Ok(()));
-    assert!(shown.load(Ordering::SeqCst));
+
+    let answer = client.show();
+    window.recv().unwrap().send(()).unwrap();
+    assert_eq!(answer.wait(), Ok(()));
+
+    // The window's thread is stuck.
+    let answer = client.show();
+    let request = window.recv().unwrap();
+    assert!(matches!(answer.wait(), Err(ApiError::Transport(_))));
+    assert!(request.is_closed(), "nobody waits for it any more");
 }
 
 #[test]
@@ -198,7 +208,7 @@ fn another_user_is_refused_at_both_ends() {
     let mut listener = listen(base.path());
     let us = listener.user;
     listener.user = us.wrapping_add(1);
-    manager.serve(listener, quiet());
+    manager.serve(listener, unseen());
     // To this app we are another user: it hangs up without a word.
     let refused = Client::find_in(base.path(), quiet());
     assert!(
@@ -249,7 +259,7 @@ async fn is_closed(mut stream: UnixStream) -> bool {
 async fn messages_that_dcx_never_sends_end_the_connection() {
     let base = base();
     let manager = manager();
-    manager.serve(listen(base.path()), quiet());
+    manager.serve(listen(base.path()), unseen());
 
     let mut long = raw(base.path()).await;
     long.write_all(&u32::MAX.to_be_bytes()).await.unwrap();

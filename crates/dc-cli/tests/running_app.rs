@@ -73,11 +73,10 @@ impl Env {
     fn start_app(&self, recording: &str) -> DeviceManager {
         let transport = testing::recorded(recording, ReplayOptions::default()).unwrap();
         let config = ManagerConfig::new([0; 32]);
-        let quiet: dc_api::Repaint = Arc::new(|| {});
         let manager =
-            DeviceManager::start(transport, Clock::system(), Arc::clone(&quiet), config).unwrap();
+            DeviceManager::start(transport, Clock::system(), Arc::new(|| {}), config).unwrap();
         match claim_in(self.0.path()) {
-            Claim::Only(listener) => manager.serve(listener, quiet),
+            Claim::Only(listener) => manager.serve(listener, Arc::new(drop)),
             other @ (Claim::AnotherRuns | Claim::NoPlace(_)) => panic!("{other:?}"),
         }
         manager

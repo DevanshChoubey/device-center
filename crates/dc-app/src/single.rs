@@ -1,14 +1,17 @@
 //! One app per user: a second start brings the first one's window to the front.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::mpsc::sync_channel;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use dc_api::Repaint;
-use dc_api::control::{self, Claim, Client, ControlError, Listener};
+use dc_api::ApiError;
+use dc_api::control::{self, Claim, Client, ControlError, Listener, Show};
 use eframe::egui;
+use tokio::sync::oneshot;
 
-/// How often to look again while another app is just starting or just closing.
-const TRIES: u32 = 20;
+/// How long a start may show nothing.
+const LIMIT: Duration = Duration::from_secs(5);
+/// How long to wait before looking again while another app is just starting or just closing.
 const PAUSE: Duration = Duration::from_millis(50);
 
 /// What a start leads to.
@@ -16,22 +19,41 @@ const PAUSE: Duration = Duration::from_millis(50);
 pub enum Start {
     /// Open a window; with the listener, `dcx` can ask this app.
     Open(Option<Listener>),
-    /// Another app runs, and its window was brought to the front.
+    /// Another app runs, and its window is in front.
     Shown,
 }
 
-/// Looks for another running app. Call it before there is a window: it can take some seconds when
-/// the other app is still starting.
+/// Looks for another running app. Call it before there is a window: it can take 5 s.
 #[must_use]
 pub fn start() -> Start {
-    start_with(control::claim, || Client::find(Arc::new(|| {})))
+    start_with(LIMIT, control::claim, || Client::find(Arc::new(|| {})))
 }
 
 fn start_with(
-    claim: impl Fn() -> Claim,
-    find: impl Fn() -> Result<Option<Client>, ControlError>,
+    limit: Duration,
+    claim: impl Fn() -> Claim + Send + 'static,
+    find: impl Fn() -> Result<Option<Client>, ControlError> + Send + 'static,
 ) -> Start {
-    for _ in 0..TRIES {
+    let started = Instant::now();
+    // On its own thread, so that nothing the other app does can hold this start up. A listener
+    // that comes too late is dropped with the channel.
+    let (found, answer) = sync_channel(1);
+    let search = std::thread::Builder::new()
+        .name("dc-single".to_owned())
+        .spawn(move || found.send(look((started, limit), &claim, &find)));
+    let start = search.ok().and_then(|_| answer.recv_timeout(limit).ok());
+    start.unwrap_or_else(|| {
+        tracing::warn!("another app runs and does not answer");
+        Start::Open(None)
+    })
+}
+
+fn look(
+    (started, limit): (Instant, Duration),
+    claim: &impl Fn() -> Claim,
+    find: &impl Fn() -> Result<Option<Client>, ControlError>,
+) -> Start {
+    loop {
         match claim() {
             Claim::Only(listener) => return Start::Open(Some(listener)),
             Claim::NoPlace(why) => {
@@ -40,50 +62,130 @@ fn start_with(
             }
             Claim::AnotherRuns => {}
         }
-        match find() {
-            Ok(Some(client)) if client.show().wait().is_ok() => return Start::Shown,
-            // It has the lock and no socket: it is starting or closing.
-            Ok(Some(_) | None) => std::thread::sleep(PAUSE),
-            // A start that shows nothing would look broken.
+        let client = match find() {
+            Ok(client) => client,
             Err(error) => {
                 tracing::warn!(%error, "another app runs");
                 return Start::Open(None);
             }
+        };
+        // Too late: this start has its own window by now, and the other one stays where it is.
+        if started.elapsed() >= limit {
+            return Start::Open(None);
+        }
+        match client.map(|c| c.show().wait()) {
+            Some(Ok(())) => return Start::Shown,
+            // The other app is starting (it has the lock and no socket yet) or closing.
+            None | Some(Err(ApiError::Shutdown)) => std::thread::sleep(PAUSE),
+            Some(Err(error)) => {
+                tracing::warn!(%error, "the other app's window did not come to the front");
+                return Start::Open(None);
+            }
         }
     }
-    tracing::warn!("another app runs and does not listen");
-    Start::Open(None)
 }
 
-/// Brings the window of `ctx` to the front. Wayland may only mark it as wanting attention.
-#[must_use]
-pub fn to_front(ctx: egui::Context) -> Repaint {
-    Arc::new(move || {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+/// Second starts waiting for this window to come to the front.
+#[derive(Clone, Default)]
+pub struct Front(Arc<Mutex<Vec<Waiting>>>);
+
+struct Waiting {
+    shown: oneshot::Sender<()>,
+    restored: bool,
+}
+
+impl Front {
+    /// What the local connection calls for a second start.
+    #[must_use]
+    pub fn show(&self, ctx: egui::Context) -> Show {
+        let waiting = Arc::clone(&self.0);
+        Arc::new(move |shown| {
+            let mut waiting = waiting.lock().unwrap_or_else(PoisonError::into_inner);
+            waiting.retain(|w| !w.shown.is_closed());
+            waiting.push(Waiting {
+                shown,
+                restored: false,
+            });
+            drop(waiting);
+            ctx.request_repaint();
+        })
+    }
+
+    /// Brings the window to the front if a second start waits for it, and answers once it has the
+    /// focus. Having handled the request is not enough: Wayland lets no window raise itself, and
+    /// the second start must then open its own. Call it on every frame.
+    pub fn frame(&self, ctx: &egui::Context) {
+        let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        waiting.retain(|w| !w.shown.is_closed());
+        if waiting.is_empty() {
+            return;
+        }
+        if ctx.input(|i| i.viewport().focused == Some(true)) {
+            for w in waiting.drain(..) {
+                let _ = w.shown.send(());
+            }
+            return;
+        }
+        for w in waiting.iter_mut().filter(|w| !w.restored) {
+            w.restored = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        }
+        // Asked again on every frame: X11 and macOS ignore it until the window is restored.
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn showing_restores_and_focuses_the_window() {
-        let ctx = egui::Context::default();
-        to_front(ctx.clone())();
-        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+    /// A frame of a window that has the focus or not: what it asked of the window.
+    fn frame(front: &Front, ctx: &egui::Context, focused: bool) -> Vec<egui::ViewportCommand> {
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .focused = Some(focused);
+        let mut output = ctx.run_ui(input, |ui| front.frame(ui.ctx()));
         output.textures_delta.clear();
-        let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
-        assert!(commands.contains(&egui::ViewportCommand::Minimized(false)));
-        assert!(commands.contains(&egui::ViewportCommand::Focus));
+        let mut asked = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .clone();
+        // egui's own, on the first frame.
+        asked.retain(|c| !matches!(c, egui::ViewportCommand::SetTheme(_)));
+        asked
+    }
+
+    #[test]
+    fn a_second_start_is_answered_once_the_window_has_the_focus() {
+        let (front, ctx) = (Front::default(), egui::Context::default());
+        let (shown, mut answer) = oneshot::channel();
+        front.show(ctx.clone())(shown);
+        let asked = frame(&front, &ctx, false);
+        assert!(asked.contains(&egui::ViewportCommand::Minimized(false)));
+        assert!(asked.contains(&egui::ViewportCommand::Focus));
+        assert!(answer.try_recv().is_err(), "the window is not in front yet");
+        assert_eq!(frame(&front, &ctx, false), [egui::ViewportCommand::Focus]);
+        frame(&front, &ctx, true);
+        assert_eq!(answer.try_recv(), Ok(()));
+        assert_eq!(frame(&front, &ctx, false), []);
+    }
+
+    #[test]
+    fn a_window_that_wakes_up_late_stays_where_it_is() {
+        let (front, ctx) = (Front::default(), egui::Context::default());
+        let (shown, answer) = oneshot::channel();
+        front.show(ctx.clone())(shown);
+        drop(answer);
+        assert_eq!(frame(&front, &ctx, false), []);
     }
 
     #[cfg(unix)]
     mod with_a_socket {
         use std::os::unix::fs::PermissionsExt as _;
         use std::path::Path;
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         use dc_api::testing::{self, ReplayOptions};
         use dc_api::{DeviceManager, ManagerConfig};
@@ -94,37 +196,67 @@ mod tests {
 
         // derived-upstream: BudsLink sonySocketV1.js, commit c7d169b (header of the fixture).
         const INIT: &str = include_str!("../../dc-api/tests/fixtures/xm4_init_derived.txt");
+        /// Never reached: only turns a hang into a failure.
+        const LONG: Duration = Duration::from_secs(60);
 
-        fn start_in(base: &Path) -> Start {
+        fn start_in(base: &Path, limit: Duration) -> Start {
+            let (a, b) = (base.to_path_buf(), base.to_path_buf());
             start_with(
-                || control::claim_in(base),
-                || Client::find_in(base, Arc::new(|| {})),
+                limit,
+                move || control::claim_in(&a),
+                move || Client::find_in(&b, Arc::new(|| {})),
             )
         }
 
         fn first(base: &Path) -> Listener {
-            match start_in(base) {
+            match start_in(base, LONG) {
                 Start::Open(Some(listener)) => listener,
                 other @ (Start::Open(None) | Start::Shown) => panic!("{other:?}"),
             }
         }
 
-        #[test]
-        fn a_second_start_shows_the_first_window() {
-            let dir = tempfile::tempdir().unwrap();
-            let listener = first(dir.path());
+        fn app(listener: Listener, show: Show) -> DeviceManager {
             let transport = testing::recorded(INIT, ReplayOptions::default()).unwrap();
             let config = ManagerConfig::new(REPLAY_ID_KEY);
             let manager =
                 DeviceManager::start(transport, Clock::system(), Arc::new(|| {}), config).unwrap();
-            let shown = Arc::new(AtomicBool::new(false));
-            let flag = Arc::clone(&shown);
-            manager.serve(
-                listener,
-                Arc::new(move || flag.store(true, Ordering::SeqCst)),
-            );
-            assert!(matches!(start_in(dir.path()), Start::Shown));
-            assert!(shown.load(Ordering::SeqCst));
+            manager.serve(listener, show);
+            manager
+        }
+
+        #[test]
+        fn a_second_start_shows_the_first_window() {
+            let dir = tempfile::tempdir().unwrap();
+            let _app = app(first(dir.path()), Arc::new(|shown| shown.send(()).unwrap()));
+            assert!(matches!(start_in(dir.path(), LONG), Start::Shown));
+        }
+
+        #[test]
+        fn a_second_start_opens_its_own_window_when_the_first_is_stuck() {
+            let dir = tempfile::tempdir().unwrap();
+            let asked = Arc::new(AtomicUsize::new(0));
+            let (count, kept) = (Arc::clone(&asked), Mutex::new(Vec::new()));
+            // The request waits for a frame that never comes.
+            let stuck: Show = Arc::new(move |shown| {
+                count.fetch_add(1, Ordering::SeqCst);
+                kept.lock().unwrap().push(shown);
+            });
+            let _app = app(first(dir.path()), stuck);
+            let start = start_in(dir.path(), LONG);
+            assert!(matches!(start, Start::Open(None)), "{start:?}");
+            assert_eq!(asked.load(Ordering::SeqCst), 1, "asked again");
+        }
+
+        #[test]
+        fn a_second_start_opens_its_own_window_when_the_first_says_nothing() {
+            let dir = tempfile::tempdir().unwrap();
+            // It takes connections and never answers one.
+            let _silent = first(dir.path());
+            let started = Instant::now();
+            let start = start_in(dir.path(), Duration::from_millis(200));
+            assert!(matches!(start, Start::Open(None)), "{start:?}");
+            // `Client::find` alone waits 15 s.
+            assert!(started.elapsed() < Duration::from_secs(10));
         }
 
         #[test]
@@ -133,12 +265,14 @@ mod tests {
             let listener = first(dir.path());
             // As an app that is closing: no socket, the lock still held until we looked once.
             std::fs::remove_file(dir.path().join("device-center/control.sock")).unwrap();
-            let closing = std::cell::Cell::new(Some(listener));
+            let closing = Mutex::new(Some(listener));
+            let (a, b) = (dir.path().to_path_buf(), dir.path().to_path_buf());
             let start = start_with(
-                || control::claim_in(dir.path()),
-                || {
-                    let found = Client::find_in(dir.path(), Arc::new(|| {}));
-                    drop(closing.take());
+                LONG,
+                move || control::claim_in(&a),
+                move || {
+                    let found = Client::find_in(&b, Arc::new(|| {}));
+                    drop(closing.lock().unwrap().take());
                     found
                 },
             );
@@ -151,7 +285,7 @@ mod tests {
             let ours = dir.path().join("device-center");
             std::fs::create_dir(&ours).unwrap();
             std::fs::set_permissions(&ours, std::fs::Permissions::from_mode(0o777)).unwrap();
-            assert!(matches!(start_in(dir.path()), Start::Open(None)));
+            assert!(matches!(start_in(dir.path(), LONG), Start::Open(None)));
         }
     }
 }

@@ -10,8 +10,9 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 - While the app runs, `dcx` list, status, watch, set, connect and disconnect go through it, so both can be used
   at once (Linux only, not checked on a real device). Both must be the same version. `dcx` from outside a
   Flatpak probably does not find the app inside it.
-- Starting the app a second time brings its window to the front (Linux and macOS; on Wayland the desktop may
-  only mark the window).
+- Starting the app a second time brings its window to the front (Linux with X11, and macOS). When the window does
+  not come to the front within a few seconds, a second one opens, as before. That is usual on Wayland, where a
+  window cannot raise itself.
 - `dcx list`, `dcx status` and `dcx watch` print JSON with `--json` (`docs/json.md`).
 - `dcx connect <device>` and `dcx disconnect <device>` (Linux only, not checked on a real device). A change
   counts once the system reports it, and a disconnected device stays paired.

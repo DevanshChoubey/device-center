@@ -30,6 +30,10 @@ pub use client::Client;
 #[cfg(unix)]
 pub use place::{Listener, claim, claim_in};
 
+/// Asks the app to bring its window to the front. The app sends on the channel once the window is
+/// there; whoever asked stops waiting after a short time.
+pub type Show = std::sync::Arc<dyn Fn(tokio::sync::oneshot::Sender<()>) + Send + Sync>;
+
 /// Asking a running app failed. `dcx` then reports it and does not go around the app.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ControlError {

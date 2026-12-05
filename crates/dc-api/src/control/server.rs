@@ -8,15 +8,16 @@ use std::time::Duration;
 use dc_core::DeviceId;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tracing::{debug, warn};
 
+use super::Show;
 use super::place::Listener;
 use super::wire::{self, Call, Hello, Reply, Request, Update};
 use crate::manager::cancelled;
-use crate::{ApiError, DeviceManager, DeviceSnapshot, Repaint, Ticket};
+use crate::{ApiError, DeviceManager, DeviceSnapshot, Ticket};
 
 const CONNECTIONS: usize = 16;
 /// Requests of one connection waiting for a device.
@@ -25,11 +26,13 @@ const REQUESTS: usize = 8;
 const CLIENT_LIMIT: Duration = Duration::from_secs(10);
 /// How long one request may take. Longer than any write or connect, which end by themselves.
 const REQUEST_LIMIT: Duration = Duration::from_secs(60);
+/// How long the window may take to come to the front.
+const SHOW_LIMIT: Duration = Duration::from_secs(2);
 
 impl DeviceManager {
     /// Answers `dcx` on `listener` until the manager shuts down. `show` is called when a second
-    /// app was started: bring the window to the front.
-    pub fn serve(&self, listener: Listener, show: Repaint) {
+    /// app was started.
+    pub fn serve(&self, listener: Listener, show: Show) {
         let manager = Arc::new(self.handle());
         let runtime = manager.runtime().clone();
         runtime.spawn(async move {
@@ -40,11 +43,7 @@ impl DeviceManager {
     }
 }
 
-async fn accept(
-    listener: &Listener,
-    manager: &Arc<DeviceManager>,
-    show: &Repaint,
-) -> io::Result<()> {
+async fn accept(listener: &Listener, manager: &Arc<DeviceManager>, show: &Show) -> io::Result<()> {
     let socket = UnixListener::from_std(listener.socket.try_clone()?)?;
     let free = Arc::new(Semaphore::new(CONNECTIONS));
     let mut stop = manager.shutdown_signal();
@@ -93,14 +92,14 @@ fn admit(stream: &UnixStream, user: u32, free: &Arc<Semaphore>) -> Option<OwnedS
 struct Connection {
     out: OwnedWriteHalf,
     manager: Arc<DeviceManager>,
-    show: Repaint,
+    show: Show,
     /// What the client was last sent of each device.
     sent: BTreeMap<DeviceId, DeviceSnapshot>,
     running: JoinSet<(u32, Result<Reply, ApiError>)>,
 }
 
 impl Connection {
-    async fn run(stream: UnixStream, manager: Arc<DeviceManager>, show: Repaint) -> io::Result<()> {
+    async fn run(stream: UnixStream, manager: Arc<DeviceManager>, show: Show) -> io::Result<()> {
         let (mut from, out) = stream.into_split();
         let mut this = Self {
             out,
@@ -196,8 +195,13 @@ impl Connection {
                 self.wait_for(id, self.manager.disconnect(&device), Reply::Link);
             }
             Call::Show => {
-                (self.show)();
-                self.send(&Update::Answer(id, Ok(Reply::Done))).await?;
+                let (shown, answer) = oneshot::channel();
+                (self.show)(shown);
+                self.running.spawn(async move {
+                    let in_front = matches!(timeout(SHOW_LIMIT, answer).await, Ok(Ok(())));
+                    let no = || ApiError::Transport("the window is not in front".to_owned());
+                    (id, in_front.then_some(Reply::Done).ok_or_else(no))
+                });
             }
         }
         Ok(())

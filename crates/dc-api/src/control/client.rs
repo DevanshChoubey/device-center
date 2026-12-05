@@ -178,7 +178,7 @@ impl Client {
         self.call(Call::Disconnect(*id), link)
     }
 
-    /// Brings the app's window to the front.
+    /// Brings the app's window to the front, and fails if it is not there after about 2 s.
     pub fn show(&self) -> Ticket<()> {
         self.call(Call::Show, done)
     }

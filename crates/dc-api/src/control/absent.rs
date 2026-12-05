@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use dc_core::DeviceId;
 
-use super::{Claim, ControlError};
+use super::{Claim, ControlError, Show};
 use crate::{DeviceManager, DeviceSnapshot, LinkChange, Repaint, Setting, Ticket, WriteOutcome};
 
 /// Never made on this system.
@@ -58,7 +58,7 @@ impl Client {
 
 impl DeviceManager {
     /// Never called on this system.
-    pub fn serve(&self, listener: Listener, _show: Repaint) {
+    pub fn serve(&self, listener: Listener, _show: Show) {
         match listener.0 {}
     }
 }

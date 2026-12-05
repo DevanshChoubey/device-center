@@ -26,7 +26,7 @@ pub mod writes;
 use std::sync::Arc;
 
 use dc_api::Repaint;
-use dc_api::control::Listener;
+use dc_api::control::{Listener, Show};
 use dc_core::Clock;
 use eframe::egui;
 
@@ -34,7 +34,7 @@ use crate::args::Args;
 use crate::boot::{Boot, Source};
 use crate::core::{AppCore, CloseStep};
 use crate::paint::svg::Svgs;
-use crate::single::Start;
+use crate::single::{Front, Start};
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
 use crate::window::Chrome;
@@ -51,6 +51,8 @@ pub struct DcApp {
     /// The window has been fitted to its monitor, or there is nothing to fit (see
     /// [`DcApp::fit_to_monitor`]).
     fitted: bool,
+    /// Second starts waiting for this window.
+    front: Front,
 }
 
 impl DcApp {
@@ -60,7 +62,8 @@ impl DcApp {
         let ctx = cc.egui_ctx.clone();
         let repaint: Repaint = Arc::new(move || ctx.request_repaint());
         let clock = Clock::system();
-        let control = listener.map(|l| (l, single::to_front(cc.egui_ctx.clone())));
+        let front = Front::default();
+        let control = listener.map(|l| (l, front.show(cc.egui_ctx.clone())));
         let boot = Boot::start(source(args, control), clock.clone(), repaint);
         // The system zone, or UTC when the system has none, which shows times as UTC rather than
         // guessing.
@@ -77,6 +80,7 @@ impl DcApp {
             svgs: Svgs::default(),
             chrome: Chrome::native(),
             fitted: false,
+            front,
         }
     }
 
@@ -139,7 +143,7 @@ impl DcApp {
 }
 
 #[cfg(feature = "replay")]
-fn source(args: &Args, control: Option<(Listener, Repaint)>) -> Source {
+fn source(args: &Args, control: Option<(Listener, Show)>) -> Source {
     if args.is_replay() {
         Source::Replay(args.replay.clone())
     } else {
@@ -148,7 +152,7 @@ fn source(args: &Args, control: Option<(Listener, Repaint)>) -> Source {
 }
 
 #[cfg(not(feature = "replay"))]
-fn source(_args: &Args, control: Option<(Listener, Repaint)>) -> Source {
+fn source(_args: &Args, control: Option<(Listener, Show)>) -> Source {
     Source::System(control)
 }
 
@@ -157,6 +161,10 @@ impl eframe::App for DcApp {
         let outcome = self.core.tick();
         self.fit_to_monitor(ctx);
         self.handle_close(ctx);
+        // A closing window is no answer to a second start.
+        if !self.closing {
+            self.front.frame(ctx);
+        }
         if let Some(after) = outcome.repaint_after {
             ctx.request_repaint_after(after);
         }
