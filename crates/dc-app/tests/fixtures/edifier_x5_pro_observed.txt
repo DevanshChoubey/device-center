@@ -4,7 +4,7 @@
 # os: Linux, BudsLink, over the LE peer's GATT characteristics (version 2, payloads XORed with A5, as advertised)
 # date: 2026-08-17
 # source: runtime.log attached to https://github.com/maniacx/BudsLink/pull/76 (addresses already masked there), read 2026-12-05
-# model: Edifier earbuds
+# model: Edifier headphones or earbuds
 # address: 02:00:00:00:00:01
 # name: EDIFIER X5 Pro
 # note: frames F2, CC, C6 and C1 of the first link, unchanged, with the times since the first request. Left out: D8, FB and 08 and their answers, the game mode change (09) and the now playing frames (50), which carry song titles

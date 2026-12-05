@@ -17,10 +17,11 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   noise-control …` sets off, noise cancelling or transparency, waiting for the device to report the new mode. The
   app shows the batteries and points at `dcx`. The link is a new kind for this app: an L2CAP channel (Linux).
 
-- Edifier earbuds (the X5 Pro; not checked on a real device): `dcx status` shows the batteries, the firmware and
-  noise control. `dcx set <device> edifier noise-control …` sets noise cancelling, ambient or off, waiting for the
-  earbuds to report the new mode. The app shows the batteries and points at `dcx`. The link is a new kind for this
-  app: GATT on the earbuds' second, LE address (Linux).
+- Edifier earbuds (the X5 Pro, listed as "Edifier headphones or earbuds"; not checked on a real device): `dcx status`
+  shows the batteries, the firmware and noise control. `dcx set <device> edifier noise-control …` sets noise
+  cancelling, ambient or off, waiting for the earbuds to report the new mode. The app shows the batteries and points
+  at `dcx`. The link is a new kind for this app: GATT on the earbuds' second, LE address (Linux), looked for by LE
+  discovery at most once per connection.
 
 - Sennheiser, 6 models (not checked on a real device): `dcx status` shows the batteries, and on the Momentum 4
   Wireless noise cancelling, adaptive noise cancelling and anti-wind. `dcx set <device> sennheiser …` turns noise

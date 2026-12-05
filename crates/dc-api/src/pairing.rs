@@ -1005,8 +1005,8 @@ fn recognise(kind: Kind) -> Option<Recognition> {
 /// What a Nothing or CMF device is called when its name points at no model.
 const NOTHING_DEVICE: &str = "device";
 
-/// What Edifier earbuds are called: their model is not known.
-const EDIFIER_DEVICE: &str = "earbuds";
+/// What an Edifier device is called: its model is not known.
+const EDIFIER_DEVICE: &str = "headphones or earbuds";
 
 /// The model check of an OPPO-family device, from what its session has reported so far.
 fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {

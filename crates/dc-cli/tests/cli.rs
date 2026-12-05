@@ -2372,7 +2372,7 @@ fn edifier_status_and_noise_control_report() {
         assert!(shown.starts_with(value), "{label}: {shown}");
     }
     assert!(!galaxy_line(&text, "Battery, case").contains('%'), "{text}");
-    assert!(text.contains("Edifier earbuds"), "{text}");
+    assert!(text.contains("Edifier headphones or earbuds"), "{text}");
     assert!(!text.contains("Listening mode"), "{text}");
 
     let set = ["set", "EDIFIER X5 Pro", "edifier", "noise-control", "off"];

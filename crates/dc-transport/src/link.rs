@@ -93,6 +93,11 @@ pub enum LinkProfile {
         notify: Uuid128,
         /// The characteristic written to.
         write: Uuid128,
+        /// Whether the open may run LE discovery when BlueZ does not already hear the LE address.
+        /// `false` uses a known address only and answers [`TransportError::ServiceNotFound`]
+        /// at once without one. Discovery can disturb the audio, so a caller allows it at most
+        /// once per connection of the paired device.
+        discover: bool,
     },
 }
 
@@ -148,6 +153,11 @@ pub enum TransportError {
     /// The device did not answer in time.
     #[error("the device did not answer in time")]
     Timeout,
+    /// The device does not offer the control channel asked for (no LE address claims it, or the
+    /// address lacks the characteristics). Trying again will not help until the device connects
+    /// again.
+    #[error("the device offers no such control channel")]
+    ServiceNotFound,
     /// device-center cannot do this on this system.
     #[error("not available on this system")]
     NotOnThisPlatform,

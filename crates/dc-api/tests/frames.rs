@@ -994,6 +994,7 @@ async fn edifier_link_uses_its_own_scrubber() {
         manufacturer: MANUFACTURER,
         notify: NOTIFY,
         write: WRITE,
+        discover: true,
     };
     let mut link = tapped.open(addr, profile).await.unwrap();
     while link.rx.recv().await.is_some() {}

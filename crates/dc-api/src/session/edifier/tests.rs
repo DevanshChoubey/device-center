@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dc_core::{DeviceClass, DeviceId, Timestamp};
+use dc_core::{DeviceId, Timestamp};
 use dc_protocol::edifier::models::{EDIFIER_UUID, MANUFACTURER, NOTIFY, WRITE};
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::oneshot;
@@ -95,6 +95,7 @@ async fn connect_text(text: &str) -> Device {
         manufacturer: MANUFACTURER,
         notify: NOTIFY,
         write: WRITE,
+        discover: true,
     };
     let opened = Instant::now();
     let link = transport.open(ADDR, profile).await.unwrap();
@@ -106,7 +107,7 @@ async fn connect_text(text: &str) -> Device {
         DeviceId::from_bytes([7; 16]),
         None,
         Some(crate::edifier::FAMILY_LABEL),
-        Some(DeviceClass::Earbuds),
+        None,
     );
     edifier_unreadable(&mut seed, &ReadError::NotConnected);
     seed.settings = SettingsSupport::CliOnly;
@@ -319,7 +320,7 @@ async fn another_group_is_unsupported_and_never_changed() {
         e.set(SET_OFF).await,
         Err(ApiError::FeatureNotOnModel {
             feature: "noise control",
-            model: "Edifier earbuds"
+            model: "Edifier headphones or earbuds"
         })
     );
     sleep(Duration::from_millis(1000)).await;

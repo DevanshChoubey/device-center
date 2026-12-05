@@ -7,7 +7,8 @@
 //!
 //! 1. The classic device must be paired and connected.
 //! 2. An LE device BlueZ already knows (and still hears, or is connected to) that claims the
-//!    address is used. Otherwise an LE scan runs until one shows up, at most [`SCAN_LIMIT`].
+//!    address is used. Otherwise, when the caller allows it, an LE scan runs until one shows up,
+//!    at most [`SCAN_LIMIT`]; without one the answer is `ServiceNotFound`.
 //! 3. The LE address is connected and its services resolved ([`CONNECT_LIMIT`]).
 //! 4. Notifications start on the notify characteristic; every chunk to send is written to the
 //!    write characteristic without response.
@@ -47,6 +48,7 @@ pub(crate) struct GattTarget {
     pub(crate) manufacturer: u16,
     pub(crate) notify: Uuid128,
     pub(crate) write: Uuid128,
+    pub(crate) discover: bool,
 }
 
 fn os(e: &bluer::Error) -> TransportError {
@@ -61,7 +63,8 @@ pub(crate) async fn open(
 ) -> Result<Link, TransportError> {
     let peer = match known_peer(&adapter, target).await? {
         Some(peer) => peer,
-        None => scan_for_peer(&adapter, target).await?,
+        None if target.discover => scan_for_peer(&adapter, target).await?,
+        None => return Err(TransportError::ServiceNotFound),
     };
     let deadline = Instant::now()
         .checked_add(CONNECT_LIMIT)
@@ -142,8 +145,8 @@ async fn known_peer(
     Ok(None)
 }
 
-/// Scans LE until a device that claims the address shows up, by [`SCAN_LIMIT`]. The scan stops
-/// when the stream is dropped.
+/// Scans LE until a device that claims the address shows up, by [`SCAN_LIMIT`]; `ServiceNotFound`
+/// if none did. The scan stops when the stream is dropped.
 async fn scan_for_peer(adapter: &Adapter, target: GattTarget) -> Result<Device, TransportError> {
     let deadline = Instant::now()
         .checked_add(SCAN_LIMIT)
@@ -171,11 +174,12 @@ async fn scan_for_peer(adapter: &Adapter, target: GattTarget) -> Result<Device, 
                 return Ok(device);
             }
         }
-        Err(TransportError::Timeout)
+        Err(TransportError::ServiceNotFound)
     };
+    // A scan that found nothing in time means the device has no such address.
     timeout_at(deadline, scan)
         .await
-        .map_err(|_| TransportError::Timeout)?
+        .map_err(|_| TransportError::ServiceNotFound)?
 }
 
 fn same(uuid: Uuid, ours: Uuid128) -> bool {
@@ -201,9 +205,7 @@ async fn characteristics(
     }
     match (notify, write) {
         (Some(n), Some(w)) => Ok((n, w)),
-        (None, _) | (_, None) => Err(TransportError::Os(
-            "the device's control characteristics were not found".to_owned(),
-        )),
+        (None, _) | (_, None) => Err(TransportError::ServiceNotFound),
     }
 }
 

@@ -47,7 +47,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
 | Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app |
 | Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging only |
-| Earbuds | Edifier | X5 Pro (listed as "Edifier earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; GATT link |
+| Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in `dcx`, not in the app; GATT link |
 | Headphones | Sennheiser | Momentum 4 Wireless | 🟡 | — | — | | | not tested on hardware; noise cancelling and adaptive in `dcx`, not in the app |
 | Headphones | Sennheiser | Accentum Wireless, Accentum Plus Wireless | 🟡 | — | — | | | not tested on hardware; battery only |
 | Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 and 4 | 🟡 | — | — | | | not tested on hardware; batteries and earbud charging only |
@@ -503,14 +503,16 @@ Record model, firmware, OS, BlueZ version and date. Run `dcx record <id> --out <
 as an observed fixture (the scrubber zeroes every frame the app does not read, such as the now playing titles; check
 that no address, name or title is left).
 
-- Is the device listed as "Edifier earbuds"? It is recognised by the serial service
+- Is the device listed as "Edifier headphones or earbuds"? It is recognised by the serial service
   `edf00000-edfe-dfed-fedf-edfedfedfedf` (`bluetoothctl info`).
 - Does the link open within 30 s while the audio plays? It is a GATT link on a second, LE address whose manufacturer
-  data (company `0x07E0`) starts with the classic address. If `dcx status` says it cannot connect, report the error
-  and whether `bluetoothctl devices` lists a second Edifier address.
+  data (company `0x07E0`) starts with the classic address, looked for by LE discovery once per connection. If every
+  reading says "no Edifier control channel found", report whether `bluetoothctl devices` lists a second Edifier
+  address. Does the audio stutter while the link is being looked for?
 - Does `dcx status` show both earbuds, the case (open the lid), the firmware and noise control within 5 s?
 - Does `dcx set <id> edifier noise-control ambient` confirm within 5 s, and does the sound change? And `off` and
-  `noise-cancelling`?
+  `noise-cancelling`? The mode names come from Edifier's app through BudsLink and are **not verified by ear**:
+  listen to each and report whether ambient lets outside sound in and noise cancelling cuts it.
 - Change the mode with a touch on an earbud: does `dcx watch` show it?
 - Take an earbud out and put it in the case: do the batteries update on the same connection?
 - Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.

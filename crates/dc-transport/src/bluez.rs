@@ -666,12 +666,14 @@ impl Transport for BluezTransport {
                     manufacturer,
                     notify,
                     write,
+                    discover,
                 } => {
                     let target = bluez_gatt::GattTarget {
                         classic: addr,
                         manufacturer,
                         notify,
                         write,
+                        discover,
                     };
                     return self.open_gatt(target).await;
                 }

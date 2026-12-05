@@ -506,12 +506,7 @@ fn bose_listed(id: DeviceId, name: Option<String>, model: &'static BoseModel) ->
 /// The snapshot of Edifier earbuds when they are first listed. The model is not known; the family
 /// label stands in.
 fn edifier_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(
-        id,
-        name,
-        Some(crate::edifier::FAMILY_LABEL),
-        Some(DeviceClass::Earbuds),
-    );
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(crate::edifier::FAMILY_LABEL), None);
     s.brand = Some(Brand::Edifier);
     edifier_unreadable(&mut s, &ReadError::NotConnected);
     s.settings = SettingsSupport::CliOnly;
@@ -550,6 +545,7 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::ProfileBusy => "profile busy",
         TransportError::Timeout => "timeout",
         TransportError::NotOnThisPlatform => "not on this platform",
+        TransportError::ServiceNotFound => "no such control channel",
         TransportError::Os(_) => "OS Bluetooth stack error",
     }
 }
@@ -1170,6 +1166,7 @@ fn radio_unavailable(error: &TransportError) -> bool {
         | TransportError::ProfileBusy
         | TransportError::Timeout
         | TransportError::NotOnThisPlatform
+        | TransportError::ServiceNotFound
         | TransportError::Os(_) => false,
     }
 }

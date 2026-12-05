@@ -17,7 +17,7 @@ fn batteries_and_the_cli_notice() {
     rig.at("14:28:02");
     rig.show(Screen::Device);
     for text in [
-        "Edifier earbuds",
+        "Edifier headphones or earbuds",
         "Settings for this model aren't in the app yet; use the `dcx` CLI",
         "100",
     ] {

@@ -7,8 +7,8 @@ Every frame the Edifier port sends or reads, checked against a second source. Wr
 control change. Each is in an observed X5 Pro log, with the X5 Pro's answers. The batteries (left, right, case) and
 the firmware version are read, and noise control in group `17` (noise cancelling, ambient, off) is read and changed
 in `dcx`. The link is a GATT link on a second, LE address of the earbuds, a new kind of link for this app. The model
-is not known, so the device is listed as "Edifier earbuds". The owner has no Edifier device, and nothing here has
-been tried on a real device by us.
+is not known, so the device is listed as "Edifier headphones or earbuds". The owner has no Edifier device, and
+nothing here has been tried on a real device by us.
 
 ## Sources
 
@@ -39,21 +39,28 @@ The characteristics are not on the classic (audio) device. The earbuds advertise
 manufacturer data (company `0x07E0`) starts with the six bytes of the classic address (BudsLink
 `edifierBudsDevice.js`). `dc-transport` (`LinkProfile::Gatt`, Linux) opens the link only when BlueZ says the classic
 device is connected. It takes a known LE peer whose manufacturer data names the classic address and that is in range
-(BlueZ has its signal strength or is connected to it), or else runs LE discovery for up to 30 s for one. It never
-picks a peer by name or by the tail of an address. It connects (15 s limit), finds the two characteristics,
-subscribes to notifications and, when the link closes, disconnects the LE peer it connected. Windows and macOS have
-no transport yet.
+(BlueZ has its signal strength or is connected to it), or else, when the open may discover, runs LE discovery for up
+to 30 s for one. It never picks a peer by name or by the tail of an address. It connects (15 s limit), finds the two
+characteristics, subscribes to notifications and, when the link closes, disconnects the LE peer it connected.
+Windows and macOS have no transport yet.
 
 The family is recognised by Edifier's serial service `edf00000-edfe-dfed-fedf-edfedfedfedf` on the classic device
 (BudsLink `edifierBudsDevice.js:19-22`, mEDIFIER, HyperEars). BudsLink keys off that record alone, and the X5 Pro
 log (`runtime.log` line 5) shows it making the X5 Pro an Edifier device, so the X5 Pro lists the record. That does
 not contradict EncoDeck: the record is there, but the control link is served over GATT, not on it. Families matched
 earlier (Galaxy, Bose, AirPods, Nothing, Pixel, Soundcore, OPPO, Cambridge, Xiaomi) still win; the service decides
-before the Sony table and Fast Pair. Edifier headphones that list the same service are listed as "Edifier earbuds"
-too, and their link opens only if they have the same LE peer. A device with no such peer (an RFCOMM-only model, such
-as the NeoBuds Pro 3 may be) never opens: each attempt runs LE discovery for up to 30 s and fails, and the manager
-retries on its backoff (1, 2, 5, 10, then every 30 s), so discovery runs about half the time while the device is
-connected. Such a device also loses the Fast Pair readings it would otherwise get.
+before the Sony table and Fast Pair. Edifier headphones that list the same service are listed as "Edifier headphones
+or earbuds" too, and their link opens only if they have the same LE peer.
+
+LE discovery can disturb the audio, so it runs at most once per connection of the classic device (owner ruling on
+pull request 156). The manager's first open after the device connects may discover; later opens (after a failed
+connect or a dropped link) use only an LE address BlueZ already hears. When no LE address claims the device, or it
+lacks the characteristics, the transport answers `ServiceNotFound`: the device is shown connected, every reading is
+`Unsupported` ("no Edifier control channel found; reconnect the device to try again"), and nothing is opened again
+until the classic device disconnects and connects. Known limitation: a device that lists both this service and Fast
+Pair (an RFCOMM-only Edifier model, such as the NeoBuds Pro 3 may be) is still taken for Edifier and does not get
+its Fast Pair readings; handing it to the Fast Pair module would change its kind after listing, which is not a
+contained change.
 
 ## Frames
 
@@ -73,10 +80,12 @@ uses to choose between them.
 Noise control modes of group `17`, the X5 Pro's: `01` noise cancelling, `02` ambient, `03` off. What each byte means
 is from BudsLink alone (`edifierBudsConfig.js:107-111`, from Edifier's app; `deviceConfigs/X5Pro.js` names the
 group). The X5 Pro log shows the earbuds taking each of the three bytes and reporting it back, but not what the user
-heard. HyperEars shows other groups (`10` with modes 1 to 5, `1B` with modes 1 to 6) whose modes mean something
-else, and marcwgls saw a `CC` of group `20` mode `06` on a NeoBuds Pro 3 when an earbud came out. A report of
-another group is shown as `Unsupported` ("these earbuds use noise control modes device-center does not know") and is
-never changed; a mode of group `17` that is not one of the three is `InvalidValue`.
+heard. **The labels are not verified by ear**: like the vendor-derived Sony values the owner approved, they rest on
+Edifier's app through BudsLink (owner ruling on pull request 156). HyperEars shows other groups (`10` with modes 1
+to 5, `1B` with modes 1 to 6) whose modes mean something else, and marcwgls saw a `CC` of group `20` mode `06` on a
+NeoBuds Pro 3 when an earbud came out. A report of another group is shown as `Unsupported` ("these earbuds use noise
+control modes device-center does not know") and is never changed; a mode of group `17` that is not one of the three
+is `InvalidValue`.
 
 Charging is not read: BudsLink reads byte 4 of the device state as charging, but marcwgls showed on a NeoBuds Pro 3
 that it is the case's presence (`02` an earbud in the open case, `03` none), and that the device state carries no
@@ -110,7 +119,7 @@ again, `D1` to `D3` the power-off timers. The guard refuses to build them, and b
   wear and find features, the device name and the now playing frames (`50`, song titles; the scrubber zeroes them).
   None has a second source on an X5 Pro.
 - The model: BudsLink names every such device "X5 Pro", and the LE service that would tell models apart is not on
-  the classic device. The device is listed as "Edifier earbuds".
+  the classic device. The device is listed as "Edifier headphones or earbuds".
 - Version 1 frames, plain payloads, and RFCOMM.
 
 ## Captures

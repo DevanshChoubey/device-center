@@ -48,7 +48,8 @@ fn listed_earbuds_say_what_they_have_and_open_over_gatt() {
         LinkProfile::Gatt {
             manufacturer: MANUFACTURER,
             notify: NOTIFY,
-            write: WRITE
+            write: WRITE,
+            discover: true,
         }
     );
 }

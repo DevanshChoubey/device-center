@@ -432,6 +432,7 @@ mod tests {
             manufacturer: 0x07E0,
             notify: Uuid128([1; 16]),
             write: Uuid128([2; 16]),
+            discover: true,
         };
         let mut link = t.open(ADDR, profile).await.unwrap();
         link.tx.send(vec![0x01, 0x02]).await.unwrap();

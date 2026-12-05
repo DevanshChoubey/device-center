@@ -14,7 +14,7 @@ use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
 
 /// What an Edifier device is called while its model is not known.
-pub const FAMILY_LABEL: &str = "Edifier earbuds";
+pub const FAMILY_LABEL: &str = "Edifier headphones or earbuds";
 
 /// The noise control modes a front end may ask for, in the order to show them.
 pub const SETTABLE_MODES: [NoiseMode; 3] = [
@@ -71,11 +71,33 @@ pub(crate) fn edifier_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
     s.edifier = Some(EdifierReadings::unread(why));
 }
 
+/// Every reading is `Unsupported` for `reason`: the device offers no control channel.
+pub(crate) fn edifier_unsupported(s: &mut DeviceSnapshot, reason: &str) {
+    fn no<T>(reason: &str) -> Reading<T> {
+        Reading::Unsupported {
+            reason: reason.to_owned(),
+        }
+    }
+    fill_sony_fields(s);
+    s.firmware = no(reason);
+    s.parts = &PARTS;
+    s.battery = PARTS
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: no(reason),
+        })
+        .collect();
+    s.edifier = Some(EdifierReadings {
+        noise_control: no(reason),
+    });
+}
+
 /// Every Sony-only field is `Unsupported`.
 fn fill_sony_fields(s: &mut DeviceSnapshot) {
     fn no<T>() -> Reading<T> {
         Reading::Unsupported {
-            reason: "not available on Edifier earbuds".to_owned(),
+            reason: "not available on Edifier devices".to_owned(),
         }
     }
     s.listening = no();
