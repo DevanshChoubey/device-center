@@ -337,6 +337,8 @@ impl eframe::App for Window<'_> {
         if let Some(host) = self.tray_host.as_deref_mut() {
             host.pump();
         }
+        self.core
+            .set_window_shown(self.visibility == Visibility::Shown);
         let outcome = self.core.tick();
         self.window_asks(ctx);
         if self.close_mode == CloseMode::Hide {

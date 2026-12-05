@@ -394,6 +394,27 @@ fn the_tray_leaves_the_microphone_out_while_music_quality_is_kept() {
     assert!(labels(&menu).contains(&"Disconnect".to_owned()));
 }
 
+// G118(c), coordinator ruling 2026-12-06: the tray reads every 4 s only while it is shown and a
+// headset with the line is connected; a page on screen reads every 2 s.
+#[test]
+fn the_microphone_is_read_only_while_the_tray_or_a_page_shows_it() {
+    use dc_app::desktop::mic::{READ_EVERY, TRAY_READ_EVERY};
+    let mut rig = Rig::state("home.dark");
+    assert_eq!(rig.core().mic_read_every(), None, "no tray yet, on Home");
+    let remote = rig.mock_desktop();
+    assert_eq!(rig.core().mic_read_every(), Some(TRAY_READ_EVERY));
+    rig.show(rig::Screen::Device);
+    assert_eq!(rig.core().mic_read_every(), Some(READ_EVERY));
+    rig.show(rig::Screen::Home);
+    // The tray goes away: the reads stop.
+    rig.desktop_says(&remote, Event::TrayEvent(TrayEvent::HostGone));
+    assert_eq!(rig.core().mic_read_every(), None);
+    // A headset that is not connected is not read for the tray.
+    let mut lost = Rig::state("home.dark.stale");
+    let _remote = lost.mock_desktop();
+    assert_eq!(lost.core().mic_read_every(), None);
+}
+
 #[test]
 fn the_tray_opens_settings_and_a_device_page() {
     let mut rig = Rig::state("home.dark");

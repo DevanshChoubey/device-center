@@ -74,6 +74,15 @@ struct Closing {
     give_up_at: Instant,
 }
 
+/// Whether the window is on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnScreen {
+    /// On screen.
+    Shown,
+    /// Closed, or hidden in the tray.
+    Away,
+}
+
 /// The app's state.
 pub struct AppCore {
     boot: Boot,
@@ -84,6 +93,9 @@ pub struct AppCore {
     /// The manager has shut down: its event stream ended.
     stream_ended: bool,
     closing: Option<Closing>,
+    /// The window is on screen (not closed, not hidden in the tray): pages read the
+    /// microphone only then.
+    window: OnScreen,
     /// When the devices stopped being live (a close began, or the manager shut down).
     not_live_since: Option<Timestamp>,
     close_limit: Duration,
@@ -147,6 +159,7 @@ impl AppCore {
             devices: Vec::new(),
             stream_ended: false,
             closing: None,
+            window: OnScreen::Shown,
             not_live_since: None,
             close_limit: CLOSE_LIMIT,
             route: Route::Home,
@@ -443,6 +456,9 @@ impl AppCore {
     /// The device whose page shows its microphone now (its device page, with the Microphone
     /// row, or its Microphone page), if it is connected.
     fn mic_shown(&self) -> Option<DeviceId> {
+        if self.window == OnScreen::Away {
+            return None;
+        }
         let id = match self.route {
             Route::Device(id) | Route::Sub(id, SubPage::Microphone) => id,
             Route::Sub(_, _) | Route::Home | Route::Settings | Route::AddDevice => return None,
@@ -457,9 +473,10 @@ impl AppCore {
             .map(|d| d.id)
     }
 
-    /// How often the microphone is read now: while a page shows it, or while the tray is shown
-    /// with a connected headset that has the microphone line; `None` otherwise.
-    fn mic_read_every(&self) -> Option<std::time::Duration> {
+    /// How often the microphone is read now: while the window is shown on a page that shows it,
+    /// or while the tray is shown with a connected headset that has the microphone line; `None`
+    /// otherwise (the reads stop).
+    pub fn mic_read_every(&self) -> Option<std::time::Duration> {
         if self.mic_shown().is_some() {
             return Some(crate::desktop::mic::READ_EVERY);
         }
@@ -482,6 +499,16 @@ impl AppCore {
                     .map(|line| (d.id, line))
             })
             .collect()
+    }
+
+    /// Tells the core whether the window is on screen: the window says so each frame, and the
+    /// stretch with no window says it is not.
+    pub fn set_window_shown(&mut self, shown: bool) {
+        self.window = if shown {
+            OnScreen::Shown
+        } else {
+            OnScreen::Away
+        };
     }
 
     /// The Microphone page of `device`.

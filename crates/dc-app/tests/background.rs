@@ -351,3 +351,43 @@ fn wait_for(core: &mut AppCore, remote: &Remote, find: impl Fn(&Command) -> bool
     });
     found.unwrap()
 }
+
+// G118(c), coordinator ruling 2026-12-06: with no window on screen a page does not read the
+// microphone; the tray does, every 4 s, while it is shown, and nothing does once it is gone.
+#[test]
+fn with_no_window_only_the_shown_tray_reads_the_microphone() {
+    use dc_app::desktop::mic::TRAY_READ_EVERY;
+    // derived-upstream: BudsLink galaxyBudsSocket.js, commit c7d169b (the fixture's header).
+    const EAR_RIGHT: &str = include_str!("fixtures/galaxy_mock_ear_right_derived.txt");
+    let (waker, _sleeper) = Waker::new();
+    let manager_repaint = waker.repaint();
+    let source = Source::Built(Box::new(move || {
+        let transport =
+            testing::recorded(EAR_RIGHT, ReplayOptions::default()).map_err(|e| e.to_string())?;
+        DeviceManager::start(
+            transport,
+            Clock::system(),
+            manager_repaint,
+            ManagerConfig::new(REPLAY_ID_KEY),
+        )
+        .map_err(|e| e.to_string())
+    }));
+    let boot = Boot::start(source, Clock::system(), waker.repaint());
+    let (desktop, remote) = fake::desktop();
+    let mut core = AppCore::new(boot, Clock::system(), jiff::tz::TimeZone::UTC)
+        .with_desktop(DesktopHub::new(desktop, Instant::now()));
+    remote.emit(Event::Tray(TrayStatus::Shown));
+    frames_until(&mut core, |c| connected(c));
+    let id = core.devices().first().map(|d| d.id).unwrap();
+    core.go(dc_app::route::Route::Device(id));
+    core.set_window_shown(false);
+    core.tick();
+    assert_eq!(
+        core.mic_read_every(),
+        Some(TRAY_READ_EVERY),
+        "the tray's pace, not the page's"
+    );
+    remote.emit(Event::TrayEvent(TrayEvent::HostGone));
+    core.tick();
+    assert_eq!(core.mic_read_every(), None);
+}

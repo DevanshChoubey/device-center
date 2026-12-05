@@ -1716,7 +1716,7 @@ function fTrayBtns(d) {
   return (d.link === "live" ? `<span class="fresh live" role="img" title="Connected" aria-label="Connected"><i></i></span>` : freshness(d, true)) + (none ? "" : `<button class="f-ico ${v.wait ? "pending" : ""}" aria-pressed="${muted}" aria-label="Mute the microphone of ${d.name}" title="${muted ? "Muted. Click to unmute" : "Mute the microphone"}" ${v.wait ? "disabled" : ""} data-fx="${fto(key, v.now, muted ? "off" : "on")}">${muted ? IF.micoff : IF.mic}</button>`) +
     `<button class="f-ico ${d.cx === "disconnecting" ? "pending" : ""}" aria-label="Disconnect ${d.name}" title="Disconnect" data-fx="${fdx(d.id)}">${IF.unlink}</button>`;
 }
-/* Added after approval (proposed 2026-12-06, gap G118): the menu's microphone line says what a click does, as the popover's button title does ("Unmute microphone" while muted), is left out where the popover leaves out its button, and is greyed out while a change waits or the microphone has not been read. */
+/* Added after approval (approved by the coordinator 2026-12-06, owner may revise; gap G118): the menu's microphone line says what a click does, as the popover's button title does ("Unmute microphone" while muted), is left out where the popover leaves out its button, and is greyed out while a change waits or the microphone has not been read. */
 function fMenuMic(d) {
   const key = d.id === "xm4" ? "mic.mute" : "mic.mute." + d.id, v = fval(key, "off"), none = ["nosystem", "nobackend", "notlisted"].includes(fv("mic")) || d.id === "xm4" && fval("mic.keep", "off").now === "on";
   if (none) return "";

@@ -96,6 +96,7 @@ pub enum After {
 /// Runs the core with no window until a window is wanted or the app is to quit. Alerts, the
 /// tray and its clicks all go on meanwhile.
 pub fn between_windows(core: &mut AppCore, wakes: &Wakes, front: &Front) -> After {
+    core.set_window_shown(false);
     loop {
         let outcome = core.tick();
         let mut next = None;
