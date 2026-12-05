@@ -113,6 +113,16 @@ impl PixelReadings {
             last_saved_eq: fill(error),
         }
     }
+
+    /// Every value turns stale as of `since`. With `end_writes` (the link dropped) a pending write
+    /// is not confirmed; without it the link is still up and the write's own wait decides.
+    pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
+        if end_writes {
+            visit_pixel(self, &mut Stale(since));
+        } else {
+            visit_pixel(self, &mut StaleKeepingWrites(since));
+        }
+    }
 }
 
 /// Fills the snapshot of a Pixel device that no session is reading: its parts, battery,
@@ -186,5 +196,15 @@ impl Visit for Stale {
     fn write<T>(&mut self, reading: &mut Reading<WriteState<T>>) {
         update(reading, time_out);
         self.reading(reading);
+    }
+}
+
+/// The device went silent at `.0` with the link still up: every value is stale, a pending write
+/// stays pending.
+struct StaleKeepingWrites(Timestamp);
+
+impl Visit for StaleKeepingWrites {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        update(reading, |r| r.make_stale(self.0));
     }
 }

@@ -7,38 +7,50 @@
 //! reports.
 //!
 //! Galaxy has no per-setting GET (plan call 1). A write sends the SET once and then one 0x61. It
-//! is `Confirmed` by the first report of that setting, an extended status or its update push
-//! (0x77, 0x84, 0x90, 0x92), when the report equals the request. A report that differs ends it
-//! as `NotConfirmed` and the reported value is shown; 5 s without a report ends it the same way.
-//! The SET is never re-sent. The 0x42 ACK carries no value and settles nothing.
+//! is `Confirmed` by the earbuds' acknowledgement (0x42) of exactly that setting and value, or by
+//! the first report of that setting, an extended status or its update push (0x77, 0x84, 0x90,
+//! 0x92), when the report equals the request. A report that differs ends it as `NotConfirmed` and
+//! the reported value is shown; 5 s without either ends it the same way. The SET is never
+//! re-sent. An acknowledgement with no value, or another one, settles nothing.
 //!
 //! A write of the value a reading already shows is still sent: any report that follows shows
 //! the device's value, so `Confirmed` says the device holds it now, which is what the user
 //! asked for; it does not claim the SET changed anything.
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on
-//! this link.
+//! this link. A 0x61 still owed never refuses or holds a write: only a status after every 0x61
+//! sent before the write's own decides it, and a write that ends undecided after one was paid
+//! keeps its own 0x61 owed for 5 s more (a dropped reply costs one `NotConfirmed`).
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold};
 use dc_protocol::galaxy::models::{GalaxyModel, TouchAction};
 use tokio::sync::oneshot;
+use tokio::time::Instant;
 use tracing::debug;
 
 use super::values::touch_hold;
 use super::{Session, Stop};
 use crate::galaxy_snapshot::GalaxyReadings;
-use crate::session::reading::{time_out, update};
-use crate::{ApiError, GalaxySetting, Setting, WriteOutcome};
+use crate::session::reading::{observe, time_out, update};
+use crate::{ApiError, GALAXY_EQ_OFF, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
 /// The feature named when a Galaxy session is asked for a Pixel Buds setting.
 const FEATURE_PIXEL: &str = "Pixel Buds settings";
+/// The feature named when a Galaxy session is asked for a Nothing setting.
+const FEATURE_NOTHING: &str = "Nothing settings";
+/// The feature named when a Galaxy session is asked for a Soundcore setting.
+const FEATURE_SOUNDCORE: &str = "Soundcore settings";
+/// The feature named when a Galaxy session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
     "this firmware does not report this setting, so a change could not be confirmed";
+/// Reason for a feature turned off in this version, other than the equalizer.
+const DISABLED: &str = "this change is turned off in this version while a safety fix is checked";
 /// Why a setting whose wire form is not ported cannot be written.
 const NOT_PORTED: &str = "this model's form of this setting is not ported yet";
 
@@ -63,7 +75,51 @@ const AMBIENT_CUSTOM: &str = "custom ambient sound";
 pub(super) struct PendingWrite {
     /// The request that went out; its value is what a report must show.
     request: Request,
+    /// The number of this write's own 0x61 among the owed ones: owed 0x61 with a lower number
+    /// were sent before it, and the extended statuses that pay them off come before its answer
+    /// and are not it.
+    pub(super) start_seq: u64,
+    /// An extended status was paid off during the write.
+    pub(super) paid: bool,
+    /// A status was quarantined for this write (a ghost was live, Amendment 3b): if it times
+    /// out it leaves a short ghost of its own (Ruling 3b-d).
+    pub(super) quarantined: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+impl PendingWrite {
+    /// The request that went out.
+    pub(super) fn request(&self) -> Request {
+        self.request.clone()
+    }
+}
+
+/// Puts back in `now` the reading that `request` writes, as it is in `before`: a report that
+/// predates the write changes every other reading but not the one the write waits on.
+pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, request: &Request) {
+    match request {
+        Request::SetNoiseControl(_) => now.noise_control = before.noise_control.clone(),
+        Request::SetAmbientLevel(_) => now.ambient_level = before.ambient_level.clone(),
+        Request::SetAncLevel(_) => now.anc_level = before.anc_level.clone(),
+        Request::SetNoiseCycle(_) => now.noise_cycle = before.noise_cycle.clone(),
+        Request::SetDetectConversations(_) => {
+            now.detect_conversations = before.detect_conversations.clone();
+        }
+        Request::SetConversationTimeout(_) => {
+            now.conversation_timeout = before.conversation_timeout.clone();
+        }
+        Request::SetEq(_) => now.eq = before.eq.clone(),
+        Request::SetStereoBalance(_) => now.stereo_balance = before.stereo_balance.clone(),
+        Request::SetTouchLock(_) => now.touch_lock = before.touch_lock.clone(),
+        Request::SetTouch(_) => now.touch_and_hold = before.touch_and_hold.clone(),
+        Request::SetSidetone(_) => now.sidetone = before.sidetone.clone(),
+        Request::SetOneEarbud(_) => now.one_earbud = before.one_earbud.clone(),
+        Request::SetOutsideDoubleTap(_) => {
+            now.outside_double_tap = before.outside_double_tap.clone();
+        }
+        Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
+        Request::ExtendedStatus | Request::ManagerInfo => {}
+    }
 }
 
 /// Checks `setting` against the model and the readings and builds its request. Nothing is sent
@@ -163,6 +219,15 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
             ApiError::InvalidValue { what }
         }
         MessageError::NotPorted { .. } => ApiError::NotSupported { reason: NOT_PORTED },
+        // The equalizer has its own wording; any other disabled feature gets the general one.
+        MessageError::Disabled { what: "equalizer" } => ApiError::NotSupported {
+            reason: GALAXY_EQ_OFF,
+        },
+        // `NotSent` is the wire guard refusing an id; a request this module builds never gets
+        // there, and if one ever did it must read as turned off.
+        MessageError::Disabled { .. } | MessageError::NotSent { .. } => {
+            ApiError::NotSupported { reason: DISABLED }
+        }
         MessageError::LayoutNotPorted { .. } => ApiError::NotSupported {
             reason: "this model's status layout is not ported yet",
         },
@@ -241,6 +306,8 @@ trait Slot {
     fn is_confirmed(&self) -> bool;
     /// No report came in time: a pending write becomes not confirmed.
     fn time_out(&mut self);
+    /// The device acknowledged the requested value: it is the confirmed one now.
+    fn acknowledge(&mut self, freshness: Freshness);
 }
 
 struct Target<'a, T> {
@@ -286,6 +353,10 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
 
     fn time_out(&mut self) {
         update(self.reading, time_out);
+    }
+
+    fn acknowledge(&mut self, freshness: Freshness) {
+        observe(self.reading, self.want.clone(), freshness);
     }
 }
 
@@ -342,12 +413,9 @@ impl Session {
         setting: Setting,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
     ) -> Result<(), Stop> {
-        // A 0x61 asked for earlier (a refresh, or the one of the write before) may be answered
-        // with values that predate this SET, and two replies cannot be told apart: wait for it,
-        // up to its 5 s, before the SET goes out. Other settings asked for meanwhile are held.
-        if let Some(due) = self.status_due.filter(|_| self.status_in_flight())
-            && let Err(stop) = self.pump_until(due, |s| s.status_due.is_none()).await
-        {
+        // Drain: every frame already received is handled before the SET is built, so none is
+        // read after the write is pending (rule A5). Owed replies never hold the write.
+        if let Err(stop) = self.drain().await {
             // The write is not in flight yet, so `finish` cannot answer it: say why it will
             // never run (a lost link is not a shutdown).
             let _ = reply.send(Err(match stop {
@@ -363,10 +431,15 @@ impl Session {
                 return Ok(());
             }
         };
+        self.forget_expired_statuses();
         self.write = Some(PendingWrite {
             request: request.clone(),
+            start_seq: self.status_seq,
+            paid: false,
+            quarantined: false,
             reply,
         });
+        self.unacknowledged = Some(request.clone());
         self.send(&request).await?;
         let deadline = self.request_status().await?;
         let reported = self.pump_until(deadline, Self::settled).await?;
@@ -385,6 +458,20 @@ impl Session {
                     model: self.model.name,
                 });
             }
+            // Fast Pair settings belong to a Fast Pair session.
+            Setting::Gfps(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_GFPS,
+                    model: self.model.name,
+                });
+            }
+            // A Galaxy session has no Soundcore settings.
+            Setting::Soundcore(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_SOUNDCORE,
+                    model: self.model.name,
+                });
+            }
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)
@@ -397,6 +484,20 @@ impl Session {
             | Setting::VoiceNotifications(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_SONY,
+                    model: self.model.name,
+                });
+            }
+            // Nor Bose settings.
+            Setting::Bose(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: "Bose settings",
+                    model: self.model.name,
+                });
+            }
+            // Nor Nothing settings.
+            Setting::Nothing(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_NOTHING,
                     model: self.model.name,
                 });
             }
@@ -420,6 +521,26 @@ impl Session {
         });
         debug!(ok = result.is_ok(), "write requested");
         result
+    }
+
+    /// An acknowledgement (0x42) of `id` with `value`. When it names the last SET and its value the
+    /// reading shows that value as confirmed, which settles the write in flight (or corrects the
+    /// reading of one a resent status just ended). Returns whether it did.
+    pub(super) fn acknowledge(&mut self, id: u8, value: &[u8], freshness: Freshness) -> bool {
+        let model = self.model;
+        let Some(request) = self
+            .unacknowledged
+            .take_if(|r| r.acknowledged_by(model, id, value))
+        else {
+            return false;
+        };
+        self.state.send_modify(|s| {
+            if let Some(mut slot) = s.galaxy.as_mut().and_then(|g| slot(g, model, &request)) {
+                slot.acknowledge(freshness);
+            }
+        });
+        self.note_newer(request);
+        true
     }
 
     /// Whether the write in flight no longer waits: the device reported on its reading.
@@ -448,6 +569,29 @@ impl Session {
         let Some(write) = self.write.take() else {
             return;
         };
+        if !reported && write.quarantined {
+            // Its reply was quarantined, so it owes no debt (3b-c); its own late reply must not
+            // confirm the next write either, so a short ghost lives one reply timeout (3b-d).
+            let until = Instant::now()
+                .checked_add(super::REPLY_WAIT)
+                .unwrap_or_else(Instant::now);
+            self.short_ghosts.push(until);
+        }
+        if !reported && write.paid {
+            // A status was paid off but none answered this write: the device dropped one of the
+            // requests. This write's own 0x61 stays owed but is forgotten after 5 s, so that a
+            // late (not dropped) reply to it pays that entry and does not settle the next
+            // write, while a dropped one costs at most one more `NotConfirmed`. Its natural forget time is kept, so
+            // the early forgetting leaves a ghost (Amendment 3b).
+            let forget = Instant::now()
+                .checked_add(super::REPLY_WAIT)
+                .unwrap_or_else(Instant::now);
+            for owed in &mut self.status_owed {
+                if owed.seq == write.start_seq && owed.forget > forget {
+                    owed.forget = forget;
+                }
+            }
+        }
         let model = self.model;
         let mut confirmed = false;
         self.state.send_modify(|s| {

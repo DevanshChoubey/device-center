@@ -1,0 +1,180 @@
+//! The main bar over the content's top edge: the back pill and the page's title
+//! (design/mock/index.html:845-853).
+
+use dc_core::DeviceId;
+use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
+
+use super::shell::{device, float_panel};
+use crate::core::AppCore;
+use crate::paint::glass::GlassSpec;
+use crate::paint::svg::{Icon, Svgs};
+use crate::route::Route;
+use crate::theme::size::{
+    BACK_GAP, BACK_HEIGHT, BACK_ICON, BACK_PAD_LEFT, CAPSULE_BORDER_WIDTH, CAPSULE_PAD_X,
+    MAIN_BAR_GAP,
+};
+use crate::theme::text::{BACK, MAIN_TITLE};
+use crate::theme::tokens::Palette;
+use crate::view::device::display_name;
+use crate::view::labels::sub_title;
+use crate::widgets::{focus, galley, galley_ellipsized, paint_icon, square};
+
+/// What the main bar shows (design/mock/index.html:845-853).
+pub(super) enum Bar {
+    /// Nothing: the bar is empty and the content starts at its normal padding.
+    Empty,
+    /// A device page scrolled past 150 px: the device's name.
+    Title(String),
+    /// A sub page: the back capsule to the device, and the page's title.
+    Back {
+        device: DeviceId,
+        name: String,
+        title: &'static str,
+    },
+}
+
+pub(super) fn bar_of(core: &AppCore) -> Bar {
+    match *core.route() {
+        Route::Home | Route::Settings | Route::AddDevice => Bar::Empty,
+        Route::Device(id) => match device(core, id) {
+            Some(d) if core.scrolled() => Bar::Title(display_name(d)),
+            Some(_) | None => Bar::Empty,
+        },
+        Route::Sub(id, page) => device(core, id).map_or(Bar::Empty, |d| Bar::Back {
+            device: id,
+            name: display_name(d),
+            title: sub_title(page),
+        }),
+    }
+}
+
+/// `.main-bar`: the capsules, left to right, centred on the bar's 40 px. A name or title wider
+/// than the bar is cut with an ellipsis (the full text is on hover): the title keeps at most half
+/// of the bar, the back pill the rest.
+pub(super) fn main_bar(
+    ui: &mut Ui,
+    rect: Rect,
+    bar: &Bar,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Route> {
+    let mut x = rect.left();
+    let centre = rect.center().y;
+    match bar {
+        Bar::Empty => None,
+        Bar::Title(name) => {
+            title_capsule(ui, pos2(x, centre), name, rect.width(), pal);
+            None
+        }
+        Bar::Back {
+            device,
+            name,
+            title,
+        } => {
+            let room = (rect.width() - MAIN_BAR_GAP).max(0.0);
+            let title_max = title_width(ui, title).min(room / 2.0);
+            let back_max = back_width(ui, name).min((room - title_max).max(0.0));
+            let width = back_capsule(ui, pos2(x, centre), name, back_max, svgs, pal);
+            x += width.0 + MAIN_BAR_GAP;
+            title_capsule(ui, pos2(x, centre), title, title_max, pal);
+            width.1.then_some(Route::Device(*device))
+        }
+    }
+}
+
+/// What a title capsule takes besides its text.
+const TITLE_CHROME: f32 = 2.0 * (CAPSULE_PAD_X + CAPSULE_BORDER_WIDTH);
+/// What a back capsule takes besides its text.
+const BACK_CHROME: f32 =
+    BACK_PAD_LEFT + BACK_ICON + BACK_GAP + CAPSULE_PAD_X + 2.0 * CAPSULE_BORDER_WIDTH;
+
+/// The width a title capsule wants for `text`, all on one line.
+fn title_width(ui: &Ui, text: &str) -> f32 {
+    let label = galley(ui, text, MAIN_TITLE, Color32::WHITE, f32::INFINITY);
+    label.size().x + TITLE_CHROME
+}
+
+/// The width a back capsule wants for `name`, all on one line.
+fn back_width(ui: &Ui, name: &str) -> f32 {
+    galley(ui, name, BACK, Color32::WHITE, f32::INFINITY)
+        .size()
+        .x
+        + BACK_CHROME
+}
+
+/// The glass pill behind a capsule: the float shadow, a base so the page does not read through
+/// (the mock blurs it; no blur, gaps G36 and G20), the glass, the border and the lit top edge.
+fn capsule_frame(ui: &Ui, rect: Rect, pal: &Palette) {
+    float_panel(ui, rect, pal.window, &GlassSpec::main_bar(pal), pal);
+}
+
+/// `.main-title`: a pill with the title, `left` its left edge and `centre` its middle.
+fn title_capsule(ui: &mut Ui, at: Pos2, text: &str, max_width: f32, pal: &Palette) -> f32 {
+    let label = galley_ellipsized(ui, text, MAIN_TITLE, pal.text, max_width - TITLE_CHROME);
+    let width = label.size().x + TITLE_CHROME;
+    let rect = Rect::from_min_size(
+        pos2(at.x, at.y - BACK_HEIGHT / 2.0),
+        vec2(width, BACK_HEIGHT),
+    );
+    let mut response = ui.interact(rect, ui.id().with(("dc-title", text)), Sense::hover());
+    if label.elided {
+        response = response.on_hover_text(text);
+    }
+    // Named apart from the page's own headings, so a page that draws the same words is not
+    // mistaken for the bar (and assistive tools hear where the words are).
+    response.widget_info(|| {
+        WidgetInfo::labeled(WidgetType::Label, true, format!("Page title: {text}"))
+    });
+    capsule_frame(ui, rect, pal);
+    let at = pos2(
+        rect.left() + CAPSULE_BORDER_WIDTH + CAPSULE_PAD_X,
+        rect.center().y - label.size().y / 2.0,
+    );
+    ui.painter().galley(at, label, pal.text);
+    width
+}
+
+/// `.back`: the pill with the back chevron and the device's name; its width and whether it was
+/// clicked.
+fn back_capsule(
+    ui: &mut Ui,
+    at: Pos2,
+    name: &str,
+    max_width: f32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> (f32, bool) {
+    let label = galley_ellipsized(ui, name, BACK, pal.text, max_width - BACK_CHROME);
+    let width = label.size().x + BACK_CHROME;
+    let rect = Rect::from_min_size(
+        pos2(at.x, at.y - BACK_HEIGHT / 2.0),
+        vec2(width, BACK_HEIGHT),
+    );
+    let mut response = ui
+        .interact(rect, ui.id().with(("dc-back", name)), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if label.elided {
+        response = response.on_hover_text(name);
+    }
+    response
+        .widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, format!("Back to {name}")));
+    focus::register(&response, BACK_HEIGHT / 2.0);
+    capsule_frame(ui, rect, pal);
+    let icon_left = rect.left() + CAPSULE_BORDER_WIDTH + BACK_PAD_LEFT;
+    paint_icon(
+        ui,
+        svgs,
+        Icon::Back,
+        pal.text,
+        Rect::from_center_size(
+            pos2(icon_left + BACK_ICON / 2.0, rect.center().y),
+            square(BACK_ICON),
+        ),
+    );
+    let text_at = pos2(
+        icon_left + BACK_ICON + BACK_GAP,
+        rect.center().y - label.size().y / 2.0,
+    );
+    ui.painter().galley(text_at, label, pal.text);
+    (width, response.clicked())
+}

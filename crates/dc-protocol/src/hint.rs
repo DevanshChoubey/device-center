@@ -9,6 +9,7 @@
 
 use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
 use crate::model::{Family, ModelEntry};
+use crate::nothing::models::{NothingModel, hint_by_name};
 use crate::sony::models::SONY_MODELS;
 
 /// The model a name points at.
@@ -18,6 +19,8 @@ pub enum NameMatch {
     Sony(&'static ModelEntry),
     /// A Galaxy Buds model, by the detector's name rules.
     Galaxy(&'static GalaxyModel),
+    /// A Nothing or CMF model, by the end of its name, when the name also says "Nothing" or "CMF".
+    Nothing(&'static NothingModel),
 }
 
 /// Sony models that upstream advertises on the protocol v2 UUID (the "advertises v2 upstream" mark
@@ -49,7 +52,8 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 }
 
 /// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
-/// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order.
+/// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order,
+/// then the Nothing and CMF table.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
     // A Galaxy name whose model has no table row is no hint at all (never a panic, and never a
@@ -66,6 +70,7 @@ pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
         .iter()
         .find(|m| m.name_rule.matches(name))
         .map(NameMatch::Sony)
+        .or_else(|| hint_by_name(name).map(NameMatch::Nothing))
 }
 
 #[cfg(test)]
@@ -76,7 +81,7 @@ mod tests {
     fn galaxy_id(name: &str) -> Option<GalaxyModelId> {
         match likely_model_by_name(name) {
             Some(NameMatch::Galaxy(m)) => Some(m.id),
-            Some(NameMatch::Sony(_)) | None => None,
+            Some(NameMatch::Sony(_) | NameMatch::Nothing(_)) | None => None,
         }
     }
 
@@ -103,7 +108,12 @@ mod tests {
     #[test]
     fn other_brands_buds_pro_get_no_galaxy_hint() {
         assert_eq!(likely_model_by_name("Pixel Buds Pro"), None);
-        assert_eq!(likely_model_by_name("Nothing Buds Pro"), None);
+        // The Nothing family has its own "Buds Pro" (nothingBudsSocket.js:335-356, c7d169b), so
+        // "Nothing Buds Pro" hints exactly that model and never a Galaxy one.
+        assert!(matches!(
+            likely_model_by_name("Nothing Buds Pro"),
+            Some(NameMatch::Nothing(m)) if m.name == "Buds Pro"
+        ));
     }
 
     // derived-upstream: deviceConfigs/WH-1000XM5.js, pattern /.*WH-1000XM5.*/, c7d169b.
@@ -135,5 +145,28 @@ mod tests {
         for name in SONY_V2_NAMES {
             assert!(SONY_MODELS.iter().any(|m| m.name == name), "{name}");
         }
+    }
+
+    // derived-upstream: nothingBudsSocket.js:335-356 (the name patterns), c7d169b; the brand-word
+    // rule is ours (plan call 7).
+    #[test]
+    fn nothing_and_cmf_names_hint_nothing() {
+        let name = |n: &str| match likely_model_by_name(n) {
+            Some(NameMatch::Nothing(m)) => Some(m.name),
+            Some(NameMatch::Galaxy(_) | NameMatch::Sony(_)) | None => None,
+        };
+        assert_eq!(name("Nothing Ear (a)"), Some("Nothing Ear (a)"));
+        assert_eq!(name("CMF Buds 2"), Some("CMF Buds 2"));
+        assert_eq!(name("Nothing Buds Pro"), Some("Buds Pro"));
+        assert_eq!(name("Pixel Buds Pro"), None);
+        assert_eq!(name("Studio Cans"), None);
+    }
+
+    #[test]
+    fn sony_names_still_hint_sony() {
+        assert!(matches!(
+            likely_model_by_name("WH-1000XM5"),
+            Some(NameMatch::Sony(_))
+        ));
     }
 }

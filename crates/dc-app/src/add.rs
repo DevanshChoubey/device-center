@@ -533,6 +533,7 @@ fn refusal_sentence(e: &ApiError) -> String {
         | ApiError::StateUnknown { .. }
         | ApiError::TooManyRequests
         | ApiError::NotSupported { .. }
+        | ApiError::Refused { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)
         | ApiError::Shutdown => REFUSED_PAIR.to_owned(),

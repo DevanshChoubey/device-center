@@ -110,11 +110,25 @@ fn idle_wear_reads_out_of_the_case() {
 
 #[test]
 fn first_read_draws_connecting() {
-    // design/mock/index.html:982, :1000.
+    // design/mock/index.html:982, :1000 (banner), and :1117-1123 at commit c447411 (the skeleton
+    // page, approved 2026-12-01: the rows and groups are placeholders, not absent).
     let rig = state("first-read");
     assert!(rig.has("Connecting\u{2026}"));
     assert!(rig.has("Battery and settings appear when the earbuds answer."));
-    assert_eq!(rig.count("Left earbud"), 0, "no rows of values");
+    assert_eq!(rig.count("Left earbud"), 1, "the title of a row being read");
+    assert_eq!(rig.count("Right earbud"), 1);
+    assert_eq!(
+        rig.count("Not read yet"),
+        8,
+        "two earbuds, the strip, four More rows, the firmware"
+    );
+    // The firmware value is one of those blocks (the row keeps its title, no sub line).
+    assert!(rig.has("Firmware"));
+    assert_eq!(rig.description_of("Firmware"), None);
+    assert!(rig.has("Changes are off until the earbuds answer."));
+    for words in ["In ear", "Out of the case", "In the case"] {
+        assert!(!rig.has(words), "no guessed wear state: {words}");
+    }
 }
 
 #[test]
@@ -288,12 +302,6 @@ fn gs_states_show_banner_about_forget_only() {
             "Another app has the control channel",
         ),
         (
-            "connecting",
-            "Connecting\u{2026}",
-            "Battery and settings appear when the earbuds answer.",
-            "Not read yet",
-        ),
-        (
             "unported",
             "Galaxy Buds2 support is not ported yet.",
             "Device Center sees the earbuds but cannot read or change them.",
@@ -319,6 +327,30 @@ fn gs_states_show_banner_about_forget_only() {
         for button in ["Connect", "Reconnect", "Stop"] {
             assert_eq!(rig.count(button), 0, "{variant}: {button}");
         }
+    }
+}
+
+// design/mock/index.html:1117-1123 at commit c447411 (approved 2026-12-01): the Connecting page
+// keeps the banner, About and Forget, and draws the other groups as placeholders. It replaces the
+// `connecting` entry the test above had while the mock showed the banner, About and Forget alone.
+#[test]
+fn the_connecting_page_keeps_banner_about_forget_and_skeletons_the_rest() {
+    let rig = state("connecting");
+    assert!(rig.has("Connecting\u{2026} Battery and settings appear when the earbuds answer."));
+    assert!(rig.has("About") && rig.has("Forget This Device\u{2026}"));
+    for group in ["Earbuds", "Listening mode", "More"] {
+        assert!(rig.has(group), "{group}");
+    }
+    assert_eq!(
+        rig.count("Not read yet"),
+        8,
+        "two earbuds, the strip, four More rows, the firmware"
+    );
+    // The firmware value is one of those blocks (the row keeps its title, no sub line).
+    assert!(rig.has("Firmware"));
+    assert_eq!(rig.description_of("Firmware"), None);
+    for button in ["Connect", "Reconnect", "Stop"] {
+        assert_eq!(rig.count(button), 0, "{button}");
     }
 }
 
@@ -532,7 +564,7 @@ fn galaxy_unread_banner_and_about() {
     assert_eq!(banner.bold, "Not connected.");
     assert_eq!(
         banner.rest,
-        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer."
     );
     assert_eq!(
         about_firmware_sub(&device, GalaxyStatus::Unread).as_deref(),
@@ -733,7 +765,7 @@ fn gs_banner_of_a_device_never_read() {
     assert_eq!(banner.bold, "Not connected.");
     assert_eq!(
         banner.rest,
-        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown."
+        "Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer."
     );
 }
 

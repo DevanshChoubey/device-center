@@ -207,3 +207,37 @@ and any later upstream.
    example Gadgetbridge) means the affected crates become AGPL-3.0-or-later, which is the
    owner's decision, made before porting. Each upstream gets its own NOTICE entry and rows in
    `docs/upstream-sync.md`.
+
+## H. Wire safety
+
+Written after v0.1.3 sent Samsung's RF test command as "equalizer"
+(`docs/incidents/2026-12-01-galaxy-rf-test-mode.md`). A wrong byte on a real device can brick it, so
+what we may send is data, checked in production.
+
+1. Every protocol has a production allowlist of the commands it sends and a denylist of commands it
+   must never send, both enforced at the encode path. A command on neither list is refused (fail
+   closed), with a typed error, never a panic. Galaxy: `galaxy/guard.rs`. Sony: `sony/guard.rs`.
+   Nothing: `nothing/guard.rs`. Soundcore: `soundcore/guard.rs`. Bose: `bose/guard.rs`.
+   Fast Pair: `gfps/guard.rs`.
+   Each new brand adds its own before its first write.
+2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
+   device (rule G). The second source (GalaxyBudsClient, Gadgetbridge,
+   mos9527/SonyHeadphonesClient or a capture) is stored beside the id as data (`wire::Source`), and
+   a test per brand fails if an entry lacks one or the two disagree. `docs/galaxy-id-audit.md` and
+   `docs/sony-id-audit.md` list every id and its sources.
+3. A new write stays disabled (a typed `Disabled` with a reason shown in the app and CLI) until it
+   is verified on hardware or dual-sourced. Where a second source disagrees or names something
+   else, we do not guess a corrected value: the command stays disabled until a capture settles it.
+4. The guard tests are never loosened, skipped or deleted to get green. Adding a command to an
+   allowlist is a reviewed safety decision in its own change, with the second source named.
+5. A write is confirmed only by a message the device is known to send: an observed capture, or a
+   second source, must show that it answers the read-back on demand after connecting, or which
+   acknowledgement carries the value. v0.1.5 waited for a status the Galaxy Buds Pro never send, so
+   every change that worked was reported as failed. Each brand's session tests cover a device that
+   only acknowledges, one that resends old messages, one that answers late and one that sends
+   updates nobody asked for.
+6. A device is shown as not responding only after it left unanswered a request it is known to answer
+   at any time on a link, shown by a capture or a second source (named in the session's `probe.rs`).
+   Without one, the session has no silence check: a quiet device is connected until the link drops.
+   v0.1.5 asked the Galaxy Buds Pro for a status they never send on request and turned their controls
+   off. No test recording may invent the reply that such a check waits for.

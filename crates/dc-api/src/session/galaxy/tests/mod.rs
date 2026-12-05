@@ -32,7 +32,9 @@ use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 
+mod acks;
 mod reads;
+mod silence;
 mod writes;
 
 pub(super) const INIT: &str = include_str!("../../../../tests/fixtures/buds_pro_init_derived.txt");

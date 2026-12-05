@@ -1,0 +1,12 @@
+# provenance: derived-upstream
+# address: 02:00:00:00:00:07
+# name: Pocket Earbuds
+# model: Liberty 4 NC
+# upstream: soundcoreSocket.js :113-181, c7d169b
+# note: init exchange; the state is a fictional body built with upstream's buildPacket, the requests are summed by hand
+100 out 08 ee 00 00 00 01 01 0a 00 02
+140 in 09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d4
+350 out 08 ee 00 00 00 01 7f 0a 00 80
+400 in 09 ff 00 00 01 01 7f 0b 00 00 94
+600 out 08 ee 00 00 00 0b 01 0a 00 0c
+650 in 09 ff 00 00 01 0b 01 35 00 01 01 13 01 02 00 00 00 00 0a 44 65 73 6b 20 4c 61 70 74 6f 70 16 00 02 00 00 00 00 0b 50 6f 63 6b 65 74 20 50 68 6f 6e 65 00 00 26

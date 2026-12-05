@@ -45,7 +45,7 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     ];
     let spec = DialogSpec {
         icon: Icon::Warn,
-        icon_color: pal.red,
+        icon_color: pal.red_text,
         title: &title,
         body: &body,
         facts: &facts,

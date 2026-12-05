@@ -1,7 +1,7 @@
 //! Pixel Buds through the app's pages. dc-api reads, writes and confirms a Pixel's settings and
-//! the `dc` CLI shows the confirmation, but the approved mock has no Pixel screens, so the app
+//! the `dcx` CLI shows the confirmation, but the approved mock has no Pixel screens, so the app
 //! draws what the session read (the battery) and no control (mock first, screen later). Every
-//! page says to use the `dc` CLI.
+//! page says to use the `dcx` CLI.
 //!
 //! The session is `fixtures/pixel_buds_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/pixel_buds_init_derived.txt` (derived-upstream,
@@ -16,7 +16,7 @@ use dc_app::route::SubPage;
 use rig::{Rig, Screen, ThemeMode};
 
 /// What a page says in place of the settings.
-const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dc` CLI";
+const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// Every control and group a Sony v1 device page draws.
 const SETTINGS_UI: [&str; 9] = [

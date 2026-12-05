@@ -1,0 +1,149 @@
+//! Tests of the Soundcore wire guard: the lists, and that both encode paths obey them.
+
+use super::*;
+use crate::soundcore::eq::{EqBlock, EqChange, PRESETS, apply};
+use crate::soundcore::frame::{Direction, Frame, FrameError, encode};
+use crate::soundcore::messages::{
+    CycleSet, GestureAction, MessageError, SoundModes, SoundcoreAutoPowerOff,
+};
+use crate::soundcore::models::SOUNDCORE_MODELS;
+
+fn frame(command: u16) -> Frame {
+    Frame {
+        command,
+        body: Vec::new(),
+    }
+}
+
+// Rule H2: every id we send has a second source besides BudsLink that gives the same id: a pinned
+// file and line with the date it was read.
+#[test]
+fn every_sent_id_has_a_second_source_that_agrees() {
+    for s in SENT_IDS {
+        let label = format!("{:#06x} {}", s.id, s.budslink);
+        assert!(!s.budslink.is_empty(), "{label}");
+        assert!(s.second.agrees_id(s.id), "{label}");
+        let Source::Command {
+            name, url, date, ..
+        } = s.second
+        else {
+            panic!("{label}: no second source with a pinned line");
+        };
+        assert!(!name.is_empty(), "{label}");
+        assert!(url.starts_with("https://") && url.contains("/blob/"));
+        assert!(url.contains("#L") && !url.contains("BudsLink"), "{label}");
+        assert_eq!(date, "2026-12-05", "{label}");
+    }
+}
+
+#[test]
+fn encode_sends_only_the_listed_ids() {
+    for id in 0..=u16::MAX {
+        let sent = SENT_IDS.iter().any(|s| s.id == id);
+        let result = encode(Direction::HostToDevice, &frame(id));
+        assert_eq!(result.is_ok(), sent, "{id:#06x}");
+    }
+}
+
+#[test]
+fn no_id_is_on_both_lists_and_each_is_listed_once() {
+    for (i, s) in SENT_IDS.iter().enumerate() {
+        assert!(SENT_IDS.iter().skip(i + 1).all(|o| o.id != s.id));
+        assert!(
+            !NEVER_SENT
+                .iter()
+                .any(|n| (n.first..=n.last).contains(&s.id))
+        );
+    }
+    for n in NEVER_SENT {
+        assert!(n.first <= n.last && !n.name.is_empty() && !n.what.is_empty());
+    }
+}
+
+// derived-doc: PairFree CMM2_COMMANDS.md at 46e760b (setPowerOff 01 8f, setSoundQuality 01 ff,
+// deleteUserData 05 81, delMacDeviceFromHistory 0b 83, setFindDevice 10 89, setHearProtectMaxValue
+// 20 82). Typed out, so a change to the list cannot move with the test.
+#[test]
+fn dangerous_commands_are_refused_by_name() {
+    for id in [0x018F, 0x01FF, 0x0581, 0x0B83, 0x1089, 0x2082] {
+        assert!(
+            matches!(
+                encode(Direction::HostToDevice, &frame(id)),
+                Err(FrameError::Refused(Refusal::NeverSent { .. }))
+            ),
+            "{id:#06x}"
+        );
+    }
+    assert_eq!(check(0x0105), Err(Refusal::NotListed { id: 0x0105 }));
+}
+
+// derived-doc: the Liberty 5 Pro's state and sound mode bytes differ from the ones we have
+// (docs/soundcore-id-audit.md), so it gets nothing, reads included.
+#[test]
+fn the_liberty_5_pro_is_sent_nothing() {
+    for model in &SOUNDCORE_MODELS {
+        let pro = model.id == SoundcoreModelId::Liberty5Pro;
+        assert_eq!(model_off(model).is_some(), pro);
+        for request in [Request::GetState, Request::GetLdac, Request::GetHosts] {
+            let refused = matches!(
+                request.frame(model),
+                Err(MessageError::Refused(Refusal::Disabled { .. }))
+            );
+            assert_eq!(refused, pro, "{} {request:?}", model.name);
+        }
+    }
+}
+
+// derived-doc: Rock ends in +3, +3 dB in the vendor's app and +4, +5 dB in BudsLink
+// (docs/soundcore-id-audit.md). The other 21 presets agree.
+#[test]
+fn only_the_disputed_preset_is_refused() {
+    let model = SOUNDCORE_MODELS.first().unwrap();
+    let mut bytes = [0x78u8; 71];
+    bytes[..2].copy_from_slice(&[0, 0]);
+    let block = EqBlock::decode(&bytes).unwrap();
+    for preset in PRESETS {
+        let next = apply(&block, EqChange::Preset(preset)).unwrap();
+        let result = Request::SetEqualizer(Box::new(next)).frame(model);
+        assert_eq!(result.is_err(), preset == EqPreset::Rock, "{preset:?}");
+    }
+}
+
+// A request is refused when its frame is built, before a write is marked pending, or not at all.
+#[test]
+fn every_request_is_refused_early_or_encodes() {
+    let model = SOUNDCORE_MODELS.first().unwrap();
+    let sound = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0]).unwrap();
+    let mut requests = vec![
+        Request::GetState,
+        Request::GetLdac,
+        Request::GetHosts,
+        Request::SetSoundModes(sound),
+        Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off),
+        Request::SetGesture {
+            button: model.button_order[0],
+            action: GestureAction::PlayPause,
+            current_raw: 0,
+        },
+        Request::SetCycle {
+            set: CycleSet::from_byte(3),
+            current_raw: 0x77,
+        },
+        Request::SetEqualizer(Box::new(EqBlock::decode(&[0; 71]).unwrap())),
+    ];
+    requests.extend(
+        model
+            .layout
+            .flags
+            .iter()
+            .map(|f| Request::SetFlag(f.flag, true)),
+    );
+    for request in requests {
+        match request.frame(model) {
+            Ok(frame) => assert!(encode(Direction::HostToDevice, &frame).is_ok()),
+            Err(error) => {
+                assert_eq!(request, Request::SetFlag(Flag::TouchLock, true), "{error}");
+            }
+        }
+    }
+}

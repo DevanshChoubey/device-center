@@ -1,4 +1,4 @@
-//! `dc` end to end, on replayed fixtures (`--replay`), in real time.
+//! `dcx` end to end, on replayed fixtures (`--replay`), in real time.
 //!
 //! The fixtures are built here from the Task 8 init exchange (`xm4_init_derived.txt`,
 //! derived-upstream) plus hand-computed frames, each with its provenance next to it. Device ids
@@ -6,7 +6,7 @@
 //! are checked for their shape only, never as literal values (rule A6).
 //!
 //! `assert_cmd` is not available offline here; the tests run the built binary with
-//! `std::process::Command` (`CARGO_BIN_EXE_dc`).
+//! `std::process::Command` (`CARGO_BIN_EXE_dcx`).
 // Every test drives `--replay`; the file is empty in a build without the `replay` feature.
 #![cfg(feature = "replay")]
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
@@ -70,7 +70,7 @@ impl Env {
     }
 
     fn dc(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_dc"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dcx"));
         // The id key goes to a temporary data directory, never the real one.
         command
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
@@ -83,7 +83,7 @@ impl Env {
     fn run(&self, args: &[&str]) -> Output {
         let output = self.dc().args(args).output().unwrap();
         eprintln!(
-            "dc {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
+            "dcx {args:?} -> {:?}\n--- stdout\n{}--- stderr\n{}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -304,7 +304,7 @@ fn unknown_device_says_what_to_do() {
     let fixture = env.fixture("init.txt", INIT);
     let out = env.run(&["--replay", path(&fixture), "status", "Nope"]);
     assert_eq!(out.status.code(), Some(2));
-    assert!(stderr(&out).contains("dc list"), "{}", stderr(&out));
+    assert!(stderr(&out).contains("dcx list"), "{}", stderr(&out));
     // Three hex characters are too short for an id prefix, and are no device's name.
     let out = env.run(&["--replay", path(&fixture), "status", "abc"]);
     assert_eq!(out.status.code(), Some(2));
@@ -338,7 +338,7 @@ fn trace_frames_says_so_and_never_prints_address_or_name() {
     );
 }
 
-/// Starts a long-running `dc` command with its output piped.
+/// Starts a long-running `dcx` command with its output piped.
 #[cfg(unix)]
 fn spawn(env: &Env, args: &[&str]) -> Child {
     env.dc()
@@ -909,7 +909,7 @@ fn last_line_for<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     text.lines().rfind(|l| without_stamp(l).starts_with(label))
 }
 
-// derived-doc: the stamp format is `dc watch`'s own: follow.rs prints `{time}` before
+// derived-doc: the stamp format is `dcx watch`'s own: follow.rs prints `{time}` before
 // `render::value_line` (render.rs:352, two spaces then the label), `time` being `HH:MM:SS`
 // (2026-11-30). The transcript is made up in that format.
 #[cfg(unix)]
@@ -1209,7 +1209,7 @@ fn mask_times(text: &str) -> String {
     out
 }
 
-// Expected `dc status` output for xm4_init_derived.txt, derived by hand (provenance:
+// Expected `dcx status` output for xm4_init_derived.txt, derived by hand (provenance:
 // derived-upstream, BudsLink c7d169b, src/lib/devices/sony/). Frame layout: `3e 0c seq len(4)
 // payload sum 3e`; payload[0] is the command id. Each value is the parse of one fixture frame
 // (line numbers of xm4_init_derived.txt):
@@ -1307,6 +1307,31 @@ fn a_sony_setting_on_a_galaxy_device_is_refused_with_its_reason() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
+// galaxy-rf-hotfix: BudsLink's equalizer id (0x56) is Samsung's RF test command, so `dcx` refuses
+// the change and says why. The stream holds no SET frame: a refusal sends nothing.
+#[test]
+fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "eq-preset",
+        "bass-boost",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains(
+            "cannot change Pocket Buds (Galaxy Buds Pro): equalizer changes are turned off in this version while a safety fix is checked."
+        ),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
 #[test]
 fn set_on_an_unported_model_is_refused_with_its_reason() {
     let env = Env::new();
@@ -1335,12 +1360,12 @@ fn set_on_an_unported_model_is_refused_with_its_reason() {
 
 // derived-upstream: sonySocketV2.js setPauseWhenTakenOff (`F8 01 d`, 01 = off), GET `F6 01`, reply
 // of _parsePauseWhenTakenOff `F7 01 01`; c7d169b (frames as in the dc-api v2 write tests)
-const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 00 00 00 00 03 f8 01 01 09 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 01 06 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+const V2_SET_PAUSE_OFF: &str = "1000 out 3e 0c 01 00 00 00 03 f8 01 01 0a 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 03 f7 01 01 09 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 #[test]
 fn status_on_a_v2_replay() {
@@ -1447,7 +1472,7 @@ fn record_of_a_v2_replay_writes_protocol_v2() {
     assert_eq!(strip(stdout(&again)), strip(stdout(&direct)));
 }
 
-// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dc pair` stops before
+// Pairing is a sensitive action (rule A4): without a terminal to confirm on, `dcx pair` stops before
 // it starts a scan. Stdin is not a terminal here (`Stdio::null`). The message is the plan's Task 13
 // brief; no Bluetooth is touched, so the test needs no radio.
 #[test]
@@ -1457,109 +1482,90 @@ fn pair_refuses_without_a_terminal() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output).trim_end(),
-        "dc pair needs a terminal to confirm; nothing was paired"
+        "dcx pair needs a terminal to confirm; nothing was paired"
     );
     assert_eq!(stdout(&output), "");
 }
 
-// ---- Pixel Buds ------------------------------------------------------------------------------
+// ---- Nothing and CMF ----------------------------------------------------------------------
+//
+// The fixtures are dc-api's Nothing exchanges (`nothing_ear_init_derived.txt`,
+// `nothing_ear_writes_derived.txt`; derived-upstream, nothingBudsSocket.js at c7d169b, device
+// bytes copied from the host encoder, not observed). The write tests drop the two push frames
+// (`400 in`, `500 in`) of the writes fixture: in real time a push that arrives after the SET was
+// built would end the write as not confirmed, which is the right answer but not what these
+// tests are about.
 
-const PIXEL_INIT: &str = include_str!("../../dc-api/tests/fixtures/pixel_buds_init_derived.txt");
+const NOTHING_INIT: &str = include_str!("../../dc-api/tests/fixtures/nothing_ear_init_derived.txt");
+const NOTHING_WRITES: &str =
+    include_str!("../../dc-api/tests/fixtures/nothing_ear_writes_derived.txt");
 
-/// The init exchange of the Pixel fixture (up to the last read, at 240 ms), without its pushes,
-/// so a write can follow it.
-fn pixel_init_only() -> String {
-    let kept: Vec<&str> = PIXEL_INIT
-        .lines()
-        .filter(|l| {
-            l.split_whitespace()
-                .next()
-                .and_then(|t| t.parse::<u64>().ok())
-                .is_none_or(|t| t <= 240)
-        })
-        .collect();
-    format!("{}\n", kept.join("\n"))
+/// The writes fixture without its two pushes and without the bass exchange: init, then the
+/// noise control one (SET, GET, reply).
+fn nothing_noise_fixture() -> String {
+    let mut text = String::new();
+    for line in NOTHING_WRITES.lines() {
+        if line.starts_with("400 in ") || line.starts_with("500 in ") {
+            continue;
+        }
+        if line.starts_with("2000 ") || line.starts_with("2020 ") || line.starts_with("2040 ") {
+            break;
+        }
+        text.push_str(line);
+        text.push('\n');
+    }
+    text
 }
 
-// derived-upstream: googleBudsProtocol.js and googleBudsSocket.js:325-398, c7d169b, computed by an
-// independent script (the same frames as the dc-api session tests `writes.rs`): write ANC state 1
-// (off) with call id 101, its reply, the read of setting 13 with call id 102 and the reply that
-// holds ANC state 1.
-const PIXEL_WRITE_OFF: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 01 30 00 38 65 e0 bf f8 e1 7e";
-const PIXEL_WRITE_OK: &str =
-    "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 00 30 00 38 65 ae 9d 33 76 7e";
-const PIXEL_READ_BACK: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 66 86 73 c5 14 7e";
-const PIXEL_BACK_OFF: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 01 30 00 38 66 7a b9 15 5e 7e";
-// the same read-back with ANC state 2 (noise cancelling): the buds kept the old mode
-const PIXEL_BACK_OLD: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 02 30 00 38 66 aa c3 b5 19 7e";
-
-fn pixel_write(back: &str) -> String {
-    format!(
-        "{}1000 out {PIXEL_WRITE_OFF}\n1040 in {PIXEL_WRITE_OK}\n1041 out {PIXEL_READ_BACK}\n\
-         1100 in {back}\n",
-        pixel_init_only()
-    )
-}
-
-/// The text of the status line `label`, after its padding.
-fn pixel_line<'a>(text: &'a str, label: &str) -> &'a str {
-    let prefix = format!("  {label:<26} ");
-    text.lines()
-        .find_map(|l| l.strip_prefix(prefix.as_str()))
-        .unwrap_or_else(|| panic!("no {label} line in {text}"))
-}
-
-// derived-upstream: the replies of pixel_buds_init_derived.txt (googleBudsSocket.js:69-196 chain,
-// c7d169b): software info 1.2.300, runtime L72 not charging, R65 charging, case 40, gesture loop of
-// off, transparency and noise cancelling, ANC state 2, volume EQ on, EQ [5,3,0,0,0] (BassBoost per
-// googleBudsConfig.js:65-70), last saved [-1,0,4,2,0]; each a polled reply except the battery.
 #[test]
-fn pixel_status_shows_every_reading_with_freshness() {
+fn status_shows_nothing_lines() {
     let env = Env::new();
-    let fixture = env.fixture("buds.txt", &pixel_init_only());
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
     let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
     assert_eq!(out.status.code(), Some(0));
     let text = stdout(&out);
-    assert!(text.contains("Pocket Buds (Pixel Buds)"), "{text}");
-    for (label, value, how) in [
-        ("Battery, left", "72%", "live, "),
-        ("Battery, right", "65% (charging)", "live, "),
-        ("Battery, case", "40%", "live, "),
-        ("Firmware", "1.2.300", "read "),
-        ("Noise control", "Noise cancelling", "read "),
+    assert!(text.contains("Pocket Buds (Nothing Ear)"), "{text}");
+    // the values are the ones the dc-api replay test reads from the same frames
+    for (label, value) in [
+        ("Battery, left", "72%  read "),
+        ("Battery, right", "65%  read "),
+        ("Battery, case", "40% (charging)  read "),
+        ("Noise control", "Transparency  read "),
+        // Preset 03: the sources disagree on its name on this model (`guard::OFF_PRESETS`).
         (
-            "Noise control modes",
-            "Off, Transparency, Noise cancelling",
-            "read ",
+            "Equalizer",
+            "—  preset number 3 has no confirmed name on this model yet",
         ),
-        ("Volume EQ", "On", "read "),
-        ("Equalizer", "Bass Boost (+5 +3 0 0 0 dB)", "read "),
-        ("Last saved equalizer", "-1 0 +4 +2 0 dB", "read "),
+        ("Enhanced bass", "On, level 3  read "),
+        ("Low latency mode", "Off  read "),
+        ("In-ear detection", "On  read "),
     ] {
-        let shown = pixel_line(&text, label);
-        assert!(
-            shown.starts_with(&format!("{value}  {how}")),
-            "{label}: {shown}"
-        );
+        let line = status_line(&text, label);
+        let shown = line
+            .trim_start()
+            .strip_prefix(label)
+            .unwrap_or(line)
+            .trim_start();
+        assert!(shown.starts_with(value), "{label}: {line}");
     }
-    // none of the Sony lines is shown for a Pixel device
+    // none of the Sony lines is shown for a Nothing device
     for sony in ["Listening mode", "Focus on voice", "DSEE", "Paired devices"] {
         assert!(!text.contains(sony), "{sony} in {text}");
     }
 }
 
 #[test]
-fn set_pixel_noise_control_confirmed() {
+fn set_nothing_noise_confirmed() {
     let env = Env::new();
-    let fixture = env.fixture("buds.txt", &pixel_write(PIXEL_BACK_OFF));
+    let fixture = env.fixture("ear.txt", &nothing_noise_fixture());
     let out = env.run(&[
         "--replay",
         path(&fixture),
         "set",
         "Pocket Buds",
-        "pixel",
-        "noise-control",
-        "off",
+        "nothing",
+        "noise",
+        "anc-high",
     ]);
     let text = stdout(&out);
     assert!(
@@ -1571,83 +1577,399 @@ fn set_pixel_noise_control_confirmed() {
 }
 
 #[test]
-fn set_pixel_not_confirmed_exits_3_and_names_the_value_it_is_still_on() {
+fn set_nothing_not_confirmed_names_the_value_it_is_still_on() {
     let env = Env::new();
-    let fixture = env.fixture("buds.txt", &pixel_write(PIXEL_BACK_OLD));
+    // the device takes the SET and the GET but never reports the new value
+    let mut text = nothing_noise_fixture();
+    text = text
+        .lines()
+        .filter(|l| !l.starts_with("1020 in "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.push('\n');
+    let fixture = env.fixture("ear.txt", &text);
     let out = env.run(&[
         "--replay",
         path(&fixture),
         "set",
         "Pocket Buds",
-        "pixel",
-        "noise-control",
+        "nothing",
+        "noise",
+        "anc-high",
+    ]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        stdout(&out).contains("Not confirmed: still on Transparency (read "),
+        "{}",
+        stdout(&out)
+    );
+}
+
+// Rule H3: a feature turned off on the model has a status line that says why, and setting it is
+// refused with the same reason. The row is `nothing/guard/lists.rs` (B171, personalised noise
+// cancelling); the stream holds no SET frame.
+#[test]
+fn a_turned_off_nothing_feature_says_why() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let why = "personalised noise cancelling is turned off for this model until it is checked on a \
+               real device";
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
+    let text = stdout(&out);
+    let line = status_line(&text, "Personalised ANC");
+    assert!(line.contains(why), "{line}");
+    // Spatial audio is simply not on this model: no line.
+    assert!(!text.contains("Spatial audio"), "{text}");
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "personalized-anc",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(stderr(&out).contains(why), "{}", stderr(&out));
+}
+
+#[test]
+fn set_unknown_value_lists_choices() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "noise",
+        "anc",
+    ]);
+    // the Ear has the levels (derived-upstream: models.rs NC_LEVELS, NothingEar.js), not the
+    // single noise cancelling byte
+    assert_eq!(out.status.code(), Some(1));
+    let err = stderr(&out);
+    assert!(
+        err.contains("Pocket Buds (Nothing Ear) has no noise control \"anc\". It has: "),
+        "{err}"
+    );
+    assert!(err.contains("transparency"), "{err}");
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+#[test]
+fn set_nothing_bass_above_the_model_is_refused_before_sending() {
+    let env = Env::new();
+    let fixture = env.fixture("ear.txt", NOTHING_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "nothing",
+        "bass",
+        "9",
+    ]);
+    // clap's own range check (1 to 5): the usage exit code, nothing sent
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+#[test]
+fn set_nothing_on_sony_is_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("init.txt", INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "nothing",
+        "latency",
+        "on",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("WH-1000XM4"), "{}", stderr(&out));
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+    assert!(!stdout(&out).contains("Confirmed"), "{}", stdout(&out));
+}
+
+#[test]
+fn help_lists_nothing_subcommand() {
+    let env = Env::new();
+    let out = env.run(&["set", "x", "--help"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        stdout(&out)
+            .lines()
+            .any(|l| l.trim_start().starts_with("nothing")),
+        "{}",
+        stdout(&out)
+    );
+}
+
+// ---- Anker Soundcore -------------------------------------------------------------------------
+
+const SOUNDCORE_INIT: &str =
+    include_str!("../../dc-api/tests/fixtures/liberty_4_nc_init_derived.txt");
+// derived-upstream: soundcoreSocket.js setFlag :255-259 (touch tone is command `01 83`, one body
+// byte), buildPacket, c7d169b; the checksum is the sum of the other bytes, summed by hand (the
+// frame of the dc-api session test `a_flag_write_is_confirmed_by_the_state`).
+const SOUNDCORE_SET_TOUCH_TONE_OFF: &str = "08 ee 00 00 00 01 83 0b 00 00 85";
+const SOUNDCORE_OUT_STATE: &str = "08 ee 00 00 00 01 01 0a 00 02";
+// derived-upstream: the state frame of the init fixture (soundcoreSocket.js _handleState
+// :133-171, c7d169b) with the touch-tone byte (body offset 144) 1 -> 0 and the checksum, the sum
+// of the other bytes, recomputed by an independent python script.
+const SOUNDCORE_STATE_TOUCH_TONE_OFF: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 \
+2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 \
+96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff \
+ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff \
+ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 \
+00 00 00 05 00 01 00 00 00 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d3";
+
+/// The text of the Soundcore status line `label`, after its padding.
+fn soundcore_line<'a>(text: &'a str, label: &str) -> &'a str {
+    galaxy_line(text, label)
+}
+
+#[test]
+fn soundcore_status_shows_every_reading_with_freshness() {
+    let env = Env::new();
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Earbuds"]);
+    assert_eq!(out.status.code(), Some(0));
+    let text = stdout(&out);
+    assert!(text.contains("Pocket Earbuds (Liberty 4 NC)"), "{text}");
+    // the values are the fictional state of the fixture, as the dc-api session tests read them
+    // (reads.rs); every one is a polled reply, "read <time>"
+    for (label, value) in [
+        ("Battery, left", "80%"),
+        ("Battery, right", "60% (charging)"),
+        ("Battery, case", "100%"),
+        ("Firmware", "08.61 / 08.60"),
+        ("Noise control", "Noise Cancelling"),
+        ("Noise cancelling type", "Adaptive"),
+        ("Noise cancelling level", "3 of 5"),
+        ("Transparency", "Fully transparent"),
+        ("Wind noise reduction", "Off"),
+        ("Environment detection", "On"),
+        ("Equalizer", "Bass Booster"),
+        ("Double press, left", "next track"),
+        ("Noise control cycle", "Noise Cancelling, Transparency"),
+        ("Touch tone", "On"),
+        ("Gaming mode", "Off"),
+        ("Auto power off", "After 30 min"),
+        ("Volume limit", "Off (read-only here)"),
+        ("LDAC", "Off"),
+        ("Dual connection", "On"),
+        ("Paired devices", "Desk Laptop"),
+    ] {
+        let shown = soundcore_line(&text, label);
+        assert!(
+            shown.starts_with(&format!("{value}  read ")),
+            "{label}: {shown}"
+        );
+    }
+    // none of the Sony lines is shown for a Soundcore device
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Speak-to-chat"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}
+
+// A model that is recognised and sent nothing (docs/soundcore-id-audit.md): its settings are one
+// line with the reason, and a change is refused with the same reason.
+#[test]
+fn a_soundcore_model_that_is_turned_off_says_why() {
+    const REASON: &str =
+        "this model uses a newer Soundcore protocol that this app does not have yet";
+    let env = Env::new();
+    let text = "# provenance: derived-upstream\n# address: 02:00:00:00:00:07\n\
+                # name: Pocket Pro\n# model: Liberty 5 Pro\n";
+    let fixture = env.fixture("pro.txt", text);
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Pro"]);
+    let text = stdout(&out);
+    assert_eq!(soundcore_line(&text, "Settings"), format!("—  {REASON}"));
+    assert_eq!(text.matches(REASON).count(), 5, "{text}");
+    let set = ["set", "Pocket Pro", "soundcore", "touch-tone", "on"];
+    let out = env.run(&[&["--replay", path(&fixture)][..], &set[..]].concat());
+    assert_ne!(out.status.code(), Some(0));
+    assert!(stderr(&out).contains(REASON), "{}", stderr(&out));
+}
+
+// docs/soundcore-id-audit.md: the Rock curve is disputed. Nothing is sent (the fixture has no more
+// frames) and the reason is shown.
+#[test]
+fn the_disputed_soundcore_preset_is_refused_with_its_reason() {
+    let env = Env::new();
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    let set = ["set", "Pocket Earbuds", "soundcore", "eq-preset", "rock"];
+    let out = env.run(&[&["--replay", path(&fixture)][..], &set[..]].concat());
+    assert_ne!(out.status.code(), Some(0));
+    let text = stderr(&out);
+    assert!(
+        text.contains("sources disagree on this preset's curve"),
+        "{text}"
+    );
+}
+
+#[test]
+fn soundcore_set_is_confirmed_by_the_state_it_asks_for() {
+    let env = Env::new();
+    let tail = format!(
+        "1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n1250 out {SOUNDCORE_OUT_STATE}\n\
+         1300 in {SOUNDCORE_STATE_TOUCH_TONE_OFF}\n"
+    );
+    let fixture = env.fixture("liberty.txt", &format!("{SOUNDCORE_INIT}{tail}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Earbuds",
+        "soundcore",
+        "touch-tone",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(
+        text.contains("Waiting for Pocket Earbuds to confirm…"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn soundcore_set_not_confirmed_exits_3_and_names_the_value_it_is_still_on() {
+    let env = Env::new();
+    // the earbuds report the state unchanged: touch tone still on
+    let state = SOUNDCORE_INIT
+        .lines()
+        .find_map(|l| l.strip_prefix("140 in "))
+        .unwrap();
+    let tail = format!(
+        "1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n1250 out {SOUNDCORE_OUT_STATE}\n1300 in {state}\n"
+    );
+    let fixture = env.fixture("liberty.txt", &format!("{SOUNDCORE_INIT}{tail}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Earbuds",
+        "soundcore",
+        "touch-tone",
         "off",
     ]);
     assert_eq!(out.status.code(), Some(3));
     assert!(
-        stdout(&out).contains("Not confirmed: still on Noise cancelling (read "),
+        stdout(&out).contains("Not confirmed: still on On (read "),
         "{}",
         stdout(&out)
     );
 }
 
 #[test]
-fn set_pixel_eq_bands_rejects_seven_before_any_connection() {
+fn soundcore_set_with_no_reply_exits_3_and_sends_nothing_more() {
     let env = Env::new();
-    // no fixture exists: clap refuses first, and nothing is opened
-    let out = env.run(&[
-        "--replay",
-        "/nonexistent/buds.txt",
-        "set",
-        "Pocket Buds",
-        "pixel",
-        "eq-bands",
-        "1,2,3,4,5,6,0",
-    ]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
-}
-
-#[test]
-fn set_pixel_adaptive_not_offered_exits_1() {
-    let env = Env::new();
-    // the stream holds no write frame: a refusal sends nothing
-    let fixture = env.fixture("buds.txt", &pixel_init_only());
+    // no state reply: the write is not confirmed, and the fixture holds no second SET
+    let tail = format!("1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n1250 out {SOUNDCORE_OUT_STATE}\n");
+    let fixture = env.fixture("liberty.txt", &format!("{SOUNDCORE_INIT}{tail}"));
     let out = env.run(&[
         "--replay",
         path(&fixture),
         "set",
-        "Pocket Buds",
-        "pixel",
-        "noise-control",
-        "adaptive",
+        "Pocket Earbuds",
+        "soundcore",
+        "touch-tone",
+        "off",
     ]);
-    assert_eq!(out.status.code(), Some(1));
-    // the fixture's gesture loop offers off, transparency and noise cancelling only
+    assert_eq!(out.status.code(), Some(3));
     assert!(
-        stderr(&out).contains("Adaptive noise control is not available on Pixel Buds."),
+        stdout(&out).contains("Not confirmed: still on On (read "),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn soundcore_refusals_send_nothing_and_say_why() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    let refused = |args: &[&str]| {
+        let mut all = vec![
+            "--replay",
+            path(&fixture),
+            "set",
+            "Pocket Earbuds",
+            "soundcore",
+        ];
+        all.extend_from_slice(args);
+        env.run(&all)
+    };
+    // a cycle needs two modes
+    let out = refused(&["noise-cycle", "normal"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("is not a value Pocket Earbuds (Liberty 4 NC) accepts"),
         "{}",
         stderr(&out)
     );
+    // a time the model lacks
+    let out = refused(&["auto-power-off", "45m"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("is not available on Liberty 4 NC"),
+        "{}",
+        stderr(&out)
+    );
+    // a band past the model's range
+    let out = refused(&["eq-custom", "7,0,0,0,0,0,0,0"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("equalizer band"), "{}", stderr(&out));
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+    // not eight bands is a usage error
+    let out = refused(&["eq-custom", "1,2,3"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("exactly eight"), "{}", stderr(&out));
 }
 
 #[test]
-fn a_sony_setting_on_a_pixel_device_is_refused_with_its_reason() {
+fn soundcore_has_no_command_for_the_read_only_readings() {
     let env = Env::new();
-    let fixture = env.fixture("buds.txt", &pixel_init_only());
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
+    for name in ["volume-limit", "ldac", "hosts"] {
+        let out = env.run(&[
+            "--replay",
+            path(&fixture),
+            "set",
+            "Pocket Earbuds",
+            "soundcore",
+            name,
+            "on",
+        ]);
+        assert_eq!(out.status.code(), Some(2), "{name}");
+    }
+}
+
+#[test]
+fn a_sony_setting_on_a_soundcore_device_is_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("liberty.txt", SOUNDCORE_INIT);
     let out = env.run(&[
         "--replay",
         path(&fixture),
         "set",
-        "Pocket Buds",
+        "Pocket Earbuds",
         "dsee",
         "on",
     ]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        stderr(&out).contains("Sony headphone settings is not available on Pixel Buds."),
+        stderr(&out).contains("is not available on Liberty 4 NC"),
         "{}",
         stderr(&out)
     );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }

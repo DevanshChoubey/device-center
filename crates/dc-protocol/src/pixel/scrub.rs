@@ -5,7 +5,7 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Masking serial numbers, Bluetooth addresses and unknown payloads inside a recorded Pixel Buds
-//! (Maestro) byte stream, for `dc record` fixtures (rule D7).
+//! (Maestro) byte stream, for `dcx record` fixtures (rule D7).
 //!
 //! A [`PixelScrubber`] takes one direction of one link, chunk by chunk. A frame runs from one
 //! HDLC flag to the next; one that unescapes, passes its CRC-32 and has the control byte is

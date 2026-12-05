@@ -1,0 +1,282 @@
+// derived-upstream (the BudsLink names): boseBudsConfig.js `CommandType` :38-77, commit
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources and the denylist are derived-doc: the function table
+// of the vendor's app 13.3.4 as published by earshot, read 2026-12-05 (facts only). See docs/bose-id-audit.md.
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! The Bose guard's lists. They are data; [`super`] checks them.
+
+use super::{NeverSentRange, Off, Sent};
+use crate::bose::frame::Operator;
+use crate::bose::models::BoseModelId;
+use crate::wire::Source;
+
+/// A line of the vendor's function table, as published by earshot.
+macro_rules! earshot {
+    ($line:literal) => {
+        concat!(
+            "https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/",
+            "docs/bmap-tables/functions-bose-app-13.3.4.json#L",
+            $line
+        )
+    };
+}
+
+const READ: &[Operator] = &[Operator::Get];
+const CHANGE: &[Operator] = &[Operator::SetGet];
+const READ_AND_CHANGE: &[Operator] = &[Operator::Get, Operator::SetGet];
+const READ_AND_START: &[Operator] = &[Operator::Get, Operator::Start];
+
+/// `theirs` is the vendor's block and function number, as printed in the table.
+const fn sent(
+    function: u16,
+    operators: &'static [Operator],
+    budslink: &'static str,
+    name: &'static str,
+    theirs: [u8; 2],
+    url: &'static str,
+) -> Sent {
+    Sent {
+        function,
+        operators,
+        budslink,
+        second: Source::Command {
+            name,
+            id: u16::from_be_bytes(theirs),
+            url,
+            date: "2026-12-05",
+        },
+    }
+}
+
+const fn never(first: u16, last: u16, name: &'static str, what: &'static str) -> NeverSentRange {
+    NeverSentRange {
+        first,
+        last,
+        name,
+        what,
+    }
+}
+
+/// Every function we send, with its operators. The plain `SET` operator is never used: the device
+/// answers `SETGET` with the value it now holds, which is what confirms a write.
+pub static SENT: &[Sent] = &[
+    sent(0x0001, READ, "INIT", "BmapVersion", [0, 1], earshot!(19)),
+    sent(
+        0x0005,
+        READ,
+        "FIRMWARE",
+        "FirmwareVersion",
+        [0, 5],
+        earshot!(23),
+    ),
+    sent(
+        0x0103,
+        READ_AND_CHANGE,
+        "VOICE_PROMPTS",
+        "VoicePrompts",
+        [1, 3],
+        earshot!(51),
+    ),
+    sent(
+        0x0104,
+        READ_AND_CHANGE,
+        "AUTO_POWER_OFF_TIME",
+        "StandbyTimer",
+        [1, 4],
+        earshot!(52),
+    ),
+    sent(0x0105, READ, "CNC", "Cnc", [1, 5], earshot!(53)),
+    sent(0x0106, READ_AND_CHANGE, "ANR", "Anr", [1, 6], earshot!(54)),
+    sent(
+        0x0107,
+        READ_AND_CHANGE,
+        "EQ",
+        "RangeControl",
+        [1, 7],
+        earshot!(55),
+    ),
+    sent(
+        0x010A,
+        READ_AND_CHANGE,
+        "DUALCONNECTION",
+        "Multipoint",
+        [1, 10],
+        earshot!(58),
+    ),
+    sent(
+        0x010B,
+        READ_AND_CHANGE,
+        "SIDETONE",
+        "Sidetone",
+        [1, 11],
+        earshot!(59),
+    ),
+    sent(
+        0x0118,
+        READ_AND_CHANGE,
+        "AUTO_PAUSE",
+        "AutoPlayPause",
+        [1, 24],
+        earshot!(68),
+    ),
+    sent(
+        0x011B,
+        READ_AND_CHANGE,
+        "AUTO_ANSWER",
+        "AutoAnswer",
+        [1, 27],
+        earshot!(70),
+    ),
+    sent(
+        0x011D,
+        READ_AND_CHANGE,
+        "AUTO_TRANSP",
+        "AutoAwareMode",
+        [1, 29],
+        earshot!(72),
+    ),
+    sent(
+        0x0202,
+        READ,
+        "BATTERY",
+        "BatteryLevel",
+        [2, 2],
+        earshot!(90),
+    ),
+    sent(
+        0x0205,
+        READ,
+        "CHARGING_STATE",
+        "ChargerDetect",
+        [2, 5],
+        earshot!(93),
+    ),
+    sent(0x0209, READ, "INEAR_STATE", "InEar", [2, 9], earshot!(97)),
+    sent(
+        0x050F,
+        READ_AND_CHANGE,
+        "SPATIAL_AUDIO",
+        "SpatialAudioMode",
+        [5, 15],
+        earshot!(178),
+    ),
+    sent(
+        0x0902,
+        CHANGE,
+        "NOTIFICATION_BY_BLOCK",
+        "ByFblock",
+        [9, 2],
+        earshot!(221),
+    ),
+    sent(
+        0x1F03,
+        READ_AND_START,
+        "AUDIOMODE_CURRENT",
+        "CurrentMode",
+        [31, 3],
+        earshot!(424),
+    ),
+];
+
+/// Functions that must never be sent, by any request. A function on no list is refused too.
+pub static NEVER_SENT: &[NeverSentRange] = &[
+    never(0x0007, 0x0007, "SerialNumber", "reads the serial number"),
+    never(0x0102, 0x0102, "ProductName", "renames the device"),
+    never(
+        0x0300,
+        0x03FF,
+        "FirmwareUpdate",
+        "updates or resets the firmware",
+    ),
+    never(
+        0x0400,
+        0x04FF,
+        "DeviceManagement",
+        "connects, disconnects or forgets the paired devices, starts pairing, and reads their addresses",
+    ),
+    never(
+        0x0700,
+        0x07FF,
+        "Control",
+        "turns it off, plays a sound to find it, factory resets it, or puts it in shipping mode",
+    ),
+    never(0x0800, 0x08FF, "Debug", "vendor debugging"),
+    never(
+        0x0901,
+        0x0901,
+        "Notification Reset",
+        "drops what other apps subscribed to",
+    ),
+    never(
+        0x0C00,
+        0x0CFF,
+        "HearingAssistance",
+        "hearing aid settings, a safety feature",
+    ),
+    never(
+        0x0D00,
+        0x0DFF,
+        "DataCollection",
+        "reads or deletes usage records and crash logs",
+    ),
+    never(0x0E00, 0x0EFF, "HeartRate", "heart rate and workout data"),
+    never(0x1100, 0x11FF, "Wifi", "Wi-Fi networks and their passwords"),
+    never(0x1200, 0x12FF, "Authentication", "keys and activation"),
+    never(0x1400, 0x14FF, "Cloud", "activation and cloud updates"),
+    never(
+        0x1600,
+        0x1BFF,
+        "Print and other diagnostics",
+        "vendor diagnostics",
+    ),
+    never(
+        0x1F05,
+        0x1F0A,
+        "AudioModes Persistence to SettingsConfig",
+        "changes, reorders or resets the saved modes",
+    ),
+];
+
+/// What is turned off on some models, with the reason shown.
+pub static OFF: &[Off] = &[
+    Off {
+        function: 0x0105,
+        models: &[BoseModelId::QcUltraEarbuds],
+        read_only: true,
+        others: "BudsLink writes it. The owner of these earbuds reports that it changes nothing in any mode \
+                 (BudsLink issue 36), and bosectl notes that newer models refuse it without \
+                 authentication.",
+        reason: "the mode sets the noise cancelling level on this model; choose a mode instead",
+    },
+    Off {
+        function: 0x010A,
+        models: &[BoseModelId::Qc35, BoseModelId::Qc35Ii],
+        read_only: false,
+        others: "BudsLink enables it. A QC35 refuses the request with error 4 (bose-rfcomm's own capture), and \
+                 bosectl lists it as not supported on the QC35 and QC35 II.",
+        reason: "this model has no multipoint switch",
+    },
+    Off {
+        function: 0x0205,
+        models: &[
+            BoseModelId::Qc35,
+            BoseModelId::Qc35Ii,
+            BoseModelId::QcEarbudsIi,
+            BoseModelId::QcUltraEarbuds2,
+            BoseModelId::QcUltraEarbuds,
+        ],
+        read_only: false,
+        others: "BudsLink asks every model and shows it as the case charging. The QC35 and QC35 II refuse it with \
+                 error 4 (captures), and on earbuds it follows the earbuds being in the case, not the case charging \
+                 (bosectl).",
+        reason: "this model does not report whether it is charging",
+    },
+    Off {
+        function: 0x0902,
+        models: &[BoseModelId::Qc35, BoseModelId::Qc35Ii],
+        read_only: false,
+        others: "BudsLink sends four bytes. The QC35 keeps a two-byte list (bose-rfcomm's own capture), and a \
+                 captured QC35 II reports its changes without being asked.",
+        reason: "this model reports its changes without being asked",
+    },
+];

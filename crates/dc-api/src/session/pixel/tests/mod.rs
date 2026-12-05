@@ -16,7 +16,7 @@ use dc_core::{
     Battery, Clock, DeviceId, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp,
     WriteState,
 };
-use dc_protocol::model::MAESTRO_UUID;
+use dc_protocol::model::GOOGLE_MAESTRO_UUID;
 use dc_protocol::pixel::models::{PIXEL_BUDS, PixelModel};
 use dc_transport::{BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -300,7 +300,7 @@ pub(super) async fn start_seeded(
         addr: ADDR,
         name: Some("Pocket Buds".to_owned()),
         modalias: None,
-        uuids: vec![MAESTRO_UUID],
+        uuids: vec![GOOGLE_MAESTRO_UUID],
         connected: true,
     };
     let mut transport = RecordedTransport::new(device, parse(text).unwrap());
@@ -315,7 +315,7 @@ pub(super) async fn start_seeded(
         .open(
             ADDR,
             LinkProfile::Rfcomm {
-                service: MAESTRO_UUID,
+                service: GOOGLE_MAESTRO_UUID,
             },
         )
         .await

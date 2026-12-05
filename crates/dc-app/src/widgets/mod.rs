@@ -24,6 +24,7 @@ pub mod button;
 pub mod chips;
 pub mod dialog;
 pub mod empty_state;
+pub mod focus;
 pub mod fresh;
 pub mod group;
 pub mod modes;
@@ -80,6 +81,29 @@ pub(crate) fn galley(
     ui.ctx().fonts_mut(|f| f.layout_job(job))
 }
 
+/// One line of `text` in `spec` and `color`, cut with an ellipsis at `wrap_width`
+/// (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis`). Its `elided` is true
+/// when something was cut.
+pub(crate) fn galley_ellipsized(
+    ui: &Ui,
+    text: &str,
+    spec: TextSpec,
+    color: Color32,
+    wrap_width: f32,
+) -> Arc<Galley> {
+    // Text that fits is laid out as it always was.
+    let whole = galley(ui, text, spec, color, f32::INFINITY);
+    if whole.size().x <= wrap_width {
+        return whole;
+    }
+    let mut job = LayoutJob::single_section(text.to_owned(), text::format(spec, color));
+    job.wrap.max_width = wrap_width.max(0.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('\u{2026}');
+    ui.ctx().fonts_mut(|f| f.layout_job(job))
+}
+
 /// How far to draw `laid` (`text` in `spec`) above its line box's top to put the glyphs where
 /// CSS does: a line box shorter than the font's own `normal` one has negative half-leading, which
 /// puts the glyphs higher in it, and egui keeps them at the top. Zero for a style with no
@@ -118,8 +142,20 @@ pub(crate) fn black_shadow(spec: BlackShadow, opacity: f32) -> Shadow {
 
 /// Paints `icon` in `color` filling `rect` (the icon's box).
 pub(crate) fn paint_icon(ui: &Ui, svgs: &mut Svgs, icon: Icon, color: Color32, rect: Rect) {
+    paint_icon_in(ui, ui.painter(), svgs, icon, color, rect);
+}
+
+/// As [`paint_icon`] with a given painter, for an icon that is clipped (a segment's cell).
+pub(crate) fn paint_icon_in(
+    ui: &Ui,
+    painter: &egui::Painter,
+    svgs: &mut Svgs,
+    icon: Icon,
+    color: Color32,
+    rect: Rect,
+) {
     let tex = svgs.icon(ui.ctx(), icon, color, rect.width());
-    ui.painter().image(
+    painter.image(
         tex.id(),
         rect,
         Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),

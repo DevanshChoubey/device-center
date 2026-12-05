@@ -11,7 +11,7 @@
 
 use dc_core::{DeviceClass, Part};
 
-use crate::model::{DeviceFacts, MAESTRO_UUID};
+use crate::model::{DeviceFacts, GOOGLE_MAESTRO_UUID};
 
 /// The one Pixel Buds model entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,10 @@ pub static PIXEL_BUDS: PixelModel = PixelModel {
 /// modalias are not used (`googleBudsDevice.js:18-26`).
 #[must_use]
 pub fn match_pixel(facts: &DeviceFacts<'_>) -> Option<&'static PixelModel> {
-    facts.uuids.contains(&MAESTRO_UUID).then_some(&PIXEL_BUDS)
+    facts
+        .uuids
+        .contains(&GOOGLE_MAESTRO_UUID)
+        .then_some(&PIXEL_BUDS)
 }
 
 #[cfg(test)]
@@ -59,7 +62,7 @@ mod tests {
     #[test]
     fn maestro_uuid_bytes() {
         assert_eq!(
-            Some(MAESTRO_UUID),
+            Some(GOOGLE_MAESTRO_UUID),
             Uuid128::parse("25e97ff7-24ce-4c4c-8951-f764a708f7b5")
         );
     }
@@ -67,7 +70,7 @@ mod tests {
     // derived-upstream: googleBuds/googleBudsDevice.js:18-26 (isGoogleBuds: the UUID alone), c7d169b
     #[test]
     fn maestro_uuid_matches_pixel_buds() {
-        let uuids = [MAESTRO_UUID];
+        let uuids = [GOOGLE_MAESTRO_UUID];
         assert_eq!(match_pixel(&facts(&uuids, None, None)), Some(&PIXEL_BUDS));
     }
 
@@ -76,7 +79,7 @@ mod tests {
     #[test]
     fn maestro_with_other_uuids_matches() {
         let fast_pair = Uuid128::parse("df21fe2c-2515-4fdb-8886-f12c4d67927c").unwrap();
-        let uuids = [SPP_UUID, fast_pair, MAESTRO_UUID];
+        let uuids = [SPP_UUID, fast_pair, GOOGLE_MAESTRO_UUID];
         assert_eq!(match_pixel(&facts(&uuids, None, None)), Some(&PIXEL_BUDS));
     }
 

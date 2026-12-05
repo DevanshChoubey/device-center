@@ -31,7 +31,6 @@ What a write fixture settles (the targets are what the page tasks click or drag 
   tmo     click "15 s"                        -> 0x7b [02]
   custom  flip "Custom ambient sound" on      -> 0x82 [01 02 02 02]
   sidetone flip "Sidetone"                    -> 0x8b [01]
-  eq      click "Bass boost"                  -> 0x56 [01]
   bal     drag the slider to its end (32)     -> 0x8f [20]
   touch   click "Other (left action)"         -> 0x92 [05 02]
   cycle   tick the left earbud's "Off"        -> 0x79 [01 01 01 00 01 01]
@@ -291,7 +290,8 @@ def fixtures():
         ('tmo', b, 0x7B, [2]),
         ('custom', b, 0x82, [1, 2, 2, 2]),
         ('sidetone', b, 0x8B, [1]),
-        ('eq', b, 0x56, [1]),
+        # No 'eq' write: equalizer writes are turned off (galaxy-rf-hotfix). 0x56 is Samsung's RF
+        # test command, not the equalizer.
         ('bal', b, 0x8F, [32]),
         ('touch', b, 0x92, [5, 2]),
         ('cycle', b, 0x79, [1, 1, 1, 0, 1, 1]),

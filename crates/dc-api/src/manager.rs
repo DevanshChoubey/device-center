@@ -25,27 +25,36 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
+use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
+use dc_protocol::gfps::recognise::match_gfps;
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, Uuid128, match_device,
 };
+use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
+use dc_protocol::soundcore::guard::model_off;
+use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
+use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_V2, Tap, galaxy_of};
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, bose_of, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
+use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
+use crate::nothing::nothing_unreadable;
 use crate::pairing::{self, Pairing};
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
+use crate::soundcore::soundcore_unreadable;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
@@ -77,7 +86,7 @@ pub struct ManagerConfig {
     /// below 100 ms is raised to 100 ms, so a reopen never runs in a busy loop.
     pub reconnect_backoff_ms: Vec<u64>,
     /// Where every raw chunk of every control-channel link goes, if anywhere (for
-    /// `dc --trace-frames` and `dc record`; see [`frames`](crate::frames)). `None` by default:
+    /// `dcx --trace-frames` and `dcx record`; see [`frames`](crate::frames)). `None` by default:
     /// raw frames are never logged unless asked for (rule D8).
     pub frames: Option<FrameSink>,
 }
@@ -140,6 +149,22 @@ pub(crate) enum Kind {
     Galaxy(&'static GalaxyModel, Uuid128),
     /// A Pixel Buds device, recognised by the Maestro service UUID alone.
     Pixel(&'static PixelModel),
+    /// A Nothing or CMF device, recognised by its vendor UUID (never by name; the name only gives
+    /// a model to show until the device reports its own model id). A session always runs.
+    Nothing {
+        /// The model the device name points at, if any.
+        by_name: Option<&'static NothingModel>,
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+    /// An Anker Soundcore model, recognised by its vendor UUID (never by name).
+    Soundcore(&'static SoundcoreModel, Uuid128),
+    /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
+    Bose(&'static BoseModel),
+    /// A device that advertises the Google Fast Pair message stream and that no brand module
+    /// claims (the last fallback, `not_recognised_or_gfps`). The UUID is the service the session
+    /// opens.
+    Gfps(Uuid128),
 }
 
 impl Kind {
@@ -151,6 +176,19 @@ impl Kind {
         if let Some(GalaxyMatch { model, profile }) = galaxy_of(device) {
             return Self::Galaxy(model, profile);
         }
+        match bose_of(device) {
+            Some(BoseMatch::Model(model)) => return Self::Bose(model),
+            Some(BoseMatch::NeedsModalias) => return Self::NeedsModalias,
+            None => {}
+        }
+        // The Nothing vendor service decides before the Sony table and so before Fast Pair
+        // (owner ruling 5).
+        if is_nothing(&device.uuids) {
+            return Self::Nothing {
+                by_name: device.name.as_deref().and_then(model_by_name),
+                profile: NOTHING_UUID,
+            };
+        }
         let facts = DeviceFacts {
             name: device.name.as_deref(),
             modalias: device.modalias.as_deref(),
@@ -160,8 +198,12 @@ impl Kind {
         if let Some(model) = match_pixel(&facts) {
             return Self::Pixel(model);
         }
+        // Soundcore wins over every later family, Sony included, and so over a Fast Pair match.
+        if let Some(SoundcoreMatch { model, profile }) = match_soundcore(&facts) {
+            return Self::Soundcore(model, profile);
+        }
         match match_device(&facts) {
-            MatchResult::NotSupported => Self::NotRecognised,
+            MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
                 model,
@@ -182,6 +224,21 @@ impl Kind {
         }
     }
 
+    /// The last fallback: a device no brand module claims is Fast Pair if it advertises the
+    /// message stream (and not the Pixel Buds Maestro UUID), else not recognised. A brand
+    /// module always wins over Fast Pair, so this is asked only after every brand said no.
+    fn not_recognised_or_gfps(device: &PairedDevice) -> Self {
+        let facts = DeviceFacts {
+            name: device.name.as_deref(),
+            modalias: device.modalias.as_deref(),
+            uuids: &device.uuids,
+        };
+        match match_gfps(&facts) {
+            Some(service) => Self::Gfps(service),
+            None => Self::NotRecognised,
+        }
+    }
+
     /// Every reading of a device of this kind becomes unreadable because it is not connected,
     /// except what the model lacks or cannot be recognised for (those say why, as at listing).
     fn unreadable(self, s: &mut DeviceSnapshot) {
@@ -192,6 +249,12 @@ impl Kind {
             }
             Self::Galaxy(model, _) => galaxy_unreadable(s, model, &ReadError::NotConnected),
             Self::Pixel(model) => pixel_unreadable(s, model, &ReadError::NotConnected),
+            Self::Nothing { by_name, .. } => {
+                nothing_unreadable(s, by_name, &ReadError::NotConnected);
+            }
+            Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
+            Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
+            Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -207,21 +270,7 @@ impl Kind {
             LinkState::Connected { since }
         });
         match self {
-            Self::NotRecognised | Self::NeedsModalias => {
-                let mut s = DeviceSnapshot::not_connected(id, name, None, None);
-                s.link = link;
-                s.listening = Reading::Error(ReadError::ModelNotRecognised);
-                s.equalizer = Reading::Error(ReadError::ModelNotRecognised);
-                s.firmware = Reading::Error(ReadError::ModelNotRecognised);
-                s.speak_to_chat = Reading::Error(ReadError::ModelNotRecognised);
-                s.speak_to_chat_config = Reading::Error(ReadError::ModelNotRecognised);
-                s.dsee = Reading::Error(ReadError::ModelNotRecognised);
-                s.pause_when_taken_off = Reading::Error(ReadError::ModelNotRecognised);
-                s.auto_power_off = Reading::Error(ReadError::ModelNotRecognised);
-                s.voice_notifications = Reading::Error(ReadError::ModelNotRecognised);
-                s.paired_hosts = Reading::Error(ReadError::ModelNotRecognised);
-                s
-            }
+            Self::NotRecognised | Self::NeedsModalias => not_recognised_snapshot(id, name, link),
             // The supervisor takes the link from here once the device is connected.
             Self::SonyV1 { model, .. } => {
                 let mut s =
@@ -240,6 +289,31 @@ impl Kind {
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
                 s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Nothing { by_name, .. } => {
+                let mut s = DeviceSnapshot::not_connected(
+                    id,
+                    name,
+                    by_name.map(|m| m.name),
+                    by_name.map(crate::nothing::class_of),
+                );
+                s.brand = Some(Brand::Nothing);
+                nothing_unreadable(&mut s, by_name, &ReadError::NotConnected);
+                s.settings = SettingsSupport::CliOnly;
+                s
+            }
+            Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
+            Self::Bose(model) => {
+                let mut s =
+                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+                s.brand = Some(Brand::Bose);
+                bose_unreadable(&mut s, model, &ReadError::NotConnected);
+                s.settings = if has_settings(model) {
+                    SettingsSupport::CliOnly
+                } else {
+                    SettingsSupport::ReadingsOnly
+                };
                 s
             }
             Self::Galaxy(model, _) => {
@@ -272,8 +346,31 @@ impl Kind {
                 s.settings = SettingsSupport::CliOnly;
                 s
             }
+            // The supervisor takes the link from here once the device is connected.
+            Self::Gfps(_) => gfps_snapshot(id, name),
         }
     }
+}
+
+/// The snapshot of a Soundcore device when it is first listed.
+fn soundcore_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &SoundcoreModel,
+    link: LinkState,
+) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    s.brand = Some(Brand::Soundcore);
+    soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = if model_off(model).is_some() {
+        // Without a session nothing else follows the link.
+        s.link = link;
+        SettingsSupport::NotSupported
+    } else {
+        SettingsSupport::CliOnly
+    };
+    s
 }
 
 /// A transport error for logs: its kind only. `Os` text can carry OS device paths, which hold
@@ -566,10 +663,14 @@ impl DeviceManager {
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
         match self.shared.devices().get(id).map(|e| e.kind) {
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
+            Some(Kind::Gfps(_)) => Some(PROTOCOL_GFPS),
             Some(
                 Kind::SonyV1 { .. }
                 | Kind::Galaxy(..)
                 | Kind::Pixel(_)
+                | Kind::Nothing { .. }
+                | Kind::Soundcore(..)
+                | Kind::Bose(_)
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -699,13 +800,21 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::SonyV1 { .. } | Kind::SonyV2 { .. } | Kind::Galaxy(..) | Kind::Pixel(_) => {
-            match &entry.control {
-                Control::Session(sender) => Ok(sender),
-                Control::Busy => Err(ApiError::ControlChannelBusy),
-                Control::Idle => Err(ApiError::NotConnected),
-            }
+        Kind::Soundcore(model, _) if let Some(reason) = model_off(model) => {
+            Err(ApiError::NotSupported { reason })
         }
+        Kind::SonyV1 { .. }
+        | Kind::SonyV2 { .. }
+        | Kind::Galaxy(..)
+        | Kind::Nothing { .. }
+        | Kind::Soundcore(..)
+        | Kind::Bose(_)
+        | Kind::Pixel(_)
+        | Kind::Gfps(_) => match &entry.control {
+            Control::Session(sender) => Ok(sender),
+            Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::Idle => Err(ApiError::NotConnected),
+        },
     }
 }
 
@@ -886,6 +995,23 @@ type Start = (
     watch::Receiver<bool>,
 );
 
+/// The snapshot of a device no brand module and no Fast Pair service claims: only its link.
+fn not_recognised_snapshot(id: DeviceId, name: Option<String>, link: LinkState) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, None, None);
+    s.link = link;
+    s.listening = Reading::Error(ReadError::ModelNotRecognised);
+    s.equalizer = Reading::Error(ReadError::ModelNotRecognised);
+    s.firmware = Reading::Error(ReadError::ModelNotRecognised);
+    s.speak_to_chat = Reading::Error(ReadError::ModelNotRecognised);
+    s.speak_to_chat_config = Reading::Error(ReadError::ModelNotRecognised);
+    s.dsee = Reading::Error(ReadError::ModelNotRecognised);
+    s.pause_when_taken_off = Reading::Error(ReadError::ModelNotRecognised);
+    s.auto_power_off = Reading::Error(ReadError::ModelNotRecognised);
+    s.voice_notifications = Reading::Error(ReadError::ModelNotRecognised);
+    s.paired_hosts = Reading::Error(ReadError::ModelNotRecognised);
+    s
+}
+
 /// Adds or updates one listed device. Returns what a new supervisor needs, if one should start.
 fn upsert(
     shared: &Arc<Shared>,
@@ -928,30 +1054,32 @@ fn upsert(
         renamed
     });
     match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias => {
-            entry
-                .state
-                .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
-            None
+        Kind::NotRecognised | Kind::NeedsModalias => follow_os_link(entry, device.connected, now),
+        Kind::Gfps(profile) => {
+            let kind = supervisor::SessionKind::Gfps { profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
+        Kind::Galaxy(model, _) if !has_session(model) => {
+            follow_os_link(entry, device.connected, now)
         }
         Kind::Galaxy(model, profile) => {
-            if !has_session(model) {
-                entry
-                    .state
-                    .send_if_modified(|s| os_link(&mut s.link, device.connected, now));
-                None
-            } else if device.connected && !entry.supervised {
-                entry.supervised = true;
-                Some((
-                    id,
-                    entry.addr,
-                    supervisor::SessionKind::Galaxy { model, profile },
-                    entry.state.clone(),
-                    entry.os_connected.subscribe(),
-                ))
-            } else {
-                None
-            }
+            let kind = supervisor::SessionKind::Galaxy { model, profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
+        Kind::Bose(model) => {
+            let kind = supervisor::SessionKind::Bose { model };
+            start_when_connected(id, entry, device.connected, kind)
+        }
+        Kind::Nothing { by_name, profile } => {
+            let kind = supervisor::SessionKind::Nothing { by_name, profile };
+            start_when_connected(id, entry, device.connected, kind)
+        }
+        Kind::Soundcore(model, _) if model_off(model).is_some() => {
+            follow_os_link(entry, device.connected, now)
+        }
+        Kind::Soundcore(model, profile) => {
+            let kind = supervisor::SessionKind::Soundcore { model, profile };
+            start_when_connected(id, entry, device.connected, kind)
         }
         Kind::SonyV1 { model, profile } => {
             let kind = supervisor::SessionKind::SonyV1 { model, profile };
@@ -966,6 +1094,14 @@ fn upsert(
             start_when_connected(id, entry, device.connected, kind)
         }
     }
+}
+
+/// A device no session reads: only its link is shown, as the system reports it.
+fn follow_os_link(entry: &Entry, connected: bool, now: Timestamp) -> Option<Start> {
+    entry
+        .state
+        .send_if_modified(|s| os_link(&mut s.link, connected, now));
+    None
 }
 
 /// What a new supervisor needs, if the device is connected and has none yet.
@@ -1032,9 +1168,17 @@ fn forward_changes(shared: &Arc<Shared>, id: DeviceId, state: &watch::Sender<Dev
 
 #[cfg(test)]
 mod galaxy_tests;
+#[cfg(test)]
+mod nothing_tests;
+
+#[cfg(test)]
+mod gfps_tests;
 
 #[cfg(test)]
 mod pixel_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod bose_tests;

@@ -1,7 +1,7 @@
 [package]
 name = "dc-cli"
-description = "dc: the device-center command-line tool (list, status, set, watch, record, scan, pair)."
-version = "0.1.0"
+description = "dcx: the device-center command-line tool (list, status, set, watch, record, scan, pair)."
+version = "0.1.6"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,12 +9,12 @@ repository.workspace = true
 publish = false
 
 [[bin]]
-name = "dc"
+name = "dcx"
 path = "src/main.rs"
 
 [features]
 default = ["replay"]
-# `dc --replay <fixture>`: replayed transports from dc-api's `testing` module.
+# `dcx --replay <fixture>`: replayed transports from dc-api's `testing` module.
 replay = ["dc-api/testing"]
 
 [dependencies]
@@ -24,7 +24,7 @@ dc-core.workspace = true
 clap = { version = "4", features = ["derive"] }
 # Local wall-clock times (HH:MM:SS) from the system time zone database; no network.
 jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
-# Ctrl-C for `dc watch` and `dc record`, on every target.
+# Ctrl-C for `dcx watch` and `dcx record`, on every target.
 tokio = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]

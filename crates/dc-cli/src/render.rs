@@ -1,9 +1,9 @@
-//! What `dc` prints: every value with its freshness, or a dash and the reason it has none
+//! What `dcx` prints: every value with its freshness, or a dash and the reason it has none
 //! (rules A1, A2). Times are local wall-clock `HH:MM:SS`.
 
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
-    PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 use dc_core::{
     Battery, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
@@ -41,6 +41,25 @@ pub(crate) fn link(l: LinkState) -> String {
         LinkState::NotConnected { last_seen: Some(t) } => {
             format!("not connected (last seen {})", clock_time(t))
         }
+    }
+}
+
+/// The device's link line. A connected device that has stopped answering (60 s of silence and
+/// no reply to the one status request that followed) reads "not responding", with the time of its
+/// last frame; its readings are already stale as of then ([`DeviceSnapshot::shown`]).
+pub(crate) fn link_of(s: &DeviceSnapshot) -> String {
+    match (s.silence, s.link) {
+        (Silence::Silent { last_frame }, LinkState::Connected { .. }) => {
+            format!("not responding (no reply since {})", clock_time(last_frame))
+        }
+        (
+            Silence::Answering | Silence::Silent { .. },
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { .. },
+        ) => link(s.link),
     }
 }
 
@@ -207,7 +226,7 @@ pub(crate) fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> String) -> String 
     }
 }
 
-/// Why a reading has no value, in the words `dc` prints. Every error says what it is; one that
+/// Why a reading has no value, in the words `dcx` prints. Every error says what it is; one that
 /// only means "not answered on this link yet" says so shortly.
 fn read_error(e: &ReadError) -> String {
     match e {
@@ -257,6 +276,23 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     }
     if let Some(pixel) = &s.pixel {
         return crate::render_pixel::lines(pixel);
+    }
+    if let Some(gfps) = &s.gfps {
+        return crate::render_gfps::lines(gfps);
+    }
+    if let Some(bose) = &s.bose {
+        return crate::render_bose::lines(bose);
+    }
+    if let Some(nothing) = &s.nothing {
+        return crate::render_nothing::lines(nothing);
+    }
+    if let Some(soundcore) = &s.soundcore {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Nothing is known of this model's settings: one line, not a list of guesses.
+            let why = reading(&soundcore.ambient, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
+        return crate::render_soundcore::lines(soundcore);
     }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
@@ -334,9 +370,15 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy or Pixel device has none of the Sony noise control and equalizer lines: its own
-    // come with `settings_lines`.
-    if s.galaxy.is_none() && s.pixel.is_none() {
+    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair or Pixel device has none of the Sony noise control and
+    // equalizer lines: its own come with `settings_lines`.
+    if s.galaxy.is_none()
+        && s.nothing.is_none()
+        && s.soundcore.is_none()
+        && s.bose.is_none()
+        && s.gfps.is_none()
+        && s.pixel.is_none()
+    {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -388,17 +430,17 @@ pub(crate) fn device(s: &DeviceSnapshot) -> String {
 }
 
 pub(crate) fn header(s: &DeviceSnapshot) -> String {
-    format!("{}, id {}: {}", device(s), s.id.short(), link(s.link))
+    format!("{}, id {}: {}", device(s), s.id.short(), link_of(s))
 }
 
-/// `dc list`: short id, name, model, link.
+/// `dcx list`: short id, name, model, link.
 pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     format!(
         "{}  {:<20}  {:<16}  {}",
         s.id.short(),
         s.name.as_deref().unwrap_or("(no name)"),
         s.model.unwrap_or("not recognised"),
-        link(s.link)
+        link_of(s)
     )
 }
 
@@ -406,9 +448,23 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
 /// (provenance: owner-approved copy, 2026-11-30, applied to Pixel by plan call 12): it must not
 /// tell the user to stop `sonyd`.
 pub(crate) fn busy(s: &DeviceSnapshot) -> String {
-    match (&s.galaxy, &s.pixel) {
-        (Some(_), _) | (_, Some(_)) => {
+    let earbuds = s
+        .galaxy
+        .as_ref()
+        .map(drop)
+        .or(s.soundcore.as_ref().map(drop))
+        .or(s.pixel.as_ref().map(drop));
+    match (earbuds, &s.nothing) {
+        (Some(()), _) => {
             "Another app is using the earbuds' control channel; close it and try again".to_owned()
+        }
+        (None, Some(_)) => format!(
+            "Another app is using the control channel of {}. Close it and try again.",
+            device(s)
+        ),
+        // provenance: plan wording for Fast Pair (same shape as Galaxy's, no `sonyd`)
+        (None, None) if s.gfps.is_some() => {
+            "Another app is using the device's control channel; close it and try again".to_owned()
         }
         (None, None) => format!(
             "Another app is using the control channel of {}. Close it (for example: systemctl \
@@ -431,6 +487,45 @@ mod tests {
             Some("WH-1000XM4"),
             Some(DeviceClass::Headphones),
         )
+    }
+
+    // A connected device that stopped answering reads "not responding" with its last frame time,
+    // and its battery reads stale (rules A1, A2); an answering one reads as connected.
+    // derived-doc: the owner's brief for the reconnect check (60 s silence, 5 s reply wait) and his
+    // 2026-12-01 "Yes, change it" (design/mock/NOTES.md): "not responding", not "reconnecting".
+    #[test]
+    fn a_silent_device_reads_not_responding_and_its_values_stale() {
+        let at = Timestamp::from_millis(1_000);
+        let mut s = snapshot();
+        s.link = LinkState::Connected { since: at };
+        s.battery = vec![PartReading {
+            part: Part::Left,
+            reading: Reading::Value {
+                value: Battery {
+                    percent: Percent::new(40).unwrap(),
+                    charging: Some(true),
+                },
+                freshness: Freshness::Live { received_at: at },
+            },
+        }];
+        assert!(
+            link_of(&s).starts_with("connected since"),
+            "{}",
+            link_of(&s)
+        );
+        s.silence = Silence::Silent { last_frame: at };
+        let shown = s.shown();
+        assert_eq!(
+            link_of(&shown),
+            format!("not responding (no reply since {})", clock_time(at))
+        );
+        assert!(header(&shown).contains("not responding (no reply since"));
+        assert!(list_line(&shown).contains("not responding (no reply since"));
+        let lines = status_lines(&shown);
+        let battery = lines.iter().find(|(l, _)| l == "Battery, left");
+        let text = battery.map_or_default(|(_, t)| t.as_str());
+        assert!(text.contains("stale since"), "{lines:?}");
+        assert!(!text.contains("live"), "{lines:?}");
     }
 
     #[test]

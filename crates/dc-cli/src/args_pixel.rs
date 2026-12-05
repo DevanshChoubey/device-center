@@ -1,6 +1,6 @@
-//! `dc set <device> pixel ...` subcommands for Pixel Buds, and how they become dc-api settings.
+//! `dcx set <device> pixel ...` subcommands for Pixel Buds, and how they become dc-api settings.
 //!
-//! These are a nested subcommand, not flattened into `dc set`, so a name another brand also uses
+//! These are a nested subcommand, not flattened into `dcx set`, so a name another brand also uses
 //! (`noise-control`, `eq-preset`) cannot collide with one here.
 
 use clap::{Subcommand, ValueEnum};
@@ -140,7 +140,7 @@ mod tests {
     use crate::args::{Change, Cli, Command};
 
     fn pixel(args: &[&str]) -> Result<PixelChange, clap::Error> {
-        let mut all = vec!["dc", "set", "x", "pixel"];
+        let mut all = vec!["dcx", "set", "x", "pixel"];
         all.extend_from_slice(args);
         Cli::try_parse_from(all).map(|cli| {
             let Command::Set {

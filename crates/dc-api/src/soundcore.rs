@@ -1,0 +1,283 @@
+//! The Anker Soundcore part of a device snapshot: the readings only Soundcore earbuds have, the
+//! settings a front end can ask for, and how a Soundcore device's snapshot is filled when no
+//! session reads it.
+//!
+//! Battery, parts and firmware of a Soundcore device live in the generic [`DeviceSnapshot`]
+//! fields, so there is no second battery anywhere. Every Sony-only field of a Soundcore device
+//! is `Unsupported`, and every Soundcore-only reading of any other device is absent
+//! ([`DeviceSnapshot::soundcore`] is `None`).
+//!
+//! This module is the only place a front end imports Soundcore types from (`dc_api::soundcore`).
+
+use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::soundcore::guard::model_off;
+use dc_protocol::soundcore::models::SoundcoreModel;
+
+pub use dc_protocol::soundcore::eq::{EqPreset, EqState, HearIdKind};
+pub use dc_protocol::soundcore::messages::{
+    AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SoundcoreAutoPowerOff,
+    SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
+};
+pub use dc_protocol::soundcore::models::{Button, Flag, Press, Side};
+
+use crate::DeviceSnapshot;
+use crate::session::reading::time_out;
+
+/// One touch gesture and what it does now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GestureReading {
+    /// Which press on which earbud.
+    pub button: Button,
+    /// What it does; written as the action, the rest of the byte is carried back unchanged.
+    pub reading: Reading<WriteState<Gesture>>,
+}
+
+/// One on/off setting of the earbuds and its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagReading {
+    /// Which setting.
+    pub flag: Flag,
+    /// Whether it is on.
+    pub reading: Reading<WriteState<bool>>,
+}
+
+/// The readings only Soundcore earbuds have. Battery, parts and firmware are in the generic
+/// [`DeviceSnapshot`] fields.
+///
+/// Every reading says why it has no value when it has none (rule A1). A setting that can be
+/// changed is a [`WriteState`]: the value shown is the last one the device confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SoundcoreReadings {
+    /// Ambient sound control: noise cancelling, transparency or normal.
+    pub ambient: Reading<WriteState<AmbientMode>>,
+    /// How noise cancelling is driven.
+    pub nc_mode: Reading<WriteState<NcMode>>,
+    /// The manual noise-cancelling level.
+    pub manual_level: Reading<WriteState<u8>>,
+    /// The adaptive noise-cancelling level the device reports; it is not set from here.
+    pub adaptive_level: Reading<WriteState<u8>>,
+    /// The transparency flavour.
+    pub transparency: Reading<WriteState<TransparencyMode>>,
+    /// The way of travelling for transportation noise cancelling.
+    pub transport: Reading<WriteState<TransportMode>>,
+    /// Wind noise reduction.
+    pub wind_noise: Reading<WriteState<bool>>,
+    /// Environment detection.
+    pub environment_detection: Reading<WriteState<bool>>,
+    /// The equalizer.
+    pub equalizer: Reading<WriteState<EqState>>,
+    /// What each touch gesture does.
+    pub gestures: Vec<GestureReading>,
+    /// The ambient modes the noise control gesture cycles through.
+    pub cycle: Reading<WriteState<CycleSet>>,
+    /// The on/off settings.
+    pub flags: Vec<FlagReading>,
+    /// Automatic power off.
+    pub auto_power_off: Reading<WriteState<SoundcoreAutoPowerOff>>,
+    /// The volume limiter. Read-only in this app (owner ruling).
+    pub volume_limit: Reading<VolumeLimit>,
+    /// LDAC on or off.
+    pub ldac: Reading<bool>,
+    /// Multipoint (dual connection) on or off.
+    pub multipoint: Reading<bool>,
+    /// The devices the earbuds remember for dual connection.
+    pub hosts: Reading<Vec<SoundcoreHost>>,
+}
+
+/// A Soundcore setting a front end can ask the device to change. One variant per writable
+/// reading of [`SoundcoreReadings`]; the volume limiter, LDAC and the host list are read-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoundcoreSetting {
+    /// Set ambient sound control.
+    Ambient(AmbientMode),
+    /// Set how noise cancelling is driven.
+    NcMode(NcMode),
+    /// Set the manual noise-cancelling level, 1 to 5.
+    ManualLevel(u8),
+    /// Set the transparency flavour.
+    Transparency(TransparencyMode),
+    /// Set the way of travelling.
+    Transport(TransportMode),
+    /// Turn wind noise reduction on or off.
+    WindNoise(bool),
+    /// Turn environment detection on or off.
+    EnvironmentDetection(bool),
+    /// Select an equalizer preset.
+    EqPreset(EqPreset),
+    /// Set the custom equalizer curve: eight bands in whole dB.
+    EqCustom([i8; 8]),
+    /// Set what a touch gesture does.
+    Gesture {
+        /// Which press on which earbud.
+        button: Button,
+        /// What it should do.
+        action: GestureAction,
+    },
+    /// Set the ambient modes the noise control gesture cycles through (at least two).
+    NoiseCycle(CycleSet),
+    /// Turn an on/off setting on or off.
+    Flag(Flag, bool),
+    /// Set automatic power off.
+    AutoPowerOff(SoundcoreAutoPowerOff),
+}
+
+const PARTS: [Part; 3] = [Part::Left, Part::Right, Part::Case];
+
+/// The battery parts a Soundcore model reports: both earbuds and the case.
+pub(crate) fn parts(_model: &SoundcoreModel) -> &'static [Part] {
+    &PARTS
+}
+
+fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
+    Reading::Unsupported {
+        reason: format!("not available on {}", model.name),
+    }
+}
+
+/// A reading with no value: `why`, or the reason nothing is sent to a model that is turned off.
+fn blank<T>(model: &SoundcoreModel, why: &ReadError) -> Reading<T> {
+    match model_off(model) {
+        Some(reason) => Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+        None => Reading::Error(why.clone()),
+    }
+}
+
+impl SoundcoreReadings {
+    /// Every reading for `why`, except those the model lacks (rule A1).
+    fn for_model(model: &SoundcoreModel, why: &ReadError) -> Self {
+        let flags = model
+            .layout
+            .flags
+            .iter()
+            .map(|slot| FlagReading {
+                flag: slot.flag,
+                reading: blank(model, why),
+            })
+            .collect();
+        let gestures = model
+            .button_order
+            .iter()
+            .map(|button| GestureReading {
+                button: *button,
+                reading: blank(model, why),
+            })
+            .collect();
+        Self {
+            ambient: blank(model, why),
+            nc_mode: blank(model, why),
+            manual_level: blank(model, why),
+            adaptive_level: blank(model, why),
+            transparency: blank(model, why),
+            transport: blank(model, why),
+            wind_noise: blank(model, why),
+            environment_detection: blank(model, why),
+            equalizer: blank(model, why),
+            gestures,
+            cycle: blank(model, why),
+            flags,
+            auto_power_off: blank(model, why),
+            volume_limit: blank(model, why),
+            ldac: if model.ldac {
+                blank(model, why)
+            } else {
+                unsupported(model)
+            },
+            multipoint: if model.dual_connection {
+                blank(model, why)
+            } else {
+                unsupported(model)
+            },
+            hosts: if model.dual_connection {
+                blank(model, why)
+            } else {
+                unsupported(model)
+            },
+        }
+    }
+
+    /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed
+    /// first (the link ended, rule A5); without, it stays pending (the link is up).
+    pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
+        fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
+            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+            *reading = old.make_stale(since);
+        }
+        let stale_write = StaleWrite { since, end_writes };
+        stale_write.apply(&mut self.ambient);
+        stale_write.apply(&mut self.nc_mode);
+        stale_write.apply(&mut self.manual_level);
+        stale_write.apply(&mut self.adaptive_level);
+        stale_write.apply(&mut self.transparency);
+        stale_write.apply(&mut self.transport);
+        stale_write.apply(&mut self.wind_noise);
+        stale_write.apply(&mut self.environment_detection);
+        stale_write.apply(&mut self.equalizer);
+        for gesture in &mut self.gestures {
+            stale_write.apply(&mut gesture.reading);
+        }
+        stale_write.apply(&mut self.cycle);
+        for flag in &mut self.flags {
+            stale_write.apply(&mut flag.reading);
+        }
+        stale_write.apply(&mut self.auto_power_off);
+        stale(&mut self.volume_limit, since);
+        stale(&mut self.ldac, since);
+        stale(&mut self.multipoint, since);
+        stale(&mut self.hosts, since);
+    }
+}
+
+/// Makes a setting stale, with its pending write ended or kept.
+#[derive(Clone, Copy)]
+struct StaleWrite {
+    since: Timestamp,
+    end_writes: bool,
+}
+
+impl StaleWrite {
+    fn apply<T>(self, reading: &mut Reading<WriteState<T>>) {
+        let mut old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+        if self.end_writes {
+            old = time_out(old);
+        }
+        *reading = old.make_stale(self.since);
+    }
+}
+
+/// Fills the snapshot of a Soundcore device that no session is reading: its parts and battery,
+/// the firmware, the Soundcore readings and the Sony fields.
+pub(crate) fn apply(s: &mut DeviceSnapshot, model: &SoundcoreModel, why: &ReadError) {
+    s.listening = unsupported(model);
+    s.equalizer = unsupported(model);
+    s.speak_to_chat = unsupported(model);
+    s.speak_to_chat_config = unsupported(model);
+    s.dsee = unsupported(model);
+    s.pause_when_taken_off = unsupported(model);
+    s.auto_power_off = unsupported(model);
+    s.voice_notifications = unsupported(model);
+    s.paired_hosts = unsupported(model);
+    s.parts = parts(model);
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: blank(model, why),
+        })
+        .collect();
+    s.firmware = blank(model, why);
+    s.soundcore = Some(SoundcoreReadings::for_model(model, why));
+}
+
+/// Every reading of a Soundcore device becomes `why`, except those the model lacks. Used while
+/// no session can run: the control channel is busy, the device went away, or nothing has
+/// connected yet.
+pub(crate) fn soundcore_unreadable(
+    s: &mut DeviceSnapshot,
+    model: &SoundcoreModel,
+    why: &ReadError,
+) {
+    apply(s, model, why);
+}

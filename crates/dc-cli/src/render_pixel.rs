@@ -1,4 +1,4 @@
-//! What `dc` prints for Pixel Buds readings: every value with its freshness, or a dash and the
+//! What `dcx` prints for Pixel Buds readings: every value with its freshness, or a dash and the
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
 use dc_api::pixel::{AncState, EqBands, NoiseMode, PixelReadings, PixelSetting};
@@ -33,7 +33,7 @@ pub(crate) fn lines(p: &PixelReadings) -> Vec<(String, String)> {
     ]
 }
 
-/// The last value the device confirmed for the setting asked for, as `dc set` words it, with its
+/// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its
 /// freshness, or why the reading has none.
 pub(crate) fn confirmed_value(
     p: &PixelReadings,

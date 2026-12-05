@@ -1,7 +1,7 @@
 [package]
 name = "dc-app"
 description = "device-center: the desktop app (egui)."
-version = "0.1.0"
+version = "0.1.6"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -38,6 +38,7 @@ jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-sy
 # Names the event channel type of `DeviceManager::subscribe`; the app starts no runtime, so only
 # the channel (`sync`) is built, not the workspace's multi-thread runtime and macros.
 tokio = { version = "1", default-features = false, features = ["sync"] }
+thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

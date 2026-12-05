@@ -121,7 +121,7 @@ pub fn status(s: &DeviceSnapshot) -> Option<GalaxyStatus> {
     let t = tally(s, g);
     Some(match s.settings {
         SettingsSupport::NotSupported => GalaxyStatus::Unported,
-        SettingsSupport::Full | SettingsSupport::CliOnly => {
+        SettingsSupport::Full | SettingsSupport::CliOnly | SettingsSupport::ReadingsOnly => {
             if t.busy {
                 GalaxyStatus::Busy
             } else if t.values {

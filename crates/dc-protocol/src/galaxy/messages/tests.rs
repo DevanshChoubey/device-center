@@ -3,6 +3,7 @@
 use super::super::frame::{Framing, decode_frame, encode};
 use super::super::models::{GALAXY_MODELS, GalaxyModelId, Layout};
 use super::*;
+use crate::galaxy::guard::{NEVER_SENT_IDS, SENT_IDS};
 
 fn model(id: GalaxyModelId) -> &'static GalaxyModel {
     GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
@@ -235,7 +236,13 @@ fn pushes_decode() {
     assert_eq!(m(&one(0x84, 2)), Ok(Message::AmbientLevel(2)));
     assert_eq!(m(&one(0x9b, 0)), Ok(Message::NoiseReduction(false)));
     assert_eq!(m(&one(0x90, 1)), Ok(Message::TouchLock(true)));
-    assert_eq!(m(&one(0x42, 0x78)), Ok(Message::Ack { id: 0x78 }));
+    assert_eq!(
+        m(&one(0x42, 0x78)),
+        Ok(Message::Ack {
+            id: 0x78,
+            value: Vec::new()
+        })
+    );
     assert_eq!(
         m(&Frame {
             id: 0x92,
@@ -402,13 +409,7 @@ fn encodes_settings() {
     let cases: Vec<(Request, &str)> = vec![
         (Request::SetAmbientLevel(3), "fd 04 00 84 03 3f e7 dd"),
         (Request::SetAncLevel(0), "fd 04 00 83 00 cb 4e dd"),
-        (Request::SetEq(GalaxyEq::Dynamic), "fd 04 00 56 03 7a 94 dd"),
-        (Request::SetEq(GalaxyEq::Clear), "fd 04 00 56 04 9d e4 dd"),
-        (
-            Request::SetEq(GalaxyEq::TrebleBoost),
-            "fd 04 00 56 05 bc f4 dd",
-        ),
-        (Request::SetEq(GalaxyEq::Off), "fd 04 00 56 00 19 a4 dd"),
+        // No SetEq case: equalizer writes are turned off (see `equalizer_requests_are_refused`).
         (Request::SetTouchLock(true), "fd 04 00 90 01 ca 08 dd"),
         (
             Request::SetDetectConversations(false),
@@ -562,10 +563,11 @@ fn unknown_values_are_not_sent() {
             raw: 9
         }
     );
-    assert!(matches!(
+    // An equalizer request is refused before its value is looked at.
+    assert_eq!(
         err(Request::SetEq(GalaxyEq::Unknown(9))),
-        MessageError::Unknown { raw: 9, .. }
-    ));
+        MessageError::Disabled { what: "equalizer" }
+    );
     assert!(matches!(
         err(Request::SetConversationTimeout(
             ConversationTimeout::Unknown(3)
@@ -643,7 +645,6 @@ fn no_ring_request_exists() {
         Request::SetNoiseControl(NoiseControl::Off),
         Request::SetAmbientLevel(0),
         Request::SetAncLevel(0),
-        Request::SetEq(GalaxyEq::Off),
         Request::SetTouchLock(false),
         Request::SetTouch(TouchAndHold { left: 0, right: 0 }),
         Request::SetNoiseCycle(NoiseCycle {
@@ -729,6 +730,10 @@ fn message_errors_display_no_payload() {
             "not ported yet: touch lock",
         ),
         (
+            MessageError::Disabled { what: "equalizer" },
+            "equalizer changes are turned off in this version while a safety fix is checked",
+        ),
+        (
             MessageError::LayoutNotPorted {
                 layout: Layout::Pro,
             },
@@ -743,4 +748,341 @@ fn message_errors_display_no_payload() {
     for (error, text) in cases {
         assert_eq!(error.to_string(), text);
     }
+}
+
+// ---- wire guard (galaxy-rf-hotfix) ------------------------------------------------------------
+//
+// Incident: v0.1.3 sent `EQUALIZER = 0x56` for an EQ preset. 0x56 (86) is Samsung's RF test-mode
+// command (`RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); the real equalizer id is 0x86 (134).
+// BudsLink has the same wrong id. These tests encode every `Request` value and pin the ids that
+// may reach the wire.
+
+// One entry per `Request` variant, written once: the macro makes the `Kind` enum and `KINDS`
+// from the same list. `kind_of` matches `Request` exhaustively (no wildcard), so a new `Request`
+// variant fails to compile until it has a `Kind`; `values_of` matches `Kind` exhaustively, so a
+// new `Kind` fails to compile until its values are listed. A variant cannot be left out.
+macro_rules! kinds {
+    ($($k:ident),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum Kind { $($k),* }
+        const KINDS: &[Kind] = &[$(Kind::$k),*];
+    };
+}
+
+kinds!(
+    ExtendedStatus,
+    ManagerInfo,
+    NoiseControl,
+    AmbientLevel,
+    AncLevel,
+    Eq,
+    TouchLock,
+    Touch,
+    NoiseCycle,
+    DetectConversations,
+    ConversationTimeout,
+    StereoBalance,
+    Sidetone,
+    OneEarbud,
+    OutsideDoubleTap,
+    AmbientCustom,
+);
+
+fn kind_of(r: &Request) -> Kind {
+    match r {
+        Request::ExtendedStatus => Kind::ExtendedStatus,
+        Request::ManagerInfo => Kind::ManagerInfo,
+        Request::SetNoiseControl(_) => Kind::NoiseControl,
+        Request::SetAmbientLevel(_) => Kind::AmbientLevel,
+        Request::SetAncLevel(_) => Kind::AncLevel,
+        Request::SetEq(_) => Kind::Eq,
+        Request::SetTouchLock(_) => Kind::TouchLock,
+        Request::SetTouch(_) => Kind::Touch,
+        Request::SetNoiseCycle(_) => Kind::NoiseCycle,
+        Request::SetDetectConversations(_) => Kind::DetectConversations,
+        Request::SetConversationTimeout(_) => Kind::ConversationTimeout,
+        Request::SetStereoBalance(_) => Kind::StereoBalance,
+        Request::SetSidetone(_) => Kind::Sidetone,
+        Request::SetOneEarbud(_) => Kind::OneEarbud,
+        Request::SetOutsideDoubleTap(_) => Kind::OutsideDoubleTap,
+        Request::SetAmbientCustom(_) => Kind::AmbientCustom,
+    }
+}
+
+fn bools(make: fn(bool) -> Request) -> Vec<Request> {
+    vec![make(false), make(true)]
+}
+
+fn touch_values() -> Vec<Request> {
+    let mut all = Vec::new();
+    for raw in 0..=u8::MAX {
+        for other in [0, 1, 4, 255] {
+            all.push(Request::SetTouch(TouchAndHold {
+                left: raw,
+                right: other,
+            }));
+            all.push(Request::SetTouch(TouchAndHold {
+                left: other,
+                right: raw,
+            }));
+        }
+    }
+    all
+}
+
+fn noise_cycle_values() -> Vec<Request> {
+    let sets: Vec<CycleSet> = (0..8u8)
+        .map(|n| CycleSet {
+            off: n & 1 != 0,
+            ambient: n & 2 != 0,
+            anc: n & 4 != 0,
+        })
+        .collect();
+    let mut all = Vec::new();
+    for left in &sets {
+        for right in &sets {
+            all.push(Request::SetNoiseCycle(NoiseCycle {
+                left: *left,
+                right: *right,
+            }));
+        }
+    }
+    all
+}
+
+fn ambient_custom_values() -> Vec<Request> {
+    let mut all = Vec::new();
+    for raw in 0..=u8::MAX {
+        for other in [0, 1, 4, 255] {
+            for enabled in [false, true] {
+                all.push(Request::SetAmbientCustom(AmbientCustom {
+                    enabled,
+                    left: raw,
+                    right: other,
+                    tone: raw,
+                }));
+            }
+        }
+    }
+    all
+}
+
+/// Every value of one kind of request (all 256 raw values where the value is a byte).
+fn values_of(kind: Kind) -> Vec<Request> {
+    let bytes = |make: fn(u8) -> Request| (0..=u8::MAX).map(make).collect::<Vec<_>>();
+    match kind {
+        Kind::ExtendedStatus => vec![Request::ExtendedStatus],
+        Kind::ManagerInfo => vec![Request::ManagerInfo],
+        Kind::NoiseControl => [
+            NoiseControl::Off,
+            NoiseControl::NoiseReduction,
+            NoiseControl::Ambient,
+            NoiseControl::Adaptive,
+            NoiseControl::Unknown(9),
+        ]
+        .into_iter()
+        .map(Request::SetNoiseControl)
+        .collect(),
+        Kind::AmbientLevel => bytes(Request::SetAmbientLevel),
+        Kind::AncLevel => bytes(Request::SetAncLevel),
+        Kind::Eq => [
+            GalaxyEq::Off,
+            GalaxyEq::BassBoost,
+            GalaxyEq::Soft,
+            GalaxyEq::Dynamic,
+            GalaxyEq::Clear,
+            GalaxyEq::TrebleBoost,
+            GalaxyEq::Unknown(9),
+        ]
+        .into_iter()
+        .map(Request::SetEq)
+        .collect(),
+        Kind::TouchLock => bools(Request::SetTouchLock),
+        Kind::Touch => touch_values(),
+        Kind::NoiseCycle => noise_cycle_values(),
+        Kind::DetectConversations => bools(Request::SetDetectConversations),
+        Kind::ConversationTimeout => [
+            ConversationTimeout::Seconds5,
+            ConversationTimeout::Seconds10,
+            ConversationTimeout::Seconds15,
+            ConversationTimeout::Unknown(9),
+        ]
+        .into_iter()
+        .map(Request::SetConversationTimeout)
+        .collect(),
+        Kind::StereoBalance => bytes(Request::SetStereoBalance),
+        Kind::Sidetone => bools(Request::SetSidetone),
+        Kind::OneEarbud => bools(Request::SetOneEarbud),
+        Kind::OutsideDoubleTap => bools(Request::SetOutsideDoubleTap),
+        Kind::AmbientCustom => ambient_custom_values(),
+    }
+}
+
+/// Every value of every `Request` variant.
+fn every_request() -> Vec<Request> {
+    let all: Vec<Request> = KINDS.iter().flat_map(|k| values_of(*k)).collect();
+    // `values_of` must hand back requests of the kind it was asked for.
+    for k in KINDS {
+        assert!(
+            values_of(*k).iter().all(|r| kind_of(r) == *k),
+            "{k:?} has a value of another kind"
+        );
+        assert!(!values_of(*k).is_empty(), "{k:?} has no values");
+    }
+    all
+}
+
+#[test]
+fn guard_lists_do_not_overlap() {
+    for sent in SENT_IDS {
+        assert!(
+            !NEVER_SENT_IDS.iter().any(|(d, _)| *d == sent.id),
+            "{} ({:#04x}) is in both lists",
+            sent.budslink,
+            sent.id
+        );
+    }
+}
+
+// Every id we encode is one we deliberately send, and every deliberate id is produced.
+#[test]
+fn every_encoded_request_uses_an_allowed_id() {
+    let mut seen = std::collections::BTreeSet::new();
+    for m in &GALAXY_MODELS {
+        for r in every_request() {
+            if let Ok(frame) = r.frame(m) {
+                assert!(
+                    SENT_IDS.iter().any(|sent| sent.id == frame.id),
+                    "{r:?} on {} encodes id {:#04x}, which is not in the allowlist",
+                    m.name,
+                    frame.id
+                );
+                seen.insert(frame.id);
+            }
+        }
+    }
+    let listed: std::collections::BTreeSet<u8> = SENT_IDS.iter().map(|sent| sent.id).collect();
+    assert_eq!(seen, listed, "the allowlist and the ids encoded differ");
+}
+
+// The guard is in production code too: an id that is not listed cannot leave `frame()`.
+#[test]
+fn an_id_that_is_not_listed_is_refused() {
+    for sent in SENT_IDS {
+        assert_eq!(check_sent(sent.id), Ok(()), "{}", sent.budslink);
+    }
+    for id in 0..=u8::MAX {
+        if SENT_IDS.iter().all(|sent| sent.id != id) {
+            assert_eq!(check_sent(id), Err(MessageError::NotSent { id }));
+        }
+    }
+}
+
+// Independent of the allowlist: no encoded id is a command that must never be sent.
+#[test]
+fn no_encoded_request_uses_a_denied_id() {
+    for m in &GALAXY_MODELS {
+        for r in every_request() {
+            let Ok(frame) = r.frame(m) else { continue };
+            if let Some((_, name)) = NEVER_SENT_IDS.iter().find(|(id, _)| *id == frame.id) {
+                panic!(
+                    "{r:?} on {} encodes id {:#04x} = {name}, a command that must never be sent",
+                    m.name, frame.id
+                );
+            }
+        }
+    }
+}
+
+// The hotfix: no equalizer request reaches the wire, on any model, with any value.
+#[test]
+fn equalizer_requests_are_refused() {
+    for m in &GALAXY_MODELS {
+        for r in every_request() {
+            if matches!(r, Request::SetEq(_)) {
+                assert!(
+                    r.frame(m).is_err(),
+                    "{r:?} must not encode on {} (EQ writes are turned off)",
+                    m.name
+                );
+            }
+        }
+    }
+}
+
+// Wire safety, rule "every id we send needs two independent sources": every allowlisted id names a
+// second source that agrees with BudsLink on the value. The sources are data in `SENT_IDS`, so
+// this fails for an entry added on BudsLink's word alone (which is how 0x56 got through).
+#[test]
+fn every_sent_id_has_a_second_source_that_agrees() {
+    use crate::wire::Source;
+    for sent in SENT_IDS {
+        assert!(
+            matches!(
+                sent.second,
+                Source::GalaxyBudsClient { .. } | Source::Observed { .. }
+            ),
+            "{} ({:#04x}): a Galaxy id's second source is GalaxyBudsClient or a capture",
+            sent.budslink,
+            sent.id
+        );
+        assert!(
+            sent.second.agrees(sent.id, None),
+            "{} ({:#04x}): {} does not give the same value",
+            sent.budslink,
+            sent.id,
+            sent.second.label()
+        );
+        assert!(
+            !sent.budslink.is_empty(),
+            "{:#04x} has no BudsLink name",
+            sent.id
+        );
+    }
+    // Ids are listed once.
+    let mut ids: Vec<u8> = SENT_IDS.iter().map(|s| s.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), SENT_IDS.len());
+}
+
+// The second source's own value is not on the denylist under a different name: a source that
+// calls the id a test, reset or power command would be a disagreement, not a second source.
+#[test]
+fn second_sources_never_name_a_denied_command() {
+    for sent in SENT_IDS {
+        let denied = NEVER_SENT_IDS.iter().find(|(id, _)| *id == sent.id);
+        assert!(
+            denied.is_none(),
+            "{} ({:#04x}) is denied",
+            sent.budslink,
+            sent.id
+        );
+    }
+}
+
+// observed: Galaxy Buds Pro, 2026-12-05 (`buds_pro_writes_observed.txt`): SET 78 02, answer 42 78 02.
+// The other layouts: GalaxyBudsClient AcknowledgementDecoder.cs, da9da2783f865b97c560e78c5153bc0228c72674
+// (custom ambient sound carries two more bytes; the stereo balance has no value there).
+#[test]
+fn an_acknowledgement_names_the_setting_and_its_value() {
+    let model = GALAXY_MODELS
+        .iter()
+        .find(|m| m.id == GalaxyModelId::BudsPro)
+        .unwrap();
+    let ambient = Request::SetNoiseControl(NoiseControl::Ambient);
+    assert!(ambient.acknowledged_by(model, 0x78, &[2]));
+    assert!(!ambient.acknowledged_by(model, 0x78, &[1]));
+    assert!(!ambient.acknowledged_by(model, 0x78, &[]));
+    assert!(!ambient.acknowledged_by(model, 0x84, &[2]));
+    let custom = Request::SetAmbientCustom(AmbientCustom {
+        enabled: true,
+        left: 1,
+        right: 2,
+        tone: 3,
+    });
+    assert!(custom.acknowledged_by(model, 0x82, &[1, 1, 2, 3, 0, 0]));
+    assert!(!custom.acknowledged_by(model, 0x82, &[1, 1, 2]));
+    assert!(!Request::SetStereoBalance(16).acknowledged_by(model, 0x8f, &[16]));
+    assert!(!Request::ExtendedStatus.acknowledged_by(model, 0x61, &[]));
 }

@@ -335,7 +335,7 @@ fn confirm_xm5_names_the_cli() {
         &[
             "Pair WH-1000XM5 with this computer?",
             "Likely Sony WH-1000XM5 (from its name)",
-            "In the dc command-line tool for now, once it is confirmed as that model. Untested on hardware.",
+            "In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.",
             "Pair",
         ],
     );
@@ -541,7 +541,7 @@ fn success_xm5_names_the_cli() {
         &rig,
         &[
             "Recognised as Sony WH-1000XM5",
-            "Matched by the model information it reported. Its settings are in the dc command-line tool for now.",
+            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now.",
         ],
     );
     // The app has no screens for it, so it does not claim to read it.
@@ -716,8 +716,10 @@ fn success_checking_rows() {
             "Add another device",
         ],
     );
-    // The hero model and the step both read "Checking the model…".
-    assert_eq!(rig.count_exactly("Checking the model\u{2026}"), 2);
+    // design/mock/index.html:1253 at commit c447411 (approved 2026-12-01): the hero's model line is
+    // a block labelled "Model: not read yet"; only the step still reads "Checking the model…".
+    assert_eq!(rig.count_exactly("Checking the model\u{2026}"), 1);
+    assert_eq!(rig.count("Model: not read yet"), 1);
     hides(&rig, &["Open WH-1000XM5"]);
 }
 
@@ -886,7 +888,6 @@ fn timeout_closes_the_passkey_dialog() {
     rig.add_run_ms(58_000);
     shows(&rig, &["Does this code match?"]);
     rig.add_run_ms(4_000);
-    rig.add_until_failed();
     hides(&rig, &["Does this code match?", "482 915"]);
     assert!(rig.says(
         "Pairing timed out. WH-1000XM5 did not finish pairing within 60 seconds. Nothing was paired."
@@ -933,7 +934,7 @@ fn pairing_on_a_platform_without_a_backend() {
 }
 
 // Round 2, M11 (coordinator ruling): an Err(ApiError) from `pair` returns to the list with app
-// copy, never dc-api's Display text, which hints at the CLI (`dc list`). The sentence is interim
+// copy, never dc-api's Display text, which hints at the CLI (`dcx list`). The sentence is interim
 // (gap G75; the mock draws no such state).
 #[test]
 fn a_refused_pair_shows_app_copy_not_the_cli_hint() {
@@ -948,7 +949,7 @@ fn a_refused_pair_shows_app_copy_not_the_cli_hint() {
         "the manager refused before the radio"
     );
     shows(&rig, &["This device can't be paired from here."]);
-    hides(&rig, &["dc list", "no paired device matches"]);
+    hides(&rig, &["dcx list", "no paired device matches"]);
     assert!(!matches!(rig.add_view(), AddView::Failed { .. }));
     hides(&rig, &["Pair Galaxy Buds Pro with this computer?"]);
 }
@@ -1022,6 +1023,19 @@ fn an_ended_scan_is_not_shown_as_scanning_and_can_be_started_again() {
     assert!(rig.says("Nearby \u{b7} scanning"));
     shows(&rig, &["Galaxy Buds Pro"]);
     hides(&rig, &["Scan again"]);
+}
+
+// design/mock/index.html:1269 and :1232 (commit c447411, approved 2026-12-01): a scan that is
+// running lists one placeholder row after the devices found, labelled "Searching for nearby
+// devices"; once the scan has ended there is nothing to wait for and no placeholder.
+#[test]
+fn a_running_scan_lists_one_placeholder_row_and_an_ended_one_none() {
+    let (mut rig, _) = on(script_scan_ends());
+    rig.add_run_ms(1000);
+    shows(&rig, &["Galaxy Buds Pro"]);
+    assert_eq!(rig.count("Searching for nearby devices"), 1);
+    rig.add_run_ms(6_000);
+    assert_eq!(rig.count("Searching for nearby devices"), 0);
 }
 
 // mock :1226 (`cancelled`).

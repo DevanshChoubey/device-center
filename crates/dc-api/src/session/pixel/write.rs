@@ -44,6 +44,8 @@ use crate::{ApiError, Setting, WriteOutcome};
 const FEATURE_SONY: &str = "Sony headphone settings";
 /// The feature named when a Pixel session is asked for a Galaxy setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+/// The feature named when a Pixel session is asked for a setting of any other brand.
+const FEATURE_OTHER: &str = "settings of another brand";
 /// The feature named when Adaptive is asked for and the buds do not offer it.
 const FEATURE_ADAPTIVE: &str = "adaptive noise control";
 
@@ -302,6 +304,12 @@ impl Session {
             Setting::Galaxy(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_GALAXY,
+                    model: self.model.name,
+                });
+            }
+            Setting::Nothing(_) | Setting::Soundcore(_) | Setting::Bose(_) | Setting::Gfps(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_OTHER,
                     model: self.model.name,
                 });
             }

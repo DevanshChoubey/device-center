@@ -13,10 +13,15 @@ use tokio::sync::oneshot;
 
 use crate::{ApiError, Setting, WriteOutcome};
 
+pub(crate) mod bose;
 pub(crate) mod galaxy;
+pub(crate) mod gfps;
+pub(crate) mod nothing;
 pub(crate) mod pixel;
 pub(crate) mod reading;
 pub(crate) mod sony_v1;
+pub(crate) mod soundcore;
+pub(crate) mod watchdog;
 
 /// Capacity of a session's command channel (bounded, rule D2).
 pub(crate) const COMMAND_CAPACITY: usize = 8;

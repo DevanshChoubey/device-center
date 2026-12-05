@@ -2,7 +2,7 @@
 //! snapshot says before a session reads it.
 
 use dc_core::{DeviceClass, Part};
-use dc_protocol::model::{MAESTRO_UUID, SONY_V1_UUID};
+use dc_protocol::model::{GOOGLE_MAESTRO_UUID, SONY_V1_UUID};
 
 use super::*;
 
@@ -22,12 +22,15 @@ const FAST_PAIR: &str = "df21fe2c-2515-4fdb-8886-f12c4d67927c";
 
 #[test]
 fn maestro_device_is_pixel() {
-    let Kind::Pixel(model) = Kind::of(&device(vec![MAESTRO_UUID])) else {
+    let Kind::Pixel(model) = Kind::of(&device(vec![GOOGLE_MAESTRO_UUID])) else {
         panic!("not Pixel");
     };
     assert_eq!(model.name, "Pixel Buds");
-    let s =
-        Kind::of(&device(vec![MAESTRO_UUID])).snapshot(DeviceId::from_bytes([1; 16]), None, None);
+    let s = Kind::of(&device(vec![GOOGLE_MAESTRO_UUID])).snapshot(
+        DeviceId::from_bytes([1; 16]),
+        None,
+        None,
+    );
     assert_eq!(s.brand, Some(Brand::Google));
     assert_eq!(s.model, Some("Pixel Buds"));
     assert_eq!(s.class, Some(DeviceClass::Earbuds));
@@ -42,7 +45,7 @@ fn maestro_device_is_pixel() {
 fn maestro_and_fast_pair_is_pixel() {
     let fast_pair = Uuid128::parse(FAST_PAIR).unwrap();
     assert!(matches!(
-        Kind::of(&device(vec![fast_pair, MAESTRO_UUID])),
+        Kind::of(&device(vec![fast_pair, GOOGLE_MAESTRO_UUID])),
         Kind::Pixel(_)
     ));
 }
@@ -52,7 +55,7 @@ fn maestro_and_fast_pair_is_pixel() {
 #[test]
 fn maestro_and_sony_uuid_is_pixel() {
     assert!(matches!(
-        Kind::of(&device(vec![SONY_V1_UUID, MAESTRO_UUID])),
+        Kind::of(&device(vec![SONY_V1_UUID, GOOGLE_MAESTRO_UUID])),
         Kind::Pixel(_)
     ));
 }
@@ -68,8 +71,11 @@ fn unsupported<T>(r: &Reading<T>) -> bool {
 
 #[test]
 fn pixel_sony_fields_are_unsupported() {
-    let s =
-        Kind::of(&device(vec![MAESTRO_UUID])).snapshot(DeviceId::from_bytes([1; 16]), None, None);
+    let s = Kind::of(&device(vec![GOOGLE_MAESTRO_UUID])).snapshot(
+        DeviceId::from_bytes([1; 16]),
+        None,
+        None,
+    );
     assert!(unsupported(&s.listening));
     assert!(unsupported(&s.equalizer));
     assert!(unsupported(&s.speak_to_chat));
@@ -83,8 +89,11 @@ fn pixel_sony_fields_are_unsupported() {
 
 #[test]
 fn pixel_readings_start_not_connected() {
-    let s =
-        Kind::of(&device(vec![MAESTRO_UUID])).snapshot(DeviceId::from_bytes([1; 16]), None, None);
+    let s = Kind::of(&device(vec![GOOGLE_MAESTRO_UUID])).snapshot(
+        DeviceId::from_bytes([1; 16]),
+        None,
+        None,
+    );
     let p = s.pixel.unwrap();
     assert_eq!(p.noise_control, Reading::Error(ReadError::NotConnected));
     assert_eq!(p.noise_modes, Reading::Error(ReadError::NotConnected));
@@ -100,7 +109,7 @@ fn pixel_readings_start_not_connected() {
 fn protocol_header_of_a_pixel_device_is_none() {
     // Only Sony v2 needs a `protocol` header; every other device replays on the default.
     assert!(matches!(
-        Kind::of(&device(vec![MAESTRO_UUID])),
+        Kind::of(&device(vec![GOOGLE_MAESTRO_UUID])),
         Kind::Pixel(_)
     ));
 }

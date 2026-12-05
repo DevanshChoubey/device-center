@@ -60,7 +60,7 @@ fn settings_streams_parse_and_render_canonically() {
 
 #[test]
 fn the_hosts_in_the_tail_use_made_up_addresses() {
-    // The scrubber (dc record) takes the host list as it does a real one: it masks both
+    // The scrubber (dcx record) takes the host list as it does a real one: it masks both
     // addresses and both names and leaves nothing unmasked.
     let fixture = parse(HOSTS_INIT).unwrap();
     let reply = fixture
@@ -574,4 +574,24 @@ async fn timed_power_off_refused_on_xm4() {
         h.state.borrow().auto_power_off,
         value(AutoPowerOff::WhenTakenOff, 200)
     );
+}
+
+// our rule A3: a Sony session has no Fast Pair settings; refused with nothing sent
+#[tokio::test(start_paused = true)]
+async fn gfps_setting_is_not_on_sony() {
+    let mut h = start(INIT, xm4(), None).await;
+    settings_done(&mut h).await;
+    let outcome = h
+        .set(Setting::Gfps(crate::GfpsSetting::NoiseControl(
+            crate::AncState::Off,
+        )))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Fast Pair settings",
+            model: "WH-1000XM4",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

@@ -1,5 +1,5 @@
-//! Frame tap and recordings (`dc --trace-frames`, `dc record`), and the replay header that
-//! `dc --replay` reads, on tokio's paused clock.
+//! Frame tap and recordings (`dcx --trace-frames`, `dcx record`), and the replay header that
+//! `dcx --replay` reads, on tokio's paused clock.
 
 // clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
 #![allow(
@@ -219,7 +219,7 @@ fn frame_sinks_compare_by_identity() {
 
 #[tokio::test(start_paused = true)]
 async fn replay_header_busy_makes_every_open_busy() {
-    // A header-only fixture: `dc --replay` cannot pass ReplayOptions, so the fixture says it.
+    // A header-only fixture: `dcx --replay` cannot pass ReplayOptions, so the fixture says it.
     let text = INIT.replace(
         "# model: WH-1000XM4\n",
         "# model: WH-1000XM4\n# replay: busy\n",
@@ -513,51 +513,39 @@ async fn galaxy_link_on_spp_uses_the_galaxy_scrubber() {
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
 
-// derived-doc: plan Task 9 policy (a link on the Maestro UUID is a Pixel link): the software
-// info from the buds carries a serial next to its version; the recording keeps the version and
-// stars the rest. Frames are built with the crate's own encoders (checked against independent
-// vectors in dc-protocol); the serial and name are fictional.
+// derived-upstream: soundcoreSocket.js _handleState :133-171 and the Liberty-4-NC.js serial offset
+// 16..32, c7d169b: the fixture state frame (fictional serial `3947FICTION00001`) and the same frame
+// with the serial masked to `*`, the checksum recomputed by an independent script. The device
+// advertises SPP and the Liberty 4 NC vendor UUID `0cf12d31-fac3-4553-bd80-d6832e7b3947`.
 #[tokio::test(start_paused = true)]
-async fn pixel_link_uses_the_pixel_scrubber() {
-    use dc_protocol::model::MAESTRO_UUID;
-    use dc_protocol::pixel::hdlc::{Channel, encode};
-    use dc_protocol::pixel::proto::put_bytes;
-    use dc_protocol::pixel::rpc::{self, MAESTRO_SERVICE, Method, PacketType, RpcPacket, Status};
+async fn soundcore_link_uses_the_soundcore_scrubber() {
+    use dc_protocol::model::{SPP_UUID, Uuid128};
+    use dc_protocol::soundcore::models::vendor_uuid;
     use dc_transport::{BtAddr, LinkProfile, PairedDevice};
 
-    let info = |first: &[u8], second: &[u8]| {
-        let message = |text: &[u8]| {
-            let mut out = Vec::new();
-            put_bytes(&mut out, 1, text);
-            out
-        };
-        let mut payload = Vec::new();
-        put_bytes(&mut payload, 1, &message(first));
-        put_bytes(&mut payload, 2, &message(second));
-        let packet = RpcPacket {
-            kind: PacketType::Response,
-            channel: 18,
-            service: MAESTRO_SERVICE,
-            method: Method::GetSoftwareInfo,
-            payload,
-            status: Status::Ok,
-            call_id: 0xffff_ffff,
-        };
-        encode(Channel::new(18).unwrap(), &rpc::encode(&packet))
+    let hex = |s: &str| -> Vec<u8> {
+        s.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
     };
-    let received = info(b"1.2.300", b"SN-ABC123XYZ");
-    let masked = info(b"1.2.300", b"************");
+    let state = hex(
+        "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d4",
+    );
+    let masked = hex(
+        "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 a0",
+    );
+    let profile: Uuid128 = vendor_uuid([0x39, 0x47]);
     let addr = BtAddr([0x02, 0, 0, 0, 0, 0x09]);
     let device = PairedDevice {
         addr,
-        name: Some("Pocket Buds".to_owned()),
+        name: Some("Soundcore Liberty 4 NC".to_owned()),
         modalias: None,
-        uuids: vec![MAESTRO_UUID],
+        uuids: vec![SPP_UUID, profile],
         connected: true,
     };
     let inner: ReplayTransport = Arc::new(OneChunk {
         device,
-        incoming: received,
+        incoming: state,
     });
     let records = Arc::new(Mutex::new(Vec::new()));
     let sink_records = Arc::clone(&records);
@@ -566,12 +554,52 @@ async fn pixel_link_uses_the_pixel_scrubber() {
     let tapped = testing::tapped(inner, sink, [7; 32]);
     tapped.paired_devices().await.unwrap();
     let mut link = tapped
-        .open(
-            addr,
-            LinkProfile::Rfcomm {
-                service: MAESTRO_UUID,
-            },
-        )
+        .open(addr, LinkProfile::Rfcomm { service: profile })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
+// derived-upstream: boseBudsSocket.js _encodeBose :104-114 (header fn hi, fn lo, operator, len),
+// _parseAllBTDevices :1098-1123 (a count byte then 6-byte addresses), c7d169b, computed by hand:
+// a battery status (`02 02`, 75 %, kept) and a paired-device list (`04 04`, payload zeroed). The
+// device advertises the Bose and SPP UUIDs and the modalias of product 4072 (fictional address).
+#[tokio::test(start_paused = true)]
+async fn bose_link_uses_the_bose_scrubber() {
+    use dc_protocol::model::{BOSE_UUID, SPP_UUID};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let battery = [0x02, 0x02, 0x03, 0x04, 0x4b, 0, 0, 0];
+    let list = [0x04, 0x04, 0x03, 0x07, 0x01, 0x02, 0, 0, 0xaa, 0, 0x01];
+    let mut masked = battery.to_vec();
+    masked.extend([0x04, 0x04, 0x03, 0x07]);
+    masked.extend([0; 7]);
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0b]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: Some("bluetooth:v009Ep4072d0100".to_owned()),
+        uuids: vec![BOSE_UUID, SPP_UUID],
+        connected: true,
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [battery.to_vec(), list.to_vec()].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service: SPP_UUID })
         .await
         .unwrap();
     while link.rx.recv().await.is_some() {}
@@ -701,4 +729,74 @@ fn recording_header_with_protocol_line() {
         none,
         recording_header(Some("WH-1000XM4"), RecordedFrom::Device)
     );
+}
+
+// derived-doc: plan Task 9 policy (a link on the Maestro UUID is a Pixel link): the software
+// info from the buds carries a serial next to its version; the recording keeps the version and
+// stars the rest. Frames are built with the crate's own encoders (checked against independent
+// vectors in dc-protocol); the serial and name are fictional.
+#[tokio::test(start_paused = true)]
+async fn pixel_link_uses_the_pixel_scrubber() {
+    use dc_protocol::model::GOOGLE_MAESTRO_UUID;
+    use dc_protocol::pixel::hdlc::{Channel, encode};
+    use dc_protocol::pixel::proto::put_bytes;
+    use dc_protocol::pixel::rpc::{self, MAESTRO_SERVICE, Method, PacketType, RpcPacket, Status};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let info = |first: &[u8], second: &[u8]| {
+        let message = |text: &[u8]| {
+            let mut out = Vec::new();
+            put_bytes(&mut out, 1, text);
+            out
+        };
+        let mut payload = Vec::new();
+        put_bytes(&mut payload, 1, &message(first));
+        put_bytes(&mut payload, 2, &message(second));
+        let packet = RpcPacket {
+            kind: PacketType::Response,
+            channel: 18,
+            service: MAESTRO_SERVICE,
+            method: Method::GetSoftwareInfo,
+            payload,
+            status: Status::Ok,
+            call_id: 0xffff_ffff,
+        };
+        encode(Channel::new(18).unwrap(), &rpc::encode(&packet))
+    };
+    let received = info(b"1.2.300", b"SN-ABC123XYZ");
+    let masked = info(b"1.2.300", b"************");
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x09]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: None,
+        uuids: vec![GOOGLE_MAESTRO_UUID],
+        connected: true,
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: received,
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(
+            addr,
+            LinkProfile::Rfcomm {
+                service: GOOGLE_MAESTRO_UUID,
+            },
+        )
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
