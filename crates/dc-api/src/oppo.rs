@@ -27,7 +27,7 @@ use crate::session::reading::time_out;
 ///
 /// Every reading says why it has no value when it has none (rule A1). A setting that can be
 /// changed is a [`WriteState`]: the value shown is the last one the device confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OppoReadings {
     /// The noise control mode.
     pub noise_control: Reading<WriteState<NoiseMode>>,
@@ -57,7 +57,7 @@ pub struct OppoReadings {
 
 /// An OPPO-family setting a front end can ask the device to change. One variant per writable
 /// reading of [`OppoReadings`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OppoSetting {
     /// Set the noise control mode.
     NoiseControl(NoiseMode),

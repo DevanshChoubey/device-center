@@ -148,6 +148,7 @@ fn setting_up(l: LinkState) -> bool {
 
 fn list(app: &App, json: bool) -> Result<u8, Failure> {
     let (devices, _) = app.wait_for(LIST_LIMIT, |d| d.iter().all(|s| !setting_up(s.link)));
+    app.still_there()?;
     if json {
         say(&json::devices(&devices))?;
         return Ok(0);
@@ -163,6 +164,7 @@ fn list(app: &App, json: bool) -> Result<u8, Failure> {
 
 /// The one device `query` names.
 fn find(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
+    app.still_there()?;
     let devices = app.devices();
     let found = select::matching(&devices, query);
     match found.as_slice() {
@@ -194,6 +196,7 @@ fn settle(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
             .find(|s| s.id == id)
             .is_none_or(|s| select::settled(s) && select::settings_settled(s))
     });
+    app.still_there()?;
     let s = devices
         .into_iter()
         .find(|s| s.id == id)

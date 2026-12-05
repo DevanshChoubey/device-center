@@ -12,3 +12,14 @@ pub struct Args {
     #[arg(long, num_args = 1.., value_name = "FIXTURE")]
     pub replay: Vec<PathBuf>,
 }
+
+impl Args {
+    /// Whether the app runs on recordings.
+    #[must_use]
+    pub fn is_replay(&self) -> bool {
+        #[cfg(feature = "replay")]
+        return !self.replay.is_empty();
+        #[cfg(not(feature = "replay"))]
+        false
+    }
+}

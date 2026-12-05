@@ -115,6 +115,8 @@ and any later upstream.
 5. One query path for device state: every battery figure, reading, mode and setting on screen comes from
    `dc-api`. The UI never decodes frames or derives state.
 6. No global mutable state. Configuration and the clock (`Clock` value) are passed in.
+   One exception: `dc_core::constants` keeps one copy of each constant text or list read back from the running
+   app. It is bounded, and only ever answers with a value equal to the one it was given.
 7. Modules over 800 lines get split, unless generated or one coherent table of cases (a model
    capability table may be one).
 8. Crate boundaries are frozen per wave: a task may not change another crate's public interface;

@@ -8,14 +8,18 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use dc_api::control::Client;
 use dc_api::frames::{FrameRecord, FrameSink, RecordedFrom, recording_line};
 #[cfg(feature = "replay")]
 use dc_api::testing::{self, ReplayOptions};
-use dc_api::{DeviceManager, DeviceSnapshot, ManagerConfig, Repaint, load_or_create_id_key};
+use dc_api::{
+    ApiError, DeviceManager, DeviceSnapshot, LinkChange, ManagerConfig, Repaint, Setting, Ticket,
+    WriteOutcome, load_or_create_id_key,
+};
 use dc_core::{Clock, DeviceId};
 
 use crate::Failure;
-use crate::args::Cli;
+use crate::args::{Cli, Command};
 
 /// Frames waiting for `dcx record` to write them; more are counted as dropped (bounded, rule D2).
 const FRAME_QUEUE: usize = 4096;
@@ -45,9 +49,40 @@ impl Wake {
     }
 }
 
-/// A running device manager and what `dcx` needs around it.
+/// Where devices are read and changed.
+pub(crate) enum Devices {
+    /// Over Bluetooth, from this process.
+    Own(DeviceManager),
+    /// Through the running app, which holds the devices' control channels.
+    Running(Client),
+}
+
+impl Devices {
+    pub(crate) fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
+        match self {
+            Self::Own(manager) => manager.set(id, setting),
+            Self::Running(client) => client.set(id, setting),
+        }
+    }
+
+    pub(crate) fn connect(&self, id: &DeviceId) -> Ticket<LinkChange> {
+        match self {
+            Self::Own(manager) => manager.connect(id),
+            Self::Running(client) => client.connect(id),
+        }
+    }
+
+    pub(crate) fn disconnect(&self, id: &DeviceId) -> Ticket<LinkChange> {
+        match self {
+            Self::Own(manager) => manager.disconnect(id),
+            Self::Running(client) => client.disconnect(id),
+        }
+    }
+}
+
+/// The devices and what `dcx` needs around them.
 pub(crate) struct App {
-    pub(crate) manager: DeviceManager,
+    pub(crate) manager: Devices,
     pub(crate) wake: Arc<Wake>,
     pub(crate) clock: Clock,
     /// Every frame, for `dcx record`.
@@ -66,6 +101,12 @@ impl App {
         let repaint_wake = Arc::clone(&wake);
         let repaint: Repaint = Arc::new(move || repaint_wake.notify());
         let clock = Clock::system();
+        if asks_the_app(cli)
+            && let Some(client) =
+                Client::find(Arc::clone(&repaint)).map_err(|e| Failure::new(1, e.to_string()))?
+        {
+            return Self::running(client, wake, clock);
+        }
         let key =
             load_or_create_id_key(&data_dir()?).map_err(|e| Failure::new(1, e.to_string()))?;
         let dropped = Arc::new(AtomicUsize::new(0));
@@ -97,17 +138,14 @@ impl App {
         } else {
             start_replay(replay, clock.clone(), repaint, config)?
         };
-        manager
-            .listed()
-            .wait()
-            .map_err(|e| Failure::new(1, format!("Cannot list paired Bluetooth devices: {e}")))?;
+        manager.listed().wait().map_err(|e| listing_failure(&e))?;
         let recorded_from = if replay.is_empty() {
             RecordedFrom::Device
         } else {
             RecordedFrom::Replay
         };
         Ok(Self {
-            manager,
+            manager: Devices::Own(manager),
             wake,
             clock,
             frames,
@@ -116,14 +154,45 @@ impl App {
         })
     }
 
+    /// Uses the running app once it has sent every device.
+    fn running(client: Client, wake: Arc<Wake>, clock: Clock) -> Result<Self, Failure> {
+        client.listed().wait().map_err(|e| listing_failure(&e))?;
+        Ok(Self {
+            manager: Devices::Running(client),
+            wake,
+            clock,
+            frames: None,
+            dropped: Arc::default(),
+            recorded_from: RecordedFrom::Device,
+        })
+    }
+
+    /// This process's own device manager, for what the running app is never asked to do.
+    pub(crate) fn own(&self) -> Result<&DeviceManager, Failure> {
+        match &self.manager {
+            Devices::Own(manager) => Ok(manager),
+            Devices::Running(_) => Err(Failure::new(1, "Close Device Center and try again.")),
+        }
+    }
+
+    /// An error once the running app has closed: nothing it sent is current any more.
+    pub(crate) fn still_there(&self) -> Result<(), Failure> {
+        match &self.manager {
+            Devices::Running(client) if client.closed() => {
+                Err(Failure::new(1, "Device Center was closed. Try again."))
+            }
+            Devices::Own(_) | Devices::Running(_) => Ok(()),
+        }
+    }
+
     /// Every device as the CLI shows it: a silent device's readings are stale as of its last
     /// frame ([`DeviceSnapshot::shown`]), never live.
     pub(crate) fn devices(&self) -> Vec<DeviceSnapshot> {
-        self.manager
-            .devices()
-            .iter()
-            .map(DeviceSnapshot::shown)
-            .collect()
+        let devices = match &self.manager {
+            Devices::Own(manager) => manager.devices(),
+            Devices::Running(client) => client.devices(),
+        };
+        devices.iter().map(DeviceSnapshot::shown).collect()
     }
 
     /// The device's snapshot now, if it is still listed.
@@ -145,7 +214,7 @@ impl App {
                 return (devices, true);
             }
             let left = deadline.map_or(limit, |d| d.saturating_duration_since(Instant::now()));
-            if left.is_zero() {
+            if left.is_zero() || self.still_there().is_err() {
                 return (devices, false);
             }
             self.wake.wait(left);
@@ -155,9 +224,36 @@ impl App {
     /// Closes every link (rule D4) and stops the manager. Returns the frame queue (for `dcx
     /// record` to take the last frames) and how many frames it could not hold.
     pub(crate) fn stop(self) -> (Option<Receiver<FrameRecord>>, usize) {
-        let _ = self.manager.shutdown().wait();
+        match self.manager {
+            Devices::Own(manager) => drop(manager.shutdown().wait()),
+            // The app keeps its links.
+            Devices::Running(client) => drop(client),
+        }
         (self.frames, self.dropped.load(Ordering::Relaxed))
     }
+}
+
+fn listing_failure(e: &ApiError) -> Failure {
+    Failure::new(1, format!("Cannot list paired Bluetooth devices: {e}"))
+}
+
+/// Whether the command is one a running app can answer. Replayed devices are never the app's, and
+/// raw frames, scanning and pairing do not go through it.
+fn asks_the_app(cli: &Cli) -> bool {
+    #[cfg(feature = "replay")]
+    if !cli.replay.is_empty() {
+        return false;
+    }
+    let answers = match &cli.command {
+        Command::List
+        | Command::Status { .. }
+        | Command::Set { .. }
+        | Command::Connect { .. }
+        | Command::Disconnect { .. }
+        | Command::Watch { .. } => true,
+        Command::Scan { .. } | Command::Pair { .. } | Command::Record { .. } => false,
+    };
+    answers && !cli.trace_frames
 }
 
 fn frame_sink(
@@ -376,7 +472,7 @@ mod tests {
             ManagerConfig::new([7; 32]),
         );
         App {
-            manager,
+            manager: Devices::Own(manager),
             wake,
             clock,
             frames: None,

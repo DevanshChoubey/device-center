@@ -199,7 +199,7 @@ impl BatteryKind {
 }
 
 /// Listening mode (noise control).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ListeningMode {
     /// Noise cancelling on.
     NoiseCancelling,
@@ -212,7 +212,7 @@ pub enum ListeningMode {
 }
 
 /// A noise-control / ambient-sound setting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NcAsmSetting {
     /// The listening mode.
     pub mode: ListeningMode,
@@ -223,7 +223,7 @@ pub struct NcAsmSetting {
 }
 
 /// Speak-to-chat microphone sensitivity. Open set: unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Speak2ChatSensitivity {
     /// Automatic.
     Auto,
@@ -258,7 +258,7 @@ impl Speak2ChatSensitivity {
 }
 
 /// How long speak-to-chat waits before ending. Open set: unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Speak2ChatTimeout {
     /// Short.
     Short,
@@ -297,7 +297,7 @@ impl Speak2ChatTimeout {
 }
 
 /// Speak-to-chat configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SpeakToChatConfig {
     /// Microphone sensitivity.
     pub sensitivity: Speak2ChatSensitivity,
@@ -306,7 +306,7 @@ pub struct SpeakToChatConfig {
 }
 
 /// Idle time before the device powers off on its own. Open set: unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PowerOffTime {
     /// After 5 minutes.
     Min5,
@@ -346,7 +346,7 @@ impl PowerOffTime {
 
 /// Automatic power off. Which variants exist depends on the model: `WhenTakenOff` on models
 /// without timed power off, `After` on models with it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AutoPowerOff {
     /// Never powers off on its own.
     Off,
@@ -357,7 +357,7 @@ pub enum AutoPowerOff {
 }
 
 /// Equalizer preset. Open set: firmware may add presets, so unknown codes are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EqPreset {
     /// Flat (`0x00`).
     Off,

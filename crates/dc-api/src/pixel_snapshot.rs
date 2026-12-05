@@ -20,7 +20,7 @@ use crate::session::reading::{time_out, update};
 
 /// What a Pixel Buds device's EQ is set to, as a name. The six static presets are bands the app
 /// can write; `LastSaved` and `Custom` are only ever derived (`Custom` is written with bands).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PixelEqPreset {
     /// Flat.
     Default,
@@ -62,7 +62,7 @@ impl PixelEqPreset {
 ///
 /// Every reading says why it has no value when it has none (rule A1). A setting that can be
 /// changed is a [`WriteState`]: the value shown is the last one the device confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PixelReadings {
     /// The noise mode.
     pub noise_control: Reading<WriteState<AncState>>,
@@ -79,7 +79,7 @@ pub struct PixelReadings {
 }
 
 /// A Pixel Buds setting a front end can ask the device to change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PixelSetting {
     /// Set the noise mode.
     NoiseControl(NoiseMode),

@@ -33,7 +33,7 @@ const EVENT_WAIT: Duration = Duration::from_secs(5);
 const NOT_HERE: &str = "connecting and disconnecting devices is not available on this system";
 
 /// How a connect or disconnect request ended well.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LinkChange {
     /// The OS reported the change.
     Changed,

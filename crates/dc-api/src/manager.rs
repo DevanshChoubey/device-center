@@ -626,10 +626,27 @@ impl DeviceManager {
             .values()
             .map(|e| e.state.borrow().clone())
             .collect();
-        list.sort_by(|a, b| {
-            (a.name.is_none(), &a.name, a.id).cmp(&(b.name.is_none(), &b.name, b.id))
-        });
+        sort(&mut list);
         list
+    }
+
+    /// Another handle to the same manager, which does not end it when dropped.
+    #[cfg(unix)]
+    pub(crate) fn handle(&self) -> Self {
+        Self {
+            shared: Arc::clone(&self.shared),
+            shutdown: None,
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn runtime(&self) -> &Handle {
+        self.shared.runtime()
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn shutdown_signal(&self) -> watch::Receiver<bool> {
+        self.shared.shutdown_signal()
     }
 
     /// Answered `Ok` once the paired devices have been listed for the first time, or with the
@@ -818,8 +835,16 @@ impl DeviceManager {
 /// ticket: every link is closed and every event stream ends.
 impl Drop for DeviceManager {
     fn drop(&mut self) {
-        self.shared.cancel.send_replace(true);
+        // `None`: a second handle, or `shutdown` has cancelled already.
+        if self.shutdown.is_some() {
+            self.shared.cancel.send_replace(true);
+        }
     }
+}
+
+/// The order front ends list devices in; see [`DeviceManager::devices`].
+pub(crate) fn sort(list: &mut [DeviceSnapshot]) {
+    list.sort_by(|a, b| (a.name.is_none(), &a.name, a.id).cmp(&(b.name.is_none(), &b.name, b.id)));
 }
 
 /// The session a request for this device goes to, or why there is none.

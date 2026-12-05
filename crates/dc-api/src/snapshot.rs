@@ -4,6 +4,9 @@ use std::fmt;
 
 pub use crate::gfps_snapshot::{AncState, GfpsReadings, GfpsSetting};
 use crate::pixel_snapshot::{PixelReadings, PixelSetting};
+use dc_core::constants::Constants;
+use serde::de::{Deserialize, Deserializer, Error as _};
+
 use crate::session::galaxy::{Stale, StaleKeepingWrites, visit_galaxy};
 use dc_core::{
     Battery, Brand, DeviceClass, DeviceId, LinkState, Part, PartReading, ReadError, Reading,
@@ -22,7 +25,7 @@ pub use dc_protocol::sony::v1::{
 };
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Equalizer {
     /// The selected preset.
     pub preset: EqPreset,
@@ -35,7 +38,7 @@ pub struct Equalizer {
 /// The Bluetooth address the device reports is deliberately not kept: it is not needed to show
 /// the list and must not reach a log or a front end. The name is personal too, so [`fmt::Debug`]
 /// prints only whether the host is connected and playing.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PairedHost {
     /// The name the device shows for the host.
     pub name: String,
@@ -58,7 +61,7 @@ impl fmt::Debug for PairedHost {
 /// What a front end can do with a device's settings through dc-api today. The device manager
 /// sets it from the model's family; a front end draws a control only where the answer is
 /// [`SettingsSupport::Full`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SettingsSupport {
     /// The settings can be read and written (Sony protocol v1), or the device has none to draw
     /// (a model that is not recognised).
@@ -76,7 +79,7 @@ pub enum SettingsSupport {
 
 /// Whether a connected device has answered recently. The session sets it; see
 /// `session::watchdog` for the timing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Silence {
     /// The device sent a frame within the last 60 s, or has not been silent long enough to ask,
     /// or answered the one status request that followed the silence.
@@ -95,14 +98,15 @@ pub enum Silence {
 /// Every reading carries its freshness or a typed reason it has none (rules A1, A2). A setting
 /// that can be changed is a [`WriteState`]: the value shown is always the last one the device
 /// confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DeviceSnapshot {
     /// Stable device id.
     pub id: DeviceId,
     /// The device's name, if the OS reports one.
     pub name: Option<String>,
     /// The matched model name, if recognised.
-    pub model: Option<&'static str>,
+    #[serde(deserialize_with = "dc_core::constants::optional_text")]
+    pub model: Option<dc_core::constants::Text>,
     /// Kind of device, if recognised.
     pub class: Option<DeviceClass>,
     /// The maker, if the model is recognised.
@@ -110,6 +114,7 @@ pub struct DeviceSnapshot {
     /// The listening modes the model has, in the model's order. Empty when the model is not
     /// recognised or its listening control is not ported. The mode last read is
     /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
+    #[serde(deserialize_with = "listening_modes")]
     pub listening_modes: &'static [ListeningMode],
     /// Where the connection stands.
     pub link: LinkState,
@@ -119,6 +124,7 @@ pub struct DeviceSnapshot {
     /// The battery parts the model reports (left, right, case, or the single battery), in the
     /// model's order. Empty when the model is not recognised. A front end lists every one of
     /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
+    #[serde(deserialize_with = "parts")]
     pub parts: &'static [Part],
     /// Battery per part, in the model's part order. A part appears once it has been read.
     pub battery: Vec<PartReading<Battery>>,
@@ -294,6 +300,21 @@ impl DeviceSnapshot {
     }
 }
 
+static MODES: Constants<[ListeningMode]> = Constants::new();
+static PARTS: Constants<[Part]> = Constants::new();
+
+fn listening_modes<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [ListeningMode], D::Error> {
+    MODES
+        .keep(Deserialize::deserialize(d)?)
+        .ok_or_else(|| D::Error::custom("too many different lists of modes"))
+}
+
+fn parts<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [Part], D::Error> {
+    PARTS
+        .keep(Deserialize::deserialize(d)?)
+        .ok_or_else(|| D::Error::custom("too many different lists of parts"))
+}
+
 /// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
 /// capabilities): noise cancelling unless `noNoiseCancelling`, wind noise reduction if
 /// `windNoiseReduction`, ambient sound, then off. A model without `ambientSoundControl` has no
@@ -312,7 +333,7 @@ pub(crate) fn listening_modes_of(caps: &SonyCaps) -> &'static [ListeningMode] {
 }
 
 /// A setting a front end can ask the device to change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Setting {
     /// Noise control: mode, focus on voice and ambient level.
     Listening(NcAsmSetting),
@@ -349,7 +370,7 @@ pub enum Setting {
 }
 
 /// How a write ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WriteOutcome {
     /// The device reported exactly the requested value.
     Confirmed,

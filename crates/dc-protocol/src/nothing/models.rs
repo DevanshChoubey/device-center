@@ -40,7 +40,7 @@ pub enum BatteryLayout {
 }
 
 /// A noise control mode a model can be in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NoiseMode {
     /// Noise control off.
     Off,
@@ -84,7 +84,7 @@ impl NoiseTable {
 }
 
 /// An equalizer preset a model can have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EqPreset {
     /// Balanced.
     Balanced,

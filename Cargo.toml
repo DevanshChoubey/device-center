@@ -11,6 +11,7 @@ repository = "https://github.com/DevanshChoubey/device-center"
 [workspace.dependencies]
 # Added as crates start using them.
 thiserror = "2"
+serde = { version = "1", features = ["derive"] }
 dc-core = { path = "crates/dc-core" }
 proptest = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
