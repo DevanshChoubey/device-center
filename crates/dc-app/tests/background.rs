@@ -85,6 +85,9 @@ fn script(remote: Remote) -> Script {
         let mut shown = false;
         while !stop2.load(Ordering::SeqCst) {
             for command in remote.commands() {
+                // Recorded before the desktop answers it: the answer can open the window, whose
+                // checks read this log.
+                log2.lock().unwrap().push(command.clone());
                 match &command {
                     Command::ShowTray(_) if !shown => {
                         shown = true;
@@ -95,7 +98,6 @@ fn script(remote: Remote) -> Script {
                     }
                     Command::ShowTray(_) | Command::HideTray | Command::SetLogin(_) => {}
                 }
-                log2.lock().unwrap().push(command);
             }
             if quit_asked.try_recv().is_ok() {
                 let quit = log2.lock().unwrap().iter().rev().find_map(|c| match c {
