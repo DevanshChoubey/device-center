@@ -11,6 +11,7 @@
 mod app;
 mod args;
 mod args_bose;
+mod args_cambridge;
 mod args_galaxy;
 mod args_gfps;
 mod args_nothing;
@@ -22,6 +23,7 @@ mod oppo;
 mod pair;
 mod render;
 mod render_bose;
+mod render_cambridge;
 mod render_galaxy;
 mod render_gfps;
 mod render_nothing;
@@ -356,6 +358,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Bose(change) => change.setting(),
         Change::FastPair { change } => change.setting(),
         Change::Oppo { change } => Ok(change.setting()),
+        Change::Cambridge { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -451,6 +454,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Oppo(oppo) => match &s.oppo {
             Some(readings) => render_oppo::confirmed_value(readings, oppo),
             None => Err("the device has no OPPO readings".to_owned()),
+        },
+        Setting::Cambridge(cambridge) => match &s.cambridge {
+            Some(readings) => render_cambridge::confirmed_value(readings, cambridge),
+            None => Err("the device has no Cambridge Audio readings".to_owned()),
         },
     };
     match shown {

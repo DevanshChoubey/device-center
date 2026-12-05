@@ -321,7 +321,8 @@ impl Session {
             | Setting::Soundcore(_)
             | Setting::Bose(_)
             | Setting::Gfps(_)
-            | Setting::Oppo(_) => {
+            | Setting::Oppo(_)
+            | Setting::Cambridge(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: self.model.name,

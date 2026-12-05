@@ -19,6 +19,7 @@ pub mod bose {
     };
 }
 
+pub mod cambridge;
 mod confirm;
 pub mod control;
 mod device_id;

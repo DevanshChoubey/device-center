@@ -68,5 +68,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "cambridge_frame"
+path = "fuzz_targets/cambridge_frame.rs"
+test = false
+doc = false
+bench = false
+
 # Not a member of the main workspace.
 [workspace]

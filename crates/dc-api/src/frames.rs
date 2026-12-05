@@ -25,12 +25,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use dc_core::DeviceId;
 use dc_protocol::bose::models::{BoseMatch, match_bose};
 use dc_protocol::bose::scrub::BoseScrubber;
+use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
+use dc_protocol::cambridge::scrub::CambridgeScrubber;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
 use dc_protocol::model::{
-    DeviceFacts, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID, SONY_V1_UUID, SONY_V2_UUID,
+    DeviceFacts, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
 };
 use dc_protocol::nothing::models::NOTHING_UUID;
 use dc_protocol::nothing::scrub::NothingScrubber;
@@ -265,6 +267,8 @@ pub(crate) struct Tap {
     /// The address of every paired device that matches a Bose model, never removed (same
     /// reasoning as the Galaxy map): Bose connects on the generic SPP UUID too.
     bose: Arc<Mutex<HashSet<BtAddr>>>,
+    /// The same for every paired Melomania A100, which also connects on the SPP UUID.
+    cambridge: Arc<Mutex<HashSet<BtAddr>>>,
 }
 
 impl Tap {
@@ -277,6 +281,7 @@ impl Tap {
             names: Arc::new(Mutex::new(Vec::new())),
             galaxy: Arc::new(Mutex::new(HashMap::new())),
             bose: Arc::new(Mutex::new(HashSet::new())),
+            cambridge: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -312,6 +317,15 @@ impl Tap {
     }
 }
 
+/// What a paired device says about being a Melomania A100; the manager and the tap both ask here.
+pub(crate) fn cambridge_of(device: &PairedDevice) -> Option<CambridgeMatch> {
+    match_cambridge(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 /// The Galaxy model a paired device matches, if any. The one place the facts of a device are
 /// turned into the "is this a Galaxy device" decision: the device manager (which opens the
 /// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
@@ -340,6 +354,7 @@ impl Transport for Tap {
         let names = Arc::clone(&self.names);
         let galaxy = Arc::clone(&self.galaxy);
         let bose = Arc::clone(&self.bose);
+        let cambridge = Arc::clone(&self.cambridge);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -369,6 +384,13 @@ impl Transport for Tap {
                 }
             }
             drop(bose_addrs);
+            let a100s = devices
+                .iter()
+                .filter(|d| cambridge_of(d) == Some(CambridgeMatch::A100));
+            cambridge
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(a100s.map(|d| d.addr));
             Ok(devices)
         })
     }
@@ -397,6 +419,11 @@ impl Transport for Tap {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .contains(&addr);
+                let is_cambridge = self
+                    .cambridge
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&addr);
                 let LinkProfile::Rfcomm { service } = profile;
                 // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
                 // family's or the model's own), so it decides before the Galaxy and Sony checks.
@@ -415,6 +442,9 @@ impl Transport for Tap {
                     }
                     None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
                     None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
+                    None if is_cambridge && service == SPP_UUID => {
+                        TapScrubber::Cambridge(CambridgeScrubber::new())
+                    }
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
                     None => TapScrubber::Sony(Scrubber::unframed(rules)),
@@ -480,6 +510,8 @@ enum TapScrubber {
     Gfps(GfpsScrubber),
     /// OPPO-family earbuds (`OnePlus`, Realme) frames.
     Oppo(OppoScrubber),
+    /// Melomania A100 frames.
+    Cambridge(CambridgeScrubber),
 }
 
 impl TapScrubber {
@@ -493,6 +525,7 @@ impl TapScrubber {
             TapScrubber::Bose(s) => s.push(bytes),
             TapScrubber::Gfps(s) => s.push(bytes),
             TapScrubber::Oppo(s) => s.push(bytes),
+            TapScrubber::Cambridge(s) => s.push(bytes),
         }
     }
 
@@ -506,6 +539,7 @@ impl TapScrubber {
             TapScrubber::Bose(s) => s.finish(),
             TapScrubber::Gfps(s) => s.finish(),
             TapScrubber::Oppo(s) => s.finish(),
+            TapScrubber::Cambridge(s) => s.finish(),
         }
     }
 }

@@ -35,6 +35,8 @@ const FEATURE_BOSE: &str = "Bose settings";
 const FEATURE_GFPS: &str = "Fast Pair settings";
 /// The feature named when a Sony session is asked for an OPPO-family setting.
 const FEATURE_OPPO: &str = "OPPO-family settings";
+/// The feature named when a Sony session is asked for a Cambridge Audio setting.
+const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -64,6 +66,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Bose(_) => FEATURE_BOSE,
         Setting::Gfps(_) => FEATURE_GFPS,
         Setting::Oppo(_) => FEATURE_OPPO,
+        Setting::Cambridge(_) => FEATURE_CAMBRIDGE,
     }
 }
 
@@ -270,6 +273,7 @@ impl Session {
             // Fast Pair settings belong to a Fast Pair session.
             Setting::Gfps(_) => Err(self.not_on_model(FEATURE_GFPS)),
             Setting::Oppo(_) => Err(self.not_on_model(FEATURE_OPPO)),
+            Setting::Cambridge(_) => Err(self.not_on_model(FEATURE_CAMBRIDGE)),
         }
     }
 

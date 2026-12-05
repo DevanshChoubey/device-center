@@ -322,6 +322,7 @@ fn refusal_for<'a>(
         Setting::Galaxy(_)
         | Setting::Pixel(_)
         | Setting::Oppo(_)
+        | Setting::Cambridge(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)

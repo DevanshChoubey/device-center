@@ -242,7 +242,8 @@ impl Session {
             | Setting::Soundcore(_)
             | Setting::Bose(_)
             | Setting::Pixel(_)
-            | Setting::Oppo(_) => {
+            | Setting::Oppo(_)
+            | Setting::Cambridge(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: MODEL_LABEL,
