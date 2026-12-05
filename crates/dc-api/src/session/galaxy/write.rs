@@ -47,6 +47,8 @@ const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 const FEATURE_GFPS: &str = "Fast Pair settings";
 /// The feature named when a Galaxy session is asked for an OPPO-family setting.
 const FEATURE_OPPO: &str = "OPPO-family settings";
+/// The feature named when a Galaxy session is asked for a Cambridge Audio setting.
+const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -478,6 +480,12 @@ impl Session {
             Setting::Oppo(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OPPO,
+                    model: self.model.name,
+                });
+            }
+            Setting::Cambridge(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_CAMBRIDGE,
                     model: self.model.name,
                 });
             }

@@ -40,6 +40,7 @@ use std::time::Duration;
 
 use dc_core::Clock;
 use dc_protocol::bose::models::BOSE_MODELS;
+use dc_protocol::cambridge::models::{MODEL as CAMBRIDGE_MODEL, QUALCOMM_UUIDS};
 use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
@@ -224,7 +225,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
             ));
         }
         Some(model) => {
-            if let Some(uuids) = galaxy_uuids(model).or_else(|| oppo_uuids(model)) {
+            if let Some(uuids) = uuids_alone(model) {
                 (uuids, None)
             } else if model == PIXEL_MODEL {
                 (vec![GOOGLE_MAESTRO_UUID], None)
@@ -280,6 +281,15 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         timer: OnceLock::new(),
         probe: None,
     })
+}
+
+/// The services of a model that is recognised without a modalias or a product id.
+fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
+    let cambridge =
+        || (model == CAMBRIDGE_MODEL).then(|| [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat());
+    galaxy_uuids(model)
+        .or_else(|| oppo_uuids(model))
+        .or_else(cambridge)
 }
 
 /// An OPPO-family device is recognised by its service alone; the model is read from the product id

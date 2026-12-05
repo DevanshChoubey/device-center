@@ -312,6 +312,26 @@ async fn oppo_readings() {
     );
 }
 
+// derived-doc: the values are those of the fixture header.
+#[tokio::test(start_paused = true)]
+async fn cambridge_readings() {
+    let r = readings(
+        include_str!("../fixtures/cambridge_a100_init_derived.txt"),
+        500,
+    )
+    .await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control mono",
+    );
+    assert_values(
+        &r,
+        "live",
+        &json!({ "battery_left": { "percent": 98, "charging": false } }),
+    );
+    assert_values(&r, "read", &json!({ "mono": false }));
+}
+
 // derived-upstream: the values are those of the dcx test
 // bose_status_shows_every_reading_with_freshness, derived from boseBudsSocket.js c7d169b.
 #[tokio::test(start_paused = true)]

@@ -44,6 +44,8 @@ pub enum Brand {
     OnePlus,
     /// `Realme` (earbuds that speak the OPPO-family protocol).
     Realme,
+    /// Cambridge Audio.
+    CambridgeAudio,
 }
 
 /// A stable 16-byte device identifier.

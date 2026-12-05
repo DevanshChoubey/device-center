@@ -20,6 +20,9 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   device): `dcx status` shows battery, firmware and settings. Except on the Wireless 3, `dcx set <device> oppo …`
   changes noise control, the equalizer and switches such as game mode, as far as the model has them, waiting for
   the earbuds to confirm. The app shows the battery and points at `dcx`.
+- Cambridge Audio Melomania A100 (not checked on a real device): `dcx status` shows battery and mono, and
+  `dcx set <device> cambridge …` changes noise control and mono, waiting for the earbuds to confirm. They do not
+  say which noise control mode is on. The app shows the battery and points at `dcx`.
 - Google Pixel Buds, except the A-Series (not checked on a real device): `dcx status` shows battery, firmware,
   noise control, Volume EQ and the equalizer, and `dcx set <device> pixel …` changes the last three, waiting
   for the buds to confirm. The app shows the battery and points at `dcx`.
@@ -40,6 +43,8 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   (`docs/pixel-id-audit.md`).
 - OnePlus and Realme earbuds are sent only commands from a checked list, each confirmed by a source other than
   BudsLink. Ringing, firmware update, unpairing and ear scans are refused (`docs/oppo-id-audit.md`).
+- The Melomania A100 is sent only three commands, each confirmed by a source other than BudsLink
+  (`docs/cambridge-id-audit.md`).
 
 ### Fixed
 

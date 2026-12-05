@@ -12,6 +12,7 @@ use dc_core::{
 use serde_json::{Map, Value, json};
 
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
+use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings};
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
@@ -115,6 +116,7 @@ words! {
     Brand {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
+        CambridgeAudio: "cambridge-audio",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -154,6 +156,9 @@ words! {
     NoiseMode {
         Off: "off", Transparency: "transparency", NoiseCancelling: "noise-cancelling",
         Adaptive: "adaptive",
+    };
+    CambridgeNoise {
+        Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
     PixelEqPreset {
         Default: "default", BassBoost: "bass-boost", BassReducer: "bass-reducer",
@@ -411,6 +416,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         soundcore(&mut r, c);
     } else if let Some(o) = &s.oppo {
         oppo(&mut r, o);
+    } else if let Some(c) = &s.cambridge {
+        cambridge(&mut r, c);
     } else {
         sony(&mut r, s);
     }
@@ -494,6 +501,11 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     r.setting("in_ear_detection", &o.in_ear_detection);
     r.setting("dual_connection", &o.dual_connection);
     r.setting("auto_answer", &o.auto_answer);
+}
+
+fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
+    r.value("noise_control", &c.noise_control);
+    r.setting("mono", &c.mono);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

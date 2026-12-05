@@ -38,6 +38,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Realme | Buds Air 8 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; `dcx` reads its settings and changes none |
 | Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Cambridge Audio | Melomania A100 | 🟡 | — | — | | | not tested on hardware; noise control and mono in `dcx`, not in the app |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -418,6 +419,19 @@ fixture.
   (`docs/oppo-id-audit.md`), but never with this app.
 - Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected. A drop a few
   seconds after connecting would mean that the model wants its time request (`0500`) answered.
+
+## Hardware checklist: Melomania A100 (Linux)
+
+Record firmware, OS, BlueZ version and date. Close the maker's phone app first, run
+`dcx record <id> --out <scratch>/a100.txt`, and commit it as an observed fixture.
+
+- Does `dcx status` show three batteries within 5 s, and mono?
+- Does the battery message come again later on the same connection?
+- Put one earbud in the closed case: which level does it report (`00`, `FF` or the last one)?
+- Does `dcx set <id> cambridge noise-control anc` confirm, and does the sound change? Try all three modes.
+- Change the mode with a touch: is any message sent?
+- Does `dcx set <id> cambridge mono on` confirm within 5 s, and does the sound change?
+- Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
 
 ## Hardware checklist: Linux transport (BlueZ)
 
