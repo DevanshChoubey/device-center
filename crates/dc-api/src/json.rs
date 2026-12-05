@@ -71,7 +71,7 @@ fn identity(s: &DeviceSnapshot) -> Map<String, Value> {
     add("name", s.name.as_ref().map(|n| json!(n)));
     add("model", s.model.map(|m| json!(m)));
     // Only while the system has not read what identifies the device (rule A1).
-    add("identified", (!s.identified).then(|| json!(false)));
+    add("identified", (!s.identified).then_some(Value::Bool(false)));
     add("maker", s.brand.map(|b| b.json()));
     add("kind", s.class.map(|c| c.json()));
     add("link", Some(link(s)));
