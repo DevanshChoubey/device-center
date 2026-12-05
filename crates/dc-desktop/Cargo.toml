@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+dc-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
@@ -20,6 +21,8 @@ tracing.workspace = true
 ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
 # org.freedesktop.Notifications. The same zbus the tree already builds (accesskit), on async-io.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# `pw-dump`'s JSON, for the headset microphone (the version the tree already builds).
+serde_json = "1"
 
 # Windows and macOS (ruling C as revised by the owner, 2026-12-05: every system in the same PR).
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
@@ -27,6 +30,8 @@ zbus = { version = "5.19", default-features = false, features = ["async-io", "bl
 tray-icon = { version = "0.28", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+# The headset microphone (Core Audio, the crate holds the unsafe calls; rule B1).
+dc-desktop-windows.workspace = true
 # Toasts (MIT OR Apache-2.0). Windows only: its macOS backend compiles Objective-C, which the
 # Linux-hosted macOS check cannot build (rule D10); macOS uses `osascript`.
 notify-rust = { version = "4.19", default-features = false }
@@ -37,6 +42,10 @@ winreg = "0.56"
 windows = { version = "0.62.2", features = ["Foundation", "Media_Control"] }
 windows-core = "0.62.2"
 windows-future = "0.3.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The headset microphone (Core Audio, the crate holds the unsafe calls; rule B1).
+dc-desktop-macos.workspace = true
 
 [features]
 # `dc_desktop::fake`: in-memory tray, notifier and login item for front-end tests. Off by default.

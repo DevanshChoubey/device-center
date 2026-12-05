@@ -9,7 +9,7 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 allow-print-in-tests = true
-doc-valid-idents = ["BudsLink", "BlueZ", "WinRT", "IOBluetooth", "RFCOMM", "L2CAP", "D-Bus", "egui", "eframe", "EQ", "ANC", "AirPods", "device-center", ".."]
+doc-valid-idents = ["BudsLink", "BlueZ", "WinRT", "IOBluetooth", "RFCOMM", "L2CAP", "D-Bus", "egui", "eframe", "EQ", "ANC", "AirPods", "WirePlumber", "PipeWire", "PulseAudio", "device-center", ".."]
 # No network (rule D6): `dcx` reaches the app through a Unix socket.
 disallowed-types = [
     "std::net::TcpListener",

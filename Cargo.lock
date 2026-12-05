@@ -1144,6 +1144,8 @@ name = "dc-desktop"
 version = "0.1.7"
 dependencies = [
  "dc-core",
+ "dc-desktop-macos",
+ "dc-desktop-windows",
  "ksni",
  "notify-rust",
  "serde_json",

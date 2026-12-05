@@ -1,0 +1,431 @@
+{
+ "provenance": "observed: pw-dump of PipeWire 1.6.2 with WirePlumber 0.5.13 on Ubuntu (Linux 7.0), one Bluetooth headset connected for music (A2DP, AAC), captured 2026-12-05. Trimmed to the fields Device Center reads; the address is replaced by 02:00:00:00:00:01 and every other device name by a placeholder.",
+ "dump": [
+  {
+   "id": 38,
+   "type": "PipeWire:Interface:Metadata",
+   "props": {
+    "metadata.name": "sm-settings"
+   },
+   "metadata": [
+    {
+     "subject": 0,
+     "key": "bluetooth.use-persistent-storage",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "bluetooth.autoswitch-to-headset-profile",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "device.restore-profile",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "device.restore-routes",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "device.routes.default-sink-volume",
+     "type": "Spa:String:JSON",
+     "value": 0.064
+    },
+    {
+     "subject": 0,
+     "key": "device.routes.default-source-volume",
+     "type": "Spa:String:JSON",
+     "value": 1.0
+    },
+    {
+     "subject": 0,
+     "key": "device.routes.mute-on-alsa-playback-removed",
+     "type": "Spa:String:JSON",
+     "value": false
+    },
+    {
+     "subject": 0,
+     "key": "device.routes.mute-on-bluetooth-playback-removed",
+     "type": "Spa:String:JSON",
+     "value": false
+    },
+    {
+     "subject": 0,
+     "key": "linking.role-based.duck-level",
+     "type": "Spa:String:JSON",
+     "value": 0.3
+    },
+    {
+     "subject": 0,
+     "key": "linking.allow-moving-streams",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "linking.follow-default-target",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "linking.pause-playback",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "monitor.camera-discovery-timeout",
+     "type": "Spa:String:JSON",
+     "value": 1000
+    },
+    {
+     "subject": 0,
+     "key": "monitor.alsa.autodetect-hdmi-channels",
+     "type": "Spa:String:JSON",
+     "value": false
+    },
+    {
+     "subject": 0,
+     "key": "node.features.audio.no-dsp",
+     "type": "Spa:String:JSON",
+     "value": false
+    },
+    {
+     "subject": 0,
+     "key": "node.features.audio.monitor-ports",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "node.features.audio.control-port",
+     "type": "Spa:String:JSON",
+     "value": false
+    },
+    {
+     "subject": 0,
+     "key": "node.features.audio.mono",
+     "type": "Spa:String:JSON",
+     "value": false
+    },
+    {
+     "subject": 0,
+     "key": "node.stream.restore-props",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "node.stream.restore-target",
+     "type": "Spa:String:JSON",
+     "value": true
+    },
+    {
+     "subject": 0,
+     "key": "node.stream.default-playback-volume",
+     "type": "Spa:String:JSON",
+     "value": 1.0
+    },
+    {
+     "subject": 0,
+     "key": "node.stream.default-capture-volume",
+     "type": "Spa:String:JSON",
+     "value": 1.0
+    },
+    {
+     "subject": 0,
+     "key": "node.stream.default-media-role",
+     "type": "Spa:String:JSON",
+     "value": "null"
+    },
+    {
+     "subject": 0,
+     "key": "node.filter.forward-format",
+     "type": "Spa:String:JSON",
+     "value": false
+    },
+    {
+     "subject": 0,
+     "key": "node.restore-default-targets",
+     "type": "Spa:String:JSON",
+     "value": true
+    }
+   ]
+  },
+  {
+   "id": 42,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "media.class": "Audio/Source",
+     "node.name": "alsa_input.1",
+     "node.virtual": true,
+     "object.id": 42
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 34,
+   "type": "PipeWire:Interface:Metadata",
+   "props": {
+    "metadata.name": "default"
+   },
+   "metadata": [
+    {
+     "subject": 0,
+     "key": "default.configured.audio.sink",
+     "type": "Spa:String:JSON",
+     "value": {
+      "name": "bluez_output.02:00:00:00:00:01"
+     }
+    },
+    {
+     "subject": 0,
+     "key": "default.configured.audio.source",
+     "type": "Spa:String:JSON",
+     "value": {
+      "name": "bluez_output.02_00_00_00_00_01.1"
+     }
+    },
+    {
+     "subject": 0,
+     "key": "default.audio.sink",
+     "type": "Spa:String:JSON",
+     "value": {
+      "name": "bluez_output.02:00:00:00:00:01"
+     }
+    },
+    {
+     "subject": 0,
+     "key": "default.audio.source",
+     "type": "Spa:String:JSON",
+     "value": {
+      "name": "bluez_input.02:00:00:00:00:01"
+     }
+    }
+   ]
+  },
+  {
+   "id": 58,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "device.api": "bluez5",
+     "media.class": "Midi/Bridge",
+     "node.name": "bluez_midi.server",
+     "object.id": 58
+    },
+    "params": {
+     "Props": [
+      {}
+     ]
+    }
+   }
+  },
+  {
+   "id": 65,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "device.api": "alsa",
+     "device.id": 57,
+     "media.class": "Audio/Source",
+     "node.name": "alsa_input.2",
+     "object.id": 65
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      },
+      {}
+     ]
+    }
+   }
+  },
+  {
+   "id": 66,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "device.api": "alsa",
+     "device.id": 57,
+     "media.class": "Audio/Source",
+     "node.name": "alsa_input.3",
+     "object.id": 66
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      },
+      {}
+     ]
+    }
+   }
+  },
+  {
+   "id": 134,
+   "type": "PipeWire:Interface:Device",
+   "info": {
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:01",
+     "device.api": "bluez5",
+     "device.name": "bluez_card.02_00_00_00_00_01",
+     "media.class": "Audio/Device",
+     "object.id": 134
+    },
+    "params": {
+     "Profile": [
+      {
+       "index": 131076,
+       "name": "a2dp-sink",
+       "available": "yes"
+      }
+     ],
+     "Route": [
+      {
+       "index": 0,
+       "direction": "Input",
+       "name": "headset-input"
+      },
+      {
+       "index": 1,
+       "direction": "Output",
+       "name": "headset-output"
+      }
+     ],
+     "Props": [
+      {}
+     ]
+    }
+   }
+  },
+  {
+   "id": 132,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "bluez5.loopback": true,
+     "device.id": 134,
+     "media.class": "Audio/Source",
+     "node.name": "bluez_input.02:00:00:00:00:01",
+     "node.virtual": false,
+     "object.id": 132
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 131,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "bluez5.loopback": true,
+     "media.class": "Stream/Input/Audio/Internal",
+     "node.name": "bluez_capture_internal.02:00:00:00:00:01",
+     "node.virtual": true,
+     "object.id": 131
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 111,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "media.class": "Stream/Output/Audio/Internal",
+     "node.name": "bluez_playback_internal.02:00:00:00:00:01",
+     "node.virtual": true,
+     "object.id": 111
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 126,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "device.id": 134,
+     "media.class": "Audio/Sink",
+     "node.name": "bluez_output.02:00:00:00:00:01",
+     "node.virtual": false,
+     "object.id": 126
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 144,
+   "type": "PipeWire:Interface:Node",
+   "info": {
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:01",
+     "api.bluez5.internal": true,
+     "device.api": "bluez5",
+     "device.id": 134,
+     "media.class": "Audio/Sink/Internal",
+     "node.name": "bluez_output.02_00_00_00_00_01.1",
+     "object.id": 144
+    },
+    "params": {
+     "Props": [
+      {
+       "mute": false,
+       "softMute": false
+      },
+      {}
+     ]
+    }
+   }
+  }
+ ]
+}
