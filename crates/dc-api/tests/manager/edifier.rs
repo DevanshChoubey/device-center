@@ -101,3 +101,31 @@ async fn a_failed_open_after_discovery_retries_without_discovering() {
     assert!(opens[0]);
     assert!(opens[1..].iter().all(|d| !d), "{opens:?}");
 }
+
+// Owner ruling after #159: a refusal no retry can change says why and nothing else. Windows and
+// macOS refuse Bluetooth LE links (dc-transport winrt.rs, iobluetooth.rs).
+#[tokio::test(start_paused = true)]
+async fn a_gatt_link_the_system_refuses_says_why_without_a_retry_hint() {
+    const REASON: &str = "Bluetooth LE (GATT) devices are not supported on Windows yet";
+    let scripted = scripted(TransportError::Unsupported { reason: REASON });
+    let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
+    let s = h
+        .first("refused", |s| {
+            matches!(s.link, LinkState::Connected { .. })
+                && matches!(
+                    s.battery.first().map(|p| &p.reading),
+                    Some(Reading::Unsupported { .. })
+                )
+        })
+        .await;
+    let edifier = s.edifier.as_ref().expect("Edifier readings");
+    assert_eq!(why(&s.battery[0].reading), Some(REASON), "{s:?}");
+    assert_eq!(why(&edifier.noise_control), Some(REASON), "{s:?}");
+}
+
+fn why<T>(reading: &Reading<T>) -> Option<&str> {
+    match reading {
+        Reading::Unsupported { reason } => Some(reason),
+        Reading::Value { .. } | Reading::Error(_) => None,
+    }
+}

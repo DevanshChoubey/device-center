@@ -139,7 +139,8 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **W-13 L2CAP and GATT devices** (optional, only with AirPods, Beats or Edifier earbuds paired
   here). The card and `dcx status` show "L2CAP not available on Windows" (AirPods, Beats) or
   "Bluetooth LE (GATT) devices are not supported on Windows yet" (Edifier) on every reading,
-  never a battery and never "not connected" while Windows lists the device connected.
+  with nothing after it (no "switch the headphones off and on": a retry cannot change it), never
+  a battery and never "not connected" while Windows lists the device connected.
 - **W-10 Forget** (optional, sensitive; you will have to pair again).
   - In the app, open the headphones page › Forget. The dialog names the device and model;
     confirm.

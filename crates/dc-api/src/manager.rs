@@ -50,7 +50,7 @@ mod supervisor;
 mod table;
 
 pub(crate) use kind::Kind;
-use refusal::{clear_refusals, mark_refused_events_closed, refusal};
+use refusal::{Refusal, clear_refusals, mark_refused_events_closed, refusal};
 use table::relist;
 
 pub use link_change::LinkChange;
@@ -63,7 +63,8 @@ pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
 /// so a reopen never runs in a busy loop (rule D9).
 const MIN_BACKOFF_MS: u64 = 100;
 
-/// Appended to a refusal's reason: how to make device-center try again.
+/// Appended to a refusal's reason when a retry can change it (permission, not an unsupported
+/// link): how to make device-center try again.
 pub const REFUSAL_RETRY_HINT: &str =
     "If this stays after you fix it, switch the headphones off and on to try again.";
 
@@ -180,8 +181,8 @@ pub(crate) enum Control {
     Idle,
     /// Another program holds the channel.
     Busy,
-    /// The OS refused the open; requests are answered `NotSupported` with this reason.
-    Refused(&'static str),
+    /// The OS refused the open; requests are answered `NotSupported` with its reason.
+    Refused(Refusal),
     /// A session runs; requests go here.
     Session(mpsc::Sender<SessionCommand>),
 }
@@ -201,7 +202,7 @@ struct Entry {
     /// neither does a model-match change. A `Connected` event that arrives after the supervisor
     /// ended but before the manager has stored its refusal is lost; it most likely belongs to the
     /// connection just refused.
-    refused: Option<&'static str>,
+    refused: Option<Refusal>,
     /// Connecting and disconnecting it on request.
     link: link_change::LinkRequests,
 }
@@ -649,18 +650,16 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
-            Control::Refused(reason) => Err(ApiError::NotSupported { reason }),
+            Control::Refused(refusal) => Err(ApiError::NotSupported {
+                reason: refusal.reason(),
+            }),
             Control::Idle => Err(ApiError::NotConnected),
         },
     }
 }
 
 /// The supervisor tasks; each ends with its device's id and snapshot channel.
-type Supervisors = JoinSet<(
-    DeviceId,
-    watch::Sender<DeviceSnapshot>,
-    Option<&'static str>,
-)>;
+type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>, Option<Refusal>)>;
 
 /// The manager task: list, react to events and supervisor exits, shut down (also when the
 /// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot

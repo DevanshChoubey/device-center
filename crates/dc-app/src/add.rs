@@ -532,6 +532,7 @@ fn refusal_sentence(e: &ApiError) -> String {
         | ApiError::Transport(_)
         | ApiError::StateUnknown { .. }
         | ApiError::TooManyRequests
+        | ApiError::PermissionDenied
         | ApiError::NotSupported { .. }
         | ApiError::ConnectFailed
         | ApiError::LinkNotConfirmed { .. }

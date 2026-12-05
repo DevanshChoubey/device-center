@@ -29,8 +29,8 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   come at 20%, 10% and 5% per part, only from a current reading, and once per level until the part charges. Open at
   login writes an autostart entry that starts the app in the tray, and the switch shows what the system reports.
   All three can be turned off in Settings. A Linux desktop with no tray or no notification service is named as such.
-  On Windows and macOS, closing to the tray hides the window; their low-battery alerts wait for device connections
-  there, which are not in this release.
+  On Windows and macOS, closing to the tray hides the window. Low-battery alerts there come from the battery readings
+  of devices on an RFCOMM link, which device-center now reads on both systems (not checked on a real device yet).
 
 - Connect and Disconnect in the app. A lost or not-connected device has a Connect button on its card and its page;
   a connected one has a Disconnect row above Forget. The app waits for the operating system to report the change and

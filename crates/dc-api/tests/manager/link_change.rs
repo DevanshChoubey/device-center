@@ -263,6 +263,38 @@ async fn a_connect_without_bluetooth_says_whether_it_is_off_or_missing() {
     }
 }
 
+// Owner ruling after #159: a connect or disconnect the system refuses for want of permission is a
+// typed refusal that says how to try again, not a plain Bluetooth error.
+#[tokio::test(start_paused = true)]
+async fn a_connect_or_disconnect_without_permission_says_so_and_how_to_retry() {
+    for connect in [true, false] {
+        let t = scripted();
+        t.inner.set_connected(!connect);
+        *t.link_error.lock().unwrap() = Some(TransportError::PermissionDenied);
+        let mut h = start(t.clone());
+        let s = h.until("listed", |d| d.len() == 1).await.remove(0);
+        let ticket = if connect {
+            h.manager().connect(&s.id)
+        } else {
+            h.manager().disconnect(&s.id)
+        };
+        let answer = answer(&ticket).await;
+        assert_eq!(
+            answer,
+            Err(ApiError::PermissionDenied),
+            "connect: {connect}"
+        );
+        assert_eq!(
+            answer.unwrap_err().to_string(),
+            format!(
+                "{}. {}",
+                dc_transport::PERMISSION_DENIED,
+                dc_api::REFUSAL_RETRY_HINT
+            )
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_system_that_cannot_connect_devices_says_so() {
     let t = scripted();

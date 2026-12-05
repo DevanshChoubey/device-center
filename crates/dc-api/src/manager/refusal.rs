@@ -5,14 +5,43 @@ use dc_core::{LinkState, ReadError, Timestamp};
 use dc_transport::{BtAddr, PERMISSION_DENIED, TransportError};
 
 use super::table::{Listing, os_link};
-use super::{Control, Entry, Shared, supervisor};
+use super::{Control, Entry, REFUSAL_RETRY_HINT, Shared, supervisor};
+
+/// Why the OS refuses to open a device, and whether trying again can change that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// The system cannot open this kind of link (`Unsupported`): no retry changes it.
+    Permanent(&'static str),
+    /// The system refused Bluetooth to device-center (`PermissionDenied`): the user can allow it
+    /// and try again.
+    Permission,
+}
+
+impl Refusal {
+    /// The reason, for the user.
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            Self::Permanent(reason) => reason,
+            Self::Permission => PERMISSION_DENIED,
+        }
+    }
+
+    /// What the device's readings say: the reason, followed by [`REFUSAL_RETRY_HINT`] only when
+    /// a retry can change it (owner ruling after #159).
+    pub(crate) fn text(self) -> String {
+        match self {
+            Self::Permanent(reason) => reason.to_owned(),
+            Self::Permission => format!("{PERMISSION_DENIED} {REFUSAL_RETRY_HINT}"),
+        }
+    }
+}
 
 /// Why the OS refuses to open this device at all, if that is what `error` says. Exhaustive: a new
 /// transport error must be placed here (rule A3).
-pub(super) fn refusal(error: &TransportError) -> Option<&'static str> {
+pub(super) fn refusal(error: &TransportError) -> Option<Refusal> {
     match error {
-        TransportError::Unsupported { reason } => Some(reason),
-        TransportError::PermissionDenied => Some(PERMISSION_DENIED),
+        TransportError::Unsupported { reason } => Some(Refusal::Permanent(reason)),
+        TransportError::PermissionDenied => Some(Refusal::Permission),
         TransportError::AdapterMissing
         | TransportError::AdapterOff
         | TransportError::NotPaired
@@ -76,7 +105,7 @@ impl Entry {
     /// A refused device whose connection can no longer be followed: not connected as of `now`,
     /// every reading saying so. `refused` stays set, so no open happens either.
     pub(super) fn mark_events_closed(&self, session: supervisor::SessionKind, now: Timestamp) {
-        let Some(reason) = self.refused else {
+        let Some(refusal) = self.refused else {
             return;
         };
         self.state.send_if_modified(|s| {
@@ -86,7 +115,7 @@ impl Entry {
                     last_seen: Some(now),
                 };
             }
-            session.refused_events_closed(s, reason);
+            session.refused_events_closed(s, refusal.reason());
             *s != before
         });
     }
