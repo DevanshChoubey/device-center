@@ -15,3 +15,4 @@ pub mod pixel;
 pub mod sony;
 pub mod soundcore;
 pub mod wire;
+pub mod xiaomi;

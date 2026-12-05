@@ -21,6 +21,10 @@ use crate::soundcore::{
     Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings, TransparencyMode, TransportMode,
     VolumeLimit,
 };
+use crate::xiaomi::{
+    EqPreset as XiaomiEqPreset, Gesture as XiaomiGesture, GestureAction as XiaomiAction,
+    GestureKind as XiaomiGestureKind, NoiseControl as XiaomiNoise, XiaomiReadings,
+};
 use crate::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, DeviceSnapshot, EqPreset, Equalizer,
     GalaxyEq, GalaxyReadings, GfpsReadings, ListeningMode, NcAsmSetting, NoiseControl, NoiseCycle,
@@ -116,7 +120,7 @@ words! {
     Brand {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
-        CambridgeAudio: "cambridge-audio",
+        CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -160,6 +164,18 @@ words! {
     CambridgeNoise {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
+    XiaomiNoise {
+        Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
+    } Unknown;
+    XiaomiEqPreset {
+        Standard: "standard", Voice: "voice", Bass: "bass", Treble: "treble",
+        BoostVolume: "boost-volume", Custom: "custom",
+    } Unknown;
+    XiaomiAction {
+        PlayPause: "play-pause", Previous: "previous-track", Next: "next-track",
+        VolumeUp: "volume-up", VolumeDown: "volume-down", NoAction: "none",
+    } Unknown;
+    XiaomiGestureKind { Single: "single-tap", Double: "double-tap", Triple: "triple-tap", Hold: "touch-and-hold" };
     PixelEqPreset {
         Default: "default", BassBoost: "bass-boost", BassReducer: "bass-reducer",
         Balanced: "balanced", VocalBoost: "vocal-boost", Clarity: "clarity",
@@ -282,6 +298,9 @@ values! {
         EqState::HearId { kind, .. } => json!({ "hear_id": kind.json() }),
     };
     Gesture: |v| v.action.json();
+    XiaomiGesture: |v| json!({
+        "gesture": v.kind.json(), "left": v.left.json(), "right": v.right.json(),
+    });
     crate::soundcore::CycleSet: |v| json!({
         "noise_cancelling": v.noise_cancelling, "transparency": v.transparency,
         "normal": v.normal,
@@ -418,6 +437,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         oppo(&mut r, o);
     } else if let Some(c) = &s.cambridge {
         cambridge(&mut r, c);
+    } else if let Some(x) = &s.xiaomi {
+        xiaomi(&mut r, x);
     } else {
         sony(&mut r, s);
     }
@@ -506,6 +527,13 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
 fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
     r.value("noise_control", &c.noise_control);
     r.setting("mono", &c.mono);
+}
+
+fn xiaomi(r: &mut Readings, x: &XiaomiReadings) {
+    r.value("noise_control", &x.noise_control);
+    r.setting("equalizer", &x.eq_preset);
+    r.setting("low_latency", &x.low_latency);
+    r.setting("gestures", &x.gestures);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

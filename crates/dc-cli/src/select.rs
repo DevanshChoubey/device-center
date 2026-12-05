@@ -97,6 +97,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && bose_settled(s)
                 && oppo_settled(s)
                 && !s.cambridge.as_ref().is_some_and(|c| waiting(&c.mono))
+                && xiaomi_settled(s)
         }
     }
 }
@@ -269,6 +270,17 @@ fn soundcore_pending(s: &DeviceSnapshot) -> bool {
 }
 /// Whether every OPPO-family reading has this link's answer (a device without them has none to
 /// wait for).
+/// Whether connected Xiaomi earbuds have answered every setting their model reads on this link.
+fn xiaomi_settled(s: &DeviceSnapshot) -> bool {
+    let Some(x) = &s.xiaomi else {
+        return true;
+    };
+    !(waiting(&x.noise_control)
+        || waiting(&x.eq_preset)
+        || waiting(&x.low_latency)
+        || waiting(&x.gestures))
+}
+
 fn oppo_settled(s: &DeviceSnapshot) -> bool {
     let Some(o) = &s.oppo else {
         return true;
@@ -337,6 +349,9 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || bose_pending(s)
         || oppo_pending(s)
         || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
+        || s.xiaomi.as_ref().is_some_and(|x| {
+            pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
+        })
         || s.pixel
             .as_ref()
             .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))

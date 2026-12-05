@@ -152,7 +152,8 @@ impl Session {
             | Setting::Gfps(_)
             | Setting::Pixel(_)
             | Setting::Oppo(_)
-            | Setting::Cambridge(_) => {
+            | Setting::Cambridge(_)
+            | Setting::Xiaomi(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;
             }

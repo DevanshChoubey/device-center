@@ -17,6 +17,7 @@ mod args_gfps;
 mod args_nothing;
 mod args_pixel;
 mod args_soundcore;
+mod args_xiaomi;
 mod connect;
 mod follow;
 mod oppo;
@@ -30,6 +31,7 @@ mod render_nothing;
 mod render_oppo;
 mod render_pixel;
 mod render_soundcore;
+mod render_xiaomi;
 mod select;
 
 use std::fmt::Write as _;
@@ -359,6 +361,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::FastPair { change } => change.setting(),
         Change::Oppo { change } => Ok(change.setting()),
         Change::Cambridge { change } => Ok(change.setting()),
+        Change::Xiaomi { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -458,6 +461,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Cambridge(cambridge) => match &s.cambridge {
             Some(readings) => render_cambridge::confirmed_value(readings, cambridge),
             None => Err("the device has no Cambridge Audio readings".to_owned()),
+        },
+        Setting::Xiaomi(xiaomi) => match &s.xiaomi {
+            Some(readings) => render_xiaomi::confirmed_value(readings, xiaomi),
+            None => Err("the device has no Xiaomi readings".to_owned()),
         },
     };
     match shown {

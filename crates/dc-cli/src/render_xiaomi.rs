@@ -1,0 +1,104 @@
+//! What `dcx` prints for the readings of Xiaomi and Redmi earbuds: every value with its
+//! freshness, or a dash and the reason it has none (rules A1, A2).
+
+use dc_api::xiaomi::{
+    EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, Side, XiaomiReadings,
+    XiaomiSetting,
+};
+use dc_core::Freshness;
+
+use crate::render::{reading, switch, unrecognised, write_state};
+
+/// The lines of a status block, as (label, text).
+pub(crate) fn lines(x: &XiaomiReadings) -> Vec<(String, String)> {
+    let mut lines = vec![
+        (
+            "Noise control".to_owned(),
+            reading(&x.noise_control, |v| noise_control(*v)),
+        ),
+        (
+            "EQ preset".to_owned(),
+            reading(&x.eq_preset, |w| write_state(w, |v| eq_preset(*v))),
+        ),
+        (
+            "Low latency".to_owned(),
+            reading(&x.low_latency, |w| write_state(w, |v| switch(*v))),
+        ),
+    ];
+    for kind in GestureKind::ALL {
+        let text = reading(&x.gestures, |w| write_state(w, |g| gesture(g, kind)));
+        lines.push((gesture_label(kind).to_owned(), text));
+    }
+    lines
+}
+
+/// The last value the earbuds reported for the setting asked for, or why there is none.
+pub(crate) fn confirmed_value(
+    x: &XiaomiReadings,
+    setting: XiaomiSetting,
+) -> Result<(String, Freshness), String> {
+    use crate::confirmed;
+    match setting {
+        XiaomiSetting::EqPreset(_) => confirmed(&x.eq_preset, |v| eq_preset(*v)),
+        XiaomiSetting::LowLatency(_) => confirmed(&x.low_latency, |v| switch(*v)),
+        XiaomiSetting::Gesture { kind, side, .. } => confirmed(&x.gestures, |g| {
+            g.iter()
+                .find(|g| g.kind == kind)
+                .map_or_else(|| "not reported".to_owned(), |g| action(g.on(side)))
+        }),
+    }
+}
+
+/// `left: …, right: …` for one gesture, or why the earbuds did not list it.
+fn gesture(gestures: &[Gesture], kind: GestureKind) -> String {
+    match gestures.iter().find(|g| g.kind == kind) {
+        Some(g) => format!(
+            "left {}, right {}",
+            action(g.on(Side::Left)),
+            action(g.on(Side::Right))
+        ),
+        None => "not reported".to_owned(),
+    }
+}
+
+const fn gesture_label(kind: GestureKind) -> &'static str {
+    match kind {
+        GestureKind::Single => "Single tap",
+        GestureKind::Double => "Double tap",
+        GestureKind::Triple => "Triple tap",
+        GestureKind::Hold => "Touch and hold",
+    }
+}
+
+fn action(a: GestureAction) -> String {
+    match a {
+        GestureAction::PlayPause => "play/pause".to_owned(),
+        GestureAction::Previous => "previous track".to_owned(),
+        GestureAction::Next => "next track".to_owned(),
+        GestureAction::VolumeUp => "volume up".to_owned(),
+        GestureAction::VolumeDown => "volume down".to_owned(),
+        GestureAction::NoAction => "none".to_owned(),
+        GestureAction::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+fn noise_control(mode: NoiseControl) -> String {
+    match mode {
+        NoiseControl::Off => "Off".to_owned(),
+        NoiseControl::NoiseCancelling => "Noise Cancelling".to_owned(),
+        NoiseControl::Transparency => "Transparency".to_owned(),
+        NoiseControl::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+fn eq_preset(p: EqPreset) -> String {
+    match p {
+        EqPreset::Standard => "Standard".to_owned(),
+        EqPreset::Voice => "Voice".to_owned(),
+        EqPreset::Bass => "Bass".to_owned(),
+        EqPreset::Treble => "Treble".to_owned(),
+        EqPreset::BoostVolume => "Boost volume".to_owned(),
+        EqPreset::Custom => "Custom".to_owned(),
+        EqPreset::Unknown(raw) => unrecognised(raw),
+    }
+}

@@ -155,7 +155,12 @@ fn replay(paths: &[PathBuf], clock: Clock, repaint: Repaint) -> Result<DeviceMan
         .map(|t| (t.as_str(), ReplayOptions::default()))
         .collect();
     let transport = testing::recorded_many(&devices).map_err(|e| e.to_string())?;
-    DeviceManager::start(transport, clock, repaint, ManagerConfig::new(REPLAY_ID_KEY))
+    // A replayed Xiaomi session must send the recorded handshake challenge.
+    let config = ManagerConfig {
+        xiaomi_challenge: texts.iter().find_map(|t| testing::replay_challenge(t)),
+        ..ManagerConfig::new(REPLAY_ID_KEY)
+    };
+    DeviceManager::start(transport, clock, repaint, config)
         .map_err(|e| format!("device-center could not start: {e}"))
 }
 

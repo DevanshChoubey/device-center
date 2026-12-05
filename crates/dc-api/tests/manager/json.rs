@@ -24,7 +24,14 @@ fn parsed(s: &DeviceSnapshot) -> Value {
 
 /// The readings of a fixture's device `t` ms after it connected, as (state, value) by name.
 async fn readings(fixture: &str, t: u64) -> Value {
-    let h = start(testing::recorded(fixture, ReplayOptions::default()).unwrap());
+    let config = dc_api::ManagerConfig {
+        xiaomi_challenge: testing::replay_challenge(fixture),
+        ..dc_api::ManagerConfig::new([7; 32])
+    };
+    let h = start_with(
+        testing::recorded(fixture, ReplayOptions::default()).unwrap(),
+        config,
+    );
     h.at(t).await;
     let device = parsed(&h.devices()[0]);
     check(&device);
@@ -330,6 +337,43 @@ async fn cambridge_readings() {
         &json!({ "battery_left": { "percent": 98, "charging": false } }),
     );
     assert_values(&r, "read", &json!({ "mono": false }));
+}
+
+// derived-doc: the values are those of the fixture (its target info is OpenXia's frame 293).
+#[tokio::test(start_paused = true)]
+async fn xiaomi_readings() {
+    let r = readings(
+        include_str!("../fixtures/redmi_buds_6_play_init_derived.txt"),
+        500,
+    )
+    .await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control equalizer low_latency \
+         gestures",
+    );
+    assert_values(
+        &r,
+        "live",
+        &json!({
+            "battery_left": { "percent": 100, "charging": false },
+            "battery_right": { "percent": 70, "charging": true },
+        }),
+    );
+    assert_values(
+        &r,
+        "read",
+        &json!({
+            "firmware": "2.0.2.2", "equalizer": "standard", "low_latency": false,
+            "gestures": [
+                { "gesture": "single-tap", "left": "none", "right": "none" },
+                { "gesture": "double-tap", "left": "play-pause", "right": "play-pause" },
+                { "gesture": "triple-tap", "left": "next-track", "right": "previous-track" },
+                { "gesture": "touch-and-hold", "left": "volume-up", "right": "volume-down" },
+            ],
+        }),
+    );
+    assert_eq!(r["noise_control"]["state"], "unsupported");
 }
 
 // derived-upstream: the values are those of the dcx test

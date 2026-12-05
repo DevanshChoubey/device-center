@@ -2,9 +2,10 @@
 
 - Every crate and binary in this repo: AGPL-3.0-or-later (`LICENSE`).
 - Why: device-center ports the device protocols of BudsLink (https://github.com/maniacx/BudsLink),
-  which is GPL-3.0-or-later; the port is a derivative work of BudsLink. Some of the Sony and Nothing
-  protocol code we ported from BudsLink has expressions that trace through BudsLink to projects
-  under AGPL-3.0: Gadgetbridge (https://codeberg.org/Freeyourgadget/Gadgetbridge) for Sony, and
+  which is GPL-3.0-or-later; the port is a derivative work of BudsLink. Some of the Sony, Xiaomi and
+  Nothing protocol code we ported from BudsLink has expressions that trace through BudsLink to
+  projects under AGPL-3.0: Gadgetbridge (https://codeberg.org/Freeyourgadget/Gadgetbridge) for Sony
+  and for Xiaomi and Redmi, and
   ear-web (https://github.com/radiance-project/ear-web) and earctl
   (https://github.com/DaanHessen/earctl) for Nothing. Every front end links that code, so the owner
   chose one licence for the whole work: AGPL-3.0-or-later. Section 13 of GPL-3.0 allows a GPL-3.0

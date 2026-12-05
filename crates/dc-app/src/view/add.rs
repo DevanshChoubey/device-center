@@ -129,7 +129,8 @@ impl Target {
                 | Brand::Soundcore
                 | Brand::OnePlus
                 | Brand::Realme
-                | Brand::CambridgeAudio => ArtKind::Earbuds,
+                | Brand::CambridgeAudio
+                | Brand::Xiaomi => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -145,12 +146,16 @@ impl Target {
             Some(h) if h.support == Support::NotPorted => ToneKind::Neutral,
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
-                // The mock has no tone for these.
-                Brand::Nothing | Brand::Soundcore | Brand::Bose | Brand::Google => {
-                    ToneKind::Neutral
-                }
                 Brand::Sony => ToneKind::Sony,
-                Brand::OnePlus | Brand::Realme | Brand::CambridgeAudio => ToneKind::Neutral,
+                // The mock has no tone for these.
+                Brand::Nothing
+                | Brand::Soundcore
+                | Brand::Bose
+                | Brand::Google
+                | Brand::OnePlus
+                | Brand::Realme
+                | Brand::CambridgeAudio
+                | Brand::Xiaomi => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }

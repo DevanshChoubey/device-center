@@ -17,7 +17,7 @@ fields can appear without it, so ignore what you do not know.
 | --- | --- |
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -105,6 +105,15 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | --- | --- |
 | `noise_control` | Always unsupported: the earbuds do not say which mode is on |
 | `mono` | On or off |
+
+### Xiaomi and Redmi
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `noise-cancelling`, `transparency`, or `{"unknown": n}`; read only |
+| `equalizer` | `standard`, `voice`, `bass`, `treble`, `boost-volume`, `custom`, or `{"unknown": n}` |
+| `low_latency` | On or off |
+| `gestures` | A list of `gesture` (`single-tap`, `double-tap`, `triple-tap`, `touch-and-hold`), `left` and `right` (`play-pause`, `previous-track`, `next-track`, `volume-up`, `volume-down`, `none`, or `{"unknown": n}`) |
 
 ### Nothing and CMF
 

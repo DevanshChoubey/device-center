@@ -37,6 +37,7 @@ use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::soundcore::guard::model_off;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
+use dc_protocol::xiaomi::models::is_xiaomi;
 use dc_transport::{BtAddr, PairedDevice, Transport, TransportError};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -60,6 +61,7 @@ use crate::session::SessionCommand;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::soundcore::soundcore_unreadable;
 use crate::ticket::{Completer, Repaint, Ticket};
+use crate::xiaomi::xiaomi_unreadable;
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod link_change;
@@ -95,6 +97,10 @@ pub struct ManagerConfig {
     /// `dcx --trace-frames` and `dcx record`; see [`frames`](crate::frames)). `None` by default:
     /// raw frames are never logged unless asked for (rule D8).
     pub frames: Option<FrameSink>,
+    /// The challenge a Xiaomi session sends in its handshake. `None` by default: a fresh random
+    /// one on every link. Replays fix it, so the recorded answer matches (see
+    /// [`testing::replay_challenge`](crate::testing::replay_challenge)).
+    pub xiaomi_challenge: Option<[u8; 16]>,
 }
 
 impl ManagerConfig {
@@ -104,6 +110,7 @@ impl ManagerConfig {
             id_key,
             reconnect_backoff_ms: DEFAULT_BACKOFF_MS.to_vec(),
             frames: None,
+            xiaomi_challenge: None,
         }
     }
 
@@ -129,6 +136,10 @@ impl fmt::Debug for ManagerConfig {
             .field("id_key", &"<hidden>")
             .field("reconnect_backoff_ms", &self.reconnect_backoff_ms)
             .field("frames", &self.frames)
+            .field(
+                "xiaomi_challenge",
+                &self.xiaomi_challenge.map(|_| "<fixed>"),
+            )
             .finish()
     }
 }
@@ -177,6 +188,9 @@ pub(crate) enum Kind {
     Oppo { profile: Uuid128 },
     /// A Melomania A100, recognised by its UUIDs and name.
     Cambridge,
+    /// Xiaomi or Redmi earbuds, recognised by their service UUID alone. The model comes from the
+    /// vendor and product id their session reads.
+    Xiaomi,
 }
 
 impl Kind {
@@ -222,6 +236,10 @@ impl Kind {
             Some(CambridgeMatch::A100) => return Self::Cambridge,
             Some(CambridgeMatch::NeedsName) => return Self::NeedsModalias,
             None => {}
+        }
+        // The Xiaomi service wins over the Sony table and so over a Fast Pair match.
+        if is_xiaomi(&facts) {
+            return Self::Xiaomi;
         }
         match match_device(&facts) {
             MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
@@ -278,6 +296,7 @@ impl Kind {
             Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
             Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
             Self::Cambridge => cambridge_unreadable(s, &ReadError::NotConnected),
+            Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -341,6 +360,7 @@ impl Kind {
             }
             Self::Oppo { .. } => oppo_listed(id, name),
             Self::Cambridge => cambridge_listed(id, name),
+            Self::Xiaomi => xiaomi_listed(id, name),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -392,6 +412,21 @@ fn cambridge_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(id, name, Some(MODEL), Some(DeviceClass::Earbuds));
     s.brand = Some(Brand::CambridgeAudio);
     cambridge_unreadable(&mut s, &ReadError::NotConnected);
+    s.settings = SettingsSupport::CliOnly;
+    s
+}
+
+/// The snapshot of Xiaomi or Redmi earbuds when they are first listed. The session fills in the
+/// model from the ids the earbuds report; until then the family label stands in.
+fn xiaomi_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(
+        id,
+        name,
+        Some(crate::xiaomi::FAMILY_LABEL),
+        Some(DeviceClass::Earbuds),
+    );
+    s.brand = Some(Brand::Xiaomi);
+    xiaomi_unreadable(&mut s, &ReadError::NotConnected);
     s.settings = SettingsSupport::CliOnly;
     s
 }
@@ -742,6 +777,7 @@ impl DeviceManager {
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
+                | Kind::Xiaomi
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -891,6 +927,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Pixel(_)
         | Kind::Oppo { .. }
         | Kind::Cambridge
+        | Kind::Xiaomi
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -1161,6 +1198,7 @@ fn session_kind(kind: Kind) -> Option<supervisor::SessionKind> {
         Kind::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
         Kind::Oppo { profile } => SessionKind::Oppo { profile },
         Kind::Cambridge => SessionKind::Cambridge,
+        Kind::Xiaomi => SessionKind::Xiaomi,
         Kind::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
         Kind::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
         Kind::Pixel(model) => SessionKind::Pixel { model },
@@ -1253,6 +1291,8 @@ mod pixel_tests;
 mod cambridge_tests;
 #[cfg(test)]
 mod oppo_tests;
+#[cfg(test)]
+mod xiaomi_tests;
 
 #[cfg(test)]
 mod tests;

@@ -66,6 +66,8 @@ const FEATURE_PIXEL: &str = "Pixel Buds settings";
 const FEATURE_OPPO: &str = "OPPO-family settings";
 /// The feature named when a Nothing session is asked for a Cambridge Audio setting.
 const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
+/// The feature named when this session is asked for a Xiaomi or Redmi setting.
+const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -453,6 +455,7 @@ impl Session {
             Setting::Pixel(_) => return Err(self.not_on_model(FEATURE_PIXEL)),
             Setting::Oppo(_) => return Err(self.not_on_model(FEATURE_OPPO)),
             Setting::Cambridge(_) => return Err(self.not_on_model(FEATURE_CAMBRIDGE)),
+            Setting::Xiaomi(_) => return Err(self.not_on_model(FEATURE_XIAOMI)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

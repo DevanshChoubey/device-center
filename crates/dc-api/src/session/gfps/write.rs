@@ -243,7 +243,8 @@ impl Session {
             | Setting::Bose(_)
             | Setting::Pixel(_)
             | Setting::Oppo(_)
-            | Setting::Cambridge(_) => {
+            | Setting::Cambridge(_)
+            | Setting::Xiaomi(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: MODEL_LABEL,

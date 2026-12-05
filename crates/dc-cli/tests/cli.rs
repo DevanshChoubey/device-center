@@ -1652,6 +1652,58 @@ fn a100_status_and_noise_control() {
     }
 }
 
+// ---- Xiaomi and Redmi ----------------------------------------------------------------------------
+
+/// The official app's handshake with a Redmi Buds 6 Play and its target info (see the fixture
+/// header).
+const SIX_PLAY: &str =
+    include_str!("../../dc-api/tests/fixtures/redmi_buds_6_play_init_derived.txt");
+
+// derived-doc: the values are those of the fixture; the change frames follow the layouts in
+// docs/xiaomi-id-audit.md.
+#[test]
+fn redmi_status_and_a_preset_read_back() {
+    let env = Env::new();
+    let fixture = env.fixture("six.txt", SIX_PLAY);
+    let out = env.run(&["--replay", path(&fixture), "status", "Redmi Buds 6 Play"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "100%"),
+        ("EQ preset", "Standard"),
+        ("Low latency", "Off"),
+        ("Double tap", "left play/pause, right play/pause"),
+        ("Touch and hold", "left volume up, right volume down"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(text.contains("Firmware"), "{text}");
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = ["set", "Redmi Buds 6 Play", "xiaomi", "eq", "bass"];
+    let change = "301 out fe dc ba c4 f2 00 05 04 03 00 07 05 ef\n\
+                  310 in fe dc ba 04 f2 00 02 00 04 ef\n\
+                  310 out fe dc ba c4 f3 00 03 05 00 07 ef\n";
+    for (reply, code, says) in [
+        (
+            "320 in fe dc ba 04 f3 00 06 00 05 03 00 07 05 ef\n",
+            0,
+            "Confirmed",
+        ),
+        // The acknowledgement alone: the earbuds acknowledge what they ignore too.
+        ("", 3, "Not confirmed: still on Standard"),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{SIX_PLAY}{change}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}
+
 #[test]
 fn set_nothing_noise_confirmed() {
     let env = Env::new();
