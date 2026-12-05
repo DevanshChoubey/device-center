@@ -187,6 +187,29 @@ fn one_app_runs_at_a_time_and_the_next_takes_over_after_it() {
     assert!(matches!(claim_scoped(&scope), Claim::Only(_)));
 }
 
+// An instance handle can close after the server has ended: the runtime closes it only once the
+// system has cancelled what was pending on it (run 47567434068). The hook keeps one open that
+// long; the manager may not answer its shutdown until it is closed.
+#[test]
+fn the_next_app_takes_over_even_when_a_handle_closes_late() {
+    let scope = scope();
+    let manager = manager();
+    let listener = listen(&scope);
+    *listener.on_finish.lock().unwrap() = Some(Box::new(|name: &str| {
+        let identity = dc_desktop_windows::pipe::Identity::current().unwrap();
+        let late = dc_desktop_windows::pipe::Instance::create(name, &identity, false).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(late);
+        });
+    }));
+    manager.serve(listener, unseen());
+    manager.listed().wait().unwrap();
+    manager.shutdown().wait().unwrap();
+    let next = claim_scoped(&scope);
+    assert!(matches!(next, Claim::Only(_)), "{next:?}");
+}
+
 #[test]
 fn of_apps_starting_together_one_listens() {
     let scope = scope();

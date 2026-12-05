@@ -62,6 +62,10 @@ pub(super) trait Serving: Send {
     /// A test's pause where the server learns of the shutdown.
     #[cfg(test)]
     fn stopping(&self) {}
+
+    /// A test's pause once the server has ended, before the manager may answer its shutdown.
+    #[cfg(test)]
+    fn finishing(&self) {}
 }
 
 impl DeviceManager {
@@ -85,6 +89,8 @@ impl DeviceManager {
             }
             // An error: no client is answered any more, so none may find the app.
             socket.close();
+            #[cfg(test)]
+            socket.finishing();
         });
         // The manager ends only after this, so the runtime outlives every answer.
         self.add_server(server);

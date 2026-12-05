@@ -34,6 +34,9 @@ pub struct Listener {
     /// Run when the server learns of the shutdown, before it acts on it.
     #[cfg(test)]
     pub(super) on_stop: OnStop,
+    /// Run once the server has ended, before the manager may answer its shutdown.
+    #[cfg(test)]
+    pub(super) on_finish: OnStop,
 }
 
 impl std::fmt::Debug for Listener {
@@ -67,6 +70,8 @@ pub(super) fn claim_scoped(scope: &str) -> Claim {
             name,
             #[cfg(test)]
             on_stop: std::sync::Mutex::new(None),
+            #[cfg(test)]
+            on_finish: std::sync::Mutex::new(None),
         }),
         // The pipe exists: another app has it.
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Claim::AnotherRuns,
@@ -86,6 +91,8 @@ pub(super) struct Socket {
     closing: Option<NamedPipeServer>,
     #[cfg(test)]
     on_stop: OnStop,
+    #[cfg(test)]
+    on_finish: OnStop,
 }
 
 impl Socket {
@@ -101,6 +108,8 @@ impl Socket {
             user,
             #[cfg(test)]
             on_stop,
+            #[cfg(test)]
+            on_finish,
         } = listener;
         Ok(Self {
             next: Some(first.serve()?),
@@ -110,6 +119,8 @@ impl Socket {
             user,
             #[cfg(test)]
             on_stop,
+            #[cfg(test)]
+            on_finish,
         })
     }
 
@@ -179,6 +190,18 @@ impl Serving for Socket {
     fn stopping(&self) {
         let hook = self
             .on_stop
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(hook) = hook {
+            hook(&self.name);
+        }
+    }
+
+    #[cfg(test)]
+    fn finishing(&self) {
+        let hook = self
+            .on_finish
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
