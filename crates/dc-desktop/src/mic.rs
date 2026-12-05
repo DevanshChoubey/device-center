@@ -29,7 +29,7 @@ use dc_core::DeviceId;
 use crate::DesktopError;
 
 #[cfg(target_os = "linux")]
-mod wireplumber;
+pub(crate) mod wireplumber;
 #[cfg(target_os = "linux")]
 pub use wireplumber::WirePlumber;
 
@@ -166,13 +166,13 @@ pub(crate) const CONFIRM_EVERY: Duration = Duration::from_millis(100);
 
 /// Reads until `done` holds, at most `tries` times `every` apart. The confirming reading, or
 /// [`DesktopError::Refused`] naming `what` when it never read back.
-pub(crate) fn confirm(
+pub(crate) fn confirm<R>(
     tries: u32,
     every: Duration,
     what: &str,
-    mut read: impl FnMut() -> Result<MicReading, DesktopError>,
-    done: impl Fn(&MicReading) -> bool,
-) -> Result<MicReading, DesktopError> {
+    mut read: impl FnMut() -> Result<R, DesktopError>,
+    done: impl Fn(&R) -> bool,
+) -> Result<R, DesktopError> {
     for attempt in 0..tries {
         if attempt > 0 {
             std::thread::sleep(every);

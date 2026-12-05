@@ -395,7 +395,10 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>) 
     let (tray, host) = dc_api::desktop::tray::for_this_system(waker.repaint());
     let wake = waker.repaint();
     let hub = DesktopHub::new(
-        Desktop::start(move || Backends::system(login, tray, system_mics()), wake),
+        Desktop::start(
+            move || Backends::system(login, tray, system_mics(), system_codecs()),
+            wake,
+        ),
         now,
     )
     .with_icons(desktop::icon::pictures());
@@ -412,6 +415,20 @@ fn system_mics() -> Option<Box<dyn dc_api::desktop::mic::Microphones>> {
         Ok(key) => dc_api::desktop::mic::for_this_system(dc_api::desktop::mic_ids(key)),
         Err(error) => {
             tracing::warn!(%error, "the headset microphone is not available");
+            None
+        }
+    }
+}
+
+/// The headset codec backend (WirePlumber on Linux, none elsewhere), naming headsets as
+/// [`system_mics`] does. Runs on the desktop thread: it reads the key file.
+fn system_codecs() -> Option<Box<dyn dc_api::desktop::codec::Codecs>> {
+    let key = boot::system_data_dir()
+        .and_then(|dir| dc_api::load_or_create_id_key(&dir).map_err(|e| e.to_string()));
+    match key {
+        Ok(key) => dc_api::desktop::codec::for_this_system(dc_api::desktop::mic_ids(key)),
+        Err(error) => {
+            tracing::warn!(%error, "the headset codec is not available");
             None
         }
     }
