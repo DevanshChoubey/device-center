@@ -1,0 +1,36 @@
+# Repackages the published .deb files. Not submitted to Flathub.
+# Checksums: packaging/published/SHA256SUMS (checked by scripts/package_manifests.py).
+id: io.github.DevanshChoubey.device_center
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+command: device-center
+rename-desktop-file: device-center.desktop
+rename-icon: device-center
+finish-args:
+  # BlueZ hands the app each device connection over D-Bus, so it opens no Bluetooth socket and
+  # needs neither network access nor --allow=bluetooth.
+  - --system-talk-name=org.bluez
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+modules:
+  - name: device-center
+    buildsystem: simple
+    build-commands:
+      - ar p device-center.deb data.tar.xz | tar -xJ --no-same-owner --strip-components=2 -C /app
+      - install -Dm644 io.github.DevanshChoubey.device_center.metainfo.xml -t /app/share/metainfo
+    sources:
+      - type: file
+        only-arches: [x86_64]
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.6/device-center_0.1.6_amd64.deb
+        sha256: 0252b8e2a30be7150254b0b9826c140e715a1845380c8de788e24e46b527b254
+        dest-filename: device-center.deb
+      - type: file
+        only-arches: [aarch64]
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.6/device-center_0.1.6_arm64.deb
+        sha256: ba9d0540a765a30ddc12bc3b69892651e11e5c5e760d876ca25d805b87ba7a95
+        dest-filename: device-center.deb
+      - type: file
+        path: io.github.DevanshChoubey.device_center.metainfo.xml
