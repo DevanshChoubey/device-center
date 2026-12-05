@@ -314,7 +314,12 @@ mod snapshots {
 
     #[test]
     fn settings() {
-        shot("settings", |rig| rig.show(Screen::Settings));
+        shot("settings", |rig| {
+            rig.show(Screen::Settings);
+            // The desktop of the mock's `settings` scene. The fake's other end is dropped: the
+            // picture needs only what it reported.
+            drop(rig.mock_desktop());
+        });
     }
 }
 

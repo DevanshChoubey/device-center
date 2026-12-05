@@ -103,7 +103,7 @@ fn wake_counter() -> (Wake, Arc<AtomicUsize>) {
 #[test]
 fn with_no_backends_every_part_is_not_on_this_system() {
     let (wake, _) = wake_counter();
-    let desktop = Desktop::start(Backends::default(), wake);
+    let desktop = Desktop::start(Backends::default, wake);
     let first = events(&desktop, 2);
     assert_eq!(
         first[0],
@@ -155,7 +155,7 @@ fn it_reports_the_service_and_login_at_start_and_notifies_on_request() {
         tray: None,
     };
     let (wake, woken) = wake_counter();
-    let desktop = Desktop::start(backends, wake);
+    let desktop = Desktop::start(move || backends, wake);
     let first = events(&desktop, 2);
     assert_eq!(first[0], Event::Notifier(Ok(())));
     assert_eq!(
@@ -184,7 +184,7 @@ fn a_login_change_is_reported_as_read_back_not_as_asked() {
         ..Backends::default()
     };
     let (wake, _) = wake_counter();
-    let desktop = Desktop::start(backends, wake);
+    let desktop = Desktop::start(move || backends, wake);
     events(&desktop, 2);
     desktop.send(Command::SetLogin(true));
     assert_eq!(
@@ -212,7 +212,7 @@ fn the_tray_starts_once_then_updates_and_a_failed_start_is_tried_again() {
         ..Backends::default()
     };
     let (wake, _) = wake_counter();
-    let desktop = Desktop::start(backends, wake);
+    let desktop = Desktop::start(move || backends, wake);
     events(&desktop, 2);
     desktop.send(Command::ShowTray(model("a")));
     assert_eq!(
@@ -241,7 +241,7 @@ fn a_tray_click_reaches_the_app_and_wakes_it() {
         ..Backends::default()
     };
     let (wake, woken) = wake_counter();
-    let desktop = Desktop::start(backends, wake);
+    let desktop = Desktop::start(move || backends, wake);
     events(&desktop, 2);
     desktop.send(Command::ShowTray(model("a")));
     events(&desktop, 1);

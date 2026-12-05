@@ -323,7 +323,7 @@ fn default_of<T: Default>() -> T {
 ///
 /// # Errors
 /// The renderer's message when the source is not a valid SVG or the size cannot be allocated.
-fn rasterise(source: &str, side: u32) -> Result<ColorImage, String> {
+pub(crate) fn rasterise(source: &str, side: u32) -> Result<ColorImage, String> {
     egui_extras::image::load_svg_bytes_with_size(
         source.as_bytes(),
         SizeHint::Size {

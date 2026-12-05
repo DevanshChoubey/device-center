@@ -468,6 +468,36 @@ impl Rig {
             .description()
     }
 
+    /// The line under a row's title: the title's own text carries it (a switch in the row has
+    /// the same name, so [`Rig::description_of`] would find two).
+    ///
+    /// # Panics
+    /// When no plain text, or more than one, has this label.
+    pub fn sub_of(&self, title: &str) -> Option<String> {
+        let mut texts: Vec<_> = self
+            .harness
+            .query_all_by_label(title)
+            .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Label)
+            .collect();
+        assert_eq!(texts.len(), 1, "{title}");
+        texts.pop().and_then(|n| n.accesskit_node().description())
+    }
+
+    /// The top edge of the plain text with this label (a row's title, beside a switch of the
+    /// same name).
+    ///
+    /// # Panics
+    /// When no plain text has this label.
+    pub fn text_top(&self, label: &str) -> f32 {
+        let mut texts: Vec<_> = self
+            .harness
+            .query_all_by_label(label)
+            .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Label)
+            .collect();
+        assert!(!texts.is_empty(), "no text {label}");
+        texts.swap_remove(0).rect().top()
+    }
+
     /// The rig for a state id of `docs/m2-mock-checklist.md`, with every step done.
     ///
     /// # Panics
@@ -725,6 +755,57 @@ impl Rig {
         self.harness.drag_at(at);
         self.settle_spinning();
         self.harness.drop_at(at);
+        self.settle_spinning();
+    }
+
+    /// Puts a fake desktop under the app (`dc_api::desktop::fake`: no thread, no D-Bus, nothing
+    /// shown on this machine), has it report `events`, and draws until idle. The test keeps the
+    /// other end, to see the commands and report more.
+    pub fn use_desktop(
+        &mut self,
+        events: Vec<dc_api::desktop::service::Event>,
+        patient: bool,
+    ) -> dc_api::desktop::fake::Remote {
+        let (desktop, remote) = dc_api::desktop::fake::desktop();
+        let now = std::time::Instant::now();
+        let mut hub = dc_app::desktop::DesktopHub::new(desktop, now);
+        if !patient {
+            hub = hub.without_patience(now);
+        }
+        self.harness.state_mut().core_mut().use_desktop(hub);
+        for event in events {
+            assert!(remote.emit(event));
+        }
+        self.settle_spinning();
+        remote
+    }
+
+    /// The desktop of the mock's `settings` scene: a notification service, open at login on, and
+    /// the tray icon shown.
+    pub fn mock_desktop(&mut self) -> dc_api::desktop::fake::Remote {
+        use dc_api::desktop::login::LoginState;
+        use dc_api::desktop::service::{Event, TrayStatus};
+        self.use_desktop(
+            vec![
+                Event::Notifier(Ok(())),
+                Event::Login {
+                    asked: None,
+                    change: Ok(()),
+                    read: Ok(LoginState::On),
+                },
+                Event::Tray(TrayStatus::Shown),
+            ],
+            true,
+        )
+    }
+
+    /// Reports `event` from the desktop and draws until idle.
+    pub fn desktop_says(
+        &mut self,
+        remote: &dc_api::desktop::fake::Remote,
+        event: dc_api::desktop::service::Event,
+    ) {
+        assert!(remote.emit(event));
         self.settle_spinning();
     }
 
@@ -1391,6 +1472,13 @@ impl Rig {
             return true;
         }
         let core = self.harness.state().core();
+        // Settings' "Waiting for the system to confirm…" turns while open at login waits.
+        if matches!(
+            core.desktop_rows().1,
+            dc_app::desktop::LoginRow::Switch { waiting: true, .. }
+        ) {
+            return true;
+        }
         core.devices().iter().any(|d| {
             core.write_pending(d.id)
                 // The Disconnect row's "Disconnecting…" turns while the OS has not answered.

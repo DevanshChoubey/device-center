@@ -15,6 +15,8 @@ use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::Boot;
+use crate::desktop::DesktopHub;
+use crate::desktop::menu::{self, Click, Facts};
 use crate::forgets::Forgets;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
@@ -47,6 +49,23 @@ pub enum CloseStep {
     Wait,
     /// Close the window now.
     Close,
+}
+
+/// What the tray asks of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowAsk {
+    /// Open the window, or bring it to the front.
+    Open,
+    /// Quit: close the links (rule D4), then end.
+    Quit,
+}
+
+/// What the tray asked of the window and nobody has handled yet, and whether one was Quit.
+#[derive(Debug, Default)]
+struct Asks {
+    pending: Vec<WindowAsk>,
+    /// Quit was asked for: closing the window ends the app, whatever the tray switch says.
+    quitting: bool,
 }
 
 /// A shutdown that was asked for.
@@ -99,6 +118,10 @@ pub struct AppCore {
     pub(crate) settings: Settings,
     /// The hand-off to the system's Bluetooth settings (P0-3).
     bluetooth: Handoff,
+    /// The tray, notifications and open at login (feature 2). It outlives the window.
+    pub(crate) desktop: DesktopHub,
+    /// What the tray asked of the window.
+    asks: Asks,
     clock: Clock,
     tz: TimeZone,
 }
@@ -142,6 +165,10 @@ impl AppCore {
             // No lookup here: the unit tests and the rig never probe the machine, so they draw no
             // button unless they give a target. The app starts the lookup (`with_bluetooth`).
             bluetooth: Handoff::new(Detection::skipped()),
+            // No desktop here either: the tests and the rig never reach the session bus. The app
+            // gives the real one (`with_desktop`); a test gives a fake.
+            desktop: DesktopHub::new(dc_api::desktop::service::Desktop::none(), Instant::now()),
+            asks: Asks::default(),
             clock,
             tz,
         }
@@ -153,6 +180,20 @@ impl AppCore {
     pub fn with_bluetooth(mut self, detection: Detection) -> Self {
         self.bluetooth = Handoff::new(detection);
         self
+    }
+
+    /// The core with the desktop's tray, notifications and open at login.
+    #[must_use]
+    pub fn with_desktop(mut self, desktop: DesktopHub) -> Self {
+        self.desktop = desktop;
+        self
+    }
+
+    /// Replaces the desktop (a test's seam: the rig is built before it knows which desktop the
+    /// test wants).
+    #[cfg(feature = "test-seams")]
+    pub fn use_desktop(&mut self, desktop: DesktopHub) {
+        self.desktop = desktop;
     }
 
     /// Replaces the Bluetooth settings hand-off with one over `detection` (a test's seam: the rig
@@ -238,15 +279,147 @@ impl AppCore {
         if changed {
             self.refresh();
         }
+        let desktop_changed = self.tick_desktop(changed);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
             repaint_after = repaint_after.min(BLUETOOTH_POLL);
         }
+        if let Some(retry) = self.desktop.wake_after(Instant::now()) {
+            repaint_after = repaint_after.min(retry.max(MIN_IDLE));
+        }
         TickOutcome {
-            changed: changed | bluetooth_changed,
+            changed: changed | bluetooth_changed | desktop_changed,
             repaint_after: Some(repaint_after),
         }
+    }
+
+    /// The desktop's part of a tick: its events, the tray's clicks, the alerts when the devices
+    /// changed, and the tray's menu. Returns whether anything to draw changed.
+    fn tick_desktop(&mut self, devices_changed: bool) -> bool {
+        let now = Instant::now();
+        let mut changed = self.desktop.poll(now);
+        changed |= self.handle_tray_clicks();
+        let prefs = self.settings.prefs();
+        if devices_changed {
+            self.desktop
+                .check_alerts(&self.devices, &self.tz, prefs.alerts);
+        }
+        // Once a shutdown has begun the devices are no longer live: the tray shows nothing new.
+        if self.closing.is_none() {
+            let items = menu::items(
+                &Facts {
+                    devices: &self.devices,
+                    write_pending: &|id| self.writes.pending(id),
+                    link_request: &|id| self.link_requests.of(id),
+                },
+                &mut self.desktop.actions,
+            );
+            self.desktop.sync_tray(prefs.tray, items, now);
+        }
+        changed
+    }
+
+    /// Acts on the tray's clicks, checked against the devices as they are now.
+    fn handle_tray_clicks(&mut self) -> bool {
+        let mut changed = false;
+        for event in self.desktop.take_clicks() {
+            let click = menu::click(
+                event,
+                &self.desktop.actions,
+                &Facts {
+                    devices: &self.devices,
+                    write_pending: &|id| self.writes.pending(id),
+                    link_request: &|id| self.link_requests.of(id),
+                },
+            );
+            let Some(click) = click else {
+                continue;
+            };
+            changed = true;
+            match click {
+                Click::Open => self.asks.pending.push(WindowAsk::Open),
+                Click::Settings => {
+                    self.go(Route::Settings);
+                    self.asks.pending.push(WindowAsk::Open);
+                }
+                Click::Device(id) => {
+                    self.go(Route::Device(id));
+                    self.asks.pending.push(WindowAsk::Open);
+                }
+                Click::Quit => {
+                    self.asks.quitting = true;
+                    self.asks.pending.push(WindowAsk::Quit);
+                }
+                Click::Write(id, setting) => {
+                    self.request_write(id, setting);
+                }
+                Click::Link(id, connect) => {
+                    self.request_link(id, connect);
+                }
+            }
+        }
+        changed
+    }
+
+    /// What the tray asked of the window since the last call, oldest first.
+    pub fn take_window_asks(&mut self) -> Vec<WindowAsk> {
+        std::mem::take(&mut self.asks.pending)
+    }
+
+    /// Whether closing the window leaves the app running in the tray: the switch is on, the icon
+    /// is shown, its tray is there, and nobody asked to quit or began a shutdown.
+    pub fn close_keeps_running(&self) -> bool {
+        self.settings.prefs().tray
+            && self.desktop.keeps_running()
+            && !self.asks.quitting
+            && self.closing.is_none()
+    }
+
+    /// Whether the app, running with no window, must open one: the tray failed for good or went
+    /// away, so it would be out of reach (gap G111).
+    pub fn needs_window(&self) -> bool {
+        !self.settings.prefs().tray || self.desktop.needs_window()
+    }
+
+    /// The window closed and the app runs on in the tray. The first time, a notice says so
+    /// (scene `background`).
+    pub fn closed_to_tray(&mut self) {
+        if !self.settings.prefs().told_background {
+            self.desktop.notify(crate::desktop::notice::still_running());
+            self.settings.update(|p| p.told_background = true);
+        }
+    }
+
+    /// The tray switch (Settings): applies at once.
+    pub(crate) fn set_tray(&mut self, on: bool) {
+        self.settings.update(|p| p.tray = on);
+    }
+
+    /// The low-battery alerts switch (Settings): applies at once.
+    pub(crate) fn set_alerts(&mut self, on: bool) {
+        self.settings.update(|p| p.alerts = on);
+    }
+
+    /// The open-at-login switch (Settings): asks the system, which confirms by its read-back.
+    pub(crate) fn set_login(&mut self, on: bool) {
+        self.desktop.set_login(on);
+    }
+
+    /// The tray, login and alerts rows of Settings.
+    pub fn desktop_rows(
+        &self,
+    ) -> (
+        crate::desktop::TrayRow,
+        crate::desktop::LoginRow,
+        crate::desktop::AlertsRow,
+    ) {
+        let prefs = self.settings.prefs();
+        (
+            self.desktop.tray_row(prefs.tray),
+            self.desktop.login_row(),
+            self.desktop.alerts_row(prefs.alerts),
+        )
     }
 
     /// The reason the manager could not start, once it is known.

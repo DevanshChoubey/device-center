@@ -13,7 +13,9 @@ impl DcApp {
     /// own).
     pub fn from_core(core: AppCore) -> Self {
         Self {
-            core,
+            core: crate::CoreSlot::Owned(Box::new(core)),
+            waker: None,
+            closed_to_tray: false,
             closing: false,
             svgs: Svgs::default(),
             // The macOS traffic lights, whatever the OS the tests run on: they are where the
@@ -57,9 +59,7 @@ impl DcApp {
 impl AppCore {
     /// Writes the preferences into `dir`, keeping the ones in use.
     pub fn write_prefs_into(&mut self, dir: std::path::PathBuf) {
-        let prefs = crate::prefs::Prefs {
-            appearance: self.appearance(),
-        };
+        let prefs = self.settings.prefs();
         self.settings = crate::prefs::Settings::new(prefs, Some(dir));
     }
 

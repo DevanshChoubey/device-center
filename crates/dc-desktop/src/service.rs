@@ -85,8 +85,8 @@ pub struct Backends {
 impl Backends {
     /// This system's backends: on Linux the session bus's notification service, the
     /// `StatusNotifierItem` tray and `login` (the caller builds it, so nothing here reads the
-    /// environment); elsewhere none yet. Connecting to the bus may take a moment: call it off the
-    /// UI thread, or before there is a window.
+    /// environment); elsewhere none yet. Connecting to the bus may take a moment: give it to
+    /// [`Desktop::start`], which calls it on the desktop thread.
     #[cfg(target_os = "linux")]
     #[must_use]
     pub fn system(login: Option<crate::login::XdgAutostart>) -> Self {
@@ -125,15 +125,16 @@ impl Desktop {
         }
     }
 
-    /// Starts the desktop thread over `backends`. Returns at once; the thread first reports
-    /// whether there is a notification service and whether the app opens at login.
+    /// Starts the desktop thread over the backends `build` makes there (connecting to the bus
+    /// can take a moment, so it is not done on the caller's thread). Returns at once; the thread
+    /// first reports whether there is a notification service and whether the app opens at login.
     #[must_use]
-    pub fn start(backends: Backends, wake: Wake) -> Self {
+    pub fn start(build: impl FnOnce() -> Backends + Send + 'static, wake: Wake) -> Self {
         let (commands, inbox) = sync_channel(COMMANDS);
         let (outbox, events) = sync_channel(EVENTS);
         let spawned = std::thread::Builder::new()
             .name("dc-desktop".to_owned())
-            .spawn(move || run(backends, &inbox, &outbox, &wake));
+            .spawn(move || run(build(), &inbox, &outbox, &wake));
         match spawned {
             Ok(_) => Self {
                 commands: Some(commands),
@@ -270,7 +271,7 @@ fn tray_sink(outbox: SyncSender<Event>, wake: Wake) -> EventSink {
         move |event| match outbox.try_send(Event::TrayEvent(event)) {
             Ok(()) => wake(),
             Err(TrySendError::Full(_)) => {
-                tracing::warn!("a tray click was dropped: the app is behind")
+                tracing::warn!("a tray click was dropped: the app is behind");
             }
             Err(TrySendError::Disconnected(_)) => {}
         },

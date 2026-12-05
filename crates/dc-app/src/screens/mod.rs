@@ -119,6 +119,12 @@ pub enum Intent {
     /// A choice on Settings > Appearance. The shell applies it at once: it is the app's own
     /// preference, not a device state, so nothing waits for a device.
     SetAppearance(crate::prefs::Appearance),
+    /// The tray switch on Settings: applies at once (only this app keeps it).
+    SetTray(bool),
+    /// The low-battery alerts switch on Settings: applies at once.
+    SetAlerts(bool),
+    /// The open-at-login switch (or its "Try again"): the system confirms by its read-back.
+    SetLogin(bool),
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
     /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or
