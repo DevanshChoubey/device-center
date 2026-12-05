@@ -27,6 +27,10 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   numbers, the wearer's sound exposure, audio switching and firmware update are never asked for
   (`docs/pixel-id-audit.md`).
 
+### Fixed
+
+- Linux: the window now has the ID its desktop file names, so the desktop can show the app's name and icon for it.
+
 ## 0.1.6
 
 ### Added
