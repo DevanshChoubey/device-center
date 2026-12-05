@@ -189,6 +189,8 @@ pub(crate) struct Scripted {
     pub listing_error: Mutex<Option<TransportError>>,
     /// When set, every listing from then on never answers.
     pub listing_hangs: AtomicBool,
+    /// How long each listing takes to arrive after it was read, in milliseconds.
+    pub listing_delay_ms: AtomicU64,
     /// How long each open takes before it answers, in milliseconds.
     pub open_delay_ms: AtomicU64,
     /// How many opens are waiting for their answer now.
@@ -224,6 +226,7 @@ impl Scripted {
             listed: AtomicBool::new(true),
             listing_error: Mutex::new(None),
             listing_hangs: AtomicBool::new(false),
+            listing_delay_ms: AtomicU64::new(0),
             open_delay_ms: AtomicU64::new(0),
             opening: AtomicUsize::new(0),
             link_calls: Mutex::new(Vec::new()),
@@ -272,6 +275,10 @@ impl Transport for Scripted {
             let mut list = self.inner.paired_devices().await?;
             for d in &mut list {
                 d.modalias.clone_from(&self.modalias.lock().unwrap());
+            }
+            let delay = self.listing_delay_ms.load(Ordering::SeqCst);
+            if delay > 0 {
+                tokio::time::sleep(Duration::from_millis(delay)).await;
             }
             Ok(list)
         })

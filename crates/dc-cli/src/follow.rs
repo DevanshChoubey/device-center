@@ -8,10 +8,10 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use dc_api::DeviceSnapshot;
 use dc_api::frames::{
     FrameRecord, RecordedFrom, recording_header_with, recording_line, with_unmasked_warning,
 };
+use dc_api::{DeviceSnapshot, json};
 use dc_core::DeviceId;
 
 use crate::app::{App, on_interrupt};
@@ -114,8 +114,31 @@ impl Recording {
 }
 
 /// `dcx watch`: prints the device's state, then a line for every change, until Ctrl-C.
-pub(crate) fn watch(app: &App, query: &str) -> Result<u8, Failure> {
+pub(crate) fn watch(app: &App, query: &str, json: bool) -> Result<u8, Failure> {
+    if json {
+        return watch_json(app, query);
+    }
     follow(app, query, None)?;
+    Ok(0)
+}
+
+/// `dcx watch --json`: the whole device as one line, now and after every change.
+fn watch_json(app: &App, query: &str) -> Result<u8, Failure> {
+    let interrupted = on_interrupt(std::sync::Arc::clone(&app.wake))?;
+    let id = find(app, query)?.id;
+    let mut last = String::new();
+    while !interrupted.load(Ordering::SeqCst) {
+        let Some(now) = app.device(id) else {
+            say(&json::removed(id))?;
+            break;
+        };
+        let line = json::device(&now);
+        if line != last {
+            say(&line)?;
+            last = line;
+        }
+        app.wake.wait(TICK);
+    }
     Ok(0)
 }
 

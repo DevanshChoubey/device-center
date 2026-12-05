@@ -1,0 +1,150 @@
+# `dcx --json`
+
+`dcx list`, `dcx status <device>` and `dcx watch <device>` print JSON with `--json`. Messages and errors
+go to stderr, and the exit codes are the same as without it.
+
+- `list` prints `{"format": 1, "devices": [...]}`, without readings.
+- `status` prints `{"format": 1, "device": {...}}`.
+- `watch` prints the same object as `status` on one line, now and after every change. When the device is no
+  longer paired it prints `{"format": 1, "removed": "<id>"}` and ends.
+
+`format` changes when something that exists is renamed, removed or changes meaning. New readings, words and
+fields can appear without it, so ignore what you do not know.
+
+## A device
+
+| Field | Meaning |
+| --- | --- |
+| `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
+| `name`, `model` | Text, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, left out when not known |
+| `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
+| `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
+| `readings` | Every reading the device can have, by name |
+
+All times are milliseconds since 1970 (UTC).
+
+## A reading
+
+`state` says what the reading is. Check it before you use `value`.
+
+| `state` | Other fields | Meaning |
+| --- | --- | --- |
+| `live` | `value`, `at_ms` | The device sent it at that time |
+| `read` | `value`, `at_ms` | It was asked for and answered at that time |
+| `stale` | `value`, `at_ms` | The last known value. It has not been current since that time |
+| `unsupported` | `reason` | Not available on this device |
+| `error` | `error`, `message` | There is no value. `error` is a fixed word such as `not-connected`, `not-read-yet`, `not-reported` or `control-channel-busy` |
+
+A setting that is being changed also has `change`, with `requested` and a `state` of `pending` or
+`not-confirmed`. `value` is still the last one the device confirmed.
+
+A code this version does not know is `{"unknown": <code>}`.
+
+```json
+{
+  "battery_left": { "state": "live", "at_ms": 1796432513492, "value": { "percent": 87, "charging": false } },
+  "battery_case": { "state": "error", "error": "not-reported", "message": "the device did not report this part" }
+}
+```
+
+## Readings
+
+Every device has `firmware` (text) and a `battery`, or `battery_left`, `battery_right` and `battery_case`:
+`percent`, and `charging` where the device says. "On or off" below is `true` or `false`. Where a value is an
+object, its fields are listed. A setting the model does not have is `unsupported`.
+
+### Sony, and devices that are not recognised
+
+| Name | Value |
+| --- | --- |
+| `listening` | `mode` (`noise-cancelling`, `ambient`, `wind`, `off`), `ambient_level` (0 to 20), `focus_on_voice` |
+| `equalizer` | `preset` (`off`, `bright`, `excited`, `mellow`, `relaxed`, `vocal`, `treble-boost`, `bass-boost`, `speech`, `manual`, `custom-1`, `custom-2`), `bands` (six, -10 to 10) |
+| `speak_to_chat`, `dsee`, `pause_when_taken_off`, `voice_notifications` | On or off |
+| `speak_to_chat_config` | `sensitivity` (`auto`, `high`, `low`), `duration` (`short`, `standard`, `long`, `off`) |
+| `auto_power_off` | `off`, `when-taken-off`, or `after` (`5-min`, `30-min`, `1-h`, `3-h`) |
+| `paired_devices` | List of `name`, `connected`, `playing` |
+
+### Samsung Galaxy Buds
+
+| Name | Value |
+| --- | --- |
+| `wear_left`, `wear_right` | `in-ear`, `out-of-case`, `in-case`, `in-closed-case`, `not-connected` |
+| `noise_control` | `off`, `noise-cancelling`, `ambient`, `adaptive` |
+| `ambient_level`, `noise_cancelling_level` | Number |
+| `noise_control_cycle` | `left` and `right`, each with `off`, `ambient`, `noise_cancelling` on or off |
+| `conversation_timeout` | `5-s`, `10-s`, `15-s` |
+| `equalizer` | `off`, `bass-boost`, `soft`, `dynamic`, `clear`, `treble-boost` |
+| `stereo_balance` | 0 to 32 |
+| `touch_and_hold` | `left` and `right`: `voice-assistant`, `noise-control`, `volume`, `spotify`, `other` |
+| `ambient_customization` | `enabled`, `left`, `right`, `tone` |
+| `detect_conversations`, `touch_lock`, `sidetone`, `noise_control_with_one_earbud`, `double_tap_volume` | On or off |
+
+### Google Pixel Buds
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `transparency`, `noise-cancelling`, `adaptive`, or `unavailable` (not right now) |
+| `noise_control_modes` | List of the modes that can be set |
+| `volume_eq` | On or off |
+| `equalizer`, `last_saved_equalizer` | `tenths_of_db` (five) |
+| `equalizer_preset` | `default`, `bass-boost`, `bass-reducer`, `balanced`, `vocal-boost`, `clarity`, `last-saved`, `custom` |
+
+### OnePlus and realme
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `transparency`, `adaptive`, `noise-cancelling`, or `noise-cancelling-` with `auto`, `low`, `mid` or `high` |
+| `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass` |
+| `bass_level` | Number, below zero for less bass |
+| `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer` | On or off |
+
+### Nothing and CMF
+
+| Name | Value |
+| --- | --- |
+| `model_id` | Text |
+| `noise_control` | `off`, `transparency`, `noise-cancelling`, or `noise-cancelling-` with `low`, `mid`, `high` or `adaptive` |
+| `equalizer` | `balanced`, `voice`, `more-treble`, `more-bass`, `custom`, `advanced`, `dirac`, `pop`, `rock`, `electronic`, `enhance-vocals`, `classical` |
+| `enhanced_bass` | `enabled`, `level` |
+| `personalised_noise_cancelling`, `low_latency`, `in_ear_detection`, `spatial_audio`, `multipoint` | On or off |
+
+### Soundcore
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `noise-cancelling`, `transparency`, `normal` |
+| `noise_cancelling_type` | `manual`, `adaptive`, `transportation` |
+| `noise_cancelling_level`, `adaptive_level` | Number |
+| `transparency` | `full`, `vocal` |
+| `transport` | `plane`, `train`, `bus`, `car` |
+| `equalizer` | One of `preset` (the name in lower case, such as `bass-booster`, `hip-hop` or `r-and-b`), `tenths_of_db`, or `hear_id` (`test-result`, `custom`, `genre`) |
+| `single_press_left` and so on: `single`, `double`, `triple` or `long`, `left` or `right` | `volume-up`, `volume-down`, `previous-track`, `next-track`, `noise-control`, `voice-assistant`, `play-pause`, `none` |
+| `noise_control_cycle` | `noise_cancelling`, `transparency`, `normal`, each on or off |
+| `auto_power_off` | `off`, or `after_minutes` |
+| `volume_limit` | `enabled`, `db`, `refresh` (`real-time`, `10-s`, `1-min`) |
+| `paired_devices` | List of `name`, `connected` |
+| `wind_noise_reduction`, `environment_detection`, `sound_leak_compensation`, `gaming_mode`, `touch_tone`, `surround_sound`, `auto_play_pause`, `wearing_tone`, `touch_lock`, `low_battery_prompt`, `ldac`, `multipoint` | On or off |
+
+### Bose
+
+| Name | Value |
+| --- | --- |
+| `in_ear_left`, `in_ear_right` | `true` when in the ear |
+| `noise_cancelling` | `off`, `low`, `high` |
+| `noise_cancelling_level` | `level`, `enabled` |
+| `mode` | `index`, and `name` where it is known |
+| `equalizer` | Bass, mid and treble, each with `gain`, `min`, `max` |
+| `spatial_audio` | `off`, `still`, `motion` |
+| `sidetone` | `off`, `low`, `medium`, `high` |
+| `voice_prompts` | `enabled`, `language` (a code such as `en-US`), and `battery_announce` where the device says |
+| `auto_power_off` | `off`, or `after_minutes` |
+| `multipoint`, `auto_answer`, `auto_pause`, `auto_transparency` | On or off |
+
+### Other Google Fast Pair devices
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `transparency`, `adaptive`, `noise-cancelling` |
+| `noise_control_modes` | List of the modes the device offers |
+| `fast_pair_model_id` | Number |

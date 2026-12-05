@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use clap::Parser as _;
 use dc_api::{
-    ApiError, DeviceSnapshot, NcAsmSetting, Setting, Silence, SpeakToChatConfig, WriteOutcome,
+    ApiError, DeviceSnapshot, NcAsmSetting, Setting, Silence, SpeakToChatConfig, WriteOutcome, json,
 };
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 
@@ -96,14 +96,20 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     {
         return Err(Failure::new(USAGE, pair::NEEDS_TERMINAL));
     }
+    if cli.json && !has_json(&cli.command) {
+        return Err(Failure::new(
+            USAGE,
+            "Only `dcx list`, `dcx status` and `dcx watch` can print JSON.",
+        ));
+    }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
-        Command::List => list(&app),
-        Command::Status { device } => status(&app, device),
+        Command::List => list(&app, cli.json),
+        Command::Status { device } => status(&app, device, cli.json),
         Command::Set { device, change } => set(&app, device, change),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
-        Command::Watch { device } => follow::watch(&app, device),
+        Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         // Stops the manager itself, to take the frames flushed as the links close.
@@ -111,6 +117,18 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     };
     app.stop();
     result
+}
+
+fn has_json(command: &Command) -> bool {
+    match command {
+        Command::List | Command::Status { .. } | Command::Watch { .. } => true,
+        Command::Set { .. }
+        | Command::Connect { .. }
+        | Command::Disconnect { .. }
+        | Command::Scan { .. }
+        | Command::Pair { .. }
+        | Command::Record { .. } => false,
+    }
 }
 
 /// Writes one line to stdout.
@@ -128,8 +146,12 @@ fn setting_up(l: LinkState) -> bool {
     }
 }
 
-fn list(app: &App) -> Result<u8, Failure> {
+fn list(app: &App, json: bool) -> Result<u8, Failure> {
     let (devices, _) = app.wait_for(LIST_LIMIT, |d| d.iter().all(|s| !setting_up(s.link)));
+    if json {
+        say(&json::devices(&devices))?;
+        return Ok(0);
+    }
     if devices.is_empty() {
         say("No paired Bluetooth devices.")?;
     }
@@ -187,11 +209,18 @@ fn settle(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
     Ok(s)
 }
 
-fn status(app: &App, query: &str) -> Result<u8, Failure> {
+fn status(app: &App, query: &str, json: bool) -> Result<u8, Failure> {
     let s = settle(app, query)?;
-    say(&render::header(&s))?;
+    if json {
+        say(&json::device(&s))?;
+    } else {
+        say(&render::header(&s))?;
+    }
     if select::busy(&s) {
         return Err(Failure::new(1, render::busy(&s)));
+    }
+    if json {
+        return Ok(0);
     }
     for (label, text) in render::status_lines(&s) {
         say(&render::value_line(&label, &text))?;
