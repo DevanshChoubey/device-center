@@ -2,7 +2,7 @@
 # Builds device-center-<version>-vendor.tar.gz: this project's source at HEAD plus every crate
 # source named in Cargo.lock (`cargo vendor`), with the cargo config that makes
 # dependencies resolve offline (`cargo fetch --offline --locked`) from the unpacked archive. It is
-# the source half of the GPL-3.0 section 6 offer, kept next to the binaries on the release page.
+# the source half of the AGPL-3.0 section 6 offer, kept next to the binaries on the release page.
 #
 # Usage: scripts/package-vendor.sh <version> <out-dir>
 set -euo pipefail

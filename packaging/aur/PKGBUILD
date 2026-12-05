@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc='Desktop app and command line for Bluetooth headphones'
 arch=('x86_64' 'aarch64')
 url='https://github.com/DevanshChoubey/device-center'
-license=('GPL-3.0-or-later')
+license=('AGPL-3.0-or-later')
 depends=('bluez' 'gcc-libs' 'glibc' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'wayland')
 optdepends=('vulkan-driver: draw the window with Vulkan'
             'opengl-driver: draw the window with OpenGL')

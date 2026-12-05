@@ -83,9 +83,10 @@ and any later upstream.
    stubs, `todo!` or commented-out code is merged.
 5. Every `#[allow(...)]` has a `reason = "..."`. Prefer `#[expect(...)]`.
 6. Public items in library crates are documented (`missing_docs`).
-7. Dependencies are checked by `cargo-deny`: permissive, GPL-3.0-compatible licences only (MIT,
-   Apache-2.0, BSD-2/3, ISC, Zlib, Unicode-3.0, MPL-2.0), no known advisories, crates.io sources
-   only. GPL-3.0-or-later is allowed for our own workspace crates, named one by one.
+7. Dependencies are checked by `cargo-deny`: permissive licences compatible with GPL-3.0 and
+   AGPL-3.0 only (MIT, Apache-2.0, BSD-2/3, ISC, Zlib, Unicode-3.0, MPL-2.0), no known advisories,
+   crates.io sources only. AGPL-3.0-or-later is allowed for our own workspace crates, named one by
+   one.
 8. C/C++ dependencies must build on Windows, macOS and Linux in CI with no manual install step
    (vendored/bundled features). On Linux, BlueZ is reached over D-Bus (`bluer` or `zbus`), not
    by linking `libbluetooth`.
@@ -191,9 +192,13 @@ and any later upstream.
 
 ## G. Upstream (BudsLink and later sources)
 
-1. device-center ports BudsLink's device protocols, so the ported code is a derivative work under
-   GPL-3.0-or-later. Every file that contains ported logic starts with a header naming the
-   BudsLink source file(s) and commit it was ported from, and keeps the upstream copyright line.
+1. device-center ports BudsLink's device protocols, so the ported code is a derivative work of
+   BudsLink, which is GPL-3.0-or-later. Some of that code traces through BudsLink to AGPL-3.0
+   projects (Gadgetbridge for Sony, ear-web and earctl for Nothing), so the whole work, every
+   crate and binary, is AGPL-3.0-or-later (`LICENSING.md`). Every file that contains ported logic
+   starts with a header naming the BudsLink source file(s) and commit it was ported from, and
+   keeps the upstream copyright line, which states the upstream file's licence. A ported file
+   with expressions also found in an AGPL-3.0 project adds a line naming it (see `NOTICE`).
 2. Port the behaviour, not the structure. Frame layouts, opcodes, checksums, timeouts and model
    tables are translated faithfully; the Rust structure is ours.
 3. `docs/upstream-sync.md` records the BudsLink commit each brand module was last synced to.
@@ -202,13 +207,14 @@ and any later upstream.
 4. A bug found in upstream behaviour is reported to BudsLink (issue or pull request) and the link
    recorded in `docs/upstream-sync.md`. A local deviation from upstream is listed there with its
    reason until upstream agrees or rejects it.
-5. BudsLink's copyright notice is kept in `NOTICE` and credited in the README.
+5. BudsLink's copyright notice is kept in `NOTICE` and credited in the README, with the AGPL-3.0
+   projects its Sony and Nothing code traces to.
 6. Other device classes (watches, bands, rings) may port from other open-source projects. Before
    the first line is ported from a new upstream, its licence is checked and the owner agrees in
-   writing in `docs/upstream-sync.md`. GPL-3.0-compatible sources only; an AGPL-3.0 source (for
-   example Gadgetbridge) means the affected crates become AGPL-3.0-or-later, which is the
-   owner's decision, made before porting. Each upstream gets its own NOTICE entry and rows in
-   `docs/upstream-sync.md`.
+   writing in `docs/upstream-sync.md`. Sources must be compatible with AGPL-3.0-or-later (for
+   example GPL-3.0 or AGPL-3.0 projects such as Gadgetbridge, or permissive ones); the owner
+   decided on 2026-12-05 that the whole work is AGPL-3.0-or-later. Each upstream gets its own
+   NOTICE entry and rows in `docs/upstream-sync.md`.
 
 ## H. Wire safety
 

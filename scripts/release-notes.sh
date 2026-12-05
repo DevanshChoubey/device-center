@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints the notes of the draft release: the CHANGELOG.md section of the version, then how to
 # install on each platform (and what does not work yet), the unsigned-binaries notes, and where
-# the source is (the GPL-3.0 section 6 offer).
+# the source is (the AGPL-3.0 section 6 offer).
 # Usage: scripts/release-notes.sh <version> <tag> <owner/repo>
 set -euo pipefail
 
@@ -55,7 +55,7 @@ Nothing here is code-signed with a certificate or notarized.
 
 ### Source
 
-These binaries are GPL-3.0-or-later. Their corresponding source is tag \`${tag}\`
+These binaries are AGPL-3.0-or-later. Their corresponding source is tag \`${tag}\`
 (https://github.com/${repo}/tree/${tag}), with every dependency at the version pinned in its
 \`Cargo.lock\` (crates.io; on Linux this includes \`libdbus-sys\`, which holds the libdbus C
 sources). \`device-center-${version}-vendor.tar.gz\`, attached here, holds the project source and

@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.DevanshChoubey.device_center</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-or-later</project_license>
+  <project_license>AGPL-3.0-or-later</project_license>
   <name>Device Center</name>
   <summary>Battery, noise control and settings of your Bluetooth headphones</summary>
   <developer id="io.github.devanshchoubey">

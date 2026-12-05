@@ -1,5 +1,6 @@
 // Ported from BudsLink (https://github.com/maniacx/BudsLink), sonyConfig.js, sonySocketV2.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+// Expressions also found in Gadgetbridge (AGPL-3.0); see NOTICE.
 
 //! Sony protocol v2 messages: request payloads and reply/notification decoding.
 //!

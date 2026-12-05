@@ -46,6 +46,11 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 - The Melomania A100 is sent only three commands, each confirmed by a source other than BudsLink
   (`docs/cambridge-id-audit.md`).
 
+### Changed
+
+- Licence: now AGPL-3.0-or-later, because some of the Sony and Nothing code ported from BudsLink traces through
+  it to AGPL-3.0 projects (Gadgetbridge, ear-web and earctl). Releases up to 0.1.6 were labelled GPL-3.0-or-later.
+
 ### Fixed
 
 - Linux: the window now has the ID its desktop file names, so the desktop can show the app's name and icon for it.

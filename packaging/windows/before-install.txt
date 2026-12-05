@@ -1,7 +1,7 @@
 Device Center __VERSION__
 
 Device Center shows and changes the settings of Bluetooth headphones and earbuds: battery, noise
-control, equalizer and more. It is free software under GPL-3.0-or-later.
+control, equalizer and more. It is free software under AGPL-3.0-or-later.
 
 Please note: this Windows version cannot reach Bluetooth devices yet. Bluetooth support for
 Windows is in progress. The app opens, but it says that device-center reaches Bluetooth devices

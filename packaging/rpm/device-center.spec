@@ -18,7 +18,7 @@ Name:           device-center
 Version:        0.1.6
 Release:        1%{?dist}
 Summary:        Desktop app and command line for Bluetooth headphones
-License:        GPL-3.0-or-later
+License:        AGPL-3.0-or-later
 URL:            https://github.com/DevanshChoubey/device-center
 Source0:        %{url}/releases/download/v%{version}/device-center_%{version}_amd64.deb
 Source1:        %{url}/releases/download/v%{version}/device-center_%{version}_arm64.deb
