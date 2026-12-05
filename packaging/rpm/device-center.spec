@@ -1,7 +1,7 @@
 # Repackages the published .deb files. Not submitted anywhere.
 # Checksums: packaging/published/SHA256SUMS (checked by scripts/package_manifests.py).
-%global sha256_amd64 0252b8e2a30be7150254b0b9826c140e715a1845380c8de788e24e46b527b254
-%global sha256_arm64 ba9d0540a765a30ddc12bc3b69892651e11e5c5e760d876ca25d805b87ba7a95
+%global sha256_amd64 1e44e43c0bbf39cf8a53dfaa6fd6706ba418db5e68655a02a922c3883c14b171
+%global sha256_arm64 ce6db65e59f11f9fbf588dc02350aec054f52ba1efc52a8e64c859eaa281b7e5
 %ifarch x86_64
 %global deb_arch amd64
 %global deb_sha256 %{sha256_amd64}
@@ -15,7 +15,7 @@
 %global __strip /bin/true
 
 Name:           device-center
-Version:        0.1.6
+Version:        0.1.7
 Release:        1%{?dist}
 Summary:        Desktop app and command line for Bluetooth headphones
 License:        AGPL-3.0-or-later
