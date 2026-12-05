@@ -1681,7 +1681,7 @@ Object.assign(SUB_TITLE, { "f-mic": "Microphone", "f-conn": "Connection", "f-tap
 /* ---------- Settings: tray, login, alerts, shortcuts, command line ---------- */
 function fGeneral() {
   const t = fv("tray"), l = fv("login.os"), a = fv("alerts"), on = k => fv(k, "on") === "on";
-  // "os": no backend for this system yet (Windows and macOS until they have one; copy approved by the coordinator 2026-12-05, gap G111).
+  // "os": no backend on this system or in this run (Linux, Windows and macOS all have one; a run without, such as a replay, says so). Copy approved by the coordinator 2026-12-05, gap G113.
   return fr("Show in menu bar / system tray", t === "os" ? "Device Center cannot show a tray icon on this system yet." : t === "none" ? "This desktop has no tray. On GNOME, the AppIndicator extension adds one." : "Closing the window keeps Device Center running there.", t === "none" || t === "os" ? fdash : fsw(on("s.tray"), `s.tray::${on("s.tray") ? "off" : "on"}:`, "Show in tray")) +
     fr("Open at login", l === "os" ? "Device Center cannot open at login on this system yet." : l === "blocked" ? "Turned off in your system's startup settings. Turn it on there." : "Starts in the tray, with no window.", l === "blocked" || l === "os" ? fdash : ftog("login", "on", "Open at login")) +
     (l === "blocked" || l === "os" ? "" : fmsg("login", "on", "Waiting for the system to confirm…", n => `The system did not accept the change. Still ${n}.`)) +
