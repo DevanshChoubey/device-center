@@ -1,4 +1,5 @@
-//! The app's end: answers `dcx` through the device manager.
+//! The app's end: answers `dcx` through the device manager. The listening end of each system
+//! is behind [`Serving`]; everything else here is the same on every system.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -6,15 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::DeviceId;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use super::Show;
-use super::place::Listener;
+use super::place::{Listener, Socket};
 use super::wire::{self, Call, Hello, Reply, Request, Update};
 use crate::manager::cancelled;
 use crate::{ApiError, DeviceManager, DeviceSnapshot, Ticket};
@@ -32,6 +32,35 @@ const SHOW_LIMIT: Duration = Duration::from_secs(2);
 /// once (the device manager has shut down); this bounds one that does not say hello.
 const CLOSING_LIMIT: Duration = Duration::from_secs(2);
 
+/// A connection's two directions, whatever the system's kind of connection.
+type Reader = Box<dyn AsyncRead + Send + Unpin>;
+type Writer = Box<dyn AsyncWrite + Send + Unpin>;
+
+/// What one system's listening end does for the server.
+pub(super) trait Serving: Send {
+    /// A connection to one client.
+    type Stream: AsyncRead + AsyncWrite + Send + Unpin + 'static;
+
+    /// The next client, and whether the system says it runs as this app's user. An error is
+    /// for this client only.
+    fn accept(&mut self) -> impl Future<Output = io::Result<(Self::Stream, bool)>> + Send;
+
+    /// A client that connected before [`Serving::close`] and still waits to be accepted, or
+    /// `None` once there is none.
+    ///
+    /// # Errors
+    /// The system's, when the waiting clients cannot be reached any more.
+    fn queued(&mut self) -> io::Result<Option<(Self::Stream, bool)>>;
+
+    /// Stops being found: a client that comes after it finds no app. Clients already connected
+    /// stay connected.
+    fn close(&mut self);
+
+    /// A test's pause where the server learns of the shutdown.
+    #[cfg(test)]
+    fn stopping(&self) {}
+}
+
 impl DeviceManager {
     /// Answers `dcx` on `listener` until the manager shuts down. `show` is called when a second
     /// app was started.
@@ -39,36 +68,43 @@ impl DeviceManager {
         let manager = Arc::new(self.handle());
         let runtime = manager.runtime().clone();
         let server = runtime.spawn(async move {
-            let mut listener = listener;
-            if let Err(e) = accept(&mut listener, &manager, &show).await {
+            // Made here: the system's end needs the runtime.
+            let mut socket = match Socket::new(listener) {
+                Ok(socket) => socket,
+                Err(e) => {
+                    // The listener was dropped with the error, which removed the socket.
+                    warn!(error = %e.kind(), "dcx cannot reach this app");
+                    return;
+                }
+            };
+            if let Err(e) = accept(&mut socket, &manager, &show).await {
                 warn!(error = %e.kind(), "dcx cannot reach this app any more");
             }
-            // An error: no client is answered any more, so none may find the socket.
-            listener.close();
+            // An error: no client is answered any more, so none may find the app.
+            socket.close();
         });
         // The manager ends only after this, so the runtime outlives every answer.
         self.add_server(server);
     }
 }
 
-/// Serves until the shutdown. Then a client finds either a live app or no socket: the socket
-/// is removed first, every client already connected or queued is answered (the app says hello,
-/// then closes the connection), and only then does the listening socket close.
-async fn accept(
-    listener: &mut Listener,
+/// Serves until the shutdown. Then a client finds either a live app or none: the app stops
+/// being found first, every client already connected or waiting is answered (the app says
+/// hello, then closes the connection), and only then does the listening end close.
+async fn accept<S: Serving>(
+    serving: &mut S,
     manager: &Arc<DeviceManager>,
     show: &Show,
 ) -> io::Result<()> {
-    let socket = UnixListener::from_std(listener.socket.try_clone()?)?;
     let free = Arc::new(Semaphore::new(CONNECTIONS));
     let mut stop = manager.shutdown_signal();
     let mut connections = JoinSet::new();
     loop {
-        let stream = tokio::select! {
+        let (stream, ours) = tokio::select! {
             () = cancelled(&mut stop) => break,
             Some(_) = connections.join_next() => continue,
-            accepted = socket.accept() => match accepted {
-                Ok((stream, _)) => stream,
+            accepted = serving.accept() => match accepted {
+                Ok(accepted) => accepted,
                 Err(e) => {
                     // For example too many open files: not worth ending for, nor a busy loop.
                     debug!(error = %e.kind(), "a connection was not accepted");
@@ -77,39 +113,28 @@ async fn accept(
                 }
             },
         };
-        start(
-            stream,
-            listener.user,
-            &free,
-            manager,
-            show,
-            &mut connections,
-        );
+        start(stream, ours, &free, manager, show, &mut connections);
     }
-    close(listener, &free, manager, show, connections).await
+    close(serving, &free, manager, show, connections).await
 }
 
-/// The shutdown's end of [`accept`]: removes the socket, answers every client already
-/// connected or queued, then returns, which closes the listening socket.
-async fn close(
-    listener: &mut Listener,
+/// The shutdown's end of [`accept`]: stops being found, answers every client already connected
+/// or waiting, then returns.
+async fn close<S: Serving>(
+    serving: &mut S,
     free: &Arc<Semaphore>,
     manager: &Arc<DeviceManager>,
     show: &Show,
     mut connections: JoinSet<()>,
 ) -> io::Result<()> {
     #[cfg(test)]
-    listener.stopping();
-    listener.close();
-    // Those that connected before the socket was removed, still waiting to be accepted.
+    serving.stopping();
+    serving.close();
+    // Those that connected before, still waiting to be accepted.
     loop {
-        match listener.socket.accept() {
-            Ok((stream, _)) => {
-                stream.set_nonblocking(true)?;
-                let stream = UnixStream::from_std(stream)?;
-                start(stream, listener.user, free, manager, show, &mut connections);
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+        match serving.queued() {
+            Ok(Some((stream, ours))) => start(stream, ours, free, manager, show, &mut connections),
+            Ok(None) => break,
             Err(e) => {
                 debug!(error = %e.kind(), "a connection was not accepted");
                 break;
@@ -124,29 +149,30 @@ async fn close(
 }
 
 /// Answers a client of this user while there is room.
-fn start(
-    stream: UnixStream,
-    user: u32,
+fn start<T: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
+    stream: T,
+    ours: bool,
     free: &Arc<Semaphore>,
     manager: &Arc<DeviceManager>,
     show: &Show,
     connections: &mut JoinSet<()>,
 ) {
-    let Some(permit) = admit(&stream, user, free) else {
+    let Some(permit) = admit(ours, free) else {
         return;
     };
+    let (from, out) = tokio::io::split(stream);
     let (manager, show) = (Arc::clone(manager), Arc::clone(show));
     connections.spawn(async move {
         let _permit = permit;
-        if let Err(e) = Connection::run(stream, manager, show).await {
+        if let Err(e) = Connection::run(Box::new(from), Box::new(out), manager, show).await {
             debug!(error = %e.kind(), "a connection ended");
         }
     });
 }
 
-/// Lets in a client of this user while there is room.
-fn admit(stream: &UnixStream, user: u32, free: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
-    if !stream.peer_cred().is_ok_and(|c| c.uid() == user) {
+/// Lets in a client of this user (`ours`, as the system says) while there is room.
+fn admit(ours: bool, free: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
+    if !ours {
         warn!("refused a connection from another user");
         return None;
     }
@@ -158,7 +184,7 @@ fn admit(stream: &UnixStream, user: u32, free: &Arc<Semaphore>) -> Option<OwnedS
 }
 
 struct Connection {
-    out: OwnedWriteHalf,
+    out: Writer,
     manager: Arc<DeviceManager>,
     show: Show,
     /// What the client was last sent of each device.
@@ -167,8 +193,12 @@ struct Connection {
 }
 
 impl Connection {
-    async fn run(stream: UnixStream, manager: Arc<DeviceManager>, show: Show) -> io::Result<()> {
-        let (mut from, out) = stream.into_split();
+    async fn run(
+        mut from: Reader,
+        out: Writer,
+        manager: Arc<DeviceManager>,
+        show: Show,
+    ) -> io::Result<()> {
         let mut this = Self {
             out,
             manager,
@@ -190,7 +220,7 @@ impl Connection {
         timeout(CLIENT_LIMIT, wire::write(&mut self.out, message)).await?
     }
 
-    async fn answer(&mut self, from: OwnedReadHalf) -> io::Result<()> {
+    async fn answer(&mut self, from: Reader) -> io::Result<()> {
         let mut changes = self.manager.subscribe();
         let mut reader = JoinSet::new();
         let (tx, mut requests) = mpsc::channel(1);
@@ -290,7 +320,7 @@ impl Connection {
     }
 }
 
-async fn read_requests(mut from: OwnedReadHalf, requests: mpsc::Sender<io::Result<Request>>) {
+async fn read_requests(mut from: Reader, requests: mpsc::Sender<io::Result<Request>>) {
     loop {
         let request = wire::read_request(&mut from).await;
         let last = request.is_err();

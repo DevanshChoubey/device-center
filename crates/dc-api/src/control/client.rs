@@ -1,15 +1,14 @@
 //! The end `dcx` uses. It answers like a [`DeviceManager`](crate::DeviceManager).
 
 use std::collections::BTreeMap;
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use dc_core::DeviceId;
-use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::io::{AsyncRead, AsyncWrite, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
@@ -80,31 +79,24 @@ impl Client {
         base: &Path,
         wake: Repaint,
     ) -> Result<Option<Self>, ControlError> {
-        let path = match place::socket_in(base) {
-            Ok(path) => path,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(ControlError::Unsafe(e.to_string())),
-        };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|_| ControlError::NotAnswering)?;
-        let stream = match runtime.block_on(UnixStream::connect(&path)) {
-            Ok(stream) => stream,
-            // Nobody listens: no app, or one that crashed.
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
-                return Ok(None);
-            }
-            Err(_) => return Err(ControlError::NotAnswering),
-        };
-        // macOS cannot tell once the app has hung up.
-        let peer = stream.peer_cred().map_err(|_| ControlError::NotAnswering)?;
-        if peer.uid() != user {
-            return Err(ControlError::Unsafe(
-                "it belongs to another user".to_owned(),
-            ));
+        match place::connect(&runtime, user, base)? {
+            Some(stream) => Self::over(runtime, stream, wake).map(Some),
+            None => Ok(None),
         }
-        let (mut from, mut out) = stream.into_split();
+    }
+
+    /// A client on `stream`, a connection to the app that the system has checked, driven by
+    /// `runtime`. Blocks until the app has said hello.
+    fn over<S: AsyncRead + AsyncWrite + Send + 'static>(
+        runtime: tokio::runtime::Runtime,
+        stream: S,
+        wake: Repaint,
+    ) -> Result<Self, ControlError> {
+        let (mut from, mut out) = tokio::io::split(stream);
         let hello =
             runtime.block_on(async { timeout(HELLO_LIMIT, hello(&mut from, &mut out)).await });
         let app = match hello {
@@ -132,11 +124,11 @@ impl Client {
                 (shared.wake)();
             })
             .map_err(|_| ControlError::NotAnswering)?;
-        Ok(Some(Self {
+        Ok(Self {
             state,
             calls,
             listed: Mutex::new(Some(ticket)),
-        }))
+        })
     }
 
     /// Whether the connection has ended, usually because the app was closed. There are no devices
@@ -214,15 +206,18 @@ fn done(reply: &Reply) -> Option<()> {
     matches!(reply, Reply::Done).then_some(())
 }
 
-async fn hello(from: &mut OwnedReadHalf, out: &mut OwnedWriteHalf) -> io::Result<Hello> {
+async fn hello<S: AsyncRead + AsyncWrite>(
+    from: &mut ReadHalf<S>,
+    out: &mut WriteHalf<S>,
+) -> io::Result<Hello> {
     wire::write(out, &Hello::ours()).await?;
     wire::read(from).await
 }
 
 /// Runs the connection until either end closes it. Unanswered requests answer `Shutdown`.
-async fn follow(
-    mut from: OwnedReadHalf,
-    mut out: OwnedWriteHalf,
+async fn follow<S: AsyncRead + AsyncWrite>(
+    mut from: ReadHalf<S>,
+    mut out: WriteHalf<S>,
     mut calls: mpsc::Receiver<(Call, Answer)>,
     listed: Completer<()>,
     state: &State,

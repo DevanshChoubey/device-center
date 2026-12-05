@@ -1,4 +1,5 @@
-//! Where the app listens, and the lock that keeps it to one app per user.
+//! Where the app listens on Unix, the lock that keeps it to one app per user, and the system's
+//! two ends of a connection.
 
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind};
@@ -8,7 +9,8 @@ use std::os::unix::fs::{
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
-use super::Claim;
+use super::server::Serving;
+use super::{Claim, ControlError};
 
 const DIR: &str = "device-center";
 const SOCKET: &str = "control.sock";
@@ -164,4 +166,91 @@ fn listen(base: &Path) -> io::Result<Option<Listener>> {
     fs::set_permissions(&listener.path, Permissions::from_mode(0o600))?;
     listener.socket.set_nonblocking(true)?;
     Ok(Some(listener))
+}
+
+/// The listening end, served on the runtime.
+pub(super) struct Socket {
+    listener: Listener,
+    socket: tokio::net::UnixListener,
+}
+
+impl Socket {
+    /// Serves `listener`. Call it on the runtime.
+    ///
+    /// # Errors
+    /// The system's, when the socket cannot be served.
+    pub(super) fn new(listener: Listener) -> io::Result<Self> {
+        let socket = tokio::net::UnixListener::from_std(listener.socket.try_clone()?)?;
+        Ok(Self { listener, socket })
+    }
+
+    /// Whether the system says the client at the other end runs as `user`.
+    fn of(stream: &tokio::net::UnixStream, user: u32) -> bool {
+        stream.peer_cred().is_ok_and(|c| c.uid() == user)
+    }
+}
+
+impl Serving for Socket {
+    type Stream = tokio::net::UnixStream;
+
+    async fn accept(&mut self) -> io::Result<(Self::Stream, bool)> {
+        let (stream, _) = self.socket.accept().await?;
+        let ours = Self::of(&stream, self.listener.user);
+        Ok((stream, ours))
+    }
+
+    fn queued(&mut self) -> io::Result<Option<(Self::Stream, bool)>> {
+        match self.listener.socket.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(true)?;
+                let stream = tokio::net::UnixStream::from_std(stream)?;
+                let ours = Self::of(&stream, self.listener.user);
+                Ok(Some((stream, ours)))
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn close(&mut self) {
+        self.listener.close();
+    }
+
+    #[cfg(test)]
+    fn stopping(&self) {
+        self.listener.stopping();
+    }
+}
+
+/// Connects to the app in `base` that `user` must be running, on `runtime`; `None` when no app
+/// runs there.
+///
+/// # Errors
+/// [`ControlError`], when an app runs and cannot be asked.
+pub(super) fn connect(
+    runtime: &tokio::runtime::Runtime,
+    user: u32,
+    base: &Path,
+) -> Result<Option<tokio::net::UnixStream>, ControlError> {
+    let path = match socket_in(base) {
+        Ok(path) => path,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(ControlError::Unsafe(e.to_string())),
+    };
+    let stream = match runtime.block_on(tokio::net::UnixStream::connect(&path)) {
+        Ok(stream) => stream,
+        // Nobody listens: no app, or one that crashed.
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+            return Ok(None);
+        }
+        Err(_) => return Err(ControlError::NotAnswering),
+    };
+    // macOS cannot tell once the app has hung up.
+    let peer = stream.peer_cred().map_err(|_| ControlError::NotAnswering)?;
+    if peer.uid() != user {
+        return Err(ControlError::Unsafe(
+            "it belongs to another user".to_owned(),
+        ));
+    }
+    Ok(Some(stream))
 }
