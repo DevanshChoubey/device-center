@@ -39,4 +39,4 @@
 
 ## Licensing
 
-- [ ] I agree to license this contribution under GPL-3.0-or-later (see `LICENSING.md`), and I sign off my commits (Developer Certificate of Origin).
+- [ ] I agree to license this contribution under AGPL-3.0-or-later (see `LICENSING.md`), and I sign off my commits (Developer Certificate of Origin).

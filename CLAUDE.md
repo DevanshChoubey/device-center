@@ -3,7 +3,7 @@
 Open-source, local-first desktop app in Rust for personal Bluetooth devices on Linux, Windows and
 macOS: headphones and earbuds first (battery, noise control, EQ, settings), then watches, bands,
 rings and other gadgets. Audio protocols are ported from BudsLink (`maniacx/BudsLink`,
-GPL-3.0-or-later); the app is ours.
+GPL-3.0-or-later); the app is ours. device-center is AGPL-3.0-or-later (`LICENSING.md`).
 
 Mock: `design/mock/index.html` (notes: `design/mock/NOTES.md`). **Mock first, screen later:** no
 screen is built before its mock is approved, and every screen matches the mock point to point.

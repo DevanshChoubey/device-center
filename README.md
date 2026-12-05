@@ -1,7 +1,7 @@
 # device-center (working name)
 
 [![ci](https://github.com/DevanshChoubey/device-center/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DevanshChoubey/device-center/actions/workflows/ci.yml)
-[![licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg)](LICENSING.md)
+[![licence: AGPL-3.0-or-later](https://img.shields.io/badge/licence-AGPL--3.0--or--later-blue.svg)](LICENSING.md)
 [![rust 1.100](https://img.shields.io/badge/rust-1.100-orange.svg)](rust-toolchain.toml)
 
 One open-source desktop app for your personal Bluetooth devices, on Linux, Windows and macOS:
@@ -213,8 +213,11 @@ To report a security problem, see [SECURITY.md](SECURITY.md). Do not open a publ
 
 ## Licence
 
-GPL-3.0-or-later, because device-center ports BudsLink. See [LICENSING.md](LICENSING.md) and
-[NOTICE](NOTICE).
+AGPL-3.0-or-later. device-center ports BudsLink (GPL-3.0-or-later), and some of the Sony and Nothing
+code it ported traces through BudsLink to AGPL-3.0 projects (Gadgetbridge, ear-web and earctl), so
+the whole work is AGPL-3.0-or-later. Releases up to 0.1.6 were labelled GPL-3.0-or-later. The app has
+no network interaction, so the AGPL's network clause has no practical effect. See
+[LICENSING.md](LICENSING.md) and [NOTICE](NOTICE).
 
 device-center is not affiliated with BudsLink or with any headphone manufacturer. Brand and product
 names are trademarks of their owners and are used only to say what works with what.
