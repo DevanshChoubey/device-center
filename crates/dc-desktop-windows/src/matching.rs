@@ -7,7 +7,7 @@ pub struct Guid(pub u128);
 /// One active capture endpoint (a microphone Windows lists).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaptureEndpoint {
-    /// Its endpoint id, what [`set_mute`](crate::set_mute) takes.
+    /// Its endpoint id, what `set_mute` takes.
     pub id: String,
     /// The physical device it belongs to, when Windows says.
     pub container: Option<Guid>,
