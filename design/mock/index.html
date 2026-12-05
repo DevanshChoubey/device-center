@@ -1450,7 +1450,7 @@ function pageAdd() {
   }
   const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("") + skAddRow();
   const more = `<p class="footnote"><button class="btn small" data-add="${all ? "audioonly" : "showall"}">${all ? "Show audio devices only" : "Show all nearby"}</button> ${all ? "" : "· other devices seen in this scan are hidden"}</p>`;
-  /* A pairing the system's privacy settings refused (macOS, Windows): G119's words. Copy waiting for approval (G120). */
+  /* A pairing the system's privacy settings refused (macOS, Windows): G119's words (G120, approved by the coordinator 2026-12-06). */
   const denied = st === "refused-denied" ? `<div class="banner err">${I.warn}<span class="grow"><b>Device Center is not allowed to use Bluetooth.</b> Allow it in the system's privacy settings, then try again.</span></div>` : "";
   return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") + denied +
     `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + more + note;
