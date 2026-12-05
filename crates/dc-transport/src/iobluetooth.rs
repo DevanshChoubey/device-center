@@ -1,9 +1,10 @@
 //! The macOS (IOBluetooth) backend's entry point. The backend itself lives in
 //! `dc-transport-macos`; `MacTransport` adapts it to `Transport`.
 //!
-//! Listing, forgetting, `open` (an RFCOMM channel) and `events` (connect and disconnect
-//! notifications; macOS reports no pairing changes) work. `scan` and `pair` keep the `Transport` defaults (`NotOnThisPlatform`) on
-//! macOS.
+//! Listing, forgetting, `open` (an RFCOMM channel), `connect` and `disconnect` (the baseband
+//! link, asynchronous `openConnection:` and `closeConnection` on the IOBluetooth thread) and `events` (connect and disconnect notifications; macOS reports
+//! no pairing changes) work. `scan` and `pair` keep the `Transport` defaults
+//! (`NotOnThisPlatform`) on macOS.
 
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
@@ -16,8 +17,8 @@ use dc_transport_macos::{EVENT_CAPACITY, MacBluetooth};
 #[cfg(target_os = "macos")]
 use tokio::sync::mpsc;
 
-/// The IOBluetooth transport: paired-device listing, RFCOMM `open`, and forget (which macOS
-/// refuses).
+/// The IOBluetooth transport: paired-device listing, RFCOMM `open`, connect and disconnect, and
+/// forget (which macOS refuses).
 #[cfg(target_os = "macos")]
 #[derive(Clone)]
 pub struct MacTransport {
@@ -67,6 +68,14 @@ impl Transport for MacTransport {
 
     fn forget(&self, addr: crate::BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         Box::pin(async move { self.bluetooth.forget(addr.0).await.map_err(map_error) })
+    }
+
+    fn connect(&self, addr: crate::BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.bluetooth.connect(addr.0).await.map_err(map_error) })
+    }
+
+    fn disconnect(&self, addr: crate::BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move { self.bluetooth.disconnect(addr.0).await.map_err(map_error) })
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {

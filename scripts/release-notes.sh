@@ -39,9 +39,10 @@ the current user (no administrator rights needed) and adds Device Center to the 
 > **Windows and macOS are unverified until tested on hardware.** device-center reaches paired
 > devices on an RFCOMM link there (WinRT on Windows, IOBluetooth on macOS), but nothing on them
 > has been checked on a real device yet. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE)
-> say why they cannot be read there. Adding a device, Connect and Disconnect are Linux only, and
-> macOS cannot forget a device from device-center (remove it in System Settings). On macOS,
-> allow Device Center (and the terminal you run \`dcx\` from) to use Bluetooth when asked.
+> say why they cannot be read there. Adding a device is Linux only, Connect and Disconnect reach
+> only Bluetooth audio devices on Windows, and macOS cannot forget a device from device-center
+> (remove it in System Settings). On macOS, allow Device Center (and the terminal you run \`dcx\`
+> from) to use Bluetooth when asked.
 
 ### Unsigned binaries
 

@@ -162,6 +162,53 @@ fn make(tone: BannerTone, bold: &str, rest: String, actions: &[BannerAction]) ->
     }
 }
 
+/// The banner of a connect or disconnect the system refused for good (gap G119, copy approved by the
+/// coordinator 2026-12-06 in design/mock/NOTES.md): the device is not an audio device (Windows), or Bluetooth is
+/// not allowed. `up` picks the disconnect's words.
+fn refused_banner(name: &str, up: bool, request: LinkRequest) -> LinkBanner {
+    use BannerAction::{OpenBluetoothSettings, TryConnect, TryDisconnect};
+    let audio = match request {
+        LinkRequest::AudioOnly => true,
+        LinkRequest::NotAllowed
+        | LinkRequest::Connecting
+        | LinkRequest::Disconnecting
+        | LinkRequest::ConnectFailed
+        | LinkRequest::BluetoothOff
+        | LinkRequest::NoAdapter
+        | LinkRequest::NotOnSystem
+        | LinkRequest::DisconnectFailed
+        | LinkRequest::Disconnected => false,
+    };
+    match (audio, up) {
+        (true, true) => make(
+            BannerTone::Info,
+            &format!("{name} is still connected."),
+            "Windows lets apps disconnect only Bluetooth audio devices. Disconnect it in your Bluetooth settings.".to_owned(),
+            &[OpenBluetoothSettings],
+        ),
+        (true, false) => make(
+            BannerTone::Info,
+            "Not connected.",
+            format!(
+                "Windows lets apps connect only Bluetooth audio devices. Connect {name} in your Bluetooth settings."
+            ),
+            &[OpenBluetoothSettings],
+        ),
+        (false, true) => make(
+            BannerTone::Err,
+            NOT_ALLOWED,
+            format!("{ALLOW_IT} {name} is still connected."),
+            &[TryDisconnect],
+        ),
+        (false, false) => make(BannerTone::Err, NOT_ALLOWED, ALLOW_IT.to_owned(), &[TryConnect]),
+    }
+}
+
+/// The bold words when the system's privacy settings refuse Bluetooth (gap G119).
+const NOT_ALLOWED: &str = "Device Center is not allowed to use Bluetooth.";
+/// What follows them.
+const ALLOW_IT: &str = "Allow it in the system's privacy settings, then try again.";
+
 /// The banner of a request that still applies: a connect's while the link is down, a
 /// disconnect's while it is up (design/mock/index.html `fBanner`).
 fn request_banner(
@@ -208,6 +255,7 @@ fn request_banner(
             ),
             &[OpenBluetoothSettings],
         )),
+        LinkRequest::AudioOnly | LinkRequest::NotAllowed => Some(refused_banner(&name, up, request)),
         LinkRequest::Disconnected => disconnected_banner(link, now),
         LinkRequest::DisconnectFailed if up => Some(make(
             BannerTone::Err,

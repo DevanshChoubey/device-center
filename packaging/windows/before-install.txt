@@ -6,9 +6,10 @@ control, equalizer and more. It is free software under AGPL-3.0-or-later.
 Please note: Windows support is unverified until tested on hardware. Device Center reaches
 paired headphones and earbuds on an RFCOMM link through Windows' own Bluetooth, but nothing on
 Windows has been checked on a real device yet. AirPods, Beats and Edifier earbuds cannot be read
-on Windows, and adding, connecting and disconnecting devices from Device Center work on Linux
-only: pair and connect them in the Windows Bluetooth settings. The command-line tool is dcx.exe,
-in the installation folder.
+on Windows, and adding devices from Device Center works on Linux only: pair them in the Windows
+Bluetooth settings. Device Center connects and disconnects headphones, earbuds and other Bluetooth
+audio devices only, as Windows allows apps. The command-line tool is dcx.exe, in the installation
+folder.
 
 The programs are not code-signed, so Windows SmartScreen may warn on first run.
 
