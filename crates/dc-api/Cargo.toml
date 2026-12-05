@@ -24,6 +24,9 @@ dc-transport.workspace = true
 blake3 = { version = "1", default-features = false, features = ["pure"] }
 # The device-id key.
 getrandom = "0.4"
+# `dc_api::desktop`: tray icon, notifications, open at login. Only the app turns it on (feature
+# `desktop`), so `dcx` links none of it.
+dc-desktop = { path = "../dc-desktop", optional = true }
 
 # The local connection of `dcx` to the running app: Unix sockets only, no network (rule D6).
 [target.'cfg(unix)'.dependencies]
@@ -38,6 +41,10 @@ testing = []
 # only `[dev-dependencies]` enable it (rule: nothing test-only under a default feature), and
 # `testing` itself does not pull in `dc-transport/fake`.
 fake-radio = ["testing", "dc-transport/fake"]
+# `dc_api::desktop` (tray, notifications, open at login), for the app.
+desktop = ["dep:dc-desktop"]
+# `dc_api::desktop::fake`: a desktop with no thread and no D-Bus, for the app's tests. Dev only.
+desktop-fake = ["desktop", "dc-desktop/fake"]
 
 [dev-dependencies]
 proptest.workspace = true

@@ -23,6 +23,15 @@ pub mod bose {
 pub mod cambridge;
 mod confirm;
 pub mod control;
+
+/// The desktop around the app: tray icon, notifications and open at login (`dc-desktop`), for
+/// front ends, which import only this crate (rule C1).
+#[cfg(feature = "desktop")]
+pub mod desktop {
+    #[cfg(feature = "desktop-fake")]
+    pub use dc_desktop::fake;
+    pub use dc_desktop::{DesktopError, login, notify, service, tray};
+}
 mod device_id;
 pub mod edifier;
 mod error;

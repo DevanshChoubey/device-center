@@ -25,6 +25,10 @@ exceptions = [
   { allow = ["AGPL-3.0-or-later"], crate = "dc-api" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-cli" },
   { allow = ["AGPL-3.0-or-later"], crate = "dc-app" },
+  { allow = ["AGPL-3.0-or-later"], crate = "dc-desktop" },
+  # The Linux tray icon (dc-desktop). Unlicense is a public-domain dedication the FSF lists as free
+  # and GPL-compatible; allowed for this crate only (coordinator ruling, 2026-12-05).
+  { allow = ["Unlicense"], crate = "ksni" },
 ]
 
 # Vendored C sources inside -sys crates are not checked here (cargo-deny reads only the crate's

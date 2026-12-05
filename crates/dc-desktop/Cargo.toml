@@ -1,0 +1,32 @@
+[package]
+name = "dc-desktop"
+description = "device-center: the desktop around the app (tray icon, notifications, open at login). Headless: no UI crate."
+version = "0.1.7"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+
+# Linux only (ruling C, 2026-12-05): Windows and macOS have no backend yet, and say so.
+[target.'cfg(target_os = "linux")'.dependencies]
+# StatusNotifierItem tray icon and its menu. Unlicense: a per-crate exception in deny.toml
+# (coordinator ruling A, 2026-12-05). `async-io`, not tokio: the app starts no runtime, and the
+# tree's zbus (accesskit) is on async-io already.
+ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
+# org.freedesktop.Notifications. The same zbus the tree already builds (accesskit), on async-io.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+[features]
+# `dc_desktop::fake`: in-memory tray, notifier and login item for front-end tests. Off by default.
+fake = []
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
