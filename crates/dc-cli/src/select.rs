@@ -96,6 +96,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && soundcore_settled(s)
                 && bose_settled(s)
                 && oppo_settled(s)
+                && !s.cambridge.as_ref().is_some_and(|c| waiting(&c.mono))
         }
     }
 }
@@ -335,6 +336,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || soundcore_pending(s)
         || bose_pending(s)
         || oppo_pending(s)
+        || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
         || s.pixel
             .as_ref()
             .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))

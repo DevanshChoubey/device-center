@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Brand, Clock, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
+use dc_protocol::cambridge::models::CambridgeMatch;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
 use dc_protocol::model::{
@@ -43,10 +44,11 @@ use tokio::task::JoinSet;
 use tracing::{debug, info, info_span, warn};
 
 use crate::bose_snapshot::{bose_unreadable, has_settings};
+use crate::cambridge::{MODEL, cambridge_unreadable};
 use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
 use crate::device_id::device_id;
 use crate::events::{DeviceEvent, Hub};
-use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, bose_of, galaxy_of};
+use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap, bose_of, cambridge_of, galaxy_of};
 use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::nothing::nothing_unreadable;
@@ -136,7 +138,8 @@ impl fmt::Debug for ManagerConfig {
 pub(crate) enum Kind {
     /// No Sony UUID, or no table entry matches.
     NotRecognised,
-    /// A Sony UUID, but the OS has not reported the modalias yet (re-checked on every event).
+    /// The UUIDs of a maker we know, but the OS has not reported the modalias (or the name, when that
+    /// decides) yet (re-checked on every event).
     NeedsModalias,
     /// A Sony protocol v2 model: a session can run.
     SonyV2 {
@@ -172,6 +175,8 @@ pub(crate) enum Kind {
     /// An OPPO-family device (`OnePlus`, Realme), recognised by its service UUID alone. The model
     /// comes from the product id its session reads.
     Oppo { profile: Uuid128 },
+    /// A Melomania A100, recognised by its UUIDs and name.
+    Cambridge,
 }
 
 impl Kind {
@@ -212,6 +217,11 @@ impl Kind {
         // The OPPO family wins over every later family (and so over a Fast Pair match).
         if device.uuids.contains(&OPPO_UUID) {
             return Self::Oppo { profile: OPPO_UUID };
+        }
+        match cambridge_of(device) {
+            Some(CambridgeMatch::A100) => return Self::Cambridge,
+            Some(CambridgeMatch::NeedsName) => return Self::NeedsModalias,
+            None => {}
         }
         match match_device(&facts) {
             MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
@@ -267,6 +277,7 @@ impl Kind {
             Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
             Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
             Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
+            Self::Cambridge => cambridge_unreadable(s, &ReadError::NotConnected),
         }
     }
 
@@ -329,6 +340,7 @@ impl Kind {
                 s
             }
             Self::Oppo { .. } => oppo_listed(id, name),
+            Self::Cambridge => cambridge_listed(id, name),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -371,6 +383,15 @@ fn oppo_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     let mut s =
         DeviceSnapshot::not_connected(id, name, Some(FAMILY_LABEL), Some(DeviceClass::Earbuds));
     oppo_unreadable(&mut s, &ReadError::NotConnected);
+    s.settings = SettingsSupport::CliOnly;
+    s
+}
+
+/// The snapshot of a Melomania A100 when it is first listed.
+fn cambridge_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(MODEL), Some(DeviceClass::Earbuds));
+    s.brand = Some(Brand::CambridgeAudio);
+    cambridge_unreadable(&mut s, &ReadError::NotConnected);
     s.settings = SettingsSupport::CliOnly;
     s
 }
@@ -703,6 +724,7 @@ impl DeviceManager {
                 | Kind::Soundcore(..)
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
+                | Kind::Cambridge
                 | Kind::NotRecognised
                 | Kind::NeedsModalias,
             )
@@ -843,6 +865,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Bose(_)
         | Kind::Pixel(_)
         | Kind::Oppo { .. }
+        | Kind::Cambridge
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -1093,51 +1116,30 @@ fn upsert(
         }
         renamed
     });
-    match entry.kind {
-        Kind::NotRecognised | Kind::NeedsModalias => follow_os_link(entry, device.connected, now),
-        Kind::Gfps(profile) => {
-            let kind = supervisor::SessionKind::Gfps { profile };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::Galaxy(model, _) if !has_session(model) => {
-            follow_os_link(entry, device.connected, now)
-        }
-        Kind::Galaxy(model, profile) => {
-            let kind = supervisor::SessionKind::Galaxy { model, profile };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::Bose(model) => {
-            let kind = supervisor::SessionKind::Bose { model };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::Nothing { by_name, profile } => {
-            let kind = supervisor::SessionKind::Nothing { by_name, profile };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::Soundcore(model, _) if model_off(model).is_some() => {
-            follow_os_link(entry, device.connected, now)
-        }
-        Kind::Soundcore(model, profile) => {
-            let kind = supervisor::SessionKind::Soundcore { model, profile };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::Oppo { profile } => {
-            let kind = supervisor::SessionKind::Oppo { profile };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::SonyV1 { model, profile } => {
-            let kind = supervisor::SessionKind::SonyV1 { model, profile };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::SonyV2 { model, profile } => {
-            let kind = supervisor::SessionKind::SonyV2 { model, profile };
-            start_when_connected(id, entry, device.connected, kind)
-        }
-        Kind::Pixel(model) => {
-            let kind = supervisor::SessionKind::Pixel { model };
-            start_when_connected(id, entry, device.connected, kind)
-        }
+    match session_kind(entry.kind) {
+        Some(kind) => start_when_connected(id, entry, device.connected, kind),
+        None => follow_os_link(entry, device.connected, now),
     }
+}
+
+/// The session that reads a device of this kind, if one does.
+fn session_kind(kind: Kind) -> Option<supervisor::SessionKind> {
+    use supervisor::SessionKind;
+    Some(match kind {
+        Kind::NotRecognised | Kind::NeedsModalias => return None,
+        Kind::Galaxy(model, _) if !has_session(model) => return None,
+        Kind::Soundcore(model, _) if model_off(model).is_some() => return None,
+        Kind::Gfps(profile) => SessionKind::Gfps { profile },
+        Kind::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
+        Kind::Bose(model) => SessionKind::Bose { model },
+        Kind::Nothing { by_name, profile } => SessionKind::Nothing { by_name, profile },
+        Kind::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
+        Kind::Oppo { profile } => SessionKind::Oppo { profile },
+        Kind::Cambridge => SessionKind::Cambridge,
+        Kind::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
+        Kind::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
+        Kind::Pixel(model) => SessionKind::Pixel { model },
+    })
 }
 
 /// A device no session reads: only its link is shown, as the system reports it.
@@ -1222,6 +1224,8 @@ mod gfps_tests;
 #[cfg(test)]
 mod pixel_tests;
 
+#[cfg(test)]
+mod cambridge_tests;
 #[cfg(test)]
 mod oppo_tests;
 

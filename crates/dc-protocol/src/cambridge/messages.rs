@@ -61,7 +61,7 @@ impl Request {
 /// The level of one battery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
-    /// A percentage, 0 to 100.
+    /// A percentage, 1 to 100.
     Percent(u8),
     /// The earbuds have no level for it.
     NotReported,
@@ -120,8 +120,9 @@ pub fn decode(frame: &Frame) -> Message {
 const fn cell(level: u8, charging: u8) -> Cell {
     Cell {
         level: match level {
-            0..=100 => Level::Percent(level),
-            0xFF => Level::NotReported,
+            // 0 is also what upstream takes for "no level" (deviceUtils.js:66)
+            0 | 0xFF => Level::NotReported,
+            1..=100 => Level::Percent(level),
             _ => Level::Invalid(level),
         },
         charging: match charging {
@@ -180,7 +181,7 @@ mod tests {
     }
 
     // derived-doc: docs/battery-protocol.md of the same project (a capture, and the names of the
-    // charging values), read 2026-12-05. FF as "no level": cambridgeBudsSocket.js :17 and :247, c7d169b.
+    // charging values), read 2026-12-05. FF as "no level": cambridgeBudsSocket.js :17 and :247; 0: deviceUtils.js:66, c7d169b.
     #[test]
     fn battery_message() {
         assert_eq!(
@@ -196,7 +197,7 @@ mod tests {
             (left.level, left.charging),
             (Level::NotReported, Some(true))
         );
-        assert_eq!((right.level, right.charging), (Level::Percent(0), None));
+        assert_eq!((right.level, right.charging), (Level::NotReported, None));
         assert_eq!((case.level, case.charging), (Level::Invalid(101), None));
         assert_eq!(message(0x0103, &[1, 0, 0]), Message::BatteryLength(3));
     }

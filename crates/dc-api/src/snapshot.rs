@@ -170,6 +170,10 @@ pub struct DeviceSnapshot {
     /// device. On such a device the battery, parts and firmware are in the generic fields above
     /// and every Sony-only field is `Unsupported`.
     pub oppo: Option<crate::oppo::OppoReadings>,
+    /// The readings only Cambridge Audio earbuds have; `None` on every other device. On such a
+    /// device the battery and parts are in the generic fields above, and the firmware and every
+    /// Sony-only field are `Unsupported`.
+    pub cambridge: Option<crate::cambridge::CambridgeReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -236,6 +240,9 @@ impl DeviceSnapshot {
         if let Some(o) = self.oppo.as_mut() {
             o.make_stale(since, end_writes);
         }
+        if let Some(c) = self.cambridge.as_mut() {
+            c.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -289,6 +296,7 @@ impl DeviceSnapshot {
             bose: None,
             gfps: None,
             oppo: None,
+            cambridge: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -346,6 +354,8 @@ pub enum Setting {
     Gfps(GfpsSetting),
     /// An OPPO-family setting; only an OPPO-family session accepts it.
     Oppo(crate::oppo::OppoSetting),
+    /// A Cambridge Audio setting; only a Cambridge Audio session accepts it.
+    Cambridge(crate::cambridge::CambridgeSetting),
 }
 
 /// How a write ended.

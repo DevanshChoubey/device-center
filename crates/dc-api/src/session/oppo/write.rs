@@ -384,6 +384,7 @@ impl Session {
             | Setting::Nothing(_)
             | Setting::Soundcore(_)
             | Setting::Bose(_)
+            | Setting::Cambridge(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,

@@ -1582,6 +1582,48 @@ fn dc_status_on_oppo_air7_fixture() {
     }
 }
 
+// ---- Cambridge Audio Melomania A100 --------------------------------------------------------------
+
+/// A battery message and the mono answer of a real A100 (see the fixture header).
+const A100: &str = include_str!("../../dc-api/tests/fixtures/cambridge_a100_init_derived.txt");
+
+// The mode frames are in the second source named in docs/cambridge-id-audit.md.
+#[test]
+fn a100_status_and_noise_control() {
+    let env = Env::new();
+    let fixture = env.fixture("a100.txt", A100);
+    let out = env.run(&["--replay", path(&fixture), "status", "Melomania A100"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "98%"),
+        (
+            "Noise control",
+            "—  the earbuds do not say which mode is on",
+        ),
+        ("Mono", "Off"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = ["set", "Melomania A100", "cambridge", "noise-control", "anc"];
+    let request = "101 out ff 03 00 01 0b 9e 00 0e 01\n";
+    for (reply, code, says) in [
+        ("110 in ff 03 00 01 0b 9e 01 0e 01\n", 0, "Confirmed"),
+        ("", 3, "Not confirmed; the current value is not known"),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{A100}{request}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}
+
 #[test]
 fn set_nothing_noise_confirmed() {
     let env = Env::new();
