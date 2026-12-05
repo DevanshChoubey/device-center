@@ -1,8 +1,8 @@
 //! The local connection between `dcx` and the running app.
 //!
-//! Only one program can hold a device's control channel. The app that runs listens on a Unix
-//! socket in the user's own runtime directory (`place`), and `dcx` asks it instead of
-//! Bluetooth. The messages, limits and shutdown order (`client`, `server`, `wire`) do not depend
+//! Only one program can hold a device's control channel. The app that runs listens, on a Unix
+//! socket in the user's own runtime directory (`place`) or on Windows a named pipe only this
+//! logon session may open (`pipe`), and `dcx` asks it instead of Bluetooth. The messages, limits and shutdown order (`client`, `server`, `wire`) do not depend
 //! on the system; only the listening end and the user check do. Only a
 //! process of the same user can connect; both ends check that with the operating system. No
 //! network port is opened (rule D6).
@@ -11,24 +11,32 @@
 //! [`DeviceManager`](crate::DeviceManager) calls as the app. Sensitive actions (rule A4) are not on it:
 //! a program at the other end cannot prove that a person agreed.
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod client;
+#[cfg(any(windows, test))]
+mod opening;
+#[cfg(windows)]
+mod pipe;
+#[cfg(all(test, windows))]
+mod pipe_tests;
 #[cfg(unix)]
 mod place;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod server;
 #[cfg(all(test, unix))]
 mod tests;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod wire;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 mod absent;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub use absent::{Client, Listener, claim};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use client::Client;
+#[cfg(windows)]
+pub use pipe::{Listener, claim};
 #[cfg(unix)]
 pub use place::{Listener, claim, claim_in};
 

@@ -10,5 +10,6 @@
 
 mod audio;
 mod com;
+pub(crate) mod security;
 
 pub use audio::{capture_endpoints, set_mute};

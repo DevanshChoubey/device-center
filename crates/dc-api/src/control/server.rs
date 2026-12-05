@@ -14,6 +14,9 @@ use tokio::time::timeout;
 use tracing::{debug, warn};
 
 use super::Show;
+#[cfg(windows)]
+use super::pipe::{Listener, Socket};
+#[cfg(unix)]
 use super::place::{Listener, Socket};
 use super::wire::{self, Call, Hello, Reply, Request, Update};
 use crate::manager::cancelled;
@@ -30,7 +33,7 @@ const REQUEST_LIMIT: Duration = Duration::from_secs(60);
 const SHOW_LIMIT: Duration = Duration::from_secs(2);
 /// How long the clients connected when the app closes have to be told so. They are told at
 /// once (the device manager has shut down); this bounds one that does not say hello.
-const CLOSING_LIMIT: Duration = Duration::from_secs(2);
+pub(super) const CLOSING_LIMIT: Duration = Duration::from_secs(2);
 
 /// A connection's two directions, whatever the system's kind of connection.
 type Reader = Box<dyn AsyncRead + Send + Unpin>;
@@ -50,7 +53,7 @@ pub(super) trait Serving: Send {
     ///
     /// # Errors
     /// The system's, when the waiting clients cannot be reached any more.
-    fn queued(&mut self) -> io::Result<Option<(Self::Stream, bool)>>;
+    fn queued(&mut self) -> impl Future<Output = io::Result<Option<(Self::Stream, bool)>>> + Send;
 
     /// Stops being found: a client that comes after it finds no app. Clients already connected
     /// stay connected.
@@ -132,7 +135,7 @@ async fn close<S: Serving>(
     serving.close();
     // Those that connected before, still waiting to be accepted.
     loop {
-        match serving.queued() {
+        match serving.queued().await {
             Ok(Some((stream, ours))) => start(stream, ours, free, manager, show, &mut connections),
             Ok(None) => break,
             Err(e) => {

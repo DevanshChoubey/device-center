@@ -1084,6 +1084,7 @@ dependencies = [
  "dc-api",
  "dc-core",
  "dc-desktop",
+ "dc-desktop-windows",
  "dc-protocol",
  "dc-transport",
  "getrandom",
@@ -1172,6 +1173,7 @@ name = "dc-desktop-windows"
 version = "0.1.7"
 dependencies = [
  "thiserror 2.0.21",
+ "tokio",
  "windows",
  "windows-collections",
  "windows-core",
