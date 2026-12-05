@@ -281,6 +281,8 @@ impl AppCore {
     /// Takes in what happened since the last call: the boot result, device events (the device
     /// list is read again on any), and the end of the event stream. Never blocks.
     pub fn tick(&mut self) -> TickOutcome {
+        // Under test, a blocking call made from here fails (the UI thread never blocks).
+        let _frame = dc_api::ui_guard::Frame::enter();
         let mut changed = self.poll_boot();
         changed |= self.drain_events();
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
@@ -1019,7 +1021,6 @@ fn until_next_minute(now: Timestamp) -> Duration {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::time::Instant;
 
     use dc_api::testing::{self, ReplayOptions};
     use dc_api::{DeviceManager, ManagerConfig, Repaint};
@@ -1065,9 +1066,18 @@ mod tests {
     }
 
     fn xm4_core(handle: Handle) -> AppCore {
+        xm4_core_held(handle, None)
+    }
+
+    /// [`xm4_core`] whose boot waits, on its own thread, until `held` gets a message (or its
+    /// sender is dropped).
+    fn xm4_core_held(handle: Handle, held: Option<std::sync::mpsc::Receiver<()>>) -> AppCore {
         let clock = at("2026-11-25T14:32:00Z");
         let manager_clock = clock.clone();
         let source = Source::Built(Box::new(move || {
+            if let Some(held) = held {
+                let _ = held.recv();
+            }
             let transport =
                 testing::recorded(INIT, ReplayOptions::default()).map_err(|e| e.to_string())?;
             Ok::<DeviceManager, String>(testing::start_on(
@@ -1096,41 +1106,21 @@ mod tests {
         })
     }
 
-    /// The brief's bound for a tick (Task 6: under 20 ms), applied to the median of the ticks
-    /// that took something in: one tick can be paused by a loaded machine, a tick that blocks is
-    /// slow every time it works.
-    const NEVER_BLOCKS: Duration = Duration::from_millis(20);
-    /// No single tick may reach this, even on a machine that is badly overloaded: the boot thread
-    /// here sleeps 300 ms and a close waits 2 s, so a tick that waited for either would exceed it.
-    const NEVER_THAT_LONG: Duration = Duration::from_millis(250);
-
-    /// Checks the ticks of one `until` as `(changed, duration)`: the median of the working
-    /// (`changed`) ticks is under [`NEVER_BLOCKS`], no tick reaches [`NEVER_THAT_LONG`], and at
-    /// least one tick changed something, so the check is not vacuous.
-    fn assert_ticks_do_not_block(ticks: &[(bool, Duration)]) {
-        let slowest = ticks.iter().map(|(_, d)| *d).max().unwrap_or_default();
-        assert!(slowest < NEVER_THAT_LONG, "a tick took {slowest:?}");
-        let mut working: Vec<Duration> =
-            ticks.iter().filter(|(c, _)| *c).map(|(_, d)| *d).collect();
-        assert!(!working.is_empty(), "no tick reported a change");
-        working.sort();
-        let median = working.get(working.len() / 2).copied().unwrap_or_default();
-        assert!(
-            median < NEVER_BLOCKS,
-            "the median of the working ticks took {median:?}"
-        );
+    /// Checks that at least one tick of an `until` took something in, so a test that relies on
+    /// the ticks is not vacuous. That a tick never blocks (Task 6) is checked without a clock, by
+    /// `a_tick_never_waits_for_the_boot_or_the_manager`.
+    fn assert_some_tick_changed(changed: &[bool]) {
+        assert!(changed.contains(&true), "no tick reported a change");
     }
 
-    /// Drives the runtime and ticks until `done`, checking that no tick blocks.
+    /// Drives the runtime and ticks until `done`.
     fn until(core: &mut AppCore, rt: &Runtime, done: impl Fn(&AppCore) -> bool) {
-        let mut ticks = Vec::new();
+        let mut changed = Vec::new();
         for _ in 0..2000 {
             drive(rt, 50);
-            let t = Instant::now();
-            let outcome = core.tick();
-            ticks.push((outcome.changed, t.elapsed()));
+            changed.push(core.tick().changed);
             if done(core) {
-                assert_ticks_do_not_block(&ticks);
+                assert_some_tick_changed(&changed);
                 return;
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -1138,39 +1128,43 @@ mod tests {
         panic!("the condition never held");
     }
 
-    fn ms(n: u64) -> Duration {
-        Duration::from_millis(n)
-    }
-
+    // The UI thread never blocks (CLAUDE.md): `tick` marks its work as a frame, and in these
+    // tests a blocking call inside a frame fails at once, with no clock (`dc_api::ui_guard`).
     #[test]
-    fn a_median_under_20_ms_passes_even_when_a_tick_stalled() {
-        // One tick paused by a loaded machine; the working ticks are mostly quick.
-        let ticks = [
-            (true, ms(1)),
-            (true, ms(2)),
-            (true, ms(10)),
-            (true, ms(90)),
-            (false, ms(0)),
-        ];
-        assert_ticks_do_not_block(&ticks);
-    }
-
-    #[test]
-    #[should_panic(expected = "median")]
-    fn a_median_of_20_ms_or_more_fails() {
-        assert_ticks_do_not_block(&[(true, ms(25)), (true, ms(30)), (true, ms(2))]);
-    }
-
-    #[test]
-    #[should_panic(expected = "a tick took")]
-    fn a_tick_of_250_ms_fails_whatever_the_median() {
-        assert_ticks_do_not_block(&[(true, ms(1)), (true, ms(1)), (false, ms(250))]);
+    #[should_panic(expected = "a blocking call blocks the UI thread")]
+    fn a_blocking_call_in_a_frame_fails_in_these_tests() {
+        let _frame = dc_api::ui_guard::Frame::enter();
+        dc_api::ui_guard::may_block("a blocking call");
     }
 
     #[test]
     #[should_panic(expected = "no tick reported a change")]
     fn ticks_that_never_changed_prove_nothing() {
-        assert_ticks_do_not_block(&[(false, ms(1)), (false, ms(2))]);
+        assert_some_tick_changed(&[false, false]);
+    }
+
+    // Task 6: a tick never blocks. Checked without a clock (a time bound fails on a loaded shared
+    // runner): the ticks below run while nothing they could wait for moves. The boot is held on
+    // its thread, and the paused runtime, which runs the manager, is driven only between
+    // `until`'s ticks. A tick that waited for the boot, a listing, an event or the shutdown would
+    // never return, and the test would hang instead of passing.
+    #[test]
+    fn a_tick_never_waits_for_the_boot_or_the_manager() {
+        let rt = paused_runtime();
+        let (release, held) = std::sync::mpsc::channel();
+        let mut core = xm4_core_held(rt.handle().clone(), Some(held));
+        for _ in 0..100 {
+            core.tick();
+        }
+        assert_eq!(core.devices(), [], "the boot is held");
+        release.send(()).unwrap();
+        until(&mut core, &rt, battery_72);
+        assert_eq!(core.begin_close(), CloseStep::Wait);
+        for _ in 0..100 {
+            core.tick();
+        }
+        assert!(!core.stream_ended(), "the shutdown has not run");
+        until(&mut core, &rt, AppCore::stream_ended);
     }
 
     #[test]

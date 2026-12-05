@@ -333,6 +333,8 @@ impl Drop for Window<'_> {
 
 impl eframe::App for Window<'_> {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Under test, a blocking call made in a frame fails (the UI thread never blocks).
+        let _ui_frame = dc_api::ui_guard::Frame::enter();
         // The Windows and macOS tray acts on what the desktop thread asked, on this thread.
         if let Some(host) = self.tray_host.as_deref_mut() {
             host.pump();
@@ -368,6 +370,7 @@ impl eframe::App for Window<'_> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _ui_frame = dc_api::ui_guard::Frame::enter();
         // `theme()` is the stored choice (Settings > Appearance), and for System the desktop's
         // theme, or dark when the desktop does not say (mock `data-theme`).
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));

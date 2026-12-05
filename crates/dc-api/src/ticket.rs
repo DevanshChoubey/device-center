@@ -55,6 +55,7 @@ impl<T> Ticket<T> {
     /// # Errors
     /// The request's own error, or [`ApiError::Shutdown`] if the device API went away first.
     pub fn wait(self) -> Result<T, ApiError> {
+        crate::ui_guard::may_block("Ticket::wait");
         let mut result = self.slot.lock();
         loop {
             if let Some(answer) = result.take() {
