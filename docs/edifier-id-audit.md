@@ -12,8 +12,9 @@ been tried on a real device by us.
 
 ## Sources
 
-BudsLink says its Edifier numbers were recovered from Edifier's app. As with Sennheiser, only numbers and layouts are
-taken from it, as facts, and the code is written fresh. Every command we send is also in frames of a real device.
+BudsLink says its Edifier numbers were recovered from Edifier's app. As with Sennheiser, only numbers and layouts
+are taken from it, as facts, and the code is written fresh. Every command we send is also in frames of a real
+device.
 
 | Source | Commit | Licence | What it gives |
 | :--- | :--- | :--- | :--- |
@@ -39,23 +40,28 @@ manufacturer data (company `0x07E0`) starts with the six bytes of the classic ad
 `edifierBudsDevice.js`). `dc-transport` (`LinkProfile::Gatt`, Linux) opens the link only when BlueZ says the classic
 device is connected. It takes a known LE peer whose manufacturer data names the classic address and that is in range
 (BlueZ has its signal strength or is connected to it), or else runs LE discovery for up to 30 s for one. It never
-picks a peer by name or by the tail of an address. It connects (15 s limit), finds the two characteristics, subscribes
-to notifications and, when the link closes, disconnects the LE peer it connected. Windows and macOS have no transport
-yet.
+picks a peer by name or by the tail of an address. It connects (15 s limit), finds the two characteristics,
+subscribes to notifications and, when the link closes, disconnects the LE peer it connected. Windows and macOS have
+no transport yet.
 
 The family is recognised by Edifier's serial service `edf00000-edfe-dfed-fedf-edfedfedfedf` on the classic device
-(BudsLink `edifierBudsDevice.js:22`, mEDIFIER, HyperEars). Families matched earlier (Galaxy, Bose, AirPods, Nothing,
-Pixel, Soundcore, OPPO, Cambridge, Xiaomi) still win; the service decides before the Sony table and Fast Pair.
-Edifier headphones that list the same service are listed as "Edifier earbuds" too, and their link opens only if they
-have the same LE peer.
+(BudsLink `edifierBudsDevice.js:19-22`, mEDIFIER, HyperEars). BudsLink keys off that record alone, and the X5 Pro
+log (`runtime.log` line 5) shows it making the X5 Pro an Edifier device, so the X5 Pro lists the record. That does
+not contradict EncoDeck: the record is there, but the control link is served over GATT, not on it. Families matched
+earlier (Galaxy, Bose, AirPods, Nothing, Pixel, Soundcore, OPPO, Cambridge, Xiaomi) still win; the service decides
+before the Sony table and Fast Pair. Edifier headphones that list the same service are listed as "Edifier earbuds"
+too, and their link opens only if they have the same LE peer. A device with no such peer (an RFCOMM-only model, such
+as the NeoBuds Pro 3 may be) never opens: each attempt runs LE discovery for up to 30 s and fails, and the manager
+retries on its backoff (1, 2, 5, 10, then every 30 s), so discovery runs about half the time while the device is
+connected. Such a device also loses the Fast Pair readings it would otherwise get.
 
 ## Frames
 
 Version 2 frames: `AA EC` (from us) or `BB EC` / `CC EC` (from the device), the command, the payload length (two
-bytes, big endian), the payload with every byte XOR-ed with `A5`, and the low byte of the sum of every byte before it
-as sent. The X5 Pro log, HyperEars and marcwgls all show this layout. Version 1 frames and plain payloads exist on
-other models (marcwgls, BudsLink); the port speaks neither, and does not read the advertisement byte BudsLink uses to
-choose between them.
+bytes, big endian), the payload with every byte XOR-ed with `A5`, and the low byte of the sum of every byte before
+it as sent. The X5 Pro log, HyperEars and marcwgls all show this layout. Version 1 frames and plain payloads exist
+on other models (marcwgls, BudsLink); the port speaks neither, and does not read the advertisement byte BudsLink
+uses to choose between them.
 
 | Command | Sent | Read | Layout (payload after the XOR) | Sources |
 | :--- | :--- | :--- | :--- | :--- |
@@ -64,9 +70,10 @@ choose between them.
 | `CC` noise control | yes, empty | yes | `[group, mode]` or `[group, mode, level]` | BudsLink `edifierBudsConfig.js:69`; X5 Pro log; HyperEars L92, L103 |
 | `C1` noise control change | yes, `[17, mode]` | the answer only | The device answers with the same payload | BudsLink `edifierBudsConfig.js:70`; X5 Pro log (modes 1, 2, 3); HyperEars L72 |
 
-Noise control modes of group `17`, the X5 Pro's: `01` noise cancelling, `02` ambient, `03` off (BudsLink
-`deviceConfigs/X5Pro.js` names the group and the three modes; the X5 Pro log sets each and the earbuds report it
-back). HyperEars shows other groups (`10` with modes 1 to 5, `1B` with modes 1 to 6) whose modes mean something
+Noise control modes of group `17`, the X5 Pro's: `01` noise cancelling, `02` ambient, `03` off. What each byte means
+is from BudsLink alone (`edifierBudsConfig.js:107-111`, from Edifier's app; `deviceConfigs/X5Pro.js` names the
+group). The X5 Pro log shows the earbuds taking each of the three bytes and reporting it back, but not what the user
+heard. HyperEars shows other groups (`10` with modes 1 to 5, `1B` with modes 1 to 6) whose modes mean something
 else, and marcwgls saw a `CC` of group `20` mode `06` on a NeoBuds Pro 3 when an earbud came out. A report of
 another group is shown as `Unsupported` ("these earbuds use noise control modes device-center does not know") and is
 never changed; a mode of group `17` that is not one of the three is `InvalidValue`.
@@ -79,9 +86,9 @@ charging at all.
 
 The X5 Pro log shows the earbuds sending a `CC` report of the new mode on their own, before their `C1` answer, for
 each of the three changes. A change is confirmed only by a `CC` report of the mode asked for within 5 s. The `C1`
-answer confirms nothing; if no report came before it, the session asks `CC` once. A report of another mode leaves the
-change waiting and, at 5 s, it is not confirmed and the reported mode is shown. A change is refused when noise
-control has not been reported on this link (`StateUnknown`), when the reported group is not `17`
+answer confirms nothing; if the change is not confirmed when it comes, the session asks `CC` once. A report of
+another mode leaves the change waiting and, at 5 s, it is not confirmed and the reported mode is shown. A change is
+refused when noise control has not been reported on this link (`StateUnknown`), when the reported group is not `17`
 (`FeatureNotOnModel`) or while another change waits (`WritePending`). A mode already reported is confirmed without
 sending anything.
 

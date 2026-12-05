@@ -14,7 +14,7 @@
 //! - Only noise control is changed, and only in group `17` (the X5 Pro's), after the earbuds
 //!   reported a mode of that group on this link. The earbuds report the new mode on their own;
 //!   that report, within 5 s, confirms the change. Their answer to the change itself (`C1`) does
-//!   not: if no report came before it, noise control is asked once more. A mode asked for that is
+//!   not: if the change is not confirmed by then, noise control is asked once more. A mode asked for that is
 //!   already the reported one is confirmed without sending anything.
 //! - Charging is not read: what BudsLink takes for it is the case's presence on a `NeoBuds` Pro 3.
 //! - There is no silence check (rule H6): nobody showed that idle earbuds answer.

@@ -71,8 +71,10 @@ struct Device {
     commands: mpsc::Sender<SessionCommand>,
 }
 
+/// A fixture of `lines`. Frames built from the observed layouts are not themselves observed, so
+/// every such fixture is `derived-doc`; only the X5 Pro log replay is `observed`.
 fn text_of(lines: &[(u32, &str)]) -> String {
-    let mut text = "# provenance: observed\n".to_owned();
+    let mut text = "# provenance: derived-doc\n".to_owned();
     for (at, frame) in lines {
         writeln!(text, "{at} {frame}").unwrap();
     }

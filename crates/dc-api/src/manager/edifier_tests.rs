@@ -17,8 +17,9 @@ fn kind(uuids: &[Uuid128]) -> Kind {
     })
 }
 
-// observed: the X5 Pro of `tests/fixtures/edifier_x5_pro_observed.txt` lists the service (BudsLink
-// pull request 76, 2026-08-17). Fast Pair and the Sony UUID must not decide first; a family
+// derived-upstream: edifierBudsDevice.js:19-22 (c7d169b), detection keys off the serial service on
+// the classic device; the X5 Pro log of BudsLink pull request 76 (`runtime.log` line 5, 2026-08-17)
+// shows BudsLink making that device an Edifier one, so the X5 Pro lists it. Fast Pair and the Sony UUID must not decide first; a family
 // matched earlier (Xiaomi) still wins.
 #[test]
 fn the_serial_service_decides_before_fast_pair() {
