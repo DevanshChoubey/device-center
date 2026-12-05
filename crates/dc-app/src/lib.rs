@@ -48,6 +48,10 @@ use crate::window::Chrome;
 
 /// The core a window draws: its own (tests), or the app's, lent for the window's life.
 enum CoreSlot<'a> {
+    #[cfg_attr(
+        not(feature = "test-seams"),
+        expect(dead_code, reason = "only the tests' windows own their core")
+    )]
     Owned(Box<AppCore>),
     Lent(&'a mut AppCore),
 }

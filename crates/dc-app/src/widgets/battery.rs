@@ -342,7 +342,19 @@ pub fn mini_batteries_of(
     stale: bool,
     pal: &Palette,
 ) {
-    ui.add_space(MB_MARGIN_TOP);
+    mini_batteries_below(ui, parts, (several, stale), MB_MARGIN_TOP, pal);
+}
+
+/// As [`mini_batteries_of`], `top` below what is above it: the tray's pills sit 6 px under the
+/// name (`.tray .minibatt { margin: 6px 0 0 44px }`, design/mock/index.html:398), a card's 9 px.
+pub fn mini_batteries_below(
+    ui: &mut Ui,
+    parts: &[BatteryView],
+    (several, stale): (bool, bool),
+    top: f32,
+    pal: &Palette,
+) {
+    ui.add_space(top);
     // The pieces of each part, measured: the letter, the value, and the whole as one text for a
     // part with no charge.
     let items: Vec<(Option<Arc<Galley>>, Arc<Galley>)> = parts

@@ -89,6 +89,7 @@ pub mod settings;
 pub mod shell;
 mod sidebar;
 pub mod sub;
+pub mod tray;
 
 pub use shell::shell;
 
