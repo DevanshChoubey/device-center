@@ -1059,6 +1059,8 @@ dependencies = [
  "dc-protocol",
  "dc-transport",
  "getrandom",
+ "rustix 1.1.6",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -1102,6 +1104,7 @@ dependencies = [
 name = "dc-core"
 version = "0.1.6"
 dependencies = [
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -1111,6 +1114,7 @@ version = "0.1.6"
 dependencies = [
  "dc-core",
  "proptest",
+ "serde",
  "thiserror 2.0.21",
 ]
 

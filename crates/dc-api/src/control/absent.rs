@@ -1,0 +1,72 @@
+//! Systems without the local connection: no app is ever found, and nothing listens.
+
+use std::convert::Infallible;
+
+use dc_core::DeviceId;
+
+use super::{Action, Claim, ControlError, Prepared};
+use crate::{DeviceManager, DeviceSnapshot, LinkChange, Repaint, Setting, Ticket, WriteOutcome};
+
+/// Never made on this system.
+#[derive(Debug)]
+pub struct Listener(Infallible);
+
+/// Never made on this system.
+#[derive(Debug)]
+pub struct Client(Infallible);
+
+/// There is no place to listen on this system.
+#[must_use]
+pub fn claim() -> Claim {
+    Claim::NoPlace("not available on this system yet".to_owned())
+}
+
+#[expect(missing_docs, reason = "documented on the Unix client")]
+impl Client {
+    pub fn find(_wake: Repaint) -> Result<Option<Self>, ControlError> {
+        Ok(None)
+    }
+
+    pub fn closed(&self) -> bool {
+        match self.0 {}
+    }
+
+    pub fn devices(&self) -> Vec<DeviceSnapshot> {
+        match self.0 {}
+    }
+
+    pub fn listed(&self) -> Ticket<()> {
+        match self.0 {}
+    }
+
+    pub fn set(&self, _id: &DeviceId, _setting: Setting) -> Ticket<WriteOutcome> {
+        match self.0 {}
+    }
+
+    pub fn connect(&self, _id: &DeviceId) -> Ticket<LinkChange> {
+        match self.0 {}
+    }
+
+    pub fn disconnect(&self, _id: &DeviceId) -> Ticket<LinkChange> {
+        match self.0 {}
+    }
+
+    pub fn prepare(&self, _id: &DeviceId, _action: Action) -> Ticket<Prepared> {
+        match self.0 {}
+    }
+
+    pub fn confirm(&self, _code: [u8; 16]) -> Ticket<()> {
+        match self.0 {}
+    }
+
+    pub fn show(&self) -> Ticket<()> {
+        match self.0 {}
+    }
+}
+
+impl DeviceManager {
+    /// Never called on this system.
+    pub fn serve(&self, listener: Listener, _show: Repaint) {
+        match listener.0 {}
+    }
+}

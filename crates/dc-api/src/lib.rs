@@ -19,6 +19,7 @@ pub mod bose {
 }
 
 mod confirm;
+pub mod control;
 mod device_id;
 mod error;
 mod events;

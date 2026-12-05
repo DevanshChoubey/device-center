@@ -23,7 +23,7 @@ const NOT_ON_FAST_PAIR: &str = "not available on Fast Pair devices";
 ///
 /// Every reading says why it has no value when it has none (rule A1). The noise control mode is
 /// a [`WriteState`]: the value shown is the last one the device confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GfpsReadings {
     /// The noise control mode.
     pub noise_control: Reading<WriteState<AncState>>,
@@ -34,7 +34,7 @@ pub struct GfpsReadings {
 }
 
 /// A Fast Pair setting a front end can ask the device to change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GfpsSetting {
     /// Set the noise control mode.
     NoiseControl(AncState),

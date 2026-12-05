@@ -21,13 +21,14 @@ use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
 
 /// The audio mode in use: its index, and its name when the model's presets name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AudioMode {
     /// The mode index (0 is the first preset).
     pub index: u8,
     /// The preset's name (Quiet, Aware, Immersion on the `QuietComfort` Ultra Earbuds); `None` for
     /// a mode the model's table does not name (a user mode: its name is not read).
-    pub name: Option<&'static str>,
+    #[serde(deserialize_with = "dc_core::constants::optional_text")]
+    pub name: Option<dc_core::constants::Text>,
 }
 
 /// The readings only Bose devices have. Battery, parts and firmware are in the generic
@@ -36,7 +37,7 @@ pub struct AudioMode {
 /// Every reading says why it has no value when it has none (rule A1); a feature the model lacks
 /// is `Unsupported { reason: "not available on <model>" }`. A setting that can be changed is a
 /// [`WriteState`]: the value shown is the last one the device confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BoseReadings {
     /// Whether each earbud is in the ear, in the order left, right. Empty on a model with a
     /// single battery (headphones), which has no such state.
@@ -69,7 +70,7 @@ pub struct BoseReadings {
 
 /// A Bose setting a front end can ask the device to change. One variant per writable reading of
 /// [`BoseReadings`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BoseSetting {
     /// Set active noise reduction.
     Anr(AnrMode),
