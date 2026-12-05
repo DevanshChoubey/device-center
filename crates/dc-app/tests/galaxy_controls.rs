@@ -805,7 +805,8 @@ fn a_single_old_reading_on_a_live_link_is_marked_on_its_galaxy_page() {
                 }
             }
             SubPage::About => old(&mut device.firmware, since),
-            SubPage::Sound | SubPage::Controls | SubPage::Battery => continue,
+            // Sony pages, and the Microphone page, which reads the sound system, not the device.
+            SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::Microphone => continue,
         }
         assert!(
             marked(&painted_galaxy(&rig, &device, page)),

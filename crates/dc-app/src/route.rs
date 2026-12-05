@@ -24,6 +24,8 @@ pub enum SubPage {
     GalaxyControls,
     /// A Galaxy device's Ear Detection page: pause when an earbud comes out (feature 3).
     GalaxyEar,
+    /// The headset microphone on this computer (feature 4). Shared by the families.
+    Microphone,
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device

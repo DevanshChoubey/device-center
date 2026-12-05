@@ -100,7 +100,8 @@ fn script(remote: Remote) -> Script {
                     Command::ShowTray(_)
                     | Command::HideTray
                     | Command::SetLogin(_)
-                    | Command::Players(_) => {}
+                    | Command::Players(_)
+                    | Command::Mic(_) => {}
                 }
             }
             if quit_asked.try_recv().is_ok() {
@@ -114,7 +115,8 @@ fn script(remote: Remote) -> Script {
                     Command::Notify(_)
                     | Command::HideTray
                     | Command::SetLogin(_)
-                    | Command::Players(_) => None,
+                    | Command::Players(_)
+                    | Command::Mic(_) => None,
                 });
                 remote.emit(Event::TrayEvent(TrayEvent::Action(quit.unwrap())));
             }
@@ -262,9 +264,11 @@ fn quit_from_the_tray_with_no_window_ends_the_stretch() {
                 TrayItem::Action { label, action, .. } if label == "Quit" => Some(*action),
                 TrayItem::Action { .. } | TrayItem::Choice { .. } | TrayItem::Separator => None,
             }),
-            Command::Notify(_) | Command::HideTray | Command::SetLogin(_) | Command::Players(_) => {
-                None
-            }
+            Command::Notify(_)
+            | Command::HideTray
+            | Command::SetLogin(_)
+            | Command::Players(_)
+            | Command::Mic(_) => None,
         })
         .unwrap();
     remote.emit(Event::TrayEvent(TrayEvent::Action(quit)));
@@ -312,7 +316,8 @@ fn an_earbud_coming_out_with_no_window_pauses_notifies_and_resumes() {
         | Command::Notify(_)
         | Command::ShowTray(_)
         | Command::HideTray
-        | Command::SetLogin(_) => None,
+        | Command::SetLogin(_)
+        | Command::Mic(_) => None,
     }
     .unwrap();
     let player = PlayerToken::from_number(1);

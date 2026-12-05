@@ -7,6 +7,13 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Microphone page, on Linux, Windows and macOS. It shows whether the headset microphone is in use (call quality) and
+  mutes it for apps on this computer. "Keep music quality" makes apps use another microphone, so the headset never
+  drops to call quality: on Linux through WirePlumber (saved, for every headset), on macOS by switching the default
+  input and putting the old one back. Windows has no way for an app to choose the microphone for other apps, and the
+  page says so. Each switch moves only when the sound system reads the change back. Linux without WirePlumber
+  (PulseAudio) says what is needed.
+
 - Pause when an earbud comes out, on Linux and Windows. A Galaxy earbud taken out pauses the music that is playing
   on this computer, says so in a notification, and resumes it when the earbud goes back in, but only the players
   Device Center paused, and not one you used meanwhile. Both are switches on the new Ear Detection page. macOS has

@@ -111,7 +111,7 @@ pub fn show(
         if let Some(mode) = &view.mode {
             intent = listening(ui, device, mode, tone, svgs, pal);
         }
-        let go = more(ui, device, &view, svgs, pal);
+        let go = more(ui, core, device, &view, svgs, pal);
         let gone = forget(ui, core, device, svgs, pal);
         if let Some(text) = &view.footnote {
             footnote_of(ui, text, pal);
@@ -407,6 +407,7 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
 /// "More": the five rows that open a sub page (mock :1059-1065).
 fn more(
     ui: &mut Ui,
+    core: &AppCore,
     device: &DeviceSnapshot,
     view: &GalaxyPage,
     svgs: &mut Svgs,
@@ -422,15 +423,24 @@ fn more(
                 crate::route::SubPage::GalaxyAmbient => (Icon::Ambient, AMBIENT_COLOR),
                 crate::route::SubPage::GalaxyControls => (Icon::Hand, CONTROLS_COLOR),
                 crate::route::SubPage::GalaxyEar => (Icon::Ear, EAR_COLOR),
+                crate::route::SubPage::Microphone => {
+                    (Icon::Microphone, super::headphones::MIC_COLOR)
+                }
                 crate::route::SubPage::About
                 | crate::route::SubPage::Sound
                 | crate::route::SubPage::Controls
                 | crate::route::SubPage::Battery => (Icon::About, ABOUT_COLOR),
             };
+            // The Microphone row's line is the sound system's, read now.
+            let sub = if r.page == crate::route::SubPage::Microphone {
+                core.mic_row_sub(device)
+            } else {
+                &r.sub
+            };
             let spec = RowSpec {
                 icon: Some((icon, color)),
                 title: r.title,
-                sub: Some(&r.sub),
+                sub: Some(sub),
                 value: None,
                 chevron: true,
                 danger: false,

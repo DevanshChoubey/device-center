@@ -393,11 +393,26 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>) 
     let (tray, host) = dc_api::desktop::tray::for_this_system(waker.repaint());
     let wake = waker.repaint();
     let hub = DesktopHub::new(
-        Desktop::start(move || Backends::system(login, tray), wake),
+        Desktop::start(move || Backends::system(login, tray, system_mics()), wake),
         now,
     )
     .with_icons(desktop::icon::pictures());
     (hub, host)
+}
+
+/// The headset microphone backend, naming headsets by the ids the device manager gives them
+/// (the same key). Without the key (no data directory) there is none, and the Microphone page
+/// says it is not available. Runs on the desktop thread: it reads the key file.
+fn system_mics() -> Option<Box<dyn dc_api::desktop::mic::Microphones>> {
+    let key = boot::system_data_dir()
+        .and_then(|dir| dc_api::load_or_create_id_key(&dir).map_err(|e| e.to_string()));
+    match key {
+        Ok(key) => dc_api::desktop::mic::for_this_system(dc_api::desktop::mic_ids(key)),
+        Err(error) => {
+            tracing::warn!(%error, "the headset microphone is not available");
+            None
+        }
+    }
 }
 
 /// What open at login needs from the environment, read here once (the backends read none of

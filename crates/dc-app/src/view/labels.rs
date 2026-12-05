@@ -19,6 +19,7 @@ pub fn sub_title(page: SubPage) -> &'static str {
         SubPage::GalaxyAmbient => "Ambient Sound",
         // design/mock/index.html `SUB_TITLE` (ear), New features 3.
         SubPage::GalaxyEar => "Ear Detection",
+        SubPage::Microphone => "Microphone",
     }
 }
 

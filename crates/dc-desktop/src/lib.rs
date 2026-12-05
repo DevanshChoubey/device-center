@@ -21,6 +21,7 @@ mod error;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod login;
+pub mod mic;
 pub mod notify;
 pub mod player;
 pub mod service;

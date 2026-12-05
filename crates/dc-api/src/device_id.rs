@@ -102,6 +102,22 @@ mod tests {
 
     const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
+    // The microphone backend must name a headset by the id the device manager gives it, or the
+    // page would never find its microphone.
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn the_microphone_ids_are_the_manager_ids() {
+        let key = [7u8; 32];
+        assert_eq!(
+            crate::desktop::mic_ids(key).of(ADDR.0),
+            device_id(&key, ADDR)
+        );
+        assert_ne!(
+            crate::desktop::mic_ids([8u8; 32]).of(ADDR.0),
+            device_id(&key, ADDR)
+        );
+    }
+
     #[test]
     fn device_id_matches_blake3_keyed_vector() {
         // derived-doc: BLAKE3 official test vectors,

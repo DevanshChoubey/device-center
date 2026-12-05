@@ -74,8 +74,15 @@ fn headphones_dark_copy() {
             Some("Equalizer: Custom · DSEE Extreme on".to_owned()),
             Some("Speak-to-Chat off".to_owned()),
             Some("Auto power off: On".to_owned()),
+            // Microphone: its line is the sound system's, which the screen fills in; with no
+            // desktop (this rig) it is not available on this computer (G117).
+            None,
             Some("Firmware 2.5.0".to_owned()),
         ]
+    );
+    assert_eq!(
+        rig.description_of("Microphone").as_deref(),
+        Some("Not available on this computer")
     );
     // Not drawn: the Connection row (G4), the banner of a live link, the footnote's
     // "Changes are off" (the link is live). No dialog until the row is clicked.

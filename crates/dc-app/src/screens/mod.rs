@@ -84,6 +84,7 @@ pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
 pub mod home;
+pub mod microphone;
 mod rail;
 pub mod settings;
 pub mod shell;
@@ -128,6 +129,8 @@ pub enum Intent {
     SetLogin(bool),
     /// Ear Detection's switches: apply at once (the app's own, for every earbud).
     SetEar(crate::prefs::EarPrefs),
+    /// Mute microphone or Keep music quality of a headset: the sound system confirms.
+    SetMic(DeviceId, crate::view::microphone::Control, bool),
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
     /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or

@@ -738,7 +738,8 @@ impl Rig {
 
     /// Scrolls the page to its end and clicks "Forget This Device…", as a user does.
     pub fn open_forget(&mut self) {
-        self.scroll(500.0);
+        // More than any page is long: the scroll stops at the end.
+        self.scroll(2000.0);
         self.click("Forget This Device\u{2026}");
     }
 
@@ -1526,6 +1527,11 @@ impl Rig {
             return true;
         }
         let core = self.harness.state().core();
+        // The Microphone page's "Waiting for the sound system to confirm…" turns while a change
+        // waits.
+        if core.mic_write_pending() {
+            return true;
+        }
         // Settings' "Waiting for the system to confirm…" turns while open at login waits.
         if matches!(
             core.desktop_rows().1,
