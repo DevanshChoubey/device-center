@@ -119,6 +119,11 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: cargo check --workspace --all-targets --target ${{ matrix.target }}
+      # The lint job documents the Linux build only; a doc link to an item behind a Linux cfg
+      # breaks the Windows and macOS docs without failing it.
+      - run: cargo doc --workspace --no-deps --target ${{ matrix.target }}
+        env:
+          RUSTDOCFLAGS: -D warnings
       # cfg-gated OS code is linted too, not just type-checked, with the same flags as the lint job.
       - run: cargo clippy --workspace --all-targets --all-features --target ${{ matrix.target }} -- -D warnings
 
