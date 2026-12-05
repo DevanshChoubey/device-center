@@ -125,8 +125,8 @@ fn connect_os_says_this_system_cannot_connect() {
     assert_eq!(rig.count(CONNECT), 0);
 }
 
-// derived-doc: design/mock/index.html `fBanner` case "audioonly" (G119, copy waiting for
-// approval). The mock shows it on a watch; the app has no page for a device that is not an audio
+// derived-doc: design/mock/index.html `fBanner` case "audioonly" (G119, copy approved by the
+// coordinator 2026-12-06). The mock shows it on a watch; the app has no page for a device that is not an audio
 // device yet, so the headphones page stands in, with the same banner.
 #[test]
 fn connect_os_audio_says_windows_connects_only_audio_devices() {

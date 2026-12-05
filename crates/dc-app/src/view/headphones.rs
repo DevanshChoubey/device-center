@@ -162,8 +162,8 @@ fn make(tone: BannerTone, bold: &str, rest: String, actions: &[BannerAction]) ->
     }
 }
 
-/// The banner of a connect or disconnect the system refused for good (gap G119, copy waiting for
-/// approval in design/mock/NOTES.md): the device is not an audio device (Windows), or Bluetooth is
+/// The banner of a connect or disconnect the system refused for good (gap G119, copy approved by the
+/// coordinator 2026-12-06 in design/mock/NOTES.md): the device is not an audio device (Windows), or Bluetooth is
 /// not allowed. `up` picks the disconnect's words.
 fn refused_banner(name: &str, up: bool, request: LinkRequest) -> LinkBanner {
     use BannerAction::{OpenBluetoothSettings, TryConnect, TryDisconnect};

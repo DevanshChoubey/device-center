@@ -1569,7 +1569,7 @@ function fBanner(d) {
     /* No adapter, and a disconnect with no time known: copy approved by the coordinator 2026-12-05 (G111). */
     case "noadapter": return B("err", I.warn, "No Bluetooth adapter found.", "Nothing was connected. Device Center needs a Bluetooth adapter to connect devices.", btBtn());
     case "nobackend": return B("info", I.info, "Not connected.", `Device Center cannot connect devices on this system. Connect ${d.name} in your Bluetooth settings.`, btBtn());
-    /* Windows connects and disconnects only audio devices for apps; Bluetooth refused to Device Center by the system's privacy settings. Copy waiting for approval (G119). */
+    /* Windows connects and disconnects only audio devices for apps; Bluetooth refused to Device Center by the system's privacy settings. Copy approved by the coordinator 2026-12-06; the owner may revise (G119). */
     case "audioonly": return B("info", I.info, "Not connected.", `Windows lets apps connect only Bluetooth audio devices. Connect ${d.name} in your Bluetooth settings.`, btBtn());
     case "disaudioonly": return B("info", I.info, `${d.name} is still connected.`, "Windows lets apps disconnect only Bluetooth audio devices. Disconnect it in your Bluetooth settings.", btBtn());
     case "denied": return B("err", I.warn, "Device Center is not allowed to use Bluetooth.", "Allow it in the system's privacy settings, then try again.", fbtn("Try again", fcx(d.id), "primary", `Try again to connect ${d.name} to this computer`, `Try again to connect ${d.name} to this computer`));
