@@ -72,6 +72,8 @@ const SOUND_COLOR: Color32 = Color32::from_rgb(0xe5, 0x48, 0x7a);
 const AMBIENT_COLOR: Color32 = Color32::from_rgb(0x14, 0xa3, 0xb8);
 /// See [`NOISE_COLOR`].
 const CONTROLS_COLOR: Color32 = Color32::from_rgb(0x8a, 0x5c, 0xf5);
+/// See [`NOISE_COLOR`] (`fRows`, New features 3).
+const EAR_COLOR: Color32 = Color32::from_rgb(0x14, 0xa3, 0xb8);
 /// See [`NOISE_COLOR`].
 const ABOUT_COLOR: Color32 = Color32::from_rgb(0x8e, 0x8e, 0x93);
 /// The ambient slider's value column: `.val.wide` (design/mock/index.html:1035).
@@ -419,6 +421,7 @@ fn more(
                 crate::route::SubPage::GalaxySound => (Icon::Sound, SOUND_COLOR),
                 crate::route::SubPage::GalaxyAmbient => (Icon::Ambient, AMBIENT_COLOR),
                 crate::route::SubPage::GalaxyControls => (Icon::Hand, CONTROLS_COLOR),
+                crate::route::SubPage::GalaxyEar => (Icon::Ear, EAR_COLOR),
                 crate::route::SubPage::About
                 | crate::route::SubPage::Sound
                 | crate::route::SubPage::Controls

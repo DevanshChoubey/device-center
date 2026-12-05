@@ -27,6 +27,7 @@ const FIRMWARE_WIDTH: f32 = 64.0;
 pub mod about;
 pub mod ambient;
 pub mod controls;
+pub mod ear;
 pub mod noise;
 pub mod sound;
 
@@ -60,6 +61,7 @@ pub fn show(
         SubPage::GalaxySound => sound::show(ui, core, device, svgs, pal),
         SubPage::GalaxyAmbient => ambient::show(ui, core, device, svgs, pal),
         SubPage::GalaxyControls => controls::show(ui, core, device, svgs, pal),
+        SubPage::GalaxyEar => ear::show(ui, core, device, svgs, pal),
         SubPage::About => about::show(ui, core, device, svgs, pal),
         // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
         // Galaxy device that `is_galaxy`, so this is never asked to draw them.
@@ -114,6 +116,46 @@ fn link_banner_of(
         | LinkView::Connecting { .. } => {}
     }
     open
+}
+
+/// A row with a switch of the app's own (not a device's): nothing waits, so it is never pending.
+/// Returns whether it was clicked while `enabled`.
+pub(crate) fn switch_row_of(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    (title, sub): (&str, Option<&str>),
+    on: bool,
+    enabled: bool,
+    pal: &Palette,
+) -> bool {
+    let spec = RowSpec {
+        icon: None,
+        title,
+        sub,
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    let state = if on {
+        crate::widgets::switch::SwitchState::On
+    } else {
+        crate::widgets::switch::SwitchState::Off
+    };
+    #[cfg(feature = "test-seams")]
+    crate::testing::record_switch(
+        ui.ctx(),
+        crate::testing::DrawnSwitch {
+            title: title.to_owned(),
+            on,
+            pending: false,
+            enabled,
+        },
+    );
+    let mut clicked = false;
+    crate::widgets::row::row_with(ui, svgs, &spec, pal, |ui| {
+        clicked = crate::widgets::switch::switch(ui, state, false, enabled, pal).clicked();
+    });
+    clicked && enabled
 }
 
 /// The line under a group about the write of one of its fields (mock `gMsg`, :1019-1027). Returns

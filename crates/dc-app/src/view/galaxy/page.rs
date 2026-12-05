@@ -683,6 +683,13 @@ fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<MoreRow> 
                 &[dating(&g.touch_and_hold), dating(&g.touch_lock)],
             ),
         },
+        // design/mock/index.html `fRows` (New features 3): its line is not a reading, so it is
+        // never marked old.
+        MoreRow {
+            page: SubPage::GalaxyEar,
+            title: super::ear::ROW_TITLE,
+            sub: super::ear::row_sub(s).to_owned(),
+        },
         MoreRow {
             page: SubPage::About,
             title: "About",

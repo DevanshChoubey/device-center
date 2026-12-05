@@ -7,6 +7,12 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Pause when an earbud comes out, on Linux and Windows. A Galaxy earbud taken out pauses the music that is playing
+  on this computer, says so in a notification, and resumes it when the earbud goes back in, but only the players
+  Device Center paused, and not one you used meanwhile. Both are switches on the new Ear Detection page. macOS has
+  no public way for an app to pause other players, and the page says so. Sony headphones get their own "Pause when
+  you take them off" switch under Controls, applied only when the headphones confirm it.
+
 - Windows and macOS Bluetooth backends (not checked on a real device): device-center now lists paired devices,
   reads them and changes their settings on Windows (WinRT) and macOS (IOBluetooth), for every device on an RFCOMM
   link. **Windows and macOS are unverified until tested on hardware**; the owner's checks are in
@@ -16,6 +22,7 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   recognised" (`dcx --json` gives it `"identified": false`). If the system refuses Bluetooth (macOS privacy
   settings), the device's readings say so and how to retry. `dcx --log <level>` writes diagnostics (never
   addresses or names) to stderr, and on Windows `device-center --help` and `--version` print to the console.
+
 - Tray icon, low-battery alerts and open at login, on Linux, Windows and macOS. The tray menu lists each connected headphones or earbuds
   with its battery and listening modes, Disconnect, Connect for devices that are not connected, and Open, Settings and
   Quit. With the tray on, closing the window keeps Device Center running there (said once, the first time). Alerts

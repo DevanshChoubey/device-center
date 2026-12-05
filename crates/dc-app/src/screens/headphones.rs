@@ -412,6 +412,7 @@ fn more(
                 // commit ad7aa27) and are not reached.
                 SubPage::GalaxyNoise => (Icon::Nc, GALAXY_NOISE_COLOR, "Noise Control"),
                 SubPage::GalaxyAmbient => (Icon::Ambient, GALAXY_AMBIENT_COLOR, "Ambient Sound"),
+                SubPage::GalaxyEar => (Icon::Ear, GALAXY_AMBIENT_COLOR, "Ear Detection"),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),

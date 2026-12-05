@@ -126,6 +126,8 @@ pub enum Intent {
     SetAlerts(bool),
     /// The open-at-login switch (or its "Try again"): the system confirms by its read-back.
     SetLogin(bool),
+    /// Ear Detection's switches: apply at once (the app's own, for every earbud).
+    SetEar(crate::prefs::EarPrefs),
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
     /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or

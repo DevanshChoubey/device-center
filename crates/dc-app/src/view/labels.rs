@@ -17,6 +17,8 @@ pub fn sub_title(page: SubPage) -> &'static str {
         // derived-doc: design/mock/index.html:1060-1063, commit ad7aa27 (the More rows' titles).
         SubPage::GalaxyNoise => "Noise Control",
         SubPage::GalaxyAmbient => "Ambient Sound",
+        // design/mock/index.html `SUB_TITLE` (ear), New features 3.
+        SubPage::GalaxyEar => "Ear Detection",
     }
 }
 
