@@ -13,7 +13,9 @@ fn main() -> ExitCode {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return ExitCode::SUCCESS;
     }
-    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let Ok(version) = std::env::var("CARGO_PKG_VERSION") else {
+        return fail("CARGO_PKG_VERSION is not set, so the dcx Info.plist would have no version");
+    };
     let plist = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
