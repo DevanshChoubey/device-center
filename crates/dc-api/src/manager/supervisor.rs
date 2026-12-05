@@ -14,6 +14,8 @@
 //! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
 //! (or the manager restarting it) reopen in a tight loop.
 //!
+//! While a disconnect asked for here waits for its answer, nothing is opened (see `link_change`).
+//!
 //! A device removed from the listing ends its supervisor at the next step (a listing, an open
 //! answering, a backoff); if it is listed again meanwhile, the new entry has its own supervisor
 //! and the old one never opens it or touches its control state. Every listing a supervisor makes
@@ -33,6 +35,7 @@ use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
+use super::link_change::Gate;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::bose_snapshot::bose_unreadable;
@@ -214,6 +217,7 @@ pub(super) async fn run(
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
+    gate: Gate,
     span: Span,
 ) -> (DeviceId, watch::Sender<DeviceSnapshot>) {
     let id = target.id;
@@ -222,6 +226,7 @@ pub(super) async fn run(
         shared,
         state,
         os_connected,
+        gate,
         attempt: 0,
         busy_since: None,
         last_seen: target.last_seen,
@@ -242,6 +247,7 @@ struct Supervisor {
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
+    gate: Gate,
     cancel: watch::Receiver<bool>,
     /// Index into the backoff schedule of the next delay.
     attempt: usize,
@@ -278,6 +284,15 @@ impl Supervisor {
         }
     }
 
+    /// Waits while a disconnect asked for here is being answered; `Err` if it went through.
+    async fn may_open(&mut self) -> Result<(), Exit> {
+        match or_cancelled(&mut self.cancel, self.gate.may_open()).await {
+            Some(true) => Ok(()),
+            Some(false) => Err(Exit::Gone),
+            None => Err(Exit::Shutdown),
+        }
+    }
+
     async fn serve(&mut self) -> Exit {
         loop {
             if let Err(exit) = self.attempt_once().await {
@@ -294,12 +309,19 @@ impl Supervisor {
         if self.removed() {
             return Err(Exit::Gone);
         }
+        self.may_open().await?;
         let profile = self.target.kind.profile();
+        let opening = self.gate.opening().await;
         let opened = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
+            () = self.gate.closed() => {
+                debug!("a disconnect was asked for while opening");
+                return Ok(());
+            }
             opened = self.shared.transport().open(self.target.addr, profile) => opened,
         };
+        drop(opening);
         if self.removed() {
             debug!("device left the listing while opening");
             return Err(Exit::Gone);
@@ -343,7 +365,7 @@ impl Supervisor {
                     Err(Exit::Gone)
                 }
             }
-            TransportError::Timeout | TransportError::Os(_) => {
+            TransportError::Timeout | TransportError::NotOnThisPlatform | TransportError::Os(_) => {
                 debug!(
                     error = error_kind(&error),
                     "open failed; retrying on the backoff"
@@ -388,6 +410,7 @@ impl Supervisor {
     /// The link dropped (the session set `Lost { at }`): reconnect if the OS still reports the
     /// device connected.
     async fn lost(&mut self) -> Result<(), Exit> {
+        self.may_open().await?;
         if !self.listed_connected().await? {
             return Err(Exit::Gone);
         }
@@ -445,6 +468,7 @@ impl Supervisor {
         let kind = self.target.kind;
         let busy = self.busy_since.is_some();
         let last_seen = self.last_seen;
+        let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {
             let before = s.clone();
             s.link = match (s.link, exit) {
@@ -468,6 +492,12 @@ impl Supervisor {
                     LinkState::NotConnected { last_seen }
                 }
             };
+            // A device disconnected on request was not lost.
+            if asked && let LinkState::Lost { at } = s.link {
+                s.link = LinkState::NotConnected {
+                    last_seen: Some(at),
+                };
+            }
             if busy {
                 kind.unreadable(s, &ReadError::NotConnected);
             }

@@ -1,12 +1,12 @@
 //! `dcx`, the device-center command-line tool: list paired devices, show a device's state with
 //! the freshness of every value, change a setting and wait for the device to confirm it, watch
-//! changes, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
+//! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
 //! `dcx pair`, which confirms on a terminal and never pairs without one).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
 //! command or the device it names is wrong (no match, or more than one; `dcx pair` also uses it
-//! when nothing was paired because the confirmation was declined, interrupted or impossible), 3 the device did not
-//! confirm a change.
+//! when nothing was paired because the confirmation was declined, interrupted or impossible), 3 the device (or,
+//! for `dcx connect` and `dcx disconnect`, the system) did not confirm a change.
 
 mod app;
 mod args;
@@ -16,6 +16,7 @@ mod args_gfps;
 mod args_nothing;
 mod args_pixel;
 mod args_soundcore;
+mod connect;
 mod follow;
 mod pair;
 mod render;
@@ -98,6 +99,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::List => list(&app),
         Command::Status { device } => status(&app, device),
         Command::Set { device, change } => set(&app, device, change),
+        Command::Connect { device } => connect::change(&app, device, true),
+        Command::Disconnect { device } => connect::change(&app, device, false),
         Command::Watch { device } => follow::watch(&app, device),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
@@ -443,6 +446,18 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::NotSupported { reason } => {
             format!("device-center cannot change {device}: {reason}.")
         }
+        ApiError::ConnectFailed => format!(
+            "Could not connect to {device}. It may be switched off, out of range or busy with \
+             another device. device-center cannot tell which."
+        ),
+        ApiError::LinkNotConfirmed { connected } => format!(
+            "The system did not report {device} {} in time. Check `dcx list`.",
+            if *connected {
+                "connected"
+            } else {
+                "disconnected"
+            }
+        ),
         ApiError::IdKey(_) | ApiError::Startup(_) | ApiError::Shutdown => e.to_string(),
     }
 }

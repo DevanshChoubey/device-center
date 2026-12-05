@@ -35,7 +35,7 @@ use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::soundcore::guard::model_off;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
-use dc_transport::{BtAddr, PairedDevice, Transport, TransportError, TransportEvent};
+use dc_transport::{BtAddr, PairedDevice, Transport, TransportError};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
@@ -58,9 +58,11 @@ use crate::soundcore::soundcore_unreadable;
 use crate::ticket::{Completer, Repaint, Ticket};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod link_change;
 mod start;
 mod supervisor;
 
+pub use link_change::LinkChange;
 pub use start::SYSTEM_START_TIMEOUT;
 
 /// The default reconnect backoff, in milliseconds; the last delay repeats.
@@ -383,6 +385,7 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::NotConnected => "not connected",
         TransportError::ProfileBusy => "profile busy",
         TransportError::Timeout => "timeout",
+        TransportError::NotOnThisPlatform => "not on this platform",
         TransportError::Os(_) => "OS Bluetooth stack error",
     }
 }
@@ -423,6 +426,8 @@ struct Entry {
     /// Whether the OS reported the device connected at the last listing.
     os_connected: watch::Sender<bool>,
     supervised: bool,
+    /// Connecting and disconnecting it on request.
+    link: link_change::LinkRequests,
 }
 
 /// State shared by the manager task, the supervisors and the front-end handle.
@@ -852,15 +857,14 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 // The OS unpaired a device on our request: list again without waiting for its
                 // own event, which a lost one would never deliver.
                 () = shared.relist.notified() => {}
-                event = events.recv(), if events_open => match event {
-                    Some(TransportEvent::Connected(_) | TransportEvent::Disconnected(_)
-                        | TransportEvent::Changed(_)) => {}
-                    None => {
+                event = events.recv(), if events_open => {
+                    let Some(event) = event else {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
                         events_open = false;
                         continue;
-                    }
-                },
+                    };
+                    link_change::note_event(&shared, event);
+                }
             }
             // An event, or a supervisor ended (the device may have come back meanwhile).
             if or_cancelled(&mut cancel, relist(&shared, &mut supervisors))
@@ -927,7 +931,7 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(
         }
         (shared.repaint)();
     }
-    for (id, addr, kind, state, os_connected) in start {
+    for (id, addr, kind, state, os_connected, gate) in start {
         let span = info_span!("device", device = %id.short());
         let last_seen = supervisor::connecting(&state);
         supervisors.spawn(supervisor::run(
@@ -940,6 +944,7 @@ async fn relist(shared: &Arc<Shared>, supervisors: &mut Supervisors) -> Result<(
             },
             state,
             os_connected,
+            gate,
             span,
         ));
     }
@@ -955,6 +960,7 @@ fn radio_unavailable(error: &TransportError) -> bool {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::Timeout
+        | TransportError::NotOnThisPlatform
         | TransportError::Os(_) => false,
     }
 }
@@ -993,6 +999,7 @@ type Start = (
     supervisor::SessionKind,
     watch::Sender<DeviceSnapshot>,
     watch::Receiver<bool>,
+    link_change::Gate,
 );
 
 /// The snapshot of a device no brand module and no Fast Pair service claims: only its link.
@@ -1035,9 +1042,11 @@ fn upsert(
             control: Control::Idle,
             os_connected: watch::Sender::new(device.connected),
             supervised: false,
+            link: link_change::LinkRequests::new(),
         }
     });
     entry.os_connected.send_replace(device.connected);
+    entry.link.listed(device.connected);
     if entry.kind != kind && !entry.supervised {
         debug!(device = %id.short(), ?kind, "model match changed");
         entry.kind = kind;
@@ -1111,7 +1120,7 @@ fn start_when_connected(
     connected: bool,
     kind: supervisor::SessionKind,
 ) -> Option<Start> {
-    if !connected || entry.supervised {
+    if !connected || entry.supervised || !entry.link.may_open() {
         return None;
     }
     entry.supervised = true;
@@ -1121,6 +1130,7 @@ fn start_when_connected(
         kind,
         entry.state.clone(),
         entry.os_connected.subscribe(),
+        entry.link.gate(),
     ))
 }
 

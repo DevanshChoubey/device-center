@@ -27,6 +27,8 @@
 //!   (as BlueZ disconnects a removed device), emits [`TransportEvent::Changed`], and from then on
 //!   `paired_devices` is empty and `open` and `forget` fail with [`TransportError::NotPaired`].
 //!   [`RecordedTransport::forgets`] counts the successful calls.
+//! - `connect` and `disconnect` do what the OS would: they set "connected per the OS" as
+//!   `set_connected` does, and emit `Connected` or `Disconnected`.
 //! - State is shared behind a `std::sync::Mutex` that is never held across an `.await`; clones
 //!   share it.
 
@@ -99,6 +101,14 @@ impl RecordedTransport {
     /// back to `true`. Affects every clone.
     pub fn set_connected(&self, connected: bool) {
         self.connected.send_replace(connected);
+    }
+
+    fn os_link(&self, addr: BtAddr, connected: bool) -> Result<(), TransportError> {
+        if addr != self.device.addr || lock(&self.shared).forgotten {
+            return Err(TransportError::NotPaired);
+        }
+        self.set_connected(connected);
+        Ok(())
     }
 
     /// Drops each link `ms` milliseconds after that link was opened.
@@ -188,6 +198,22 @@ impl Transport for RecordedTransport {
             // A removed device is disconnected too; open links end and say so.
             self.set_connected(false);
             emit(&self.shared, TransportEvent::Changed(addr));
+            Ok(())
+        })
+    }
+
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            self.os_link(addr, true)?;
+            emit(&self.shared, TransportEvent::Connected(addr));
+            Ok(())
+        })
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        Box::pin(async move {
+            self.os_link(addr, false)?;
+            emit(&self.shared, TransportEvent::Disconnected(addr));
             Ok(())
         })
     }
@@ -351,6 +377,25 @@ mod tests {
         ));
         assert_eq!(t.forget(ADDR).await, Err(TransportError::NotPaired));
         assert_eq!(t.forgets(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connect_and_disconnect_move_the_os_link_and_say_so() {
+        // our rule A5: the event is what confirms; the model of `Device1.Connect`/`Disconnect`.
+        let t = transport("");
+        let mut events = t.events();
+        assert_eq!(t.disconnect(ADDR).await, Ok(()));
+        assert_eq!(
+            events.recv().await,
+            Some(TransportEvent::Disconnected(ADDR))
+        );
+        assert!(!t.paired_devices().await.unwrap()[0].connected);
+        assert_eq!(t.connect(ADDR).await, Ok(()));
+        assert_eq!(events.recv().await, Some(TransportEvent::Connected(ADDR)));
+        assert!(t.paired_devices().await.unwrap()[0].connected);
+        let other = BtAddr([9; 6]);
+        assert_eq!(t.connect(other).await, Err(TransportError::NotPaired));
+        assert_eq!(t.disconnect(other).await, Err(TransportError::NotPaired));
     }
 
     #[tokio::test(start_paused = true)]
