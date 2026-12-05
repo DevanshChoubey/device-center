@@ -36,6 +36,7 @@ pub(crate) fn device_id(key: &[u8; 32], addr: BtAddr) -> DeviceId {
 /// [`ApiError::IdKey`] when the directory or file cannot be created or read, the file has the
 /// wrong length, or the system has no random source.
 pub fn load_or_create_id_key(dir: &Path) -> Result<[u8; 32], ApiError> {
+    crate::ui_guard::may_block("load_or_create_id_key");
     let path = dir.join(ID_KEY_FILE);
     match read_key(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => {}

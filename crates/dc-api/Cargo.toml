@@ -47,6 +47,9 @@ testing = []
 # only `[dev-dependencies]` enable it (rule: nothing test-only under a default feature), and
 # `testing` itself does not pull in `dc-transport/fake`.
 fake-radio = ["testing", "dc-transport/fake"]
+# `dc_api::ui_guard` checks: a blocking call inside a front end's frame fails. Front-end tests
+# only (dev-dependencies); off in every build that ships.
+test-seams = []
 # `dc_api::desktop` (tray, notifications, open at login), for the app.
 desktop = ["dep:dc-desktop"]
 # `dc_api::desktop::fake`: a desktop with no thread and no D-Bus, for the app's tests. Dev only.

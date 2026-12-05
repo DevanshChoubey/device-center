@@ -297,6 +297,7 @@ fn run(
     // The panel stays open until the user closes it; this thread is only here so the process is
     // reaped. A non-zero exit soon after the start means it did not open what was asked for; a
     // later one is the user closing it, and is not reported.
+    dc_api::ui_guard::may_block("waiting for the settings panel");
     match child.wait() {
         Ok(status) if !failed_to_open(status.success(), started.elapsed()) => {}
         Ok(status) => {
