@@ -200,11 +200,16 @@ pub(crate) fn client_user(pipe: BorrowedHandle<'_>) -> io::Result<String> {
 
 /// The user SID string of the server process of `pipe`.
 pub(crate) fn server_user(pipe: BorrowedHandle<'_>) -> io::Result<String> {
+    user_of_process(server_process(pipe)?)
+}
+
+/// The id of the server process of `pipe`.
+pub(crate) fn server_process(pipe: BorrowedHandle<'_>) -> io::Result<u32> {
     let mut process = 0_u32;
     // SAFETY: `pipe` is a live pipe handle; `process` is a live out pointer.
     unsafe { GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &raw mut process) }
         .map_err(io::Error::from)?;
-    user_of_process(process)
+    Ok(process)
 }
 
 /// The user SID string of the process `id`.
