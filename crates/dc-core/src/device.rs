@@ -3,7 +3,9 @@
 use std::fmt::{self, Write as _};
 
 /// What kind of device it is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum DeviceClass {
     /// Over-ear or on-ear headphones.
     Headphones,
@@ -22,22 +24,34 @@ pub enum DeviceClass {
 }
 
 /// The maker's protocol family.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Brand {
     /// Sony.
     Sony,
     /// Samsung (Galaxy Buds).
     Samsung,
+    /// Google (Pixel Buds).
+    Google,
     /// Nothing (Nothing and CMF).
     Nothing,
     /// Soundcore (Anker).
     Soundcore,
     /// Bose.
     Bose,
+    /// `OnePlus` (earbuds that speak the OPPO-family protocol).
+    OnePlus,
+    /// `Realme` (earbuds that speak the OPPO-family protocol).
+    Realme,
+    /// Cambridge Audio.
+    CambridgeAudio,
 }
 
 /// A stable 16-byte device identifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct DeviceId([u8; 16]);
 
 impl DeviceId {

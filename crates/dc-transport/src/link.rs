@@ -122,6 +122,9 @@ pub enum TransportError {
     /// The device did not answer in time.
     #[error("the device did not answer in time")]
     Timeout,
+    /// device-center cannot do this on this system.
+    #[error("not available on this system")]
+    NotOnThisPlatform,
     /// The OS Bluetooth stack reported an error.
     #[error("Bluetooth stack error: {0}")]
     Os(String),
@@ -143,6 +146,21 @@ pub trait Transport: Send + Sync {
     /// This is irreversible from here and is a sensitive action (rule A4): callers confirm it with
     /// the user first. [`TransportError::NotPaired`] if the OS does not know the address.
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>>;
+    /// Asks the OS to connect a paired device.
+    ///
+    /// `Ok` means only that the OS accepted the request: the device is connected once the OS reports
+    /// it, by [`TransportEvent::Connected`] or in a listing read later. Dropping the future does not undo a
+    /// request the OS already has. The default is [`TransportError::NotOnThisPlatform`].
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        let _ = addr;
+        Box::pin(async { Err(TransportError::NotOnThisPlatform) })
+    }
+    /// Asks the OS to disconnect a device; it stays paired. Confirmed as for
+    /// [`Transport::connect`], by [`TransportEvent::Disconnected`], with the same default.
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        let _ = addr;
+        Box::pin(async { Err(TransportError::NotOnThisPlatform) })
+    }
     /// A bounded stream of OS connection events.
     fn events(&self) -> mpsc::Receiver<TransportEvent>;
     /// Starts scanning for devices that are in pairing mode. Dropping the [`ScanSession`] stops

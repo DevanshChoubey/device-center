@@ -3,6 +3,59 @@
 All notable changes are listed here, newest first. This project is pre-alpha: almost
 nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
+## 0.1.7
+
+### Added
+
+- While the app runs, `dcx` list, status, watch, set, connect and disconnect go through it, so both can be used
+  at once (Linux only, not checked on a real device). Both must be the same version. `dcx` from outside a
+  Flatpak probably does not find the app inside it.
+- Starting the app a second time brings its window to the front (Linux with X11, and macOS). When the window does
+  not come to the front within a few seconds, a second one opens, as before. That is usual on Wayland, where a
+  window cannot raise itself.
+- `dcx list`, `dcx status` and `dcx watch` print JSON with `--json` (`docs/json.md`).
+- `dcx connect <device>` and `dcx disconnect <device>` (Linux only, not checked on a real device). A change
+  counts once the system reports it, and a disconnected device stays paired.
+- OnePlus Buds 4 and Realme Buds Air 7, Air 7 Pro, Air 8, Wireless 3 and Wireless 5 ANC (not checked on a real
+  device): `dcx status` shows battery, firmware and settings. Except on the Wireless 3, `dcx set <device> oppo …`
+  changes noise control, the equalizer and switches such as game mode, as far as the model has them, waiting for
+  the earbuds to confirm. The app shows the battery and points at `dcx`.
+- Cambridge Audio Melomania A100 (not checked on a real device): `dcx status` shows battery and mono, and
+  `dcx set <device> cambridge …` changes noise control and mono, waiting for the earbuds to confirm. They do not
+  say which noise control mode is on. The app shows the battery and points at `dcx`.
+- Google Pixel Buds, except the A-Series (not checked on a real device): `dcx status` shows battery, firmware,
+  noise control, Volume EQ and the equalizer, and `dcx set <device> pixel …` changes the last three, waiting
+  for the buds to confirm. The app shows the battery and points at `dcx`.
+- Headphones and earbuds of any other maker that support Google Fast Pair (not checked on a real device):
+  `dcx status` shows battery, firmware, model ID and noise control, as far as the device reports them.
+  `dcx set <device> fast-pair noise-control off|transparency|adaptive|anc` changes noise control where the
+  device offers it, waiting for the device to confirm. The app shows the battery and points at `dcx`.
+
+### Safety
+
+- Only programs of the same user can connect to the app, through a Unix socket; no network port is opened.
+  Sensitive actions, such as forgetting a device, cannot be asked for that way.
+- Over Google Fast Pair only two messages are ever sent: read noise control and set it. Ringing, audio
+  switching and everything else are refused. When a device refuses a change, `dcx` says why
+  (`docs/gfps-id-audit.md`).
+- Pixel Buds are sent only requests from a checked list, each confirmed by a source other than BudsLink. Serial
+  numbers, the wearer's sound exposure, audio switching and firmware update are never asked for
+  (`docs/pixel-id-audit.md`).
+- OnePlus and Realme earbuds are sent only commands from a checked list, each confirmed by a source other than
+  BudsLink. Ringing, firmware update, unpairing and ear scans are refused (`docs/oppo-id-audit.md`).
+- The Melomania A100 is sent only three commands, each confirmed by a source other than BudsLink
+  (`docs/cambridge-id-audit.md`).
+
+### Changed
+
+- Licence: now AGPL-3.0-or-later, because some of the Sony and Nothing code ported from BudsLink traces through
+  it to AGPL-3.0 projects (Gadgetbridge, ear-web and earctl). Releases up to 0.1.6 were labelled GPL-3.0-or-later.
+
+### Fixed
+
+- Linux: the window now has the ID its desktop file names, so the desktop can show the app's name and icon for it.
+- The `.deb` now installs the libraries the app needs to start on X11.
+
 ## 0.1.6
 
 ### Added

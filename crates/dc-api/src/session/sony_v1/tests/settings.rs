@@ -529,6 +529,49 @@ async fn set_refused_when_not_on_model() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// Our rule (a session writes its own family's settings only): an OPPO-family setting is refused
+// on a Sony session and nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn sony_refuses_oppo_settings() {
+    let mut h = start(INIT, xm4(), None).await;
+    settings_done(&mut h).await;
+    let outcome = h
+        .set(Setting::Oppo(crate::oppo::OppoSetting::Switch(
+            crate::oppo::Feature::GameMode,
+            true,
+        )))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "OPPO-family settings",
+            model: "WH-1000XM4",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pixel_setting_is_refused() {
+    // Pixel Buds settings belong to the Pixel session; no frame is sent for one.
+    let mut h = start(XM3_INIT, xm4_xm3(), None).await;
+    h.until("auto power off", |s| {
+        matches!(s.auto_power_off, Reading::Value { .. })
+    })
+    .await;
+    let outcome = h
+        .set(Setting::Pixel(crate::pixel::PixelSetting::VolumeEq(true)))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Pixel Buds settings",
+            model: "WH-1000XM3",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 #[tokio::test(start_paused = true)]
 async fn timed_power_off_refused_on_xm4() {
     // sonySocketV1.js sends the timed shape only to models with timed power off; the XM4 has
@@ -553,4 +596,24 @@ async fn timed_power_off_refused_on_xm4() {
         h.state.borrow().auto_power_off,
         value(AutoPowerOff::WhenTakenOff, 200)
     );
+}
+
+// our rule A3: a Sony session has no Fast Pair settings; refused with nothing sent
+#[tokio::test(start_paused = true)]
+async fn gfps_setting_is_not_on_sony() {
+    let mut h = start(INIT, xm4(), None).await;
+    settings_done(&mut h).await;
+    let outcome = h
+        .set(Setting::Gfps(crate::GfpsSetting::NoiseControl(
+            crate::AncState::Off,
+        )))
+        .await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Fast Pair settings",
+            model: "WH-1000XM4",
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

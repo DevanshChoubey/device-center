@@ -1,0 +1,606 @@
+//! Devices as JSON, for `dcx --json`. The format is described in `docs/json.md`.
+//!
+//! Every reading says what it is: a value with how current it is, unsupported with the reason, or
+//! an error (rules A1, A2). None is ever null or left out because it is unknown. No Bluetooth
+//! address is in the output. The words are written out here, so a renamed type or a new sentence
+//! elsewhere does not change the format; a change of what exists here needs a new [`FORMAT`].
+
+use dc_core::{
+    Battery, Brand, DeviceClass, DeviceId, Freshness, LinkState, Part, ReadError, Reading,
+    Timestamp, WriteState,
+};
+use serde_json::{Map, Value, json};
+
+use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
+use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
+use crate::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings};
+use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
+use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
+use crate::soundcore::{
+    AmbientMode, EqState, Flag, Gesture, GestureAction, HearIdKind, NcMode, Press, RefreshRate,
+    Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings, TransparencyMode, TransportMode,
+    VolumeLimit,
+};
+use crate::{
+    AmbientCustom, AutoPowerOff, ConversationTimeout, DeviceSnapshot, EqPreset, Equalizer,
+    GalaxyEq, GalaxyReadings, GfpsReadings, ListeningMode, NcAsmSetting, NoiseControl, NoiseCycle,
+    PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    TouchAction, TouchHold, WearState,
+};
+
+/// The version of the format, in every object printed.
+pub const FORMAT: u32 = 1;
+
+/// Every device, without its readings.
+pub fn devices(list: &[DeviceSnapshot]) -> String {
+    let devices: Vec<Value> = list.iter().map(|s| Value::Object(identity(s))).collect();
+    json!({ "format": FORMAT, "devices": devices }).to_string()
+}
+
+/// One device with all its readings.
+pub fn device(s: &DeviceSnapshot) -> String {
+    // A device that stopped answering has no live readings, whoever asks.
+    let s = s.shown();
+    let mut device = identity(&s);
+    device.insert("readings".to_owned(), Value::Object(readings(&s)));
+    json!({ "format": FORMAT, "device": device }).to_string()
+}
+
+/// A followed device that is no longer paired.
+pub fn removed(id: DeviceId) -> String {
+    json!({ "format": FORMAT, "removed": id.to_string() }).to_string()
+}
+
+/// What a device is and its link. A name, model, maker or kind that is not known is left out.
+fn identity(s: &DeviceSnapshot) -> Map<String, Value> {
+    let mut o = Map::new();
+    let mut add = |key: &str, value: Option<Value>| {
+        if let Some(value) = value {
+            o.insert(key.to_owned(), value);
+        }
+    };
+    add("id", Some(json!(s.id.to_string())));
+    add("name", s.name.as_ref().map(|n| json!(n)));
+    add("model", s.model.map(|m| json!(m)));
+    add("maker", s.brand.map(|b| b.json()));
+    add("kind", s.class.map(|c| c.json()));
+    add("link", Some(link(s)));
+    o
+}
+
+fn ms(t: Timestamp) -> i64 {
+    t.as_millis()
+}
+
+fn link(s: &DeviceSnapshot) -> Value {
+    match (s.link, s.silence) {
+        (LinkState::Connecting, _) => json!({ "state": "connecting" }),
+        (LinkState::Connected { .. }, Silence::Silent { last_frame }) => {
+            json!({ "state": "not-responding", "at_ms": ms(last_frame) })
+        }
+        (LinkState::Connected { since }, Silence::Answering) => {
+            json!({ "state": "connected", "at_ms": ms(since) })
+        }
+        (LinkState::Reconnecting { lost_at }, _) => {
+            json!({ "state": "reconnecting", "at_ms": ms(lost_at) })
+        }
+        (LinkState::Lost { at }, _) => json!({ "state": "lost", "at_ms": ms(at) }),
+        (LinkState::NotConnected { last_seen: None }, _) => json!({ "state": "not-connected" }),
+        (LinkState::NotConnected { last_seen: Some(t) }, _) => {
+            json!({ "state": "not-connected", "at_ms": ms(t) })
+        }
+    }
+}
+
+/// A value as JSON.
+trait Json {
+    fn json(&self) -> Value;
+}
+
+/// The JSON word of every variant. `unknown` is for a variant with a raw code this version does
+/// not know: `{"unknown": code}`, never a guess.
+macro_rules! words {
+    ($($t:ty { $($v:ident: $word:literal),+ $(,)? } $($unknown:ident)?;)+) => {$(
+        impl Json for $t {
+            fn json(&self) -> Value {
+                match self {
+                    $(Self::$v => json!($word),)+
+                    $(Self::$unknown(raw) => json!({ "unknown": raw }),)?
+                }
+            }
+        }
+    )+};
+}
+
+words! {
+    Brand {
+        Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
+        Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
+        CambridgeAudio: "cambridge-audio",
+    };
+    DeviceClass {
+        Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
+        Mic: "mic", Other: "other",
+    };
+    ListeningMode {
+        NoiseCancelling: "noise-cancelling", Ambient: "ambient", Wind: "wind", Off: "off",
+    };
+    EqPreset {
+        Off: "off", Bright: "bright", Excited: "excited", Mellow: "mellow", Relaxed: "relaxed",
+        Vocal: "vocal", TrebleBoost: "treble-boost", BassBoost: "bass-boost", Speech: "speech",
+        Manual: "manual", Custom1: "custom-1", Custom2: "custom-2",
+    } Unknown;
+    Speak2ChatSensitivity { Auto: "auto", High: "high", Low: "low" } Unknown;
+    Speak2ChatTimeout { Short: "short", Standard: "standard", Long: "long", Off: "off" } Unknown;
+    PowerOffTime { Min5: "5-min", Min30: "30-min", Hour1: "1-h", Hour3: "3-h" } Unknown;
+    WearState {
+        Disconnected: "not-connected", Wearing: "in-ear", Idle: "out-of-case", Case: "in-case",
+        ClosedCase: "in-closed-case",
+    } Unknown;
+    NoiseControl {
+        Off: "off", NoiseReduction: "noise-cancelling", Ambient: "ambient", Adaptive: "adaptive",
+    } Unknown;
+    ConversationTimeout { Seconds5: "5-s", Seconds10: "10-s", Seconds15: "15-s" } Unknown;
+    GalaxyEq {
+        Off: "off", BassBoost: "bass-boost", Soft: "soft", Dynamic: "dynamic", Clear: "clear",
+        TrebleBoost: "treble-boost",
+    } Unknown;
+    TouchAction {
+        VoiceAssistant: "voice-assistant", NoiseControl: "noise-control", Volume: "volume",
+        SpotifySpotOn: "spotify", OtherLeft: "other", OtherRight: "other",
+    } Unknown;
+    crate::AncState {
+        Off: "off", Transparency: "transparency", Adaptive: "adaptive",
+        NoiseCancelling: "noise-cancelling",
+    } Unknown;
+    NoiseMode {
+        Off: "off", Transparency: "transparency", NoiseCancelling: "noise-cancelling",
+        Adaptive: "adaptive",
+    };
+    CambridgeNoise {
+        Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
+    };
+    PixelEqPreset {
+        Default: "default", BassBoost: "bass-boost", BassReducer: "bass-reducer",
+        Balanced: "balanced", VocalBoost: "vocal-boost", Clarity: "clarity",
+        LastSaved: "last-saved", Custom: "custom",
+    };
+    OppoEqPreset {
+        Balanced: "balanced", DeepBass: "deep-bass", Vocal: "vocal", ClearBass: "clear-bass",
+        Bass: "bass",
+    } Unknown;
+    NothingNoise {
+        Off: "off", Transparency: "transparency", NoiseCancelling: "noise-cancelling",
+        AncLow: "noise-cancelling-low", AncMid: "noise-cancelling-mid",
+        AncHigh: "noise-cancelling-high", AncAdaptive: "noise-cancelling-adaptive",
+    };
+    NothingEq {
+        Balanced: "balanced", Voice: "voice", MoreTreble: "more-treble", MoreBass: "more-bass",
+        Custom: "custom", Advanced: "advanced", Dirac: "dirac", Pop: "pop", Rock: "rock",
+        Electronic: "electronic", EnhanceVocals: "enhance-vocals", Classical: "classical",
+    };
+    AmbientMode {
+        NoiseCancelling: "noise-cancelling", Transparency: "transparency", Normal: "normal",
+    } Unknown;
+    NcMode { Manual: "manual", Adaptive: "adaptive", Transportation: "transportation" } Unknown;
+    TransparencyMode { Fully: "full", Vocal: "vocal" } Unknown;
+    TransportMode { Plane: "plane", Train: "train", Bus: "bus", Car: "car" } Unknown;
+    crate::soundcore::EqPreset {
+        SoundcoreSignature: "soundcore-signature", Acoustic: "acoustic",
+        BassBooster: "bass-booster", BassReducer: "bass-reducer", Classical: "classical",
+        Podcast: "podcast", Dance: "dance", Deep: "deep", Electronic: "electronic", Flat: "flat",
+        HipHop: "hip-hop", Jazz: "jazz", Latin: "latin", Lounge: "lounge", Piano: "piano",
+        Pop: "pop", RnB: "r-and-b", Rock: "rock", SmallSpeakers: "small-speakers",
+        SpokenWord: "spoken-word", TrebleBooster: "treble-booster",
+        TrebleReducer: "treble-reducer",
+    } Unknown;
+    HearIdKind { Initial: "test-result", Custom: "custom", Genre: "genre" } Unknown;
+    GestureAction {
+        VolumeUp: "volume-up", VolumeDown: "volume-down", Previous: "previous-track",
+        Next: "next-track", NoiseControl: "noise-control", VoiceAssistant: "voice-assistant",
+        PlayPause: "play-pause", NoAction: "none",
+    } Unknown;
+    RefreshRate { RealTime: "real-time", Seconds10: "10-s", Minute1: "1-min" } Unknown;
+    AnrMode { Off: "off", Low: "low", High: "high" } Unknown;
+    SpatialMode { Off: "off", Still: "still", Motion: "motion" } Unknown;
+    crate::bose::Sidetone { Off: "off", Low: "low", Medium: "medium", High: "high" } Unknown;
+    Language {
+        EnglishUk: "en-GB", EnglishUs: "en-US", French: "fr", Italian: "it", German: "de",
+        SpanishEu: "es-ES", SpanishMx: "es-MX", Portuguese: "pt", Mandarin: "zh", Korean: "ko",
+        Russian: "ru", Polish: "pl", Hebrew: "he", Turkish: "tr", Dutch: "nl", Japanese: "ja",
+        Cantonese: "yue", Arabic: "ar", Swedish: "sv", Danish: "da", Norwegian: "no",
+        Finnish: "fi", Hindi: "hi",
+    } Unknown;
+}
+
+/// Types written as they are, or by an expression over `self`.
+macro_rules! values {
+    ($($t:ty: |$v:ident| $json:expr;)+) => {$(
+        impl Json for $t {
+            fn json(&self) -> Value {
+                let $v = self;
+                $json
+            }
+        }
+    )+};
+}
+
+values! {
+    bool: |v| json!(v);
+    u8: |v| json!(v);
+    i8: |v| json!(v);
+    u32: |v| json!(v);
+    String: |v| json!(v);
+    Battery: |v| match v.charging {
+        Some(charging) => json!({ "percent": v.percent.get(), "charging": charging }),
+        None => json!({ "percent": v.percent.get() }),
+    };
+    NcAsmSetting: |v| json!({
+        "mode": v.mode.json(), "ambient_level": v.ambient_level,
+        "focus_on_voice": v.focus_on_voice,
+    });
+    Equalizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
+    SpeakToChatConfig: |v| json!({
+        "sensitivity": v.sensitivity.json(), "duration": v.timeout.json(),
+    });
+    AutoPowerOff: |v| match v {
+        AutoPowerOff::Off => json!("off"),
+        AutoPowerOff::WhenTakenOff => json!("when-taken-off"),
+        AutoPowerOff::After(time) => json!({ "after": time.json() }),
+    };
+    PairedHost: |v| json!({ "name": v.name, "connected": v.connected, "playing": v.playing });
+    crate::CycleSet: |v| json!({
+        "off": v.off, "ambient": v.ambient, "noise_cancelling": v.anc,
+    });
+    NoiseCycle: |v| json!({ "left": v.left.json(), "right": v.right.json() });
+    TouchHold: |v| json!({ "left": v.left.json(), "right": v.right.json() });
+    AmbientCustom: |v| json!({
+        "enabled": v.enabled, "left": v.left, "right": v.right, "tone": v.tone,
+    });
+    crate::pixel::AncState: |v| match v {
+        crate::pixel::AncState::Known(mode) => mode.json(),
+        crate::pixel::AncState::Unavailable => json!("unavailable"),
+        crate::pixel::AncState::Unknown(raw) => json!({ "unknown": raw }),
+    };
+    EqBands: |v| json!({ "tenths_of_db": v.tenths() });
+    crate::oppo::NoiseMode: |v| match v {
+        crate::oppo::NoiseMode::Off => json!("off"),
+        crate::oppo::NoiseMode::Transparency => json!("transparency"),
+        crate::oppo::NoiseMode::Adaptive => json!("adaptive"),
+        crate::oppo::NoiseMode::NoiseCancelling { level } => json!(match level {
+            None => "noise-cancelling",
+            Some(AncLevel::Auto) => "noise-cancelling-auto",
+            Some(AncLevel::Low) => "noise-cancelling-low",
+            Some(AncLevel::Mid) => "noise-cancelling-mid",
+            Some(AncLevel::High) => "noise-cancelling-high",
+        }),
+    };
+    EnhancedBass: |v| json!({ "enabled": v.enabled, "level": v.level });
+    EqState: |v| match v {
+        EqState::Preset(preset) => json!({ "preset": preset.json() }),
+        EqState::Custom(bands) => json!({ "tenths_of_db": bands }),
+        EqState::HearId { kind, .. } => json!({ "hear_id": kind.json() }),
+    };
+    Gesture: |v| v.action.json();
+    crate::soundcore::CycleSet: |v| json!({
+        "noise_cancelling": v.noise_cancelling, "transparency": v.transparency,
+        "normal": v.normal,
+    });
+    SoundcoreAutoPowerOff: |v| match v {
+        SoundcoreAutoPowerOff::Off => json!("off"),
+        SoundcoreAutoPowerOff::Minutes(minutes) => json!({ "after_minutes": minutes }),
+        SoundcoreAutoPowerOff::Unknown { enabled, index } => {
+            json!({ "unknown": [enabled, index] })
+        }
+    };
+    VolumeLimit: |v| json!({ "enabled": v.enabled, "db": v.db, "refresh": v.refresh.json() });
+    SoundcoreHost: |v| json!({ "name": v.name, "connected": v.connected });
+    Cnc: |v| json!({ "level": v.level, "enabled": v.enabled });
+    AudioMode: |v| match v.name {
+        Some(name) => json!({ "index": v.index, "name": name }),
+        None => json!({ "index": v.index }),
+    };
+    EqBand: |v| json!({ "gain": v.gain, "min": v.min, "max": v.max });
+    crate::bose::VoicePrompts: |v| match v.battery_announce {
+        Some(battery) => json!({
+            "enabled": v.enabled, "language": v.language.json(), "battery_announce": battery,
+        }),
+        None => json!({ "enabled": v.enabled, "language": v.language.json() }),
+    };
+}
+
+impl<T: Json> Json for Vec<T> {
+    fn json(&self) -> Value {
+        self.iter().map(Json::json).collect()
+    }
+}
+
+/// The last value the device confirmed, and the change that is not.
+fn written<T>(w: &WriteState<T>, show: impl Fn(&T) -> Value) -> (Value, Option<Value>) {
+    let (state, requested, last_confirmed) = match w {
+        WriteState::Confirmed(v) => return (show(v), None),
+        WriteState::Pending {
+            requested,
+            last_confirmed,
+            ..
+        } => ("pending", requested, last_confirmed),
+        WriteState::NotConfirmed {
+            requested,
+            last_confirmed,
+        } => ("not-confirmed", requested, last_confirmed),
+    };
+    let change = json!({ "state": state, "requested": show(requested) });
+    (show(last_confirmed), Some(change))
+}
+
+fn error(e: &ReadError) -> Value {
+    let code = match e {
+        ReadError::NotConnected => "not-connected",
+        ReadError::NotReadYet => "not-read-yet",
+        ReadError::ModelNotRecognised => "model-not-recognised",
+        ReadError::FeatureNotOnModel => "feature-not-on-model",
+        ReadError::NoReply => "no-reply",
+        ReadError::LinkDropped => "link-dropped",
+        ReadError::ControlChannelBusy => "control-channel-busy",
+        ReadError::NotReported => "not-reported",
+        ReadError::InvalidValue { .. } => "invalid-value",
+    };
+    json!({ "state": "error", "error": code, "message": e.to_string() })
+}
+
+fn reading<T>(r: &Reading<T>, show: impl Fn(&T) -> (Value, Option<Value>)) -> Value {
+    match r {
+        Reading::Value { value, freshness } => {
+            let (state, at) = match freshness {
+                Freshness::Live { received_at } => ("live", received_at),
+                Freshness::Snapshot { read_at } => ("read", read_at),
+                Freshness::Stale { since } => ("stale", since),
+            };
+            let (value, change) = show(value);
+            match change {
+                None => json!({ "state": state, "at_ms": ms(*at), "value": value }),
+                Some(change) => {
+                    json!({ "state": state, "at_ms": ms(*at), "value": value, "change": change })
+                }
+            }
+        }
+        Reading::Unsupported { reason } => json!({ "state": "unsupported", "reason": reason }),
+        Reading::Error(e) => error(e),
+    }
+}
+
+/// The readings of a device by name.
+#[derive(Default)]
+struct Readings(Map<String, Value>);
+
+impl Readings {
+    fn put(&mut self, key: impl Into<String>, value: Value) {
+        self.0.insert(key.into(), value);
+    }
+
+    /// A reading that cannot be changed.
+    fn value<T: Json>(&mut self, key: impl Into<String>, r: &Reading<T>) {
+        self.put(key, reading(r, |v| (v.json(), None)));
+    }
+
+    /// A setting.
+    fn setting<T: Json>(&mut self, key: impl Into<String>, r: &Reading<WriteState<T>>) {
+        self.put(key, reading(r, |w| written(w, Json::json)));
+    }
+}
+
+fn part_key(name: &str, part: Part) -> String {
+    match part {
+        Part::Single => name.to_owned(),
+        Part::Left => format!("{name}_left"),
+        Part::Right => format!("{name}_right"),
+        Part::Case => format!("{name}_case"),
+    }
+}
+
+fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
+    let mut r = Readings::default();
+    battery(&mut r, s);
+    r.value("firmware", &s.firmware);
+    if let Some(g) = &s.galaxy {
+        galaxy(&mut r, g);
+    } else if let Some(p) = &s.pixel {
+        pixel(&mut r, p);
+    } else if let Some(g) = &s.gfps {
+        gfps(&mut r, g);
+    } else if let Some(b) = &s.bose {
+        bose(&mut r, b);
+    } else if let Some(n) = &s.nothing {
+        nothing(&mut r, n);
+    } else if let Some(c) = &s.soundcore {
+        soundcore(&mut r, c);
+    } else if let Some(o) = &s.oppo {
+        oppo(&mut r, o);
+    } else if let Some(c) = &s.cambridge {
+        cambridge(&mut r, c);
+    } else {
+        sony(&mut r, s);
+    }
+    r.0
+}
+
+/// Every part the model has; one not read says so.
+fn battery(r: &mut Readings, s: &DeviceSnapshot) {
+    let missing = match s.link {
+        LinkState::Connected { .. } if s.model.is_none() && s.parts.is_empty() => {
+            ReadError::ModelNotRecognised
+        }
+        LinkState::Connected { .. } => ReadError::NotReadYet,
+        LinkState::Connecting
+        | LinkState::Reconnecting { .. }
+        | LinkState::Lost { .. }
+        | LinkState::NotConnected { .. } => ReadError::NotConnected,
+    };
+    if s.parts.is_empty() && s.battery.is_empty() {
+        r.put("battery", error(&missing));
+    }
+    for part in s.parts {
+        r.put(part_key("battery", *part), error(&missing));
+    }
+    for b in &s.battery {
+        r.value(part_key("battery", b.part), &b.reading);
+    }
+}
+
+fn sony(r: &mut Readings, s: &DeviceSnapshot) {
+    r.setting("listening", &s.listening);
+    r.setting("equalizer", &s.equalizer);
+    r.setting("speak_to_chat", &s.speak_to_chat);
+    r.setting("speak_to_chat_config", &s.speak_to_chat_config);
+    r.setting("dsee", &s.dsee);
+    r.setting("pause_when_taken_off", &s.pause_when_taken_off);
+    r.setting("auto_power_off", &s.auto_power_off);
+    r.setting("voice_notifications", &s.voice_notifications);
+    r.value("paired_devices", &s.paired_hosts);
+}
+
+fn galaxy(r: &mut Readings, g: &GalaxyReadings) {
+    for wear in &g.wear {
+        r.value(part_key("wear", wear.part), &wear.reading);
+    }
+    r.setting("noise_control", &g.noise_control);
+    r.setting("ambient_level", &g.ambient_level);
+    r.setting("noise_cancelling_level", &g.anc_level);
+    r.setting("noise_control_cycle", &g.noise_cycle);
+    r.setting("detect_conversations", &g.detect_conversations);
+    r.setting("conversation_timeout", &g.conversation_timeout);
+    r.setting("equalizer", &g.eq);
+    r.setting("stereo_balance", &g.stereo_balance);
+    r.setting("touch_lock", &g.touch_lock);
+    r.setting("touch_and_hold", &g.touch_and_hold);
+    r.setting("sidetone", &g.sidetone);
+    r.setting("noise_control_with_one_earbud", &g.one_earbud);
+    r.setting("double_tap_volume", &g.outside_double_tap);
+    r.setting("ambient_customization", &g.ambient_custom);
+}
+
+fn pixel(r: &mut Readings, p: &PixelReadings) {
+    r.setting("noise_control", &p.noise_control);
+    r.value("noise_control_modes", &p.noise_modes);
+    r.setting("volume_eq", &p.volume_eq);
+    r.setting("equalizer", &p.eq);
+    r.value("equalizer_preset", &p.eq_preset);
+    r.value("last_saved_equalizer", &p.last_saved_eq);
+}
+
+fn oppo(r: &mut Readings, o: &OppoReadings) {
+    r.setting("noise_control", &o.noise_control);
+    r.setting("equalizer", &o.eq_preset);
+    r.setting("bass_level", &o.bass_level);
+    r.setting("dynamic_bass", &o.dynamic_bass);
+    r.setting("vocal_enhancement", &o.vocal_enhancement);
+    r.setting("wind_noise_reduction", &o.wind_noise);
+    r.setting("spatial_audio", &o.spatial_audio);
+    r.setting("high_res_audio", &o.high_res);
+    r.setting("game_mode", &o.game_mode);
+    r.setting("in_ear_detection", &o.in_ear_detection);
+    r.setting("dual_connection", &o.dual_connection);
+    r.setting("auto_answer", &o.auto_answer);
+}
+
+fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
+    r.value("noise_control", &c.noise_control);
+    r.setting("mono", &c.mono);
+}
+
+fn gfps(r: &mut Readings, g: &GfpsReadings) {
+    r.setting("noise_control", &g.noise_control);
+    r.value("noise_control_modes", &g.noise_modes);
+    r.value("fast_pair_model_id", &g.model_id);
+}
+
+fn bose(r: &mut Readings, b: &BoseReadings) {
+    for ear in &b.in_ear {
+        r.value(part_key("in_ear", ear.part), &ear.reading);
+    }
+    r.setting("noise_cancelling", &b.anr);
+    r.setting("noise_cancelling_level", &b.noise_cancelling);
+    r.setting("mode", &b.audio_mode);
+    r.setting("equalizer", &b.eq);
+    r.setting("spatial_audio", &b.spatial);
+    r.setting("multipoint", &b.multipoint);
+    r.setting("auto_answer", &b.auto_answer);
+    r.setting("auto_pause", &b.auto_pause);
+    r.setting("auto_transparency", &b.auto_transparency);
+    r.setting("sidetone", &b.sidetone);
+    r.setting("voice_prompts", &b.voice_prompts);
+    let power_off = |minutes: &u8| match minutes {
+        0 => json!("off"),
+        _ => json!({ "after_minutes": minutes }),
+    };
+    r.put(
+        "auto_power_off",
+        reading(&b.auto_power_off, |w| written(w, power_off)),
+    );
+}
+
+fn nothing(r: &mut Readings, n: &NothingReadings) {
+    r.value("model_id", &n.model_id);
+    r.setting("noise_control", &n.noise_control);
+    r.setting("personalised_noise_cancelling", &n.personalized_anc);
+    r.setting("equalizer", &n.eq_preset);
+    if let Reading::Error(ReadError::InvalidValue { raw, .. }) = &n.eq_preset
+        && !n.choices.eq_off.is_empty()
+    {
+        // Not the device's mistake: some preset numbers have no settled name here.
+        let reason = format!("preset number {raw} has no confirmed name on this model yet");
+        r.put(
+            "equalizer",
+            json!({ "state": "unsupported", "reason": reason }),
+        );
+    }
+    r.setting("enhanced_bass", &n.enhanced_bass);
+    r.setting("low_latency", &n.low_latency);
+    r.setting("in_ear_detection", &n.in_ear_detection);
+    r.setting("spatial_audio", &n.spatial_audio);
+    r.setting("multipoint", &n.multipoint);
+}
+
+fn soundcore(r: &mut Readings, c: &SoundcoreReadings) {
+    r.setting("noise_control", &c.ambient);
+    r.setting("noise_cancelling_type", &c.nc_mode);
+    r.setting("noise_cancelling_level", &c.manual_level);
+    r.setting("adaptive_level", &c.adaptive_level);
+    r.setting("transparency", &c.transparency);
+    r.setting("transport", &c.transport);
+    r.setting("wind_noise_reduction", &c.wind_noise);
+    r.setting("environment_detection", &c.environment_detection);
+    r.setting("equalizer", &c.equalizer);
+    for g in &c.gestures {
+        let press = match g.button.press {
+            Press::Single => "single_press",
+            Press::Double => "double_press",
+            Press::Long => "long_press",
+            Press::Triple => "triple_press",
+        };
+        let side = match g.button.side {
+            Side::Left => "left",
+            Side::Right => "right",
+        };
+        r.setting(format!("{press}_{side}"), &g.reading);
+    }
+    r.setting("noise_control_cycle", &c.cycle);
+    for f in &c.flags {
+        let key = match f.flag {
+            Flag::SoundLeakCompensation => "sound_leak_compensation",
+            Flag::GamingMode => "gaming_mode",
+            Flag::TouchTone => "touch_tone",
+            Flag::SurroundSound => "surround_sound",
+            Flag::AutoPlayPause => "auto_play_pause",
+            Flag::WearingTone => "wearing_tone",
+            Flag::TouchLock => "touch_lock",
+            Flag::LowBatteryPrompt => "low_battery_prompt",
+        };
+        r.setting(key, &f.reading);
+    }
+    r.setting("auto_power_off", &c.auto_power_off);
+    r.value("volume_limit", &c.volume_limit);
+    r.value("ldac", &c.ldac);
+    r.value("multipoint", &c.multipoint);
+    r.value("paired_devices", &c.hosts);
+}

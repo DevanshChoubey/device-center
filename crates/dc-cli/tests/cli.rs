@@ -21,7 +21,7 @@
 )]
 
 #[cfg(unix)]
-use std::io::Read as _;
+use std::io::{BufRead as _, Read as _};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Child;
@@ -458,23 +458,51 @@ fn record_writes_a_replayable_fixture_with_address_and_name_replaced() {
     assert!(stdout(&out).contains("72%  read "));
 }
 
+/// Reads what the child prints, and interrupts it once `shown` is true of the text so far. After
+/// a minute it is interrupted anyway, and the caller's assertions say what is missing.
+#[cfg(unix)]
+fn interrupt_after(
+    child: &mut std::process::Child,
+    shown: impl Fn(&str) -> bool,
+) -> (std::process::ExitStatus, String) {
+    let stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+    let (send, lines) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in stdout.lines() {
+            if send.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut text = String::new();
+    while !shown(&text) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(line) = lines.recv_timeout(left) else {
+            break;
+        };
+        text.push_str(&line);
+        text.push('\n');
+    }
+    interrupt(child);
+    let status = child.wait().unwrap();
+    for line in lines {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    reader.join().unwrap();
+    (status, text)
+}
+
 #[cfg(unix)]
 #[test]
 fn watch_prints_changes_until_interrupted() {
     let env = Env::new();
     let fixture = env.fixture("init.txt", INIT);
     let mut child = spawn(&env, &["--replay", path(&fixture), "watch", "Studio Cans"]);
-    let mut stdout = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        stdout.read_to_string(&mut text).unwrap();
-        text
+    let (status, text) = interrupt_after(&mut child, |text| {
+        text.contains("72%  read ") && text.contains("Noise Cancelling")
     });
-    // Init takes 120 ms of fixture time; give it ample real time, then stop.
-    std::thread::sleep(Duration::from_secs(2));
-    interrupt(&child);
-    let status = child.wait().unwrap();
-    let text = reader.join().unwrap();
     eprintln!("{text}");
     assert_eq!(status.code(), Some(0));
     assert!(text.contains("Ctrl-C"), "{text}");
@@ -1553,6 +1581,76 @@ fn status_shows_nothing_lines() {
         assert!(!text.contains(sony), "{sony} in {text}");
     }
 }
+// ---- OPPO-family earbuds (Realme Buds Air 7) ----------------------------------------------------
+
+/// The Air 7 init exchange: derived-upstream (opoBudsSocket.js, c7d169b), see the fixture header
+/// for the byte-level provenance and the synthetic inputs.
+const OPPO_AIR7: &str = include_str!("../../dc-api/tests/fixtures/oppo_air7_init_derived.txt");
+
+#[test]
+fn dc_status_on_oppo_air7_fixture() {
+    let env = Env::new();
+    let fixture = env.fixture("air7.txt", OPPO_AIR7);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("Studio Cans (Realme Buds Air 7)"), "{text}");
+    // values are the synthetic inputs named in the fixture header
+    for (label, value) in [
+        ("Noise control", "noise cancelling, high"),
+        ("EQ preset", "deep bass"),
+        ("Game mode", "Off"),
+        ("In-ear detection", "On"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    for sony in ["Listening mode", "Focus on voice", "DSEE", "Paired devices"] {
+        assert!(!text.contains(sony), "{sony} in {text}");
+    }
+}
+
+// ---- Cambridge Audio Melomania A100 --------------------------------------------------------------
+
+/// A battery message and the mono answer of a real A100 (see the fixture header).
+const A100: &str = include_str!("../../dc-api/tests/fixtures/cambridge_a100_init_derived.txt");
+
+// The mode frames are in the second source named in docs/cambridge-id-audit.md.
+#[test]
+fn a100_status_and_noise_control() {
+    let env = Env::new();
+    let fixture = env.fixture("a100.txt", A100);
+    let out = env.run(&["--replay", path(&fixture), "status", "Melomania A100"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "98%"),
+        (
+            "Noise control",
+            "—  the earbuds do not say which mode is on",
+        ),
+        ("Mono", "Off"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = ["set", "Melomania A100", "cambridge", "noise-control", "anc"];
+    let request = "101 out ff 03 00 01 0b 9e 00 0e 01\n";
+    for (reply, code, says) in [
+        ("110 in ff 03 00 01 0b 9e 01 0e 01\n", 0, "Confirmed"),
+        ("", 3, "Not confirmed; the current value is not known"),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{A100}{request}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}
 
 #[test]
 fn set_nothing_noise_confirmed() {
@@ -1972,4 +2070,114 @@ fn a_sony_setting_on_a_soundcore_device_is_refused() {
         stderr(&out)
     );
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+// Our rule A5 and the wording of `dcx`: the replayed system reports each change.
+#[test]
+fn connect_and_disconnect_say_what_the_system_reported() {
+    let env = Env::new();
+    let fixture = env.fixture("xm4.txt", INIT);
+    let other = env.fixture(
+        "other.txt",
+        "# provenance: derived-upstream\n# address: 02:00:00:00:00:02\n# name: Other Cans\n",
+    );
+    let run = |command: &str, device: &str| {
+        env.run(&[
+            "--replay",
+            path(&other),
+            "--replay",
+            path(&fixture),
+            command,
+            device,
+        ])
+    };
+    let out = run("disconnect", "Studio Cans");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "Disconnecting Studio Cans (WH-1000XM4)…\nStudio Cans (WH-1000XM4) is disconnected.\n"
+    );
+    let out = run("connect", "Studio Cans");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stdout(&out),
+        "Connecting Studio Cans (WH-1000XM4)…\nStudio Cans (WH-1000XM4) was already connected.\n"
+    );
+    let out = run("disconnect", "Nobody");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(stdout(&out), "");
+}
+
+#[test]
+fn json_is_one_object_on_stdout() {
+    let env = Env::new();
+    let fixture = env.fixture("xm4.txt", INIT);
+    let json = |args: &[&str]| -> serde_json::Value {
+        let out = env.run(&[&["--replay", path(&fixture), "--json"], args].concat());
+        assert_eq!(out.status.code(), Some(0));
+        serde_json::from_str(&stdout(&out)).unwrap()
+    };
+    let list = json(&["list"]);
+    let status = json(&["status", "Studio Cans"]);
+    assert_eq!(list["devices"][0]["id"], status["device"]["id"]);
+    // The values are those of the fixture header (xm4_init_derived.txt).
+    let battery = &status["device"]["readings"]["battery"];
+    assert_eq!(battery["value"]["percent"], 72);
+
+    // The id is one `dcx` accepts.
+    let id = list["devices"][0]["id"].as_str().unwrap();
+    assert_eq!(json(&["status", id])["device"]["id"], id);
+    // Only the commands that print a state have it, and nothing is sent.
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "--json",
+        "disconnect",
+        "Studio Cans",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(stdout(&out), "");
+}
+
+#[test]
+fn json_status_of_a_busy_device_exits_1_like_the_text() {
+    let env = Env::new();
+    let fixture = env.fixture("busy.txt", &format!("# replay: busy\n{INIT}"));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "--json",
+        "status",
+        "Studio Cans",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stderr(&out).trim_end(), BUSY);
+    let status: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    assert_eq!(
+        status["device"]["readings"]["battery"]["error"],
+        "control-channel-busy"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn json_watch_prints_the_whole_device_on_each_line() {
+    let env = Env::new();
+    let fixture = env.fixture("xm4.txt", INIT);
+    let args = ["--replay", path(&fixture), "--json", "watch", "Studio Cans"];
+    let mut child = spawn(&env, &args);
+    let (status, text) = interrupt_after(&mut child, |text| {
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .any(|l| l["device"]["readings"]["battery"]["value"]["percent"] == 72)
+    });
+    assert_eq!(status.code(), Some(0));
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let last = &lines.last().unwrap()["device"];
+    assert_eq!(last["readings"]["battery"]["value"]["percent"], 72);
+    assert!(lines.iter().all(|l| l["device"]["id"] == last["id"]));
+    assert!(lines.windows(2).all(|w| w[0] != w[1]), "{text}");
 }

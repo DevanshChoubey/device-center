@@ -21,6 +21,7 @@ impl DcApp {
             // are. The tests of the other chrome set it with `with_chrome`.
             chrome: Chrome::Mac,
             fitted: true,
+            front: crate::single::Front::default(),
         }
     }
 

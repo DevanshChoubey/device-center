@@ -357,6 +357,24 @@ async fn galaxy_refuses_a_nothing_setting() {
     )
     .await;
 }
+// Our rule (a session writes its own family's settings only): an OPPO-family setting is refused
+// on a Galaxy session and nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn galaxy_refuses_oppo_settings() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Oppo(crate::oppo::OppoSetting::Switch(
+            crate::oppo::Feature::GameMode,
+            true,
+        )),
+        ApiError::FeatureNotOnModel {
+            feature: "OPPO-family settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
+}
 
 // plan call 10: upstream sends 0x09 for a side with no mode (setNcCycle :815-835); we refuse.
 #[tokio::test(start_paused = true)]
@@ -542,6 +560,21 @@ async fn a_sony_setting_is_refused() {
         )
         .await;
     }
+}
+
+// our rule A3: a Galaxy session has no Fast Pair settings; refused with nothing sent
+#[tokio::test(start_paused = true)]
+async fn gfps_setting_is_not_on_galaxy() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Gfps(crate::GfpsSetting::NoiseControl(crate::AncState::Off)),
+        ApiError::FeatureNotOnModel {
+            feature: "Fast Pair settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
 }
 
 // plan call 1: a setting asked for while the init still waits for the first status is held, then
@@ -1681,4 +1714,19 @@ async fn writes_every_6_s_after_a_dropped_reply_heal_within_85_s() {
             .all(|(_, o)| *o == WriteOutcome::Confirmed),
         "{outcomes:?}"
     );
+}
+
+// Pixel Buds settings belong to the Pixel session: a Galaxy session refuses one, nothing sent.
+#[tokio::test(start_paused = true)]
+async fn a_pixel_setting_is_refused() {
+    let h = session("").await;
+    refused(
+        &h,
+        Setting::Pixel(crate::pixel::PixelSetting::VolumeEq(true)),
+        ApiError::FeatureNotOnModel {
+            feature: "Pixel Buds settings",
+            model: "Galaxy Buds Pro",
+        },
+    )
+    .await;
 }

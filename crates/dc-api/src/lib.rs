@@ -8,6 +8,7 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+pub mod alerts;
 mod bose_snapshot;
 
 /// Bose types: its readings, settings and the value types they carry.
@@ -18,15 +19,23 @@ pub mod bose {
     };
 }
 
+pub mod cambridge;
 mod confirm;
+pub mod control;
 mod device_id;
 mod error;
 mod events;
 pub mod frames;
 mod galaxy_snapshot;
+mod gfps_snapshot;
+pub mod json;
 mod manager;
 pub mod nothing;
+pub mod oppo;
 mod pairing;
+pub mod pause;
+pub mod pixel;
+mod pixel_snapshot;
 mod scan;
 mod session;
 mod snapshot;
@@ -46,16 +55,19 @@ pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
-pub use manager::{DEFAULT_BACKOFF_MS, DeviceManager, ManagerConfig, SYSTEM_START_TIMEOUT};
+pub use manager::{
+    DEFAULT_BACKOFF_MS, DeviceManager, LinkChange, ManagerConfig, SYSTEM_START_TIMEOUT,
+};
 pub use pairing::{
     Answer, CancelReason, CodeKind, LISTED_WITHIN, PAIR_TIMEOUT, PairDone, PairFailure, PairView,
     Pairing, Prompt, Recognition,
 };
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
-    AmbientCustom, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
-    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, ListeningMode, NcAsmSetting, NoiseControl,
-    NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport, Silence, Speak2ChatSensitivity,
-    Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold, WearState, WriteOutcome,
+    AmbientCustom, AncState, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
+    NcAsmSetting, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport,
+    Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold,
+    WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};

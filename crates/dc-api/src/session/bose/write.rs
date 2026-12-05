@@ -147,7 +147,12 @@ impl Session {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_GALAXY)));
                 return;
             }
-            Setting::Nothing(_) | Setting::Soundcore(_) => {
+            Setting::Nothing(_)
+            | Setting::Soundcore(_)
+            | Setting::Gfps(_)
+            | Setting::Pixel(_)
+            | Setting::Oppo(_)
+            | Setting::Cambridge(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;
             }

@@ -30,7 +30,15 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sony | WH-XB910N | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-C100 | 🟡 | — | — | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | — | — | | | |
+| Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | — | — | | | not tested on hardware; `dcx` only (the app lists battery and link) |
 | Earbuds | Samsung | Galaxy Buds Pro | 🟡 | — | — | not reported | owner, 2026-12-05 | noise control in the app; the other controls not tested on hardware |
+| Earbuds | OnePlus | Buds 4 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 7 Pro | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Air 8 | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Realme | Buds Wireless 3 | 🟡 | — | — | | | not tested on hardware; `dcx` reads its settings and changes none |
+| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Cambridge Audio | Melomania A100 | 🟡 | — | — | | | not tested on hardware; noise control and mono in `dcx`, not in the app |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds Live | 🟡 | — | — | | | not tested on hardware; recognised only, no controls |
@@ -52,6 +60,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | — | — | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
+| Earbuds | Google | Pixel Buds | 🟡 | — | — | | | not tested on hardware; settings in `dcx`, not in the app |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported
 
@@ -342,6 +351,88 @@ Galaxy Buds plan, and the owner does it.
    - Add one replay test against it.
    - Mark the Buds Pro Verified on Linux in the table above.
 
+## Hardware checklist: Google Pixel Buds (Linux)
+
+Manual checks on a Pixel Buds model paired to this machine (the phone may stay paired). Record each
+result (model, firmware, OS, BlueZ version, date) in the table above. This is Task 13 of the Pixel
+Buds plan, and the owner does it; it is not done.
+
+1. Channel (plan call 2). Run `dcx --trace-frames record <id> --out <scratch>/pixel.txt`.
+   - Do the buds send the software info unprompted, and on which channel? (The Pro and the Pro 2 do.)
+   - Which model is it, and does it advertise Maestro?
+   - If nothing arrives, stop and file it.
+2. Init (call 3).
+   - Does runtime info arrive?
+   - Which reads answer, and with what status? Note whether last saved EQ and the gesture loop
+     are refused.
+   - Is the case reported with the lid closed (call 8)?
+   - Does every runtime push carry all three parts, or only the part that changed? We replace all
+     three parts on each push, so per-part deltas would show the others as not reported.
+3. Writes (call 4). Run `dcx set <id> pixel noise-control transparency`, then `eq-preset balanced`,
+   then `volume-eq off`.
+   - Does each write reply come with status OK, and does each read-back confirm?
+   - Do the buds behave to match?
+   - With nobody wearing the buds, does `dcx` say noise control is not available right now?
+4. Silence. Leave the buds connected and idle for two minutes. `dcx status` must not say they are not responding.
+5. Privacy check on the recording:
+   - Grep for the address (text and both byte orders), the device name and any serial-looking
+     string.
+   - Nothing is found, and `dcx record` reports `unmasked 0`.
+6. Observed fixture.
+   - Commit the scrubbed recording as `crates/dc-api/tests/fixtures/pixel_<model>_observed.txt`,
+     with `provenance: observed`, model, firmware, OS and date.
+   - Add one replay test against it.
+   - Mark the row Verified on Linux in the table above, with the real model name.
+
+## Hardware checklist: Fast Pair device (Linux)
+
+Manual checks on a device that speaks the Fast Pair message stream and that no brand module claims
+(plan `2026-11-30-brand-gfps`, Task 12). The owner does this. Record model, firmware, OS, BlueZ
+version and date in the table above.
+
+1. Precedence. On the WH-1000XM4, run `bluetoothctl info` and note whether `df21fe2c-…` is
+   listed. With it listed, `dcx list` must still show the XM4 as Sony.
+2. A device no brand module claims. Run `dcx --trace-frames record <id> --out <scratch>/gfps.txt`.
+   Note whether a battery arrives on connect, how many bytes it has, whether a `0x13` answers the
+   GET, and whether ACK or NAK frames (`ff 01`, `ff 02`) appear.
+3. Write. `dcx set <id> fast-pair noise-control transparency` prints `Confirmed`, and the device audibly
+   changes mode. Note whether it answers with `ff 01`, `0x13` or both. Try it with the device off the ears too:
+   `dcx` must say the change is not allowed right now.
+4. Privacy. Grep the recording for the address (text and both byte orders) and the device name;
+   `dcx record` reports `unmasked 0`.
+5. Observed fixture. Commit it as `crates/dc-api/tests/fixtures/gfps_<model>_observed.txt` with
+   `provenance: observed`, model, firmware, OS and date; add one replay test; mark the row
+   Verified (Linux) in the table above.
+
+## Hardware checklist: OPPO-family earbuds (OnePlus and Realme, Linux)
+
+Manual checks for the first owner of any model in the table above. Record firmware, OS, BlueZ
+version and date, run `dcx record <id> --out <scratch>/oppo.txt`, and commit it as an observed
+fixture.
+
+- Does the product id match the table (`dcx status` shows "Realme Buds Air 7" and not the family
+  label)?
+- Are bytes 2 and 3 of every frame `00 00`?
+- Is battery level 0 ever sent for a part that is present?
+- Does a push carry only the parts that changed?
+- Does each write confirm within 5 s (`dcx set <id> oppo game-mode on`)? Real earbuds were seen doing so
+  (`docs/oppo-id-audit.md`), but never with this app.
+- Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected. A drop a few
+  seconds after connecting would mean that the model wants its time request (`0500`) answered.
+
+## Hardware checklist: Melomania A100 (Linux)
+
+Record firmware, OS, BlueZ version and date. Close the maker's phone app first, run
+`dcx record <id> --out <scratch>/a100.txt`, and commit it as an observed fixture.
+
+- Does `dcx status` show three batteries within 5 s, and mono?
+- Does the battery message come again later on the same connection?
+- Put one earbud in the closed case: which level does it report (`00`, `FF` or the last one)?
+- Does `dcx set <id> cambridge noise-control anc` confirm, and does the sound change? Try all three modes.
+- Change the mode with a touch: is any message sent?
+- Does `dcx set <id> cambridge mono on` confirm within 5 s, and does the sound change?
+- Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
+
 ## Hardware checklist: Linux transport (BlueZ)
 
 Manual checks for the BlueZ backend (`dc-transport` `bluez.rs`), on any supported model. Record
@@ -353,6 +444,9 @@ the result (model, firmware, OS, BlueZ version, date) in the table above.
   the socket and unregister the profile; upstream also calls `DisconnectProfile`).
 - Drop a link while the device is still sending: the socket closes promptly and the phone or
   another app can connect afterwards.
+- `dcx disconnect <device>` and `dcx connect <device>` (never run on a real device) each report the change
+  and exit 0. With the device switched off, `dcx connect` says it could not connect. After a disconnect made
+  while `dcx` was still opening the control channel, the device must stay disconnected.
 
 ## Hardware checklist: Sony WH-1000XM4 settings (protocol v1)
 

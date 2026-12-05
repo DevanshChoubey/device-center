@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "dc-api"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "blake3",
  "dc-api",
@@ -1059,6 +1059,10 @@ dependencies = [
  "dc-protocol",
  "dc-transport",
  "getrandom",
+ "proptest",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1067,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "dc-app"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clap",
  "dc-api",
@@ -1086,35 +1090,38 @@ dependencies = [
 
 [[package]]
 name = "dc-cli"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "clap",
  "dc-api",
  "dc-core",
  "jiff",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
 
 [[package]]
 name = "dc-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
+ "serde",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "dc-protocol"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "dc-core",
  "proptest",
+ "serde",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "dc-transport"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bluer",
  "dbus",

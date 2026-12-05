@@ -1,25 +1,34 @@
 //! `dcx`, the device-center command-line tool: list paired devices, show a device's state with
 //! the freshness of every value, change a setting and wait for the device to confirm it, watch
-//! changes, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
+//! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
 //! `dcx pair`, which confirms on a terminal and never pairs without one).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
 //! command or the device it names is wrong (no match, or more than one; `dcx pair` also uses it
-//! when nothing was paired because the confirmation was declined, interrupted or impossible), 3 the device did not
-//! confirm a change.
+//! when nothing was paired because the confirmation was declined, interrupted or impossible), 3 the device (or,
+//! for `dcx connect` and `dcx disconnect`, the system) did not confirm a change.
 
 mod app;
 mod args;
 mod args_bose;
+mod args_cambridge;
 mod args_galaxy;
+mod args_gfps;
 mod args_nothing;
+mod args_pixel;
 mod args_soundcore;
+mod connect;
 mod follow;
+mod oppo;
 mod pair;
 mod render;
 mod render_bose;
+mod render_cambridge;
 mod render_galaxy;
+mod render_gfps;
 mod render_nothing;
+mod render_oppo;
+mod render_pixel;
 mod render_soundcore;
 mod select;
 
@@ -30,7 +39,7 @@ use std::time::Duration;
 
 use clap::Parser as _;
 use dc_api::{
-    ApiError, DeviceSnapshot, NcAsmSetting, Setting, Silence, SpeakToChatConfig, WriteOutcome,
+    ApiError, DeviceSnapshot, NcAsmSetting, Setting, Silence, SpeakToChatConfig, WriteOutcome, json,
 };
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 
@@ -89,12 +98,20 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     {
         return Err(Failure::new(USAGE, pair::NEEDS_TERMINAL));
     }
+    if cli.json && !has_json(&cli.command) {
+        return Err(Failure::new(
+            USAGE,
+            "Only `dcx list`, `dcx status` and `dcx watch` can print JSON.",
+        ));
+    }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
-        Command::List => list(&app),
-        Command::Status { device } => status(&app, device),
+        Command::List => list(&app, cli.json),
+        Command::Status { device } => status(&app, device, cli.json),
         Command::Set { device, change } => set(&app, device, change),
-        Command::Watch { device } => follow::watch(&app, device),
+        Command::Connect { device } => connect::change(&app, device, true),
+        Command::Disconnect { device } => connect::change(&app, device, false),
+        Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         // Stops the manager itself, to take the frames flushed as the links close.
@@ -102,6 +119,18 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     };
     app.stop();
     result
+}
+
+fn has_json(command: &Command) -> bool {
+    match command {
+        Command::List | Command::Status { .. } | Command::Watch { .. } => true,
+        Command::Set { .. }
+        | Command::Connect { .. }
+        | Command::Disconnect { .. }
+        | Command::Scan { .. }
+        | Command::Pair { .. }
+        | Command::Record { .. } => false,
+    }
 }
 
 /// Writes one line to stdout.
@@ -119,8 +148,13 @@ fn setting_up(l: LinkState) -> bool {
     }
 }
 
-fn list(app: &App) -> Result<u8, Failure> {
+fn list(app: &App, json: bool) -> Result<u8, Failure> {
     let (devices, _) = app.wait_for(LIST_LIMIT, |d| d.iter().all(|s| !setting_up(s.link)));
+    app.still_there()?;
+    if json {
+        say(&json::devices(&devices))?;
+        return Ok(0);
+    }
     if devices.is_empty() {
         say("No paired Bluetooth devices.")?;
     }
@@ -132,6 +166,7 @@ fn list(app: &App) -> Result<u8, Failure> {
 
 /// The one device `query` names.
 fn find(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
+    app.still_there()?;
     let devices = app.devices();
     let found = select::matching(&devices, query);
     match found.as_slice() {
@@ -163,6 +198,7 @@ fn settle(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
             .find(|s| s.id == id)
             .is_none_or(|s| select::settled(s) && select::settings_settled(s))
     });
+    app.still_there()?;
     let s = devices
         .into_iter()
         .find(|s| s.id == id)
@@ -178,11 +214,18 @@ fn settle(app: &App, query: &str) -> Result<DeviceSnapshot, Failure> {
     Ok(s)
 }
 
-fn status(app: &App, query: &str) -> Result<u8, Failure> {
+fn status(app: &App, query: &str, json: bool) -> Result<u8, Failure> {
     let s = settle(app, query)?;
-    say(&render::header(&s))?;
+    if json {
+        say(&json::device(&s))?;
+    } else {
+        say(&render::header(&s))?;
+    }
     if select::busy(&s) {
         return Err(Failure::new(1, render::busy(&s)));
+    }
+    if json {
+        return Ok(0);
     }
     for (label, text) in render::status_lines(&s) {
         say(&render::value_line(&label, &text))?;
@@ -309,9 +352,13 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
         Change::Galaxy(change) => change.setting(s),
+        Change::Pixel { change } => change.setting(),
         Change::Nothing { change } => change.setting(s),
         Change::Soundcore { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Bose(change) => change.setting(),
+        Change::FastPair { change } => change.setting(),
+        Change::Oppo { change } => Ok(change.setting()),
+        Change::Cambridge { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -384,6 +431,14 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),
         },
+        Setting::Pixel(pixel) => match &s.pixel {
+            Some(readings) => render_pixel::confirmed_value(readings, pixel),
+            None => Err("the device has no Pixel Buds readings".to_owned()),
+        },
+        Setting::Gfps(gfps) => match &s.gfps {
+            Some(readings) => render_gfps::confirmed_value(readings, gfps),
+            None => Err("the device has no Fast Pair readings".to_owned()),
+        },
         Setting::Bose(bose) => match &s.bose {
             Some(readings) => render_bose::confirmed_value(readings, bose),
             None => Err("the device has no Bose readings".to_owned()),
@@ -395,6 +450,14 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Soundcore(soundcore) => match &s.soundcore {
             Some(readings) => render_soundcore::confirmed_value(readings, soundcore),
             None => Err("the device has no Soundcore readings".to_owned()),
+        },
+        Setting::Oppo(oppo) => match &s.oppo {
+            Some(readings) => render_oppo::confirmed_value(readings, oppo),
+            None => Err("the device has no OPPO readings".to_owned()),
+        },
+        Setting::Cambridge(cambridge) => match &s.cambridge {
+            Some(readings) => render_cambridge::confirmed_value(readings, cambridge),
+            None => Err("the device has no Cambridge Audio readings".to_owned()),
         },
     };
     match shown {
@@ -417,6 +480,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
              for it to finish and try again."
         ),
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
+        ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
         ApiError::ControlChannelBusy => render::busy(s),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
         ApiError::StateUnknown { feature } => {
@@ -428,6 +492,18 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::NotSupported { reason } => {
             format!("device-center cannot change {device}: {reason}.")
         }
+        ApiError::ConnectFailed => format!(
+            "Could not connect to {device}. It may be switched off, out of range or busy with \
+             another device. device-center cannot tell which."
+        ),
+        ApiError::LinkNotConfirmed { connected } => format!(
+            "The system did not report {device} {} in time. Check `dcx list`.",
+            if *connected {
+                "connected"
+            } else {
+                "disconnected"
+            }
+        ),
         ApiError::IdKey(_) | ApiError::Startup(_) | ApiError::Shutdown => e.to_string(),
     }
 }
@@ -541,5 +617,21 @@ mod tests {
             panic!("refused although both were given");
         };
         assert_eq!((got.ambient_level, got.focus_on_voice), (3, false));
+    }
+
+    #[test]
+    fn not_confirmed_names_oppo_setting() {
+        let s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("Buds Air 7"),
+            Some(DeviceClass::Headphones),
+        );
+        // a device without OPPO readings has no value to name
+        let text = not_confirmed(&s, Setting::Oppo(dc_api::oppo::OppoSetting::BassLevel(1)));
+        assert!(
+            text.starts_with("Not confirmed; the current value is not known"),
+            "{text}"
+        );
     }
 }

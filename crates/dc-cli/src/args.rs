@@ -3,9 +3,13 @@
 use std::path::PathBuf;
 
 use crate::args_bose::BoseChange;
+use crate::args_cambridge::CambridgeChange;
 use crate::args_galaxy::GalaxyChange;
+use crate::args_gfps::GfpsChange;
 use crate::args_nothing::NothingChange;
+use crate::args_pixel::PixelChange;
 use crate::args_soundcore::SoundcoreChange;
+use crate::oppo::OppoChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
     AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
@@ -24,6 +28,9 @@ pub(crate) struct Cli {
     /// Print every raw frame to stderr. Frames can contain personal data.
     #[arg(long, global = true)]
     pub(crate) trace_frames: bool,
+    /// Print JSON (`list`, `status` and `watch` only). The format is in docs/json.md.
+    #[arg(long, global = true)]
+    pub(crate) json: bool,
     #[command(subcommand)]
     pub(crate) command: Command,
 }
@@ -45,6 +52,16 @@ pub(crate) enum Command {
         device: String,
         #[command(subcommand)]
         change: Change,
+    },
+    /// Connect a paired device to this computer.
+    Connect {
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
+        device: String,
+    },
+    /// Disconnect a device from this computer. It stays paired.
+    Disconnect {
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
+        device: String,
     },
     /// Print a line on every change until Ctrl-C.
     Watch {
@@ -143,6 +160,12 @@ pub(crate) enum Change {
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
+    /// Pixel Buds settings: `dcx set <device> pixel <setting>`.
+    Pixel {
+        /// The setting.
+        #[command(subcommand)]
+        change: PixelChange,
+    },
     /// Nothing and CMF settings, for example `dcx set <device> nothing noise anc`.
     Nothing {
         /// The setting.
@@ -158,6 +181,25 @@ pub(crate) enum Change {
     /// Bose settings.
     #[command(subcommand)]
     Bose(BoseChange),
+    /// Google Fast Pair settings.
+    FastPair {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: GfpsChange,
+    },
+    /// Settings of OPPO-family earbuds.
+    #[command(about = "Settings of OnePlus and Realme earbuds")]
+    Oppo {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: OppoChange,
+    },
+    /// Cambridge Audio settings.
+    Cambridge {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: CambridgeChange,
+    },
 }
 
 /// A speak-to-chat sensitivity on the command line.
@@ -334,6 +376,9 @@ impl PresetArg {
 mod tests {
     use clap::CommandFactory as _;
 
+    use dc_api::Setting;
+    use dc_api::oppo::{AncLevel, NoiseMode, OppoEqPreset, OppoSetting};
+
     use super::*;
 
     #[test]
@@ -428,6 +473,67 @@ mod tests {
         assert_eq!(
             duration.map(DurationArg::timeout),
             Some(Speak2ChatTimeout::Off)
+        );
+    }
+
+    #[test]
+    fn parses_oppo_noise_control() {
+        let cli = Cli::try_parse_from(["dc", "set", "studio", "oppo", "noise-control", "anc-high"])
+            .unwrap();
+        let Command::Set {
+            change: Change::Oppo { change },
+            ..
+        } = cli.command
+        else {
+            panic!("{cli:?}");
+        };
+        assert_eq!(
+            change.setting(),
+            Setting::Oppo(OppoSetting::NoiseControl(NoiseMode::NoiseCancelling {
+                level: Some(AncLevel::High)
+            }))
+        );
+    }
+
+    #[test]
+    fn parses_negative_bass_level() {
+        let cli = Cli::try_parse_from(["dc", "set", "studio", "oppo", "bass-level", "-3"]).unwrap();
+        let Command::Set {
+            change: Change::Oppo { change },
+            ..
+        } = cli.command
+        else {
+            panic!("{cli:?}");
+        };
+        assert_eq!(change.setting(), Setting::Oppo(OppoSetting::BassLevel(-3)));
+        // user input outside -5..=5 is refused before anything is sent
+        assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-level", "6"]).is_err());
+        assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-level", "-6"]).is_err());
+    }
+
+    #[test]
+    fn galaxy_and_oppo_do_not_collide() {
+        // the same word under each brand parses to that brand's setting
+        let galaxy = Cli::try_parse_from(["dc", "set", "x", "noise-control", "anc"]).unwrap();
+        assert!(matches!(
+            galaxy.command,
+            Command::Set {
+                change: Change::Galaxy(_),
+                ..
+            }
+        ));
+        let oppo =
+            Cli::try_parse_from(["dc", "set", "x", "oppo", "eq-preset", "deep-bass"]).unwrap();
+        let Command::Set {
+            change: Change::Oppo { change },
+            ..
+        } = oppo.command
+        else {
+            panic!("{oppo:?}");
+        };
+        assert_eq!(
+            change.setting(),
+            Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::DeepBass))
         );
     }
 }

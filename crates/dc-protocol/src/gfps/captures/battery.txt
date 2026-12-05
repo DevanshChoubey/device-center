@@ -1,0 +1,14 @@
+# provenance: observed
+# Battery messages of real devices (read 2026-12-05). One per line, from the device.
+# source: https://github.com/ncr/omarchy-headphones/tree/41a5ab7/docs/captures
+# None of these devices answered the noise control request (08 11) that was sent after it. A Sony WH-CH520 did not
+# answer it either, and sent no battery.
+# Left out: the Bluetooth addresses, identifiers and every other message.
+#
+# model: JBL Wave Buds 2 (2026-09-18): left 50%, right 60%, case 100%
+03 03 00 03 32 3c 64
+# model: Redmi Buds 5 (2026-10-23): the earbuds were at 65%, so "20%, charging" twice is not their level
+03 03 00 02 94 94
+# model: Redmi Buds 5 (2026-10-23), another session: one byte, rebuilt from that project's decoded value (126,
+# charging); the right earbud was at 50%
+03 03 00 01 fe

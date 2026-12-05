@@ -9,7 +9,7 @@
 use super::MessageError;
 
 /// Noise control mode (`GalaxyBudsAnc`, `galaxyBudsConfig.js:127-132`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NoiseControl {
     /// Off (0).
     Off,
@@ -48,7 +48,7 @@ impl NoiseControl {
 }
 
 /// Where one earbud is (`GalaxyBudsEarDetectionState`, `galaxyBudsConfig.js:134-140`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WearState {
     /// Not connected (0).
     Disconnected,
@@ -89,7 +89,7 @@ pub struct Wear {
 
 /// An equalizer preset. On the wire 0 is off and `n` is preset `n - 1` (`setEqPresets`, `:739-750`,
 /// `EqPresets`, `galaxyBudsConfig.js:149-156`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GalaxyEq {
     /// No equalizer (wire 0).
     Off,
@@ -145,7 +145,7 @@ impl GalaxyEq {
 ///
 /// Upstream folds any value above 2 into 1 (`_recvDetectConversationsDuration`, `:416-419`);
 /// we keep it as [`ConversationTimeout::Unknown`] instead, so a guess is not shown as a reading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ConversationTimeout {
     /// 5 seconds (0).
     Seconds5,
@@ -186,7 +186,7 @@ impl ConversationTimeout {
 }
 
 /// The modes one earbud's touch-and-hold cycles through.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CycleSet {
     /// Off is in the cycle.
     pub off: bool,
@@ -220,7 +220,7 @@ impl CycleSet {
 }
 
 /// The touch-and-hold noise cycle of both earbuds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NoiseCycle {
     /// Left earbud.
     pub left: CycleSet,
@@ -238,7 +238,7 @@ pub struct TouchAndHold {
 }
 
 /// Custom ambient sound (`_recvAmbientCustomization`, `:474-481`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AmbientCustom {
     /// Custom ambient sound is on.
     pub enabled: bool,

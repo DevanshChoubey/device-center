@@ -73,6 +73,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
     match s.link {
         LinkState::Connecting | LinkState::Reconnecting { .. } => false,
         LinkState::Lost { .. } | LinkState::NotConnected { .. } => true,
+        LinkState::Connected { .. } if s.gfps.is_some() => gfps_settled(s),
         LinkState::Connected { .. } => {
             // Every part of the model needs an answer ("not reported" is one). A recognised
             // model has battery parts; none listed means none read yet.
@@ -80,7 +81,9 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 .parts
                 .iter()
                 .any(|part| !s.battery.iter().any(|p| p.part == *part));
-            let battery_waiting = (s.model.is_some() && s.battery.is_empty())
+            // An OPPO-family device whose model is not identified has no parts to wait for.
+            let no_parts_expected = s.oppo.is_some() && s.parts.is_empty();
+            let battery_waiting = (s.model.is_some() && s.battery.is_empty() && !no_parts_expected)
                 || part_missing
                 || s.battery.iter().any(|p| waiting(&p.reading));
             !(battery_waiting
@@ -88,11 +91,27 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.equalizer)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
+                && pixel_settled(s)
                 && nothing_settled(s)
                 && soundcore_settled(s)
                 && bose_settled(s)
+                && oppo_settled(s)
+                && !s.cambridge.as_ref().is_some_and(|c| waiting(&c.mono))
         }
     }
+}
+
+/// Whether a connected Fast Pair device has said what it will say: the battery parts it has
+/// learned and the noise control readings have this link's answer (a value, or no reply within
+/// the session's 5 s). The firmware and the model ID are only ever pushed, never asked for, so
+/// they are not waited for.
+fn gfps_settled(s: &DeviceSnapshot) -> bool {
+    let Some(g) = &s.gfps else {
+        return true;
+    };
+    !(s.battery.iter().any(|p| waiting(&p.reading))
+        || waiting(&g.noise_control)
+        || waiting(&g.noise_modes))
 }
 
 /// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
@@ -116,6 +135,20 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.one_earbud)
         || waiting(&g.outside_double_tap)
         || waiting(&g.ambient_custom))
+}
+
+/// Whether every Pixel Buds reading has this link's answer (a device without them has none to
+/// wait for).
+fn pixel_settled(s: &DeviceSnapshot) -> bool {
+    let Some(p) = &s.pixel else {
+        return true;
+    };
+    !(waiting(&p.noise_control)
+        || waiting(&p.noise_modes)
+        || waiting(&p.volume_eq)
+        || waiting(&p.eq)
+        || waiting(&p.eq_preset)
+        || waiting(&p.last_saved_eq))
 }
 
 /// Whether every Bose reading has this link's answer (a device without them has none to wait
@@ -234,6 +267,52 @@ fn soundcore_pending(s: &DeviceSnapshot) -> bool {
             || pending(&r.auto_power_off)
     })
 }
+/// Whether every OPPO-family reading has this link's answer (a device without them has none to
+/// wait for).
+fn oppo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(o) = &s.oppo else {
+        return true;
+    };
+    !(waiting(&o.noise_control)
+        || waiting(&o.eq_preset)
+        || waiting(&o.bass_level)
+        || waiting(&o.in_ear_detection)
+        || waiting(&o.game_mode)
+        || waiting(&o.dual_connection)
+        || waiting(&o.wind_noise)
+        || waiting(&o.vocal_enhancement)
+        || waiting(&o.spatial_audio)
+        || waiting(&o.high_res)
+        || waiting(&o.dynamic_bass)
+        || waiting(&o.auto_answer))
+}
+
+/// Whether a write to an OPPO-family setting waits for the device.
+fn oppo_pending(s: &DeviceSnapshot) -> bool {
+    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+        matches!(
+            r,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        )
+    }
+    s.oppo.as_ref().is_some_and(|o| {
+        pending(&o.noise_control)
+            || pending(&o.eq_preset)
+            || pending(&o.bass_level)
+            || pending(&o.in_ear_detection)
+            || pending(&o.game_mode)
+            || pending(&o.dual_connection)
+            || pending(&o.wind_noise)
+            || pending(&o.vocal_enhancement)
+            || pending(&o.spatial_audio)
+            || pending(&o.high_res)
+            || pending(&o.dynamic_bass)
+            || pending(&o.auto_answer)
+    })
+}
 
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
@@ -255,7 +334,13 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications)
         || soundcore_pending(s)
-        || bose_pending(s);
+        || bose_pending(s)
+        || oppo_pending(s)
+        || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
+        || s.pixel
+            .as_ref()
+            .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))
+        || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
             || pending(&g.ambient_level)

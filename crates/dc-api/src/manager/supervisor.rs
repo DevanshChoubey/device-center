@@ -14,6 +14,8 @@
 //! Every failed attempt waits for the next backoff delay, so no error can make the supervisor
 //! (or the manager restarting it) reopen in a tight loop.
 //!
+//! While a disconnect asked for here waits for its answer, nothing is opened (see `link_change`).
+//!
 //! A device removed from the listing ends its supervisor at the next step (a listing, an open
 //! answering, a backoff); if it is listed again meanwhile, the new entry has its own supervisor
 //! and the old one never opens it or touches its control state. Every listing a supervisor makes
@@ -25,21 +27,31 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::bose::models::BoseModel;
 use dc_protocol::galaxy::models::GalaxyModel;
-use dc_protocol::model::{ModelEntry, SPP_UUID, Uuid128};
+use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
+use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
+use super::link_change::Gate;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled};
 use crate::DeviceSnapshot;
 use crate::bose_snapshot::bose_unreadable;
+use crate::cambridge::cambridge_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
+use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
+use crate::oppo::oppo_unreadable;
+use crate::pixel_snapshot::pixel_unreadable;
 use crate::session::bose::run_bose;
+use crate::session::cambridge::run_cambridge;
 use crate::session::galaxy::run_galaxy;
+use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
+use crate::session::oppo::run_oppo;
+use crate::session::pixel::run_pixel;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -70,6 +82,16 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A Pixel Buds device, reached over RFCOMM on the Maestro service.
+    Pixel {
+        /// The model's table entry.
+        model: &'static PixelModel,
+    },
+    /// A Google Fast Pair device, reached over the Fast Pair RFCOMM service.
+    Gfps {
+        /// The RFCOMM service the message stream is on.
+        profile: Uuid128,
+    },
     /// A Bose model, reached over RFCOMM on the SPP service.
     Bose {
         /// The model's table entry.
@@ -90,6 +112,14 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
+    /// model is not known until the session reads the product id.
+    Oppo {
+        /// The RFCOMM service the control channel is on.
+        profile: Uuid128,
+    },
+    /// A Melomania A100, reached over RFCOMM on the SPP service.
+    Cambridge,
 }
 
 impl SessionKind {
@@ -100,8 +130,13 @@ impl SessionKind {
             | Self::SonyV2 { profile, .. }
             | Self::Galaxy { profile, .. }
             | Self::Nothing { profile, .. }
-            | Self::Soundcore { profile, .. } => LinkProfile::Rfcomm { service: *profile },
-            Self::Bose { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
+            | Self::Soundcore { profile, .. }
+            | Self::Oppo { profile }
+            | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
+            Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Pixel { .. } => LinkProfile::Rfcomm {
+                service: GOOGLE_MAESTRO_UUID,
+            },
         }
     }
 
@@ -117,6 +152,7 @@ impl SessionKind {
             Self::SonyV1 { model, .. } => run_sony_v1(link, model, clock, state, commands).await,
             Self::SonyV2 { model, .. } => run_sony_v2(link, model, clock, state, commands).await,
             Self::Galaxy { model, .. } => run_galaxy(link, model, clock, state, commands).await,
+            Self::Pixel { model } => run_pixel(link, model, clock, state, commands).await,
             Self::Nothing { by_name, .. } => {
                 run_nothing(link, *by_name, clock, state, commands).await
             }
@@ -124,6 +160,9 @@ impl SessionKind {
                 run_soundcore(link, model, clock, state, commands).await
             }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
+            Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
+            Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
+            Self::Cambridge => run_cambridge(link, clock, state, commands).await,
         }
     }
 
@@ -135,9 +174,13 @@ impl SessionKind {
                 sony_v1::unreadable(s, model, error);
             }
             Self::Galaxy { model, .. } => galaxy_unreadable(s, model, error),
+            Self::Pixel { model } => pixel_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
             Self::Bose { model } => bose_unreadable(s, model, error),
+            Self::Gfps { .. } => gfps_unreadable(s, error),
+            Self::Oppo { .. } => oppo_unreadable(s, error),
+            Self::Cambridge => cambridge_unreadable(s, error),
         }
     }
 }
@@ -191,6 +234,7 @@ pub(super) async fn run(
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
+    gate: Gate,
     span: Span,
 ) -> (DeviceId, watch::Sender<DeviceSnapshot>) {
     let id = target.id;
@@ -199,6 +243,7 @@ pub(super) async fn run(
         shared,
         state,
         os_connected,
+        gate,
         attempt: 0,
         busy_since: None,
         last_seen: target.last_seen,
@@ -219,6 +264,7 @@ struct Supervisor {
     target: Target,
     state: watch::Sender<DeviceSnapshot>,
     os_connected: watch::Receiver<bool>,
+    gate: Gate,
     cancel: watch::Receiver<bool>,
     /// Index into the backoff schedule of the next delay.
     attempt: usize,
@@ -255,6 +301,15 @@ impl Supervisor {
         }
     }
 
+    /// Waits while a disconnect asked for here is being answered; `Err` if it went through.
+    async fn may_open(&mut self) -> Result<(), Exit> {
+        match or_cancelled(&mut self.cancel, self.gate.may_open()).await {
+            Some(true) => Ok(()),
+            Some(false) => Err(Exit::Gone),
+            None => Err(Exit::Shutdown),
+        }
+    }
+
     async fn serve(&mut self) -> Exit {
         loop {
             if let Err(exit) = self.attempt_once().await {
@@ -271,12 +326,19 @@ impl Supervisor {
         if self.removed() {
             return Err(Exit::Gone);
         }
+        self.may_open().await?;
         let profile = self.target.kind.profile();
+        let opening = self.gate.opening().await;
         let opened = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
+            () = self.gate.closed() => {
+                debug!("a disconnect was asked for while opening");
+                return Ok(());
+            }
             opened = self.shared.transport().open(self.target.addr, profile) => opened,
         };
+        drop(opening);
         if self.removed() {
             debug!("device left the listing while opening");
             return Err(Exit::Gone);
@@ -320,7 +382,7 @@ impl Supervisor {
                     Err(Exit::Gone)
                 }
             }
-            TransportError::Timeout | TransportError::Os(_) => {
+            TransportError::Timeout | TransportError::NotOnThisPlatform | TransportError::Os(_) => {
                 debug!(
                     error = error_kind(&error),
                     "open failed; retrying on the backoff"
@@ -365,6 +427,7 @@ impl Supervisor {
     /// The link dropped (the session set `Lost { at }`): reconnect if the OS still reports the
     /// device connected.
     async fn lost(&mut self) -> Result<(), Exit> {
+        self.may_open().await?;
         if !self.listed_connected().await? {
             return Err(Exit::Gone);
         }
@@ -422,6 +485,7 @@ impl Supervisor {
         let kind = self.target.kind;
         let busy = self.busy_since.is_some();
         let last_seen = self.last_seen;
+        let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {
             let before = s.clone();
             s.link = match (s.link, exit) {
@@ -445,6 +509,12 @@ impl Supervisor {
                     LinkState::NotConnected { last_seen }
                 }
             };
+            // A device disconnected on request was not lost.
+            if asked && let LinkState::Lost { at } = s.link {
+                s.link = LinkState::NotConnected {
+                    last_seen: Some(at),
+                };
+            }
             if busy {
                 kind.unreadable(s, &ReadError::NotConnected);
             }

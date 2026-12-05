@@ -37,10 +37,18 @@ use crate::{ApiError, GALAXY_EQ_OFF, GalaxySetting, Setting, WriteOutcome};
 
 /// The feature named when a Galaxy session is asked for a Sony setting.
 const FEATURE_SONY: &str = "Sony headphone settings";
+/// The feature named when a Galaxy session is asked for a Pixel Buds setting.
+const FEATURE_PIXEL: &str = "Pixel Buds settings";
 /// The feature named when a Galaxy session is asked for a Nothing setting.
 const FEATURE_NOTHING: &str = "Nothing settings";
 /// The feature named when a Galaxy session is asked for a Soundcore setting.
 const FEATURE_SOUNDCORE: &str = "Soundcore settings";
+/// The feature named when a Galaxy session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
+/// The feature named when a Galaxy session is asked for an OPPO-family setting.
+const FEATURE_OPPO: &str = "OPPO-family settings";
+/// The feature named when a Galaxy session is asked for a Cambridge Audio setting.
+const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -447,10 +455,37 @@ impl Session {
     fn begin(&self, setting: Setting) -> Result<Request, ApiError> {
         let galaxy = match setting {
             Setting::Galaxy(galaxy) => galaxy,
+            // A Galaxy session has no Pixel settings.
+            Setting::Pixel(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_PIXEL,
+                    model: self.model.name,
+                });
+            }
+            // Fast Pair settings belong to a Fast Pair session.
+            Setting::Gfps(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_GFPS,
+                    model: self.model.name,
+                });
+            }
             // A Galaxy session has no Soundcore settings.
             Setting::Soundcore(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_SOUNDCORE,
+                    model: self.model.name,
+                });
+            }
+            // A Galaxy session has no OPPO-family settings.
+            Setting::Oppo(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_OPPO,
+                    model: self.model.name,
+                });
+            }
+            Setting::Cambridge(_) => {
+                return Err(ApiError::FeatureNotOnModel {
+                    feature: FEATURE_CAMBRIDGE,
                     model: self.model.name,
                 });
             }

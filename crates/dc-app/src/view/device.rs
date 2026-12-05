@@ -681,6 +681,11 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
+        // A factual compatibility label (rule F5); the mock has no Pixel copy (docs/m2-mock-gaps.md).
+        Brand::Google => "Google",
+        Brand::OnePlus => "OnePlus",
+        Brand::Realme => "Realme",
+        Brand::CambridgeAudio => "Cambridge Audio",
         Brand::Bose => "Bose",
         Brand::Soundcore => "Soundcore",
         Brand::Nothing => "Nothing",
@@ -735,6 +740,28 @@ mod tests {
     use crate::view::fixtures::{
         at, commute_buds, gym_buds, live_at, now, percent, read_at, studio_cans,
     };
+
+    // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
+    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // from the first battery message (earbuds for three parts) and is drawn as the mic until then
+    #[test]
+    fn gfps_device_lists_battery_and_cli_notice() {
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([7; 16]),
+            None,
+            Some("Fast Pair device"),
+            Some(DeviceClass::Earbuds),
+        );
+        s.settings = dc_api::SettingsSupport::CliOnly;
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        assert_eq!(model_label(&s), "Fast Pair device");
+        assert_eq!(display_name(&s), "Fast Pair device");
+        assert!(!settings_in_app(&s));
+        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert_eq!(art_for(s.class), Art::Earbuds);
+        s.class = None;
+        assert_eq!(art_for(s.class), Art::Mic);
+    }
 
     // derived-doc: design/mock/index.html `ART` (headphones, earbuds, watch, mic); G21.
     #[test]
@@ -1127,6 +1154,14 @@ mod tests {
         assert_eq!(brand_label(Brand::Samsung), "Samsung");
     }
 
+    // derived-upstream: googleBuds/googleBudsDevice.js:92 (the device is named "Pixel Buds"), c7d169b.
+    // "Google" is the maker's name as a factual compatibility label (rule F5); the mock has no
+    // Pixel copy, so there is no mock line to match (recorded in docs/m2-mock-gaps.md).
+    #[test]
+    fn brand_label_google() {
+        assert_eq!(brand_label(Brand::Google), "Google");
+    }
+
     // derived-doc: docs/superpowers/plans/2026-11-30-brand-bose.md Task 1 (a factual label, rule F5).
     #[test]
     fn brand_label_bose() {
@@ -1188,6 +1223,22 @@ mod tests {
     #[test]
     fn soundcore_brand_label() {
         assert_eq!(brand_label(Brand::Soundcore), "Soundcore");
+    }
+
+    // derived-upstream: opoBuds/deviceConfigs/RealmeBudsAir7.js `name: 'Realme Buds Air 7'` and
+    // OnePlusBuds4.js `name: 'OnePlus Buds 4'`, c7d169b. Our table names carry no brand, so the
+    // label is "{brand} {model}".
+    #[test]
+    fn brand_label_names_new_brands() {
+        assert_eq!(brand_label(Brand::Realme), "Realme");
+        assert_eq!(brand_label(Brand::OnePlus), "OnePlus");
+        let mut s = studio_cans(72);
+        s.brand = Some(Brand::Realme);
+        s.model = Some("Buds Air 7");
+        assert_eq!(model_label(&s), "Realme Buds Air 7");
+        s.brand = Some(Brand::OnePlus);
+        s.model = Some("Buds 4");
+        assert_eq!(model_label(&s), "OnePlus Buds 4");
     }
 
     #[test]

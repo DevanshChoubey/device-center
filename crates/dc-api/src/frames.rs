@@ -11,7 +11,9 @@
 //! made with [`FrameSink::masked`] gets the chunks with Bluetooth addresses and device names
 //! masked inside Sony frames (`dc_protocol::sony::scrub`), and serial numbers, addresses and unknown
 //! payloads inside Galaxy frames (`dc_protocol::galaxy::scrub`) and Nothing frames
-//! (`dc_protocol::nothing::scrub`); what could not be confirmed fully
+//! (`dc_protocol::nothing::scrub`), and addresses, identifiers and unknown payloads inside Fast Pair
+//! frames (`dc_protocol::gfps::scrub`), and serial strings and unknown fields inside Pixel Buds frames
+//! (`dc_protocol::pixel::scrub`); what could not be confirmed fully
 //! masked (an address or name passed through, or a Sony paired-host list blanked because it could
 //! not be walked to its end) is counted in [`FrameRecord::unmasked`], and
 //! [`with_unmasked_warning`] says so in the file.
@@ -23,12 +25,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use dc_core::DeviceId;
 use dc_protocol::bose::models::{BoseMatch, match_bose};
 use dc_protocol::bose::scrub::BoseScrubber;
+use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
+use dc_protocol::cambridge::scrub::CambridgeScrubber;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
-use dc_protocol::model::{DeviceFacts, SONY_V1_UUID, SONY_V2_UUID};
+use dc_protocol::gfps::scrub::GfpsScrubber;
+use dc_protocol::model::{
+    DeviceFacts, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
+};
 use dc_protocol::nothing::models::NOTHING_UUID;
 use dc_protocol::nothing::scrub::NothingScrubber;
+use dc_protocol::oppo::scrub::OppoScrubber;
+use dc_protocol::pixel::scrub::PixelScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::is_vendor_uuid;
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
@@ -46,6 +55,9 @@ pub const PROTOCOL_HEADER: &str = "protocol";
 /// The only value of [`PROTOCOL_HEADER`]: the device advertises the Sony v2 service. An absent
 /// header means v1.
 pub const PROTOCOL_V2: &str = "v2";
+
+/// The value of [`PROTOCOL_HEADER`] for a device that speaks the Google Fast Pair message stream.
+pub const PROTOCOL_GFPS: &str = "gfps";
 
 /// The address a recording uses instead of the device's (rule E8: locally administered range).
 pub const RECORDING_ADDRESS: &str = "02:00:00:00:00:01";
@@ -255,6 +267,8 @@ pub(crate) struct Tap {
     /// The address of every paired device that matches a Bose model, never removed (same
     /// reasoning as the Galaxy map): Bose connects on the generic SPP UUID too.
     bose: Arc<Mutex<HashSet<BtAddr>>>,
+    /// The same for every paired Melomania A100, which also connects on the SPP UUID.
+    cambridge: Arc<Mutex<HashSet<BtAddr>>>,
 }
 
 impl Tap {
@@ -267,6 +281,7 @@ impl Tap {
             names: Arc::new(Mutex::new(Vec::new())),
             galaxy: Arc::new(Mutex::new(HashMap::new())),
             bose: Arc::new(Mutex::new(HashSet::new())),
+            cambridge: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -302,6 +317,15 @@ impl Tap {
     }
 }
 
+/// What a paired device says about being a Melomania A100; the manager and the tap both ask here.
+pub(crate) fn cambridge_of(device: &PairedDevice) -> Option<CambridgeMatch> {
+    match_cambridge(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 /// The Galaxy model a paired device matches, if any. The one place the facts of a device are
 /// turned into the "is this a Galaxy device" decision: the device manager (which opens the
 /// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
@@ -330,6 +354,7 @@ impl Transport for Tap {
         let names = Arc::clone(&self.names);
         let galaxy = Arc::clone(&self.galaxy);
         let bose = Arc::clone(&self.bose);
+        let cambridge = Arc::clone(&self.cambridge);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -359,6 +384,13 @@ impl Transport for Tap {
                 }
             }
             drop(bose_addrs);
+            let a100s = devices
+                .iter()
+                .filter(|d| cambridge_of(d) == Some(CambridgeMatch::A100));
+            cambridge
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(a100s.map(|d| d.addr));
             Ok(devices)
         })
     }
@@ -387,6 +419,11 @@ impl Transport for Tap {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .contains(&addr);
+                let is_cambridge = self
+                    .cambridge
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&addr);
                 let LinkProfile::Rfcomm { service } = profile;
                 // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
                 // family's or the model's own), so it decides before the Galaxy and Sony checks.
@@ -399,6 +436,15 @@ impl Transport for Tap {
                     }
                     None if is_bose => TapScrubber::Bose(BoseScrubber::new(rules)),
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+                    // The Maestro UUID belongs to the Pixel family alone, so it decides.
+                    None if service == GOOGLE_MAESTRO_UUID => {
+                        TapScrubber::Pixel(PixelScrubber::new(rules))
+                    }
+                    None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
+                    None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
+                    None if is_cambridge && service == SPP_UUID => {
+                        TapScrubber::Cambridge(CambridgeScrubber::new())
+                    }
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
                     None => TapScrubber::Sony(Scrubber::unframed(rules)),
@@ -417,6 +463,14 @@ impl Transport for Tap {
 
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         self.inner.forget(addr)
+    }
+
+    fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.connect(addr)
+    }
+
+    fn disconnect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
+        self.inner.disconnect(addr)
     }
 
     fn events(&self) -> mpsc::Receiver<TransportEvent> {
@@ -444,12 +498,20 @@ enum TapScrubber {
     Sony(Scrubber),
     /// Galaxy Buds frames.
     Galaxy(GalaxyScrubber),
+    /// Pixel Buds (Maestro) frames.
+    Pixel(PixelScrubber),
     /// Nothing and CMF frames.
     Nothing(NothingScrubber),
     /// Soundcore frames, both directions.
     Soundcore(SoundcoreScrubber),
     /// Bose BMAP frames.
     Bose(BoseScrubber),
+    /// Google Fast Pair message stream frames.
+    Gfps(GfpsScrubber),
+    /// OPPO-family earbuds (`OnePlus`, Realme) frames.
+    Oppo(OppoScrubber),
+    /// Melomania A100 frames.
+    Cambridge(CambridgeScrubber),
 }
 
 impl TapScrubber {
@@ -457,9 +519,13 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.push(bytes),
             TapScrubber::Galaxy(s) => s.push(bytes),
+            TapScrubber::Pixel(s) => s.push(bytes),
             TapScrubber::Nothing(s) => s.push(bytes),
             TapScrubber::Soundcore(s) => s.push(bytes),
             TapScrubber::Bose(s) => s.push(bytes),
+            TapScrubber::Gfps(s) => s.push(bytes),
+            TapScrubber::Oppo(s) => s.push(bytes),
+            TapScrubber::Cambridge(s) => s.push(bytes),
         }
     }
 
@@ -467,9 +533,13 @@ impl TapScrubber {
         match self {
             TapScrubber::Sony(s) => s.finish(),
             TapScrubber::Galaxy(s) => s.finish(),
+            TapScrubber::Pixel(s) => s.finish(),
             TapScrubber::Nothing(s) => s.finish(),
             TapScrubber::Soundcore(s) => s.finish(),
             TapScrubber::Bose(s) => s.finish(),
+            TapScrubber::Gfps(s) => s.finish(),
+            TapScrubber::Oppo(s) => s.finish(),
+            TapScrubber::Cambridge(s) => s.finish(),
         }
     }
 }
@@ -671,6 +741,18 @@ mod tests {
         assert_eq!(seen[0].masked, 1);
     }
 
+    // derived-doc: https://developers.google.com/nearby/fast-pair/specifications/extensions/deviceinformation
+    // (`03 02` carries the BLE address), read 2026-11-30: on the Fast Pair service the frame is
+    // read as a message stream and its address bytes are zeroed.
+    #[tokio::test(start_paused = true)]
+    async fn gfps_link_uses_the_gfps_scrubber() {
+        let frame = [0x03, 0x02, 0x00, 0x06, 0x02, 0x00, 0x00, 0x00, 0x00, 0x07];
+        let seen = recorded_on(GFPS_UUID, &frame).await;
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].bytes, [0x03, 0x02, 0x00, 0x06, 0, 0, 0, 0, 0, 0]);
+        assert_eq!((seen[0].masked, seen[0].unmasked), (1, 0));
+    }
+
     // derived-upstream: nothingBudsDevice.js:16 (the vendor service), nothingBudsSocket.js:104-121
     // (_encode) and nothingBudsConfig.js:137-178 (CRC), c7d169b; the serial frame is computed by an
     // independent script (fictional serial "SH10ABCDEF").
@@ -687,6 +769,23 @@ mod tests {
         let seen = recorded_on(NOTHING_UUID, &serial).await;
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].bytes, masked);
+        assert_eq!(seen[0].masked, 1);
+        assert_eq!(seen[0].unmasked, 0);
+    }
+    // derived-upstream: opoBudsSocket.js _encode :150-176, c7d169b, computed by hand from the
+    // algorithm: an unknown command (0x8999) with payload 07 08 09 is masked to zeros on the OPPO
+    // service, where the Sony unframed scrubber would pass it unchanged.
+    #[tokio::test(start_paused = true)]
+    async fn oppo_service_picks_oppo_scrubber() {
+        let frame = [
+            0xaa, 0x0a, 0, 0, 0x99, 0x89, 0x04, 0x03, 0, 0x07, 0x08, 0x09,
+        ];
+        let seen = recorded_on(OPPO_UUID, &frame).await;
+        assert_eq!(seen.len(), 1);
+        assert_eq!(
+            seen[0].bytes,
+            [0xaa, 0x0a, 0, 0, 0x99, 0x89, 0x04, 0x03, 0, 0, 0, 0]
+        );
         assert_eq!(seen[0].masked, 1);
         assert_eq!(seen[0].unmasked, 0);
     }

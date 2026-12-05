@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.DevanshChoubey.device_center</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>Device Center</name>
+  <summary>Battery, noise control and settings of your Bluetooth headphones</summary>
+  <developer id="io.github.devanshchoubey">
+    <name>device-center contributors</name>
+  </developer>
+  <description>
+    <p>
+      Device Center shows the battery, noise control, equalizer and other settings of Bluetooth
+      headphones and earbuds and changes them, over BlueZ. It shows only what the device reported,
+      and a setting counts as changed only when the device confirms it.
+    </p>
+    <p>
+      This is an early release. Almost nothing has been checked on real devices yet.
+    </p>
+    <p>Local only: no account, no network, no telemetry.</p>
+  </description>
+  <launchable type="desktop-id">io.github.DevanshChoubey.device_center.desktop</launchable>
+  <url type="homepage">https://github.com/DevanshChoubey/device-center</url>
+  <url type="bugtracker">https://github.com/DevanshChoubey/device-center/issues</url>
+  <provides>
+    <binary>device-center</binary>
+    <binary>dcx</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.7" date="2026-12-05" type="development">
+      <url>https://github.com/DevanshChoubey/device-center/releases/tag/v0.1.7</url>
+    </release>
+    <release version="0.1.6" date="2026-12-04" type="development">
+      <url>https://github.com/DevanshChoubey/device-center/releases/tag/v0.1.6</url>
+    </release>
+  </releases>
+</component>

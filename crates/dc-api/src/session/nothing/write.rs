@@ -58,6 +58,14 @@ const FEATURE_GALAXY: &str = "Galaxy Buds settings";
 const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 /// The feature named when a Nothing session is asked for a Bose setting.
 const FEATURE_BOSE: &str = "Bose settings";
+/// The feature named when a Nothing session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
+/// The feature named when a Nothing session is asked for a Pixel Buds setting.
+const FEATURE_PIXEL: &str = "Pixel Buds settings";
+/// The feature named when a Nothing session is asked for an OPPO-family setting.
+const FEATURE_OPPO: &str = "OPPO-family settings";
+/// The feature named when a Nothing session is asked for a Cambridge Audio setting.
+const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -441,6 +449,10 @@ impl Session {
             Setting::Galaxy(_) => return Err(self.not_on_model(FEATURE_GALAXY)),
             Setting::Soundcore(_) => return Err(self.not_on_model(FEATURE_SOUNDCORE)),
             Setting::Bose(_) => return Err(self.not_on_model(FEATURE_BOSE)),
+            Setting::Gfps(_) => return Err(self.not_on_model(FEATURE_GFPS)),
+            Setting::Pixel(_) => return Err(self.not_on_model(FEATURE_PIXEL)),
+            Setting::Oppo(_) => return Err(self.not_on_model(FEATURE_OPPO)),
+            Setting::Cambridge(_) => return Err(self.not_on_model(FEATURE_CAMBRIDGE)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

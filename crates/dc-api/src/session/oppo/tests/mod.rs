@@ -1,0 +1,491 @@
+//! OPPO-family session tests, replayed in lockstep over [`RecordedTransport`].
+//!
+//! The three init fixtures are exchanges laid out per the upstream parsers (see their headers),
+//! computed by an independent script. The variants are built by [`Script`], whose encoder is a
+//! second, independent re-derivation of the frame layout (`_encode`, opoBudsSocket.js:150-176):
+//! `script_matches_the_fixture` checks it against the fixture, so neither is our protocol code.
+//!
+//! Lockstep replay makes every write part of the expectation: an extra, missing or re-sent frame
+//! is a mismatch and closes the link.
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::Duration;
+
+use dc_core::{
+    Battery, Brand, Clock, DeviceId, Freshness, Part, Percent, ReadError, Reading, Timestamp,
+    WriteState,
+};
+use dc_protocol::model::OPPO_UUID;
+use dc_protocol::oppo::models::FAMILY_LABEL;
+use dc_transport::{
+    BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
+};
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep_until, timeout};
+
+use super::run_oppo;
+use crate::oppo::oppo_unreadable;
+use crate::session::sony_v1::SessionEnd;
+use crate::session::{COMMAND_CAPACITY, SessionCommand};
+use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
+
+mod confirm;
+mod reads;
+mod writes;
+
+pub(super) const AIR7: &str = include_str!("../../../../tests/fixtures/oppo_air7_init_derived.txt");
+pub(super) const BUDS4: &str =
+    include_str!("../../../../tests/fixtures/oppo_buds4_init_derived.txt");
+pub(super) const WIRELESS3: &str =
+    include_str!("../../../../tests/fixtures/oppo_wireless3_init_derived.txt");
+
+const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
+const ID: [u8; 16] = [0xab; 16];
+
+/// The events we subscribe to, with their count first: the register payload. The maker's app asks for these three
+/// (spizganed/QuickBuds docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 8).
+const REGISTER: [u8; 4] = [0x03, 0x01, 0x02, 0x03];
+
+/// How long the session waits for a reply, and for the acknowledgement of the registration.
+const WAIT: u64 = 5000;
+const REGISTER_WAIT: u64 = 500;
+
+pub(super) fn ms(t: i64) -> Timestamp {
+    Timestamp::from_millis(t)
+}
+
+pub(super) fn snapshot_at(t: i64) -> Freshness {
+    Freshness::Snapshot { read_at: ms(t) }
+}
+
+pub(super) fn live_at(t: i64) -> Freshness {
+    Freshness::Live { received_at: ms(t) }
+}
+
+pub(super) fn battery(percent: u8, charging: bool) -> Battery {
+    Battery {
+        percent: Percent::new(percent).unwrap(),
+        charging: Some(charging),
+    }
+}
+
+pub(super) fn hex_of(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A frame: `AA, 7 + len, 00, 00, cmd lo, cmd hi, seq, len lo, len hi, payload`
+/// (`_encode`, opoBudsSocket.js:150-176), written out again here on purpose.
+pub(super) fn raw(command: u16, seq: u8, payload: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(payload.len()).unwrap();
+    let mut out = vec![
+        0xAA,
+        u8::try_from(7usize.saturating_add(payload.len())).unwrap(),
+        0,
+        0,
+        u8::try_from(command & 0xFF).unwrap(),
+        u8::try_from(command >> 8).unwrap(),
+        seq,
+        u8::try_from(len & 0xFF).unwrap(),
+        u8::try_from(len >> 8).unwrap(),
+    ];
+    out.extend_from_slice(payload);
+    out
+}
+
+/// One request of an init exchange and what the device answers.
+#[derive(Clone)]
+pub(super) struct Step {
+    command: u16,
+    payload: Vec<u8>,
+    seq: u8,
+    /// `None`: no reply.
+    reply: Option<Vec<u8>>,
+    /// The sequence number the reply carries.
+    reply_seq: u8,
+    /// Milliseconds from the request to the reply.
+    delay: u64,
+    /// The time the request is expected to go out, when it is not "after the previous one".
+    at: Option<u64>,
+}
+
+/// An init exchange: the requests we expect, the replies the device gives, and pushes after.
+#[derive(Clone)]
+pub(super) struct Script {
+    pub(super) steps: Vec<Step>,
+    /// Frames the device pushes: time, bytes.
+    pub(super) pushes: Vec<(u64, Vec<u8>)>,
+    model: &'static str,
+}
+
+fn step(command: u16, payload: &[u8], reply: &[u8]) -> Step {
+    Step {
+        command,
+        payload: payload.to_vec(),
+        seq: 0,
+        reply: Some(reply.to_vec()),
+        reply_seq: 0,
+        delay: 10,
+        at: None,
+    }
+}
+
+fn feature_reply(pairs: &[(u8, u8)]) -> Vec<u8> {
+    let mut out = vec![0x00, u8::try_from(pairs.len()).unwrap()];
+    for (id, value) in pairs {
+        out.extend([*id, *value]);
+    }
+    out
+}
+
+fn feature_request(ids: &[u8]) -> Vec<u8> {
+    let mut out = vec![u8::try_from(ids.len()).unwrap()];
+    out.extend_from_slice(ids);
+    out
+}
+
+impl Script {
+    /// The head every model shares: handshake, register, product id (`pid`), version.
+    fn head(model: &'static str, pid: [u8; 3]) -> Self {
+        let mut product = vec![0x00];
+        product.extend(pid);
+        let mut version = vec![0x00, 0x00];
+        version.extend(b"BT,1.2.3.4\0");
+        Self {
+            steps: vec![
+                step(0x0100, &[], &[0x00]),
+                step(0x0205, &REGISTER, &[0x00]),
+                step(0x0103, &[], &product),
+                step(0x0105, &[], &version),
+            ],
+            pushes: Vec::new(),
+            model,
+        }
+        .numbered()
+    }
+
+    fn numbered(mut self) -> Self {
+        for (i, s) in self.steps.iter_mut().enumerate() {
+            s.seq = u8::try_from(i.saturating_add(1)).unwrap();
+            s.reply_seq = s.seq;
+        }
+        self
+    }
+
+    fn push_step(mut self, s: Step) -> Self {
+        self.steps.push(s);
+        self.numbered()
+    }
+
+    /// The Realme Buds Air 7 of the Air 7 fixture.
+    pub(super) fn air7() -> Self {
+        let ids = [0x04, 0x06, 0x11, 0x1a, 0x09, 0x1b, 0x18, 0x1d, 0x08];
+        let pairs: Vec<(u8, u8)> = ids.iter().map(|id| (*id, u8::from(*id != 0x06))).collect();
+        let mut script = Self::head("Realme Buds Air 7", [0x12, 0x48, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x48, 2, 0xC1, 3, 0x28]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
+            .push_step(step(0x010D, &feature_request(&ids), &feature_reply(&pairs)))
+            .push_step(step(0x010F, &[], &[0x00, 0x01]));
+        script.pushes.push((900, raw(0x0204, 0, &[1, 1, 1, 0x47])));
+        script
+    }
+
+    /// The Realme Buds Air 8: no vocal enhancement, no dynamic bass.
+    pub(super) fn air8() -> Self {
+        let ids = [0x04, 0x06, 0x11, 0x1a, 0x1b, 0x18, 0x08];
+        let pairs: Vec<(u8, u8)> = ids.iter().map(|id| (*id, 1)).collect();
+        Self::head("Realme Buds Air 8", [0x12, 0x68, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x48, 2, 0x41, 3, 0x28]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
+            .push_step(step(0x010D, &feature_request(&ids), &feature_reply(&pairs)))
+            .push_step(step(0x010F, &[], &[0x00, 0x00]))
+    }
+
+    /// The `OnePlus` Buds 4 of the Buds 4 fixture.
+    pub(super) fn buds4() -> Self {
+        let ids = [0x04, 0x06, 0x11, 0x1b, 0x18, 0x1d];
+        let values = [1, 1, 0, 1, 1, 1];
+        let pairs: Vec<(u8, u8)> = ids.iter().copied().zip(values).collect();
+        let mut version = vec![0x00, 0x00];
+        version.extend(b"BT,2.0.1.9\0");
+        let mut script = Self::head("OnePlus Buds 4", [0x14, 0x54, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x10, 0x00]))
+            .push_step(step(0x010D, &feature_request(&ids), &feature_reply(&pairs)))
+            .push_step(step(0x010F, &[], &[0x00, 0x02]))
+            .push_step(step(0x0124, &[], &[0x00, 0xfb, 0x05, 0x02]));
+        script.reply(0x0105, &version);
+        script.pushes.push((900, raw(0x0204, 0, &[3, 1, 1, 0, 1])));
+        script
+    }
+
+    /// A product id that is not in the table: the exchange ends after the version.
+    pub(super) fn unlisted() -> Self {
+        Self::head("OPPO, OnePlus or Realme earbuds", [0x56, 0x34, 0x12])
+    }
+
+    /// The step of `command`, to change.
+    pub(super) fn step_mut(&mut self, command: u16) -> &mut Step {
+        self.steps
+            .iter_mut()
+            .find(|s| s.command == command)
+            .unwrap()
+    }
+
+    pub(super) fn reply(&mut self, command: u16, reply: &[u8]) {
+        self.step_mut(command).reply = Some(reply.to_vec());
+    }
+
+    pub(super) fn no_reply(&mut self, command: u16) {
+        self.step_mut(command).reply = None;
+    }
+
+    /// The fixture text.
+    pub(super) fn text(&self) -> String {
+        let mut lines: Vec<(u64, u8, Vec<u8>)> = Vec::new();
+        let mut t = 0u64;
+        for s in &self.steps {
+            if let Some(at) = s.at {
+                t = at;
+            }
+            lines.push((t, 0, raw(s.command, s.seq, &s.payload)));
+            // A reply counts only inside the wait and with the request's sequence number; otherwise
+            // the session moves on after the wait.
+            let wait = if s.command == 0x0205 {
+                REGISTER_WAIT
+            } else {
+                WAIT
+            };
+            let counts = s.delay < wait && s.reply_seq == s.seq;
+            if let Some(reply) = &s.reply {
+                lines.push((
+                    t.saturating_add(s.delay),
+                    1,
+                    raw(s.command | 0x8000, s.reply_seq, reply),
+                ));
+            }
+            t = t.saturating_add(if s.reply.is_some() && counts {
+                s.delay.saturating_add(10)
+            } else {
+                wait
+            });
+        }
+        for (at, bytes) in &self.pushes {
+            lines.push((*at, 1, bytes.clone()));
+        }
+        lines.sort_by_key(|(t, dir, _)| (*t, *dir));
+        let mut text = format!(
+            "# provenance: derived-upstream\n# model: {}\n# address: 02:00:00:00:00:01\n# name: Studio Cans\n",
+            self.model
+        );
+        for (t, dir, bytes) in lines {
+            let dir = if dir == 0 { "out" } else { "in" };
+            let _ = writeln!(text, "{t} {dir} {}", hex_of(&bytes));
+        }
+        text
+    }
+}
+
+pub(super) struct Harness {
+    pub(super) transport: RecordedTransport,
+    pub(super) state: watch::Receiver<DeviceSnapshot>,
+    pub(super) commands: mpsc::Sender<SessionCommand>,
+    start: Instant,
+    task: JoinHandle<SessionEnd>,
+}
+
+pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
+    start_from(text, disconnect_ms, None).await
+}
+
+/// A later link of the same device: the session starts on the snapshot an earlier link left.
+pub(super) async fn start_after(
+    earlier: DeviceSnapshot,
+    text: &str,
+    disconnect_ms: Option<u64>,
+) -> Harness {
+    start_from(text, disconnect_ms, Some(earlier)).await
+}
+
+async fn start_from(
+    text: &str,
+    disconnect_ms: Option<u64>,
+    earlier: Option<DeviceSnapshot>,
+) -> Harness {
+    let device = PairedDevice {
+        addr: ADDR,
+        name: Some("Studio Cans".to_owned()),
+        modalias: None,
+        uuids: vec![OPPO_UUID],
+        connected: true,
+    };
+    let mut transport = RecordedTransport::new(device, parse(text).unwrap());
+    if let Some(ms) = disconnect_ms {
+        transport = transport.disconnect_at(ms);
+    }
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let link = transport
+        .open(ADDR, LinkProfile::Rfcomm { service: OPPO_UUID })
+        .await
+        .unwrap();
+    // seeded as the manager seeds an OPPO-family device before its first link
+    let seed = earlier.unwrap_or_else(|| {
+        let mut seed = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes(ID),
+            Some("Studio Cans".to_owned()),
+            Some(FAMILY_LABEL),
+            Some(dc_core::DeviceClass::Earbuds),
+        );
+        oppo_unreadable(&mut seed, &ReadError::NotConnected);
+        seed
+    });
+    let (state_tx, state) = watch::channel(seed);
+    let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
+    let task = tokio::spawn(run_oppo(link, clock, state_tx, rx));
+    Harness {
+        transport,
+        state,
+        commands,
+        start,
+        task,
+    }
+}
+
+impl Harness {
+    pub(super) async fn until(
+        &mut self,
+        what: &str,
+        condition: impl FnMut(&DeviceSnapshot) -> bool,
+    ) -> DeviceSnapshot {
+        let result = timeout(Duration::from_secs(120), self.state.wait_for(condition))
+            .await
+            .map(|r| r.map(|s| s.clone()));
+        match result {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(_)) => panic!("session ended before {what}: {:?}", *self.state.borrow()),
+            Err(elapsed) => panic!("{elapsed} waiting for {what}: {:?}", *self.state.borrow()),
+        }
+    }
+
+    /// Waits until the model is known and the last read of the init has been applied: no
+    /// reading is still "not read yet" (or "not connected", before the session started).
+    pub(super) async fn init_done(&mut self) -> DeviceSnapshot {
+        fn pending<T>(r: &Reading<T>) -> bool {
+            matches!(
+                r,
+                Reading::Error(ReadError::NotReadYet | ReadError::NotConnected)
+            )
+        }
+        self.until("every reading read or failed", |s| {
+            s.model != Some(FAMILY_LABEL)
+                && s.oppo.as_ref().is_some_and(|o| {
+                    !pending(&o.noise_control)
+                        && !pending(&o.eq_preset)
+                        && !pending(&o.bass_level)
+                        && !pending(&o.game_mode)
+                })
+                && s.battery.iter().all(|p| !pending(&p.reading))
+        })
+        .await
+    }
+
+    pub(super) async fn at(&self, t: u64) {
+        sleep_until(self.start.checked_add(Duration::from_millis(t)).unwrap()).await;
+    }
+
+    pub(super) async fn set(
+        &self,
+        setting: Setting,
+    ) -> oneshot::Receiver<Result<WriteOutcome, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(SessionCommand::Set(setting, tx))
+            .await
+            .unwrap();
+        rx
+    }
+
+    pub(super) async fn refresh(&self) {
+        self.commands.send(SessionCommand::Refresh).await.unwrap();
+    }
+
+    pub(super) async fn ended(self) -> (DeviceSnapshot, RecordedTransport, SessionEnd) {
+        let end = timeout(Duration::from_secs(120), self.task)
+            .await
+            .unwrap()
+            .unwrap();
+        let snapshot = self.state.borrow().clone();
+        (snapshot, self.transport, end)
+    }
+}
+
+pub(super) fn part_battery(s: &DeviceSnapshot, part: Part) -> &Reading<Battery> {
+    &s.battery.iter().find(|p| p.part == part).unwrap().reading
+}
+
+pub(super) fn confirmed<T>(value: T, freshness: Freshness) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value: WriteState::Confirmed(value),
+        freshness,
+    }
+}
+
+pub(super) fn brand_of(s: &DeviceSnapshot) -> Option<Brand> {
+    s.brand
+}
+
+#[test]
+fn fixtures_render_canonically() {
+    for (text, model) in [
+        (AIR7, "Realme Buds Air 7"),
+        (BUDS4, "OnePlus Buds 4"),
+        (WIRELESS3, "Realme Buds Wireless 3"),
+    ] {
+        let fixture = parse(text).unwrap();
+        assert_eq!(render(&fixture), text);
+        assert_eq!(fixture.header_value("provenance"), Some("derived-upstream"));
+        assert_eq!(fixture.header_value("model"), Some(model));
+    }
+}
+
+/// The frames of a fixture, without their times.
+fn frames_of(text: &str) -> Vec<(Dir, Vec<u8>)> {
+    parse(text)
+        .unwrap()
+        .lines
+        .iter()
+        .map(|l| (l.dir, l.bytes.clone()))
+        .collect()
+}
+
+#[test]
+fn script_matches_the_fixture() {
+    // Two independent derivations of the same frames: the fixtures come from the scratch
+    // encoder script, the variants of the tests from `raw`.
+    assert_eq!(frames_of(&Script::air7().text()), frames_of(AIR7));
+    assert_eq!(frames_of(&Script::buds4().text()), frames_of(BUDS4));
+}
+
+#[test]
+fn air7_fixture_requests_are_the_upstream_frames() {
+    // derived-upstream: opoBudsSocket.js `_encode` :150-176 and `postConnectInitialization`
+    // :41-84, c7d169b; the hand-computed frames of the plan (version, battery, noise, EQ).
+    let outs: Vec<String> = frames_of(AIR7)
+        .into_iter()
+        .filter(|(d, _)| *d == Dir::Out)
+        .map(|(_, b)| hex_of(&b))
+        .collect();
+    assert_eq!(outs[3], "aa 07 00 00 05 01 04 00 00");
+    assert_eq!(outs[4], "aa 07 00 00 06 01 05 00 00");
+    assert_eq!(outs[5], "aa 09 00 00 0c 01 06 02 00 01 01");
+    assert_eq!(outs[7], "aa 07 00 00 0f 01 08 00 00");
+    assert_eq!(outs.len(), 8);
+}

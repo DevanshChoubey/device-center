@@ -1,0 +1,25 @@
+# provenance: derived-upstream
+# upstream: opoBudsSocket.js:postConnectInitialization (:41-84), _onModelInitialized (:272-315), _parseData (:317-418), c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: OnePlus Buds 4
+# address: 02:00:00:00:00:01
+# name: Studio Cans
+# note: levels, firmware and settings are synthetic inputs (L80 R75 case 60, firmware 2.0.1.9, noise event 10 00 = noise cancelling high, EQ bass, bass level 2 of -5..5, game mode on, dual connection off, others on); push seq 00 and reply payload status 00 are synthetic; then a noise push to transparency (00 01)
+0 out aa 07 00 00 00 01 01 00 00
+10 in aa 08 00 00 00 81 01 01 00 00
+20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
+30 in aa 08 00 00 05 82 02 01 00 00
+40 out aa 07 00 00 03 01 03 00 00
+50 in aa 0b 00 00 03 81 03 04 00 00 14 54 06
+60 out aa 07 00 00 05 01 04 00 00
+70 in aa 14 00 00 05 81 04 0d 00 00 00 42 54 2c 32 2e 30 2e 31 2e 39 00
+80 out aa 07 00 00 06 01 05 00 00
+90 in aa 0f 00 00 06 81 05 08 00 00 03 01 50 02 4b 03 3c
+100 out aa 09 00 00 0c 01 06 02 00 01 01
+110 in aa 0c 00 00 0c 81 06 05 00 00 01 01 10 00
+120 out aa 0e 00 00 0d 01 07 07 00 06 04 06 11 1b 18 1d
+130 in aa 15 00 00 0d 81 07 0e 00 00 06 04 01 06 01 11 00 1b 01 18 01 1d 01
+140 out aa 07 00 00 0f 01 08 00 00
+150 in aa 09 00 00 0f 81 08 02 00 00 02
+160 out aa 07 00 00 24 01 09 00 00
+170 in aa 0b 00 00 24 81 09 04 00 00 fb 05 02
+900 in aa 0c 00 00 04 02 00 05 00 03 01 01 00 01

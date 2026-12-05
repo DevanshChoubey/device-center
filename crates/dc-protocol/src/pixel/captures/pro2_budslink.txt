@@ -1,0 +1,50 @@
+# provenance: observed (published by someone else, not captured by us)
+# model: Pixel Buds Pro 2, firmware release_4.467, Linux (BudsLink), 2026-05-20
+# source: https://github.com/maniacx/BudsLink/pull/44 (runtime.log of the comment of 2026-05-20), read 2026-12-05
+# masked: field 2 (a clock) and field 5 (an unknown 64-bit value, the same on every connection of these
+# buds) are zero in software info and runtime info, and so are the ten digits before each firmware name (one
+# source calls them a serial number). The CRC-32 is computed again. Nothing else is changed.
+# left out: two packets of the sound exposure service and the answers to them, and later battery reports.
+# ">" is what BudsLink sent, "<" what the buds sent; one HDLC frame a line, in order.
+#
+# connect, both buds worn
+< 7e 80 a3 03 2a 6b 10 80 80 80 80 80 00 22 57 0a 1b 0a 0a 30 30 30 30 30 30 30 30 30 30 12 0d 72 65 6c 65 61 73 65 5f 34 2e 34 36 37 12 1b 0a 0a 30 30 30 30 30 30 30 30 30 30 12 0d 72 65 6c 65 61 73 65 5f 34 2e 34 36 37 1a 1b 0a 0a 30 30 30 30 30 30 30 30 30 30 12 0d 72 65 6c 65 61 73 65 5f 34 2e 34 36 37 29 00 00 00 00 00 00 00 00 30 00 08 01 10 13 1d ea 71 de 7d 5e 25 44 fa 99 71 38 ff ff ff ff 0f df af 62 04 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 00 30 00 38 01 ad 76 9e 73 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 00 30 00 38 04 63 a5 bd a9 7e
+< 7e 80 a3 03 2a 1f 10 80 80 80 80 80 00 18 00 32 0c 12 04 08 64 10 01 1a 04 08 64 10 01 3a 06 08 00 10 00 18 00 08 07 10 13 1d ea 71 de 7d 5e 25 90 82 1e e6 38 01 01 51 83 7d 5d 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0c 30 00 38 03 84 30 f4 bc 7e
+< 7e 80 a3 03 2a 0a 22 08 62 06 08 01 10 00 18 01 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 03 fe 29 04 23 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 02 a2 29 93 f6 7e
+< 7e 80 a3 03 2a 04 22 02 68 03 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 02 94 6a cf c4 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0f 30 00 38 05 61 ef 37 12 7e
+< 7e 80 a3 03 2a 04 22 02 78 01 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 05 e8 33 34 a0 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 10 30 00 38 06 88 be 8e 69 7e
+< 7e 80 a3 03 2a 05 22 03 82 01 00 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 06 7b 12 ef e4 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 12 30 00 38 07 7d 5e dd 49 64 7e
+< 7e 80 a3 03 2a 05 22 03 92 01 00 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 07 e7 19 aa 80 7e
+#
+# three noise control changes, each read back on the same link. The buds also report the first one to
+# streams with call id 0, which BudsLink did not open. It ends those with a CLIENT_ERROR, and the next two
+# changes are not reported at all: its own subscription (call id 4) never brings a report.
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 01 30 00 38 65 06 67 70 d4 7e
+< 7e 80 a3 03 2a 04 22 02 68 01 08 07 10 13 1d ea 71 de 7d 5e 25 f5 ad 21 28 11 7b f5 55 7e
+> 7e 00 3b 03 08 04 10 13 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 00 30 09 38 00 17 57 69 48 7e
+< 7e 80 a3 03 08 01 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 38 65 b3 16 38 47 7e
+< 7e 80 a3 03 2a 04 22 02 68 01 08 07 10 13 1d ea 71 de 7d 5e 25 f5 ad 21 28 11 7b f5 55 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 02 a2 29 93 f6 7e
+> 7e 00 3b 03 08 04 10 13 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 00 30 09 38 00 17 57 69 48 7e
+< 7e 80 a3 03 2a 04 22 02 68 01 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 02 53 fa f3 10 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 02 30 00 38 66 6c 4c d9 0a 7e
+< 7e 80 a3 03 08 01 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 38 66 09 47 31 de 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 02 a2 29 93 f6 7e
+< 7e 80 a3 03 2a 04 22 02 68 02 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 02 d7 a1 69 43 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 68 03 30 00 38 67 4a 55 be 40 7e
+< 7e 80 a3 03 08 01 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 38 67 9f 77 36 a9 7e
+> 7e 00 3b 03 08 00 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 0d 30 00 38 02 a2 29 93 f6 7e
+< 7e 80 a3 03 2a 04 22 02 68 03 08 01 10 13 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 02 94 6a cf c4 7e
+#
+# an earlier connection: both buds charging in the case
+< 7e 00 a5 03 2a 6b 10 80 80 80 80 80 00 22 57 0a 1b 0a 0a 30 30 30 30 30 30 30 30 30 30 12 0d 72 65 6c 65 61 73 65 5f 34 2e 34 36 37 12 1b 0a 0a 30 30 30 30 30 30 30 30 30 30 12 0d 72 65 6c 65 61 73 65 5f 34 2e 34 36 37 1a 1b 0a 0a 30 30 30 30 30 30 30 30 30 30 12 0d 72 65 6c 65 61 73 65 5f 34 2e 34 36 37 29 00 00 00 00 00 00 00 00 30 00 08 01 10 15 1d ea 71 de 7d 5e 25 44 fa 99 71 38 ff ff ff ff 0f 53 08 b6 ea 7e
+< 7e 00 a5 03 2a 25 10 80 80 80 80 80 00 18 00 32 12 0a 04 08 37 10 01 12 04 08 64 10 02 1a 04 08 64 10 02 3a 06 08 01 10 01 18 00 08 07 10 15 1d ea 71 de 7d 5e 25 90 82 1e e6 38 01 1f c2 78 e4 7e
+< 7e 00 a5 03 2a 0a 22 08 62 06 08 01 10 00 18 01 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 03 97 cd 93 14 7e
+< 7e 00 a5 03 2a 04 22 02 68 00 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 02 2e 8d a7 2a 7e

@@ -1438,7 +1438,7 @@ fn seconds_of_day(hh_mm_ss: &str) -> i64 {
 }
 
 /// The state ids of `docs/m2-mock-checklist.md`'s covering set, built from its rules (the
-/// checklist's own rows are checked against this list by `every_state_id_builds`).
+/// checklist's own rows are checked against this list by `the_rig_knows_exactly_the_checklists_states`).
 pub fn all_state_ids() -> Vec<String> {
     let mut ids = Vec::new();
     for theme in ["dark", "light"] {

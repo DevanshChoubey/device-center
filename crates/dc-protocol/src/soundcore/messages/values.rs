@@ -7,7 +7,7 @@ use super::MessageError;
 use crate::soundcore::models::{Press, Side};
 
 /// The ambient sound mode (`AmbientMode`, `soundcoreConfig.js:49-53`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AmbientMode {
     /// Noise cancelling (0).
     NoiseCancelling,
@@ -20,7 +20,7 @@ pub enum AmbientMode {
 }
 
 /// How noise cancelling is driven (`NcMode`, `soundcoreConfig.js:55-59`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NcMode {
     /// A level the user picks (0).
     Manual,
@@ -33,7 +33,7 @@ pub enum NcMode {
 }
 
 /// Transparency flavour (`TransparencyMode`, `soundcoreConfig.js:61-64`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TransparencyMode {
     /// Everything (0).
     Fully,
@@ -45,7 +45,7 @@ pub enum TransparencyMode {
 
 /// The way of travelling for transportation noise cancelling (`TransportMode`,
 /// `soundcoreConfig.js:66-71`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TransportMode {
     /// Plane (0).
     Plane,
@@ -274,7 +274,7 @@ impl Side {
 }
 
 /// What a touch gesture does (`TouchActionId`, `soundcoreConfig.js:158-167`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum GestureAction {
     /// Volume up (0).
     VolumeUp,
@@ -337,7 +337,7 @@ impl GestureAction {
 
 /// A gesture as reported: the action and the whole byte (its high nibble is the action when the
 /// earbuds are in the case, and is carried back unchanged by a write).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Gesture {
     /// The action for earbuds out of the case.
     pub action: GestureAction,
@@ -347,7 +347,7 @@ pub struct Gesture {
 
 /// Which ambient modes the noise control gesture cycles through (`updateAmbientCycle`,
 /// `soundcoreDevice.js:520-530`; the mask, `soundcoreSocket.js:308-310`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CycleSet {
     /// Noise cancelling (bit 0).
     pub noise_cancelling: bool,
@@ -386,7 +386,7 @@ impl CycleSet {
 }
 
 /// The auto power off setting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SoundcoreAutoPowerOff {
     /// Never powers off.
     Off,
@@ -402,7 +402,7 @@ pub enum SoundcoreAutoPowerOff {
 }
 
 /// How often the volume limiter reads the level (`configureWindow.js:199-201`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RefreshRate {
     /// Real time (0).
     RealTime,
@@ -428,7 +428,7 @@ impl RefreshRate {
 }
 
 /// The volume limiter. Read-only in this port (owner ruling 1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct VolumeLimit {
     /// The limiter is on.
     pub enabled: bool,
@@ -440,7 +440,7 @@ pub struct VolumeLimit {
 
 /// A device the earbuds remember for dual connection. The Bluetooth address of the entry is
 /// dropped when it is decoded (cross-brand call 11): it never reaches this type.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SoundcoreHost {
     /// The name the earbuds hold for the device.
     pub name: String,

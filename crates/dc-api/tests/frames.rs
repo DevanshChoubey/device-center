@@ -611,6 +611,45 @@ async fn bose_link_uses_the_bose_scrubber() {
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
 
+// rule D7: the A100 connects on the serial port UUID, so its name and services pick the scrubber. An
+// unknown message (here with text) is zeroed; the other scrubbers would keep or drop it.
+#[tokio::test(start_paused = true)]
+async fn a100_link_uses_its_own_scrubber() {
+    use dc_protocol::cambridge::models::QUALCOMM_UUIDS;
+    use dc_protocol::model::SPP_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0c]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Melomania A100".to_owned()),
+        modalias: None,
+        uuids: [&[SPP_UUID][..], &QUALCOMM_UUIDS].concat(),
+        connected: true,
+    };
+    let head = [0xff, 3, 0, 2, 0x0b, 0x9e, 1, 5];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&head[..], b"S1"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service: SPP_UUID })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&head[..], &[0, 0]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,
@@ -729,4 +768,60 @@ fn recording_header_with_protocol_line() {
         none,
         recording_header(Some("WH-1000XM4"), RecordedFrom::Device)
     );
+}
+
+// derived-doc: plan Task 9 policy (a link on the Maestro UUID is a Pixel link): the software
+// info from the buds carries a serial next to its version; the recording keeps the version and
+// stars the rest. Frames are laid out per googleBudsProtocol.js (c7d169b) by an independent script;
+// the serial and name are fictional.
+#[tokio::test(start_paused = true)]
+async fn pixel_link_uses_the_pixel_scrubber() {
+    use dc_protocol::model::GOOGLE_MAESTRO_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let info = |hex: &str| -> Vec<u8> {
+        hex.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    };
+    let received = info(
+        "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 44 fa 99 71 2a 1b 0a 09 0a 07 31 2e 32 2e 33 30 30 12 0e 0a 0c 53 4e 2d 41 42 43 31 32 33 58 59 5a 30 00 38 ff ff ff ff 0f ae 3d af 46 7e",
+    );
+    let masked = info(
+        "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 44 fa 99 71 2a 1b 0a 09 0a 07 31 2e 32 2e 33 30 30 12 0e 0a 0c 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 30 00 38 ff ff ff ff 0f af a6 c6 b7 7e",
+    );
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x09]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Pocket Buds".to_owned()),
+        modalias: None,
+        uuids: vec![GOOGLE_MAESTRO_UUID],
+        connected: true,
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: received,
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let mut link = tapped
+        .open(
+            addr,
+            LinkProfile::Rfcomm {
+                service: GOOGLE_MAESTRO_UUID,
+            },
+        )
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, masked);
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }

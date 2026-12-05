@@ -20,7 +20,7 @@ use crate::DeviceSnapshot;
 use crate::session::reading::time_out;
 
 /// Enhanced bass: on or off, and its level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EnhancedBass {
     /// Whether it is on.
     pub enabled: bool,
@@ -30,7 +30,7 @@ pub struct EnhancedBass {
 
 /// What the model offers, for a front end to list and to check a value against before it asks.
 /// Empty or `None` while the model is not known.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NothingChoices {
     /// The noise control modes the model has.
     pub noise: Vec<NothingNoise>,
@@ -51,7 +51,7 @@ pub struct NothingChoices {
 /// Every reading says why it has no value when it has none (rule A1); a feature the model lacks is
 /// `Unsupported`. A setting that can be changed is a [`WriteState`]: the value shown is the last
 /// one the device confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NothingReadings {
     /// The model id the device reported, as four upper-case hex digits (`B171`).
     pub model_id: Reading<String>,
@@ -75,13 +75,15 @@ pub struct NothingReadings {
     pub choices: NothingChoices,
     /// The features turned off on this model, with the reason to show. Their readings are
     /// `Unsupported` with the same reason; a feature the model simply lacks is not here.
+    #[serde(deserialize_with = "dc_core::constants::with_text")]
     pub turned_off: Vec<(NothingFeature, &'static str)>,
     /// The features that are read on this model but not changed, with the reason to show.
+    #[serde(deserialize_with = "dc_core::constants::with_text")]
     pub read_only: Vec<(NothingFeature, &'static str)>,
 }
 
 /// A Nothing setting a front end can ask the device to change. One variant per writable reading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NothingSetting {
     /// Set noise control.
     NoiseControl(NothingNoise),

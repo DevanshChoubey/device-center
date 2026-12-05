@@ -21,7 +21,13 @@ Provenance (`derived-doc`, read 2026-12-01):
   Its tables are generated from definitions taken out of the vendor app.
 - Plutoberth/SonyHeadphonesClient `Client/Constants.h` (MIT, v1 only), commit
   `5620e8ed5deccb957338b54e371b215146080819`.
-- No capture from a real Sony device exists yet, so no entry has an `Observed` source.
+- Captures from real Sony devices are published in mos9527/SonyHeadphonesClient,
+  https://github.com/mos9527/SonyHeadphonesClient/tree/40f6d291f6c746e25096fd2a8fbd03302966ac1c/tests
+  (MIT, read 2026-12-05): a WF-1000XM5 on firmware 6.1.0 (captured 2026-08-03), a WF-LC900 on 2.0.3
+  (2026-08-27 and 2026-09-08) and a WH-1000XM3 on 4.5.2 (2026-10-08). They hold received frames only,
+  so they show what a device sent, not which command it was answering. No entry cites them yet, and
+  we have no capture of our own, so no entry has an `Observed` source. (Until 2026-12-05 this page
+  said that no capture existed.)
 
 **How independent the sources are.** BudsLink's `sonySocketV2.js` credits mos9527 and Gadgetbridge.
 Where BudsLink and mos9527 agree on v2, BudsLink has copied the vendor-derived table correctly; that

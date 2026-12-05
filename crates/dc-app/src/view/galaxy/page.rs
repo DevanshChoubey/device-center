@@ -320,6 +320,9 @@ fn refusal_for<'a>(
     match setting {
         Setting::Galaxy(g) if fields.contains(&field_of(g)) => Some(error),
         Setting::Galaxy(_)
+        | Setting::Pixel(_)
+        | Setting::Oppo(_)
+        | Setting::Cambridge(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
@@ -331,7 +334,8 @@ fn refusal_for<'a>(
         | Setting::VoiceNotifications(_)
         | Setting::Bose(_)
         | Setting::Nothing(_)
-        | Setting::Soundcore(_) => None,
+        | Setting::Soundcore(_)
+        | Setting::Gfps(_) => None,
     }
 }
 

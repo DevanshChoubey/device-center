@@ -17,7 +17,7 @@ pub use dc_protocol::galaxy::models::TouchAction;
 use crate::DeviceSnapshot;
 
 /// The touch-and-hold action of each earbud, mapped through the model's touch table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TouchHold {
     /// What touch and hold does on the left earbud.
     pub left: TouchAction,
@@ -30,7 +30,7 @@ pub struct TouchHold {
 ///
 /// Every reading says why it has no value when it has none (rule A1). A setting that can be
 /// changed is a [`WriteState`]: the value shown is the last one the device confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GalaxyReadings {
     /// Whether each earbud is worn, in the order left, right.
     pub wear: Vec<PartReading<WearState>>,
@@ -66,7 +66,7 @@ pub struct GalaxyReadings {
 
 /// A Galaxy Buds setting a front end can ask the device to change. One variant per writable
 /// reading of [`GalaxyReadings`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GalaxySetting {
     /// Set the noise control mode.
     NoiseControl(NoiseControl),

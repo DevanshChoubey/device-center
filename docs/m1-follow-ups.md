@@ -197,6 +197,31 @@ models stay Untested.
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
 
+## Google Pixel Buds (plan `2026-11-30-brand-pixel`)
+
+- Owner check: Task 13, the Pixel Buds hardware checklist in `docs/devices.md`. Published captures already
+  show what the Pro and the Pro 2 send (`docs/pixel-id-audit.md`); no other model was seen.
+- `dcx` sets the equalizer in whole dB; the buds take tenths.
+- Per-model identification: there is one generic "Pixel Buds" entry, matched by the Maestro UUID.
+  Split it when captures show per-model differences (which noise modes, which settings are refused).
+- Add-flow name hint: a Pixel Buds model is not named before pairing, so the scan shows no brand
+  hint for it. Add a name pattern once real advertised names are captured.
+- App screens: Pixel Buds are listed with battery only. The device page and its sub pages wait for
+  a mock (`docs/m2-mock-gaps.md`).
+- The gesture-loop write (which noise modes the touch gesture cycles through) is read but never
+  written; no encoder exists.
+- Windows and macOS transport (neither has a Bluetooth backend yet, so Pixel is Linux only).
+
+## OPPO, OnePlus and Realme (plan `2026-11-30-brand-oppo`)
+
+- Owner check: the OPPO-family hardware checklist in `docs/devices.md`.
+- Read only until a capture shows what confirms a change: every setting of the Buds Wireless 3, high-res audio
+  and dual connection (`docs/oppo-id-audit.md`).
+- The earbuds' time request is not answered. No supported model was seen to need it (`docs/oppo-id-audit.md`).
+- Vocal enhancement exists on the Buds Air 8 but is not offered there.
+- The Buds 4 can report noise control as `00 02` or `02 00`, which shows as an unknown value.
+- App screens wait for a mock (G105 in `docs/m2-mock-gaps.md`).
+
 ## Nothing and CMF (plan `2026-11-30-brand-nothing`)
 
 - Not ported: the custom equalizer curve (fixed-point bands), gestures, LED colours, the
@@ -206,8 +231,6 @@ models stay Untested.
 - Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
 - Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
   direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
-- The Fast Pair and Nothing kind order is documented only: this branch has no Fast Pair, so
-  "Nothing wins over Fast Pair" is checked when the two branches meet.
 - A push of a different value while a write waits ends the write as `NotConfirmed`, the
   conservative direction; a hardware run may show pushes that arrive late and need a tolerance.
 - `dcx status` on a Nothing device prints "Equalizer" where the plan's sketch said "EQ", for
@@ -258,3 +281,32 @@ models stay Untested.
 - Noise cancelling level on the QC Ultra Earbuds: it can be changed only by editing a mode (`1F06`, above).
 - Notification block 4 is not subscribed (see `docs/upstream-sync.md`): add it back with a test
   if the buds need it.
+
+## Fast Pair (plan `2026-11-30-brand-gfps`)
+
+- Owner check: the Fast Pair hardware checklist in `docs/devices.md`. No device other than Pixel Buds has been
+  seen answering the noise control messages (`docs/gfps-id-audit.md`).
+- The battery is not asked for: a device that never sends it shows none, and its noise control is not read.
+- Remaining battery time and the active components (the other `03` messages the spec defines) are
+  not read.
+- Ring and find my device behind a sensitive-action confirmation (rule A4: it names the device,
+  the model, the part and the effect). No ring encoder exists.
+- A brand model that is recognised but whose session is not ported (for example the unported
+  Galaxy layouts) does not fall back to Fast Pair; a brand module always wins (plan call 1).
+  Revisit when those layouts are ported.
+- Windows and macOS transports (neither has a Bluetooth backend yet, so Fast Pair is Linux only).
+- App screens for Fast Pair devices, after a mock exists (rule F6); the app lists the device with
+  its battery and the CLI notice only.
+- Platform type (`03 08`), multipoint and spatial audio messages are neither read nor sent (spec
+  only; derived-doc when ported).
+- At every brand merge into main: check that the brand's "not mine" path ends in the
+  `NotSupported => not_recognised_or_gfps` arm (a brand that returns `NotRecognised` itself would
+  hide Fast Pair), and keep Fast Pair snapshots at brand `None` (never `Brand::Google`; a Fast Pair
+  device's maker is unknown).
+- Add device: a Fast Pair device is reported as "matches no model Device Center supports ... shows
+  no controls" though `dcx` reads and sets it. It needs a mock state, then a `Recognition` variant.
+- Battery count change mid-link: the owner check (Task 12) should note whether any device changes
+  the count. Re-learning the parts would be a deviation decided on observed evidence.
+- Plan hygiene: give `docs/superpowers/plans/2026-11-30-brand-gfps.md` an "Owner rulings" section
+  naming the cross-brand rulings it is bound by (nested CLI, brand-first precedence, no owner
+  device so Untested).

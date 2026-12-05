@@ -24,11 +24,19 @@ use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
 
 /// The feature named when a Sony session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
+/// The feature named when a Sony session is asked for a Pixel Buds setting.
+const FEATURE_PIXEL: &str = "Pixel Buds settings";
 /// The feature named when a Sony session is asked for a Nothing setting.
 const FEATURE_NOTHING: &str = "Nothing settings";
 /// The feature named when a Sony session is asked for a Soundcore setting.
 const FEATURE_SOUNDCORE: &str = "Soundcore settings";
 const FEATURE_BOSE: &str = "Bose settings";
+/// The feature named when a Sony session is asked for a Fast Pair setting.
+const FEATURE_GFPS: &str = "Fast Pair settings";
+/// The feature named when a Sony session is asked for an OPPO-family setting.
+const FEATURE_OPPO: &str = "OPPO-family settings";
+/// The feature named when a Sony session is asked for a Cambridge Audio setting.
+const FEATURE_CAMBRIDGE: &str = "Cambridge Audio settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -52,9 +60,13 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::AutoPowerOff(_) => STATE_AUTO_POWER_OFF,
         Setting::VoiceNotifications(_) => STATE_VOICE_NOTIFICATIONS,
         Setting::Galaxy(_) => FEATURE_GALAXY,
+        Setting::Pixel(_) => FEATURE_PIXEL,
         Setting::Nothing(_) => FEATURE_NOTHING,
         Setting::Soundcore(_) => FEATURE_SOUNDCORE,
         Setting::Bose(_) => FEATURE_BOSE,
+        Setting::Gfps(_) => FEATURE_GFPS,
+        Setting::Oppo(_) => FEATURE_OPPO,
+        Setting::Cambridge(_) => FEATURE_CAMBRIDGE,
     }
 }
 
@@ -253,10 +265,15 @@ impl Session {
             ),
             // Galaxy settings belong to a Galaxy Buds session; a Sony device has none.
             Setting::Galaxy(_) => Err(self.not_on_model(FEATURE_GALAXY)),
+            Setting::Pixel(_) => Err(self.not_on_model(FEATURE_PIXEL)),
             Setting::Nothing(_) => Err(self.not_on_model(FEATURE_NOTHING)),
             Setting::Soundcore(_) => Err(self.not_on_model(FEATURE_SOUNDCORE)),
             // Likewise for Bose.
             Setting::Bose(_) => Err(self.not_on_model(FEATURE_BOSE)),
+            // Fast Pair settings belong to a Fast Pair session.
+            Setting::Gfps(_) => Err(self.not_on_model(FEATURE_GFPS)),
+            Setting::Oppo(_) => Err(self.not_on_model(FEATURE_OPPO)),
+            Setting::Cambridge(_) => Err(self.not_on_model(FEATURE_CAMBRIDGE)),
         }
     }
 

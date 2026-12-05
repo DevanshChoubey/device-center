@@ -1,0 +1,23 @@
+# provenance: derived-upstream
+# upstream: opoBudsSocket.js:postConnectInitialization (:41-84), _onModelInitialized (:272-315), _parseData (:317-418), c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: Realme Buds Air 7
+# address: 02:00:00:00:00:01
+# name: Studio Cans
+# note: levels, firmware and settings are synthetic inputs (L72 R65 charging case 40, firmware 1.2.3.4, noise cancelling high, EQ deep bass, game mode off and the other eight on); push seq 00 and reply payload status 00 are synthetic; then a battery push L71
+0 out aa 07 00 00 00 01 01 00 00
+10 in aa 08 00 00 00 81 01 01 00 00
+20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
+30 in aa 08 00 00 05 82 02 01 00 00
+40 out aa 07 00 00 03 01 03 00 00
+50 in aa 0b 00 00 03 81 03 04 00 00 12 48 06
+60 out aa 07 00 00 05 01 04 00 00
+70 in aa 14 00 00 05 81 04 0d 00 00 00 42 54 2c 31 2e 32 2e 33 2e 34 00
+80 out aa 07 00 00 06 01 05 00 00
+90 in aa 0f 00 00 06 81 05 08 00 00 03 01 48 02 c1 03 28
+100 out aa 09 00 00 0c 01 06 02 00 01 01
+110 in aa 0b 00 00 0c 81 06 04 00 00 01 01 08
+120 out aa 11 00 00 0d 01 07 0a 00 09 04 06 11 1a 09 1b 18 1d 08
+130 in aa 1b 00 00 0d 81 07 14 00 00 09 04 01 06 00 11 01 1a 01 09 01 1b 01 18 01 1d 01 08 01
+140 out aa 07 00 00 0f 01 08 00 00
+150 in aa 09 00 00 0f 81 08 02 00 00 01
+900 in aa 0b 00 00 04 02 00 04 00 01 01 01 47

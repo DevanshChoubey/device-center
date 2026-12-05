@@ -1,0 +1,9 @@
+SHA256SUMS is an unchanged copy of the file published with release v0.1.7:
+https://github.com/DevanshChoubey/device-center/releases/download/v0.1.7/SHA256SUMS
+Read: 2026-12-05
+Its own sha256, from the GitHub release API:
+1095976d7c972c4f2a5196b8ce8f0d49288ae3d150c6da0fd23c226e708433ed
+The API gives the same sha256 as this file for each of the 11 files listed in it.
+
+The Flatpak, AUR and RPM manifests take their checksums from here;
+scripts/package_manifests.py checks that they do.

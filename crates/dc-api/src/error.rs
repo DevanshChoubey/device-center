@@ -11,7 +11,7 @@ pub const GALAXY_EQ_OFF: &str =
     "equalizer changes are turned off in this version while a safety fix is checked";
 
 /// Why a request to the device API failed.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error, serde::Serialize, serde::Deserialize)]
 pub enum ApiError {
     /// No known device matches the request.
     #[error("no paired device matches; check the name or id with `dcx list`")]
@@ -23,9 +23,11 @@ pub enum ApiError {
     #[error("{feature} is not available on {model}")]
     FeatureNotOnModel {
         /// The feature asked for.
-        feature: &'static str,
+        #[serde(deserialize_with = "dc_core::constants::text")]
+        feature: dc_core::constants::Text,
         /// The model name.
-        model: &'static str,
+        #[serde(deserialize_with = "dc_core::constants::text")]
+        model: dc_core::constants::Text,
     },
     /// An earlier change is still waiting for the device to confirm it.
     #[error("a change is already waiting for the device to confirm it; wait for it to finish")]
@@ -34,7 +36,15 @@ pub enum ApiError {
     #[error("the {what} is not a value the device accepts")]
     InvalidValue {
         /// Which value.
-        what: &'static str,
+        #[serde(deserialize_with = "dc_core::constants::text")]
+        what: dc_core::constants::Text,
+    },
+    /// The device refused the change, or last said that it would.
+    #[error("{reason}")]
+    Refused {
+        /// Why, as a sentence fragment ("the device is busy; try again").
+        #[serde(deserialize_with = "dc_core::constants::text")]
+        reason: dc_core::constants::Text,
     },
     /// Another program holds the device's control channel.
     #[error("another app is using the device's control channel; close it and try again")]
@@ -47,7 +57,24 @@ pub enum ApiError {
     #[error("the device has not reported its current {feature} yet; refresh and try again")]
     StateUnknown {
         /// The feature, in lower case ("noise control", "equalizer").
-        feature: &'static str,
+        #[serde(deserialize_with = "dc_core::constants::text")]
+        feature: dc_core::constants::Text,
+    },
+    /// The system could not connect the device. It does not say which reason it was.
+    #[error(
+        "could not connect; the device may be switched off, out of range or busy with another \
+         device"
+    )]
+    ConnectFailed,
+    /// The system did not report the device connected (or disconnected) in time, so the change
+    /// does not count.
+    #[error(
+        "the system did not report the device {} in time; check it with `dcx list`",
+        if *connected { "connected" } else { "disconnected" }
+    )]
+    LinkNotConfirmed {
+        /// What was asked for.
+        connected: bool,
     },
     /// Too many requests are already waiting for the device.
     #[error("too many requests are waiting for the device; wait for them to finish")]
@@ -57,7 +84,8 @@ pub enum ApiError {
     #[error("{reason}")]
     NotSupported {
         /// Why, as a sentence fragment ("this device's model is not recognised").
-        reason: &'static str,
+        #[serde(deserialize_with = "dc_core::constants::text")]
+        reason: dc_core::constants::Text,
     },
     /// The device-id key file could not be read or created.
     #[error("cannot use the device-id key file: {0}")]

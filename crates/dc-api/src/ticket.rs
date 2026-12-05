@@ -3,7 +3,7 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use tokio::runtime::Handle;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 use crate::ApiError;
 
@@ -14,6 +14,8 @@ pub type Repaint = Arc<dyn Fn() + Send + Sync>;
 struct Slot<T> {
     result: Mutex<Option<Result<T, ApiError>>>,
     ready: Condvar,
+    /// For [`Ticket::answer`]; keeps its permit, so an answer before the wait is not missed.
+    answered: Notify,
 }
 
 impl<T> Slot<T> {
@@ -66,12 +68,24 @@ impl<T> Ticket<T> {
         }
     }
 
+    /// The answer, for a task.
+    #[cfg(unix)]
+    pub(crate) async fn answer(self) -> Result<T, ApiError> {
+        loop {
+            if let Some(answer) = self.slot.lock().take() {
+                return answer;
+            }
+            self.slot.answered.notified().await;
+        }
+    }
+
     /// A ticket that is answered already.
     pub(crate) fn ready(result: Result<T, ApiError>) -> Self {
         Self {
             slot: Arc::new(Slot {
                 result: Mutex::new(Some(result)),
                 ready: Condvar::new(),
+                answered: Notify::new(),
             }),
         }
     }
@@ -81,6 +95,7 @@ impl<T> Ticket<T> {
         let slot = Arc::new(Slot {
             result: Mutex::new(None),
             ready: Condvar::new(),
+            answered: Notify::new(),
         });
         (
             Self {
@@ -126,6 +141,7 @@ impl<T> Completer<T> {
         if let Some(slot) = self.slot.take() {
             *slot.lock() = Some(result);
             slot.ready.notify_all();
+            slot.answered.notify_one();
             (self.repaint)();
         }
     }

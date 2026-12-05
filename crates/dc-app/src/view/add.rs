@@ -122,9 +122,14 @@ impl Target {
                 // earbuds are drawn as earbuds.
                 Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
                 Brand::Bose if !h.model.contains("Earbuds") => ArtKind::Headphones,
-                Brand::Bose | Brand::Samsung | Brand::Nothing | Brand::Soundcore => {
-                    ArtKind::Earbuds
-                }
+                Brand::Google
+                | Brand::Bose
+                | Brand::Samsung
+                | Brand::Nothing
+                | Brand::Soundcore
+                | Brand::OnePlus
+                | Brand::Realme
+                | Brand::CambridgeAudio => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -140,9 +145,12 @@ impl Target {
             Some(h) if h.support == Support::NotPorted => ToneKind::Neutral,
             Some(h) => match h.brand {
                 Brand::Samsung => ToneKind::Galaxy,
-                // The mock has no Nothing or Soundcore tone.
-                Brand::Nothing | Brand::Soundcore | Brand::Bose => ToneKind::Neutral,
+                // The mock has no tone for these.
+                Brand::Nothing | Brand::Soundcore | Brand::Bose | Brand::Google => {
+                    ToneKind::Neutral
+                }
                 Brand::Sony => ToneKind::Sony,
+                Brand::OnePlus | Brand::Realme | Brand::CambridgeAudio => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }
@@ -1352,6 +1360,24 @@ mod tests {
         assert_eq!(spaced("482915"), "482 915");
         assert_eq!(spaced("0000"), "0000");
         assert_eq!(spaced("12345a"), "12345a");
+    }
+
+    // Provenance: owner ruling 2026-11-30 (Pixel plan, "Owner rulings" 1): `Brand::Google` is an
+    // earbuds brand with the neutral tone, since the mock has no Google tone (mock first).
+    #[test]
+    fn google_hint_art_and_tone() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Pocket Buds".to_owned(),
+            hint: Some(Hint {
+                model: "Pixel Buds",
+                brand: Brand::Google,
+                support: Support::InApp,
+            }),
+            audio_looking: true,
+        };
+        assert_eq!(target.art(), ArtKind::Earbuds);
+        assert_eq!(target.tone(), ToneKind::Neutral);
     }
 
     // Provenance: coordinator ruling (gap row for a pairing that ended not connected): step
