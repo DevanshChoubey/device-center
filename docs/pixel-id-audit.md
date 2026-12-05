@@ -57,7 +57,8 @@ that only acknowledge, that repeat old messages, that answer late and that send 
 
 After 60 s without a message the app sends `SubscribeRuntimeInfo` once more, and shows the buds as not responding if
 nothing comes within 5 s (rule H6). The buds answer that request at any time on an open link: 8 of 8 times in CAP-063,
-once after 93 s of silence with both buds in the case, and 4 of 4 times in CAP-079.
+once after 93 s of silence with both buds in the case, and 4 of 4 times in CAP-079. That is from the notes on those
+captures. The one answer committed here is from a connect (CAP-062).
 
 This was seen only on a Pixel Buds Pro 2 with `release_5.203`, and the app cannot tell the models apart. So buds are
 shown as not responding only if they answered an earlier such request since they connected. Until then a quiet device

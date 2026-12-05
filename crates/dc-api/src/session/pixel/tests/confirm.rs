@@ -26,8 +26,9 @@ pub(super) const ANC4_101: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 
 // SubscribeRuntimeInfo, call id 0
 pub(super) const SUB_RUNTIME_0: &str =
     "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 00 30 00 38 00 39 c7 c8 2a 7e";
-// its answer, left 71 and right 65, not charging
-pub(super) const RUNTIME_0: &str = "7e 00 2b 03 08 07 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 2a 0e 32 0c 12 04 08 47 10 01 1a 04 08 41 10 01 30 00 38 00 18 bb 62 d0 7e";
+// observed: the answer to it in CAP-062 (captures/pro2_android.txt), with channel 18 for 19 and the CRC-32
+// computed again: both buds 100%, no case.
+pub(super) const RUNTIME_0: &str = "7e 80 a3 03 2a 18 18 00 32 0c 12 04 08 64 10 01 1a 04 08 64 10 01 3a 06 08 00 10 00 18 00 08 07 10 12 1d ea 71 de 7d 5e 25 90 82 1e e6 e2 a0 2a ed 7e";
 
 fn off() -> PixelSetting {
     PixelSetting::NoiseControl(NoiseMode::Off)
@@ -175,7 +176,8 @@ async fn silence_at(h: &Harness, t: u64) -> Silence {
     s.silence
 }
 
-// observed: CAP-063 (see `session/pixel/probe.rs`): the buds answer the request with their batteries.
+// The buds answer the request with their batteries. That they do so on an idle link is in the notes on
+// CAP-063 and CAP-079 (`docs/pixel-id-audit.md`); those repeats are not published as single frames.
 #[tokio::test(start_paused = true)]
 async fn quiet_buds_are_asked_once_and_their_answer_counts() {
     let tail = [
@@ -188,7 +190,7 @@ async fn quiet_buds_are_asked_once_and_their_answer_counts() {
     let s = h.state.borrow().clone();
     assert_eq!(
         part_battery(&s, Part::Left),
-        Some(&value(battery(71, Some(false)), live_at(60_300)))
+        Some(&value(battery(100, Some(false)), live_at(60_300)))
     );
 }
 

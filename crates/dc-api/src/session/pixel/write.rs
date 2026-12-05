@@ -45,6 +45,8 @@ const FEATURE_SONY: &str = "Sony headphone settings";
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
 /// The feature named when a Pixel session is asked for a setting of any other brand.
 const FEATURE_OTHER: &str = "settings of another brand";
+/// Why a change the wire guard refuses is not sent.
+const NOT_SENT: &str = "this app does not send that change";
 /// Why Adaptive is not sent. The buds do not say which modes they have, so this does not either.
 const NO_ADAPTIVE: &str =
     "these buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes";
@@ -337,11 +339,11 @@ impl Session {
                 });
             }
         };
-        if self.channel.is_none() {
+        let Some(channel) = self.channel else {
             return Err(ApiError::StateUnknown {
                 feature: "settings",
             });
-        }
+        };
         let now = self.clock.now();
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",
@@ -351,6 +353,10 @@ impl Session {
                 return false;
             };
             result = request_for(pixel, p).and_then(|(request, id, expected)| {
+                // What the guard refuses is never marked pending (no setting here is: rule H1).
+                request
+                    .frame(channel, FIRST_WRITE_CALL_ID)
+                    .map_err(|_| ApiError::NotSupported { reason: NOT_SENT })?;
                 start(p, expected, now)?;
                 Ok((request, id, expected))
             });

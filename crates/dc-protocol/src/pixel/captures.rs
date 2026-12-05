@@ -98,6 +98,7 @@ fn what_the_buds_send_at_connect_is_read() {
         panic!("{all:?}");
     };
     assert_eq!(classify(info), Inbound::SoftwareInfo);
+    assert_eq!(info.call_id, 0xffff_ffff);
     let versions = decode_firmware(&info.payload).unwrap();
     assert_eq!(pick_firmware(&versions), Some("4.467"));
     assert_eq!(classify(runtime), Inbound::RuntimeInfo);
