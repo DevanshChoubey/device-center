@@ -205,10 +205,13 @@ pub(crate) fn request_for(
 
 /// Why the earbuds refused a change, by the status of their answer.
 const fn refusal(setting: OppoSetting, status: u8) -> &'static str {
-    match (setting, status) {
-        (OppoSetting::NoiseControl(_), 0x0E) => NOT_WORN,
-        (OppoSetting::Switch(..), 0x01) => NOT_THERE,
-        _ => REFUSED,
+    match setting {
+        OppoSetting::NoiseControl(_) if status == 0x0E => NOT_WORN,
+        OppoSetting::Switch(..) if status == 0x01 => NOT_THERE,
+        OppoSetting::NoiseControl(_)
+        | OppoSetting::EqPreset(_)
+        | OppoSetting::BassLevel(_)
+        | OppoSetting::Switch(..) => REFUSED,
     }
 }
 
