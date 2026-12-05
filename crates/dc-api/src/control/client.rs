@@ -87,6 +87,7 @@ impl Client {
         base: &Path,
         wake: Repaint,
     ) -> Result<Option<Self>, ControlError> {
+        crate::ui_guard::may_block("Client::find");
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -121,6 +122,7 @@ impl Client {
         name: &str,
         wake: Repaint,
     ) -> Result<Option<Self>, ControlError> {
+        crate::ui_guard::may_block("Client::find");
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
