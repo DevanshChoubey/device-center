@@ -3,7 +3,7 @@
 //! - Linux: `org.freedesktop.Notifications` on the session bus (`DbusNotifier`). A desktop with no
 //!   such service is told apart from one that refused ([`DesktopError::NoService`]).
 //! - Windows: a toast, through `notify-rust` (`ToastNotifier`).
-//! - macOS: `display notification`, run by `osascript` ([`ScriptNotifier`]). `notify-rust`'s macOS
+//! - macOS: `display notification`, run by `osascript` (`ScriptNotifier`). `notify-rust`'s macOS
 //!   backend compiles Objective-C, which the Linux-hosted macOS check cannot build (rule D10), and
 //!   the system's own API needs `unsafe` code.
 //!
@@ -21,7 +21,7 @@ pub struct Notice {
     pub body: String,
 }
 
-/// One way to show notifications. The real one is [`DbusNotifier`]; tests use fakes.
+/// One way to show notifications. Each system has its own (see the module notes); tests use fakes.
 pub trait Notifier: Send {
     /// Whether the desktop has a notification service.
     ///
