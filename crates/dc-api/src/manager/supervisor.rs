@@ -27,6 +27,9 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
+use dc_protocol::edifier::models::{
+    MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY, WRITE as EDIFIER_WRITE,
+};
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
@@ -44,6 +47,7 @@ use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
+use crate::edifier::edifier_unreadable;
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
@@ -53,6 +57,7 @@ use crate::sennheiser::sennheiser_unreadable;
 use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
+use crate::session::edifier::run_edifier;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
@@ -140,6 +145,8 @@ pub(crate) enum SessionKind {
         /// The model, from the modalias.
         model: &'static AirpodsModel,
     },
+    /// Edifier earbuds, reached over GATT on their second, LE address.
+    Edifier,
 }
 
 impl SessionKind {
@@ -161,6 +168,11 @@ impl SessionKind {
             },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
+            Self::Edifier => LinkProfile::Gatt {
+                manufacturer: EDIFIER_MANUFACTURER,
+                notify: EDIFIER_NOTIFY,
+                write: EDIFIER_WRITE,
+            },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
                 service: GOOGLE_MAESTRO_UUID,
             },
@@ -195,6 +207,7 @@ impl SessionKind {
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
+            Self::Edifier => run_edifier(link, clock, state, commands).await,
         }
     }
 
@@ -216,6 +229,7 @@ impl SessionKind {
             Self::Xiaomi => xiaomi_unreadable(s, error),
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
+            Self::Edifier => edifier_unreadable(s, error),
         }
     }
 }

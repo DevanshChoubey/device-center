@@ -52,6 +52,8 @@ pub enum Brand {
     Sennheiser,
     /// Apple, and its Beats.
     Apple,
+    /// Edifier.
+    Edifier,
 }
 
 /// A stable 16-byte device identifier.

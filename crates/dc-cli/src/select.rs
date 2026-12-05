@@ -100,6 +100,10 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && xiaomi_settled(s)
                 && sennheiser_settled(s)
                 && airpods_settled(s)
+                && !s
+                    .edifier
+                    .as_ref()
+                    .is_some_and(|e| waiting(&e.noise_control))
         }
     }
 }
@@ -374,6 +378,9 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || s.airpods
             .as_ref()
             .is_some_and(|a| pending(&a.noise_control))
+        || s.edifier
+            .as_ref()
+            .is_some_and(|e| pending(&e.noise_control))
         || s.xiaomi.as_ref().is_some_and(|x| {
             pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
         })

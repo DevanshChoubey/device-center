@@ -326,6 +326,7 @@ fn refusal_for<'a>(
         | Setting::Xiaomi(_)
         | Setting::Sennheiser(_)
         | Setting::Airpods(_)
+        | Setting::Edifier(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)

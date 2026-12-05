@@ -920,6 +920,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Soundcore(..)
         | Kind::Bose(_)
         | Kind::Airpods(_)
+        | Kind::Edifier
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -963,6 +964,13 @@ fn recognise(kind: Kind) -> Option<Recognition> {
                 Support::NotPorted
             },
         }),
+        // The model is not known (the classic device lists Edifier's serial service only), so the
+        // flow names the brand, as for a Nothing device whose name points at no model.
+        Kind::Edifier => Some(Recognition::Model {
+            name: EDIFIER_DEVICE,
+            brand: Brand::Edifier,
+            support: Support::CliOnly,
+        }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Samsung,
@@ -996,6 +1004,9 @@ fn recognise(kind: Kind) -> Option<Recognition> {
 
 /// What a Nothing or CMF device is called when its name points at no model.
 const NOTHING_DEVICE: &str = "device";
+
+/// What Edifier earbuds are called: their model is not known.
+const EDIFIER_DEVICE: &str = "earbuds";
 
 /// The model check of an OPPO-family device, from what its session has reported so far.
 fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
@@ -1279,5 +1290,24 @@ mod airpods_tests {
                 })
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod edifier_tests {
+    use super::*;
+
+    // The OS decides alone: the serial service names the maker, not the model, and the control
+    // link is opened only after pairing.
+    #[test]
+    fn edifier_earbuds_are_named_by_their_maker_before_any_link() {
+        assert_eq!(
+            recognise_listed(Kind::Edifier, None),
+            Some(Recognition::Model {
+                name: EDIFIER_DEVICE,
+                brand: Brand::Edifier,
+                support: Support::CliOnly,
+            })
+        );
     }
 }

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::args_airpods::AirpodsChange;
 use crate::args_bose::BoseChange;
 use crate::args_cambridge::CambridgeChange;
+use crate::args_edifier::EdifierChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
 use crate::args_nothing::NothingChange;
@@ -223,6 +224,13 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: AirpodsChange,
+    },
+    /// Settings of Edifier earbuds.
+    #[command(about = "Settings of Edifier earbuds (noise control)")]
+    Edifier {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: EdifierChange,
     },
 }
 

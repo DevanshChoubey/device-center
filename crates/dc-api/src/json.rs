@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
+use crate::edifier::NoiseMode as EdifierNoiseMode;
 use crate::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings};
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
@@ -123,6 +124,7 @@ words! {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
         CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
+        Edifier: "edifier",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -167,6 +169,9 @@ words! {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
     AntiWind { Off: "off", Max: "max", Auto: "auto" };
+    EdifierNoiseMode {
+        NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
+    };
     AirpodsNoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
         Adaptive: "adaptive",
@@ -450,6 +455,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         sennheiser(&mut r, h);
     } else if let Some(a) = &s.airpods {
         airpods(&mut r, a);
+    } else if let Some(e) = &s.edifier {
+        r.setting("noise_control", &e.noise_control);
     } else {
         sony(&mut r, s);
     }

@@ -192,6 +192,10 @@ pub struct DeviceSnapshot {
     /// the battery and parts are in the generic fields above, and the firmware and every Sony-only
     /// field are `Unsupported`.
     pub airpods: Option<crate::airpods::AirpodsReadings>,
+    /// The readings only Edifier earbuds have; `None` on every other device. On such a device the
+    /// batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub edifier: Option<crate::edifier::EdifierReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -270,6 +274,9 @@ impl DeviceSnapshot {
         if let Some(a) = self.airpods.as_mut() {
             a.make_stale(since, end_writes);
         }
+        if let Some(e) = self.edifier.as_mut() {
+            e.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -327,6 +334,7 @@ impl DeviceSnapshot {
             xiaomi: None,
             sennheiser: None,
             airpods: None,
+            edifier: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -407,6 +415,8 @@ pub enum Setting {
     Sennheiser(crate::sennheiser::SennheiserSetting),
     /// An AirPods or Beats setting; only an AirPods session accepts it.
     Airpods(crate::airpods::AirpodsSetting),
+    /// An Edifier setting; only an Edifier session accepts it.
+    Edifier(crate::edifier::EdifierSetting),
 }
 
 /// How a write ended.

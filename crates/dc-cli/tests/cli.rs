@@ -2334,3 +2334,65 @@ fn json_watch_prints_the_whole_device_on_each_line() {
     assert!(lines.iter().all(|l| l["device"]["id"] == last["id"]));
     assert!(lines.windows(2).all(|w| w[0] != w[1]), "{text}");
 }
+
+const EDIFIER_X5_PRO: &str =
+    include_str!("../../dc-api/tests/fixtures/edifier_x5_pro_observed.txt");
+
+/// The X5 Pro fixture's first answers only (up to 137 ms), so a change can follow them.
+fn edifier_init_only() -> String {
+    let kept: Vec<&str> = EDIFIER_X5_PRO
+        .lines()
+        .filter(|l| {
+            l.split_whitespace()
+                .next()
+                .and_then(|t| t.parse::<u64>().ok())
+                .is_none_or(|t| t <= 137)
+        })
+        .collect();
+    format!("{}\n", kept.join("\n"))
+}
+
+// observed: the values and frames are those of the X5 Pro fixture (BudsLink pull request 76,
+// 2026-08-17): the change to off, the report that confirms it, and a report of another mode built
+// from the same layout.
+#[test]
+fn edifier_status_and_noise_control_report() {
+    let env = Env::new();
+    let fixture = env.fixture("x5.txt", &edifier_init_only());
+    let out = env.run(&["--replay", path(&fixture), "status", "EDIFIER X5 Pro"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "100%  live, "),
+        ("Battery, right", "100%  live, "),
+        ("Firmware", "1.0.1  read "),
+        ("Noise control", "Noise cancelling  live, "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(!galaxy_line(&text, "Battery, case").contains('%'), "{text}");
+    assert!(text.contains("Edifier earbuds"), "{text}");
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = ["set", "EDIFIER X5 Pro", "edifier", "noise-control", "off"];
+    let change = "301 out aa ec c1 00 02 b2 a6 b1\n";
+    for (reply, code, says) in [
+        ("310 in bb ec cc 00 02 b2 a6 cd\n", 0, "Confirmed"),
+        // Another mode confirms nothing.
+        (
+            "310 in bb ec cc 00 02 b2 a7 ce\n",
+            3,
+            "Not confirmed: still on Ambient sound",
+        ),
+    ] {
+        let init = edifier_init_only();
+        let fixture = env.fixture("set.txt", &format!("{init}{change}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}

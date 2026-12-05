@@ -958,3 +958,49 @@ async fn pixel_link_uses_the_pixel_scrubber() {
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
     assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
 }
+
+// rule D7: an Edifier link is its GATT link and gets its own scrubber. A now playing frame (50,
+// which carries song titles) has its payload zeroed and its sum made again; the device state the
+// app reads passes. observed: the device state is the X5 Pro's (BudsLink pull request 76,
+// 2026-08-17); the now playing frame is built from its layout with a title of ours.
+#[tokio::test(start_paused = true)]
+async fn edifier_link_uses_its_own_scrubber() {
+    use dc_protocol::edifier::models::{EDIFIER_UUID, MANUFACTURER, NOTIFY, WRITE};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0f]);
+    let device = PairedDevice {
+        addr,
+        name: Some("EDIFIER X5 Pro".to_owned()),
+        modalias: None,
+        uuids: vec![EDIFIER_UUID],
+        connected: true,
+    };
+    let state = [
+        0xbb, 0xec, 0xf2, 0x00, 0x06, 0xa6, 0xc1, 0xc1, 0xa5, 0xa6, 0xb4, 0xc6,
+    ];
+    let playing = [0xbb, 0xec, 0x50, 0x00, 0x02, 0xc4, 0xc7, 0x84];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&state[..], &playing].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let profile = LinkProfile::Gatt {
+        manufacturer: MANUFACTURER,
+        notify: NOTIFY,
+        write: WRITE,
+    };
+    let mut link = tapped.open(addr, profile).await.unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    let masked = [0xbb, 0xec, 0x50, 0x00, 0x02, 0xa5, 0xa5, 0x43];
+    assert_eq!(bytes, [&state[..], &masked].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
