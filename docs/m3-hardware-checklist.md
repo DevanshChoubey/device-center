@@ -1,9 +1,9 @@
 # Windows and macOS hardware checklist (owner)
 
 The checks for the Windows (WinRT) and macOS (IOBluetooth) transports, on the owner's
-WH-1000XM4. Use the test build from the pull request: the **Checks** tab › the `test-build` (or
-`release`) workflow run › **Artifacts**. A release's files work too once one carries the
-transports. Pair the WH-1000XM4 in the OS settings first and connect it. In every command below,
+WH-1000XM4. Use the test build from the pull request: the **Checks** tab › the `release`
+workflow run › **Artifacts** (the `.zip` or setup `.exe` on Windows, the `.dmg` on macOS). A
+release's files work too once one carries the transports. Pair the WH-1000XM4 in the OS settings first and connect it. In every command below,
 `<id>` is the short id `dcx list` prints. Never run these on a device you cannot pair again.
 
 **When a step fails, capture all of these and attach them to the report:**
