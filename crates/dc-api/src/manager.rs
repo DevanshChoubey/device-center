@@ -224,6 +224,9 @@ pub(crate) struct Shared {
     relist: tokio::sync::Notify,
     /// The live scan and the single pairing slot.
     scans: Mutex<crate::scan::Registry>,
+    /// The tasks answering `dcx`, which the manager task waits for before it ends: the runtime
+    /// is dropped after it, which would cut a closing server off.
+    servers: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Shared {
@@ -361,6 +364,7 @@ impl DeviceManager {
             listed: watch::Sender::new(None),
             relist: tokio::sync::Notify::new(),
             scans: Mutex::new(crate::scan::Registry::default()),
+            servers: Mutex::new(Vec::new()),
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);
@@ -393,6 +397,16 @@ impl DeviceManager {
             shared: Arc::clone(&self.shared),
             shutdown: None,
         }
+    }
+
+    /// A task answering `dcx`, which the manager waits for when it shuts down.
+    #[cfg(unix)]
+    pub(crate) fn add_server(&self, server: tokio::task::JoinHandle<()>) {
+        self.shared
+            .servers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(server);
     }
 
     #[cfg(unix)]
@@ -751,8 +765,23 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
         entry.control = Control::Idle;
     }
     shared.hub.close();
+    // After the close, which ends their connections.
+    servers_ended(&shared).await;
     if let Ok(completer) = shutdown.try_recv() {
         completer.complete(Ok(()));
+    }
+}
+
+/// Waits for the tasks answering `dcx`; each is bounded by its own limit.
+async fn servers_ended(shared: &Shared) {
+    let servers = std::mem::take(
+        &mut *shared
+            .servers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+    );
+    for server in servers {
+        let _ = server.await;
     }
 }
 
