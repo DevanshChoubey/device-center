@@ -305,6 +305,10 @@ impl AppCore {
             // The microphone is read again while a page or the tray shows it.
             repaint_after = repaint_after.min(every);
         }
+        if self.codec_shown().is_some() {
+            // The codec is read again while a page shows it.
+            repaint_after = repaint_after.min(crate::desktop::codec::READ_EVERY);
+        }
         TickOutcome {
             changed: changed | bluetooth_changed | desktop_changed,
             repaint_after: Some(repaint_after),
@@ -321,6 +325,11 @@ impl AppCore {
         changed |= self.handle_tray_clicks();
         if let Some(every) = self.mic_read_every() {
             changed |= self.desktop.want_mic(now, every);
+        }
+        if self.codec_shown().is_some() {
+            changed |= self
+                .desktop
+                .want_codec(now, crate::desktop::codec::READ_EVERY);
         }
         let prefs = self.settings.prefs();
         if devices_changed {
@@ -473,6 +482,26 @@ impl AppCore {
             .map(|d| d.id)
     }
 
+    /// The device whose page shows its codec now (its device page, with the Connection row, or
+    /// its Connection page), if it is connected. Only then is the sound system read for it.
+    fn codec_shown(&self) -> Option<DeviceId> {
+        if self.window == OnScreen::Away {
+            return None;
+        }
+        let id = match self.route {
+            Route::Device(id) | Route::Sub(id, SubPage::Connection) => id,
+            Route::Sub(_, _) | Route::Home | Route::Settings | Route::AddDevice => return None,
+        };
+        self.devices
+            .iter()
+            .find(|d| d.id == id)
+            .filter(|d| {
+                crate::view::microphone::has_page(d)
+                    && matches!(d.link, LinkState::Connected { .. })
+            })
+            .map(|d| d.id)
+    }
+
     /// How often the microphone is read now: while the window is shown on a page that shows it,
     /// or while the tray is shown with a connected headset that has the microphone line; `None`
     /// otherwise (the reads stop).
@@ -519,6 +548,32 @@ impl AppCore {
     /// The line of the Microphone row of `device`'s page.
     pub fn mic_row_sub(&self, device: &DeviceSnapshot) -> &'static str {
         crate::view::microphone::row_sub(device, self.desktop.mic_state(device.id, Instant::now()))
+    }
+
+    /// The Connection page's "Sound codec" group of `device`.
+    pub fn codec_page(&self, device: &DeviceSnapshot) -> crate::view::connection::CodecPage {
+        crate::view::connection::codec_page(
+            device,
+            self.desktop.codec_state(device.id, Instant::now()),
+        )
+    }
+
+    /// The line of the Connection row of `device`'s page.
+    pub fn codec_row_sub(&self, device: &DeviceSnapshot) -> std::borrow::Cow<'static, str> {
+        crate::view::connection::row_sub(
+            device,
+            self.desktop.codec_state(device.id, Instant::now()),
+        )
+    }
+
+    /// Whether a codec switch waits for the sound system's answer.
+    pub fn codec_write_pending(&self) -> bool {
+        self.desktop.codec_write_pending()
+    }
+
+    /// A codec chip or its "Try again": asks the sound system, which confirms by its read-back.
+    pub(crate) fn switch_codec(&mut self, device: DeviceId, to: dc_api::desktop::codec::Offer) {
+        self.desktop.switch_codec(device, to);
     }
 
     /// Whether a microphone change waits for the sound system's answer (its line's spinner

@@ -467,6 +467,12 @@ pub fn more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
             });
         }
     }
+    // design/mock/index.html, the XM4's "Connection" row (New features 6), before `fRows`: its
+    // line is the sound system's, filled in by the screen (`AppCore::codec_row_sub`).
+    rows.push(MoreRow {
+        page: SubPage::Connection,
+        sub: None,
+    });
     // design/mock/index.html `fRows` (New features 2): its line is the sound system's, filled in
     // by the screen (`AppCore::mic_row_sub`).
     rows.push(MoreRow {
@@ -810,8 +816,9 @@ mod tests {
         assert_eq!(banner.rest, "");
     }
 
-    // derived-doc: design/mock/index.html:640-644, commit 2428585 (the rows without Connection, G4);
-    // Microphone before About from `fRows` (:1659-1666, New features, approved 2026-12-05).
+    // derived-doc: design/mock/index.html:640-644, commit 2428585; Connection after Battery (the
+    // XM4 page's row, New features 6, approved 2026-12-05) and Microphone before About from
+    // `fRows` (New features 2, approved 2026-12-05).
     #[test]
     fn more_lists_the_mocks_rows_from_the_snapshot() {
         let rows = more_rows(&studio_cans(72));
@@ -822,6 +829,7 @@ mod tests {
                 SubPage::Sound,
                 SubPage::Controls,
                 SubPage::Battery,
+                SubPage::Connection,
                 SubPage::Microphone,
                 SubPage::About
             ]
@@ -840,8 +848,12 @@ mod tests {
         // Controls & Gestures also draws pause when taken off (the Wearing group).
         s.pause_when_taken_off = Reading::Unsupported { reason: no() };
         let pages: Vec<SubPage> = more_rows(&s).iter().map(|r| r.page).collect();
-        // Microphone reads the sound system, not the device's readings, so it stays.
-        assert_eq!(pages, [SubPage::Microphone, SubPage::About]);
+        // Connection and Microphone read the sound system, not the device's readings, so they
+        // stay.
+        assert_eq!(
+            pages,
+            [SubPage::Connection, SubPage::Microphone, SubPage::About]
+        );
     }
 
     // The Controls page draws the Wearing group for pause when taken off, so a model with that

@@ -26,6 +26,9 @@ pub enum SubPage {
     GalaxyEar,
     /// The headset microphone on this computer (feature 4). Shared by the families.
     Microphone,
+    /// The headset's connection on this computer: its sound codec (feature 5). Shared by the
+    /// families.
+    Connection,
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device

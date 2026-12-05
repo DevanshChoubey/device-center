@@ -163,6 +163,9 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   - Run the app as administrator (right-click › Run as administrator), then a normal
     `.\dcx.exe status <id>`: record what it says. It must either answer through the app or say
     the app does not answer; it must never reach the XM4 around the running app.
+- **W-15 Sound codec** (feature 5). With the XM4 connected, More › Connection: the Codec row
+  says "This system chooses the codec and does not let apps read or change it." with a dash,
+  and the More row says "Not available on this computer". No chips.
 
 ### macOS (Apple silicon, macOS 11 or later)
 
@@ -211,6 +214,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **M-15 Galaxy Buds Pro** (optional). As W-12.
 - **M-16 L2CAP and GATT devices** (optional). As W-13, with the macOS texts "L2CAP devices are
   not supported on macOS yet" and "Bluetooth LE (GATT) devices are not supported on macOS yet".
+- **M-17 Sound codec** (feature 5). As W-15.
 - **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
   unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
 - **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dcx list` shows its UUIDs and
@@ -263,6 +267,17 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
   just paired from another machine's exported keys, or after `bluetoothctl remove` and re-pair
   without connecting) shows as "not identified yet", never "not supported"; connecting it
   fills the card in without a restart.
+- **L-4 Sound codec** (feature 5; the reader's shape is observed, `docs/codec-capture.md`; this
+  checks the app). With the XM4 connected and music
+  playing, More › Connection: (1) the chips list LDAC, AAC, SBC and SBC XQ, the one in use ticked, and the More row names it. (2) Click AAC: the line
+  says "Waiting for the sound system to switch to AAC…", music stops for a moment, and AAC is
+  ticked only once the system's sound settings show the AAC profile. With a second headset on
+  AAC, PipeWire refuses it: the line must say "The sound system did not switch. Still on LDAC."
+  within about 2 s.
+  (3) Click the first chip ("LDAC", or "Best available" while another codec plays) to go back.
+  (4) Start a call or a recording that uses the headset microphone: the row shows mSBC (or CVSD)
+  with "Call quality is in use…" and no chips; end it and the chips come back. (5) Optional:
+  switch the profile to Off in the system's sound settings and record what the page shows.
 
 Report per step: pass or fail, the OS version, the XM4 firmware from `dcx status`, the date and
 the captured files.
