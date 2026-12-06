@@ -3,7 +3,7 @@
 All notable changes are listed here, newest first. This project is pre-alpha: almost
 nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
-## Unreleased
+## 0.1.9
 
 ### Fixed
 
