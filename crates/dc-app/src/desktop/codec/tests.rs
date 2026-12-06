@@ -217,3 +217,37 @@ fn a_switch_dropped_because_the_desktop_is_behind_is_not_confirmed() {
     assert!(codecs.write_pending());
     assert_eq!(codecs.state(&desktop, id(2), now).not_confirmed, None);
 }
+
+#[test]
+fn a_reading_that_shows_the_codec_asked_for_clears_not_confirmed() {
+    let (desktop, _remote) = fake::desktop();
+    let mut codecs = Codecs::default();
+    let now = Instant::now();
+    codecs.answer(None, Ok(on(Codec::Aac)), now);
+    codecs.switch(&desktop, id(2), sbc(), now);
+    let at = now.checked_add(GIVE_UP).unwrap();
+    assert!(codecs.expire(at));
+    // The switch happened after all: the next reading shows it. "Still on SBC" with "Try
+    // again" would be false.
+    codecs.answer(None, Ok(on(Codec::Sbc)), later(at, 10));
+    let s = codecs.state(&desktop, id(2), later(at, 10));
+    assert_eq!(s.reading, Some(&Ok(on(Codec::Sbc))));
+    assert_eq!(s.not_confirmed, None);
+}
+
+#[test]
+fn a_reading_that_shows_another_codec_keeps_not_confirmed() {
+    let (desktop, _remote) = fake::desktop();
+    let mut codecs = Codecs::default();
+    let now = Instant::now();
+    codecs.answer(None, Ok(on(Codec::Aac)), now);
+    codecs.switch(&desktop, id(2), sbc(), now);
+    assert!(codecs.expire(now.checked_add(GIVE_UP).unwrap()));
+    codecs.answer(None, Ok(on(Codec::Aac)), later(now, 20_000));
+    assert_eq!(
+        codecs
+            .state(&desktop, id(2), later(now, 20_000))
+            .not_confirmed,
+        Some(&sbc())
+    );
+}

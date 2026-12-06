@@ -11,12 +11,14 @@
 //! - A switch not answered in [`GIVE_UP`] is not confirmed, so its chips never wait forever. A
 //!   switch the desktop thread had no room for is not confirmed at once; nothing reached the
 //!   sound system, so the reading stays.
+//! - A reading that shows the codec a switch not confirmed asked for clears it: the switch
+//!   happened after all.
 //! - With no desktop (a replay), the page reads "not on this system".
 
 use std::time::{Duration, Instant};
 
 use dc_api::desktop::DesktopError;
-use dc_api::desktop::codec::{CodecReading, Offer};
+use dc_api::desktop::codec::{CodecReading, Link, Offer};
 use dc_api::desktop::service::{CodecCommand, Command, Desktop};
 use dc_core::DeviceId;
 
@@ -173,6 +175,16 @@ impl Codecs {
     ) -> bool {
         let Some(request) = request else {
             self.asked = None;
+            // A switch given up that happened after all: the reading shows the codec asked for,
+            // so "Still on …" with "Try again" would be false.
+            if let (Some((device, Offer::Named(to))), Ok(reading)) = (&self.not_confirmed, &result)
+                && reading
+                    .headsets
+                    .get(device)
+                    .is_some_and(|h| matches!(&h.link, Link::Music(c) if c == to))
+            {
+                self.not_confirmed = None;
+            }
             self.reading = Some((result, now));
             return true;
         };
