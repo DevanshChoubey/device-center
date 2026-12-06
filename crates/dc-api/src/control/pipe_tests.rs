@@ -300,3 +300,26 @@ async fn an_app_of_another_version_says_so_and_hangs_up() {
             .is_ok()
     );
 }
+
+// derived-doc: coordinator ruling 2026-12-06 (dcx shortcut), as the Unix socket's
+// `a_client_gets_the_headphones_the_app_kept`: the answer is the app's Connect choice,
+// `last_headphones(manager.last_connected, kept)`; no connect was asked for through the manager.
+#[test]
+fn a_client_gets_the_headphones_the_app_kept() {
+    let scope = scope();
+    let manager = manager();
+    let kept = dc_core::DeviceId::from_bytes([9; 16]);
+    manager.serve_with(listen(&scope), unseen(), Arc::new(move || Some(kept)));
+    let client = find(&scope).unwrap().unwrap();
+    client.listed().wait().unwrap();
+    assert_eq!(manager.last_connected(), None);
+    assert_eq!(client.last_connected().wait(), Ok(Some(kept)));
+}
+
+#[test]
+fn an_app_that_keeps_nothing_answers_none() {
+    let scope = scope();
+    let (manager, client) = app(&scope);
+    assert_eq!(manager.last_connected(), None);
+    assert_eq!(client.last_connected().wait(), Ok(None));
+}

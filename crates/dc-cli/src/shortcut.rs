@@ -12,6 +12,9 @@
 //! and a key binding has no terminal. Exit codes: 0 changed and confirmed, 1 nothing changed,
 //! 3 not confirmed.
 
+use std::sync::Arc;
+
+use dc_api::control::Client;
 use dc_api::desktop::DesktopError;
 use dc_api::desktop::mic::{MicReading, Microphones};
 use dc_api::desktop::output::{Output, Outputs};
@@ -31,6 +34,10 @@ use crate::{
 /// had none (tests: nothing is read from or changed on the real one).
 #[cfg(feature = "replay")]
 pub(crate) const NO_SYSTEM_SOUND_ENV: &str = "DC_TEST_NO_SYSTEM_SOUND";
+
+/// What `dcx shortcut connect` says when the running app is from before `dcx shortcut`.
+const OLDER_APP: &str = "The running Device Center is older than this dcx and cannot answer \
+                         this. Update it, or quit it and try again. Nothing changed.";
 
 /// Exit code: nothing changed.
 const NOTHING: u8 = 1;
@@ -158,16 +165,29 @@ fn last_connected(app: &App) -> Result<Option<DeviceId>, Failure> {
     match &app.manager {
         // A manager of this run alone: the app's kept choice is not known here.
         Devices::Own(_) => Ok(None),
-        Devices::Running(client) => client.last_connected().wait().map_err(|e| {
-            Failure::new(
-                1,
-                format!(
-                    "Device Center did not say which headphones it used last ({e}). Nothing \
-                     changed."
-                ),
-            )
-        }),
+        Devices::Running(client) => client
+            .last_connected()
+            .wait()
+            .map_err(|e| unanswered(client, &e)),
     }
+}
+
+/// Why the running app gave no answer. An app built before `LastConnected` drops the connection
+/// on it, as one that quits does: an app that still answers a new connection then is the older
+/// one.
+fn unanswered(client: &Client, e: &ApiError) -> Failure {
+    // The answer is dropped (`Shutdown`) as the connection ends, a moment before the client
+    // marks itself closed.
+    let message = if client.closed() || matches!(e, ApiError::Shutdown) {
+        if matches!(Client::find(Arc::new(|| {})), Ok(Some(_))) {
+            OLDER_APP.to_owned()
+        } else {
+            "Device Center was closed. Try again. Nothing changed.".to_owned()
+        }
+    } else {
+        format!("Device Center did not say which headphones it used last ({e}). Nothing changed.")
+    };
+    Failure::new(NOTHING, message)
 }
 
 fn nothing(why: Nothing, devices: &[DeviceSnapshot]) -> Failure {
