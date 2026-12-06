@@ -16,11 +16,13 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     println!("cargo:rerun-if-changed=build.rs");
-    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
-        Ok("macos") => macos_plist(),
-        Ok("windows") => windows_version(),
-        _ => ExitCode::SUCCESS,
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        return windows_version();
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return ExitCode::SUCCESS;
+    }
+    macos_plist()
 }
 
 /// The Windows version resource, when the build runs on Windows (see the file comment).
