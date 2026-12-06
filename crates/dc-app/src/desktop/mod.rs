@@ -179,6 +179,8 @@ impl DesktopHub {
         for event in self.desktop.poll() {
             changed |= self.take(event, now);
         }
+        // After the answers, so one that came in time is never given up.
+        changed |= self.codecs.expire(now);
         changed
     }
 
@@ -315,13 +317,17 @@ impl DesktopHub {
         }
     }
 
-    /// When the hub wants to look again (a tray retry), if ever.
+    /// When the hub wants to look again (a tray retry, or a codec switch to give up), if ever.
     pub fn wake_after(&self, now: Instant) -> Option<Duration> {
-        match &self.tray {
+        let tray = match &self.tray {
             Tray::Failed {
                 retry: Some(at), ..
             } => Some(at.saturating_duration_since(now)),
             Tray::Failed { retry: None, .. } | Tray::Off | Tray::Starting | Tray::Shown => None,
+        };
+        match (tray, self.codecs.give_up_after(now)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
         }
     }
 
@@ -496,7 +502,8 @@ impl DesktopHub {
 
     /// Asks the sound system to switch the codec of `device`.
     pub fn switch_codec(&mut self, device: dc_core::DeviceId, to: dc_api::desktop::codec::Offer) {
-        self.codecs.switch(&self.desktop, device, to);
+        self.codecs
+            .switch(&self.desktop, device, to, Instant::now());
     }
 
     /// Shows `notice`, if there is a desktop to show it.
