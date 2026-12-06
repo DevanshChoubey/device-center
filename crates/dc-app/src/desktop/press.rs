@@ -14,13 +14,14 @@
 use dc_api::desktop::DesktopError;
 use dc_api::desktop::notify::Notice;
 use dc_api::desktop::output::Output;
+use dc_api::desktop::press::{self as shared, Mic, Nothing};
 use dc_api::desktop::shortcuts::Action;
-use dc_api::{DeviceSnapshot, ListeningMode, NcAsmSetting, Setting};
+use dc_api::{DeviceSnapshot, ListeningMode, Setting};
 use dc_core::DeviceId;
 
-use super::menu::{Facts, can_connect, is_audio, is_pending, is_up, listening};
+use super::menu::Facts;
 use crate::link_requests::LinkRequest;
-use crate::view::device::{can_write, display_name};
+use crate::view::device::display_name;
 use crate::view::labels::mode_label;
 
 /// What to do about a press.
@@ -41,105 +42,63 @@ pub enum Decision {
 }
 
 /// Decides what `action` does, given what the system plays to (`output`), the headphones last
-/// connected through the app (`last`) and the devices as they are now.
+/// connected through the app (`last`) and the devices as they are now: the decision is
+/// `dc_api::desktop::press`'s, shared with `dcx shortcut`; this words it as the notification.
 pub fn decide(
     action: Action,
     output: &Result<Output, DesktopError>,
     last: Option<DeviceId>,
     facts: &Facts<'_>,
 ) -> Decision {
-    let playing = match output {
-        Ok(Output::Bluetooth(id)) => facts
-            .devices
-            .iter()
-            .find(|d| d.id == *id && is_audio(d) && is_up(d)),
-        Ok(Output::NotBluetooth | Output::NoDefault) | Err(_) => None,
+    let link_waiting = |id| (facts.link_request)(id).is_some_and(LinkRequest::waiting);
+    let mic = |id| {
+        (facts.mic)(id).map(|m| Mic {
+            muted: m.muted,
+            ready: m.enabled,
+        })
     };
-    match action {
-        Action::NextMode | Action::Mute => {
-            if !facts.devices.iter().any(|d| is_audio(d) && is_up(d)) {
-                return Decision::Nothing(no_headphones());
-            }
-            let Some(device) = playing else {
-                return Decision::Nothing(unclear());
-            };
-            if action == Action::NextMode {
-                next_mode(device, facts)
-            } else {
-                mute(device, facts)
-            }
-        }
-        Action::Connect => connect(playing, last, facts),
+    let shared_facts = shared::Facts {
+        devices: facts.devices,
+        write_pending: facts.write_pending,
+        link_waiting: &link_waiting,
+        mic: &mic,
+    };
+    match shared::decide(action, output, last, &shared_facts) {
+        shared::Decision::Write(id, setting) => Decision::Write(id, setting),
+        shared::Decision::Mute(id, mute) => Decision::Mute(id, mute),
+        shared::Decision::ReadMic(id) => Decision::ReadMic(id),
+        shared::Decision::Link(id, connect) => Decision::Link(id, connect),
+        shared::Decision::Busy(_) => Decision::Busy,
+        shared::Decision::Nothing(why) => Decision::Nothing(nothing(why, facts.devices)),
+    }
+}
+
+/// The notification for a press that changes nothing.
+fn nothing(why: Nothing, devices: &[DeviceSnapshot]) -> Notice {
+    let named = |id: DeviceId, notice: fn(&DeviceSnapshot) -> Notice| {
+        devices
+            .iter()
+            .find(|d| d.id == id)
+            .map_or_else(unclear, notice)
+    };
+    match why {
+        Nothing::NoHeadphones => no_headphones(),
+        Nothing::Unclear => unclear(),
+        Nothing::NoLast => no_last(),
+        Nothing::ModeNotChanged(id) => named(id, mode_not_changed),
+        Nothing::MicNotChanged(id) => named(id, mic_not_changed),
     }
 }
 
 /// The headphones Connect uses: the device last connected through the app this run (`recorded`)
-/// when it is headphones or earbuds, otherwise the one kept from before (`kept`).
+/// when it is headphones or earbuds, otherwise the one kept from before (`kept`). The same choice
+/// the running app gives `dcx shortcut connect` ([`dc_api::last_headphones`]).
 pub fn last_headphones(
     recorded: Option<DeviceId>,
     kept: Option<DeviceId>,
     devices: &[DeviceSnapshot],
 ) -> Option<DeviceId> {
-    recorded
-        .filter(|id| devices.iter().any(|d| d.id == *id && is_audio(d)))
-        .or(kept)
-}
-
-fn next_mode(d: &DeviceSnapshot, facts: &Facts<'_>) -> Decision {
-    let Some(state) = listening(d) else {
-        return Decision::Nothing(mode_not_changed(d));
-    };
-    if is_pending(state) || (facts.write_pending)(d.id) {
-        return Decision::Busy;
-    }
-    if !can_write(d, &d.listening) {
-        return Decision::Nothing(mode_not_changed(d));
-    }
-    let confirmed = *state.shown();
-    let modes = &d.listening_modes;
-    let next = modes
-        .iter()
-        .position(|m| *m == confirmed.mode)
-        .and_then(|i| modes.get(i.saturating_add(1)).or_else(|| modes.first()))
-        .copied()
-        .filter(|m| *m != confirmed.mode);
-    match next {
-        Some(mode) => Decision::Write(d.id, Setting::Listening(NcAsmSetting { mode, ..confirmed })),
-        None => Decision::Nothing(mode_not_changed(d)),
-    }
-}
-
-fn mute(d: &DeviceSnapshot, facts: &Facts<'_>) -> Decision {
-    match (facts.mic)(d.id) {
-        None => Decision::Nothing(mic_not_changed(d)),
-        Some(mic) if !mic.enabled => Decision::ReadMic(d.id),
-        Some(mic) => Decision::Mute(d.id, !mic.muted),
-    }
-}
-
-fn connect(
-    playing: Option<&DeviceSnapshot>,
-    last: Option<DeviceId>,
-    facts: &Facts<'_>,
-) -> Decision {
-    let target = playing.or_else(|| {
-        let last = last?;
-        facts.devices.iter().find(|d| d.id == last && is_audio(d))
-    });
-    let Some(device) = target else {
-        return Decision::Nothing(no_last());
-    };
-    if (facts.link_request)(device.id).is_some_and(LinkRequest::waiting) {
-        return Decision::Busy;
-    }
-    if is_up(device) {
-        Decision::Link(device.id, false)
-    } else if can_connect(device, facts) {
-        Decision::Link(device.id, true)
-    } else {
-        // Connecting or reconnecting by itself: the system is at it already.
-        Decision::Busy
-    }
+    dc_api::last_headphones(recorded, kept, devices)
 }
 
 fn notice(summary: String, body: &str) -> Notice {

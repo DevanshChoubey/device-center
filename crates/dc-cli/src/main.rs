@@ -1,12 +1,14 @@
 //! `dcx`, the device-center command-line tool: list paired devices, show a device's state with
 //! the freshness of every value, change a setting and wait for the device to confirm it, watch
 //! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
-//! `dcx pair`, which confirms on a terminal and never pairs without one).
+//! `dcx pair`, which confirms on a terminal and never pairs without one), and do what the app's
+//! global shortcuts do (`dcx shortcut`).
 //!
 //! It imports only `dc-api` and `dc-core` (rule C1). Exit codes: 0 done, 1 failed, 2 the
 //! command or the device it names is wrong (no match, or more than one; `dcx pair` also uses it
 //! when nothing was paired because the confirmation was declined, interrupted or impossible), 3 the device (or,
-//! for `dcx connect` and `dcx disconnect`, the system) did not confirm a change.
+//! for `dcx connect`, `dcx disconnect` and `dcx shortcut`, the system or the sound system) did not
+//! confirm a change. `dcx shortcut` exits 1 whenever it changed nothing.
 
 mod app;
 mod args;
@@ -39,6 +41,7 @@ mod render_sennheiser;
 mod render_soundcore;
 mod render_xiaomi;
 mod select;
+mod shortcut;
 
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
@@ -154,6 +157,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Watch { device } => follow::watch(&app, device, cli.json),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
+        Command::Shortcut { action } => shortcut(&app, cli, action.action()),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };
@@ -169,8 +173,39 @@ fn has_json(command: &Command) -> bool {
         | Command::Disconnect { .. }
         | Command::Scan { .. }
         | Command::Pair { .. }
+        | Command::Shortcut { .. }
         | Command::Record { .. } => false,
     }
+}
+
+/// `dcx shortcut`: on this computer's sound system, never on a replay's.
+fn shortcut(
+    app: &App,
+    cli: &Cli,
+    action: dc_api::desktop::shortcuts::Action,
+) -> Result<u8, Failure> {
+    let mut sound = if replayed(cli) {
+        shortcut::Sound::none()
+    } else {
+        let key = dc_api::load_or_create_id_key(&app::data_dir()?)
+            .map_err(|e| Failure::new(1, e.to_string()))?;
+        shortcut::Sound::of_this_system(key)
+    };
+    for line in shortcut::press(app, action, &mut sound)? {
+        say(&line)?;
+    }
+    Ok(0)
+}
+
+/// Whether the devices are replayed, or (tests) this computer's sound system is kept out of reach.
+#[cfg(feature = "replay")]
+fn replayed(cli: &Cli) -> bool {
+    !cli.replay.is_empty() || std::env::var_os(shortcut::NO_SYSTEM_SOUND_ENV).is_some()
+}
+
+#[cfg(not(feature = "replay"))]
+fn replayed(_cli: &Cli) -> bool {
+    false
 }
 
 /// Writes one line to stdout.

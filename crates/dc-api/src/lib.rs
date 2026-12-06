@@ -36,6 +36,8 @@ pub mod desktop {
         DesktopError, codec, login, mic, notify, output, player, service, shortcuts, tray,
     };
 
+    pub mod press;
+
     /// The ids the microphone and codec backends name headsets by: the same ids the device manager gives
     /// them under `key` (see [`load_or_create_id_key`](crate::load_or_create_id_key)). The
     /// backend turns each address it reads into an id at once; no address reaches the app
@@ -54,6 +56,7 @@ mod events;
 pub mod frames;
 mod galaxy_snapshot;
 mod gfps_snapshot;
+mod headphones;
 mod hosts;
 pub mod json;
 mod manager;
@@ -104,6 +107,7 @@ pub use dc_transport::winrt::AUDIO_ONLY;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
+pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;
 pub use manager::{
     DEFAULT_BACKOFF_MS, DeviceManager, EVENTS_CLOSED_HINT, LinkChange, ManagerConfig,

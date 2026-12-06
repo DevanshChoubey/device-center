@@ -1,6 +1,6 @@
 [package]
 name = "dc-cli"
-description = "dcx: the device-center command-line tool (list, status, set, watch, record, scan, pair)."
+description = "dcx: the device-center command-line tool (list, status, set, watch, record, scan, pair, shortcut)."
 version = "0.1.7"
 edition.workspace = true
 rust-version.workspace = true
@@ -19,7 +19,9 @@ replay = ["dc-api/testing"]
 
 [dependencies]
 # Front ends import only dc-api and dc-core (rule C1).
-dc-api = { path = "../dc-api" }
+# `desktop`: the default output and the headset microphone, for `dcx shortcut` (interface request
+# 2026-12-06). It links the rest of dc-desktop too; nothing of it but those two is called.
+dc-api = { path = "../dc-api", features = ["desktop"] }
 dc-core.workspace = true
 clap = { version = "4", features = ["derive"] }
 # Local wall-clock times (HH:MM:SS) from the system time zone database; no network.

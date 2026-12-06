@@ -10,9 +10,9 @@
     reason = "integration-test helpers outside #[test] functions"
 )]
 
-use std::io::{BufRead as _, BufReader, ErrorKind};
+use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
 use std::os::unix::fs::DirBuilderExt as _;
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 
@@ -80,6 +80,39 @@ impl Env {
             other @ (Claim::AnotherRuns | Claim::NoPlace(_)) => panic!("{other:?}"),
         }
         manager
+    }
+
+    /// An app whose settings file kept its one recorded device as the headphones used last, and
+    /// whose manager has connected nothing this run.
+    fn start_app_keeping(&self, recording: &str) -> DeviceManager {
+        let transport = testing::recorded(recording, ReplayOptions::default()).unwrap();
+        let config = ManagerConfig::new([0; 32]);
+        let manager =
+            DeviceManager::start(transport, Clock::system(), Arc::new(|| {}), config).unwrap();
+        manager.listed().wait().unwrap();
+        let kept = manager.devices().first().unwrap().id;
+        match claim_in(self.0.path()) {
+            Claim::Only(listener) => {
+                manager.serve_with(listener, Arc::new(drop), Arc::new(move || Some(kept)));
+            }
+            other @ (Claim::AnotherRuns | Claim::NoPlace(_)) => panic!("{other:?}"),
+        }
+        manager
+    }
+
+    /// `dcx` with this computer's sound system out of reach (test seam).
+    fn run_without_sound(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = self
+            .dcx(args)
+            .env("DC_TEST_NO_SYSTEM_SOUND", "1")
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (status.code(), text(stdout), text(stderr))
     }
 
     /// A socket where the app's would be.
@@ -207,4 +240,102 @@ fn watch_ends_when_the_app_closes() {
     assert_eq!(ended.status.code(), Some(1));
     let err = String::from_utf8(ended.stderr).unwrap();
     assert_eq!(err, "Device Center was closed. Try again.\n");
+}
+
+// derived-doc: coordinator ruling 2026-12-06 (dcx shortcut): with sound going nowhere known,
+// Connect uses the running app's choice, `last_headphones(manager.last_connected, kept)`; here the
+// manager has none and the settings file kept the headphones, which are connected, so they are
+// disconnected once the system reports it.
+#[test]
+fn shortcut_connect_uses_the_headphones_the_app_kept() {
+    let env = Env::new();
+    let app = env.start_app_keeping(INIT);
+    assert_eq!(app.last_connected(), None);
+    let (code, out, err) = env.run_without_sound(&["shortcut", "connect"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert_eq!(out, "Studio Cans disconnected. Confirmed by the system.\n");
+}
+
+#[test]
+fn shortcut_connect_changes_nothing_when_the_app_kept_no_headphones() {
+    let env = Env::new();
+    let _app = env.start_app(INIT);
+    let (code, out, err) = env.run_without_sound(&["shortcut", "connect"]);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "No headphones to connect. Connect your headphones once in Device Center, and this \
+         command connects them next time while Device Center is running. Nothing changed.\n"
+    );
+}
+
+#[test]
+fn without_an_app_shortcut_connect_has_no_headphones_to_connect() {
+    let env = Env::new();
+    let recording = env.0.path().join("init.txt");
+    std::fs::write(&recording, INIT).unwrap();
+    let recording = recording.to_str().unwrap();
+    let (code, out, err) = env.run(&["--replay", recording, "shortcut", "connect"]);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert!(err.starts_with("No headphones to connect."), "{err}");
+}
+
+/// One message of the local connection: four bytes of length, big-endian, then JSON.
+fn send_message(stream: &mut UnixStream, json: &str) {
+    let length = u32::try_from(json.len()).unwrap().to_be_bytes();
+    stream.write_all(&length).unwrap();
+    stream.write_all(json.as_bytes()).unwrap();
+}
+
+/// The next message, or `None` once the other end has closed.
+fn read_message(stream: &mut UnixStream) -> Option<Vec<u8>> {
+    let mut length = [0; 4];
+    stream.read_exact(&mut length).ok()?;
+    let mut body = vec![0; usize::try_from(u32::from_be_bytes(length)).unwrap()];
+    stream.read_exact(&mut body).ok()?;
+    Some(body)
+}
+
+// An app built before `Call::LastConnected`, with the same version string (a build from the same
+// release): it says hello, lists no device, and drops the connection on a call it cannot read, as
+// `wire::read_request` refuses an unknown variant. The coordinator's wording, 2026-12-06.
+#[test]
+fn shortcut_connect_against_an_older_app_says_so() {
+    let env = Env::new();
+    let app = env.socket();
+    app.set_nonblocking(true).unwrap();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = Arc::clone(&done);
+    let older = std::thread::spawn(move || {
+        // Every connection dcx makes, until it has ended.
+        while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+            let mut stream = match app.accept() {
+                Ok((stream, _)) => stream,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    continue;
+                }
+                Err(e) => panic!("{e}"),
+            };
+            stream.set_nonblocking(false).unwrap();
+            if read_message(&mut stream).is_none() {
+                continue;
+            }
+            // The workspace's crates share one version (dc-cli's, here, is dcx's and dc-api's).
+            let hello = format!("{{\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION"));
+            send_message(&mut stream, &hello);
+            send_message(&mut stream, r#"{"Listed":{"Ok":null}}"#);
+            // A call it cannot read, or the end of the connection: either way, it drops it.
+            let _ = read_message(&mut stream);
+        }
+    });
+    let (code, out, err) = env.run_without_sound(&["shortcut", "connect"]);
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    older.join().unwrap();
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "The running Device Center is older than this dcx and cannot answer this. Update it, or \
+         quit it and try again. Nothing changed.\n"
+    );
 }

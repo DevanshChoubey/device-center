@@ -24,8 +24,9 @@ dc-transport.workspace = true
 blake3 = { version = "1", default-features = false, features = ["pure"] }
 # The device-id key.
 getrandom = "0.4"
-# `dc_api::desktop`: tray icon, notifications, open at login. Only the app turns it on (feature
-# `desktop`), so `dcx` links none of it.
+# `dc_api::desktop`: tray icon, notifications, open at login, the default output and the headset
+# microphone (feature `desktop`). The app turns it on; `dcx` too, for `dcx shortcut`, which uses
+# only the default output and the microphone.
 dc-desktop = { path = "../dc-desktop", optional = true }
 
 # The local connection of `dcx` to the running app: a Unix socket or a Windows named pipe, no

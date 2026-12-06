@@ -1813,7 +1813,7 @@ function fSettings() {
   const own = x => '<span class="row-actions">' + keys(x) + fbtn("Change…", "keys::record:") + "</span>";
   const right = (i) => k === "ownset" ? own(A[i][1]) : k === "words" ? (i === 2 ? keys(["Set by your desktop"]) : keys(A[i][1])) : (k === "twice" || k === "failed") ? (i === 1 ? fbtn("Set…", "keys::record:") : own(A[i][1])) :
     (k === "used" || k === "taken") && i !== 1 ? own(A[i][1]) : k === "set" ? keys(A[i][1]) : k === "record" || k === "used" || k === "taken" ? (k === "record" && i === 1 ? '<span class="row-actions"><span class="f-busy">Press the keys…</span>' + fbtn("Cancel", "keys::own:") + "</span>" : fbtn("Set…", "keys::record:")) : k === "own" ? fbtn("Set…", "keys::record:") : none;
-  const rows = k === "os" ? [fr("Shortcuts", "This desktop does not offer global shortcuts to apps. In its keyboard settings, you can bind a dcx command for one device, such as dcx connect followed by the device's name.", fdash)] : [
+  const rows = k === "os" ? [fr("Shortcuts", "This desktop does not offer global shortcuts to apps. In its keyboard settings, you can bind these commands instead: dcx shortcut next-mode, dcx shortcut mute and dcx shortcut connect.", fdash)] : [
     ...A.map((a, i) => fr(a[0], k === "used" && i === 1 ? "Ctrl Alt M is already used by another app. Nothing was set." : k === "taken" && i === 1 ? "The system did not accept Ctrl Alt M. Nothing was set." : R[k] && i === 1 ? R[k] : "", right(i))),
     k === "wait" && fwait("Waiting for your desktop. Choose the keys in its window."),
     k === "refused" && ferr("Your desktop did not set any keys.", "keys:wait:set:refused"),

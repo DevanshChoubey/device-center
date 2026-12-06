@@ -18,7 +18,8 @@ use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
 // derived-doc: design/mock/index.html `fSettings` (approved 2026-12-05); `keys-taken`, `keys-ownset`, `keys-setfail`, `keys-words`,
 // `keys-twice`, `keys-forget`, "Change…" on Windows and macOS and the desktop's own words
-// proposed in G122.
+// proposed in G122; `keys-os` naming the `dcx shortcut` commands approved by the coordinator
+// 2026-12-06.
 /// The group's title.
 pub const SHORTCUTS: &str = "Shortcuts";
 /// The line under the group.
@@ -27,8 +28,8 @@ pub const FOOT: &str = "Shortcuts act on the headphones this computer plays to. 
                         notification says so.";
 /// `keys-os`.
 pub const NOT_OFFERED: &str = "This desktop does not offer global shortcuts to apps. In its \
-                               keyboard settings, you can bind a dcx command for one device, \
-                               such as dcx connect followed by the device's name.";
+                               keyboard settings, you can bind these commands instead: dcx \
+                               shortcut next-mode, dcx shortcut mute and dcx shortcut connect.";
 /// What a row with no keys shows.
 pub const NOT_SET: &str = "Not set";
 /// The Keys row (Linux).

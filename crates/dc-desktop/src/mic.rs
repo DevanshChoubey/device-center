@@ -138,7 +138,7 @@ pub trait Microphones: Send {
 }
 
 /// This system's microphone backend: WirePlumber on Linux, Core Audio on Windows and macOS.
-/// Nothing is asked of the system here. Called only by the app's run path.
+/// Nothing is asked of the system here. Called by the app's run path and by `dcx shortcut`.
 #[must_use]
 pub fn for_this_system(ids: DeviceIds) -> Option<Box<dyn Microphones>> {
     #[cfg(target_os = "linux")]

@@ -104,6 +104,14 @@ pub(crate) enum Command {
         /// Id prefix (at least 4 hex characters, see `dcx scan`) or exact name.
         device: String,
     },
+    /// Do what one of the app's global shortcuts does, for a desktop that offers apps none: bind
+    /// this command in its keyboard settings. The target is the headphones this computer plays to.
+    /// Connect, when sound plays to none, uses the headphones Device Center used last while it is
+    /// running.
+    Shortcut {
+        /// Which shortcut.
+        action: ShortcutArg,
+    },
     /// Like watch, and write every frame in both directions to a fixture file.
     Record {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
@@ -112,6 +120,29 @@ pub(crate) enum Command {
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
+}
+
+/// One of the app's global shortcuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ShortcutArg {
+    /// The next listening mode of the headphones.
+    NextMode,
+    /// Mute or unmute their microphone.
+    Mute,
+    /// Disconnect them, or connect the headphones Device Center used last.
+    Connect,
+}
+
+impl ShortcutArg {
+    /// The shortcut it stands for.
+    pub(crate) fn action(self) -> dc_api::desktop::shortcuts::Action {
+        use dc_api::desktop::shortcuts::Action;
+        match self {
+            Self::NextMode => Action::NextMode,
+            Self::Mute => Action::Mute,
+            Self::Connect => Action::Connect,
+        }
+    }
 }
 
 /// A setting to change.

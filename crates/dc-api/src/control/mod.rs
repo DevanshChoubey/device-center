@@ -44,6 +44,13 @@ pub use place::{Listener, claim, claim_in};
 /// there; whoever asked stops waiting after a short time.
 pub type Show = std::sync::Arc<dyn Fn(tokio::sync::oneshot::Sender<()>) + Send + Sync>;
 
+/// The headphones the app kept as last connected through it, from before this run (its settings
+/// file). The app's answer to `dcx shortcut connect` is
+/// [`last_headphones`](crate::last_headphones) of the manager's
+/// [`last_connected`](crate::DeviceManager::last_connected) and this: the choice its own Connect
+/// key makes.
+pub type Kept = std::sync::Arc<dyn Fn() -> Option<dc_core::DeviceId> + Send + Sync>;
+
 /// Asking a running app failed. `dcx` then reports it and does not go around the app.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ControlError {

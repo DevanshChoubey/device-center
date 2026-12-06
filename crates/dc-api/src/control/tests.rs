@@ -395,3 +395,26 @@ fn an_app_that_does_not_answer_or_is_another_version_is_an_error() {
     assert_eq!(old, ControlError::OtherVersion { app });
     drop(answer.join().unwrap());
 }
+
+// derived-doc: coordinator ruling 2026-12-06 (dcx shortcut): the running app answers with the
+// choice its own Connect key uses, `last_headphones(manager.last_connected, kept)`. Here no
+// connect was asked for through the manager, so the kept id is the answer.
+#[test]
+fn a_client_gets_the_headphones_the_app_kept() {
+    let base = base();
+    let manager = manager();
+    let kept = DeviceId::from_bytes([9; 16]);
+    manager.serve_with(listen(base.path()), unseen(), Arc::new(move || Some(kept)));
+    let client = Client::find_in(base.path(), quiet()).unwrap().unwrap();
+    client.listed().wait().unwrap();
+    assert_eq!(manager.last_connected(), None);
+    assert_eq!(client.last_connected().wait(), Ok(Some(kept)));
+}
+
+#[test]
+fn an_app_that_keeps_nothing_answers_none() {
+    let base = base();
+    let (manager, client) = app(base.path());
+    assert_eq!(manager.last_connected(), None);
+    assert_eq!(client.last_connected().wait(), Ok(None));
+}

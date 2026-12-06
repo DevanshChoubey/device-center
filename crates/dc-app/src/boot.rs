@@ -6,22 +6,46 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use dc_api::control::{Listener, Show};
+use dc_api::control::{Kept, Listener, Show};
 use dc_api::{DeviceManager, ManagerConfig, Repaint, load_or_create_id_key};
-use dc_core::Clock;
+use dc_core::{Clock, DeviceId};
 
 /// The device-id key of a replayed session. Replay never touches the data directory, so ids
 /// come from this fixed key and the same fixture always shows the same ids.
 pub const REPLAY_ID_KEY: [u8; 32] = [0; 32];
 
+/// The headphones the app keeps as used last (`Prefs::last_connected`), shared with the local
+/// connection: its answer to `dcx shortcut connect` is the choice the app's own Connect key makes
+/// (`dc_api::last_headphones` of the manager's value and this one).
+#[derive(Debug, Clone, Default)]
+pub struct KeptLast(Arc<Mutex<Option<DeviceId>>>);
+
+impl KeptLast {
+    /// Holding `kept`, as read from the settings file.
+    pub fn new(kept: Option<DeviceId>) -> Self {
+        Self(Arc::new(Mutex::new(kept)))
+    }
+
+    /// Keeps `last` (the core, each time the settings file's value is set).
+    pub fn set(&self, last: Option<DeviceId>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = last;
+    }
+
+    /// What the local connection reads.
+    pub fn reader(&self) -> Kept {
+        let cell = Arc::clone(&self.0);
+        Arc::new(move || *cell.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
 /// Where the devices come from.
 pub enum Source {
     /// The operating system's Bluetooth stack. With a listener, `dcx` can ask this app; the
-    /// callback brings the window to the front.
-    System(Option<(Listener, Show)>),
+    /// callback brings the window to the front, and `Kept` is the headphones kept as used last.
+    System(Option<(Listener, Show, Kept)>),
     /// Recorded sessions, one fixture file per device.
     #[cfg(feature = "replay")]
     Replay(Vec<PathBuf>),
@@ -128,8 +152,8 @@ fn build(
             // to use Bluetooth itself.
             let manager = DeviceManager::start_system(clock, repaint, ManagerConfig::new(key))
                 .map_err(|e| format!("device-center could not start: {e}"))?;
-            if let Some((listener, show)) = control {
-                manager.serve(listener, show);
+            if let Some((listener, show, kept)) = control {
+                manager.serve_with(listener, show, kept);
             }
             Ok(manager)
         }

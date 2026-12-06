@@ -15,6 +15,13 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   "Confirmed" only after the headphones, the sound system or the system confirmed it. A press whose target is not
   clear changes nothing and says so. Ringing, forgetting and other sensitive actions cannot be bound.
 
+- `dcx shortcut next-mode`, `dcx shortcut mute` and `dcx shortcut connect`, on Linux, Windows and macOS (not
+  checked on a real device): each does what the app's global shortcut does, for a desktop that offers apps none,
+  where you bind the commands in its own keyboard settings; Settings › Shortcuts now names them there. Connect, when
+  sound plays to no headphones, uses the headphones Device Center used last while it is running. Each prints
+  "Confirmed" only after the headphones, the sound system or the system confirmed the change, and exits 1 when
+  nothing changed and 3 when the change was not confirmed.
+
 - Connection page with the sound codec, on Linux: the codec the headset uses for music (LDAC, AAC, SBC…), the ones
   both the headset and this computer offer, and a switch between them through PipeWire's WirePlumber. A switch shows
   only once the sound system reads the new codec back, and is refused during a call, when the link uses call quality.
