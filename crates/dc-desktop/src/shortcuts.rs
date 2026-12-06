@@ -1,0 +1,439 @@
+//! Global shortcuts (feature 8; design/mock/index.html `fSettings`, scenes `keys`…`keys-forget`,
+//! gap G122): keys that work while another app has the focus, for three actions only.
+//!
+//! - Linux: the desktop's `GlobalShortcuts` portal (`portal`). The desktop asks the user for the
+//!   keys in its own window and may change them, so what it returns is what is shown
+//!   ([`Style::Desktop`]). A desktop without the portal answers [`ShortcutError::NotOffered`].
+//! - Windows: `RegisterHotKey` on a thread of its own (`dc-desktop-windows`).
+//! - macOS: Carbon `RegisterEventHotKey` on the main thread, behind a proxy
+//!   ([`main_thread_keys`]). No Accessibility permission is asked for.
+//!
+//! On Windows and macOS the app records the keys ([`Style::Own`]) and the system accepts or
+//! refuses them: only Windows says when another app holds them ([`ShortcutError::Used`]); macOS
+//! only says it did not accept them ([`ShortcutError::NotAccepted`]).
+//!
+//! Sensitive actions (ring, forget, reset, firmware, safety features) are not an [`Action`], so
+//! they can never be bound. A backend runs its blocking work off the caller's thread and answers
+//! through a [`ShortcutSink`].
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::DesktopError;
+
+#[cfg(target_os = "macos")]
+mod carbon;
+mod main_thread;
+mod own;
+#[cfg(target_os = "linux")]
+mod portal;
+#[cfg(windows)]
+mod windows;
+
+pub use main_thread::{KEYS_WAIT, MainHotKeys, MainKeys, MainKeysProxy, main_thread_keys};
+pub use own::{NativeHotKeys, OwnKeys, PressFn};
+#[cfg(target_os = "linux")]
+pub use portal::Portal;
+
+/// What a shortcut does. Only these three: nothing sensitive can be bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Action {
+    /// Next listening mode of the headphones this computer plays to.
+    NextMode,
+    /// Mute or unmute their microphone.
+    Mute,
+    /// Disconnect them, or connect the ones used last.
+    Connect,
+}
+
+impl Action {
+    /// Every action, in the order Settings lists them.
+    pub const ALL: [Action; 3] = [Action::NextMode, Action::Mute, Action::Connect];
+
+    /// Its stable name: the portal's shortcut id and the settings file's key.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Action::NextMode => "next-mode",
+            Action::Mute => "mute",
+            Action::Connect => "connect",
+        }
+    }
+
+    /// The action named `id`.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.id() == id)
+    }
+
+    /// What Settings and the desktop's window call it (the mock's row titles).
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Action::NextMode => "Next listening mode",
+            Action::Mute => "Mute or unmute the microphone",
+            Action::Connect => "Connect or disconnect headphones",
+        }
+    }
+
+    /// The number a hot key of this action is registered under (1, 2, 3).
+    #[must_use]
+    pub fn number(self) -> u32 {
+        match self {
+            Action::NextMode => 1,
+            Action::Mute => 2,
+            Action::Connect => 3,
+        }
+    }
+
+    /// The action registered under `number`.
+    #[must_use]
+    pub fn from_number(number: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.number() == number)
+    }
+
+    /// The keys the app suggests (the mock's): Ctrl Alt N, M and H.
+    #[must_use]
+    pub fn suggested(self) -> Keys {
+        let letter = match self {
+            Action::NextMode => b'N',
+            Action::Mute => b'M',
+            Action::Connect => b'H',
+        };
+        Keys {
+            mods: Mods {
+                ctrl: true,
+                alt: true,
+                shift: false,
+                logo: false,
+            },
+            key: Key::Letter(letter),
+        }
+    }
+}
+
+/// The modifier keys held with a shortcut. `logo` is Windows' Win key, the Mac's Command key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[expect(clippy::struct_excessive_bools, reason = "four independent keys")]
+pub struct Mods {
+    /// Control.
+    pub ctrl: bool,
+    /// Alt (Option on a Mac).
+    pub alt: bool,
+    /// Shift.
+    pub shift: bool,
+    /// Win or Command.
+    pub logo: bool,
+}
+
+/// The key pressed with the modifiers. Only keys every keyboard layout has in the same place
+/// are offered: letters, digits and F1 to F12.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Key {
+    /// `b'A'` to `b'Z'`.
+    Letter(u8),
+    /// `b'0'` to `b'9'`.
+    Digit(u8),
+    /// F1 to F12, by number.
+    Function(u8),
+}
+
+impl Key {
+    /// Whether it is one of the keys offered.
+    #[must_use]
+    pub fn valid(self) -> bool {
+        match self {
+            Key::Letter(c) => c.is_ascii_uppercase(),
+            Key::Digit(c) => c.is_ascii_digit(),
+            Key::Function(n) => (1..=12).contains(&n),
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Key::Letter(c) | Key::Digit(c) => char::from(c).to_string(),
+            Key::Function(n) => format!("F{n}"),
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let upper = text.to_ascii_uppercase();
+        let key = match upper.as_bytes() {
+            [c] if c.is_ascii_uppercase() => Key::Letter(*c),
+            [c] if c.is_ascii_digit() => Key::Digit(*c),
+            [b'F', rest @ ..] if !rest.is_empty() => {
+                Key::Function(std::str::from_utf8(rest).ok()?.parse().ok()?)
+            }
+            _ => return None,
+        };
+        key.valid().then_some(key)
+    }
+}
+
+/// A shortcut the app records (Windows, macOS): modifiers and a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Keys {
+    /// The modifiers.
+    pub mods: Mods,
+    /// The key.
+    pub key: Key,
+}
+
+impl Keys {
+    /// `mods` with `key`, when they make a shortcut: a key offered, with Control, Alt or the
+    /// logo key (Shift alone would take a letter from typing).
+    #[must_use]
+    pub fn new(mods: Mods, key: Key) -> Option<Self> {
+        (key.valid() && (mods.ctrl || mods.alt || mods.logo)).then_some(Self { mods, key })
+    }
+
+    /// The keys as Settings draws them, one label per key: `["Ctrl", "Alt", "N"]`.
+    #[must_use]
+    pub fn labels(self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.mods.ctrl {
+            out.push("Ctrl".to_owned());
+        }
+        if self.mods.alt {
+            out.push(ALT.to_owned());
+        }
+        if self.mods.shift {
+            out.push("Shift".to_owned());
+        }
+        if self.mods.logo {
+            out.push(LOGO.to_owned());
+        }
+        out.push(self.key.label());
+        out
+    }
+
+    /// The keys as the settings file keeps them: `ctrl+alt+n`.
+    #[must_use]
+    pub fn to_text(self) -> String {
+        let mut out = Vec::new();
+        for (on, name) in [
+            (self.mods.ctrl, "ctrl"),
+            (self.mods.alt, "alt"),
+            (self.mods.shift, "shift"),
+            (self.mods.logo, "logo"),
+        ] {
+            if on {
+                out.push(name.to_owned());
+            }
+        }
+        out.push(self.key.label().to_ascii_lowercase());
+        out.join("+")
+    }
+
+    /// Reads [`Keys::to_text`]; anything else is `None`.
+    #[must_use]
+    pub fn from_text(text: &str) -> Option<Self> {
+        let mut mods = Mods::default();
+        let mut parts: Vec<&str> = text.trim().split('+').collect();
+        let key = Key::parse(parts.pop()?)?;
+        for part in parts {
+            let flag = match part {
+                "ctrl" => &mut mods.ctrl,
+                "alt" => &mut mods.alt,
+                "shift" => &mut mods.shift,
+                "logo" => &mut mods.logo,
+                _ => return None,
+            };
+            if *flag {
+                return None;
+            }
+            *flag = true;
+        }
+        Self::new(mods, key)
+    }
+}
+
+#[cfg(target_os = "macos")]
+const ALT: &str = "Option";
+#[cfg(not(target_os = "macos"))]
+const ALT: &str = "Alt";
+#[cfg(target_os = "macos")]
+const LOGO: &str = "Cmd";
+#[cfg(windows)]
+const LOGO: &str = "Win";
+#[cfg(not(any(windows, target_os = "macos")))]
+const LOGO: &str = "Super";
+
+/// What a shortcut is bound to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trigger {
+    /// Keys the app recorded and the system accepted (Windows, macOS).
+    Keys(Keys),
+    /// The desktop's own words for the keys it chose (Linux), shown as they are.
+    Desktop(String),
+}
+
+/// Who chooses the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    /// The desktop, in its own window (Linux).
+    Desktop,
+    /// The app records them and the system accepts them (Windows, macOS).
+    Own,
+}
+
+/// The shortcuts in force, as the system reports them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bound {
+    /// Who chooses the keys.
+    pub style: Style,
+    /// Each bound action's keys; an action left out has none.
+    pub triggers: BTreeMap<Action, Trigger>,
+    /// The desktop cannot tell this app apart between starts, so it may forget the keys when
+    /// the app quits (`keys-forget`).
+    pub may_forget: bool,
+}
+
+impl Bound {
+    /// Nothing bound yet.
+    #[must_use]
+    pub fn none(style: Style) -> Self {
+        Self {
+            style,
+            triggers: BTreeMap::new(),
+            may_forget: false,
+        }
+    }
+}
+
+/// Why shortcuts were not set.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ShortcutError {
+    /// This desktop does not offer global shortcuts to apps (`keys-os`).
+    #[error("this desktop does not offer global shortcuts to apps")]
+    NotOffered,
+    /// Another app holds these keys (Windows says so; `keys-used`).
+    #[error("another app already uses these keys")]
+    Used,
+    /// The system did not accept the keys, and does not say why (macOS; `keys-taken`).
+    #[error("the system did not accept these keys")]
+    NotAccepted,
+    /// Another of this app's shortcuts already has these keys (`keys-twice`).
+    #[error("another shortcut of this app has these keys")]
+    Twice,
+    /// The desktop's window was closed without setting keys (`keys-refused`).
+    #[error("the desktop did not set any keys")]
+    Dismissed,
+    /// The desktop or the system failed.
+    #[error(transparent)]
+    Desktop(#[from] DesktopError),
+}
+
+/// What the app asks of the shortcuts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortcutRequest {
+    /// Ask the desktop to choose the keys, in its window (Linux).
+    Choose {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+    },
+    /// Bind `action` to `keys`, or unbind it (`None`) (Windows, macOS).
+    Set {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// The action.
+        action: Action,
+        /// The keys, or none.
+        keys: Option<Keys>,
+    },
+}
+
+impl ShortcutRequest {
+    /// The request's number.
+    #[must_use]
+    pub fn request(self) -> u64 {
+        match self {
+            ShortcutRequest::Choose { request } | ShortcutRequest::Set { request, .. } => request,
+        }
+    }
+}
+
+/// What the shortcuts report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutEvent {
+    /// Started: what is bound now, or why there are no shortcuts. Sent once.
+    Ready(Result<Bound, ShortcutError>),
+    /// The answer to a [`ShortcutRequest`]: what is bound now, or why the change did not take.
+    Answer {
+        /// The request's number.
+        request: u64,
+        /// What is bound after it, or why it did not take.
+        result: Result<Bound, ShortcutError>,
+    },
+    /// A shortcut was pressed.
+    Pressed(Action),
+}
+
+/// Where a backend reports. A [`ShortcutEvent::Pressed`] never blocks (it may come from the
+/// main thread); the other events may wait for room, so they are sent only from threads that
+/// may wait.
+pub type ShortcutSink = Arc<dyn Fn(ShortcutEvent) + Send + Sync>;
+
+/// One way to have global shortcuts. Blocking work happens on the backend's own thread, or on
+/// the desktop thread that calls it, never on the app's UI thread.
+pub trait ShortcutBackend: Send {
+    /// Starts, and reports [`ShortcutEvent::Ready`] to `sink`, with every later event.
+    fn start(&mut self, sink: ShortcutSink);
+
+    /// Asks for a change, answered with [`ShortcutEvent::Answer`].
+    fn ask(&mut self, request: ShortcutRequest);
+
+    /// Takes every shortcut away.
+    fn stop(&mut self);
+}
+
+/// This system's shortcuts: the portal on Linux, hot keys on Windows; on macOS the given
+/// `main` proxy to the main thread (from [`main_thread_keys`]). Nothing is asked of the system
+/// here.
+#[must_use]
+pub fn for_this_system(main: Option<MainKeysProxy>) -> Option<Box<dyn ShortcutBackend>> {
+    #[cfg(target_os = "linux")]
+    {
+        drop(main);
+        Some(Box::new(Portal::new()))
+    }
+    #[cfg(windows)]
+    {
+        drop(main);
+        Some(Box::new(OwnKeys::new(windows::WindowsHotKeys::default())))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        main.map(|proxy| Box::new(OwnKeys::new(proxy)) as Box<dyn ShortcutBackend>)
+    }
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    {
+        drop(main);
+        None
+    }
+}
+
+/// The main-thread end of the macOS shortcuts and the proxy the desktop thread uses; `None`
+/// elsewhere. `wake` gets the main thread's loop to call [`MainKeys::pump`].
+#[must_use]
+pub fn main_thread_for_this_system(
+    wake: crate::service::Wake,
+) -> (Option<MainKeysProxy>, Option<MainKeys>) {
+    #[cfg(target_os = "macos")]
+    {
+        let (proxy, host) = main_thread_keys(
+            Box::new(|| Box::new(carbon::CarbonHotKeys::default()) as Box<dyn MainHotKeys>),
+            wake,
+            KEYS_WAIT,
+        );
+        (Some(proxy), Some(host))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        drop(wake);
+        (None, None)
+    }
+}
+
+#[cfg(test)]
+mod tests;

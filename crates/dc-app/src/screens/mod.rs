@@ -88,6 +88,7 @@ pub mod home;
 pub mod microphone;
 mod rail;
 pub mod settings;
+pub mod settings_keys;
 pub mod shell;
 mod sidebar;
 pub mod sub;
@@ -145,6 +146,24 @@ pub enum Intent {
     /// Ask the OS to disconnect the device (the Disconnect row, or Try again after a disconnect
     /// that failed). It stays paired, so nothing is asked first (NOTES.md, New features).
     Disconnect(DeviceId),
+    /// A change of the shortcuts' keys (Settings, Shortcuts).
+    Keys(KeysIntent),
+}
+
+/// What the Shortcuts group of Settings asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeysIntent {
+    /// Ask the desktop to choose the shortcuts' keys in its window (Linux).
+    Choose,
+    /// Start recording the keys of a shortcut (Windows, macOS).
+    Record(dc_api::desktop::shortcuts::Action),
+    /// Stop recording keys, setting nothing.
+    CancelRecord,
+    /// The keys recorded for a shortcut: the system accepts or refuses them.
+    Set(
+        dc_api::desktop::shortcuts::Action,
+        dc_api::desktop::shortcuts::Keys,
+    ),
 }
 
 /// Draws a link or status banner of device `id`, with its buttons; returns the intent a clicked

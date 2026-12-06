@@ -286,15 +286,17 @@ impl AppCore {
         let mut changed = self.poll_boot();
         changed |= self.drain_events();
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
-        changed |= !self.writes.poll().is_empty();
+        let writes = self.writes.poll();
+        changed |= !writes.is_empty();
         changed |= !self.forgets.poll().is_empty();
-        changed |= !self.link_requests.poll().is_empty();
+        let links = self.link_requests.poll();
+        changed |= !links.is_empty();
         let add_wake = self.add.poll(self.clock.now());
         let bluetooth_changed = self.bluetooth.poll();
         if changed {
             self.refresh();
         }
-        let desktop_changed = self.tick_desktop(changed);
+        let desktop_changed = self.tick_desktop(changed) | self.tick_shortcuts(&writes, &links);
         let mut repaint_after = self.repaint_after(add_wake);
         if self.bluetooth.waiting() {
             // Hear the worker's answer within a few frames; it ends when the answer comes.
@@ -354,6 +356,91 @@ impl AppCore {
             self.desktop.sync_tray(prefs.tray, items, now);
         }
         changed
+    }
+
+    /// The shortcuts' part of a tick: carries presses on (a change for one is made here, where
+    /// the writes and link requests are), keeps the keys the system accepted and the headphones
+    /// last connected through the app, and puts saved keys back once the system is ready.
+    fn tick_shortcuts(
+        &mut self,
+        writes: &[(DeviceId, Result<dc_api::WriteOutcome, ApiError>)],
+        links: &[DeviceId],
+    ) -> bool {
+        let now = Instant::now();
+        let prefs = self.settings.prefs();
+        let recorded = self
+            .manager
+            .as_ref()
+            .and_then(DeviceManager::last_connected);
+        let last =
+            crate::desktop::press::last_headphones(recorded, prefs.last_connected, &self.devices);
+        if last != prefs.last_connected {
+            self.settings.update(|p| p.last_connected = last);
+        }
+        self.desktop.restore_keys(prefs.keys);
+        if let Some(keys) = self.desktop.take_keys_to_save() {
+            self.settings.update(|p| p.keys = keys);
+        }
+        if self.closing.is_some() {
+            return false;
+        }
+        let mics = self.tray_mics(now);
+        let facts = Facts {
+            devices: &self.devices,
+            write_pending: &|id| self.writes.pending(id),
+            link_request: &|id| self.link_requests.of(id),
+            mic: &|id| mics.get(&id).copied(),
+        };
+        let world = crate::desktop::shortcuts::World {
+            facts: &facts,
+            last,
+            writes,
+            links,
+        };
+        let act = self.desktop.step_shortcuts(&world, now);
+        match act {
+            Some(crate::desktop::shortcuts::Act::Write(id, setting)) => {
+                self.request_write(id, setting)
+            }
+            Some(crate::desktop::shortcuts::Act::Link(id, connect)) => {
+                self.request_link(id, connect)
+            }
+            None => false,
+        }
+    }
+
+    /// Asks the desktop to choose the shortcuts' keys (Linux), from Settings.
+    pub(crate) fn choose_keys(&mut self) {
+        self.desktop.choose_keys();
+    }
+
+    /// Starts recording keys for `action` (Windows, macOS), from Settings.
+    pub(crate) fn record_keys(&mut self, action: dc_api::desktop::shortcuts::Action) {
+        self.desktop.record_keys(action);
+    }
+
+    /// Stops recording keys, from Settings.
+    pub(crate) fn cancel_record(&mut self) {
+        self.desktop.cancel_record();
+    }
+
+    /// The keys recorded for `action` (Windows, macOS): asks the system to bind them.
+    pub(crate) fn set_keys(
+        &mut self,
+        action: dc_api::desktop::shortcuts::Action,
+        keys: Option<dc_api::desktop::shortcuts::Keys>,
+    ) {
+        self.desktop.set_keys(action, keys);
+    }
+
+    /// What the Shortcuts group of Settings shows.
+    pub fn keys_view(&self) -> crate::desktop::shortcuts::KeysView {
+        self.desktop.keys_view()
+    }
+
+    /// The action whose keys the window records, if any.
+    pub fn recording_keys(&self) -> Option<dc_api::desktop::shortcuts::Action> {
+        self.desktop.recording_keys()
     }
 
     /// Acts on the tray's clicks, checked against the devices as they are now.

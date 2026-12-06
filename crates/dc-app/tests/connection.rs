@@ -89,7 +89,9 @@ fn switches(remote: &Remote) -> Vec<(u64, DeviceId, Offer)> {
             | Command::ShowTray(_)
             | Command::HideTray
             | Command::SetLogin(_)
-            | Command::Players(_) => None,
+            | Command::Players(_)
+            | Command::Shortcuts(_)
+            | Command::Output { .. } => None,
         })
         .collect()
 }

@@ -102,7 +102,9 @@ fn script(remote: Remote) -> Script {
                     | Command::SetLogin(_)
                     | Command::Players(_)
                     | Command::Mic(_)
-                    | Command::Codec(_) => {}
+                    | Command::Codec(_)
+                    | Command::Shortcuts(_)
+                    | Command::Output { .. } => {}
                 }
             }
             if quit_asked.try_recv().is_ok() {
@@ -118,7 +120,9 @@ fn script(remote: Remote) -> Script {
                     | Command::SetLogin(_)
                     | Command::Players(_)
                     | Command::Mic(_)
-                    | Command::Codec(_) => None,
+                    | Command::Codec(_)
+                    | Command::Shortcuts(_)
+                    | Command::Output { .. } => None,
                 });
                 remote.emit(Event::TrayEvent(TrayEvent::Action(quit.unwrap())));
             }
@@ -271,7 +275,9 @@ fn quit_from_the_tray_with_no_window_ends_the_stretch() {
             | Command::SetLogin(_)
             | Command::Players(_)
             | Command::Mic(_)
-            | Command::Codec(_) => None,
+            | Command::Codec(_)
+            | Command::Shortcuts(_)
+            | Command::Output { .. } => None,
         })
         .unwrap();
     remote.emit(Event::TrayEvent(TrayEvent::Action(quit)));
@@ -321,7 +327,9 @@ fn an_earbud_coming_out_with_no_window_pauses_notifies_and_resumes() {
         | Command::HideTray
         | Command::SetLogin(_)
         | Command::Mic(_)
-        | Command::Codec(_) => None,
+        | Command::Codec(_)
+        | Command::Shortcuts(_)
+        | Command::Output { .. } => None,
     }
     .unwrap();
     let player = PlayerToken::from_number(1);

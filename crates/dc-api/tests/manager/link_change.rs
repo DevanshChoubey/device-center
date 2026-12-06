@@ -487,3 +487,36 @@ async fn a_replayed_device_disconnects_and_connects_while_frames_are_recorded() 
     );
     h.first("connected", connected).await;
 }
+
+// Coordinator ruling 2026-12-06 (Shortcuts, point 3): the headphones used last are the ones a
+// connect the OS confirmed was asked for; a device seen connected, an unconfirmed connect and a
+// disconnect leave it as it was.
+#[tokio::test(start_paused = true)]
+async fn only_a_confirmed_connect_makes_a_device_the_one_used_last() {
+    let t = scripted();
+    t.inner.set_connected(false);
+    let mut h = start(t.clone());
+    let s = h.until("listed", |d| d.len() == 1).await.remove(0);
+    assert_eq!(h.manager().last_connected(), None);
+    let unconfirmed = h.manager().connect(&s.id);
+    asked(&t).await;
+    sleep(Duration::from_secs(31)).await;
+    assert!(answer(&unconfirmed).await.is_err());
+    assert_eq!(h.manager().last_connected(), None);
+    // Connected by someone else: seen, not asked for here.
+    os_reports(&t, true).await;
+    h.first("init", init_done).await;
+    assert_eq!(h.manager().last_connected(), None);
+    let off = h.manager().disconnect(&s.id);
+    // The request reaches the transport before the OS reports.
+    sleep(Duration::from_secs(1)).await;
+    os_reports(&t, false).await;
+    assert_eq!(answer(&off).await, Ok(LinkChange::Changed));
+    assert_eq!(h.manager().last_connected(), None);
+    let on = h.manager().connect(&s.id);
+    sleep(Duration::from_secs(1)).await;
+    os_reports(&t, true).await;
+    assert_eq!(answer(&on).await, Ok(LinkChange::Changed));
+    assert_eq!(h.manager().last_connected(), Some(s.id));
+    assert_eq!(t.link_calls().len(), 3);
+}

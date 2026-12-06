@@ -8,5 +8,7 @@
 
 mod audio;
 mod ffi;
+pub(crate) mod hotkey;
+pub(crate) mod output;
 
 pub use audio::{default_input, input_devices, set_default_input, set_mute};

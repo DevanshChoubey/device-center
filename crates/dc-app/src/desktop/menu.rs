@@ -162,7 +162,7 @@ fn modes(d: &DeviceSnapshot, facts: &Facts<'_>, actions: &mut Actions) -> Option
     })
 }
 
-fn is_pending(state: &WriteState<NcAsmSetting>) -> bool {
+pub(crate) fn is_pending(state: &WriteState<NcAsmSetting>) -> bool {
     match state {
         WriteState::Pending { .. } => true,
         WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => false,
@@ -170,7 +170,7 @@ fn is_pending(state: &WriteState<NcAsmSetting>) -> bool {
 }
 
 /// The device's listening state, when it is current on a link that answers.
-fn listening(d: &DeviceSnapshot) -> Option<&WriteState<NcAsmSetting>> {
+pub(crate) fn listening(d: &DeviceSnapshot) -> Option<&WriteState<NcAsmSetting>> {
     if d.listening_modes.is_empty() || !answering(d) {
         return None;
     }
@@ -220,7 +220,7 @@ fn is_fresh(freshness: Freshness) -> bool {
     }
 }
 
-fn is_up(d: &DeviceSnapshot) -> bool {
+pub(crate) fn is_up(d: &DeviceSnapshot) -> bool {
     match d.link {
         LinkState::Connected { .. } => true,
         LinkState::Connecting
@@ -238,7 +238,7 @@ fn answering(d: &DeviceSnapshot) -> bool {
         }
 }
 
-fn is_audio(d: &DeviceSnapshot) -> bool {
+pub(crate) fn is_audio(d: &DeviceSnapshot) -> bool {
     match d.class {
         Some(DeviceClass::Headphones | DeviceClass::Earbuds) => true,
         Some(
@@ -253,7 +253,7 @@ fn is_audio(d: &DeviceSnapshot) -> bool {
 }
 
 /// Connect can be clicked for a device that is not connected and not being connected.
-fn can_connect(d: &DeviceSnapshot, facts: &Facts<'_>) -> bool {
+pub(crate) fn can_connect(d: &DeviceSnapshot, facts: &Facts<'_>) -> bool {
     let idle = match d.link {
         LinkState::NotConnected { .. } | LinkState::Lost { .. } => true,
         LinkState::Connected { .. } | LinkState::Connecting | LinkState::Reconnecting { .. } => {

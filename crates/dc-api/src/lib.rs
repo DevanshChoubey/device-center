@@ -31,7 +31,9 @@ pub mod control;
 pub mod desktop {
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
-    pub use dc_desktop::{DesktopError, codec, login, mic, notify, player, service, tray};
+    pub use dc_desktop::{
+        DesktopError, codec, login, mic, notify, output, player, service, shortcuts, tray,
+    };
 
     /// The ids the microphone and codec backends name headsets by: the same ids the device manager gives
     /// them under `key` (see [`load_or_create_id_key`](crate::load_or_create_id_key)). The
