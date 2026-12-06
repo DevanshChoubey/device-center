@@ -1,6 +1,6 @@
 [package]
 name = "dc-cli"
-description = "dcx: the device-center command-line tool (list, status, set, watch, record, scan, pair)."
+description = "dcx: the device-center command-line tool (list, status, set, watch, record, scan, pair, shortcut)."
 version = "0.1.7"
 edition.workspace = true
 rust-version.workspace = true

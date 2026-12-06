@@ -187,6 +187,20 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   listening mode): the XM4's mode must not change, and the row says Ctrl Alt N is already set
   for another shortcut. Then "Change…" beside Next listening mode and press Ctrl Alt N again:
   nothing changes and the row keeps Ctrl Alt N.
+- **W-18 `dcx shortcut`** (`pending`: the whole row; that `dcx`, a console process, reads Core
+  Audio's default output and mutes the headset microphone as the app does). With the XM4 connected
+  and playing and the app running, in PowerShell (`echo $LASTEXITCODE` after each):
+  (1) `.\dcx.exe shortcut next-mode`: the XM4 changes mode; it prints "{name}: {mode}. Confirmed
+  by the headphones." and exits 0. (2) `.\dcx.exe shortcut mute`: "{name}: microphone muted.
+  Confirmed by the sound system.", exit 0, and the Sound settings show the headset microphone
+  muted; run it again to unmute. (3) `.\dcx.exe shortcut connect`: the XM4 disconnects, "{name}
+  disconnected. Confirmed by the system."; run it again: the app's choice, the XM4, connects.
+  (4) Set the default output to the laptop speakers; `.\dcx.exe shortcut next-mode`: "Not sure
+  which headphones: …Nothing changed.", exit 1, and the XM4 keeps its mode. (5) Quit the app,
+  keep the speakers as the output; `.\dcx.exe shortcut connect`: "No headphones to connect. …
+  Nothing changed.", exit 1. (6) Start the app; bind `dcx shortcut mute` to a key with Windows'
+  own means (a desktop shortcut's "Shortcut key" field) and press it: the microphone mutes.
+  Record how you bound it.
 
 ### macOS (Apple silicon, macOS 11 or later)
 
@@ -275,6 +289,12 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   the keys: expect "The system did not accept … Nothing was set." for keys it refuses, and
   record any keys it accepted that another app also uses (which then works). macOS must not ask
   for the Accessibility or Input Monitoring permission at any step; record it if it does.
+- **M-20 `dcx shortcut`** (`pending`: the whole row; that `dcx` reads Core Audio's default
+  output and mutes the headset microphone from Terminal as the app does). As W-18 (1) to (5), with
+  `~/bin/dcx` and `echo $?`. (6) Bind `~/bin/dcx shortcut mute` to keys with the system's own
+  means (a Shortcuts app shortcut that runs a shell script, given keys in its details) and press
+  them. Record any permission macOS asks for (Terminal or Shortcuts using the microphone, for
+  example) and whether the microphone muted.
 
 ### Linux (BlueZ)
 
@@ -314,6 +334,14 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
   names them. Then as W-16 (1) to (4). Quit and start the app: record whether the rows still
   show the keys and whether they work, and whether Settings says the desktop may forget them.
   On a desktop without the portal, Settings says this desktop does not offer global shortcuts.
+- **L-7 `dcx shortcut` on a desktop without the portal** (`pending`: the whole row; that `dcx`
+  reads PipeWire's default sink and changes the microphone through WirePlumber as the app does). On
+  a desktop that does not offer `GlobalShortcuts` (for example Xfce, or GNOME before 48), with the
+  XM4 connected and playing and the app running: Settings › Shortcuts says "This desktop does not
+  offer global shortcuts to apps. In its keyboard settings, you can bind these commands instead:
+  dcx shortcut next-mode, dcx shortcut mute and dcx shortcut connect." Then as W-18 (1) to (5),
+  with `dcx` and `echo $?`. (6) Bind the three commands in the desktop's own keyboard settings
+  (give `dcx` with its full path) and press each: each does what its command did.
 
 Report per step: pass or fail, the OS version, the XM4 firmware from `dcx status`, the date and
 the captured files.
