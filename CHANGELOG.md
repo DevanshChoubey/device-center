@@ -5,6 +5,14 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ## Unreleased
 
+### Added
+
+- Windows code signing, ready for SignPath Foundation's free signing for open-source projects: once
+  the project is accepted, `device-center.exe`, `dcx.exe` and the installer of every Windows
+  release are signed, after the maintainer approves each release
+  ([code signing policy](docs/code-signing-policy.md)). Until then Windows releases stay unsigned.
+  Both programs and the installer now carry their product name and version in their Properties.
+
 ### Fixed
 
 - The window could stop drawing and stop taking clicks after it sat behind other windows for a while

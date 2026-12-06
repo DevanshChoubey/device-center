@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "installer" (project device-center): the zip that the release
+     workflow uploads holds the Inno Setup installer at its root. It must carry the product name
+     device-center and the release's version (packaging/windows/device-center.iss). The programs
+     inside it were signed before it was built (binaries.xml). Keep this file and the copy in
+     SignPath the same (README.md here). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="device-center" product-version="${version}" file-version="${version}">
+      <include path="device-center-${version}-x86_64-pc-windows-msvc-setup.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

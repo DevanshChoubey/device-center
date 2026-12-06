@@ -52,5 +52,10 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 # Tests drive the manager on a paused current-thread runtime.
 tokio = { version = "1", default-features = false, features = ["sync", "rt", "time", "test-util"] }
 
+# The Windows version resource (build.rs): product name and version, which code signing checks.
+# Used only when building for Windows on Windows.
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 [lints]
 workspace = true

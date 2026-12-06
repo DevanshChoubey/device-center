@@ -2,8 +2,12 @@ name: release
 # A pushed tag v* builds five targets and creates a DRAFT GitHub release. Nothing here ever
 # publishes a release: the owner reviews the draft and publishes it by hand.
 # Each target gets an archive (.tar.gz; .zip on Windows) and an installer: a .deb on Linux, a .dmg
-# on macOS, an Inno Setup .exe on Windows (packaging/). Nothing is code-signed with a certificate
-# or notarized, and no secrets are used; the macOS app is signed ad hoc.
+# on macOS, an Inno Setup .exe on Windows (packaging/). The macOS app is signed ad hoc and not
+# notarized. Windows: on a pushed v* tag, and only once the SIGNPATH_API_TOKEN secret is set
+# (SignPath Foundation's free signing for open-source projects, docs/code-signing-policy.md),
+# device-center.exe, dcx.exe and the setup .exe are sent to SignPath, signed after the owner
+# approves the request there, and checked; without the secret, and on every pull request and
+# manual run, nothing is signed and no secret is read.
 # Pull requests that touch the crates, this file, the scripts, packaging/ or the manifests, and
 # manual runs, do the same build and packaging and keep the results as workflow artifacts only:
 # these are the test builds for the owner's hardware checks (docs/m3-hardware-checklist.md).
@@ -99,6 +103,14 @@ jobs:
       # Windows: `python3` can be the Microsoft Store stub; UTF-8 for the licence texts.
       PYTHON: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
       PYTHONUTF8: 1
+      # 'true' only for the Windows build of a pushed v* tag, once the SignPath token is set
+      # (packaging/windows/signpath/README.md). Everything else builds exactly as before.
+      SIGN_WINDOWS: ${{ startsWith(matrix.os, 'windows') && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && secrets.SIGNPATH_API_TOKEN != '' }}
+    # actions: read lets SignPath fetch the unsigned files this job uploads (its action passes the
+    # job's token); contents: read is the checkout.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -123,6 +135,60 @@ jobs:
           "$BIN_DIR/dcx$exe" --help
           "$BIN_DIR/device-center$exe" --version
           "$BIN_DIR/dcx$exe" --version
+      # Code signing checks the product name and version of every file it signs
+      # (packaging/windows/signpath/binaries.xml), so check them before anything is sent.
+      - name: Check the version resources (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($bin in 'device-center.exe', 'dcx.exe') {
+            $info = (Get-Item (Join-Path $env:BIN_DIR $bin)).VersionInfo
+            if ($info.ProductName -ne 'device-center') { throw "$bin has product name '$($info.ProductName)', not device-center" }
+            if ($info.ProductVersion -ne $env:VERSION) { throw "$bin has product version '$($info.ProductVersion)', not $env:VERSION" }
+            Write-Output "${bin}: $($info.ProductName) $($info.ProductVersion)"
+          }
+      - name: Gather the binaries to sign (Windows, SignPath)
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force unsigned-bin | Out-Null
+          Copy-Item (Join-Path $env:BIN_DIR 'device-center.exe'), (Join-Path $env:BIN_DIR 'dcx.exe') unsigned-bin/
+      - id: unsigned-bin
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows-binaries
+          path: unsigned-bin/*.exe
+          if-no-files-found: error
+          retention-days: 1
+      # Waits for the owner to approve the request in SignPath (every release is approved by hand).
+      - name: Sign the binaries (Windows, SignPath)
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: device-center
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: binaries
+          # The product version every signed file must carry (packaging/windows/signpath/*.xml).
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          github-artifact-id: ${{ steps.unsigned-bin.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-bin
+      - name: Check the signatures and use the signed binaries (Windows, SignPath)
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          foreach ($bin in 'device-center.exe', 'dcx.exe') {
+            $signed = Join-Path 'signed-bin' $bin
+            $sig = Get-AuthenticodeSignature $signed
+            if ($sig.Status -ne 'Valid') { throw "$bin from SignPath is not validly signed: $($sig.Status) $($sig.StatusMessage)" }
+            Write-Output "${bin}: signed by $($sig.SignerCertificate.Subject)"
+            Copy-Item -Force $signed (Join-Path $env:BIN_DIR $bin)
+          }
       - name: Check the cross-compiled binaries' architecture
         if: ${{ !matrix.native }}
         run: |
@@ -205,6 +271,55 @@ jobs:
         run: |
           $env:PATH = "$(Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6');$env:PATH"
           ./packaging/windows/package.ps1 -Version $env:VERSION -StageDir (Join-Path $env:RUNNER_TEMP 'stage') -OutDir dist
+      - name: Check the installer's version resource (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          $info = $setup.VersionInfo
+          if ($info.ProductName -ne 'device-center') { throw "$($setup.Name) has product name '$($info.ProductName)', not device-center" }
+          if ($info.ProductVersion -ne $env:VERSION) { throw "$($setup.Name) has product version '$($info.ProductVersion)', not $env:VERSION" }
+          Write-Output "$($setup.Name): $($info.ProductName) $($info.ProductVersion)"
+      - name: Gather the installer to sign (Windows, SignPath)
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force unsigned-setup | Out-Null
+          Copy-Item dist/*-setup.exe unsigned-setup/
+      - id: unsigned-setup
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows-installer
+          path: unsigned-setup/*-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the installer (Windows, SignPath)
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: device-center
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          # The product version every signed file must carry (packaging/windows/signpath/*.xml).
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+      - name: Check the signature and use the signed installer (Windows, SignPath)
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          $signed = Join-Path 'signed-setup' $setup.Name
+          $sig = Get-AuthenticodeSignature $signed
+          if ($sig.Status -ne 'Valid') { throw "$($setup.Name) from SignPath is not validly signed: $($sig.Status) $($sig.StatusMessage)" }
+          Write-Output "$($setup.Name): signed by $($sig.SignerCertificate.Subject)"
+          Copy-Item -Force $signed $setup.FullName
       - name: Install silently and run it (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -312,8 +427,11 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.version.outputs.version }}
           REPO: ${{ github.repository }}
+          # The build job signed the Windows files when the token is set (it fails otherwise, and
+          # this job does not run), so the notes say they are signed exactly then.
+          SIGNING: ${{ secrets.SIGNPATH_API_TOKEN != '' && 'windows-signed' || '' }}
         run: |
-          scripts/release-notes.sh "$VERSION" "$TAG" "$REPO" > notes.md
+          scripts/release-notes.sh "$VERSION" "$TAG" "$REPO" $SIGNING > notes.md
           # Exactly the files SHA256SUMS lists, plus SHA256SUMS itself.
           mapfile -t files < <(awk '{ print "dist/" $2 }' dist/SHA256SUMS)
           gh release create "$TAG" "${files[@]}" dist/SHA256SUMS \

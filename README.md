@@ -120,6 +120,13 @@ their row says); and `SOURCE`, which says where the corresponding source is (the
 them in `/usr/share/doc/device-center`, the `.dmg` in its "Licences and source" folder). The release page
 also carries `device-center-<version>-vendor.tar.gz`, the project source with all crate sources.
 
+## Code signing policy
+
+Windows releases are signed through SignPath Foundation's free code signing for open-source
+projects once SignPath Foundation accepts device-center; until then they are unsigned. Free code
+signing provided by SignPath.io, certificate by SignPath Foundation. Team roles, what is signed and
+the privacy policy: [docs/code-signing-policy.md](docs/code-signing-policy.md).
+
 ## Building
 
 Requires Rust 1.100 (pinned in `rust-toolchain.toml`; `rustup` installs it on first build). On

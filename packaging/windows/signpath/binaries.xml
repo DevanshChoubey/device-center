@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "binaries" (project device-center): the zip that the release
+     workflow uploads holds device-center.exe and dcx.exe at its root. Both must carry the product
+     name device-center and the release's version (build.rs of dc-app and dc-cli), and nothing else
+     in the zip is signed. Keep this file and the copy in SignPath the same (README.md here). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="device-center" product-version="${version}" file-version="${version}">
+      <include path="device-center.exe" />
+      <include path="dcx.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
