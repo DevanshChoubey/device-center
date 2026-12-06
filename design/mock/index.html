@@ -1164,7 +1164,7 @@ function renderInner() {
       page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
       bar.innerHTML = S.scrolled ? `<span class="main-title">${d.name}</span>` : "";
-      page.innerHTML = d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
+      page.innerHTML = d.id === "walk" ? pageWalk(d) : d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
     }
   }
   bar.classList.toggle("scrolled", S.scrolled);
@@ -1181,7 +1181,7 @@ function renderInner() {
    Buds Pro caps row; see docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md.
    ================================================================================= */
 const gbpListed = () => S.mock.gpaired === "yes" || (S.mock.add === "success" && addTargetId() === "gbp");
-const order = () => S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed());
+const order = () => S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", "walk", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed());
 /* Equalizer changes are off (galaxy-rf-hotfix, owner-approved 2026-12-01): the presets show the reading, read-only, with this reason under them. */
 const EQ_OFF = "Equalizer changes are turned off in this version while a safety fix is checked.";
 const EQL = { off: "Off (flat)", bass: "Bass boost", soft: "Soft", dynamic: "Dynamic", clear: "Clear", treble: "Treble boost" };
@@ -1526,6 +1526,11 @@ D.desk = { id: "desk", tone: "#b8860b", cls: "earbuds", name: "Desk Buds", model
 D.trip = { id: "trip", tone: "#4fb0e8", cls: "earbuds", name: "Travel Buds", model: "Bose QuietComfort Ultra Earbuds", brand: "Bose", link: "live", seen: "now", navNote: "Connected devices",
   parts: [{ key: "l", label: "Left", pct: 88 }, { key: "r", label: "Right", pct: 86 }, { key: "case", label: "Case", pct: 70 }], about: { firmware: "1.6.9", codec: "AAC" } };
 
+/* A Sony protocol v2 device (G66: no settings page yet) to hold its touch controls (proposed 2026-12-06). LinkBuds S has both: a
+   function per earbud (buttonModesLeftRight) and the modes its noise control steps through (ambientSoundControlButtonMode). */
+D.walk = { id: "walk", tone: "#6b8e23", cls: "earbuds", name: "Walk Buds", model: "Sony LinkBuds S", brand: "Sony", link: "live", seen: "now", navNote: "Touch controls (Sony v2)",
+  parts: [{ key: "l", label: "Left", pct: 64 }, { key: "r", label: "Right", pct: 66 }, { key: "case", label: "Case", pct: 40 }], about: { firmware: "2.0.1", codec: "AAC" } };
+
 /* data-fx="key:pending:confirmed:failed". An empty pending state is a choice this app keeps itself, so it applies at once. */
 const fbtn = (label, fx, cls, title, aria) => `<button class="btn small ${cls || ""}" data-fx="${fx}" ${title ? `title="${title}"` : ""} ${aria ? `aria-label="${aria}"` : ""}>${label}</button>`;
 const fbusy = t => `<span class="f-busy"><span class="spin-s"></span>${t}</span>`;
@@ -1688,6 +1693,63 @@ function pageTaps(d) {
     <div class="group">${rows.join("")}</div><p class="footnote">${t === "off" ? "Changes are turned off for this model until the command is checked against a second source." : live ? `Each line shows what the ${side.toLowerCase()} earbud last confirmed.` : "Changes are off while not connected."}</p>`;
 }
 
+/* ---------- 5b. Sony touch controls (protocol v2), proposed 2026-12-06: the earbuds confirm ----------
+   Read and written as BudsLink sonySocketV2.js does (c7d169b): F6/F8 sub 03 sets both earbuds' functions in one message, and
+   66/68 sub 0x30 the modes the noise control steps through; mos9527 ProtocolV2T1.hpp names both (ASSIGNABLE_SETTINGS, NC_AMB_TOGGLE).
+   The protocol v1 models (WH-1000XM4, WH-1000XM3) have neither: their page keeps the approved "taps-model" row. */
+const ST_FN = { amb: "Noise control", vol: "Volume", pb: "Playback", na: "Nothing" };       /* the model's list, in its order */
+const ST_CYCLE = ["Noise cancelling, Ambient sound, Off", "Noise cancelling, Ambient sound", "Noise cancelling, Off", "Ambient sound, Off"];
+const ST_LINE = {
+  noanswer: d => `${d.name} did not answer.`,                          /* NoReply, LinkDropped, or not read past the reply wait */
+  busy: () => "Another app is using the device's control channel.",    /* ControlChannelBusy */
+  bad: d => `${d.name} sent a value Device Center could not read.`,    /* a message that does not parse */
+  notlisted: d => `${d.name} did not report this setting.`,            /* the device's function list leaves it out */
+};
+function stChips(d, k, list, def, o) {
+  const v = fval(k, def), cur = o.unrec ? null : v.now, busy = !!v.wait || o.locked;
+  return `<span class="chips">${list.map(x => `<button class="chip ${v.wait === x ? "pending" : ""}" aria-pressed="${x === cur}" ${x === cur ? "" : `data-fx="${fto(k, v.now, x)}"`} ${busy ? "disabled" : ""}>${x}</button>`).join("")}</span>`;
+}
+function pageSonyTouch(d) {
+  const st = fv("st"), live = isLiveish(d), why = ST_LINE[st], fns = Object.values(ST_FN);
+  const l = fval("st.l", "Noise control"), r = fval("st.r", "Playback"), cy = fval("st.cycle", ST_CYCLE[1]), unrecR = st === "unrec";
+  const top = st === "earlier" ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : ""; /* G40 (h), regular weight */
+  const sideRow = (label, ctl) => `<div class="row noicon side"><span class="row-main"><span class="row-title">${label}</span></span></div><div class="f-pick">${ctl}</div>`;
+  let fnRows, cyRows;
+  if (!live) {
+    fnRows = [fr("Left earbud", "Not connected", fdash), fr("Right earbud", "Not connected", fdash)];
+    cyRows = [fr("Modes in the cycle", "Not connected", fdash)];
+  } else if (st === "reading") {
+    fnRows = [skValueRow("Left earbud", 110), skValueRow("Right earbud", 90)];
+    cyRows = [skValueRow("Modes in the cycle", 200)];
+  } else if (why) {
+    fnRows = [fr("Left earbud", why(d), fdash), fr("Right earbud", why(d), fdash)];
+    cyRows = [fr("Modes in the cycle", why(d), fdash)];
+  } else {
+    const waitL = `Waiting for ${d.name} to confirm…`, bad = (n, side) => `${d.name} did not confirm the change. The ${side} earbud is still on ${n}.`;
+    fnRows = [sideRow("Left earbud", stChips(d, "st.l", fns, "Noise control", { locked: unrecR || !!r.wait })),
+      unrecR && `<div class="status-line">Device Center sets both earbuds in one change, so the left earbud cannot change until the right earbud has a function Device Center knows.</div>`,
+      fmsg("st.l", "Noise control", waitL, n => bad(n, "left")),
+      sideRow("Right earbud", stChips(d, "st.r", fns, "Playback", { unrec: unrecR, locked: !!l.wait })),
+      unrecR && `<div class="status-line">Right earbud: unrecognised value (0x47). No option is selected.</div>`,
+      fmsg("st.r", "Playback", waitL, n => bad(n, "right"))];
+    cyRows = [sideRow("Modes in the cycle", stChips(d, "st.cycle", ST_CYCLE, ST_CYCLE[1], {})),
+      fmsg("st.cycle", ST_CYCLE[1], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
+  }
+  return top + fgrp("Touch sensor", fnRows, live && !why && st !== "reading" ? "What each earbud's taps and touch and hold do. Sony decides the gestures within each function." : "")
+    + fgrp("Noise control cycle", cyRows, live && !why && st !== "reading" ? "What a touch sensor set to Noise control steps through." : live ? "" : "Changes are off while not connected.");
+}
+const stSub = d => {
+  const st = fv("st");
+  if (!isLiveish(d)) return "Not connected";
+  if (st === "reading") return "Reading…";
+  if (ST_LINE[st]) return ST_LINE[st](d);
+  const l = fval("st.l", "Noise control").now, r = st === "unrec" ? "unrecognised" : fval("st.r", "Playback").now;
+  return `Left ${l.toLowerCase()} · right ${r.toLowerCase()}`;
+};
+const pageWalk = d => `${hero(d)}${linkBanner(d)}<div class="group-title">More</div><div class="group">${row({ icon: I.hand, color: "#8a5cf5", title: "Touch Controls", sub: stSub(d), link: true, go: "sub:s-touch" })}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
+  <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
+  <p class="footnote">The other settings of this model have no screen yet. They are in the dcx command.</p>`;
+
 /* ---------- 10. Pause when an earbud comes out: this app pauses the players on this computer ---------- */
 function pageFEar(d) {
   const e = fv("ear"), live = isLiveish(d), on = fv("ear.pause", "on") === "on", res = fv("ear.resume", "on") === "on";
@@ -1722,11 +1784,12 @@ function fSub(d) {
     case "f-mic": return pageMicrophone(d);
     case "f-conn": case "connection": return pageFConn(d);
     case "f-taps": return pageTaps(d);
+    case "s-touch": return pageSonyTouch(d);
     case "f-ear": case "ear": return d.id === "desk" ? fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]) : pageFEar(d);
   }
   return "";
 }
-Object.assign(SUB_TITLE, { "f-mic": "Microphone", "f-conn": "Connection", "f-taps": "Touch Controls", "f-ear": "Ear Detection" });
+Object.assign(SUB_TITLE, { "f-mic": "Microphone", "f-conn": "Connection", "f-taps": "Touch Controls", "s-touch": "Touch Controls", "f-ear": "Ear Detection" });
 
 /* ---------- Settings: tray, login, alerts, shortcuts, command line ---------- */
 function fGeneral() {
@@ -1810,7 +1873,7 @@ function fxRun(s) {
 }
 
 /* Every new state by name: the "Show a state" list in the panel, or #scene=<name> in the address. */
-const X = { view: "device", dev: "xm4" }, G = { view: "device", dev: "gbp" }, FE = { view: "device", dev: "fe" }, DK = { view: "device", dev: "desk" }, TC = { view: "device", dev: "trip" }, SET = { view: "settings" };
+const X = { view: "device", dev: "xm4" }, G = { view: "device", dev: "gbp" }, FE = { view: "device", dev: "fe" }, DK = { view: "device", dev: "desk" }, TC = { view: "device", dev: "trip" }, SG = { view: "device", dev: "walk", sub: "s-touch" }, SET = { view: "settings" };
 const SCENES = {
   "Connect and disconnect": {
     "connect-home": ["Home, not connected: Connect", { view: "home" }], "connect": ["Not connected: Connect", FE], "connect-lost": ["Connection lost: Connect", { ...X, mock: { link: "stale" } }], "connect-unread": ["Nothing read yet: Connect", { ...G, mock: { glink: "off" } }],
@@ -1830,6 +1893,11 @@ const SCENES = {
   "Codec": Object.fromEntries([["codec", "Choose", {}], ["codec-wait", "Switching", { codec: "LDAC>AAC" }], ["codec-done", "Switched to AAC", { codec: "AAC" }], ["codec-refused", "Refused", { codec: "LDAC!AAC" }], ["codec-call", "During a call", { "codec.os": "call" }], ["codec-read", "This system: read only", { "codec.os": "readonly" }], ["codec-os", "This system: not available", { "codec.os": "os" }], ["codec-reading", "Not read yet (G121)", { "codec.os": "reading" }], ["codec-noanswer", "Read failed (G121)", { "codec.os": "noanswer" }], ["codec-notlisted", "Headset not listed (G121)", { "codec.os": "notlisted" }], ["codec-best", "First codec not named (G121)", { "codec.best": "on", codec: "AAC" }], ["codec-off", "Profile Off (G121)", { codec: "off" }], ["codec-off-refused", "Refused from Off (G121)", { codec: "off!AAC" }]].map(([id, l, f]) => [id, [l, { ...X, sub: "connection", f }]])),
   "Taps and buttons": { "taps": ["Current actions", { ...DK, sub: "f-taps" }], "taps-open": ["Choosing an action", { ...DK, sub: "f-taps", f: { tapopen: "double" } }], "taps-wait": ["Change waiting", { ...DK, sub: "f-taps", f: { tapopen: "double", "tap.Left.double": "Next track>Volume up" } }], "taps-failed": ["Change not confirmed", { ...DK, sub: "f-taps", f: { "tap.Left.double": "Next track!Volume up" } }], "taps-unrec": ["Unrecognised action", { ...DK, sub: "f-taps", f: { taps: "unrec" } }],
     "taps-off": ["Changes turned off (no second source)", { ...DK, sub: "f-taps", f: { taps: "off" } }], "taps-nc": ["Not connected", { ...DK, sub: "f-taps", f: { "conn.desk": "down" } }], "taps-model": ["Not on this model", { ...X, sub: "controls" }], "desk": ["The earbuds' page", DK] },
+  "Sony touch controls (proposed)": { "stouch": ["Functions and noise control", { ...SG }], "stouch-wait": ["Change waiting", { ...SG, f: { "st.l": "Noise control>Volume" } }],
+    "stouch-failed": ["Change not confirmed", { ...SG, f: { "st.l": "Noise control!Volume" } }], "stouch-cycle-wait": ["Noise control change waiting", { ...SG, f: { "st.cycle": "Noise cancelling, Ambient sound>Noise cancelling, Off" } }],
+    "stouch-unrec": ["Unrecognised function", { ...SG, f: { st: "unrec" } }], "stouch-reading": ["Not read yet", { ...SG, f: { st: "reading" } }], "stouch-noanswer": ["No answer", { ...SG, f: { st: "noanswer" } }],
+    "stouch-busy": ["Another app holds the channel", { ...SG, f: { st: "busy" } }], "stouch-bad": ["Value not readable", { ...SG, f: { st: "bad" } }], "stouch-notlisted": ["Not reported", { ...SG, f: { st: "notlisted" } }],
+    "stouch-earlier": ["Values from an earlier link", { ...SG, f: { st: "earlier" } }], "stouch-nc": ["Not connected", { ...SG, f: { "conn.walk": "down" } }], "stouch-page": ["The v2 earbuds' page", { view: "device", dev: "walk" }] },
   "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
     .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-out-left", ["Left earbud out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "left" } }]], ["ear-out-both", ["Both earbuds out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "both" } }]], ["ear-idle", ["Earbud out, nothing playing", { ...G, sub: "f-ear", f: { ear: "idle" } }]], ["ear-toast-left", ["Notification: left earbud", { view: "home", f: { toast: "pausedleft" } }]], ["ear-toast-both", ["Notification: both earbuds", { view: "home", f: { toast: "pausedboth" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
   "Shortcuts and command line": { "keys": ["None set", SET], "keys-wait": ["Desktop is asking", { ...SET, f: { keys: "wait" } }], "keys-set": ["Set", { ...SET, f: { keys: "set" } }], "keys-refused": ["Desktop refused", { ...SET, f: { keys: "refused" } }], "keys-own": ["Windows and macOS: set one", { ...SET, f: { keys: "own" } }], "keys-record": ["Windows and macOS: press the keys", { ...SET, f: { keys: "record" } }], "keys-used": ["Keys already in use", { ...SET, f: { keys: "used" } }], "keys-os": ["Not offered by this desktop", { ...SET, f: { keys: "os" } }],
