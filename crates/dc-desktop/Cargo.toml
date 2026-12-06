@@ -1,7 +1,7 @@
 [package]
 name = "dc-desktop"
 description = "device-center: the desktop around the app (tray icon, notifications, open at login, pausing players). Headless: no UI crate."
-version = "0.1.7"
+version = "0.1.8"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

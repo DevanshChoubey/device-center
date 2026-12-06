@@ -1,7 +1,7 @@
 [package]
 name = "dc-transport-windows"
 description = "WinRT Bluetooth backend for device-center (RFCOMM)."
-version = "0.1.7"
+version = "0.1.8"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

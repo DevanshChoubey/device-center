@@ -3,9 +3,20 @@
 All notable changes are listed here, newest first. This project is pre-alpha: almost
 nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
-## Unreleased
+## 0.1.8
 
 ### Added
+
+- Touch controls for Sony v2 earbuds and headphones (not checked on a real device): what each earbud's touch sensor
+  does, and which modes the noise control button cycles through, on the models that report them. A change shows
+  only once the device reads it back, and one change is sent at a time. `dcx set <device> touch-sensor` and
+  `dcx set <device> noise-control-cycle` do the same. Models that report only the limited form say Device Center
+  does not read touch controls on them.
+
+- Connected devices and the Bluetooth address on the Connection page. Sony headphones list the devices they are
+  paired with, by the names they report, each marked Playing, Connected or Not connected; the list is read only.
+  The address stays hidden until you press Show, is hidden again when you leave the page, and is never written to
+  the log.
 
 - Global shortcuts for three actions, on Linux, Windows and macOS (not checked on a real device): next listening mode,
   mute or unmute the headset microphone, and connect or disconnect headphones. They act on the Bluetooth headphones
@@ -96,6 +107,17 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   Wireless noise cancelling, adaptive noise cancelling and anti-wind. `dcx set <device> sennheiser …` turns noise
   cancelling and adaptive noise cancelling on or off, waiting for the headset to read the new value back. The app
   shows the battery and points at `dcx`.
+
+### Fixed
+
+- A codec switch or a microphone change the sound system never answered left the page waiting for good. After 15
+  seconds it now says the change was not confirmed and offers Try again. A change dropped because the app was
+  behind now says so on the page, not only in the log.
+
+### Known limitations
+
+- Quitting has been seen to leave the app frozen on Linux. If that happens, end it from the system monitor or a
+  terminal. A fix is planned.
 
 ### Safety
 
