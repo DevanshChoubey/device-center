@@ -30,7 +30,15 @@
       "pause_when_taken_off": { "state": "read", "at_ms": 180, "value": true },
       "auto_power_off": { "state": "read", "at_ms": 200, "value": "when-taken-off" },
       "voice_notifications": { "state": "read", "at_ms": 140, "value": true },
-      "paired_devices": { "state": "read", "at_ms": 260, "value": [] }
+      "paired_devices": { "state": "read", "at_ms": 260, "value": [] },
+      "touch_functions": {
+        "state": "unsupported",
+        "reason": "The touch sensor setting is not on WH-1000XM4"
+      },
+      "noise_control_cycle": {
+        "state": "unsupported",
+        "reason": "The noise control cycle is not on WH-1000XM4"
+      }
     }
   }
 }

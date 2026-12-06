@@ -712,15 +712,17 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             SubPage::Controls => set_stale(&mut device.speak_to_chat, stale),
             SubPage::Battery => set_stale(&mut device.auto_power_off, stale),
             SubPage::About => set_stale(&mut device.firmware, stale),
-            // The loop above lists the Sony pages only; a Galaxy page has no Sony reading, and
-            // the Microphone and Connection pages read the sound system, not the device.
+            // The loop above lists the Sony v1 pages only; a Galaxy page has no Sony reading,
+            // the Microphone and Connection pages read the sound system, not the device, and
+            // Touch Controls is a v2 device's page (tests/sony_touch.rs).
             SubPage::GalaxyNoise
             | SubPage::GalaxySound
             | SubPage::GalaxyAmbient
             | SubPage::GalaxyControls
             | SubPage::GalaxyEar
             | SubPage::Microphone
-            | SubPage::Connection => continue,
+            | SubPage::Connection
+            | SubPage::SonyTouch => continue,
         }
         cases.push((page, device));
     }

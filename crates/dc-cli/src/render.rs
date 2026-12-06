@@ -2,8 +2,9 @@
 //! (rules A1, A2). Times are local wall-clock `HH:MM:SS`.
 
 use dc_api::{
-    AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, PairedHost,
-    PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, NcCycle,
+    PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    TouchFunction, TouchFunctions,
 };
 use dc_core::{
     Battery, Brand, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
@@ -151,6 +152,38 @@ pub(crate) fn duration(t: Speak2ChatTimeout) -> String {
     }
 }
 
+/// What a Sony earbud's touch sensor does, as the app names it.
+pub(crate) fn touch_function(f: TouchFunction) -> String {
+    match f {
+        TouchFunction::NoiseControl => "Noise control".to_owned(),
+        TouchFunction::NoiseControlQuickAccess => "Noise control and Quick Access".to_owned(),
+        TouchFunction::Volume => "Volume".to_owned(),
+        TouchFunction::Playback => "Playback".to_owned(),
+        TouchFunction::Nothing => "Nothing".to_owned(),
+        TouchFunction::Unknown(raw) => unrecognised(raw),
+    }
+}
+
+/// Both earbuds' touch functions in one phrase ("Left Playback, right Volume").
+pub(crate) fn touch_functions(t: TouchFunctions) -> String {
+    format!(
+        "Left {}, right {}",
+        touch_function(t.left),
+        touch_function(t.right)
+    )
+}
+
+/// The modes a noise control cycle steps through, as the app names them.
+pub(crate) fn nc_cycle(c: NcCycle) -> String {
+    match c {
+        NcCycle::NcAmbientOff => "Noise cancelling, Ambient sound, Off".to_owned(),
+        NcCycle::NcAmbient => "Noise cancelling, Ambient sound".to_owned(),
+        NcCycle::NcOff => "Noise cancelling, Off".to_owned(),
+        NcCycle::AmbientOff => "Ambient sound, Off".to_owned(),
+        NcCycle::Unknown(raw) => unrecognised(raw),
+    }
+}
+
 /// A speak-to-chat configuration in one phrase ("High sensitivity, Long duration").
 pub(crate) fn speak_to_chat_config(c: SpeakToChatConfig) -> String {
     format!(
@@ -283,6 +316,27 @@ pub(crate) fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> 
 }
 
 /// The lines of the settings read after the battery, noise control, equalizer and firmware.
+/// The Sony touch control lines, only for a model that has them (dc-api's model table).
+fn touch_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
+    let mut lines = Vec::new();
+    let touch = s.model.and_then(dc_api::touch_controls);
+    if touch.is_some_and(|t| !t.functions.is_empty()) {
+        lines.push((
+            "Touch sensor".to_owned(),
+            reading(&s.touch_functions, |w| {
+                write_state(w, |v| touch_functions(*v))
+            }),
+        ));
+    }
+    if touch.is_some_and(|t| t.cycle) {
+        lines.push((
+            "Noise control cycle".to_owned(),
+            reading(&s.nc_cycle, |w| write_state(w, |v| nc_cycle(*v))),
+        ));
+    }
+    lines
+}
+
 fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(galaxy) = &s.galaxy {
         return crate::render_galaxy::lines(galaxy);
@@ -358,6 +412,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         "Paired devices".to_owned(),
         reading(&s.paired_hosts, |h| paired_hosts(h)),
     ));
+    lines.extend(touch_lines(s));
     lines
 }
 
@@ -599,6 +654,48 @@ mod tests {
         let text = battery.map_or_default(|(_, t)| t.as_str());
         assert!(text.contains("stale since"), "{lines:?}");
         assert!(!text.contains("live"), "{lines:?}");
+    }
+
+    // The touch controls are listed only for a model that has them (dc-api's table, from
+    // BudsLink cfg/WF-1000XM5.js and cfg/WH-1000XM5.js, c7d169b); the values are synthetic.
+    #[test]
+    fn touch_controls_are_listed_only_for_a_model_with_them() {
+        let label = |lines: &[(String, String)], l: &str| {
+            lines.iter().find(|(x, _)| x == l).map(|(_, t)| t.clone())
+        };
+        let lines = status_lines(&connected(snapshot()));
+        assert_eq!(label(&lines, "Touch sensor"), None);
+        assert_eq!(label(&lines, "Noise control cycle"), None);
+        let mut wf = connected(snapshot());
+        wf.model = Some("WF-1000XM5");
+        wf.touch_functions = Reading::Value {
+            value: WriteState::Confirmed(TouchFunctions {
+                left: TouchFunction::NoiseControlQuickAccess,
+                right: TouchFunction::Unknown(0x47),
+            }),
+            freshness: Freshness::Snapshot {
+                read_at: Timestamp::from_millis(0),
+            },
+        };
+        let lines = status_lines(&wf);
+        let text = label(&lines, "Touch sensor").unwrap_or_default();
+        assert!(
+            text.starts_with("Left Noise control and Quick Access, right unrecognised value 0x47"),
+            "{text}"
+        );
+        assert_eq!(label(&lines, "Noise control cycle"), None);
+        let mut xm5 = connected(snapshot());
+        xm5.model = Some("WH-1000XM5");
+        xm5.nc_cycle = Reading::Unsupported {
+            reason: "the device lists no noise control cycle".to_owned(),
+        };
+        let lines = status_lines(&xm5);
+        assert_eq!(label(&lines, "Touch sensor"), None);
+        let text = label(&lines, "Noise control cycle").unwrap_or_default();
+        assert!(
+            text.contains("the device lists no noise control cycle"),
+            "{text}"
+        );
     }
 
     #[test]

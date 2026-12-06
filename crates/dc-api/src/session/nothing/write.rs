@@ -468,6 +468,8 @@ impl Session {
             | Setting::EqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
+            | Setting::TouchFunctions(_)
+            | Setting::NcCycle(_)
             | Setting::Dsee(_)
             | Setting::PauseWhenTakenOff(_)
             | Setting::AutoPowerOff(_)

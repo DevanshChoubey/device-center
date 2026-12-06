@@ -520,6 +520,22 @@ fn powers_off(setting: AutoPowerOff) -> bool {
     }
 }
 
+/// The rows of "More" on a Sony protocol v2 device with touch controls (design/mock/index.html
+/// `pageWalk`, G124, a deliberate partial override of G66): Touch Controls and About. The device's
+/// other settings are in `dcx`.
+pub fn touch_more_rows(snapshot: &DeviceSnapshot, now: &Now) -> Vec<MoreRow> {
+    vec![
+        MoreRow {
+            page: SubPage::SonyTouch,
+            sub: crate::view::sony_touch::row_sub(snapshot, now),
+        },
+        MoreRow {
+            page: SubPage::About,
+            sub: Some(about_sub(snapshot)),
+        },
+    ]
+}
+
 /// "Firmware 2.5.0" (design/mock/index.html:644); the model when the firmware has no value, or
 /// why it has none when it is in error.
 fn about_sub(snapshot: &DeviceSnapshot) -> String {

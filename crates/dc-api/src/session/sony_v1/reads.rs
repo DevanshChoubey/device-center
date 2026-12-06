@@ -12,10 +12,11 @@
 use dc_core::{Part, PartReading, ReadError, Reading};
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::v1::{BatteryKind, asm_type_for};
+use dc_protocol::sony::v2::{self, TouchListing};
 
 use super::protocol::Protocol;
-use super::values::{battery_kinds, parts_of, unsupported};
-use super::{FEATURE_EQUALIZER, Session};
+use super::values::{Want, battery_kinds, parts_of, unsupported};
+use super::{FEATURE_EQUALIZER, Session, has_setting};
 use crate::DeviceSnapshot;
 
 /// An empty v2 support list (`_getCurrentState` :1370-1371 reads nothing more).
@@ -24,6 +25,14 @@ pub(super) const NOTHING_LISTED: &str = "the device reported no supported functi
 pub(super) const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this part";
 /// The v2 list names no ambient-sound type (:1421-1435).
 pub(super) const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
+/// The v2 list does not name the touch sensor setting (`ASSIGNABLE_SETTING`, 0xF3). Our
+/// deviation: upstream reads it on the model flag alone (:1442).
+pub(crate) const NO_TOUCH_FUNCTION: &str = v2::NO_TOUCH;
+/// The v2 list names only the limited touch sensor setting (0xFE), which is not ported.
+pub(crate) const LIMITED_TOUCH: &str = v2::LIMITED_TOUCH;
+/// The v2 list does not name the noise control cycle (0x69). Our deviation: upstream reads it
+/// whenever the model has the speak-to-chat configuration (:1448).
+pub(crate) const NO_NC_CYCLE: &str = v2::NO_NC_CYCLE;
 /// Our deviation: upstream reads the ten-band equalizer (:1414-1415); it is not ported.
 pub(super) const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
 
@@ -38,7 +47,15 @@ fn is_list_reason<T>(reading: &Reading<T>) -> bool {
     matches!(
         reading,
         Reading::Unsupported { reason }
-            if [NOTHING_LISTED, NO_BATTERY_FUNCTION, NO_NC_FUNCTION].contains(&reason.as_str())
+            if [
+                NOTHING_LISTED,
+                NO_BATTERY_FUNCTION,
+                NO_NC_FUNCTION,
+                NO_TOUCH_FUNCTION,
+                LIMITED_TOUCH,
+                NO_NC_CYCLE,
+            ]
+            .contains(&reason.as_str())
     )
 }
 
@@ -64,6 +81,8 @@ pub(super) fn forget_list_reasons(s: &mut DeviceSnapshot) {
     forget(&mut s.auto_power_off);
     forget(&mut s.voice_notifications);
     forget(&mut s.paired_hosts);
+    forget(&mut s.touch_functions);
+    forget(&mut s.nc_cycle);
 }
 
 /// Every reading but the firmware: the device listed nothing.
@@ -85,6 +104,8 @@ fn nothing_listed(s: &mut DeviceSnapshot, model: &ModelEntry) {
     s.auto_power_off = unsupported_because(NOTHING_LISTED);
     s.voice_notifications = unsupported_because(NOTHING_LISTED);
     s.paired_hosts = unsupported_because(NOTHING_LISTED);
+    s.touch_functions = unsupported_because(NOTHING_LISTED);
+    s.nc_cycle = unsupported_because(NOTHING_LISTED);
 }
 
 impl Session {
@@ -96,6 +117,38 @@ impl Session {
                 .protocol
                 .context()
                 .is_none_or(|context| context.asm_type.is_some())
+    }
+
+    /// Whether the setting behind `want` is read on this link: the model has it and, for the
+    /// touch settings, the link is v2 and (once the list is known) the device listed it.
+    pub(super) fn setting_on(&self, want: Want) -> bool {
+        if !has_setting(self.model, want) {
+            return false;
+        }
+        let context = match self.protocol {
+            Protocol::V1 => {
+                return !matches!(want, Want::TouchFunctions | Want::NcCycle);
+            }
+            Protocol::V2 { ref context } => context.as_ref(),
+        };
+        match want {
+            Want::TouchFunctions => context.is_none_or(|c| c.touch == TouchListing::Listed),
+            Want::NcCycle => context.is_none_or(|c| c.nc_cycle),
+            Want::Protocol
+            | Want::Support
+            | Want::Support2
+            | Want::Firmware
+            | Want::Battery(_)
+            | Want::Listening
+            | Want::Equalizer
+            | Want::SpeakToChat
+            | Want::SpeakToChatConfig
+            | Want::Dsee
+            | Want::PauseWhenTakenOff
+            | Want::AutoPowerOff
+            | Want::VoiceNotifications
+            | Want::PairedHosts => true,
+        }
     }
 
     /// Whether the model's equalizer is read: the six-band one (on v2, a ten-band model's
@@ -174,6 +227,21 @@ impl Session {
         if model.caps.ambient_sound_control && context.asm_type.is_none() {
             self.state
                 .send_modify(|s| s.listening = unsupported_because(NO_NC_FUNCTION));
+        }
+        if has_setting(model, Want::TouchFunctions) {
+            let reason = match context.touch {
+                TouchListing::Listed => None,
+                TouchListing::LimitedOnly => Some(LIMITED_TOUCH),
+                TouchListing::NotListed => Some(NO_TOUCH_FUNCTION),
+            };
+            if let Some(reason) = reason {
+                self.state
+                    .send_modify(|s| s.touch_functions = unsupported_because(reason));
+            }
+        }
+        if model.caps.nc_cycle && !context.nc_cycle {
+            self.state
+                .send_modify(|s| s.nc_cycle = unsupported_because(NO_NC_CYCLE));
         }
     }
 

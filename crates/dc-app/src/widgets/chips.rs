@@ -114,6 +114,27 @@ fn paint_chip(
 /// flex-end; gap: 6px`) and returns the index of the one clicked this frame. A chip that is not
 /// `enabled` reports nothing.
 pub fn chips(ui: &mut Ui, items: &[ChipSpec<'_>], tone: Color32, pal: &Palette) -> Option<usize> {
+    chips_in_lines(ui, items, tone, pal, false)
+}
+
+/// As [`chips`], in lines that start at the left (`.f-pick .chips { justify-content:
+/// flex-start }`, design/mock/index.html:555).
+pub fn chips_left(
+    ui: &mut Ui,
+    items: &[ChipSpec<'_>],
+    tone: Color32,
+    pal: &Palette,
+) -> Option<usize> {
+    chips_in_lines(ui, items, tone, pal, true)
+}
+
+fn chips_in_lines(
+    ui: &mut Ui,
+    items: &[ChipSpec<'_>],
+    tone: Color32,
+    pal: &Palette,
+    from_left: bool,
+) -> Option<usize> {
     let widths: Vec<f32> = items
         .iter()
         .map(|c| {
@@ -151,7 +172,11 @@ pub fn chips(ui: &mut Ui, items: &[ChipSpec<'_>], tone: Color32, pal: &Palette) 
     for (line, range) in rows.iter().enumerate() {
         let line_width: f32 = widths.get(range.clone()).map_or(0.0, |w| w.iter().sum())
             + CHIPS_GAP * count(range.len().saturating_sub(1));
-        let mut x = outer.right() - line_width;
+        let mut x = if from_left {
+            outer.left()
+        } else {
+            outer.right() - line_width
+        };
         let y = outer.top() + (CHIP_HEIGHT + CHIPS_GAP) * count(line);
         for i in range.clone() {
             let (Some(spec), Some(width)) = (items.get(i), widths.get(i)) else {

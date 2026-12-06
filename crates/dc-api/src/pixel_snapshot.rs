@@ -137,6 +137,8 @@ pub(crate) fn pixel_unreadable(s: &mut DeviceSnapshot, model: &PixelModel, error
     s.equalizer = why(model);
     s.speak_to_chat = why(model);
     s.speak_to_chat_config = why(model);
+    s.touch_functions = why(model);
+    s.nc_cycle = why(model);
     s.dsee = why(model);
     s.pause_when_taken_off = why(model);
     s.auto_power_off = why(model);

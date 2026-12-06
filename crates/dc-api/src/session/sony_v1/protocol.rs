@@ -65,6 +65,8 @@ const V2_NTFY_VOICE: u8 = 0x49;
 // Sub-types of the v2 parameter families (`sonySocketV2.js` `handleMessageType1` :1131-1231,
 // `handleMessageType2` :1233-).
 const V2_SUB_PAUSE: u8 = 0x01;
+/// The touch sensor functions (`_parseButtonModesLeftRight`, :1181-1187).
+const V2_SUB_TOUCH: u8 = 0x03;
 const V2_SUB_SPEAK_TO_CHAT: u8 = 0x0C;
 const V2_SUB_DSEE: u8 = 0x01;
 const V2_SUB_VOICE: u8 = 0x03;
@@ -314,7 +316,9 @@ fn failed_v2(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed>
             (V2_RET_BATTERY | V2_NTFY_BATTERY, code) => {
                 Some(Failed::Battery(code.and_then(v2_battery_kind)))
             }
-            (V2_RET_NC_ASM | V2_NTFY_NC_ASM, Some(V2_NC_BUTTON)) => None,
+            (V2_RET_NC_ASM | V2_NTFY_NC_ASM, Some(V2_NC_BUTTON)) => {
+                Some(Failed::Setting(Want::NcCycle))
+            }
             (V2_RET_NC_ASM | V2_NTFY_NC_ASM, _) => Some(Failed::Listening),
             (V2_RET_EQ | V2_NTFY_EQ, _) => Some(Failed::Equalizer),
             (V2_RET_POWER_PARAM | V2_NTFY_POWER_PARAM, _) => {
@@ -322,6 +326,9 @@ fn failed_v2(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed>
             }
             (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_PAUSE)) => {
                 Some(Failed::Setting(Want::PauseWhenTakenOff))
+            }
+            (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_TOUCH)) => {
+                Some(Failed::Setting(Want::TouchFunctions))
             }
             (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_SPEAK_TO_CHAT)) => {
                 Some(Failed::Setting(Want::SpeakToChat))

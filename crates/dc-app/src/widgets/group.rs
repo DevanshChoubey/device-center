@@ -27,6 +27,16 @@ pub(crate) fn state_id(ui: &Ui) -> Id {
     ui.id().with("dc-group")
 }
 
+/// Marks that what was drawn last in the group is not a row (a chip picker, a status line), so
+/// the next row draws no separator above it (`.row + .row::before`, design/mock/index.html:203).
+pub(crate) fn not_a_row(ui: &mut Ui) {
+    let key = state_id(ui);
+    if let Some(mut state) = ui.data(|d| d.get_temp::<GroupState>(key)) {
+        state.prev_icon = None;
+        ui.data_mut(|d| d.insert_temp(key, state));
+    }
+}
+
 /// Draws a group's title with the mock's margins (30 above, 10 below, 6 at the side).
 pub fn group_title(ui: &mut Ui, text: &str, pal: &Palette) -> Response {
     ui.add_space(GROUP_TITLE_MARGIN_TOP);

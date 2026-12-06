@@ -75,6 +75,7 @@ pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
+mod touch;
 pub mod ui_guard;
 pub mod xiaomi;
 
@@ -120,8 +121,9 @@ pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_mod
 pub use snapshot::{
     AmbientCustom, AncState, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
-    NcAsmSetting, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting, SettingsSupport,
-    Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TouchAction, TouchHold,
-    WearState, WriteOutcome,
+    NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting,
+    SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    TouchAction, TouchFunction, TouchFunctions, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
+pub use touch::{TouchControls, not_reported_by_device, touch_controls};

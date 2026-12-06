@@ -67,7 +67,7 @@ pub fn show(
         SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
         // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
         // Galaxy device that `is_galaxy`, so this is never asked to draw them.
-        SubPage::Sound | SubPage::Controls | SubPage::Battery => None,
+        SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::SonyTouch => None,
     };
     open.or(intent)
 }

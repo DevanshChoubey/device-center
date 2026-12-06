@@ -55,6 +55,8 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         auto_power_off,
         voice_notifications,
         paired_hosts,
+        touch_functions,
+        nc_cycle,
         galaxy,
         pixel,
         nothing,
@@ -80,6 +82,8 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     one(auto_power_off, reason);
     one(voice_notifications, reason);
     one(paired_hosts, reason);
+    one(touch_functions, reason);
+    one(nc_cycle, reason);
     if let Some(r) = galaxy {
         galaxy_readings(r, reason);
     }

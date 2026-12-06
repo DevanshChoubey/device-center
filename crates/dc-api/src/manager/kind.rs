@@ -514,6 +514,8 @@ fn not_recognised_snapshot(id: DeviceId, name: Option<String>, link: LinkState) 
     s.auto_power_off = Reading::Error(ReadError::ModelNotRecognised);
     s.voice_notifications = Reading::Error(ReadError::ModelNotRecognised);
     s.paired_hosts = Reading::Error(ReadError::ModelNotRecognised);
+    s.touch_functions = Reading::Error(ReadError::ModelNotRecognised);
+    s.nc_cycle = Reading::Error(ReadError::ModelNotRecognised);
     s
 }
 
@@ -533,5 +535,7 @@ fn not_identified_snapshot(id: DeviceId, name: Option<String>, link: LinkState) 
     s.auto_power_off = Reading::Error(ReadError::NotReadYet);
     s.voice_notifications = Reading::Error(ReadError::NotReadYet);
     s.paired_hosts = Reading::Error(ReadError::NotReadYet);
+    s.touch_functions = Reading::Error(ReadError::NotReadYet);
+    s.nc_cycle = Reading::Error(ReadError::NotReadYet);
     s
 }

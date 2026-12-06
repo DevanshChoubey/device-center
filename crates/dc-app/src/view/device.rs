@@ -102,6 +102,9 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
                 freshness_of(&snapshot.speak_to_chat),
                 freshness_of(&snapshot.auto_power_off),
                 freshness_of(&snapshot.firmware),
+                // The Touch Controls row's line (`view::sony_touch::row_sub`).
+                freshness_of(&snapshot.touch_functions),
+                freshness_of(&snapshot.nc_cycle),
             ])
             .chain(galaxy)
             .collect(),
@@ -129,9 +132,15 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         Scope::Sub(SubPage::Connection) if link_is_connected(snapshot) => {
             vec![freshness_of(&snapshot.paired_hosts)]
         }
+        // Touch Controls draws its values only while the link is connected
+        // (`view::sony_touch`, `stouch-nc`).
+        Scope::Sub(SubPage::SonyTouch) if link_is_connected(snapshot) => vec![
+            freshness_of(&snapshot.touch_functions),
+            freshness_of(&snapshot.nc_cycle),
+        ],
         // The microphone and the codec are read from this computer's sound system, not from
-        // the device.
-        Scope::Sub(SubPage::Microphone | SubPage::Connection) => Vec::new(),
+        // the device; Touch Controls on a link that is not connected draws no value.
+        Scope::Sub(SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise
@@ -206,7 +215,8 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Controls
             | SubPage::Battery
             | SubPage::Microphone
-            | SubPage::Connection,
+            | SubPage::Connection
+            | SubPage::SonyTouch,
         ) => Vec::new(),
     }
 }
@@ -662,7 +672,8 @@ pub const NO_SETTINGS_YET: &str =
 
 /// Whether the app draws the device's settings: only for a model with an approved mock (Sony
 /// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
-/// [`settings_notice`] and no control.
+/// [`settings_notice`] and no control; the one exception is a Sony v2 model with touch controls,
+/// whose page has Touch Controls and About instead of the notice (`view::sony_touch`, G124).
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,

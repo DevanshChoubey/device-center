@@ -93,7 +93,15 @@
 //! - The settings are read in the v1 order above, after the state. Upstream's
 //!   `_getCurrentState` (:1383-1474) reads auto power off before the equalizer, DSEE before noise
 //!   control, voice notifications after the speak-to-chat configuration, and the pairing mode
-//!   before the hosts; we read neither the pairing mode nor the ambient-sound button.
+//!   before the hosts; we do not read the pairing mode.
+//! - The touch sensor functions (`F6 03`) and the noise control cycle (the ambient-sound button,
+//!   `66 30`) are read last, after the paired hosts, and only when the model has them and the
+//!   T1 list names them (`ASSIGNABLE_SETTING` 0xF3, `AMBIENT_SOUND_CONTROL_MODE_SELECT` 0x69, as
+//!   mos9527 `Headphones.cpp` L484-488 tests them). Upstream reads the touch functions on the
+//!   model flag alone (:1442) and the button whenever the model has the speak-to-chat
+//!   configuration (:1448). A list naming only the limited touch setting (0xFE, which mos9527
+//!   asks with inquiry type 0x0E) is not read; on v1 neither is read (upstream reads them in
+//!   `sonySocketV2.js` only).
 //! - The ten-band equalizer is not ported: it is `Unsupported` and never read (upstream reads
 //!   it, :1414-1415).
 //!
@@ -133,7 +141,9 @@ use super::reading::{observe, time_out, update};
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::manager::EVENTS_CLOSED_HINT;
-use crate::{ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, WriteOutcome};
+use crate::{
+    ApiError, DeviceSnapshot, Equalizer, PairedHost, Silence, TouchFunctions, WriteOutcome,
+};
 
 /// How long to wait for the ACK of a request (`sonySocketBase.js` `_sendAndWaitAck`).
 const ACK_WAIT: Duration = Duration::from_millis(300);
@@ -152,9 +162,13 @@ const FEATURE_PAUSE: &str = "Pause when taken off";
 const FEATURE_AUTO_POWER_OFF: &str = "Auto power off";
 const FEATURE_VOICE_NOTIFICATIONS: &str = "Voice notifications";
 const FEATURE_PAIRED_HOSTS: &str = "The paired-device list";
+const FEATURE_TOUCH: &str = "The touch sensor setting";
+const FEATURE_NC_CYCLE: &str = "The noise control cycle";
+/// Both touch settings on a v1 link: upstream reads and writes them in `sonySocketV2.js` only.
+const V2_ONLY: &str = "touch controls are read and set on protocol v2 only";
 
 /// The settings read at init after the state, in read order.
-const SETTING_READS: [Want; 7] = [
+const SETTING_READS: [Want; 9] = [
     Want::VoiceNotifications,
     Want::Dsee,
     Want::PauseWhenTakenOff,
@@ -162,6 +176,8 @@ const SETTING_READS: [Want; 7] = [
     Want::SpeakToChat,
     Want::SpeakToChatConfig,
     Want::PairedHosts,
+    Want::TouchFunctions,
+    Want::NcCycle,
 ];
 
 /// Drives one Sony v1 device over `link` until the link closes or [`SessionCommand::Close`]
@@ -312,6 +328,14 @@ fn fill(s: &mut DeviceSnapshot, model: &ModelEntry, why: &Why<'_>) {
         model,
         why,
     );
+    gate_why(
+        &mut s.touch_functions,
+        !caps.touch_functions.is_empty(),
+        FEATURE_TOUCH,
+        model,
+        why,
+    );
+    gate_why(&mut s.nc_cycle, caps.nc_cycle, FEATURE_NC_CYCLE, model, why);
 }
 
 /// Every reading of `model` becomes `error`, except features the model lacks, which are
@@ -335,15 +359,60 @@ pub(crate) fn refused_events_closed(s: &mut DeviceSnapshot, model: &ModelEntry, 
     fill(s, model, &Why::Refused(&text));
 }
 
+/// Whether `reason` says the device's support list left a touch setting out (see
+/// [`crate::not_reported_by_device`]).
+pub(crate) fn not_reported(reason: &str) -> bool {
+    [
+        reads::NOTHING_LISTED,
+        reads::NO_TOUCH_FUNCTION,
+        reads::NO_NC_CYCLE,
+    ]
+    .contains(&reason)
+}
+
+/// [`gate`] for the two touch settings at link up; on v1 a model that has them gets [`V2_ONLY`]
+/// (only the v2 dialect reads them).
+fn gate_touch(s: &mut DeviceSnapshot, model: &ModelEntry, v1: bool) {
+    let caps = &model.caps;
+    let has_touch = !caps.touch_functions.is_empty();
+    gate(
+        &mut s.touch_functions,
+        has_touch,
+        FEATURE_TOUCH,
+        model,
+        None,
+    );
+    gate(
+        &mut s.nc_cycle,
+        caps.nc_cycle,
+        FEATURE_NC_CYCLE,
+        model,
+        None,
+    );
+    if v1 && has_touch {
+        s.touch_functions = Reading::Unsupported {
+            reason: V2_ONLY.to_owned(),
+        };
+    }
+    if v1 && caps.nc_cycle {
+        s.nc_cycle = Reading::Unsupported {
+            reason: V2_ONLY.to_owned(),
+        };
+    }
+}
+
 /// Whether the model has automatic power off (when taken off, or by time).
 fn auto_power_off_on(model: &ModelEntry) -> bool {
     model.caps.auto_power_off_by_time || model.caps.auto_power_off_when_taken_off
 }
 
-/// Whether the model has the feature behind `want`: the settings read after the state.
+/// Whether the model has the feature behind `want`: the settings read after the state. The
+/// link can rule more out (`Session::setting_on`).
 fn has_setting(model: &ModelEntry, want: Want) -> bool {
     let caps = &model.caps;
     match want {
+        Want::TouchFunctions => !caps.touch_functions.is_empty(),
+        Want::NcCycle => caps.nc_cycle,
         Want::SpeakToChat => caps.speak_to_chat,
         Want::SpeakToChatConfig => caps.speak_to_chat_config,
         Want::Dsee => caps.audio_upsampling,
@@ -371,6 +440,8 @@ fn setting_request(want: Want) -> Option<Request> {
         Want::AutoPowerOff => Some(Request::AutoPowerOff),
         Want::VoiceNotifications => Some(Request::VoiceNotifications),
         Want::PairedHosts => Some(Request::PairedHosts),
+        Want::TouchFunctions => Some(Request::TouchFunctions),
+        Want::NcCycle => Some(Request::NcCycle),
         Want::Protocol
         | Want::Support
         | Want::Support2
@@ -406,6 +477,8 @@ fn reset_for_new_link(s: &mut DeviceSnapshot) {
     not_read_yet(&mut s.auto_power_off);
     not_read_yet(&mut s.voice_notifications);
     not_read_yet(&mut s.paired_hosts);
+    not_read_yet(&mut s.touch_functions);
+    not_read_yet(&mut s.nc_cycle);
 }
 
 fn not_read_yet<T>(reading: &mut Reading<T>) {
@@ -553,6 +626,7 @@ impl Session {
         let model = self.model;
         let (listening_on, equalizer_on) = (self.listening_on(), self.equalizer_on());
         let equalizer_unsupported = self.equalizer_unsupported();
+        let v1 = matches!(self.protocol, Protocol::V1);
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.silence = Silence::Answering;
@@ -617,6 +691,7 @@ impl Session {
                 model,
                 None,
             );
+            gate_touch(s, model, v1);
         });
     }
 
@@ -740,7 +815,7 @@ impl Session {
     async fn read_settings(&mut self) -> Result<(), Stop> {
         let mut requests = Vec::new();
         for want in SETTING_READS {
-            if let Some(request) = setting_request(want).filter(|_| has_setting(self.model, want)) {
+            if let Some(request) = setting_request(want).filter(|_| self.setting_on(want)) {
                 requests.push((request, want));
             }
         }
@@ -847,6 +922,11 @@ impl Session {
                     .send_modify(|s| off(&mut s.voice_notifications, reason));
             }
             Want::PairedHosts => self.state.send_modify(|s| off(&mut s.paired_hosts, reason)),
+            Want::TouchFunctions => {
+                self.state
+                    .send_modify(|s| off(&mut s.touch_functions, reason));
+            }
+            Want::NcCycle => self.state.send_modify(|s| off(&mut s.nc_cycle, reason)),
         }
     }
 
@@ -1115,6 +1195,19 @@ impl Session {
             | Message::VoiceNotifications { .. }
             | Message::AutoPowerOff { .. }
             | Message::PairedHosts { .. }) => self.apply_settings_message(message, now),
+            Message::TouchFunctions {
+                left,
+                right,
+                pushed,
+            } => {
+                let functions = TouchFunctions { left, right };
+                self.apply_setting(Want::TouchFunctions, functions, pushed, now, |s| {
+                    &mut s.touch_functions
+                });
+            }
+            Message::NcCycle { cycle, pushed } => {
+                self.apply_setting(Want::NcCycle, cycle, pushed, now, |s| &mut s.nc_cycle);
+            }
             Message::Unknown { opcode, len } => debug!(opcode, len, "message not handled"),
         }
     }
@@ -1198,6 +1291,8 @@ impl Session {
             | Message::Battery { .. }
             | Message::NcAsm { .. }
             | Message::Equalizer { .. }
+            | Message::TouchFunctions { .. }
+            | Message::NcCycle { .. }
             | Message::Unknown { .. } => {}
         }
     }
@@ -1260,7 +1355,7 @@ impl Session {
         let held = self.hold_report(want, pushed);
         if held {
             debug!("setting report held: a write waits for its read-back");
-        } else if has_setting(self.model, want) {
+        } else if self.setting_on(want) {
             let freshness = freshness(pushed, now);
             self.state
                 .send_modify(|s| observe(pick(s), value, freshness));
@@ -1281,7 +1376,7 @@ impl Session {
     ) {
         if self.hold_report(want, pushed) {
             debug!("undecodable reply held: a write waits for its read-back");
-        } else if has_setting(self.model, want) {
+        } else if self.setting_on(want) {
             self.state.send_modify(|s| *pick(s) = Reading::Error(error));
         }
         self.replies.report(want, pushed);
@@ -1297,6 +1392,8 @@ impl Session {
             Want::AutoPowerOff => s.auto_power_off = Reading::Error(error.clone()),
             Want::VoiceNotifications => s.voice_notifications = Reading::Error(error.clone()),
             Want::PairedHosts => s.paired_hosts = Reading::Error(error.clone()),
+            Want::TouchFunctions => s.touch_functions = Reading::Error(error.clone()),
+            Want::NcCycle => s.nc_cycle = Reading::Error(error.clone()),
             Want::Protocol
             | Want::Support
             | Want::Support2
@@ -1331,6 +1428,10 @@ impl Session {
                 let reading_error = text_read_error(error, "host name text");
                 self.fail_setting(want, pushed, reading_error, |s| &mut s.paired_hosts);
             }
+            Want::TouchFunctions => {
+                self.fail_setting(want, pushed, reading_error, |s| &mut s.touch_functions);
+            }
+            Want::NcCycle => self.fail_setting(want, pushed, reading_error, |s| &mut s.nc_cycle),
             Want::Protocol
             | Want::Support
             | Want::Support2
@@ -1457,7 +1558,9 @@ impl Session {
             | Want::PauseWhenTakenOff
             | Want::AutoPowerOff
             | Want::VoiceNotifications
-            | Want::PairedHosts => setting_request(want),
+            | Want::PairedHosts
+            | Want::TouchFunctions
+            | Want::NcCycle => setting_request(want),
         };
         if let Some(reason) = request.and_then(|r| self.guard_off(&r)) {
             self.mark_off(want, reason);
@@ -1487,7 +1590,9 @@ impl Session {
             | Want::PauseWhenTakenOff
             | Want::AutoPowerOff
             | Want::VoiceNotifications
-            | Want::PairedHosts => self.setting_unread(want, error),
+            | Want::PairedHosts
+            | Want::TouchFunctions
+            | Want::NcCycle => self.setting_unread(want, error),
         }
     }
 
@@ -1513,7 +1618,7 @@ impl Session {
             self.unread(Want::Equalizer, error);
         }
         for want in SETTING_READS {
-            if has_setting(self.model, want) {
+            if self.setting_on(want) {
                 self.unread(want, error);
             }
         }
@@ -1540,6 +1645,8 @@ impl Session {
             update(&mut s.pause_when_taken_off, time_out);
             update(&mut s.auto_power_off, time_out);
             update(&mut s.voice_notifications, time_out);
+            update(&mut s.touch_functions, time_out);
+            update(&mut s.nc_cycle, time_out);
             make_all_stale(s, now);
         });
         if let Some(write) = self.write.take() {

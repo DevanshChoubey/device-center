@@ -91,6 +91,7 @@ pub mod settings;
 pub mod settings_keys;
 pub mod shell;
 mod sidebar;
+pub mod sony_touch;
 pub mod sub;
 pub mod tray;
 

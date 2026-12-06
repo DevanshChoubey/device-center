@@ -19,6 +19,7 @@ pub use crate::galaxy_snapshot::{
     NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
 };
 use dc_protocol::model::SonyCaps;
+pub use dc_protocol::model::{NcCycle, TouchFunction};
 pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig,
@@ -31,6 +32,16 @@ pub struct Equalizer {
     pub preset: EqPreset,
     /// Band gains, -10 to 10.
     pub bands: [i8; 6],
+}
+
+/// What each earbud's touch sensor does (Sony protocol v2). The device sets both in one message,
+/// so they are read and written together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TouchFunctions {
+    /// The left earbud's function.
+    pub left: TouchFunction,
+    /// The right earbud's function.
+    pub right: TouchFunction,
 }
 
 /// One host (phone, laptop) the device is paired with, as the device lists it.
@@ -153,6 +164,11 @@ pub struct DeviceSnapshot {
     pub voice_notifications: Reading<WriteState<bool>>,
     /// The hosts the device is paired with, in the order it lists them.
     pub paired_hosts: Reading<Vec<PairedHost>>,
+    /// What each earbud's touch sensor does (Sony protocol v2). The functions a model offers are
+    /// [`crate::touch_controls`].
+    pub touch_functions: Reading<WriteState<TouchFunctions>>,
+    /// The modes the noise control steps through (Sony protocol v2).
+    pub nc_cycle: Reading<WriteState<NcCycle>>,
     /// The readings only Galaxy Buds have; `None` on every other device. On a Galaxy device the
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
@@ -240,6 +256,8 @@ impl DeviceSnapshot {
         stale_write(&mut self.pause_when_taken_off, since, end_writes);
         stale_write(&mut self.auto_power_off, since, end_writes);
         stale_write(&mut self.voice_notifications, since, end_writes);
+        stale_write(&mut self.touch_functions, since, end_writes);
+        stale_write(&mut self.nc_cycle, since, end_writes);
         if let Some(g) = self.galaxy.as_mut() {
             if end_writes {
                 visit_galaxy(g, &mut Stale(since));
@@ -329,6 +347,8 @@ impl DeviceSnapshot {
             auto_power_off: Reading::Error(ReadError::NotConnected),
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
+            touch_functions: Reading::Error(ReadError::NotConnected),
+            nc_cycle: Reading::Error(ReadError::NotConnected),
             galaxy: None,
             pixel: None,
             nothing: None,
@@ -399,6 +419,10 @@ pub enum Setting {
     AutoPowerOff(AutoPowerOff),
     /// Turn voice notifications on or off.
     VoiceNotifications(bool),
+    /// Set both earbuds' touch sensor functions (Sony protocol v2; written whole).
+    TouchFunctions(TouchFunctions),
+    /// Set the modes the noise control steps through (Sony protocol v2).
+    NcCycle(NcCycle),
     /// A Galaxy Buds setting; only a Galaxy Buds session accepts it.
     Galaxy(GalaxySetting),
     /// A Pixel Buds setting; only a Pixel Buds session accepts it.

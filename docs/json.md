@@ -65,6 +65,8 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `speak_to_chat_config` | `sensitivity` (`auto`, `high`, `low`), `duration` (`short`, `standard`, `long`, `off`) |
 | `auto_power_off` | `off`, `when-taken-off`, or `after` (`5-min`, `30-min`, `1-h`, `3-h`) |
 | `paired_devices` | List of `name`, `connected`, `playing` |
+| `touch_functions` | `left`, `right`, each `noise-control`, `noise-control-quick-access`, `volume`, `playback` or `nothing` (protocol v2 earbuds) |
+| `noise_control_cycle` | `noise-cancelling-ambient-off`, `noise-cancelling-ambient`, `noise-cancelling-off` or `ambient-off` (protocol v2) |
 
 ### Samsung Galaxy Buds
 

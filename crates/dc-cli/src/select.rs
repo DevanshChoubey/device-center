@@ -58,7 +58,9 @@ pub(crate) fn settings_settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.pause_when_taken_off)
                 || waiting(&s.auto_power_off)
                 || waiting(&s.voice_notifications)
-                || waiting(&s.paired_hosts))
+                || waiting(&s.paired_hosts)
+                || waiting(&s.touch_functions)
+                || waiting(&s.nc_cycle))
         }
         LinkState::Connecting
         | LinkState::Reconnecting { .. }
@@ -372,6 +374,8 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.pause_when_taken_off)
         || pending(&s.auto_power_off)
         || pending(&s.voice_notifications)
+        || pending(&s.touch_functions)
+        || pending(&s.nc_cycle)
         || soundcore_pending(s)
         || bose_pending(s)
         || oppo_pending(s)
@@ -642,6 +646,10 @@ mod tests {
         done.voice_notifications = unsupported();
         assert!(!settings_settled(&done), "hosts not read yet");
         done.paired_hosts = Reading::Error(ReadError::NotReported);
+        assert!(!settings_settled(&done), "touch settings not read yet");
+        done.touch_functions = unsupported();
+        assert!(!settings_settled(&done), "cycle not read yet");
+        done.nc_cycle = unsupported();
         assert!(settings_settled(&done));
         // a device that is not connected has nothing to wait for
         assert!(settings_settled(&device(2, "b")));

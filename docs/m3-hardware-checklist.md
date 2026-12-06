@@ -213,6 +213,25 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   Nothing changed.", exit 1. (6) Start the app; bind `dcx shortcut mute` to a key with Windows'
   own means (a desktop shortcut's "Shortcut key" field) and press it: the microphone mutes.
   Record how you bound it.
+- **W-19 Sony v2 Touch Controls** (feature 7, G124; `pending`, **needs v2 hardware**: a Sony
+  protocol v2 model with touch controls, such as LinkBuds S, WF-1000XM4, WF-1000XM5 or
+  WH-1000XM5; the XM4 is protocol v1 and has none. That the device's T1 function list names
+  0xF3 and 0x69 as mos9527 says, and that it answers `F6 03` and `66 30` as BudsLink reads
+  them). Connect it and open its page. (1) "More" has Touch Controls and About, and the
+  footnote "The other settings of this model have no screen yet. They are in the dcx command.";
+  Touch Controls' line is "Left … · right …" on earbuds, or the cycle on headphones. Record the
+  model, the firmware and `dcx status <id>`. (2) Open Touch Controls: only the groups the model
+  has; the chips that are on match Sony's app. (3) Pick another function for the left earbud:
+  "Waiting for {name} to confirm…", then the chip moves and the right earbud keeps its
+  function; tap the left earbud: it does the new function. Put it back. (4) Pick another noise
+  control cycle, then step through it with the earbud or button set to noise control: it visits
+  only the chosen modes. Put it back. (5) `dcx set <id> touch-sensor --right nothing` while the
+  page is open: the right earbud's chip follows once the device confirms. Put it back.
+  (6) Disconnect: every row says "Not connected", with "Changes are off while not connected."
+  (7) If a group says "{name} did not report this setting." or "Device Center does not read touch
+  controls on this model.", record it with the touch lines of `dcx status <id>`, which give the
+  reason.
+  (8) The XM4's page has no Touch Controls row and its Controls & Gestures page is unchanged.
 
 ### macOS (Apple silicon, macOS 11 or later)
 
@@ -308,6 +327,8 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   means (a Shortcuts app shortcut that runs a shell script, given keys in its details) and press
   them. Record any permission macOS asks for (Terminal or Shortcuts using the microphone, for
   example) and whether the microphone muted.
+- **M-21 Sony v2 Touch Controls** (`pending`, **needs v2 hardware**). As W-19, with
+  `~/bin/dcx`.
 
 ### Linux (BlueZ)
 
@@ -357,6 +378,7 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
   dcx shortcut next-mode, dcx shortcut mute and dcx shortcut connect." Then as W-18 (1) to (5),
   with `dcx` and `echo $?`. (6) Bind the three commands in the desktop's own keyboard settings
   (give `dcx` with its full path) and press each: each does what its command did.
+- **L-8 Sony v2 Touch Controls** (`pending`, **needs v2 hardware**). As W-19, with `dcx`.
 
 Report per step: pass or fail, the OS version, the XM4 firmware from `dcx status`, the date and
 the captured files.

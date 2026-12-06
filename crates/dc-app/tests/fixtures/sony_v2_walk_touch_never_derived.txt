@@ -1,0 +1,78 @@
+# provenance: derived-upstream
+# upstream: BudsLink sonySocketV2.js (sendInit, _getCurrentState, _getButtonModesLeftRight, _parseButtonModesLeftRight, setButtonModesLeftRight, _getAmbientSoundButton, _parseAmbientSoundButton, setAmbientSoundButton) and sonySocketBase.js (_encodeSonyMessage, _encodeAck), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: LinkBuds S
+# protocol: v2
+# address: 02:00:00:00:00:01
+# name: Walk Buds
+# derived-from: crates/dc-api/tests/fixtures/wf_xm5_init_derived.txt, by gen_sony_touch.py
+# note: T1 list 29 22 51 68 F3 69; left 00 (noise control), right 20 (playback), cycle 02 (noise cancelling, ambient sound); at 1000 a write of left 10 (volume), right 20, acknowledged, and a read-back GET the device acknowledges and never answers; at 40000 (14:28:40, "Try again", after the unanswered read-back is no longer owed, as in xm4_mock_write_retry_derived.txt) the same write, confirmed by the read-back; values are synthetic inputs, not observed
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
+10 in 3e 01 01 00 00 00 00 02 3c
+20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c
+20 out 3e 01 01 00 00 00 00 02 3c
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c
+30 in 3e 01 00 00 00 00 00 01 3c
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c
+40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c
+40 out 3e 01 00 00 00 00 00 01 3c
+50 in 3e 01 01 00 00 00 00 02 3c
+60 in 3e 0c 00 00 00 00 0f 07 00 06 29 00 22 00 51 00 68 00 f3 00 69 00 88 3c
+60 out 3e 01 01 00 00 00 00 02 3c
+60 out 3e 0e 01 00 00 00 02 06 00 17 3c
+70 in 3e 01 00 00 00 00 00 01 3c
+80 in 3e 0e 01 00 00 00 05 07 00 01 30 00 4c 3c
+80 out 3e 01 00 00 00 00 00 01 3c
+80 out 3e 0c 00 00 00 00 02 22 09 39 3c
+90 in 3e 01 01 00 00 00 00 02 3c
+90 out 3e 0c 01 00 00 00 02 22 02 33 3c
+100 in 3e 0c 00 00 00 00 06 23 09 46 00 00 00 84 3c
+100 out 3e 01 01 00 00 00 00 02 3c
+110 in 3e 01 00 00 00 00 00 01 3c
+130 out 3e 0c 00 00 00 00 02 66 15 89 3c
+120 in 3e 0c 01 00 00 00 04 23 02 32 01 69 3c
+120 out 3e 01 00 00 00 00 00 01 3c
+150 in 3e 01 01 00 00 00 00 02 3c
+160 in 3e 0c 00 00 00 00 08 67 15 01 01 00 03 00 00 95 3c
+160 out 3e 01 01 00 00 00 00 02 3c
+170 out 3e 0c 01 00 00 00 02 e6 01 f6 3c
+190 in 3e 01 00 00 00 00 00 01 3c
+190 out 3e 0c 00 00 00 00 02 f6 01 05 3c
+200 in 3e 0c 01 00 00 00 03 e7 01 00 f8 3c
+200 out 3e 01 00 00 00 00 00 01 3c
+210 in 3e 01 01 00 00 00 00 02 3c
+210 out 3e 0c 01 00 00 00 02 26 05 3a 3c
+220 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c
+220 out 3e 01 01 00 00 00 00 02 3c
+230 in 3e 01 00 00 00 00 00 01 3c
+230 out 3e 0c 00 00 00 00 02 f6 0c 10 3c
+240 in 3e 0c 01 00 00 00 04 27 05 11 00 4e 3c
+240 out 3e 01 00 00 00 00 00 01 3c
+250 in 3e 01 01 00 00 00 00 02 3c
+250 out 3e 0c 01 00 00 00 02 fa 0c 15 3c
+260 in 3e 0c 00 00 00 00 04 f7 0c 00 01 14 3c
+260 out 3e 01 01 00 00 00 00 02 3c
+270 in 3e 01 00 00 00 00 00 01 3c
+270 out 3e 0e 00 00 00 00 02 36 02 48 3c
+280 in 3e 0c 01 00 00 00 04 fb 0c 00 01 19 3c
+280 out 3e 01 00 00 00 00 00 01 3c
+290 in 3e 01 01 00 00 00 00 02 3c
+290 out 3e 0c 01 00 00 00 02 f6 03 08 3c
+300 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c
+300 out 3e 01 01 00 00 00 00 02 3c
+310 in 3e 01 00 00 00 00 00 01 3c
+310 out 3e 0c 00 00 00 00 02 66 30 a4 3c
+320 in 3e 0c 01 00 00 00 05 f7 03 02 00 20 2e 3c
+320 out 3e 01 00 00 00 00 00 01 3c
+330 in 3e 01 01 00 00 00 00 02 3c
+340 in 3e 0c 00 00 00 00 03 67 30 02 a8 3c
+340 out 3e 01 01 00 00 00 00 02 3c
+1000 out 3e 0c 01 00 00 00 05 f8 03 02 10 20 3f 3c
+1010 in 3e 01 00 00 00 00 00 01 3c
+1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c
+1020 in 3e 01 01 00 00 00 00 02 3c
+40000 out 3e 0c 01 00 00 00 05 f8 03 02 10 20 3f 3c
+40010 in 3e 01 00 00 00 00 00 01 3c
+40010 out 3e 0c 00 00 00 00 02 f6 03 07 3c
+40020 in 3e 01 01 00 00 00 00 02 3c
+40030 in 3e 0c 01 00 00 00 05 f7 03 02 10 20 3d 2e 3c
+40030 out 3e 01 00 00 00 00 00 01 3c
