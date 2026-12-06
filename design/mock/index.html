@@ -1729,13 +1729,13 @@ function pageSonyTouch(d) {
     cyRows = [fr("Modes in the cycle", why(d), fdash)];
   } else {
     const waitL = `Waiting for ${d.name} to confirm…`, bad = (n, side) => `${d.name} did not confirm the change. The ${side} earbud is still on ${n}.`;
-    fnRows = st === "limited" ? [fr("Left earbud", ST_LIMITED, fdash), fr("Right earbud", ST_LIMITED, fdash)] : [sideRow("Left earbud", stChips(d, "st.l", fns, "Noise control", { locked: unrecR || !!r.wait })),
+    fnRows = st === "limited" ? [fr("Left earbud", ST_LIMITED, fdash), fr("Right earbud", ST_LIMITED, fdash)] : [sideRow("Left earbud", stChips(d, "st.l", fns, "Noise control", { locked: unrecR || !!r.wait || !!cy.wait })),
       unrecR && `<div class="status-line">Device Center sets both earbuds in one change, so the left earbud cannot change until the right earbud has a function Device Center knows.</div>`,
       fmsg("st.l", "Noise control", waitL, n => bad(n, "left")),
-      sideRow("Right earbud", stChips(d, "st.r", fns, "Playback", { unrec: unrecR, locked: !!l.wait })),
+      sideRow("Right earbud", stChips(d, "st.r", fns, "Playback", { unrec: unrecR, locked: !!l.wait || !!cy.wait })),
       unrecR && `<div class="status-line">Right earbud: unrecognised value (0x47). No option is selected.</div>`,
       fmsg("st.r", "Playback", waitL, n => bad(n, "right"))];
-    cyRows = [sideRow("Modes in the cycle", stChips(d, "st.cycle", ST_CYCLE, ST_CYCLE[1], {})),
+    cyRows = [sideRow("Modes in the cycle", stChips(d, "st.cycle", ST_CYCLE, ST_CYCLE[1], { locked: !!l.wait || !!r.wait })),
       fmsg("st.cycle", ST_CYCLE[1], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   }
   return top + fgrp("Touch sensor", fnRows, live && !why && st !== "reading" && st !== "limited" ? "What each earbud's taps and touch and hold do. Sony decides the gestures within each function." : "")

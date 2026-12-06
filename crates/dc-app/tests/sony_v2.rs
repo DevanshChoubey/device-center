@@ -51,7 +51,7 @@ fn xm5() -> Rig {
 // More with Touch Controls and About, and the footnote says where the other settings are (the
 // CLI confirms v2 writes, rule A5).
 #[test]
-fn a_v2_device_page_shows_no_writable_controls_and_the_notice() {
+fn a_v2_device_page_shows_touch_controls_or_the_notice_by_model() {
     let mut rig = xm5();
     rig.show(Screen::Device);
     assert!(rig.has("Studio Cans"), "the device is listed");
