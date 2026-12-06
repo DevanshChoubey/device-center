@@ -166,7 +166,28 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **W-15 Sound codec** (feature 5). With the XM4 connected, More › Connection: the Codec row
   says "This system chooses the codec and does not let apps read or change it." with a dash,
   and the More row says "Not available on this computer". No chips.
-- **W-16 Connected devices and Address** (feature 6, G123). Connect the XM4 to this computer
+- **W-16 Shortcuts** (`pending`: the whole row; that `RegisterHotKey` with no window delivers
+  `WM_HOTKEY` to the hot-key thread, that a combination another app holds fails with
+  `ERROR_HOTKEY_ALREADY_REGISTERED`, and that the default output's container id matches the
+  XM4's paired device). With the XM4 connected and playing:
+  (1) Settings › Shortcuts › "Set…" beside "Next listening mode", press Ctrl Alt N: the row
+  shows the keys and "Change…". With another app focused, press Ctrl Alt N: the XM4 changes
+  mode and a notification says "{name}: {mode}" / "Confirmed by the headphones."
+  (2) Set "Mute or unmute the microphone" to Ctrl Alt M; press it: "microphone muted" /
+  "Confirmed by the sound system.", and the Sound settings show the headset microphone muted;
+  press again to unmute.
+  (3) Set "Connect or disconnect headphones" to Ctrl Alt H; press it: the XM4 disconnects and
+  "{name} disconnected" / "Confirmed by the system."; press again: it connects.
+  (4) Set the default output to the laptop speakers, press Ctrl Alt N: "Not sure which
+  headphones", nothing changes.
+  (5) Choose keys another app holds (for example ones a running app registered): the row says
+  they are already used by another app and keeps what it had.
+  (6) Quit and start the app: the keys still work without setting them again.
+  (7) "Change…" beside "Mute or unmute the microphone", then press Ctrl Alt N (the keys of Next
+  listening mode): the XM4's mode must not change, and the row says Ctrl Alt N is already set
+  for another shortcut. Then "Change…" beside Next listening mode and press Ctrl Alt N again:
+  nothing changes and the row keeps Ctrl Alt N.
+- **W-17 Connected devices and Address** (feature 6, G123). Connect the XM4 to this computer
   and to a phone, then open More › Connection. (1) "Connected devices" lists the hosts by the
   names the XM4 reports (the names its own app shows), each tagged Playing, Connected or Not
   connected as the headphones say; play music on the phone: Playing moves to it once the
@@ -227,7 +248,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **M-16 L2CAP and GATT devices** (optional). As W-13, with the macOS texts "L2CAP devices are
   not supported on macOS yet" and "Bluetooth LE (GATT) devices are not supported on macOS yet".
 - **M-17 Sound codec** (feature 5). As W-15.
-- **M-18 Connected devices and Address** (feature 6). As W-16.
+- **M-19 Connected devices and Address** (feature 6). As W-17.
 - **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
   unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
 - **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dcx list` shows its UUIDs and
@@ -260,6 +281,13 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   the app's XM4 card, not `dcx` (a `dcx watch` started now registers on its own and usually at
   once, so it cannot show the app's failure), and record how long the card took to show the XM4
   connected, or that it never did.
+- **M-18 Shortcuts** (`pending`: the whole row; that Carbon `RegisterEventHotKey` works from an
+  app with no Accessibility permission, that a combination the system holds is refused, and that
+  Core Audio's default output UID carries the XM4's address). As W-16 (1) to (7), with Command
+  Option in place of Ctrl Alt if you prefer. In (5), macOS cannot say whether another app holds
+  the keys: expect "The system did not accept … Nothing was set." for keys it refuses, and
+  record any keys it accepted that another app also uses (which then works). macOS must not ask
+  for the Accessibility or Input Monitoring permission at any step; record it if it does.
 
 ### Linux (BlueZ)
 
@@ -291,7 +319,15 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
   (4) Start a call or a recording that uses the headset microphone: the row shows mSBC (or CVSD)
   with "Call quality is in use…" and no chips; end it and the chips come back. (5) Optional:
   switch the profile to Off in the system's sound settings and record what the page shows.
-- **L-5 Connected devices and Address** (feature 6). As W-16; the address must equal the one
+- **L-5 Shortcuts** (`pending`: the whole row; that the desktop offers
+  `org.freedesktop.portal.GlobalShortcuts` (GNOME 48 or later, KDE Plasma 6), that its dialog
+  opens from "Choose keys…", and whether it keeps the keys after the app quits). With the XM4
+  connected and playing: Settings › Shortcuts › "Choose keys…": the desktop's own window opens;
+  choose Ctrl Alt N, Ctrl Alt M and Ctrl Alt H there. The rows show the keys as the desktop
+  names them. Then as W-16 (1) to (4). Quit and start the app: record whether the rows still
+  show the keys and whether they work, and whether Settings says the desktop may forget them.
+  On a desktop without the portal, Settings says this desktop does not offer global shortcuts.
+- **L-6 Connected devices and Address** (feature 6). As W-17; the address must equal the one
   `bluetoothctl devices` lists for the XM4.
 
 Report per step: pass or fail, the OS version, the XM4 firmware from `dcx status`, the date and

@@ -10,6 +10,8 @@
 //! by the owner's hardware checklist.
 
 mod error;
+pub mod hotkey;
+pub mod output;
 mod pick;
 
 #[cfg(target_os = "macos")]

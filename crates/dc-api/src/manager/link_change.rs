@@ -210,6 +210,17 @@ impl DeviceManager {
         self.change_link(id, false)
     }
 
+    /// The device of the last connect asked for through this manager (by the app, a shortcut
+    /// or `dcx` through the app) that the OS confirmed; `None` before one. Kept for this run only;
+    /// the app stores it.
+    pub fn last_connected(&self) -> Option<DeviceId> {
+        *self
+            .shared
+            .last_connected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn change_link(&self, id: &DeviceId, connect: bool) -> Ticket<LinkChange> {
         let (done, reported) = oneshot::channel();
         let request = {
@@ -234,6 +245,8 @@ impl DeviceManager {
             }
         };
         let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        let shared = Arc::clone(&self.shared);
+        let id = *id;
         self.shared.runtime.spawn(async move {
             let mut cancel = request.shared.cancel.subscribe();
             let work = tokio::time::timeout(CHANGE_LIMIT, request.run(reported));
@@ -244,6 +257,12 @@ impl DeviceManager {
             };
             // Before the answer, so the caller can ask again at once.
             drop(request);
+            if connect && result == Ok(LinkChange::Changed) {
+                *shared
+                    .last_connected
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id);
+            }
             completer.complete(result);
         });
         ticket

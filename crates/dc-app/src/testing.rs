@@ -15,6 +15,7 @@ impl DcApp {
         Self {
             core: crate::CoreSlot::Owned(Box::new(core)),
             tray_host: None,
+            keys_host: None,
             close_mode: crate::CloseMode::Close,
             visibility: crate::Visibility::Shown,
             waker: None,

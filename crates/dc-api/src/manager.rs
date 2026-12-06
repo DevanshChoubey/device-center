@@ -227,6 +227,9 @@ pub(crate) struct Shared {
     /// The tasks answering `dcx`, which the manager task waits for before it ends: the runtime
     /// is dropped after it, which would cut a closing server off.
     servers: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// The device of the last connect asked for here (the app, a shortcut, `dcx` through the
+    /// app) that the OS confirmed.
+    last_connected: Mutex<Option<DeviceId>>,
 }
 
 impl Shared {
@@ -365,6 +368,7 @@ impl DeviceManager {
             relist: tokio::sync::Notify::new(),
             scans: Mutex::new(crate::scan::Registry::default()),
             servers: Mutex::new(Vec::new()),
+            last_connected: Mutex::new(None),
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);

@@ -10,6 +10,8 @@
 
 mod audio;
 mod com;
+pub(crate) mod hotkey;
+pub(crate) mod output;
 pub(crate) mod security;
 
 pub use audio::{capture_endpoints, set_mute};

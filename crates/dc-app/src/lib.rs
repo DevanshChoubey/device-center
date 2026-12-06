@@ -45,6 +45,7 @@ use crate::single::{Front, Start};
 use crate::theme::fonts;
 use crate::theme::tokens::{Material, ThemeMode, palette};
 use crate::window::Chrome;
+use dc_api::desktop::shortcuts::MainKeys;
 use dc_api::desktop::tray::MainTray;
 
 /// The core a window draws: its own (tests), or the app's, lent for the window's life.
@@ -120,6 +121,8 @@ pub struct Window<'a> {
     core: CoreSlot<'a>,
     /// The Windows and macOS tray, which lives on this thread; pumped every frame.
     tray_host: Option<&'a mut MainTray>,
+    /// The macOS shortcut keys, registered on this thread; pumped every frame.
+    keys_host: Option<&'a mut MainKeys>,
     /// What closing to the tray does.
     close_mode: CloseMode,
     /// Whether the window is on screen or hidden in the tray ([`CloseMode::Hide`]).
@@ -156,6 +159,7 @@ impl<'a> Window<'a> {
         Self {
             core: CoreSlot::Lent(core),
             tray_host: None,
+            keys_host: None,
             close_mode: CloseMode::Close,
             visibility: Visibility::Shown,
             waker: Some(waker.clone()),
@@ -182,6 +186,14 @@ impl<'a> Window<'a> {
         if starts_hidden && mode == CloseMode::Hide {
             self.visibility = Visibility::StartsHidden;
         }
+        self
+    }
+
+    /// The window with this system's shortcut keys host (macOS), which registers them on this
+    /// thread.
+    #[must_use]
+    pub fn with_keys(mut self, keys_host: Option<&'a mut MainKeys>) -> Self {
+        self.keys_host = keys_host;
         self
     }
 
@@ -339,6 +351,10 @@ impl eframe::App for Window<'_> {
         if let Some(host) = self.tray_host.as_deref_mut() {
             host.pump();
         }
+        // The macOS shortcut keys likewise (Carbon registers them on the main thread).
+        if let Some(keys) = self.keys_host.as_deref_mut() {
+            keys.pump();
+        }
         self.core
             .set_window_shown(self.visibility == Visibility::Shown);
         let outcome = self.core.tick();
@@ -387,51 +403,50 @@ impl eframe::App for Window<'_> {
     }
 }
 
-/// The desktop's tray, notifications and open at login, on their own thread, and the tray's
-/// main-thread end on Windows and macOS. A replay runs beside the app and shows none of them.
-fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>) {
+/// The desktop's tray, notifications, open at login, microphones, shortcuts and default output,
+/// on their own thread, and the main-thread ends of the tray (Windows, macOS) and of the shortcut
+/// keys (macOS). A replay runs beside the app and shows none of them.
+fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, Option<MainKeys>) {
     let now = Instant::now();
     if args.is_replay() {
-        return (DesktopHub::new(Desktop::none(), now), None);
+        return (DesktopHub::new(Desktop::none(), now), None, None);
     }
     let login = dc_api::desktop::login::for_this_system(&login_env());
     let (tray, host) = dc_api::desktop::tray::for_this_system(waker.repaint());
+    let (proxy, keys) = dc_api::desktop::shortcuts::main_thread_for_this_system(waker.repaint());
     let wake = waker.repaint();
     let hub = DesktopHub::new(
         Desktop::start(
-            move || Backends::system(login, tray, system_mics(), system_codecs()),
+            move || {
+                let key = id_key();
+                let ids = |k| dc_api::desktop::mic_ids(k);
+                let mics = key.and_then(|k| dc_api::desktop::mic::for_this_system(ids(k)));
+                let codecs = key.and_then(|k| dc_api::desktop::codec::for_this_system(ids(k)));
+                let outputs = key.and_then(|k| dc_api::desktop::output::for_this_system(ids(k)));
+                Backends::system(login, tray, mics, codecs)
+                    .with_shortcuts(dc_api::desktop::shortcuts::for_this_system(proxy))
+                    .with_outputs(outputs)
+            },
             wake,
         ),
         now,
     )
     .with_icons(desktop::icon::pictures());
-    (hub, host)
+    (hub, host, keys)
 }
 
-/// The headset microphone backend, naming headsets by the ids the device manager gives them
-/// (the same key). Without the key (no data directory) there is none, and the Microphone page
-/// says it is not available. Runs on the desktop thread: it reads the key file.
-fn system_mics() -> Option<Box<dyn dc_api::desktop::mic::Microphones>> {
+/// The key the device manager names devices with, so the headset microphones, the headset codecs
+/// and the default output carry the same ids. Without it (no data directory) there are none: the
+/// Microphone page and the codec say they are not available, and a shortcut press finds its
+/// target unclear. Runs on the
+/// desktop thread: it reads the key file.
+fn id_key() -> Option<[u8; 32]> {
     let key = boot::system_data_dir()
         .and_then(|dir| dc_api::load_or_create_id_key(&dir).map_err(|e| e.to_string()));
     match key {
-        Ok(key) => dc_api::desktop::mic::for_this_system(dc_api::desktop::mic_ids(key)),
+        Ok(key) => Some(key),
         Err(error) => {
-            tracing::warn!(%error, "the headset microphone is not available");
-            None
-        }
-    }
-}
-
-/// The headset codec backend (WirePlumber on Linux, none elsewhere), naming headsets as
-/// [`system_mics`] does. Runs on the desktop thread: it reads the key file.
-fn system_codecs() -> Option<Box<dyn dc_api::desktop::codec::Codecs>> {
-    let key = boot::system_data_dir()
-        .and_then(|dir| dc_api::load_or_create_id_key(&dir).map_err(|e| e.to_string()));
-    match key {
-        Ok(key) => dc_api::desktop::codec::for_this_system(dc_api::desktop::mic_ids(key)),
-        Err(error) => {
-            tracing::warn!(%error, "the headset codec is not available");
+            tracing::warn!(%error, "the headset microphone, codec and default output are not available");
             None
         }
     }
@@ -481,7 +496,7 @@ pub fn run(args: &Args) -> eframe::Result {
     let stored = dir
         .as_deref()
         .map_or_else(prefs::Prefs::default, prefs::Prefs::load);
-    let (hub, mut tray_host) = system_desktop(args, &waker);
+    let (hub, mut tray_host, mut keys_host) = system_desktop(args, &waker);
     let mut core = AppCore::new(boot, clock, tz)
         .with_prefs(stored, dir)
         .with_bluetooth(bluetooth_settings::Detection::start())
@@ -498,12 +513,15 @@ pub fn run(args: &Args) -> eframe::Result {
         };
         let (waker, front) = (&waker, front.clone());
         let host = tray_host.as_mut();
+        let keys = keys_host.as_mut();
         eframe::run_native(
             "Device Center",
             options,
             Box::new(move |cc| {
                 Ok(Box::new(
-                    Window::open(cc, core, waker, front).in_tray(host, mode, in_tray),
+                    Window::open(cc, core, waker, front)
+                        .in_tray(host, mode, in_tray)
+                        .with_keys(keys),
                 ))
             }),
         )
