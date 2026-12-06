@@ -483,6 +483,16 @@ impl Rig {
         texts.pop().and_then(|n| n.accesskit_node().description())
     }
 
+    /// The lines under every plain text with this label that has one: a group's title has
+    /// none, so a group whose one row has the group's title gives that row's line.
+    pub fn subs_of(&self, title: &str) -> Vec<String> {
+        self.harness
+            .query_all_by_label(title)
+            .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Label)
+            .filter_map(|n| n.accesskit_node().description())
+            .collect()
+    }
+
     /// The top edge of the plain text with this label (a row's title, beside a switch of the
     /// same name).
     ///

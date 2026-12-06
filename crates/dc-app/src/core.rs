@@ -132,6 +132,9 @@ pub struct AppCore {
     bluetooth: Handoff,
     /// The tray, notifications and open at login (feature 2). It outlives the window.
     pub(crate) desktop: DesktopHub,
+    /// The Bluetooth address the user asked to see on a device's Connection page (G123 (c)),
+    /// dropped when the page is left. Its `Debug` is masked; it is never logged (rule D7).
+    shown_address: Option<(DeviceId, dc_api::BluetoothAddress)>,
     /// What the tray asked of the window.
     asks: Asks,
     clock: Clock,
@@ -181,6 +184,7 @@ impl AppCore {
             // No desktop here either: the tests and the rig never reach the session bus. The app
             // gives the real one (`with_desktop`); a test gives a fake.
             desktop: DesktopHub::new(dc_api::desktop::service::Desktop::none(), Instant::now()),
+            shown_address: None,
             asks: Asks::default(),
             clock,
             tz,
@@ -568,6 +572,36 @@ impl AppCore {
         )
     }
 
+    /// The Connection page's "Connected devices" and "Address" groups of `device`.
+    pub fn devices_page(
+        &self,
+        device: &DeviceSnapshot,
+    ) -> crate::view::connection::devices::DevicesPage {
+        let shown = self
+            .shown_address
+            .filter(|(id, _)| *id == device.id)
+            .map(|(_, address)| address);
+        let (at, tz) = self.now();
+        let now = crate::view::time::Now { at, tz };
+        crate::view::connection::devices::devices_page(device, &now, shown)
+    }
+
+    /// "Show" on the Address row: asks the manager for the address the system lists the device
+    /// under (no Bluetooth call, never blocks). With no manager, or a device it does not list,
+    /// the row stays hidden: no address is guessed.
+    pub(crate) fn show_address(&mut self, id: DeviceId) {
+        self.shown_address = self
+            .manager
+            .as_ref()
+            .and_then(|m| m.address(&id).ok())
+            .map(|address| (id, address));
+    }
+
+    /// "Hide" on the Address row.
+    pub(crate) fn hide_address(&mut self) {
+        self.shown_address = None;
+    }
+
     /// Whether a codec switch waits for the sound system's answer.
     pub fn codec_write_pending(&self) -> bool {
         self.desktop.codec_write_pending()
@@ -749,6 +783,8 @@ impl AppCore {
                 self.add.enter(self.manager.as_ref());
             }
             self.route = route;
+            // G123 (c): the address is hidden again once its page is left.
+            self.shown_address = None;
             self.scroll_reset = true;
             self.scrolled = false;
         }

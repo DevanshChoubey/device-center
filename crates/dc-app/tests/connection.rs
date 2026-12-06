@@ -10,17 +10,20 @@
 mod rig;
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use dc_api::PairedHost;
 use dc_api::desktop::DesktopError;
 use dc_api::desktop::codec::{Codec, CodecReading, HeadsetCodec, Link, Offer};
 use dc_api::desktop::fake::Remote;
 use dc_api::desktop::service::{CodecCommand, Command, Event};
 use dc_app::route::{Route, SubPage};
+use dc_app::view::connection::devices;
 use dc_app::view::connection::{
     CHOOSE, CODEC, IN_CALL, NO_ANSWER, NOT_LISTED, NOT_ON_THIS_SYSTEM, NOTE, READING, ROW_TITLE,
 };
-use dc_core::DeviceId;
-use rig::{Rig, Screen, ThemeMode};
+use dc_core::{DeviceId, LinkState, Reading};
+use rig::{Rig, Screen, ThemeMode, mixed_drops};
 
 fn theme_id(mode: ThemeMode) -> &'static str {
     match mode {
@@ -241,6 +244,178 @@ fn not_connected_is_a_dash_and_nothing_is_read() {
     );
 }
 
+// ---- Connected devices and Address (feature 6, G123) ----
+
+/// The address of the XM4 fixtures (`xm4_mock_base_derived.txt` header `address`, fictional,
+/// rule E8): the one "Show" must draw.
+const XM4_ADDRESS: &str = "02:00:00:00:00:01";
+
+// derived-doc: scene `devices` with G123 (b): the hosts the headphones report, by their names,
+// none tagged "This computer". The replay reports two connected hosts (fixture header `values`).
+#[test]
+fn devices_lists_the_hosts_the_headphones_report() {
+    let (rig, _remote) = on_page(ThemeMode::Dark);
+    assert!(rig.has(devices::GROUP));
+    let hosts = rig.device().paired_hosts.value().cloned().unwrap();
+    assert_eq!(hosts.len(), 2);
+    for h in &hosts {
+        assert!(rig.has(&h.name), "{h:?} is listed by its name");
+    }
+    assert!(rig.has(devices::NOTE));
+    assert!(!rig.has("This computer"));
+}
+
+// derived-doc: scene `devices-nc`.
+#[test]
+fn devices_nc_while_not_connected() {
+    let mut rig = Rig::state("headphones.dark.reconnecting");
+    rig.show(Screen::Sub(SubPage::Connection));
+    assert_eq!(rig.subs_of(devices::GROUP), [devices::NOT_CONNECTED]);
+    // G123 (c): the address can be shown whatever the link.
+    assert_eq!(
+        rig.sub_of(devices::ADDRESS).as_deref(),
+        Some(devices::HIDDEN_SUB)
+    );
+    rig.click(devices::SHOW_NAME);
+    assert!(rig.has(XM4_ADDRESS));
+}
+
+// derived-doc: scene `devices-model` (a Galaxy device: Device Center reads no list there).
+#[test]
+fn devices_model_on_a_galaxy_device() {
+    let mut rig = Rig::state("galaxy-device.dark");
+    rig.show(Screen::Sub(SubPage::Connection));
+    assert_eq!(
+        rig.sub_of(devices::TWO_DEVICES).as_deref(),
+        Some("Device Center cannot change this on Samsung Galaxy Buds Pro.")
+    );
+    assert!(rig.has(devices::ADDRESS));
+}
+
+// derived-doc: G123 (c) and scene `address-shown`: hidden by default, shown at once on "Show"
+// (nothing to confirm), hidden on "Hide", and hidden again once the page is left.
+#[test]
+fn the_address_is_shown_on_request_and_hidden_when_the_page_is_left() {
+    let (mut rig, _remote) = on_page(ThemeMode::Dark);
+    let id = rig.device().id;
+    assert_eq!(
+        rig.sub_of(devices::ADDRESS).as_deref(),
+        Some(devices::HIDDEN_SUB)
+    );
+    assert!(rig.has(devices::HIDDEN));
+    assert!(!rig.has(XM4_ADDRESS));
+    rig.click(devices::SHOW_NAME);
+    assert!(rig.has(XM4_ADDRESS));
+    assert_eq!(
+        rig.sub_of(devices::ADDRESS).as_deref(),
+        Some(devices::SHOWN_SUB)
+    );
+    rig.click(devices::HIDE);
+    assert!(!rig.has(XM4_ADDRESS));
+    rig.click(devices::SHOW_NAME);
+    assert!(rig.has(XM4_ADDRESS));
+    rig.go(Route::Device(id));
+    rig.go(Route::Sub(id, SubPage::Connection));
+    assert!(!rig.has(XM4_ADDRESS), "hidden again once the page was left");
+    assert!(rig.has(devices::HIDDEN));
+}
+
+/// A log sink for the test: everything every `tracing` event writes.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    }
+}
+
+// derived-doc: G123 (c) and rule D7: a shown address is never in the page state's Debug output
+// and never in the log. The rig runs the manager on this thread, so a thread's subscriber at
+// TRACE sees every event of the app and the manager; the capture is checked to hold events, so
+// an empty capture cannot pass.
+#[test]
+fn a_shown_address_is_never_in_debug_output_or_the_log() {
+    let log = Log::default();
+    let sink = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || sink.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    tracing::info!(target: "dc_app_test", "capture on");
+    let (mut rig, _remote) = on_page(ThemeMode::Dark);
+    let id = rig.device().id;
+    rig.click(devices::SHOW_NAME);
+    assert!(rig.has(XM4_ADDRESS), "the address is on screen");
+    let page = rig.core().devices_page(rig.device());
+    let debug = format!("{page:?} {:?}", rig.device());
+    assert!(!debug.contains(XM4_ADDRESS), "{debug}");
+    rig.advance_ms(2000);
+    rig.click(devices::HIDE);
+    rig.click(devices::SHOW_NAME);
+    rig.go(Route::Device(id));
+    let text = log.text();
+    assert!(text.contains("capture on"), "the capture works: {text}");
+    assert!(
+        text.lines().count() > 1,
+        "the app and the manager logged while the page was up: {text}"
+    );
+    assert!(!text.contains(XM4_ADDRESS), "{text}");
+    assert!(!text.to_ascii_lowercase().contains("02:00:00:00:00:01"));
+}
+
+/// The mock's three hosts (`pageFConn`, G123 (b)): Laptop playing, Work phone connected, Old
+/// tablet not connected.
+fn mock_hosts() -> Vec<PairedHost> {
+    let host = |name: &str, connected, playing| PairedHost {
+        name: name.to_owned(),
+        connected,
+        playing,
+    };
+    vec![
+        host("Laptop", true, true),
+        host("Work phone", true, false),
+        host("Old tablet", false, false),
+    ]
+}
+
+// derived-doc: scene `devices-earlier` and G40 (h): on a live link, a list kept from an earlier
+// link is drawn under the warning banner "Connected · values from 14:29", never as current.
+// `mixed_drops` makes every value stale, the list's at 14:29.
+#[test]
+fn devices_earlier_dates_the_list_by_its_link() {
+    let rig = Rig::state("headphones.dark.stale");
+    let now = rig.core().now().0;
+    let mut device = mixed_drops(rig.device(), now);
+    if let Reading::Value { value, .. } = &mut device.paired_hosts {
+        *value = mock_hosts();
+    }
+    device.link = LinkState::Connected { since: now };
+    let painted = rig.painted_page(&device, SubPage::Connection);
+    assert!(
+        painted.has("Connected \u{b7} values from 14:29"),
+        "{:?}",
+        painted.texts
+    );
+    assert!(painted.has_warn_banner());
+    assert!(painted.has("Old tablet"));
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
@@ -402,5 +577,152 @@ mod snapshots {
             rig.snapshot(&format!("codec_off_{}", theme_id(mode)));
             results.extend(rig.take_snapshot_results());
         }
+    }
+
+    // ---- Connected devices and Address (G123) ----
+
+    use dc_api::DeviceSnapshot;
+    use dc_core::ReadError;
+
+    /// The rig's XM4 with its list as `hosts`, read live now.
+    fn with_hosts(rig: &Rig, hosts: Reading<Vec<PairedHost>>) -> DeviceSnapshot {
+        let mut device = rig.device().clone();
+        device.paired_hosts = hosts;
+        device
+    }
+
+    // Scene `devices`: the hosts the replayed XM4 reports, and the codec read.
+    #[test]
+    fn devices() {
+        pair("devices", shows(Link::Music(Codec::Ldac)));
+    }
+
+    // Scene `address-shown`.
+    #[test]
+    fn address_shown() {
+        pair("address_shown", |rig, remote| {
+            let id = rig.device().id;
+            read(rig, remote, Ok(xm4(id, Link::Music(Codec::Ldac))));
+            rig.click(devices::SHOW_NAME);
+        });
+    }
+
+    // Scene `devices-model`: a Galaxy device (no desktop on the rig, so the codec is `codec-os`).
+    #[test]
+    fn devices_model() {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let mut rig = Rig::state(&format!("galaxy-device.{}", theme_id(mode)));
+            rig.show(Screen::Sub(SubPage::Connection));
+            rig.snapshot(&format!("devices_model_{}", theme_id(mode)));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    /// The Connection page of the rig's XM4 changed by `change`, on a bare context with the
+    /// codec read (LDAC), as the mock draws the G123 scenes.
+    fn scene(name: &str, change: impl Fn(&Rig, &mut DeviceSnapshot)) {
+        let (mut rig, remote) = on_page(ThemeMode::Dark);
+        let id = rig.device().id;
+        read(&mut rig, &remote, Ok(xm4(id, Link::Music(Codec::Ldac))));
+        let mut device = with_hosts(
+            &rig,
+            Reading::Value {
+                value: mock_hosts(),
+                freshness: dc_core::Freshness::Live {
+                    received_at: rig.core().now().0,
+                },
+            },
+        );
+        change(&rig, &mut device);
+        rig::snapshot_screen(name, 1000.0, |ui, svgs, pal| {
+            dc_app::testing::freeze_skeleton(ui.ctx(), rig::SNAPSHOT_SKELETON_SECONDS);
+            dc_app::screens::sub::show(ui, rig.core(), &device, SubPage::Connection, svgs, pal);
+        });
+    }
+
+    fn error(error: ReadError) -> impl Fn(&Rig, &mut DeviceSnapshot) {
+        move |_, d| d.paired_hosts = Reading::Error(error.clone())
+    }
+
+    // Scene `devices` with the mock's three hosts.
+    #[test]
+    fn devices_mock_hosts() {
+        scene("devices_mock_hosts", |_, _| {});
+    }
+
+    // Scene `devices-reading`: a link up 2 s, the list not read yet.
+    #[test]
+    fn devices_reading() {
+        scene("devices_reading", |rig, d| {
+            let now = rig.core().now().0;
+            d.link = LinkState::Connected {
+                since: dc_core::Timestamp::from_millis(now.as_millis().saturating_sub(2000)),
+            };
+            d.paired_hosts = Reading::Error(ReadError::NotReadYet);
+        });
+    }
+
+    #[test]
+    fn devices_noanswer() {
+        scene("devices_noanswer", error(ReadError::NoReply));
+    }
+
+    #[test]
+    fn devices_busy() {
+        scene("devices_busy", error(ReadError::ControlChannelBusy));
+    }
+
+    #[test]
+    fn devices_bad() {
+        scene("devices_bad", error(ReadError::NotReported));
+    }
+
+    // Scene `devices-notlisted`: the XM4 has the list in its model table, so an Unsupported
+    // list is one the device did not report.
+    #[test]
+    fn devices_notlisted() {
+        scene("devices_notlisted", |_, d| {
+            d.paired_hosts = Reading::Unsupported {
+                reason: "the device did not list it".to_owned(),
+            };
+        });
+    }
+
+    #[test]
+    fn devices_sony_model() {
+        scene("devices_sony_model", error(ReadError::FeatureNotOnModel));
+    }
+
+    #[test]
+    fn devices_empty() {
+        scene("devices_empty", |_, d| {
+            if let Reading::Value { value, .. } = &mut d.paired_hosts {
+                value.clear();
+            }
+        });
+    }
+
+    #[test]
+    fn devices_unnamed() {
+        scene("devices_unnamed", |_, d| {
+            if let Reading::Value { value, .. } = &mut d.paired_hosts
+                && let Some(second) = value.get_mut(1)
+            {
+                second.name = String::new();
+            }
+        });
+    }
+
+    // Scene `devices-earlier`: every value, the list included, from the link that dropped at
+    // 14:29, on a link that is up again.
+    #[test]
+    fn devices_earlier() {
+        scene("devices_earlier", |rig, d| {
+            let now = rig.core().now().0;
+            let dropped = dc_core::Timestamp::from_millis(now.as_millis().saturating_sub(180_000));
+            d.make_stale(dropped);
+            d.link = LinkState::Connected { since: now };
+        });
     }
 }

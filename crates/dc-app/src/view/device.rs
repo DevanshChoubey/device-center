@@ -83,8 +83,8 @@ pub enum Scope {
 }
 
 /// The freshness of every reading `scope` draws that has a value. Readings no page draws as a
-/// value (`paired_hosts`, `pause_when_taken_off`, `voice_notifications`, the Speak-to-Chat
-/// configuration) are not among them.
+/// value (`voice_notifications`, the Speak-to-Chat configuration) are not among them, and
+/// `paired_hosts` only on the Connection page of a connected device (G123).
 ///
 /// A Galaxy device's own readings ([`DeviceSnapshot::galaxy`]) count on the pages that draw them:
 /// the device page its wear, mode, levels and the values of its "More" rows, each Galaxy sub page
@@ -124,6 +124,11 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
         ],
         Scope::Sub(SubPage::Battery) => vec![freshness_of(&snapshot.auto_power_off)],
         Scope::Sub(SubPage::About) => vec![freshness_of(&snapshot.firmware)],
+        // Connection draws the device's list of hosts, only while the link is connected
+        // (`view::connection::devices`, G123).
+        Scope::Sub(SubPage::Connection) if link_is_connected(snapshot) => {
+            vec![freshness_of(&snapshot.paired_hosts)]
+        }
         // The microphone and the codec are read from this computer's sound system, not from
         // the device.
         Scope::Sub(SubPage::Microphone | SubPage::Connection) => Vec::new(),
@@ -292,8 +297,8 @@ fn connected_view(snapshot: &DeviceSnapshot, scope: Scope) -> LinkView {
             Freshness::Live { .. } | Freshness::Snapshot { .. } => None,
         })
         .max();
-    // The time of the values the page draws. Values only no page draws (the paired hosts, say)
-    // date nothing, so a page that draws none has no time to name (G41).
+    // The time of the values the page draws. Values the page does not draw (the paired hosts,
+    // anywhere but the Connection page) date nothing, so a page that draws none has no time to name (G41).
     if let (Some(_), Some(at)) = (earlier, drawn_since(snapshot, scope)) {
         return LinkView::Earlier { at };
     }
