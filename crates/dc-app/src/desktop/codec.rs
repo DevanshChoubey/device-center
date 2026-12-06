@@ -29,8 +29,8 @@ pub const CURRENT_FOR: Duration = Duration::from_secs(6);
 /// A read not answered in this time may be asked again. Longer than the desktop thread's
 /// longest switch (10 reads 200 ms apart), which a read may wait behind.
 const ASK_AGAIN: Duration = Duration::from_secs(10);
-/// A switch not answered in this time is not confirmed. Past `ASK_AGAIN` (10 s), which already covers
-/// the desktop thread's longest switch and a read it may wait behind.
+/// A switch not answered in this time is not confirmed. Past `ASK_AGAIN` (10 s), which already
+/// covers the desktop thread's longest switch and a read it may wait behind.
 pub const GIVE_UP: Duration = Duration::from_secs(15);
 const _: () = assert!(GIVE_UP.as_millis() > ASK_AGAIN.as_millis());
 
