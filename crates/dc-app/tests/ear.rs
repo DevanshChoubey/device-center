@@ -63,6 +63,7 @@ fn pause_request(commands: &[Command]) -> Option<u64> {
         | Command::HideTray
         | Command::SetLogin(_)
         | Command::Mic(_)
+        | Command::Codec(_)
         | Command::Shortcuts(_)
         | Command::Output { .. } => None,
     })
@@ -78,6 +79,7 @@ fn notices(commands: &[Command]) -> Vec<Notice> {
             | Command::HideTray
             | Command::SetLogin(_)
             | Command::Mic(_)
+            | Command::Codec(_)
             | Command::Shortcuts(_)
             | Command::Output { .. } => None,
         })
@@ -94,6 +96,7 @@ fn players(commands: &[Command]) -> Vec<PlayerCommand> {
             | Command::HideTray
             | Command::SetLogin(_)
             | Command::Mic(_)
+            | Command::Codec(_)
             | Command::Shortcuts(_)
             | Command::Output { .. } => None,
         })

@@ -146,6 +146,7 @@ fn replay(paths: &[PathBuf], clock: Clock, repaint: Repaint) -> Result<DeviceMan
     use dc_api::testing::{self, ReplayOptions};
     let mut texts = Vec::with_capacity(paths.len());
     for path in paths {
+        dc_api::ui_guard::may_block("reading a recording");
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("Cannot read the fixture {}: {e}", path.display()))?;
         texts.push(text);

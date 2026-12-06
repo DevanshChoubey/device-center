@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::codec::{Codec, HeadsetCodec, Link};
 use crate::mic::{Headset, Keep, Quality};
 use crate::player::{Observation, Observations, PlayStatus};
 use crate::tray::{ActionId, TrayItem};
@@ -159,6 +160,7 @@ fn it_reports_the_service_and_login_at_start_and_notifies_on_request() {
         mics: None,
         shortcuts: None,
         outputs: None,
+        codecs: None,
     };
     let (wake, woken) = wake_counter();
     let desktop = Desktop::start(move || backends, wake);
@@ -633,6 +635,127 @@ fn a_write_the_sound_system_refuses_is_answered_with_its_error() {
             Event::Mic {
                 request: Some(8),
                 result: Err(DesktopError::Refused("not listed".into()))
+            },
+        ]
+    );
+}
+
+/// A sound system whose headset plays AAC and switches as asked, or refuses every switch.
+struct FakeCodecs {
+    reading: CodecReading,
+    refuse: bool,
+}
+
+fn on(codec: Codec) -> CodecReading {
+    CodecReading {
+        headsets: std::collections::BTreeMap::from([(
+            headset_id(),
+            HeadsetCodec {
+                link: Link::Music(codec),
+                offered: vec![Offer::Named(Codec::Aac), Offer::Named(Codec::Sbc)],
+            },
+        )]),
+    }
+}
+
+impl Codecs for FakeCodecs {
+    fn read(&mut self) -> Result<CodecReading, DesktopError> {
+        Ok(self.reading.clone())
+    }
+    fn switch(&mut self, _device: DeviceId, to: &Offer) -> Result<CodecReading, DesktopError> {
+        if self.refuse {
+            return Err(DesktopError::Refused("the codec did not read back".into()));
+        }
+        if let (Some(h), Offer::Named(codec)) = (self.reading.headsets.get_mut(&headset_id()), to) {
+            h.link = Link::Music(codec.clone());
+        }
+        Ok(self.reading.clone())
+    }
+}
+
+fn with_codecs(refuse: bool) -> Desktop {
+    let backends = Backends {
+        codecs: Some(Box::new(FakeCodecs {
+            reading: on(Codec::Aac),
+            refuse,
+        })),
+        ..Backends::default()
+    };
+    let (wake, _) = wake_counter();
+    let desktop = Desktop::start(move || backends, wake);
+    events(&desktop, 2);
+    desktop
+}
+
+#[test]
+fn with_no_codec_backend_every_ask_is_not_on_this_system() {
+    let (wake, _) = wake_counter();
+    let desktop = Desktop::start(Backends::default, wake);
+    events(&desktop, 2);
+    desktop.send(Command::Codec(CodecCommand::Read));
+    desktop.send(Command::Codec(CodecCommand::Switch {
+        request: 7,
+        device: headset_id(),
+        to: Offer::Best,
+    }));
+    let none = Err(DesktopError::NotOnThisSystem);
+    assert_eq!(
+        events(&desktop, 2),
+        [
+            Event::Codec {
+                request: None,
+                result: none.clone()
+            },
+            Event::Codec {
+                request: Some(7),
+                result: none
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_codec_read_and_switch_are_answered_with_the_reading_that_confirms_them() {
+    let desktop = with_codecs(false);
+    desktop.send(Command::Codec(CodecCommand::Read));
+    desktop.send(Command::Codec(CodecCommand::Switch {
+        request: 1,
+        device: headset_id(),
+        to: Offer::Named(Codec::Sbc),
+    }));
+    assert_eq!(
+        events(&desktop, 2),
+        [
+            Event::Codec {
+                request: None,
+                result: Ok(on(Codec::Aac))
+            },
+            Event::Codec {
+                request: Some(1),
+                result: Ok(on(Codec::Sbc))
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_failed_switch_is_followed_by_a_fresh_reading() {
+    let desktop = with_codecs(true);
+    desktop.send(Command::Codec(CodecCommand::Switch {
+        request: 2,
+        device: headset_id(),
+        to: Offer::Named(Codec::Sbc),
+    }));
+    assert_eq!(
+        events(&desktop, 2),
+        [
+            Event::Codec {
+                request: Some(2),
+                result: Err(DesktopError::Refused("the codec did not read back".into()))
+            },
+            Event::Codec {
+                request: None,
+                result: Ok(on(Codec::Aac))
             },
         ]
     );

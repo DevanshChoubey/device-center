@@ -80,6 +80,7 @@ pub mod add_dialogs;
 mod bar;
 mod chrome;
 pub mod confirm;
+pub mod connection;
 pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
@@ -132,6 +133,8 @@ pub enum Intent {
     SetEar(crate::prefs::EarPrefs),
     /// Mute microphone or Keep music quality of a headset: the sound system confirms.
     SetMic(DeviceId, crate::view::microphone::Control, bool),
+    /// Switch the codec of a headset (a chip, or "Try again"): the sound system confirms.
+    SwitchCodec(DeviceId, dc_api::desktop::codec::Offer),
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
     /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or

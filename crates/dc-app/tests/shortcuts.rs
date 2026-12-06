@@ -48,6 +48,7 @@ fn sets(remote: &dc_api::desktop::fake::Remote) -> Vec<ShortcutRequest> {
             | Command::SetLogin(_)
             | Command::Players(_)
             | Command::Mic(_)
+            | Command::Codec(_)
             | Command::Output { .. } => None,
         })
         .collect()
@@ -66,6 +67,7 @@ fn chooses(remote: &dc_api::desktop::fake::Remote) -> Vec<u64> {
             | Command::SetLogin(_)
             | Command::Players(_)
             | Command::Mic(_)
+            | Command::Codec(_)
             | Command::Output { .. } => None,
         })
         .collect()

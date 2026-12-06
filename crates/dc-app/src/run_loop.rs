@@ -78,6 +78,7 @@ impl Waker {
 impl Wakes {
     /// Sleeps until a wake, or `at_most`.
     pub fn wait(&self, at_most: Duration) {
+        dc_api::ui_guard::may_block("the loop's wait for a wake");
         match self.0.recv_timeout(at_most) {
             Ok(()) | Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
         }

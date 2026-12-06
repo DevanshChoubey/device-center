@@ -6,6 +6,7 @@
 //! [`DesktopHub`] lives in the core, so it outlives the window: closing the window to the tray
 //! keeps the tray, the alerts and what they already warned about.
 
+pub mod codec;
 pub mod ear;
 pub mod icon;
 pub mod menu;
@@ -118,6 +119,8 @@ pub struct DesktopHub {
     shortcuts: shortcuts::Shortcuts,
     /// The saved keys were put back (Windows, macOS).
     keys_restored: bool,
+    /// The headset codecs.
+    codecs: codec::Codecs,
     /// The time the app's clock reads, for what a pause answer is dated with.
     clock_now: Option<dc_core::Timestamp>,
 }
@@ -144,6 +147,7 @@ impl DesktopHub {
             mics: mic::Mics::default(),
             shortcuts: shortcuts::Shortcuts::default(),
             keys_restored: false,
+            codecs: codec::Codecs::default(),
             clock_now: None,
         }
     }
@@ -223,6 +227,7 @@ impl DesktopHub {
                 self.shortcuts.output(request, result);
                 return false;
             }
+            Event::Codec { request, result } => return self.codecs.answer(request, result, now),
         }
         true
     }
@@ -467,6 +472,31 @@ impl DesktopHub {
             self.notify(notice);
         }
         step.act
+    }
+
+    /// A page shows the codec: reads it when due (`every` apart). Returns whether a reading went
+    /// out of date.
+    pub fn want_codec(&mut self, now: Instant, every: Duration) -> bool {
+        self.codecs.want(&self.desktop, now, every)
+    }
+
+    /// What the Connection page of `device` shows at `now`.
+    pub fn codec_state(
+        &self,
+        device: dc_core::DeviceId,
+        now: Instant,
+    ) -> crate::view::connection::CodecState<'_> {
+        self.codecs.state(&self.desktop, device, now)
+    }
+
+    /// Whether a codec switch waits for the sound system's answer.
+    pub fn codec_write_pending(&self) -> bool {
+        self.codecs.write_pending()
+    }
+
+    /// Asks the sound system to switch the codec of `device`.
+    pub fn switch_codec(&mut self, device: dc_core::DeviceId, to: dc_api::desktop::codec::Offer) {
+        self.codecs.switch(&self.desktop, device, to);
     }
 
     /// Shows `notice`, if there is a desktop to show it.

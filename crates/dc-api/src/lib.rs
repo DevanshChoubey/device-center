@@ -26,16 +26,16 @@ mod console;
 pub mod control;
 
 /// The desktop around the app: tray icon, notifications, open at login, the media players and
-/// the headset microphone (`dc-desktop`), for front ends, which import only this crate (rule C1).
+/// the headset microphone and codec (`dc-desktop`), for front ends, which import only this crate (rule C1).
 #[cfg(feature = "desktop")]
 pub mod desktop {
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
     pub use dc_desktop::{
-        DesktopError, login, mic, notify, output, player, service, shortcuts, tray,
+        DesktopError, codec, login, mic, notify, output, player, service, shortcuts, tray,
     };
 
-    /// The ids the microphone backend names headsets by: the same ids the device manager gives
+    /// The ids the microphone and codec backends name headsets by: the same ids the device manager gives
     /// them under `key` (see [`load_or_create_id_key`](crate::load_or_create_id_key)). The
     /// backend turns each address it reads into an id at once; no address reaches the app
     /// (rule D7).
@@ -70,6 +70,7 @@ pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod ticket;
+pub mod ui_guard;
 pub mod xiaomi;
 
 use std::time::Duration;

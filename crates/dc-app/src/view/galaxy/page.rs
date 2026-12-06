@@ -690,6 +690,13 @@ fn more_rows(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<MoreRow> 
             title: super::ear::ROW_TITLE,
             sub: super::ear::row_sub(s).to_owned(),
         },
+        // design/mock/index.html `fRows` (New features 6): its line is the sound system's,
+        // filled in by the screen (`AppCore::codec_row_sub`).
+        MoreRow {
+            page: SubPage::Connection,
+            title: crate::view::connection::ROW_TITLE,
+            sub: String::new(),
+        },
         // design/mock/index.html `fRows` (New features 2): its line is the sound system's,
         // filled in by the screen (`AppCore::mic_row_sub`).
         MoreRow {

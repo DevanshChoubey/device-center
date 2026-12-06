@@ -108,6 +108,7 @@ impl DeviceManager {
         B: FnOnce() -> F + Send + 'static,
         F: Future<Output = Result<Arc<dyn Transport>, ApiError>>,
     {
+        crate::ui_guard::may_block("DeviceManager::start");
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("dc-api-worker")

@@ -42,6 +42,7 @@ fn last_menu(commands: &[Command]) -> Option<Vec<TrayItem>> {
         | Command::SetLogin(_)
         | Command::Players(_)
         | Command::Mic(_)
+        | Command::Codec(_)
         | Command::Shortcuts(_)
         | Command::Output { .. } => None,
     })
@@ -349,6 +350,7 @@ fn the_tray_mutes_the_microphone_once_the_sound_system_confirms() {
                 mute: true,
             }) if *device == rig.device().id => Some(*request),
             Command::Mic(_)
+            | Command::Codec(_)
             | Command::Notify(_)
             | Command::ShowTray(_)
             | Command::HideTray

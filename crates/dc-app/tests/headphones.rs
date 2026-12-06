@@ -74,6 +74,8 @@ fn headphones_dark_copy() {
             Some("Equalizer: Custom · DSEE Extreme on".to_owned()),
             Some("Speak-to-Chat off".to_owned()),
             Some("Auto power off: On".to_owned()),
+            // Connection: its line is the sound system's codec, which the screen fills in.
+            None,
             // Microphone: its line is the sound system's, which the screen fills in; with no
             // desktop (this rig) it is not available on this computer (G117).
             None,
@@ -84,9 +86,14 @@ fn headphones_dark_copy() {
         rig.description_of("Microphone").as_deref(),
         Some("Not available on this computer")
     );
-    // Not drawn: the Connection row (G4), the banner of a live link, the footnote's
-    // "Changes are off" (the link is live). No dialog until the row is clicked.
-    assert!(!rig.has("Connection"));
+    // The Connection row (New features 6, G121): with no desktop (this rig) the codec is not
+    // available on this computer.
+    assert_eq!(
+        rig.description_of("Connection").as_deref(),
+        Some("Not available on this computer")
+    );
+    // Not drawn: the banner of a live link, the footnote's "Changes are off" (the link is
+    // live). No dialog until the row is clicked.
     assert!(!rig.has("Forget Studio Cans?"));
     assert!(!rig.has("Changes are off"));
     assert!(!rig.has("Reconnecting"));

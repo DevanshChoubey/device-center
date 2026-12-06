@@ -17,6 +17,7 @@
 //!
 //! Nothing here logs a device name or address: notification and menu text are never logged.
 
+pub mod codec;
 mod error;
 #[cfg(feature = "fake")]
 pub mod fake;

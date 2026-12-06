@@ -1,0 +1,2827 @@
+{
+ "dump": [
+  {
+   "id": 134,
+   "info": {
+    "params": {
+     "EnumProfile": [
+      {
+       "available": "yes",
+       "description": "Off",
+       "index": 0,
+       "name": "off",
+       "priority": 0
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec SBC)",
+       "index": 131073,
+       "name": "a2dp-sink-sbc",
+       "priority": 132
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec SBC-XQ)",
+       "index": 131074,
+       "name": "a2dp-sink-sbc_xq",
+       "priority": 131
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec AAC)",
+       "index": 131076,
+       "name": "a2dp-sink",
+       "priority": 133
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Source",
+         1,
+         "card.profile.devices",
+         [
+          0
+         ]
+        ],
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "Headset Head Unit (HSP/HFP, codec CVSD)",
+       "index": 196864,
+       "name": "headset-head-unit-cvsd",
+       "priority": 5
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Source",
+         1,
+         "card.profile.devices",
+         [
+          0
+         ]
+        ],
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "Headset Head Unit (HSP/HFP, codec MSBC)",
+       "index": 196865,
+       "name": "headset-head-unit",
+       "priority": 6
+      }
+     ],
+     "Profile": [
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec AAC)",
+       "index": 131076,
+       "name": "a2dp-sink",
+       "priority": 133,
+       "save": false
+      }
+     ],
+     "PropInfo": [
+      {
+       "description": "Air codec",
+       "id": "bluetoothAudioCodec",
+       "labels": [
+        4,
+        "AAC",
+        1,
+        "SBC",
+        2,
+        "SBC-XQ"
+       ],
+       "type": {
+        "alt1": 4,
+        "alt2": 1,
+        "alt3": 2,
+        "default": 4
+       }
+      },
+      {
+       "description": "Bluetooth audio offload active",
+       "id": "bluetoothOffloadActive",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      }
+     ],
+     "Props": [
+      {
+       "bluetoothAudioCodec": "aac",
+       "bluetoothOffloadActive": false,
+       "params": [
+        "bluez5.disable-dummy-call",
+        false,
+        "bluez5.autoswitch-routes",
+        false
+       ]
+      }
+     ]
+    },
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:01",
+     "device.api": "bluez5",
+     "device.name": "bluez_card.02_00_00_00_00_01",
+     "device.product.id": "0xa013",
+     "device.vendor.id": "bluetooth:0075",
+     "media.class": "Audio/Device",
+     "object.id": 134
+    }
+   },
+   "type": "PipeWire:Interface:Device"
+  },
+  {
+   "id": 135,
+   "info": {
+    "params": {
+     "EnumProfile": [
+      {
+       "available": "yes",
+       "description": "Off",
+       "index": 0,
+       "name": "off",
+       "priority": 0
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec SBC)",
+       "index": 131073,
+       "name": "a2dp-sink-sbc",
+       "priority": 132
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec SBC-XQ)",
+       "index": 131074,
+       "name": "a2dp-sink-sbc_xq",
+       "priority": 131
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec AAC)",
+       "index": 131076,
+       "name": "a2dp-sink-aac",
+       "priority": 133
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "High Fidelity Playback (A2DP Sink, codec LDAC)",
+       "index": 131080,
+       "name": "a2dp-sink",
+       "priority": 134
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Source",
+         1,
+         "card.profile.devices",
+         [
+          0
+         ]
+        ],
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "Headset Head Unit (HSP/HFP, codec CVSD)",
+       "index": 196864,
+       "name": "headset-head-unit-cvsd",
+       "priority": 6
+      },
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Source",
+         1,
+         "card.profile.devices",
+         [
+          0
+         ]
+        ],
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "Headset Head Unit (HSP/HFP, codec MSBC)",
+       "index": 196865,
+       "name": "headset-head-unit",
+       "priority": 7
+      }
+     ],
+     "Profile": [
+      {
+       "available": "yes",
+       "classes": [
+        [
+         "Audio/Source",
+         1,
+         "card.profile.devices",
+         [
+          0
+         ]
+        ],
+        [
+         "Audio/Sink",
+         1,
+         "card.profile.devices",
+         [
+          1
+         ]
+        ]
+       ],
+       "description": "Headset Head Unit (HSP/HFP, codec MSBC)",
+       "index": 196865,
+       "name": "headset-head-unit",
+       "priority": 7,
+       "save": true
+      }
+     ],
+     "PropInfo": [
+      {
+       "description": "Air codec",
+       "id": "bluetoothAudioCodec",
+       "labels": [
+        257,
+        "MSBC",
+        256,
+        "CVSD"
+       ],
+       "type": {
+        "alt1": 257,
+        "alt2": 256,
+        "default": 257
+       }
+      },
+      {
+       "description": "Bluetooth audio offload active",
+       "id": "bluetoothOffloadActive",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      }
+     ],
+     "Props": [
+      {
+       "bluetoothAudioCodec": "msbc",
+       "bluetoothOffloadActive": false,
+       "params": [
+        "bluez5.disable-dummy-call",
+        false,
+        "bluez5.autoswitch-routes",
+        false
+       ]
+      }
+     ]
+    },
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:02",
+     "device.api": "bluez5",
+     "device.name": "bluez_card.02_00_00_00_00_02",
+     "device.product.id": "0x0d58",
+     "device.vendor.id": "usb:054c",
+     "media.class": "Audio/Device",
+     "object.id": 135
+    }
+   },
+   "type": "PipeWire:Interface:Device"
+  },
+  {
+   "id": 132,
+   "info": {
+    "params": {
+     "PropInfo": [
+      {
+       "description": "Volume",
+       "id": "volume",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Mute",
+       "id": "mute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Channel Volumes",
+       "id": "channelVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Channel Map",
+       "id": "channelMap",
+       "type": ""
+      },
+      {
+       "description": "Monitor Mute",
+       "id": "monitorMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Monitor Volumes",
+       "id": "monitorVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Soft Mute",
+       "id": "softMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Soft Volumes",
+       "id": "softVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Monitor channel volume",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Channel mixing",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Minimum volume level",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Maximum volume level",
+       "params": true,
+       "type": {
+        "default": 10.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Normalize Volumes",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Mix LFE into channels",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Enable upmixing",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "LFE cutoff frequency",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "FC cutoff frequency (Hz)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 48000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Rear channels delay (ms)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Stereo widen",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Taps for phase shift of rear",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 255,
+        "min": 0
+       }
+      },
+      {
+       "description": "Upmix method to use",
+       "labels": [
+        "none",
+        "Disabled",
+        "simple",
+        "Simple upmixing",
+        "psd",
+        "Passive Surround Decoding"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Rate scaler",
+       "id": "rate",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Resample Quality",
+       "id": "quality",
+       "params": true,
+       "type": {
+        "default": 4,
+        "max": 14,
+        "min": 0
+       }
+      },
+      {
+       "description": "Disable Resampling",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Add noise bits",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 16,
+        "min": 0
+       }
+      },
+      {
+       "description": "The dithering method",
+       "labels": [
+        "none",
+        "Disabled",
+        "rectangular",
+        "Rectangular dithering",
+        "triangular",
+        "Triangular dithering",
+        "triangular-hf",
+        "Sloped Triangular dithering",
+        "wannamaker3",
+        "Wannamaker 3 dithering",
+        "shaped5",
+        "Lipshitz 5 dithering"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Path to WAV file",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Disable volume updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Filter graph updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "A filter graph to load",
+       "params": true,
+       "type": ""
+      }
+     ],
+     "Props": [
+      {
+       "mute": false,
+       "params": [
+        "monitor.channel-volumes",
+        false,
+        "channelmix.disable",
+        false,
+        "channelmix.min-volume",
+        0.0,
+        "channelmix.max-volume",
+        10.0,
+        "channelmix.normalize",
+        false,
+        "channelmix.mix-lfe",
+        true,
+        "channelmix.upmix",
+        true,
+        "channelmix.lfe-cutoff",
+        0.0,
+        "channelmix.fc-cutoff",
+        0.0,
+        "channelmix.rear-delay",
+        0.0,
+        "channelmix.stereo-widen",
+        0.0,
+        "channelmix.hilbert-taps",
+        0,
+        "channelmix.upmix-method",
+        "none",
+        "resample.quality",
+        4,
+        "resample.disable",
+        true,
+        "dither.noise",
+        0,
+        "dither.method",
+        "none",
+        "debug.wav-path",
+        "",
+        "channelmix.lock-volumes",
+        false,
+        "audioconvert.filter-graph.disable",
+        false,
+        "audioconvert.filter-graph",
+        ""
+       ],
+       "softMute": false
+      }
+     ]
+    },
+    "props": {
+     "bluez5.loopback": true,
+     "card.profile.device": 0,
+     "device.id": 134,
+     "media.class": "Audio/Source",
+     "node.name": "bluez_input.02:00:00:00:00:01",
+     "node.virtual": false,
+     "object.id": 132
+    }
+   },
+   "type": "PipeWire:Interface:Node"
+  },
+  {
+   "id": 126,
+   "info": {
+    "params": {
+     "PropInfo": [
+      {
+       "description": "Volume",
+       "id": "volume",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Mute",
+       "id": "mute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Channel Volumes",
+       "id": "channelVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Channel Map",
+       "id": "channelMap",
+       "type": ""
+      },
+      {
+       "description": "Monitor Mute",
+       "id": "monitorMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Monitor Volumes",
+       "id": "monitorVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Soft Mute",
+       "id": "softMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Soft Volumes",
+       "id": "softVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Monitor channel volume",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Channel mixing",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Minimum volume level",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Maximum volume level",
+       "params": true,
+       "type": {
+        "default": 10.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Normalize Volumes",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Mix LFE into channels",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Enable upmixing",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "LFE cutoff frequency",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "FC cutoff frequency (Hz)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 48000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Rear channels delay (ms)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Stereo widen",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Taps for phase shift of rear",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 255,
+        "min": 0
+       }
+      },
+      {
+       "description": "Upmix method to use",
+       "labels": [
+        "none",
+        "Disabled",
+        "simple",
+        "Simple upmixing",
+        "psd",
+        "Passive Surround Decoding"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Rate scaler",
+       "id": "rate",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Resample Quality",
+       "id": "quality",
+       "params": true,
+       "type": {
+        "default": 4,
+        "max": 14,
+        "min": 0
+       }
+      },
+      {
+       "description": "Disable Resampling",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Add noise bits",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 16,
+        "min": 0
+       }
+      },
+      {
+       "description": "The dithering method",
+       "labels": [
+        "none",
+        "Disabled",
+        "rectangular",
+        "Rectangular dithering",
+        "triangular",
+        "Triangular dithering",
+        "triangular-hf",
+        "Sloped Triangular dithering",
+        "wannamaker3",
+        "Wannamaker 3 dithering",
+        "shaped5",
+        "Lipshitz 5 dithering"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Path to WAV file",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Disable volume updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Filter graph updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "A filter graph to load",
+       "params": true,
+       "type": ""
+      }
+     ],
+     "Props": [
+      {
+       "mute": false,
+       "params": [
+        "monitor.channel-volumes",
+        false,
+        "channelmix.disable",
+        false,
+        "channelmix.min-volume",
+        0.0,
+        "channelmix.max-volume",
+        10.0,
+        "channelmix.normalize",
+        false,
+        "channelmix.mix-lfe",
+        true,
+        "channelmix.upmix",
+        true,
+        "channelmix.lfe-cutoff",
+        0.0,
+        "channelmix.fc-cutoff",
+        0.0,
+        "channelmix.rear-delay",
+        0.0,
+        "channelmix.stereo-widen",
+        0.0,
+        "channelmix.hilbert-taps",
+        0,
+        "channelmix.upmix-method",
+        "none",
+        "resample.quality",
+        4,
+        "resample.disable",
+        true,
+        "dither.noise",
+        0,
+        "dither.method",
+        "none",
+        "debug.wav-path",
+        "",
+        "channelmix.lock-volumes",
+        false,
+        "audioconvert.filter-graph.disable",
+        false,
+        "audioconvert.filter-graph",
+        ""
+       ],
+       "softMute": false
+      }
+     ]
+    },
+    "props": {
+     "card.profile.device": 1,
+     "device.id": 134,
+     "media.class": "Audio/Sink",
+     "node.name": "bluez_output.02:00:00:00:00:01",
+     "node.virtual": false,
+     "object.id": 126
+    }
+   },
+   "type": "PipeWire:Interface:Node"
+  },
+  {
+   "id": 144,
+   "info": {
+    "params": {
+     "PropInfo": [
+      {
+       "description": "Volume",
+       "id": "volume",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Mute",
+       "id": "mute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Channel Volumes",
+       "id": "channelVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Channel Map",
+       "id": "channelMap",
+       "type": ""
+      },
+      {
+       "description": "Monitor Mute",
+       "id": "monitorMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Monitor Volumes",
+       "id": "monitorVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Soft Mute",
+       "id": "softMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Soft Volumes",
+       "id": "softVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Monitor channel volume",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Channel mixing",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Minimum volume level",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Maximum volume level",
+       "params": true,
+       "type": {
+        "default": 10.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Normalize Volumes",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Mix LFE into channels",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Enable upmixing",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "LFE cutoff frequency",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "FC cutoff frequency (Hz)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 48000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Rear channels delay (ms)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Stereo widen",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Taps for phase shift of rear",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 255,
+        "min": 0
+       }
+      },
+      {
+       "description": "Upmix method to use",
+       "labels": [
+        "none",
+        "Disabled",
+        "simple",
+        "Simple upmixing",
+        "psd",
+        "Passive Surround Decoding"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Rate scaler",
+       "id": "rate",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Resample Quality",
+       "id": "quality",
+       "params": true,
+       "type": {
+        "default": 4,
+        "max": 14,
+        "min": 0
+       }
+      },
+      {
+       "description": "Disable Resampling",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Add noise bits",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 16,
+        "min": 0
+       }
+      },
+      {
+       "description": "The dithering method",
+       "labels": [
+        "none",
+        "Disabled",
+        "rectangular",
+        "Rectangular dithering",
+        "triangular",
+        "Triangular dithering",
+        "triangular-hf",
+        "Sloped Triangular dithering",
+        "wannamaker3",
+        "Wannamaker 3 dithering",
+        "shaped5",
+        "Lipshitz 5 dithering"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Path to WAV file",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Disable volume updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Filter graph updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "A filter graph to load",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Latency offset (ns)",
+       "id": "latencyOffsetNsec",
+       "type": {
+        "default": 0,
+        "max": 9223372036854775807,
+        "min": -9223372036854775808
+       }
+      }
+     ],
+     "Props": [
+      {
+       "mute": false,
+       "params": [
+        "monitor.channel-volumes",
+        false,
+        "channelmix.disable",
+        false,
+        "channelmix.min-volume",
+        0.0,
+        "channelmix.max-volume",
+        10.0,
+        "channelmix.normalize",
+        false,
+        "channelmix.mix-lfe",
+        true,
+        "channelmix.upmix",
+        true,
+        "channelmix.lfe-cutoff",
+        0.0,
+        "channelmix.fc-cutoff",
+        0.0,
+        "channelmix.rear-delay",
+        0.0,
+        "channelmix.stereo-widen",
+        0.0,
+        "channelmix.hilbert-taps",
+        0,
+        "channelmix.upmix-method",
+        "none",
+        "resample.quality",
+        4,
+        "resample.disable",
+        false,
+        "dither.noise",
+        0,
+        "dither.method",
+        "none",
+        "debug.wav-path",
+        "",
+        "channelmix.lock-volumes",
+        false,
+        "audioconvert.filter-graph.disable",
+        false,
+        "audioconvert.filter-graph",
+        ""
+       ],
+       "softMute": false
+      },
+      {}
+     ]
+    },
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:01",
+     "api.bluez5.codec": "aac",
+     "api.bluez5.internal": true,
+     "api.bluez5.profile": "a2dp-sink",
+     "card.profile.device": 1,
+     "device.api": "bluez5",
+     "device.id": 134,
+     "media.class": "Audio/Sink/Internal",
+     "node.name": "bluez_output.02_00_00_00_00_01.1",
+     "object.id": 144
+    }
+   },
+   "type": "PipeWire:Interface:Node"
+  },
+  {
+   "id": 122,
+   "info": {
+    "params": {
+     "PropInfo": [
+      {
+       "description": "Volume",
+       "id": "volume",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Mute",
+       "id": "mute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Channel Volumes",
+       "id": "channelVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Channel Map",
+       "id": "channelMap",
+       "type": ""
+      },
+      {
+       "description": "Monitor Mute",
+       "id": "monitorMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Monitor Volumes",
+       "id": "monitorVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Soft Mute",
+       "id": "softMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Soft Volumes",
+       "id": "softVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Monitor channel volume",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Channel mixing",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Minimum volume level",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Maximum volume level",
+       "params": true,
+       "type": {
+        "default": 10.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Normalize Volumes",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Mix LFE into channels",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Enable upmixing",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "LFE cutoff frequency",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "FC cutoff frequency (Hz)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 48000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Rear channels delay (ms)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Stereo widen",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Taps for phase shift of rear",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 255,
+        "min": 0
+       }
+      },
+      {
+       "description": "Upmix method to use",
+       "labels": [
+        "none",
+        "Disabled",
+        "simple",
+        "Simple upmixing",
+        "psd",
+        "Passive Surround Decoding"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Rate scaler",
+       "id": "rate",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Resample Quality",
+       "id": "quality",
+       "params": true,
+       "type": {
+        "default": 4,
+        "max": 14,
+        "min": 0
+       }
+      },
+      {
+       "description": "Disable Resampling",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Add noise bits",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 16,
+        "min": 0
+       }
+      },
+      {
+       "description": "The dithering method",
+       "labels": [
+        "none",
+        "Disabled",
+        "rectangular",
+        "Rectangular dithering",
+        "triangular",
+        "Triangular dithering",
+        "triangular-hf",
+        "Sloped Triangular dithering",
+        "wannamaker3",
+        "Wannamaker 3 dithering",
+        "shaped5",
+        "Lipshitz 5 dithering"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Path to WAV file",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Disable volume updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Filter graph updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "A filter graph to load",
+       "params": true,
+       "type": ""
+      }
+     ],
+     "Props": [
+      {
+       "mute": false,
+       "params": [
+        "monitor.channel-volumes",
+        false,
+        "channelmix.disable",
+        false,
+        "channelmix.min-volume",
+        0.0,
+        "channelmix.max-volume",
+        10.0,
+        "channelmix.normalize",
+        false,
+        "channelmix.mix-lfe",
+        true,
+        "channelmix.upmix",
+        true,
+        "channelmix.lfe-cutoff",
+        0.0,
+        "channelmix.fc-cutoff",
+        0.0,
+        "channelmix.rear-delay",
+        0.0,
+        "channelmix.stereo-widen",
+        0.0,
+        "channelmix.hilbert-taps",
+        0,
+        "channelmix.upmix-method",
+        "none",
+        "resample.quality",
+        4,
+        "resample.disable",
+        true,
+        "dither.noise",
+        0,
+        "dither.method",
+        "none",
+        "debug.wav-path",
+        "",
+        "channelmix.lock-volumes",
+        false,
+        "audioconvert.filter-graph.disable",
+        false,
+        "audioconvert.filter-graph",
+        ""
+       ],
+       "softMute": false
+      }
+     ]
+    },
+    "props": {
+     "bluez5.loopback": true,
+     "card.profile.device": 0,
+     "device.id": 135,
+     "media.class": "Audio/Source",
+     "node.name": "bluez_input.02:00:00:00:00:02",
+     "node.virtual": false,
+     "object.id": 122
+    }
+   },
+   "type": "PipeWire:Interface:Node"
+  },
+  {
+   "id": 104,
+   "info": {
+    "params": {
+     "PropInfo": [
+      {
+       "description": "Volume",
+       "id": "volume",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Mute",
+       "id": "mute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Channel Volumes",
+       "id": "channelVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Channel Map",
+       "id": "channelMap",
+       "type": ""
+      },
+      {
+       "description": "Monitor Mute",
+       "id": "monitorMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Monitor Volumes",
+       "id": "monitorVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Soft Mute",
+       "id": "softMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Soft Volumes",
+       "id": "softVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Monitor channel volume",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Channel mixing",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Minimum volume level",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Maximum volume level",
+       "params": true,
+       "type": {
+        "default": 10.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Normalize Volumes",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Mix LFE into channels",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Enable upmixing",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "LFE cutoff frequency",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "FC cutoff frequency (Hz)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 48000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Rear channels delay (ms)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Stereo widen",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Taps for phase shift of rear",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 255,
+        "min": 0
+       }
+      },
+      {
+       "description": "Upmix method to use",
+       "labels": [
+        "none",
+        "Disabled",
+        "simple",
+        "Simple upmixing",
+        "psd",
+        "Passive Surround Decoding"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Rate scaler",
+       "id": "rate",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Resample Quality",
+       "id": "quality",
+       "params": true,
+       "type": {
+        "default": 4,
+        "max": 14,
+        "min": 0
+       }
+      },
+      {
+       "description": "Disable Resampling",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Add noise bits",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 16,
+        "min": 0
+       }
+      },
+      {
+       "description": "The dithering method",
+       "labels": [
+        "none",
+        "Disabled",
+        "rectangular",
+        "Rectangular dithering",
+        "triangular",
+        "Triangular dithering",
+        "triangular-hf",
+        "Sloped Triangular dithering",
+        "wannamaker3",
+        "Wannamaker 3 dithering",
+        "shaped5",
+        "Lipshitz 5 dithering"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Path to WAV file",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Disable volume updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Filter graph updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "A filter graph to load",
+       "params": true,
+       "type": ""
+      }
+     ],
+     "Props": [
+      {
+       "mute": false,
+       "params": [
+        "monitor.channel-volumes",
+        false,
+        "channelmix.disable",
+        false,
+        "channelmix.min-volume",
+        0.0,
+        "channelmix.max-volume",
+        10.0,
+        "channelmix.normalize",
+        false,
+        "channelmix.mix-lfe",
+        true,
+        "channelmix.upmix",
+        true,
+        "channelmix.lfe-cutoff",
+        0.0,
+        "channelmix.fc-cutoff",
+        0.0,
+        "channelmix.rear-delay",
+        0.0,
+        "channelmix.stereo-widen",
+        0.0,
+        "channelmix.hilbert-taps",
+        0,
+        "channelmix.upmix-method",
+        "none",
+        "resample.quality",
+        4,
+        "resample.disable",
+        true,
+        "dither.noise",
+        0,
+        "dither.method",
+        "none",
+        "debug.wav-path",
+        "",
+        "channelmix.lock-volumes",
+        false,
+        "audioconvert.filter-graph.disable",
+        false,
+        "audioconvert.filter-graph",
+        ""
+       ],
+       "softMute": false
+      }
+     ]
+    },
+    "props": {
+     "card.profile.device": 1,
+     "device.id": 135,
+     "media.class": "Audio/Sink",
+     "node.name": "bluez_output.02:00:00:00:00:02",
+     "node.virtual": false,
+     "object.id": 104
+    }
+   },
+   "type": "PipeWire:Interface:Node"
+  },
+  {
+   "id": 152,
+   "info": {
+    "params": {
+     "PropInfo": [
+      {
+       "description": "Volume",
+       "id": "volume",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Mute",
+       "id": "mute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Channel Volumes",
+       "id": "channelVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Channel Map",
+       "id": "channelMap",
+       "type": ""
+      },
+      {
+       "description": "Monitor Mute",
+       "id": "monitorMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Monitor Volumes",
+       "id": "monitorVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Soft Mute",
+       "id": "softMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Soft Volumes",
+       "id": "softVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Monitor channel volume",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Channel mixing",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Minimum volume level",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Maximum volume level",
+       "params": true,
+       "type": {
+        "default": 10.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Normalize Volumes",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Mix LFE into channels",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Enable upmixing",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "LFE cutoff frequency",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "FC cutoff frequency (Hz)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 48000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Rear channels delay (ms)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Stereo widen",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Taps for phase shift of rear",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 255,
+        "min": 0
+       }
+      },
+      {
+       "description": "Upmix method to use",
+       "labels": [
+        "none",
+        "Disabled",
+        "simple",
+        "Simple upmixing",
+        "psd",
+        "Passive Surround Decoding"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Rate scaler",
+       "id": "rate",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Resample Quality",
+       "id": "quality",
+       "params": true,
+       "type": {
+        "default": 4,
+        "max": 14,
+        "min": 0
+       }
+      },
+      {
+       "description": "Disable Resampling",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Add noise bits",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 16,
+        "min": 0
+       }
+      },
+      {
+       "description": "The dithering method",
+       "labels": [
+        "none",
+        "Disabled",
+        "rectangular",
+        "Rectangular dithering",
+        "triangular",
+        "Triangular dithering",
+        "triangular-hf",
+        "Sloped Triangular dithering",
+        "wannamaker3",
+        "Wannamaker 3 dithering",
+        "shaped5",
+        "Lipshitz 5 dithering"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Path to WAV file",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Disable volume updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Filter graph updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "A filter graph to load",
+       "params": true,
+       "type": ""
+      }
+     ],
+     "Props": [
+      {
+       "mute": false,
+       "params": [
+        "monitor.channel-volumes",
+        false,
+        "channelmix.disable",
+        false,
+        "channelmix.min-volume",
+        0.0,
+        "channelmix.max-volume",
+        10.0,
+        "channelmix.normalize",
+        false,
+        "channelmix.mix-lfe",
+        true,
+        "channelmix.upmix",
+        true,
+        "channelmix.lfe-cutoff",
+        0.0,
+        "channelmix.fc-cutoff",
+        0.0,
+        "channelmix.rear-delay",
+        0.0,
+        "channelmix.stereo-widen",
+        0.0,
+        "channelmix.hilbert-taps",
+        0,
+        "channelmix.upmix-method",
+        "none",
+        "resample.quality",
+        4,
+        "resample.disable",
+        false,
+        "dither.noise",
+        0,
+        "dither.method",
+        "none",
+        "debug.wav-path",
+        "",
+        "channelmix.lock-volumes",
+        false,
+        "audioconvert.filter-graph.disable",
+        false,
+        "audioconvert.filter-graph",
+        ""
+       ],
+       "softMute": false
+      }
+     ]
+    },
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:02",
+     "api.bluez5.codec": "msbc",
+     "api.bluez5.internal": true,
+     "api.bluez5.profile": "headset-head-unit",
+     "bluez5.loopback": false,
+     "card.profile.device": 0,
+     "device.api": "bluez5",
+     "device.id": 135,
+     "device.intended-roles": "Communication",
+     "media.class": "Audio/Source/Internal",
+     "node.name": "bluez_input_internal.02_00_00_00_00_02.0",
+     "object.id": 152
+    }
+   },
+   "type": "PipeWire:Interface:Node"
+  },
+  {
+   "id": 117,
+   "info": {
+    "params": {
+     "PropInfo": [
+      {
+       "description": "Volume",
+       "id": "volume",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Mute",
+       "id": "mute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Channel Volumes",
+       "id": "channelVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Channel Map",
+       "id": "channelMap",
+       "type": ""
+      },
+      {
+       "description": "Monitor Mute",
+       "id": "monitorMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Monitor Volumes",
+       "id": "monitorVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Soft Mute",
+       "id": "softMute",
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Soft Volumes",
+       "id": "softVolumes",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Monitor channel volume",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Channel mixing",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Minimum volume level",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Maximum volume level",
+       "params": true,
+       "type": {
+        "default": 10.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Normalize Volumes",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Mix LFE into channels",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "Enable upmixing",
+       "params": true,
+       "type": {
+        "alt1": true,
+        "alt2": false,
+        "default": true
+       }
+      },
+      {
+       "description": "LFE cutoff frequency",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "FC cutoff frequency (Hz)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 48000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Rear channels delay (ms)",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1000.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Stereo widen",
+       "params": true,
+       "type": {
+        "default": 0.0,
+        "max": 1.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Taps for phase shift of rear",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 255,
+        "min": 0
+       }
+      },
+      {
+       "description": "Upmix method to use",
+       "labels": [
+        "none",
+        "Disabled",
+        "simple",
+        "Simple upmixing",
+        "psd",
+        "Passive Surround Decoding"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Rate scaler",
+       "id": "rate",
+       "type": {
+        "default": 1.0,
+        "max": 10.0,
+        "min": 0.0
+       }
+      },
+      {
+       "description": "Resample Quality",
+       "id": "quality",
+       "params": true,
+       "type": {
+        "default": 4,
+        "max": 14,
+        "min": 0
+       }
+      },
+      {
+       "description": "Disable Resampling",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Add noise bits",
+       "params": true,
+       "type": {
+        "default": 0,
+        "max": 16,
+        "min": 0
+       }
+      },
+      {
+       "description": "The dithering method",
+       "labels": [
+        "none",
+        "Disabled",
+        "rectangular",
+        "Rectangular dithering",
+        "triangular",
+        "Triangular dithering",
+        "triangular-hf",
+        "Sloped Triangular dithering",
+        "wannamaker3",
+        "Wannamaker 3 dithering",
+        "shaped5",
+        "Lipshitz 5 dithering"
+       ],
+       "params": true,
+       "type": "none"
+      },
+      {
+       "description": "Path to WAV file",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Disable volume updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "Disable Filter graph updates",
+       "params": true,
+       "type": {
+        "alt1": false,
+        "alt2": true,
+        "default": false
+       }
+      },
+      {
+       "description": "A filter graph to load",
+       "params": true,
+       "type": ""
+      },
+      {
+       "description": "Latency offset (ns)",
+       "id": "latencyOffsetNsec",
+       "type": {
+        "default": 0,
+        "max": 9223372036854775807,
+        "min": -9223372036854775808
+       }
+      }
+     ],
+     "Props": [
+      {
+       "mute": false,
+       "params": [
+        "monitor.channel-volumes",
+        false,
+        "channelmix.disable",
+        false,
+        "channelmix.min-volume",
+        0.0,
+        "channelmix.max-volume",
+        10.0,
+        "channelmix.normalize",
+        false,
+        "channelmix.mix-lfe",
+        true,
+        "channelmix.upmix",
+        true,
+        "channelmix.lfe-cutoff",
+        0.0,
+        "channelmix.fc-cutoff",
+        0.0,
+        "channelmix.rear-delay",
+        0.0,
+        "channelmix.stereo-widen",
+        0.0,
+        "channelmix.hilbert-taps",
+        0,
+        "channelmix.upmix-method",
+        "none",
+        "resample.quality",
+        4,
+        "resample.disable",
+        false,
+        "dither.noise",
+        0,
+        "dither.method",
+        "none",
+        "debug.wav-path",
+        "",
+        "channelmix.lock-volumes",
+        false,
+        "audioconvert.filter-graph.disable",
+        false,
+        "audioconvert.filter-graph",
+        ""
+       ],
+       "softMute": false
+      },
+      {}
+     ]
+    },
+    "props": {
+     "api.bluez5.address": "02:00:00:00:00:02",
+     "api.bluez5.codec": "msbc",
+     "api.bluez5.internal": true,
+     "api.bluez5.profile": "headset-head-unit",
+     "card.profile.device": 1,
+     "device.api": "bluez5",
+     "device.id": 135,
+     "device.intended-roles": "Communication",
+     "media.class": "Audio/Sink/Internal",
+     "node.name": "bluez_output_internal.02_00_00_00_00_02.1",
+     "object.id": 117
+    }
+   },
+   "type": "PipeWire:Interface:Node"
+  }
+ ],
+ "provenance": "observed: pw-dump of PipeWire 1.6.2 (WH-1000XM4, firmware not recorded, Ubuntu 26.04.1 LTS, 2026-12-06, profile headset-head-unit selected with wpctl set-profile; codec confirmed msbc on sink and source nodes after 136 ms); masked with scripts/mask_pw_dump.py: bluez5 devices and their nodes only, every address replaced by 02:00:00:00:00:NN, names dropped. Masked with a scratch copy of scripts/mask_pw_dump.py that differed only by exempting the exact value \"Playback\" (an app stream's name) from its name check; that false positive is fixed in the script since. Device 135 (02:00:00:00:00:02) is the WH-1000XM4; device 134 (02:00:00:00:00:01) is a second headset connected on AAC."
+}

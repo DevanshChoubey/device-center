@@ -34,6 +34,7 @@ fn start_with(
     claim: impl Fn() -> Claim + Send + 'static,
     find: impl Fn() -> Result<Option<Client>, ControlError> + Send + 'static,
 ) -> Start {
+    dc_api::ui_guard::may_block("looking for another app");
     let started = Instant::now();
     // On its own thread, so that nothing the other app does can hold this start up. A listener
     // that comes too late is dropped with the channel.
@@ -76,7 +77,10 @@ fn look(
         match client.map(|c| c.show().wait()) {
             Some(Ok(())) => return Start::Shown,
             // The other app is starting (it has the lock and no socket yet) or closing.
-            None | Some(Err(ApiError::Shutdown)) => std::thread::sleep(PAUSE),
+            None | Some(Err(ApiError::Shutdown)) => {
+                dc_api::ui_guard::may_block("pausing between looks");
+                std::thread::sleep(PAUSE);
+            }
             Some(Err(error)) => {
                 tracing::warn!(%error, "the other app's window did not come to the front");
                 return Start::Open(None);

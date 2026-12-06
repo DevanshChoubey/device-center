@@ -345,6 +345,8 @@ impl Drop for Window<'_> {
 
 impl eframe::App for Window<'_> {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Under test, a blocking call made in a frame fails (the UI thread never blocks).
+        let _ui_frame = dc_api::ui_guard::Frame::enter();
         // The Windows and macOS tray acts on what the desktop thread asked, on this thread.
         if let Some(host) = self.tray_host.as_deref_mut() {
             host.pump();
@@ -384,6 +386,7 @@ impl eframe::App for Window<'_> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _ui_frame = dc_api::ui_guard::Frame::enter();
         // `theme()` is the stored choice (Settings > Appearance), and for System the desktop's
         // theme, or dark when the desktop does not say (mock `data-theme`).
         let mode = ThemeMode::from_system(Some(ui.ctx().theme()));
@@ -416,13 +419,11 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
         Desktop::start(
             move || {
                 let key = id_key();
-                let mics = key.and_then(|k| {
-                    dc_api::desktop::mic::for_this_system(dc_api::desktop::mic_ids(k))
-                });
-                let outputs = key.and_then(|k| {
-                    dc_api::desktop::output::for_this_system(dc_api::desktop::mic_ids(k))
-                });
-                Backends::system(login, tray, mics)
+                let ids = |k| dc_api::desktop::mic_ids(k);
+                let mics = key.and_then(|k| dc_api::desktop::mic::for_this_system(ids(k)));
+                let codecs = key.and_then(|k| dc_api::desktop::codec::for_this_system(ids(k)));
+                let outputs = key.and_then(|k| dc_api::desktop::output::for_this_system(ids(k)));
+                Backends::system(login, tray, mics, codecs)
                     .with_shortcuts(dc_api::desktop::shortcuts::for_this_system(proxy))
                     .with_outputs(outputs)
             },
@@ -434,9 +435,10 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
     (hub, host, keys)
 }
 
-/// The key the device manager names devices with, so the headset microphones and the default
-/// output carry the same ids. Without it (no data directory) there are neither: the Microphone
-/// page says it is not available, and a shortcut press finds its target unclear. Runs on the
+/// The key the device manager names devices with, so the headset microphones, the headset codecs
+/// and the default output carry the same ids. Without it (no data directory) there are none: the
+/// Microphone page and the codec say they are not available, and a shortcut press finds its
+/// target unclear. Runs on the
 /// desktop thread: it reads the key file.
 fn id_key() -> Option<[u8; 32]> {
     let key = boot::system_data_dir()
@@ -444,7 +446,7 @@ fn id_key() -> Option<[u8; 32]> {
     match key {
         Ok(key) => Some(key),
         Err(error) => {
-            tracing::warn!(%error, "the headset microphone and the default output are not available");
+            tracing::warn!(%error, "the headset microphone, codec and default output are not available");
             None
         }
     }

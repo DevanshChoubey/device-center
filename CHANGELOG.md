@@ -7,6 +7,12 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Connection page with the sound codec, on Linux: the codec the headset uses for music (LDAC, AAC, SBC…), the ones
+  both the headset and this computer offer, and a switch between them through PipeWire's WirePlumber. A switch shows
+  only once the sound system reads the new codec back, and is refused during a call, when the link uses call quality.
+  The headphones page's new Connection row names the codec. Windows and macOS choose the codec themselves and do not
+  let apps read or change it, and the page says so.
+
 - Connect and Disconnect on Windows and macOS, in the app and `dcx` (not checked on a real device). On macOS they
   open and close the device's Bluetooth link. Windows lets apps connect and disconnect only Bluetooth audio devices
   (through its audio driver), so headphones and earbuds work there and any other device says so and points to the

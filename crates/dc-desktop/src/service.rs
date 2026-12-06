@@ -13,6 +13,7 @@ use std::time::Duration;
 use dc_core::DeviceId;
 
 use crate::DesktopError;
+use crate::codec::{CodecReading, Codecs, Offer};
 use crate::login::{LoginItem, LoginState};
 use crate::mic::{MicReading, Microphones};
 use crate::notify::{Notice, Notifier};
@@ -57,6 +58,26 @@ pub enum Command {
     Output {
         /// The app's number for this request, given back with the answer.
         request: u64,
+    },
+    /// Something of the headset codecs.
+    Codec(CodecCommand),
+}
+
+/// What the app asks of the headset codecs. Each is answered with [`Event::Codec`]: the sound
+/// system's reading, after the switch read back for a switch. A switch that fails is followed by
+/// a fresh reading (`request: None`), so the app shows the codec the headset is on after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CodecCommand {
+    /// Read the codecs.
+    Read,
+    /// Switch the music of a headset to a codec.
+    Switch {
+        /// The app's number for this request, given back with the answer.
+        request: u64,
+        /// The headset.
+        device: DeviceId,
+        /// The codec.
+        to: Offer,
     },
 }
 
@@ -175,6 +196,13 @@ pub enum Event {
         /// The output, or why it could not be read.
         result: Result<Output, DesktopError>,
     },
+    /// The headset codecs, after a [`Command::Codec`].
+    Codec {
+        /// The switch's number; `None` for a reading.
+        request: Option<u64>,
+        /// The reading (confirming the switch, for a switch), or why there is none.
+        result: Result<CodecReading, DesktopError>,
+    },
 }
 
 /// The backends of one desktop. `None` is "not on this system".
@@ -194,6 +222,8 @@ pub struct Backends {
     pub shortcuts: Option<Box<dyn ShortcutBackend>>,
     /// What this computer plays sound to.
     pub outputs: Option<Box<dyn Outputs>>,
+    /// The headset codecs.
+    pub codecs: Option<Box<dyn Codecs>>,
 }
 
 impl Backends {
@@ -201,7 +231,8 @@ impl Backends {
     /// reads the environment, and the tray of Windows and macOS can be a [`TrayProxy`] to the
     /// app's main thread). Notifications: the session bus's service on Linux, toasts on Windows,
     /// `osascript` on macOS. Players: MPRIS on Linux, the media sessions on Windows, none on
-    /// macOS. The headset microphone: `mics`, from [`crate::mic::for_this_system`]. Connecting to
+    /// macOS. The headset microphone: `mics`, from [`crate::mic::for_this_system`]; the headset
+    /// codecs: `codecs`, from [`crate::codec::for_this_system`]. Connecting to
     /// the bus may take a moment: give this to [`Desktop::start`], which calls it on the desktop
     /// thread.
     ///
@@ -211,6 +242,7 @@ impl Backends {
         login: Option<Box<dyn LoginItem>>,
         tray: Box<dyn TrayBackend>,
         mics: Option<Box<dyn Microphones>>,
+        codecs: Option<Box<dyn Codecs>>,
     ) -> Self {
         Self {
             notifier: Some(system_notifier()),
@@ -220,6 +252,7 @@ impl Backends {
             mics,
             shortcuts: None,
             outputs: None,
+            codecs,
         }
     }
 
@@ -348,17 +381,7 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
             wake();
         }
     };
-    emit(Event::Notifier(
-        backends
-            .notifier
-            .as_ref()
-            .map_or(Err(DesktopError::NotOnThisSystem), |n| n.probe()),
-    ));
-    emit(login_event(backends.login.as_deref(), None));
-    // Without a backend nothing is reported here; a request is answered "not on this system".
-    if let Some(shortcuts) = backends.shortcuts.as_mut() {
-        shortcuts.start(shortcut_sink(outbox.clone(), Arc::clone(wake)));
-    }
+    start(&mut backends, outbox, wake, &emit);
     let sink = tray_sink(outbox.clone(), Arc::clone(wake));
     let mut tray_started = false;
     let mut touched = Touched::default();
@@ -422,9 +445,28 @@ fn run(mut backends: Backends, inbox: &Receiver<Command>, outbox: &SyncSender<Ev
                 request,
                 result: read_output(&mut backends),
             }),
+            Command::Codec(command) => {
+                codec_command(backends.codecs.as_deref_mut(), command, &emit);
+            }
         }
     }
     stop(&mut backends);
+}
+
+/// What the thread reports as it starts: the notifier and open at login; and the shortcuts start,
+/// reporting on their own.
+fn start(backends: &mut Backends, outbox: &SyncSender<Event>, wake: &Wake, emit: &impl Fn(Event)) {
+    emit(Event::Notifier(
+        backends
+            .notifier
+            .as_ref()
+            .map_or(Err(DesktopError::NotOnThisSystem), |n| n.probe()),
+    ));
+    emit(login_event(backends.login.as_deref(), None));
+    // Without a backend nothing is reported here; a request is answered "not on this system".
+    if let Some(shortcuts) = backends.shortcuts.as_mut() {
+        shortcuts.start(shortcut_sink(outbox.clone(), Arc::clone(wake)));
+    }
 }
 
 /// What the app quitting takes away: the tray icon and the shortcuts.
@@ -533,6 +575,53 @@ fn mic_command(mics: Option<&mut (dyn Microphones + 'static)>, command: MicComma
         tracing::debug!(%error, "the headset microphone was not read or changed");
     }
     Event::Mic { request, result }
+}
+
+/// Runs a [`CodecCommand`] on `codecs` (none: "not on this system"). A failed switch is followed
+/// by a fresh reading.
+fn codec_command(
+    codecs: Option<&mut (dyn Codecs + 'static)>,
+    command: CodecCommand,
+    emit: &impl Fn(Event),
+) {
+    let Some(codecs) = codecs else {
+        let request = match command {
+            CodecCommand::Read => None,
+            CodecCommand::Switch { request, .. } => Some(request),
+        };
+        emit(Event::Codec {
+            request,
+            result: Err(DesktopError::NotOnThisSystem),
+        });
+        return;
+    };
+    match command {
+        CodecCommand::Read => emit(Event::Codec {
+            request: None,
+            result: codecs.read(),
+        }),
+        CodecCommand::Switch {
+            request,
+            device,
+            to,
+        } => {
+            let result = codecs.switch(device, &to);
+            let failed = result.is_err();
+            if let Err(error) = &result {
+                tracing::debug!(%error, "the headset codec was not switched");
+            }
+            emit(Event::Codec {
+                request: Some(request),
+                result,
+            });
+            if failed {
+                emit(Event::Codec {
+                    request: None,
+                    result: codecs.read(),
+                });
+            }
+        }
+    }
 }
 
 /// Makes the change, if one was asked for, then reads the state back.

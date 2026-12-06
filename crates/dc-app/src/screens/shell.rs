@@ -99,6 +99,13 @@ fn apply_keys(ui: &Ui, core: &mut AppCore, keys: KeysIntent) -> Option<Route> {
     None
 }
 
+/// Asks the OS to connect (`true`) or disconnect device `id`; it asks for no page.
+fn apply_link(ui: &Ui, core: &mut AppCore, id: DeviceId, connect: bool) -> Option<Route> {
+    core.request_link(id, connect);
+    ui.ctx().request_repaint();
+    None
+}
+
 /// Applies what a screen or dialog asked for; returns the page it asks for, if it asks for one.
 fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> Option<Route> {
     match intent {
@@ -152,22 +159,19 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SwitchCodec(device, to)) => {
+            core.switch_codec(device, to);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetLogin(on)) => {
             core.set_login(on);
             ui.ctx().request_repaint();
             None
         }
         Some(Intent::Keys(keys)) => apply_keys(ui, core, keys),
-        Some(Intent::Connect(id)) => {
-            core.request_link(id, true);
-            ui.ctx().request_repaint();
-            None
-        }
-        Some(Intent::Disconnect(id)) => {
-            core.request_link(id, false);
-            ui.ctx().request_repaint();
-            None
-        }
+        Some(Intent::Connect(id)) => apply_link(ui, core, id, true),
+        Some(Intent::Disconnect(id)) => apply_link(ui, core, id, false),
         Some(Intent::OpenBluetoothSettings) => {
             // A worker starts the panel; its answer is read by `tick`.
             core.open_bluetooth_settings();
@@ -230,8 +234,8 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | SubPage::GalaxyEar => !is_galaxy(device),
         SubPage::Sound | SubPage::Controls | SubPage::Battery => is_galaxy(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
-        // computer's, the same for every family.
-        SubPage::About | SubPage::Microphone => false,
+        // computer's, the same for every family, and so is the codec.
+        SubPage::About | SubPage::Microphone | SubPage::Connection => false,
     };
     if mismatched {
         core.go(Route::Device(id));
@@ -484,14 +488,15 @@ fn sub_screen(
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => galaxy_sub::show(ui, core, device, page, svgs, pal),
-        SubPage::About | SubPage::Microphone if is_galaxy(device) => {
+        SubPage::About | SubPage::Microphone | SubPage::Connection if is_galaxy(device) => {
             galaxy_sub::show(ui, core, device, page, svgs, pal)
         }
         SubPage::Sound
         | SubPage::Controls
         | SubPage::Battery
         | SubPage::About
-        | SubPage::Microphone => sub::show(ui, core, device, page, svgs, pal),
+        | SubPage::Microphone
+        | SubPage::Connection => sub::show(ui, core, device, page, svgs, pal),
     }
 }
 

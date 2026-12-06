@@ -18,7 +18,7 @@ default = ["replay"]
 replay = ["dc-api/testing"]
 # Test seams (`DcApp::from_core`, `Source::Built`) for the kittest rig. Not default: normal builds
 # do not carry them. The crate enables it for its own tests through a dev-dependency on itself.
-test-seams = ["replay"]
+test-seams = ["replay", "dc-api/test-seams"]
 # Screenshot tests (Task 12 on).
 snapshots = ["egui_kittest/wgpu", "egui_kittest/snapshot"]
 
@@ -43,7 +43,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
-dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake"] }
+dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake", "test-seams"] }
 dc-app = { path = ".", features = ["test-seams"] }
 egui_kittest = { version = "0.36", features = ["eframe"] }
 tempfile = "3"

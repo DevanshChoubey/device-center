@@ -282,6 +282,7 @@ impl Prefs {
     /// value. A missing, unreadable, not-regular (a FIFO would block the open), or not-UTF-8 file
     /// gives the defaults.
     pub fn load(dir: &Path) -> Self {
+        dc_api::ui_guard::may_block("Prefs::load");
         let path = dir.join(FILE);
         if !fs::metadata(&path).is_ok_and(|m| m.is_file()) {
             return Self::default();
@@ -310,6 +311,7 @@ impl Prefs {
     /// # Errors
     /// The I/O error of creating the directory, writing or renaming.
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        dc_api::ui_guard::may_block("Prefs::save");
         fs::create_dir_all(dir)?;
         let temp = dir.join(temp_name());
         let mut file = File::create(&temp)?;

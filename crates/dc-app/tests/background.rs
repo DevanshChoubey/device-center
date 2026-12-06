@@ -102,6 +102,7 @@ fn script(remote: Remote) -> Script {
                     | Command::SetLogin(_)
                     | Command::Players(_)
                     | Command::Mic(_)
+                    | Command::Codec(_)
                     | Command::Shortcuts(_)
                     | Command::Output { .. } => {}
                 }
@@ -119,6 +120,7 @@ fn script(remote: Remote) -> Script {
                     | Command::SetLogin(_)
                     | Command::Players(_)
                     | Command::Mic(_)
+                    | Command::Codec(_)
                     | Command::Shortcuts(_)
                     | Command::Output { .. } => None,
                 });
@@ -273,6 +275,7 @@ fn quit_from_the_tray_with_no_window_ends_the_stretch() {
             | Command::SetLogin(_)
             | Command::Players(_)
             | Command::Mic(_)
+            | Command::Codec(_)
             | Command::Shortcuts(_)
             | Command::Output { .. } => None,
         })
@@ -324,6 +327,7 @@ fn an_earbud_coming_out_with_no_window_pauses_notifies_and_resumes() {
         | Command::HideTray
         | Command::SetLogin(_)
         | Command::Mic(_)
+        | Command::Codec(_)
         | Command::Shortcuts(_)
         | Command::Output { .. } => None,
     }

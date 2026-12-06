@@ -426,16 +426,29 @@ fn more(
                 crate::route::SubPage::Microphone => {
                     (Icon::Microphone, super::headphones::MIC_COLOR)
                 }
+                crate::route::SubPage::Connection => (Icon::Link, pal.accent),
                 crate::route::SubPage::About
                 | crate::route::SubPage::Sound
                 | crate::route::SubPage::Controls
                 | crate::route::SubPage::Battery => (Icon::About, ABOUT_COLOR),
             };
-            // The Microphone row's line is the sound system's, read now.
-            let sub = if r.page == crate::route::SubPage::Microphone {
-                core.mic_row_sub(device)
-            } else {
-                &r.sub
+            // The Microphone and Connection rows' lines are the sound system's, read now.
+            let codec_sub;
+            let sub = match r.page {
+                crate::route::SubPage::Microphone => core.mic_row_sub(device),
+                crate::route::SubPage::Connection => {
+                    codec_sub = core.codec_row_sub(device);
+                    &codec_sub
+                }
+                crate::route::SubPage::GalaxyNoise
+                | crate::route::SubPage::GalaxySound
+                | crate::route::SubPage::GalaxyAmbient
+                | crate::route::SubPage::GalaxyControls
+                | crate::route::SubPage::GalaxyEar
+                | crate::route::SubPage::About
+                | crate::route::SubPage::Sound
+                | crate::route::SubPage::Controls
+                | crate::route::SubPage::Battery => &r.sub,
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),
