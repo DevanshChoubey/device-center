@@ -277,9 +277,11 @@ jobs:
         run: |
           $setup = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
           $info = $setup.VersionInfo
-          if ($info.ProductName -ne 'device-center') { throw "$($setup.Name) has product name '$($info.ProductName)', not device-center" }
-          if ($info.ProductVersion -ne $env:VERSION) { throw "$($setup.Name) has product version '$($info.ProductVersion)', not $env:VERSION" }
-          Write-Output "$($setup.Name): $($info.ProductName) $($info.ProductVersion)"
+          # Inno Setup pads its version strings with trailing spaces (seen with 6.7.1), so compare
+          # without them; the raw values are printed in brackets.
+          Write-Output "$($setup.Name): [$($info.ProductName)] [$($info.ProductVersion)]"
+          if ($info.ProductName.Trim() -ne 'device-center') { throw "$($setup.Name) has product name '$($info.ProductName)', not device-center" }
+          if ($info.ProductVersion.Trim() -ne $env:VERSION) { throw "$($setup.Name) has product version '$($info.ProductVersion)', not $env:VERSION" }
       - name: Gather the installer to sign (Windows, SignPath)
         if: env.SIGN_WINDOWS == 'true'
         shell: pwsh

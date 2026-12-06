@@ -2,8 +2,10 @@
 <!-- SignPath artifact configuration "installer" (project device-center): the zip that the release
      workflow uploads holds the Inno Setup installer at its root. It must carry the product name
      device-center and the release's version (packaging/windows/device-center.iss). The programs
-     inside it were signed before it was built (binaries.xml). Keep this file and the copy in
-     SignPath the same (README.md here). -->
+     inside it were signed before it was built (binaries.xml). Inno Setup 6.7.1 pads the version
+     strings of the setup .exe with trailing spaces; whether SignPath's restriction check ignores
+     them is not verified yet: if the first signing request is refused for the product name or
+     version, that is why. Keep this file and the copy in SignPath the same (README.md here). -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <parameters>
     <parameter name="version" required="true" />
