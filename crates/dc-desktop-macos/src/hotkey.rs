@@ -1,6 +1,6 @@
 //! Global hot keys through Carbon (`RegisterEventHotKey`, `HIToolbox` `CarbonEvents.h`), the
 //! public way to have them without the Accessibility permission. Carbon delivers them to the
-//! application's event target, which the main thread's run loop dispatches: [`HotKeys`] must be
+//! application's event target, which the main thread's run loop dispatches: `HotKeys` must be
 //! made, used and dropped on the main thread (it is not `Send`). macOS does not say whether
 //! another app holds the keys, only that it did not accept them. The calls are in
 //! `src/sys/hotkey.rs`; the key codes are pure and tested on every target.

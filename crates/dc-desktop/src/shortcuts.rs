@@ -1,7 +1,7 @@
 //! Global shortcuts (feature 8; design/mock/index.html `fSettings`, scenes `keys`…`keys-forget`,
 //! gap G122): keys that work while another app has the focus, for three actions only.
 //!
-//! - Linux: the desktop's `GlobalShortcuts` portal ([`portal`]). The desktop asks the user for the
+//! - Linux: the desktop's `GlobalShortcuts` portal (`portal`). The desktop asks the user for the
 //!   keys in its own window and may change them, so what it returns is what is shown
 //!   ([`Style::Desktop`]). A desktop without the portal answers [`ShortcutError::NotOffered`].
 //! - Windows: `RegisterHotKey` on a thread of its own (`dc-desktop-windows`).
