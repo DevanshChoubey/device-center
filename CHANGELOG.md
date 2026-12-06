@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes are listed here, newest first. This project is pre-alpha: almost
-nothing below has been checked on real hardware yet (see `docs/devices.md`).
+All notable changes are listed here, newest first. What has been checked on real hardware is
+listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
 ## Unreleased
 
