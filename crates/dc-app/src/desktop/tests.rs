@@ -304,3 +304,30 @@ fn a_codec_switch_not_answered_is_given_up_when_the_hub_polls() {
     );
     assert_eq!(hub.wake_after(late), None);
 }
+
+#[test]
+fn a_microphone_change_not_answered_is_given_up_when_the_hub_polls() {
+    use crate::view::microphone::{Control, NotConfirmed};
+    let (mut hub, remote, _) = hub();
+    let device = dc_core::DeviceId::from_bytes([2; 16]);
+    hub.set_mic(device, Control::Mute, true);
+    assert_eq!(remote.commands().len(), 1);
+    assert!(hub.mic_write_pending());
+    let wake = hub
+        .wake_after(Instant::now())
+        .expect("the hub wakes for the deadline");
+    assert!(wake <= mic::GIVE_UP);
+    let late = Instant::now()
+        .checked_add(mic::GIVE_UP.checked_add(Duration::from_secs(1)).unwrap())
+        .unwrap();
+    assert!(hub.poll(late), "the page changes at the deadline");
+    assert!(!hub.mic_write_pending(), "the switch no longer waits");
+    assert_eq!(
+        hub.mic_state(device, late).not_confirmed,
+        Some(NotConfirmed {
+            control: Control::Mute,
+            still: false,
+        })
+    );
+    assert_eq!(hub.wake_after(late), None);
+}
