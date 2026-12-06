@@ -22,7 +22,7 @@ use dc_app::view::connection::devices;
 use dc_app::view::connection::{
     CHOOSE, CODEC, IN_CALL, NO_ANSWER, NOT_LISTED, NOT_ON_THIS_SYSTEM, NOTE, READING, ROW_TITLE,
 };
-use dc_core::{DeviceId, LinkState, Reading};
+use dc_core::{DeviceId, LinkState, ReadError, Reading};
 use rig::{Rig, Screen, ThemeMode, mixed_drops};
 
 fn theme_id(mode: ThemeMode) -> &'static str {
@@ -372,8 +372,8 @@ fn a_shown_address_is_never_in_debug_output_or_the_log() {
     let text = log.text();
     assert!(text.contains("capture on"), "the capture works: {text}");
     assert!(
-        text.lines().count() > 1,
-        "the app and the manager logged while the page was up: {text}"
+        text.contains(" dc_api::session::sony_v1") && text.contains(" dc_api::manager"),
+        "the manager and the session log on this thread, so the capture holds them: {text}"
     );
     assert!(!text.contains(XM4_ADDRESS), "{text}");
     assert!(!text.to_ascii_lowercase().contains("02:00:00:00:00:01"));
@@ -392,6 +392,27 @@ fn mock_hosts() -> Vec<PairedHost> {
         host("Work phone", true, false),
         host("Old tablet", false, false),
     ]
+}
+
+// derived-doc: scene `devices-reading` and design/mock/NOTES.md "Skeleton loading": the list's
+// row is a skeleton only while its read is in flight (a link younger than the reply wait); past
+// it the row keeps words, so no placeholder shimmers on.
+#[test]
+fn devices_reading_shimmers_only_while_the_read_is_in_flight() {
+    let rig = Rig::state("headphones.dark");
+    let now = rig.core().now().0;
+    let since = |ms: i64| LinkState::Connected {
+        since: dc_core::Timestamp::from_millis(now.as_millis().saturating_sub(ms)),
+    };
+    let mut device = rig.device().clone();
+    device.paired_hosts = Reading::Error(ReadError::NotReadYet);
+    device.link = since(2000);
+    let young = rig.painted_page(&device, SubPage::Connection);
+    assert_eq!(young.skeletons, 1, "{:?}", young.texts);
+    device.link = since(6000);
+    let late = rig.painted_page(&device, SubPage::Connection);
+    assert_eq!(late.skeletons, 0);
+    assert!(late.has("Studio Cans did not answer."), "{:?}", late.texts);
 }
 
 // derived-doc: scene `devices-earlier` and G40 (h): on a live link, a list kept from an earlier
@@ -582,7 +603,6 @@ mod snapshots {
     // ---- Connected devices and Address (G123) ----
 
     use dc_api::DeviceSnapshot;
-    use dc_core::ReadError;
 
     /// The rig's XM4 with its list as `hosts`, read live now.
     fn with_hosts(rig: &Rig, hosts: Reading<Vec<PairedHost>>) -> DeviceSnapshot {
@@ -607,13 +627,21 @@ mod snapshots {
         });
     }
 
-    // Scene `devices-model`: a Galaxy device (no desktop on the rig, so the codec is `codec-os`).
+    // Scene `devices-model`: a Galaxy device, with the mock's AAC and SBC read for it.
     #[test]
     fn devices_model() {
         let mut results = egui_kittest::SnapshotResults::new();
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let mut rig = Rig::state(&format!("galaxy-device.{}", theme_id(mode)));
+            let remote = rig.use_desktop(Vec::new(), true);
             rig.show(Screen::Sub(SubPage::Connection));
+            let id = rig.device().id;
+            let offered = vec![Offer::Named(Codec::Aac), Offer::Named(Codec::Sbc)];
+            read(
+                &mut rig,
+                &remote,
+                Ok(reading(id, Link::Music(Codec::Aac), offered)),
+            );
             rig.snapshot(&format!("devices_model_{}", theme_id(mode)));
             results.extend(rig.take_snapshot_results());
         }
@@ -660,6 +688,18 @@ mod snapshots {
                 since: dc_core::Timestamp::from_millis(now.as_millis().saturating_sub(2000)),
             };
             d.paired_hosts = Reading::Error(ReadError::NotReadYet);
+        });
+    }
+
+    // Scene `devices-nc`: not connected (the user disconnected it), so no list and no codec.
+    #[test]
+    fn devices_nc() {
+        scene("devices_nc", |rig, d| {
+            let now = rig.core().now().0;
+            d.make_stale(now);
+            d.link = LinkState::NotConnected {
+                last_seen: Some(now),
+            };
         });
     }
 

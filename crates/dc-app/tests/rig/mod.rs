@@ -1783,8 +1783,8 @@ fn before(now: Timestamp, minutes: i64) -> Timestamp {
     )
 }
 
-/// `base` as a snapshot whose drawn readings come from different drops, and whose undrawn readings
-/// (`paired_hosts`, `voice_notifications`) are newer than all of them. Every value is stale. The
+/// `base` as a snapshot whose drawn readings come from different drops, and whose readings no Sony
+/// page but Connection draws (`paired_hosts`, `voice_notifications`) are newer than all of them. Every value is stale. The
 /// times, before `now`: batteries, listening mode and firmware 32 min (14:00 at the rig's 14:32),
 /// equalizer 27 (14:05), DSEE 22 (14:10), auto power off 17 (14:15), pause when taken off 14
 /// (14:18; the Controls page draws it with Speak-to-Chat, so its banner still names the newer

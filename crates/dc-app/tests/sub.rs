@@ -923,7 +923,7 @@ fn an_old_pause_setting_alone_marks_the_controls_page() {
 
 // derived-doc: design/mock/index.html:629 and docs/m2-mock-gaps.md G40(h), G41. The time a banner
 // names is the newest of the readings the page draws, never newer: after two drops the readings
-// carry different times, and a reading no page draws (`paired_hosts`) is newer than all of them.
+// carry different times, and a reading these pages do not draw (`paired_hosts`, drawn only on Connection) is newer than all of them.
 // Sound draws the equalizer (14:05) and DSEE (14:10), Controls Speak-to-Chat (14:20) and pause
 // when taken off (14:18), Battery auto power off (14:15), About the firmware (14:00).
 #[test]

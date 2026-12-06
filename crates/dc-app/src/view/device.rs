@@ -1028,6 +1028,13 @@ mod tests {
         for scope in [Scope::Device, Scope::Summary, Scope::Sub(SubPage::Sound)] {
             assert_eq!(link_view_for(&s, scope), LinkView::NoValues, "{scope:?}");
         }
+        // G123: the Connection page draws the list, so it dates that page's banner (G40 (h)).
+        assert_eq!(
+            link_view_for(&s, Scope::Sub(SubPage::Connection)),
+            LinkView::Earlier {
+                at: at("2026-11-25T14:29:00Z")
+            }
+        );
     }
 
     // derived-doc: design/mock/index.html:539-544 (the style class of each line), commit 2428585.

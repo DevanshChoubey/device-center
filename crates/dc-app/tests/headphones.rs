@@ -856,7 +856,7 @@ fn connecting_with_no_earlier_values_keeps_the_plain_capsule() {
 
 // derived-doc: design/mock/index.html:543 and :629, G41. The device page draws the batteries, the
 // listening mode and the readings behind its rows; its time is the newest of those (14:20,
-// Speak-to-Chat), never the 14:29 of `paired_hosts`, which no page draws.
+// Speak-to-Chat), never the 14:29 of `paired_hosts`, which only the Connection page draws.
 #[test]
 fn the_device_page_dates_its_marks_by_the_readings_it_draws() {
     let rig = Rig::state("headphones.dark.stale");
