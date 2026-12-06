@@ -42,13 +42,15 @@ command-line tool is next to it in the disk image; copy it somewhere on your \`P
 the current user (no administrator rights needed) and adds Device Center to the Start menu;
 \`dcx.exe\` is in the installation folder. The \`.zip\` holds the same programs.
 
-> [!IMPORTANT]
-> **Windows and macOS are unverified until tested on hardware.** device-center reaches paired
-> devices on an RFCOMM link there (WinRT on Windows, IOBluetooth on macOS), but nothing on them
-> has been checked on a real device yet. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE)
-> say why they cannot be read there. Adding a device is Linux only, Connect and Disconnect reach
-> only Bluetooth audio devices on Windows, and macOS cannot forget a device from device-center
-> (remove it in System Settings). On macOS, allow Device Center (and the terminal you run \`dcx\`
+> [!NOTE]
+> **Windows and macOS are not yet tested on real hardware; reports are welcome.** What has been
+> tested is listed in \`docs/devices.md\`. There, device-center reaches paired devices on an
+> RFCOMM link (Sony, Galaxy Buds and most others); AirPods and Beats (L2CAP) and Edifier
+> (Bluetooth LE) are Linux only.
+> **Pair the device in the system's Bluetooth settings first.** Adding a device from
+> device-center is Linux only; on Windows and macOS a paired device then appears in the app's
+> sidebar. On Windows, Connect and Disconnect work for Bluetooth audio devices only. On macOS,
+> remove a device in System Settings, and allow Device Center (and the terminal you run \`dcx\`
 > from) to use Bluetooth when asked.
 
 NOTES
