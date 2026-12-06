@@ -280,3 +280,27 @@ fn a_low_battery_is_notified_once_and_not_at_all_with_the_switch_off() {
     hub.check_alerts(&[studio_cans(5)], &TimeZone::UTC, true);
     assert_eq!(remote.commands(), []);
 }
+
+#[test]
+fn a_codec_switch_not_answered_is_given_up_when_the_hub_polls() {
+    use dc_api::desktop::codec::{Codec, Offer};
+    let (mut hub, remote, _) = hub();
+    let device = dc_core::DeviceId::from_bytes([2; 16]);
+    hub.switch_codec(device, Offer::Named(Codec::Sbc));
+    assert_eq!(remote.commands().len(), 1);
+    assert!(hub.codec_write_pending());
+    let wake = hub
+        .wake_after(Instant::now())
+        .expect("the hub wakes for the deadline");
+    assert!(wake <= codec::GIVE_UP);
+    let late = Instant::now()
+        .checked_add(codec::GIVE_UP.checked_add(Duration::from_secs(1)).unwrap())
+        .unwrap();
+    assert!(hub.poll(late), "the page changes at the deadline");
+    assert!(!hub.codec_write_pending(), "the chips no longer wait");
+    assert_eq!(
+        hub.codec_state(device, late).not_confirmed,
+        Some(&Offer::Named(Codec::Sbc))
+    );
+    assert_eq!(hub.wake_after(late), None);
+}
