@@ -257,8 +257,16 @@ fn record_class_uuids(record: &IOBluetoothSDPServiceRecord) -> Vec<[u8; 16]> {
     }
 }
 
-/// The UUIDs in a `ServiceClassIDList` data element.
+/// The UUIDs in a `ServiceClassIDList` data element: a sequence of UUIDs, or one bare UUID.
+///
+/// observed: macOS holds a one-class list as a bare UUID element (type 3), not a sequence (type
+/// 6); Galaxy Buds Pro on the owner's Mac, device-center 0.1.9, 2026-12-07 (all 12 records).
 fn class_list_uuids(list: &IOBluetoothSDPDataElement) -> Vec<[u8; 16]> {
+    // SAFETY: a plain read on a live data element; `None` unless it is a UUID.
+    if let Some(uuid) = unsafe { list.getUUIDValue() } {
+        // `IOBluetoothSDPUUID` is an `NSData` subclass holding the UUID's 2, 4 or 16 bytes.
+        return expand_uuid(&uuid.to_vec()).into_iter().collect();
+    }
     let mut out = Vec::new();
     // SAFETY: a plain read on a live data element.
     let Some(items) = (unsafe { list.getArrayValue() }) else {
