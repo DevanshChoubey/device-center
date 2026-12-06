@@ -14,15 +14,20 @@ to Rust and adds a cross-platform app on top. Other device classes will come fro
 
 ## Status
 
-**Pre-alpha. Not ready for everyday use. Prebuilt binaries and installers are on the releases page; only the Linux builds reach Bluetooth devices so far. See [Install](#install).**
+**First full release, for Linux, Windows and macOS.** On Linux it is tested on real hardware: every
+feature in the app works on the Sony WH-1000XM4 and the Samsung Galaxy Buds Pro. The Windows and
+macOS builds are the same app and are ready to try, but nobody has tested them on real hardware
+yet. If you try device-center on any system or device, please
+[report what worked](https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml):
+that is how a model gets marked tested.
 
 | Area | State |
 | :--- | :--- |
-| `dcx` command line | Works on Linux for Sony protocol v1 headphones and earbuds, runs Sony protocol v2 devices (untested on hardware), and supports the Samsung Galaxy Buds Pro (only noise control tried on hardware). `dcx scan` and `dcx pair` add a device (Linux only), `dcx connect` and `dcx disconnect` connect or disconnect one (on Windows, Bluetooth audio devices only), and `dcx shortcut` does what the app's global shortcuts do, for desktops that offer apps none |
-| Desktop app | Home, headphones page (listening mode, Sound, Controls, Battery, About, Forget) and Settings for Sony protocol v1, and the Galaxy Buds Pro page with its Noise Control, Ambient Sound, Sound, Controls & Gestures and About pages (untested on hardware). A Sony protocol v2 device is listed with its battery and connection, but its settings are not in the app yet (use `dcx`); the other 12 Galaxy models are recognised but have no settings. Add device pairs a nearby device on Linux. See [CHANGELOG.md](CHANGELOG.md) |
-| Samsung Galaxy Buds | Controls for the Buds Pro only, of which noise control was tried on hardware; the other 12 models are recognised and nothing more |
-| Windows and macOS | Bluetooth backends written (WinRT, IOBluetooth) for devices on an RFCOMM link; **unverified until tested on hardware**. AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) are Linux only. Adding devices from device-center is Linux only; connecting and disconnecting work on both, on Windows for Bluetooth audio devices only |
-| Real hardware | WH-1000XM4 and Galaxy Buds Pro Verified on Linux; everything else Untested. See [docs/devices.md](docs/devices.md) |
+| Desktop app | Home, Settings, the tray and low-battery alerts. **Sony** (protocol v1, such as the WH-1000XM4): listening mode, Sound, Controls, Battery, About, Connection and Forget. **Samsung Galaxy Buds Pro**: Noise Control, Ambient Sound, Sound, Controls & Gestures, Ear Detection, Connection and About. **Sony protocol v2** (such as the WH-1000XM5): battery, connection and touch controls in the app, the other settings in `dcx`. Also: the sound codec (Linux), the headset microphone, global shortcuts, Connect and Disconnect, and Add device (Linux). See [CHANGELOG.md](CHANGELOG.md) |
+| `dcx` command line | Everything the app reads and changes, plus more brands: Xiaomi and Redmi, AirPods and Beats, Edifier, Sennheiser and others show their battery and some settings. `dcx scan` and `dcx pair` add a device (Linux), `dcx connect` and `dcx disconnect` connect one, and `dcx shortcut` does what the app's shortcuts do, on desktops that offer apps none |
+| Linux | Tested on real hardware (WH-1000XM4, Galaxy Buds Pro) on Ubuntu 26.04 with GNOME on Wayland |
+| Windows and macOS | Ready to try, not yet tested on real hardware. Devices on an RFCOMM link work there (Sony, Galaxy Buds and most others); AirPods and Beats (L2CAP) and Edifier (Bluetooth LE) are Linux only. Adding a device is done in the system's Bluetooth settings, and on Windows Connect and Disconnect work for Bluetooth audio devices only |
+| Per model | Tested models and what was checked: [docs/devices.md](docs/devices.md). Every other model is untested until someone reports it |
 
 Brands and roadmap: [docs/brands.md](docs/brands.md).
 
@@ -66,8 +71,8 @@ The full rules are in [docs/engineering-rules.md](docs/engineering-rules.md).
 Prebuilt binaries are on the [releases page](https://github.com/DevanshChoubey/device-center/releases).
 The Linux builds reach Bluetooth devices through a running BlueZ (`bluetoothd`), the usual Linux
 Bluetooth service. The Windows and macOS builds reach paired devices on an RFCOMM link through the
-system's own Bluetooth (WinRT, IOBluetooth); they are **unverified until tested on hardware**
-(docs/devices.md). On macOS, allow device-center (and the terminal you run `dcx` from) to use
+system's own Bluetooth (WinRT, IOBluetooth); they are not yet tested on real hardware, so
+reports are welcome. On macOS, allow device-center (and the terminal you run `dcx` from) to use
 Bluetooth when asked. What each release supports is listed in [CHANGELOG.md](CHANGELOG.md).
 
 Check any download first: `sha256sum --check --ignore-missing SHA256SUMS` (macOS:
@@ -94,13 +99,14 @@ cd device-center-<version>-<target>
 **macOS** (`aarch64-apple-darwin` for Apple silicon, `x86_64-apple-darwin` for Intel): open
 `device-center-<version>-<target>.dmg` and drag Device Center to Applications; `dcx` is next to it in
 the disk image. The app is signed ad hoc only, so the first launch is blocked: choose Open Anyway
-in System Settings > Privacy & Security. Bluetooth on macOS is unverified until tested on
+in System Settings > Privacy & Security, then open it again. macOS is not yet tested on real
 hardware.
 
 **Windows** (x86_64): run `device-center-<version>-x86_64-pc-windows-msvc-setup.exe`. It installs
 for the current user, without administrator rights; `dcx.exe` is in the installation folder. A
-`.zip` with the same programs is also attached. SmartScreen warns on the first run ("More info",
-then "Run anyway"). Bluetooth on Windows is unverified until tested on hardware.
+`.zip` with the same programs is also attached. The installer is not code-signed, so SmartScreen warns on the first run ("Windows
+protected your PC"): choose "More info", then "Run anyway". Windows is not yet tested on real
+hardware.
 
 On Linux, before you start, stop any other app that holds the headphones' control channel (RFCOMM), for
 example `systemctl --user stop sonyd`; only one program can hold it at a time. The window is drawn
@@ -155,7 +161,7 @@ the code is tested without a device.
 
 ## Using `dcx` (command line)
 
-`dcx` is the command-line front end (`dcx.exe` on Windows; Windows and macOS are unverified until tested on hardware). While the desktop app runs, `dcx`
+`dcx` is the command-line front end (`dcx.exe` on Windows). While the desktop app runs, `dcx`
 asks it instead of Bluetooth, except for `scan`, `pair`, `record`, `--trace-frames` and `--replay`; both
 must be the same version. Stop any other program that holds the headphones' control channel first (for
 example `systemctl --user stop sonyd`).

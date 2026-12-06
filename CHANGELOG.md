@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes are listed here, newest first. This project is pre-alpha: almost
-nothing below has been checked on real hardware yet (see `docs/devices.md`).
+All notable changes are listed here, newest first. What has been checked on real hardware is
+listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
 ## Unreleased
 
@@ -12,6 +12,8 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
   release are signed, after the maintainer approves each release
   ([code signing policy](docs/code-signing-policy.md)). Until then Windows releases stay unsigned.
   Both programs and the installer now carry their product name and version in their Properties.
+
+## 0.1.9
 
 ### Fixed
 
