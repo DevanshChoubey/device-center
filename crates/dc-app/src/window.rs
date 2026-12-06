@@ -42,7 +42,7 @@ pub fn viewport() -> ViewportBuilder {
 }
 
 /// The options the window is created with: its [`viewport`], and what the renderer does when it
-/// cannot get a frame to draw into ([`surface_action`]).
+/// cannot get a frame to draw into: a frame that times out reconfigures the surface.
 pub fn native_options() -> eframe::NativeOptions {
     let mut options = eframe::NativeOptions {
         viewport: viewport(),
