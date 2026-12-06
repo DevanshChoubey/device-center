@@ -13,12 +13,12 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tracing::{debug, warn};
 
-use super::Show;
 #[cfg(windows)]
 use super::pipe::{Listener, Socket};
 #[cfg(unix)]
 use super::place::{Listener, Socket};
 use super::wire::{self, Call, Hello, Reply, Request, Update};
+use super::{Kept, Show};
 use crate::manager::cancelled;
 use crate::{ApiError, DeviceManager, DeviceSnapshot, Ticket};
 
@@ -76,8 +76,15 @@ pub(super) trait Serving: Send {
 
 impl DeviceManager {
     /// Answers `dcx` on `listener` until the manager shuts down. `show` is called when a second
-    /// app was started.
+    /// app was started. Keeps no headphones from before this run (see [`DeviceManager::serve_with`]).
     pub fn serve(&self, listener: Listener, show: Show) {
+        self.serve_with(listener, show, Arc::new(|| None));
+    }
+
+    /// As [`DeviceManager::serve`], with `kept`: the headphones the app kept from before this run,
+    /// for the answer to `dcx shortcut connect`.
+    pub fn serve_with(&self, listener: Listener, show: Show, kept: Kept) {
+        let hooks = Hooks { show, kept };
         let manager = Arc::new(self.handle());
         let runtime = manager.runtime().clone();
         let server = runtime.spawn(async move {
@@ -90,7 +97,7 @@ impl DeviceManager {
                     return;
                 }
             };
-            if let Err(e) = accept(&mut socket, &manager, &show).await {
+            if let Err(e) = accept(&mut socket, &manager, &hooks).await {
                 warn!(error = %e.kind(), "dcx cannot reach this app any more");
             }
             // An error: no client is answered any more, so none may find the app.
@@ -111,7 +118,7 @@ impl DeviceManager {
 async fn accept<S: Serving>(
     serving: &mut S,
     manager: &Arc<DeviceManager>,
-    show: &Show,
+    hooks: &Hooks,
 ) -> io::Result<()> {
     let free = Arc::new(Semaphore::new(CONNECTIONS));
     let mut stop = manager.shutdown_signal();
@@ -130,9 +137,9 @@ async fn accept<S: Serving>(
                 }
             },
         };
-        start(stream, ours, &free, manager, show, &mut connections);
+        start(stream, ours, &free, manager, hooks, &mut connections);
     }
-    close(serving, &free, manager, show, connections).await
+    close(serving, &free, manager, hooks, connections).await
 }
 
 /// The shutdown's end of [`accept`]: stops being found, answers every client already connected
@@ -141,7 +148,7 @@ async fn close<S: Serving>(
     serving: &mut S,
     free: &Arc<Semaphore>,
     manager: &Arc<DeviceManager>,
-    show: &Show,
+    hooks: &Hooks,
     mut connections: JoinSet<()>,
 ) -> io::Result<()> {
     #[cfg(test)]
@@ -150,7 +157,7 @@ async fn close<S: Serving>(
     // Those that connected before, still waiting to be accepted.
     loop {
         match serving.queued().await {
-            Ok(Some((stream, ours))) => start(stream, ours, free, manager, show, &mut connections),
+            Ok(Some((stream, ours))) => start(stream, ours, free, manager, hooks, &mut connections),
             Ok(None) => break,
             Err(e) => {
                 debug!(error = %e.kind(), "a connection was not accepted");
@@ -171,17 +178,17 @@ fn start<T: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
     ours: bool,
     free: &Arc<Semaphore>,
     manager: &Arc<DeviceManager>,
-    show: &Show,
+    hooks: &Hooks,
     connections: &mut JoinSet<()>,
 ) {
     let Some(permit) = admit(ours, free) else {
         return;
     };
     let (from, out) = tokio::io::split(stream);
-    let (manager, show) = (Arc::clone(manager), Arc::clone(show));
+    let (manager, hooks) = (Arc::clone(manager), hooks.clone());
     connections.spawn(async move {
         let _permit = permit;
-        if let Err(e) = Connection::run(Box::new(from), Box::new(out), manager, show).await {
+        if let Err(e) = Connection::run(Box::new(from), Box::new(out), manager, hooks).await {
             debug!(error = %e.kind(), "a connection ended");
         }
     });
@@ -200,10 +207,17 @@ fn admit(ours: bool, free: &Arc<Semaphore>) -> Option<OwnedSemaphorePermit> {
     permit
 }
 
+/// What the app gives the server besides the manager.
+#[derive(Clone)]
+struct Hooks {
+    show: Show,
+    kept: Kept,
+}
+
 struct Connection {
     out: Writer,
     manager: Arc<DeviceManager>,
-    show: Show,
+    hooks: Hooks,
     /// What the client was last sent of each device.
     sent: BTreeMap<DeviceId, DeviceSnapshot>,
     running: JoinSet<(u32, Result<Reply, ApiError>)>,
@@ -214,12 +228,12 @@ impl Connection {
         mut from: Reader,
         out: Writer,
         manager: Arc<DeviceManager>,
-        show: Show,
+        hooks: Hooks,
     ) -> io::Result<()> {
         let mut this = Self {
             out,
             manager,
-            show,
+            hooks,
             sent: BTreeMap::new(),
             running: JoinSet::new(),
         };
@@ -311,12 +325,21 @@ impl Connection {
             }
             Call::Show => {
                 let (shown, answer) = oneshot::channel();
-                (self.show)(shown);
+                (self.hooks.show)(shown);
                 self.running.spawn(async move {
                     let in_front = matches!(timeout(SHOW_LIMIT, answer).await, Ok(Ok(())));
                     let no = || ApiError::Transport("the window is not in front".to_owned());
                     (id, in_front.then_some(Reply::Done).ok_or_else(no))
                 });
+            }
+            Call::LastConnected => {
+                let last = crate::last_headphones(
+                    self.manager.last_connected(),
+                    (self.hooks.kept)(),
+                    &self.manager.devices(),
+                );
+                self.running
+                    .spawn(async move { (id, Ok(Reply::Last(last))) });
             }
         }
         Ok(())

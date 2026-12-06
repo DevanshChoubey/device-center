@@ -14,7 +14,7 @@ use tokio::sync::mpsc::{Receiver, error::TryRecvError};
 
 use crate::add::{AddFlow, AddIntent};
 use crate::bluetooth_settings::{Detection, Handoff};
-use crate::boot::Boot;
+use crate::boot::{Boot, KeptLast};
 use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
 use crate::forgets::Forgets;
@@ -134,6 +134,8 @@ pub struct AppCore {
     pub(crate) desktop: DesktopHub,
     /// What the tray asked of the window.
     asks: Asks,
+    /// The headphones kept as used last, as the local connection reads them for `dcx`.
+    kept_last: KeptLast,
     clock: Clock,
     tz: TimeZone,
 }
@@ -182,6 +184,7 @@ impl AppCore {
             // gives the real one (`with_desktop`); a test gives a fake.
             desktop: DesktopHub::new(dc_api::desktop::service::Desktop::none(), Instant::now()),
             asks: Asks::default(),
+            kept_last: KeptLast::default(),
             clock,
             tz,
         }
@@ -264,6 +267,15 @@ impl AppCore {
     #[must_use]
     pub fn with_prefs(mut self, prefs: Prefs, dir: Option<std::path::PathBuf>) -> Self {
         self.settings = Settings::new(prefs, dir);
+        self
+    }
+
+    /// The core sharing the headphones it keeps as used last with the local connection (the app;
+    /// its tests read them back through the `KeptLast` they gave).
+    #[must_use]
+    pub fn with_kept_last(mut self, kept: KeptLast) -> Self {
+        kept.set(self.settings.prefs().last_connected);
+        self.kept_last = kept;
         self
     }
 
@@ -377,6 +389,7 @@ impl AppCore {
         if last != prefs.last_connected {
             self.settings.update(|p| p.last_connected = last);
         }
+        self.kept_last.set(last);
         self.desktop.restore_keys(prefs.keys);
         if let Some(keys) = self.desktop.take_keys_to_save() {
             self.settings.update(|p| p.keys = keys);
@@ -1136,6 +1149,25 @@ mod tests {
             clock,
             TimeZone::UTC,
         )
+    }
+
+    // derived-doc: coordinator ruling 2026-12-06 (dcx shortcut): `dcx shortcut connect` gets the
+    // choice the app's Connect key makes, so the local connection reads the id the settings file
+    // kept, before the first tick and after it.
+    #[test]
+    fn the_local_connection_reads_the_headphones_the_settings_file_kept() {
+        let kept_id = DeviceId::from_bytes([9; 16]);
+        let prefs = Prefs {
+            last_connected: Some(kept_id),
+            ..Prefs::default()
+        };
+        let kept = KeptLast::default();
+        let mut core = failing_core(at("2026-11-25T14:32:00Z"))
+            .with_prefs(prefs, None)
+            .with_kept_last(kept.clone());
+        assert_eq!((kept.reader())(), Some(kept_id));
+        core.tick();
+        assert_eq!((kept.reader())(), Some(kept_id));
     }
 
     /// A paused current-thread runtime the manager runs on; it only advances while the test

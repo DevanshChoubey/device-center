@@ -30,7 +30,7 @@ pub mod writes;
 use std::ops::{Deref, DerefMut};
 use std::time::Instant;
 
-use dc_api::control::{Listener, Show};
+use dc_api::control::{Kept, Listener, Show};
 use dc_api::desktop::service::{Backends, Desktop};
 use dc_core::Clock;
 use eframe::egui;
@@ -322,7 +322,7 @@ impl<'a> Window<'a> {
 }
 
 #[cfg(feature = "replay")]
-fn source(args: &Args, control: Option<(Listener, Show)>) -> Source {
+fn source(args: &Args, control: Option<(Listener, Show, Kept)>) -> Source {
     if args.is_replay() {
         Source::Replay(args.replay.clone())
     } else {
@@ -331,7 +331,7 @@ fn source(args: &Args, control: Option<(Listener, Show)>) -> Source {
 }
 
 #[cfg(not(feature = "replay"))]
-fn source(_args: &Args, control: Option<(Listener, Show)>) -> Source {
+fn source(_args: &Args, control: Option<(Listener, Show, Kept)>) -> Source {
     Source::System(control)
 }
 
@@ -484,21 +484,23 @@ pub fn run(args: &Args) -> eframe::Result {
         }
     };
     let (waker, sleeper) = Waker::new();
-    let front = Front::default();
-    let control = listener.map(|l| (l, front.show(waker.repaint())));
-    let clock = Clock::system();
-    let boot = Boot::start(source(args, control), clock.clone(), waker.repaint());
-    // The system zone, or UTC when the system has none, which shows times as UTC rather than
-    // guessing.
-    let tz = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
     // Read once, before the first window (see `prefs::start_up`).
     let dir = boot::system_data_dir().ok();
     let stored = dir
         .as_deref()
         .map_or_else(prefs::Prefs::default, prefs::Prefs::load);
+    let front = Front::default();
+    let kept = boot::KeptLast::new(stored.last_connected);
+    let control = listener.map(|l| (l, front.show(waker.repaint()), kept.reader()));
+    let clock = Clock::system();
+    let boot = Boot::start(source(args, control), clock.clone(), waker.repaint());
+    // The system zone, or UTC when the system has none, which shows times as UTC rather than
+    // guessing.
+    let tz = jiff::tz::TimeZone::try_system().unwrap_or(jiff::tz::TimeZone::UTC);
     let (hub, mut tray_host, mut keys_host) = system_desktop(args, &waker);
     let mut core = AppCore::new(boot, clock, tz)
         .with_prefs(stored, dir)
+        .with_kept_last(kept)
         .with_bluetooth(bluetooth_settings::Detection::start())
         .with_desktop(hub);
     let in_tray = args.tray && stored.tray && !args.is_replay();
