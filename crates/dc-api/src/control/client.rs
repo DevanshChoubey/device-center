@@ -200,7 +200,7 @@ impl Client {
     pub fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
         self.call(Call::Set(*id, setting), |reply| match reply {
             Reply::Write(outcome) => Some(*outcome),
-            Reply::Link(_) | Reply::Done => None,
+            Reply::Link(_) | Reply::Done | Reply::Last(_) => None,
         })
     }
 
@@ -217,6 +217,15 @@ impl Client {
     /// Brings the app's window to the front, and fails if it is not there after about 2 s.
     pub fn show(&self) -> Ticket<()> {
         self.call(Call::Show, done)
+    }
+
+    /// The headphones the app's Connect shortcut uses now: the ones last connected through the
+    /// app, this run or kept from before (see [`Kept`](super::Kept)); `None` when it has none.
+    pub fn last_connected(&self) -> Ticket<Option<DeviceId>> {
+        self.call(Call::LastConnected, |reply| match reply {
+            Reply::Last(last) => Some(*last),
+            Reply::Write(_) | Reply::Link(_) | Reply::Done => None,
+        })
     }
 
     fn call<T: Send + 'static>(
@@ -242,7 +251,7 @@ impl Client {
 fn link(reply: &Reply) -> Option<LinkChange> {
     match reply {
         Reply::Link(change) => Some(*change),
-        Reply::Write(_) | Reply::Done => None,
+        Reply::Write(_) | Reply::Done | Reply::Last(_) => None,
     }
 }
 

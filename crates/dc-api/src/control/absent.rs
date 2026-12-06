@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use dc_core::DeviceId;
 
-use super::{Claim, ControlError, Show};
+use super::{Claim, ControlError, Kept, Show};
 use crate::{DeviceManager, DeviceSnapshot, LinkChange, Repaint, Setting, Ticket, WriteOutcome};
 
 /// Never made on this system.
@@ -59,6 +59,10 @@ impl Client {
     pub fn show(&self) -> Ticket<()> {
         match self.0 {}
     }
+
+    pub fn last_connected(&self) -> Ticket<Option<DeviceId>> {
+        match self.0 {}
+    }
 }
 
 impl DeviceManager {
@@ -68,6 +72,15 @@ impl DeviceManager {
         reason = "the same signature as the Unix server, which keeps the listener"
     )]
     pub fn serve(&self, listener: Listener, _show: Show) {
+        match listener.0 {}
+    }
+
+    /// Never called on this system.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the same signature as the Unix server, which keeps the listener"
+    )]
+    pub fn serve_with(&self, listener: Listener, _show: Show, _kept: Kept) {
         match listener.0 {}
     }
 }

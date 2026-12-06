@@ -250,7 +250,8 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
-        | Command::Watch { .. } => true,
+        | Command::Watch { .. }
+        | Command::Shortcut { .. } => true,
         Command::Scan { .. } | Command::Pair { .. } | Command::Record { .. } => false,
     };
     answers && !cli.trace_frames
@@ -345,7 +346,7 @@ fn replayed(paths: &[PathBuf]) -> Result<(testing::ReplayTransport, Option<[u8; 
 }
 
 /// Where the device-id key lives: the user's data directory, `device-center` inside it.
-fn data_dir() -> Result<PathBuf, Failure> {
+pub(crate) fn data_dir() -> Result<PathBuf, Failure> {
     let var = |name: &str| {
         std::env::var_os(name)
             .map(PathBuf::from)

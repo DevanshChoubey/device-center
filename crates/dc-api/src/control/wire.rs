@@ -33,6 +33,8 @@ pub(super) enum Call {
     Disconnect(DeviceId),
     /// Brings the app's window to the front.
     Show,
+    /// The headphones the app's Connect shortcut uses (`dcx shortcut connect`).
+    LastConnected,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -46,6 +48,8 @@ pub(super) enum Reply {
     Write(WriteOutcome),
     Link(LinkChange),
     Done,
+    /// The headphones the app's Connect shortcut uses, if any.
+    Last(Option<DeviceId>),
 }
 
 /// What the app sends after its hello.

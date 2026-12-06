@@ -7,9 +7,12 @@
 //! change waits), and Disconnect. Then Connect for each device that is not connected, then Open
 //! Device Center, Settings… and Quit. A click asks; the device or the system confirms (rule A5).
 
+// The press's helpers are the menu's too: one copy, in dc-api.
+pub(crate) use dc_api::desktop::press::{answering, is_pending, is_up, listening};
 use dc_api::desktop::tray::{ActionId, TrayEvent, TrayItem};
-use dc_api::{DeviceSnapshot, NcAsmSetting, Setting, Silence};
-use dc_core::{DeviceClass, DeviceId, Freshness, LinkState, Part, Reading, WriteState};
+pub(crate) use dc_api::is_audio;
+use dc_api::{DeviceSnapshot, NcAsmSetting, Setting};
+use dc_core::{DeviceId, Freshness, LinkState, Part, Reading};
 
 use crate::link_requests::LinkRequest;
 use crate::view::device::{can_write, display_name};
@@ -162,24 +165,6 @@ fn modes(d: &DeviceSnapshot, facts: &Facts<'_>, actions: &mut Actions) -> Option
     })
 }
 
-pub(crate) fn is_pending(state: &WriteState<NcAsmSetting>) -> bool {
-    match state {
-        WriteState::Pending { .. } => true,
-        WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => false,
-    }
-}
-
-/// The device's listening state, when it is current on a link that answers.
-pub(crate) fn listening(d: &DeviceSnapshot) -> Option<&WriteState<NcAsmSetting>> {
-    if d.listening_modes.is_empty() || !answering(d) {
-        return None;
-    }
-    match &d.listening {
-        Reading::Value { value, freshness } if is_fresh(*freshness) => Some(value),
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
-    }
-}
-
 /// The batteries as the mock's menu writes them: "80%", or "L 64% · R 61%" for earbuds, the case
 /// left out; only current readings; "—" when there is none.
 fn battery_label(d: &DeviceSnapshot) -> String {
@@ -217,38 +202,6 @@ fn is_fresh(freshness: Freshness) -> bool {
     match freshness {
         Freshness::Live { .. } | Freshness::Snapshot { .. } => true,
         Freshness::Stale { .. } => false,
-    }
-}
-
-pub(crate) fn is_up(d: &DeviceSnapshot) -> bool {
-    match d.link {
-        LinkState::Connected { .. } => true,
-        LinkState::Connecting
-        | LinkState::Reconnecting { .. }
-        | LinkState::Lost { .. }
-        | LinkState::NotConnected { .. } => false,
-    }
-}
-
-fn answering(d: &DeviceSnapshot) -> bool {
-    is_up(d)
-        && match d.silence {
-            Silence::Answering => true,
-            Silence::Silent { .. } => false,
-        }
-}
-
-pub(crate) fn is_audio(d: &DeviceSnapshot) -> bool {
-    match d.class {
-        Some(DeviceClass::Headphones | DeviceClass::Earbuds) => true,
-        Some(
-            DeviceClass::Watch
-            | DeviceClass::Band
-            | DeviceClass::Ring
-            | DeviceClass::Mic
-            | DeviceClass::Other,
-        )
-        | None => false,
     }
 }
 
