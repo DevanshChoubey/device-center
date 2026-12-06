@@ -250,11 +250,24 @@ fn service_uuids(device: &IOBluetoothDevice) -> Option<Vec<[u8; 16]>> {
 
 /// The UUIDs in one record's `ServiceClassIDList`.
 fn record_class_uuids(record: &IOBluetoothSDPServiceRecord) -> Vec<[u8; 16]> {
-    let mut out = Vec::new();
     // SAFETY: a lookup on a live service record.
-    let Some(list) = (unsafe { record.getAttributeDataElement(ATTR_SERVICE_CLASS_ID_LIST) }) else {
-        return out;
-    };
+    match unsafe { record.getAttributeDataElement(ATTR_SERVICE_CLASS_ID_LIST) } {
+        Some(list) => class_list_uuids(&list),
+        None => Vec::new(),
+    }
+}
+
+/// The UUIDs in a `ServiceClassIDList` data element: a sequence of UUIDs, or one bare UUID.
+///
+/// observed: macOS holds a one-class list as a bare UUID element (type 3), not a sequence (type
+/// 6); Galaxy Buds Pro on the owner's Mac, device-center 0.1.9, 2026-12-07 (all 12 records).
+fn class_list_uuids(list: &IOBluetoothSDPDataElement) -> Vec<[u8; 16]> {
+    // SAFETY: a plain read on a live data element; `None` unless it is a UUID.
+    if let Some(uuid) = unsafe { list.getUUIDValue() } {
+        // `IOBluetoothSDPUUID` is an `NSData` subclass holding the UUID's 2, 4 or 16 bytes.
+        return expand_uuid(&uuid.to_vec()).into_iter().collect();
+    }
+    let mut out = Vec::new();
     // SAFETY: a plain read on a live data element.
     let Some(items) = (unsafe { list.getArrayValue() }) else {
         return out;
@@ -309,7 +322,45 @@ fn pnp_id(device: &IOBluetoothDevice) -> Option<PnpId> {
 
 #[cfg(test)]
 mod tests {
-    use super::check_ready;
+    use super::{check_ready, class_list_uuids};
+    use crate::uuid::expand_uuid;
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSArray, NSObject};
+    use objc2_io_bluetooth::{IOBluetoothSDPDataElement, IOBluetoothSDPUUID};
+
+    fn uuid16(value: u16) -> Retained<IOBluetoothSDPUUID> {
+        // SAFETY: a class method taking a plain 16-bit UUID.
+        unsafe { IOBluetoothSDPUUID::uuid16(value) }.expect("a 16-bit UUID object")
+    }
+
+    fn element(value: &NSObject) -> Retained<IOBluetoothSDPDataElement> {
+        // SAFETY: a class method taking a live UUID or array object.
+        unsafe { IOBluetoothSDPDataElement::withElementValue(Some(value)) }.expect("a data element")
+    }
+
+    fn full(short: u16) -> [u8; 16] {
+        expand_uuid(&short.to_be_bytes()).expect("a 16-bit UUID expands")
+    }
+
+    /// macOS stores a one-class `ServiceClassIDList` as a bare UUID element, not a sequence.
+    /// observed: Galaxy Buds Pro on the owner's Mac, device-center 0.1.9, 2026-12-07: all 12
+    /// cached records held attribute 0x0001 as type 3 (UUID), so the buds were not recognised.
+    #[test]
+    fn a_class_list_held_as_one_uuid_gives_that_uuid() {
+        let uuid = uuid16(0x1101);
+        let list = element(&uuid);
+        assert_eq!(class_list_uuids(&list), vec![full(0x1101)]);
+    }
+
+    /// The Bluetooth Core form: a data element sequence of UUIDs.
+    #[test]
+    fn a_class_list_held_as_a_sequence_gives_each_uuid() {
+        let items: Vec<Retained<IOBluetoothSDPDataElement>> =
+            vec![element(&uuid16(0x110B)), element(&uuid16(0x110A))];
+        let array = NSArray::from_retained_slice(&items);
+        let list = element(&array);
+        assert_eq!(class_list_uuids(&list), vec![full(0x110B), full(0x110A)]);
+    }
 
     /// The ready check answers (`Ok` or a typed error) on any Mac, Bluetooth on or off. It reaches
     /// the power-state read only when Bluetooth access is allowed or not decided yet; the dc-cli
