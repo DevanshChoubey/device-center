@@ -14,7 +14,7 @@
 
 use dc_api::desktop::DesktopError;
 use dc_api::desktop::mic::{MicReading, Microphones};
-use dc_api::desktop::output::Outputs;
+use dc_api::desktop::output::{Output, Outputs};
 use dc_api::desktop::press::{self, Decision, Facts, Mic, Nothing};
 use dc_api::desktop::shortcuts::Action;
 use dc_api::{
@@ -23,7 +23,9 @@ use dc_api::{
 use dc_core::DeviceId;
 
 use crate::app::{App, Devices};
-use crate::{Failure, NOT_CONFIRMED, SETTLE_LIMIT, api_error, render, select};
+use crate::{
+    Failure, LIST_LIMIT, NOT_CONFIRMED, SETTLE_LIMIT, api_error, render, select, setting_up,
+};
 
 /// In a build that can replay fixtures, keeps this computer's sound system out of reach, as if it
 /// had none (tests: nothing is read from or changed on the real one).
@@ -61,16 +63,12 @@ impl Sound {
 /// Does what the app's shortcut `action` does. The lines to print once the change is confirmed;
 /// a [`Failure`] when nothing changed or nothing was confirmed.
 pub(crate) fn press(app: &App, action: Action, sound: &mut Sound) -> Result<Vec<String>, Failure> {
-    // Headphones that are being connected, or whose first readings are on their way, are waited
-    // for: the decision is made from confirmed state only.
-    let (devices, _) = app.wait_for(SETTLE_LIMIT, |d| {
-        d.iter().filter(|s| is_audio(s)).all(select::settled)
-    });
-    app.still_there()?;
     let output = sound
         .outputs
         .as_mut()
         .map_or(Err(DesktopError::NotOnThisSystem), |o| o.read());
+    let devices = devices_now(app, &output);
+    app.still_there()?;
     let last = match action {
         Action::Connect => last_connected(app)?,
         Action::NextMode | Action::Mute => None,
@@ -120,6 +118,38 @@ pub(crate) fn press(app: &App, action: Action, sound: &mut Sound) -> Result<Vec<
             ),
         )),
         Decision::Nothing(why) => Err(nothing(why, &devices)),
+    }
+}
+
+/// The devices to decide over. The running app's are current, as its own key sees them. A
+/// manager of this run alone has just started: the headphones sound plays to are waited for until
+/// their readings are in (the decision is made from confirmed state only), or, when sound plays
+/// to none of them, the links being set up.
+fn devices_now(app: &App, output: &Result<Output, DesktopError>) -> Vec<DeviceSnapshot> {
+    match &app.manager {
+        Devices::Running(_) => app.devices(),
+        Devices::Own(_) => {
+            let target = match output {
+                Ok(Output::Bluetooth(id)) => Some(*id),
+                Ok(Output::NotBluetooth | Output::NoDefault) | Err(_) => None,
+            };
+            let listed = |d: &[DeviceSnapshot]| target.filter(|id| d.iter().any(|s| s.id == *id));
+            if listed(&app.devices()).is_some() {
+                let (devices, _) = app.wait_for(SETTLE_LIMIT, |d| {
+                    d.iter()
+                        .filter(|s| Some(s.id) == target)
+                        .all(select::settled)
+                });
+                devices
+            } else {
+                let (devices, _) = app.wait_for(LIST_LIMIT, |d| {
+                    d.iter()
+                        .filter(|s| is_audio(s))
+                        .all(|s| !setting_up(s.link))
+                });
+                devices
+            }
+        }
     }
 }
 
@@ -178,6 +208,16 @@ fn mode(app: &App, s: &DeviceSnapshot, setting: Setting) -> Result<Vec<String>, 
         .as_ref()
         .and_then(press::listening)
         .map(|state| state.shown().mode);
+    mode_outcome(s, answer, still)
+}
+
+/// How a change of the listening mode ended: confirmed, with the mode the headphones report now
+/// (`still`), or not.
+fn mode_outcome(
+    s: &DeviceSnapshot,
+    answer: Result<WriteOutcome, ApiError>,
+    still: Option<ListeningMode>,
+) -> Result<Vec<String>, Failure> {
     match (answer, still) {
         (Ok(WriteOutcome::Confirmed), Some(mode)) => Ok(vec![format!(
             "{}: {}. Confirmed by the headphones.",

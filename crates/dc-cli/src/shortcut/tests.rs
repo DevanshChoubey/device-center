@@ -288,3 +288,23 @@ fn without_the_app_connect_has_no_headphones_to_connect() {
     );
     app.stop();
 }
+
+#[test]
+fn a_confirmed_mode_is_named_as_the_headphones_report_it() {
+    let app = app();
+    let s = app.device(cans(&app)).unwrap();
+    assert_eq!(
+        mode_outcome(&s, Ok(WriteOutcome::Confirmed), Some(ListeningMode::Wind)).unwrap(),
+        ["Studio Cans: Wind Noise Reduction. Confirmed by the headphones."]
+    );
+    // Confirmed, but the headphones no longer report a current mode: not shown as confirmed.
+    let (code, message) = failed(mode_outcome(&s, Ok(WriteOutcome::Confirmed), None));
+    assert_eq!(
+        (code, message.as_str()),
+        (
+            3,
+            "Studio Cans did not confirm the change. Its listening mode is not known now."
+        )
+    );
+    app.stop();
+}
