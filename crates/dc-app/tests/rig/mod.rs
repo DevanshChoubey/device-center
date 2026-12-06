@@ -1675,6 +1675,9 @@ pub fn all_state_ids() -> Vec<String> {
 pub struct Painted {
     /// Every text, in paint order (a banner is one text: its bold lead, a space, the rest).
     pub texts: Vec<String>,
+    /// The format (font, weight, colour) of each text's non-empty runs, in the order of
+    /// [`Painted::texts`].
+    pub fonts: Vec<Vec<egui::TextFormat>>,
     /// The fill of every rectangle.
     pub fills: Vec<egui::Color32>,
     /// The palette the page was drawn with.
@@ -1691,6 +1694,15 @@ impl Painted {
     /// Whether some text equals `want`.
     pub fn has(&self, want: &str) -> bool {
         self.texts.iter().any(|t| t == want)
+    }
+
+    /// The formats of the runs of the text equal to `want`, if it was painted.
+    pub fn fonts_of(&self, want: &str) -> Option<&[egui::TextFormat]> {
+        self.texts
+            .iter()
+            .position(|t| t == want)
+            .and_then(|i| self.fonts.get(i))
+            .map(Vec::as_slice)
     }
 
     /// Whether a `.banner.warn` is on the page: a rectangle with its fill
@@ -1711,10 +1723,27 @@ pub fn painted_screen(
     theme: ThemeMode,
     mut draw: impl FnMut(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
 ) -> Painted {
-    fn walk(shape: &egui::Shape, texts: &mut Vec<String>, fills: &mut Vec<egui::Color32>) {
+    type Fonts = Vec<Vec<egui::TextFormat>>;
+    fn walk(
+        shape: &egui::Shape,
+        texts: &mut Vec<String>,
+        fonts: &mut Fonts,
+        fills: &mut Vec<egui::Color32>,
+    ) {
         match shape {
-            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fills)),
-            egui::Shape::Text(t) => texts.push(t.galley.text().to_owned()),
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fonts, fills)),
+            egui::Shape::Text(t) => {
+                texts.push(t.galley.text().to_owned());
+                fonts.push(
+                    t.galley
+                        .job
+                        .sections
+                        .iter()
+                        .filter(|sec| !sec.byte_range.is_empty())
+                        .map(|sec| sec.format.clone())
+                        .collect(),
+                );
+            }
             egui::Shape::Rect(r) => fills.push(r.fill),
             egui::Shape::Noop
             | egui::Shape::Circle(_)
@@ -1761,9 +1790,9 @@ pub fn painted_screen(
             .values()
             .any(|v| v.repaint_delay != std::time::Duration::MAX);
     }
-    let (mut texts, mut fills) = (Vec::new(), Vec::new());
+    let (mut texts, mut fonts, mut fills) = (Vec::new(), Vec::new(), Vec::new());
     for clipped in &output.shapes {
-        walk(&clipped.shape, &mut texts, &mut fills);
+        walk(&clipped.shape, &mut texts, &mut fonts, &mut fills);
     }
     let labels = output
         .platform_output
@@ -1774,6 +1803,7 @@ pub fn painted_screen(
         .collect();
     Painted {
         texts,
+        fonts,
         fills,
         pal,
         labels,

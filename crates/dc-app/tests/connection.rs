@@ -417,6 +417,32 @@ fn devices_reading_shimmers_only_while_the_read_is_in_flight() {
     assert!(late.has("Studio Cans did not answer."), "{:?}", late.texts);
 }
 
+// derived-doc: design/mock/index.html:1634 (`devices-earlier`), the mock's one drawing of G40
+// (h)'s banner: `<span class="grow">Connected · values from 14:29</span>`, no `<b>` lead, so the
+// whole line is the banner's regular text (`.banner`, 13 px, weight 400), unlike banners whose
+// lead the mock bolds. Ruling of the coordinator 2026-12-06: one shared banner, the mock wins.
+#[test]
+fn the_values_from_banner_is_regular_weight_as_the_mock_draws_it() {
+    let rig = Rig::state("headphones.dark.stale");
+    let now = rig.core().now().0;
+    let mut device = rig.device().clone();
+    device.make_stale(dc_core::Timestamp::from_millis(
+        now.as_millis().saturating_sub(180_000),
+    ));
+    device.link = LinkState::Connected { since: now };
+    for page in [SubPage::Connection, SubPage::About] {
+        let painted = rig.painted_page(&device, page);
+        let regular = dc_app::theme::text::format(dc_app::theme::text::BANNER, painted.pal.text);
+        let line = "Connected \u{b7} values from 14:29";
+        assert_eq!(
+            painted.fonts_of(line),
+            Some(std::slice::from_ref(&regular)),
+            "{page:?}: {:?}",
+            painted.texts
+        );
+    }
+}
+
 // derived-doc: scene `devices-earlier` and G40 (h): on a live link, a list kept from an earlier
 // link is drawn under the warning banner "Connected · values from 14:29", never as current.
 // `mixed_drops` makes every value stale, the list's at 14:29.
