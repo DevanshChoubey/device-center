@@ -133,7 +133,7 @@ pub struct AppCore {
     /// The tray, notifications and open at login (feature 2). It outlives the window.
     pub(crate) desktop: DesktopHub,
     /// The Bluetooth address the user asked to see on a device's Connection page (G123 (c)),
-    /// dropped when the page is left. Its `Debug` is masked; it is never logged (rule D7).
+    /// dropped when the page is left: another route, or the window hidden or closed to the tray. Its `Debug` is masked; it is never logged (rule D7).
     shown_address: Option<(DeviceId, dc_api::BluetoothAddress)>,
     /// What the tray asked of the window.
     asks: Asks,
@@ -517,6 +517,8 @@ impl AppCore {
     /// The window closed and the app runs on in the tray. The first time, a notice says so
     /// (scene `background`).
     pub fn closed_to_tray(&mut self) {
+        // G123 (c): going to the tray leaves the page, so a shown address is hidden again.
+        self.shown_address = None;
         if !self.settings.prefs().told_background {
             self.desktop.notify(crate::desktop::notice::still_running());
             self.settings.update(|p| p.told_background = true);
@@ -629,6 +631,9 @@ impl AppCore {
         self.window = if shown {
             OnScreen::Shown
         } else {
+            // A hidden or closed window has left its page: a shown address is dropped (G123
+            // (c), coordinator's ruling 2026-12-06).
+            self.shown_address = None;
             OnScreen::Away
         };
     }

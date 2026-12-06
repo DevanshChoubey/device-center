@@ -322,6 +322,37 @@ fn the_address_is_shown_on_request_and_hidden_when_the_page_is_left() {
     assert!(rig.has(devices::HIDDEN));
 }
 
+// derived-doc: G123 (c) "Hidden again when you leave this page", with the coordinator's ruling of
+// 2026-12-06: closing the window to the tray leaves the page. The window reopens on Connection
+// with the address hidden.
+#[test]
+fn closing_to_the_tray_hides_the_address() {
+    use dc_api::desktop::tray::TrayEvent;
+    let mut rig = Rig::state("headphones.dark");
+    let remote = rig.mock_desktop();
+    rig.show(Screen::Sub(SubPage::Connection));
+    let id = rig.device().id;
+    rig.click(devices::SHOW_NAME);
+    assert!(rig.has(XM4_ADDRESS));
+    rig.set_close_mode(dc_app::CloseMode::Hide, false);
+    rig.close_window();
+    assert!(rig.is_hidden());
+    rig.step();
+    assert!(remote.emit(Event::TrayEvent(TrayEvent::Activate)));
+    rig.step_commands();
+    rig.step();
+    assert!(!rig.is_hidden());
+    assert_eq!(rig.route(), Route::Sub(id, SubPage::Connection));
+    assert!(
+        !rig.has(XM4_ADDRESS),
+        "hidden once the window went to the tray"
+    );
+    assert_eq!(
+        rig.sub_of(devices::ADDRESS).as_deref(),
+        Some(devices::HIDDEN_SUB)
+    );
+}
+
 /// A log sink for the test: everything every `tracing` event writes.
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
