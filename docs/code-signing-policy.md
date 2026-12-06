@@ -1,0 +1,39 @@
+# Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+
+## Status
+
+Windows releases are signed through SignPath Foundation's free code signing for open-source
+projects once SignPath Foundation accepts device-center. Until then they are **not signed**, and
+Windows SmartScreen warns before the first run (see [Install](../README.md#install)). From then
+on, every Windows release is signed: `device-center.exe`, `dcx.exe` and the setup `.exe`. To
+check a file, open its Properties: a signed one has a Digital Signatures tab naming SignPath
+Foundation.
+
+The macOS app is signed ad hoc only and not notarized. The Linux packages are not signed; check
+them with `SHA256SUMS`.
+
+## What is signed, and how
+
+- Only programs built from this repository's source are signed, by the release workflow
+  (`.github/workflows/release.yml`) on GitHub's own runners, from a pushed `v*` tag.
+- The workflow sends the unsigned files to SignPath, which checks that they come from that build
+  and carry the product name `device-center` and the release's version
+  (`packaging/windows/signpath/`).
+- Nothing is signed until an approver approves the request in SignPath, for each release.
+
+## Team roles
+
+- Committers and reviewers: [DevanshChoubey](https://github.com/DevanshChoubey)
+- Approvers: [DevanshChoubey](https://github.com/DevanshChoubey)
+
+Every account with these roles uses multi-factor authentication on GitHub and on SignPath.
+
+## Privacy policy
+
+This program will not transfer any information to other networked systems unless specifically
+requested by the user or the person installing or operating it.
+
+device-center uses no network at all: it talks only to the Bluetooth devices you paired and to
+the operating system on this computer. It has no account, no cloud service and no telemetry.

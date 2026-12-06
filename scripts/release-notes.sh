@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Prints the notes of the draft release: the CHANGELOG.md section of the version, then how to
-# install on each platform (and what does not work yet), the unsigned-binaries notes, and where
-# the source is (the AGPL-3.0 section 6 offer).
-# Usage: scripts/release-notes.sh <version> <tag> <owner/repo>
+# install on each platform (and what does not work yet), the code signing notes, and where the
+# source is (the AGPL-3.0 section 6 offer). The fourth argument is `windows-signed` when the
+# release workflow signed the Windows files through SignPath (docs/code-signing-policy.md);
+# without it the notes say nothing is signed.
+# Usage: scripts/release-notes.sh <version> <tag> <owner/repo> [windows-signed]
 set -euo pipefail
 
 version=${1:?usage: release-notes.sh <version> <tag> <owner/repo>}
 tag=${2:?missing tag}
 repo=${3:?missing owner/repo}
+signing=${4:-}
+case "$signing" in
+  "" | windows-signed) ;;
+  *) echo "release-notes.sh: the fourth argument is windows-signed or nothing, not '$signing'" >&2; exit 2 ;;
+esac
 here=$(dirname "$0")
 
 "$here/changelog-section.sh" "$version"
@@ -44,14 +51,35 @@ the current user (no administrator rights needed) and adds Device Center to the 
 > (remove it in System Settings). On macOS, allow Device Center (and the terminal you run \`dcx\`
 > from) to use Bluetooth when asked.
 
+NOTES
+if [ "$signing" = windows-signed ]; then
+  cat <<NOTES
+### Code signing
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation
+([code signing policy](https://github.com/${repo}/blob/${tag}/docs/code-signing-policy.md)).
+
+- Windows: \`device-center.exe\`, \`dcx.exe\` and the setup \`.exe\` are signed; their Properties
+  show a Digital Signatures tab naming SignPath Foundation. SmartScreen may still warn while the
+  signature is new to it: choose "More info", then "Run anyway".
+- macOS: the app is signed ad hoc only and not notarized, so Gatekeeper blocks the first launch.
+  Choose Open Anyway in System Settings > Privacy & Security, or run
+  \`xattr -d com.apple.quarantine "/Applications/Device Center.app"\`.
+NOTES
+else
+  cat <<NOTES
 ### Unsigned binaries
 
-Nothing here is code-signed with a certificate or notarized.
+Nothing here is code-signed with a certificate or notarized
+([code signing policy](https://github.com/${repo}/blob/${tag}/docs/code-signing-policy.md)).
 
 - macOS: the app is signed ad hoc only, so Gatekeeper blocks the first launch. Choose Open Anyway
   in System Settings > Privacy & Security, or run
   \`xattr -d com.apple.quarantine "/Applications/Device Center.app"\`.
 - Windows: SmartScreen warns on the first run. Choose "More info", then "Run anyway".
+NOTES
+fi
+cat <<NOTES
 - Check every download with \`SHA256SUMS\` (\`sha256sum --check --ignore-missing SHA256SUMS\`). The
   checksum shows the file matches this release, not who built it; to be sure what you run, build
   it from source.

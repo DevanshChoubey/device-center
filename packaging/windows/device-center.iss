@@ -22,6 +22,15 @@ AppVerName=Device Center {#AppVersion}
 AppPublisher=device-center contributors
 AppPublisherURL=https://github.com/DevanshChoubey/device-center
 AppSupportURL=https://github.com/DevanshChoubey/device-center/issues
+; The setup .exe's own version resource: the product name and version code signing checks
+; (packaging/windows/signpath/installer.xml), the same as device-center.exe and dcx.exe carry.
+VersionInfoProductName=device-center
+VersionInfoProductVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoDescription=Device Center setup
+VersionInfoCompany=device-center contributors
 DefaultDirName={autopf}\Device Center
 DefaultGroupName=Device Center
 DisableProgramGroupPage=yes

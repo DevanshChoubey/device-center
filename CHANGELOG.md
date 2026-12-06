@@ -3,6 +3,16 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Windows code signing, ready for SignPath Foundation's free signing for open-source projects: once
+  the project is accepted, `device-center.exe`, `dcx.exe` and the installer of every Windows
+  release are signed, after the maintainer approves each release
+  ([code signing policy](docs/code-signing-policy.md)). Until then Windows releases stay unsigned.
+  Both programs and the installer now carry their product name and version in their Properties.
+
 ## 0.1.9
 
 ### Fixed
