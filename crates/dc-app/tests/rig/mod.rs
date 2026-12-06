@@ -1717,45 +1717,48 @@ impl Painted {
     }
 }
 
+/// The formats of each text's runs.
+type Fonts = Vec<Vec<egui::TextFormat>>;
+/// Collects every text, its run formats and every rectangle fill of `shape`.
+fn walk(
+    shape: &egui::Shape,
+    texts: &mut Vec<String>,
+    fonts: &mut Fonts,
+    fills: &mut Vec<egui::Color32>,
+) {
+    match shape {
+        egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fonts, fills)),
+        egui::Shape::Text(t) => {
+            texts.push(t.galley.text().to_owned());
+            fonts.push(
+                t.galley
+                    .job
+                    .sections
+                    .iter()
+                    .filter(|sec| !sec.byte_range.is_empty())
+                    .map(|sec| sec.format.clone())
+                    .collect(),
+            );
+        }
+        egui::Shape::Rect(r) => fills.push(r.fill),
+        egui::Shape::Noop
+        | egui::Shape::Circle(_)
+        | egui::Shape::Ellipse(_)
+        | egui::Shape::LineSegment { .. }
+        | egui::Shape::Path(_)
+        | egui::Shape::Mesh(_)
+        | egui::Shape::QuadraticBezier(_)
+        | egui::Shape::CubicBezier(_)
+        | egui::Shape::Callback(_) => {}
+    }
+}
+
 /// Draws one frame of `draw` on a bare context at 700 x 1200 points, in `theme`, and returns what
 /// it painted. A new helper: it does not touch the rig's own `painted_texts`.
 pub fn painted_screen(
     theme: ThemeMode,
     mut draw: impl FnMut(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
 ) -> Painted {
-    type Fonts = Vec<Vec<egui::TextFormat>>;
-    fn walk(
-        shape: &egui::Shape,
-        texts: &mut Vec<String>,
-        fonts: &mut Fonts,
-        fills: &mut Vec<egui::Color32>,
-    ) {
-        match shape {
-            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fonts, fills)),
-            egui::Shape::Text(t) => {
-                texts.push(t.galley.text().to_owned());
-                fonts.push(
-                    t.galley
-                        .job
-                        .sections
-                        .iter()
-                        .filter(|sec| !sec.byte_range.is_empty())
-                        .map(|sec| sec.format.clone())
-                        .collect(),
-                );
-            }
-            egui::Shape::Rect(r) => fills.push(r.fill),
-            egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_) => {}
-        }
-    }
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     dc_app::theme::fonts::install(&ctx);
