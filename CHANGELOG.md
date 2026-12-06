@@ -7,6 +7,14 @@ nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
 ### Added
 
+- Global shortcuts for three actions, on Linux, Windows and macOS (not checked on a real device): next listening mode,
+  mute or unmute the headset microphone, and connect or disconnect headphones. They act on the Bluetooth headphones
+  the system plays sound to; Connect, when sound plays to none, uses the headphones last connected through the app.
+  On Linux the desktop chooses the keys in its own window (the `GlobalShortcuts` portal); on Windows and macOS
+  Settings records them and the system accepts or refuses them. A notification says how each press ended, and says
+  "Confirmed" only after the headphones, the sound system or the system confirmed it. A press whose target is not
+  clear changes nothing and says so. Ringing, forgetting and other sensitive actions cannot be bound.
+
 - Connection page with the sound codec, on Linux: the codec the headset uses for music (LDAC, AAC, SBC…), the ones
   both the headset and this computer offer, and a switch between them through PipeWire's WirePlumber. A switch shows
   only once the sound system reads the new codec back, and is refused during a call, when the link uses call quality.
