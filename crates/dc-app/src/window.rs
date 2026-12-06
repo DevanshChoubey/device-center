@@ -9,6 +9,8 @@
     reason = "window sizes and hit zones are layout maths in points; rule A8 allows it in dc-app"
 )]
 
+use eframe::egui_wgpu::SurfaceErrorAction;
+use eframe::wgpu::CurrentSurfaceTexture;
 use egui::viewport::ResizeDirection;
 use egui::{CursorIcon, Pos2, Rect, Vec2, ViewportBuilder, pos2, vec2};
 
@@ -37,6 +39,40 @@ pub fn viewport() -> ViewportBuilder {
         .with_min_inner_size(MIN_SIZE)
         .with_decorations(false)
         .with_transparent(true)
+}
+
+/// The options the window is created with: its [`viewport`], and what the renderer does when it
+/// cannot get a frame to draw into: a frame that times out reconfigures the surface.
+pub fn native_options() -> eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
+        viewport: viewport(),
+        ..eframe::NativeOptions::default()
+    };
+    options.wgpu_options.on_surface_status = std::sync::Arc::new(surface_action);
+    options
+}
+
+/// What the renderer does when it gets no frame to draw into.
+///
+/// A frame that times out reconfigures the surface, which also asks for the next frame.
+/// egui-wgpu 0.36.2 skips it and asks for nothing, and with the NVIDIA driver on Wayland a
+/// window left behind others for a while then times out on every frame: it kept showing its
+/// last frame and took no clicks until a resize reconfigured the surface (observed 2026-12-06,
+/// NVIDIA 580.196.07, GNOME). The other statuses keep egui-wgpu's handling.
+fn surface_action(status: &CurrentSurfaceTexture) -> SurfaceErrorAction {
+    match status {
+        CurrentSurfaceTexture::Timeout | CurrentSurfaceTexture::Outdated => {
+            SurfaceErrorAction::Reconfigure
+        }
+        CurrentSurfaceTexture::Lost => SurfaceErrorAction::RecreateSurface,
+        // Hidden or minimised: the window system asks for a frame when it shows the window.
+        // Success and Suboptimal never reach here (egui-wgpu draws them); a validation error
+        // skips the frame, as egui-wgpu does.
+        CurrentSurfaceTexture::Occluded
+        | CurrentSurfaceTexture::Success(_)
+        | CurrentSurfaceTexture::Suboptimal(_)
+        | CurrentSurfaceTexture::Validation => SurfaceErrorAction::SkipFrame,
+    }
 }
 
 /// How the window's own buttons are drawn: each desktop has its own (NOTES.md, "P0-1 Window":
@@ -173,6 +209,46 @@ pub fn resize_cursor(dir: ResizeDirection) -> CursorIcon {
 mod tests {
     use super::*;
     use egui::viewport::ResizeDirection as D;
+
+    fn action(status: &CurrentSurfaceTexture) -> SurfaceErrorAction {
+        (native_options().wgpu_options.on_surface_status)(status)
+    }
+
+    // Observed 2026-12-06 on 0.1.8, Ubuntu GNOME (Wayland), NVIDIA RTX 4090, driver 580.196.07,
+    // Vulkan: after the window sat behind other windows for a while, every frame timed out and
+    // egui-wgpu 0.36.2's default skipped it without asking for another, so the window showed its
+    // last frame and took no clicks until a resize reconfigured the surface.
+    #[test]
+    fn a_frame_that_times_out_reconfigures_the_surface() {
+        assert!(matches!(
+            action(&CurrentSurfaceTexture::Timeout),
+            SurfaceErrorAction::Reconfigure
+        ));
+    }
+
+    // The other statuses keep egui-wgpu 0.36.2's handling (`WgpuConfiguration::default`).
+    #[test]
+    fn the_other_surface_statuses_keep_their_handling() {
+        assert!(matches!(
+            action(&CurrentSurfaceTexture::Outdated),
+            SurfaceErrorAction::Reconfigure
+        ));
+        assert!(matches!(
+            action(&CurrentSurfaceTexture::Lost),
+            SurfaceErrorAction::RecreateSurface
+        ));
+        assert!(matches!(
+            action(&CurrentSurfaceTexture::Occluded),
+            SurfaceErrorAction::SkipFrame
+        ));
+    }
+
+    #[test]
+    fn the_window_is_created_with_its_viewport() {
+        let options = native_options();
+        assert_eq!(options.viewport.inner_size, Some(DEFAULT_SIZE));
+        assert_eq!(options.viewport.min_inner_size, Some(MIN_SIZE));
+    }
 
     // The desktop finds the window's name and icon by this ID: the Wayland app_id and the X11
     // class (winit 0.30.13 `with_name`, which egui-winit 0.36.2 calls with `app_id`).
