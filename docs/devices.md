@@ -22,7 +22,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Sony | WF-SP800N | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-1000XM2 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-1000XM3 | 🟡 | 🟡 | 🟡 | | | |
-| Headphones | Sony | WH-1000XM4 | 🟡 | 🟡 | 🟡 | | | |
+| Headphones | Sony | WH-1000XM4 | ✅ | 🟡 | 🟡 | not reported | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature in the app on Linux; codec switching on 2026-12-06 (LDAC, AAC, SBC-XQ, call quality, off) |
 | Headphones | Sony | WH-1000XM5 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-1000XM6 | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | WH-CH720N | 🟡 | 🟡 | 🟡 | | | |
@@ -31,7 +31,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Sony | WI-C100 | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | 🟡 | 🟡 | | | |
 | Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` only (the app lists battery and link) |
-| Earbuds | Samsung | Galaxy Buds Pro | 🟡 | 🟡 | 🟡 | not reported | owner, 2026-12-05 | noise control in the app; the other controls not tested on hardware |
+| Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature in the app on Linux |
 | Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Realme | Buds Air 7 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Realme | Buds Air 7 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
