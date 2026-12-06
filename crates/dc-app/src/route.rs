@@ -29,6 +29,9 @@ pub enum SubPage {
     /// The headset's connection on this computer: its sound codec (feature 5). Shared by the
     /// families.
     Connection,
+    /// A Sony protocol v2 device's Touch Controls page: each earbud's touch sensor function and
+    /// the noise control cycle (feature 7, G124).
+    SonyTouch,
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device

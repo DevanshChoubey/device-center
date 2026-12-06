@@ -15,6 +15,7 @@ pub mod loading;
 pub mod microphone;
 pub mod nav;
 pub mod skeleton;
+pub mod sony_touch;
 pub mod sub;
 pub mod time;
 pub mod tray;

@@ -83,7 +83,11 @@ pub fn show(
         bluetooth_error(ui, core, svgs, pal);
         // A device whose settings the app has no screens for has no sub page: it says so and
         // draws no control (a Sony model's pages would show values that are not its own).
-        if let Some(notice) = settings_notice(device) {
+        // A Sony protocol v2 device with touch controls has two pages of its own: Touch Controls
+        // and About (design/mock/index.html `pageWalk`, G124).
+        let drawn = matches!(page, SubPage::SonyTouch | SubPage::About)
+            && crate::view::sony_touch::has_page(device);
+        if !drawn && let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
             return open;
         }
@@ -131,6 +135,7 @@ pub fn show(
             | SubPage::GalaxyEar => None,
             SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
             SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
+            SubPage::SonyTouch => crate::screens::sony_touch::show(ui, core, device, svgs, pal),
         };
         open.or(intent)
     })

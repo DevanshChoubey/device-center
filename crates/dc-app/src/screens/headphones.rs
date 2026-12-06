@@ -31,7 +31,7 @@ use crate::view::device::{
 };
 use crate::view::headphones::{
     DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, footnote as footnote_text, hero_is_off,
-    hero_tone, link_banner, more_rows, offers_disconnect,
+    hero_tone, link_banner, more_rows, offers_disconnect, touch_more_rows,
 };
 use crate::view::labels::{ModeView, mode_block};
 use crate::view::loading::{
@@ -109,6 +109,14 @@ pub fn show(
             .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
         let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
+        // A Sony protocol v2 device with touch controls: Touch Controls and About, and its other
+        // settings in `dcx` (design/mock/index.html `pageWalk`, G124).
+        if crate::view::sony_touch::has_page(device) {
+            let go = more(ui, core, device, &now, svgs, pal);
+            let forget = forget(ui, core, device, svgs, pal);
+            footnote_of(ui, crate::view::sony_touch::PAGE_NOTE, pal);
+            return open.or(go).or(forget);
+        }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
@@ -400,7 +408,11 @@ fn more(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let rows = more_rows(device);
+    let rows = if crate::view::sony_touch::has_page(device) {
+        touch_more_rows(device, now)
+    } else {
+        more_rows(device)
+    };
     group_title(ui, "More", pal);
     let mut go = None;
     group(ui, pal, |ui| {
@@ -421,6 +433,8 @@ fn more(
                 SubPage::GalaxyEar => (Icon::Ear, GALAXY_AMBIENT_COLOR, "Ear Detection"),
                 SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
+                // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
+                SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
             };
             let codec_sub =
                 (more_row.page == SubPage::Connection).then(|| core.codec_row_sub(device));
@@ -435,7 +449,8 @@ fn more(
                 | SubPage::GalaxySound
                 | SubPage::GalaxyAmbient
                 | SubPage::GalaxyControls
-                | SubPage::GalaxyEar => more_row.sub.as_deref(),
+                | SubPage::GalaxyEar
+                | SubPage::SonyTouch => more_row.sub.as_deref(),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),

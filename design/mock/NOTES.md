@@ -487,3 +487,11 @@ Every row of a group that cannot be drawn shows a dash with one of these lines, 
 - `stouch-nc`: "Not connected" on each row, footnote "Changes are off while not connected."
 
 Linux, Windows and macOS are the same: the device confirms, and the operating system only carries the bytes.
+
+**Sony touch controls: what the mock leaves open (ruled 2026-12-06 while building the screens, G124).** The mock has one state for both groups; the app has two readings, so each group is built from its own and the cases below follow the approved copy:
+- The More row's line follows the Touch sensor reading; on a model without it (the WH-1000XM5) it names the cycle as its chip reads ("Noise cancelling, Ambient sound"), or that group's line.
+- A left earbud with an unrecognised function mirrors `stouch-unrec`: "Left earbud: unrecognised value (0x47). No option is selected." under it, and the right earbud's chips are off with the lock line naming the right earbud. With both unrecognised, both are off and each has both lines.
+- A function the earbud reports that its model's list does not have is still what it reported: its chip is added after the model's, on, so nothing is guessed away.
+- A cycle byte the table does not name: no chip on, and "Modes in the cycle: unrecognised value (0x07). No option is selected."
+- On a link that is up over values from an earlier one (`stouch-earlier`) the chips show those values under the banner and are off: one message sets both earbuds, so a change needs both current.
+- The About row opens the About page, which draws the model and the firmware; every other v2 sub page keeps the notice. A v2 model with neither setting keeps G66's page.

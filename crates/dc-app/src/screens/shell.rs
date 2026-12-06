@@ -247,6 +247,8 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => !is_galaxy(device),
         SubPage::Sound | SubPage::Controls | SubPage::Battery => is_galaxy(device),
+        // Only a device whose page lists it (a Sony protocol v2 model with touch controls).
+        SubPage::SonyTouch => !crate::view::sony_touch::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
         // computer's, the same for every family, and so is the codec.
         SubPage::About | SubPage::Microphone | SubPage::Connection => false,
@@ -510,7 +512,8 @@ fn sub_screen(
         | SubPage::Battery
         | SubPage::About
         | SubPage::Microphone
-        | SubPage::Connection => sub::show(ui, core, device, page, svgs, pal),
+        | SubPage::Connection
+        | SubPage::SonyTouch => sub::show(ui, core, device, page, svgs, pal),
     }
 }
 
