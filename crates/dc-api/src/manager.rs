@@ -507,6 +507,21 @@ impl DeviceManager {
         }
     }
 
+    /// The address the system lists device `id` under, for a front end that shows it because
+    /// the user asked to see it (gap G123 (c)). It is not part of [`DeviceSnapshot`]: the front
+    /// end holds it only while it shows it, and must never log it (rule D7). Never blocks, and
+    /// works whatever the link.
+    ///
+    /// # Errors
+    /// [`ApiError::DeviceUnknown`] for an id that is not listed.
+    pub fn address(&self, id: &DeviceId) -> Result<crate::BluetoothAddress, ApiError> {
+        self.shared
+            .devices()
+            .get(id)
+            .map(|e| crate::BluetoothAddress::new(e.addr))
+            .ok_or(ApiError::DeviceUnknown)
+    }
+
     /// Asks the device to report its state again. `Ok` means the session accepted the request;
     /// the new readings (or `NoReply`) then arrive as changes. Refusals as for
     /// [`DeviceManager::set`].
