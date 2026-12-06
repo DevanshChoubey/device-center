@@ -8,6 +8,9 @@
 //!   answer that is not the switch's changes nothing.
 //! - A switch not confirmed drops the reading: "Still on …" is said only from the reading the
 //!   desktop takes after the failure.
+//! - A switch not answered in [`GIVE_UP`] is not confirmed, so its chips never wait forever. A
+//!   switch the desktop thread had no room for is not confirmed at once; nothing reached the
+//!   sound system, so the reading stays.
 //! - With no desktop (a replay), the page reads "not on this system".
 
 use std::time::{Duration, Instant};
@@ -26,6 +29,10 @@ pub const CURRENT_FOR: Duration = Duration::from_secs(6);
 /// A read not answered in this time may be asked again. Longer than the desktop thread's
 /// longest switch (10 reads 200 ms apart), which a read may wait behind.
 const ASK_AGAIN: Duration = Duration::from_secs(10);
+/// A switch not answered in this time is not confirmed. Past [`ASK_AGAIN`], which already covers
+/// the desktop thread's longest switch and a read it may wait behind.
+const GIVE_UP: Duration = Duration::from_secs(15);
+const _: () = assert!(GIVE_UP.as_millis() > ASK_AGAIN.as_millis());
 
 /// What "not on this system" reads as, for a run with no desktop.
 static NONE: Result<CodecReading, DesktopError> = Err(DesktopError::NotOnThisSystem);
@@ -34,6 +41,8 @@ static NONE: Result<CodecReading, DesktopError> = Err(DesktopError::NotOnThisSys
 #[derive(Debug, Clone)]
 struct Sent {
     request: u64,
+    /// When it was sent.
+    at: Instant,
     device: DeviceId,
     to: Offer,
 }
@@ -104,9 +113,9 @@ impl Codecs {
         self.sent.is_some()
     }
 
-    /// Asks the sound system to switch `device` to `to`. Nothing is sent while another switch
-    /// waits.
-    pub fn switch(&mut self, desktop: &Desktop, device: DeviceId, to: Offer) {
+    /// Asks the sound system to switch `device` to `to` at `now`. Nothing is sent while another
+    /// switch waits. A switch the desktop thread has no room for is not confirmed.
+    pub fn switch(&mut self, desktop: &Desktop, device: DeviceId, to: Offer, now: Instant) {
         if self.sent.is_some() {
             return;
         }
@@ -120,13 +129,39 @@ impl Codecs {
         if desktop.send(Command::Codec(command)) {
             self.sent = Some(Sent {
                 request,
+                at: now,
                 device,
                 to,
             });
             self.not_confirmed = None;
         } else {
             tracing::warn!("a codec switch was dropped: the desktop thread is behind");
+            // Nothing reached the sound system: the reading is still true, so it stays.
+            self.not_confirmed = Some((device, to));
         }
+    }
+
+    /// How long until the waiting switch is given up, if one waits.
+    pub fn give_up_after(&self, now: Instant) -> Option<Duration> {
+        self.sent
+            .as_ref()
+            .map(|s| GIVE_UP.saturating_sub(now.saturating_duration_since(s.at)))
+    }
+
+    /// Gives up a switch not answered [`GIVE_UP`] after it was sent: it is not confirmed. Returns
+    /// whether the page changed.
+    pub fn expire(&mut self, now: Instant) -> bool {
+        let Some(sent) = self
+            .sent
+            .take_if(|s| now.saturating_duration_since(s.at) >= GIVE_UP)
+        else {
+            return false;
+        };
+        tracing::warn!("the sound system did not answer a codec switch in time");
+        self.not_confirmed = Some((sent.device, sent.to));
+        // The switch may or may not have happened: nothing is current until the next reading.
+        self.reading = None;
+        true
     }
 
     /// Takes the desktop's answer. Returns whether the page changed.
