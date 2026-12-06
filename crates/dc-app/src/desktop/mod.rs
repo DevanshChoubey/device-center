@@ -181,6 +181,7 @@ impl DesktopHub {
         }
         // After the answers, so one that came in time is never given up.
         changed |= self.codecs.expire(now);
+        changed |= self.mics.expire(now);
         changed
     }
 
@@ -317,7 +318,8 @@ impl DesktopHub {
         }
     }
 
-    /// When the hub wants to look again (a tray retry, or a codec switch to give up), if ever.
+    /// When the hub wants to look again (a tray retry, or a codec switch or microphone change to
+    /// give up), if ever.
     pub fn wake_after(&self, now: Instant) -> Option<Duration> {
         let tray = match &self.tray {
             Tray::Failed {
@@ -325,10 +327,14 @@ impl DesktopHub {
             } => Some(at.saturating_duration_since(now)),
             Tray::Failed { retry: None, .. } | Tray::Off | Tray::Starting | Tray::Shown => None,
         };
-        match (tray, self.codecs.give_up_after(now)) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [
+            tray,
+            self.codecs.give_up_after(now),
+            self.mics.give_up_after(now),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Whether closing the window can leave the app running: the icon is shown and its tray is
@@ -407,7 +413,8 @@ impl DesktopHub {
         control: crate::view::microphone::Control,
         to: bool,
     ) {
-        self.mics.set(&self.desktop, device, control, to);
+        self.mics
+            .set(&self.desktop, device, control, to, Instant::now());
     }
 
     /// What the Shortcuts group of Settings shows.

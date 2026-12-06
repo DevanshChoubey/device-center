@@ -33,7 +33,7 @@ fn with_no_desktop_nothing_is_asked_and_the_page_is_not_on_this_system() {
     let mut mics = Mics::default();
     let now = Instant::now();
     assert!(!mics.want(&desktop, now, READ_EVERY));
-    mics.set(&desktop, id(2), Control::Mute, true);
+    mics.set(&desktop, id(2), Control::Mute, true, now);
     let s = mics.state(&desktop, id(2), now);
     assert_eq!(s.reading, Some(&Err(DesktopError::NotOnThisSystem)));
     assert_eq!(s.waiting, None);
@@ -99,7 +99,7 @@ fn a_write_waits_for_its_answer_and_only_one_is_sent() {
     let mut mics = Mics::default();
     let now = Instant::now();
     mics.answer(None, Ok(reading(false)), now);
-    mics.set(&desktop, id(2), Control::Mute, true);
+    mics.set(&desktop, id(2), Control::Mute, true, now);
     assert_eq!(
         remote.commands(),
         [Command::Mic(MicCommand::SetMute {
@@ -108,7 +108,7 @@ fn a_write_waits_for_its_answer_and_only_one_is_sent() {
             mute: true,
         })]
     );
-    mics.set(&desktop, id(2), Control::Keep, true);
+    mics.set(&desktop, id(2), Control::Keep, true, now);
     assert_eq!(remote.commands(), [], "one write at a time");
     let waiting = Some(Waiting {
         control: Control::Mute,
@@ -132,7 +132,7 @@ fn a_write_waits_for_its_answer_and_only_one_is_sent() {
     let s = mics.state(&desktop, id(2), later(now, 300));
     assert_eq!(s.waiting, None);
     assert_eq!(s.reading, Some(&Ok(reading(true))));
-    mics.set(&desktop, id(2), Control::Keep, true);
+    mics.set(&desktop, id(2), Control::Keep, true, now);
     assert_eq!(
         remote.commands(),
         [Command::Mic(MicCommand::SetKeep {
@@ -148,7 +148,7 @@ fn a_write_not_confirmed_keeps_the_old_value_until_the_next_write() {
     let mut mics = Mics::default();
     let now = Instant::now();
     mics.answer(None, Ok(reading(false)), now);
-    mics.set(&desktop, id(2), Control::Mute, true);
+    mics.set(&desktop, id(2), Control::Mute, true, now);
     remote.commands();
     assert!(mics.answer(
         Some(1),
@@ -171,7 +171,7 @@ fn a_write_not_confirmed_keeps_the_old_value_until_the_next_write() {
     // A reading does not clear it; the next write does.
     mics.answer(None, Ok(reading(false)), now);
     assert!(mics.state(&desktop, id(2), now).not_confirmed.is_some());
-    mics.set(&desktop, id(2), Control::Mute, true);
+    mics.set(&desktop, id(2), Control::Mute, true, now);
     assert_eq!(mics.state(&desktop, id(2), now).not_confirmed, None);
 }
 
@@ -180,7 +180,7 @@ fn keep_is_for_every_headset() {
     let (desktop, _remote) = fake::desktop();
     let mut mics = Mics::default();
     let now = Instant::now();
-    mics.set(&desktop, id(2), Control::Keep, true);
+    mics.set(&desktop, id(2), Control::Keep, true, now);
     let waiting = Some(Waiting {
         control: Control::Keep,
         to: true,
@@ -201,4 +201,114 @@ fn the_tray_reads_at_its_own_pace() {
     assert_eq!(remote.commands(), [Command::Mic(MicCommand::Read)]);
     // Read under the time a reading is current, so the tray line stays current.
     assert!(TRAY_READ_EVERY < CURRENT_FOR);
+}
+
+#[test]
+fn a_change_not_answered_by_the_deadline_is_not_confirmed() {
+    let (desktop, _remote) = fake::desktop();
+    let mut mics = Mics::default();
+    let now = Instant::now();
+    mics.answer(None, Ok(reading(false)), now);
+    mics.set(&desktop, id(2), Control::Mute, true, now);
+    assert_eq!(mics.give_up_after(now), Some(GIVE_UP), "the app wakes then");
+    let just_before = now
+        .checked_add(GIVE_UP.checked_sub(Duration::from_millis(1)).unwrap())
+        .unwrap();
+    assert!(!mics.expire(just_before), "still within the deadline");
+    assert!(mics.write_pending());
+    let at = now.checked_add(GIVE_UP).unwrap();
+    assert!(mics.expire(at), "the page changes at the deadline");
+    assert!(!mics.write_pending(), "the switch no longer waits");
+    assert_eq!(mics.give_up_after(at), None);
+    let s = mics.state(&desktop, id(2), at);
+    assert_eq!(s.waiting, None);
+    assert_eq!(
+        s.not_confirmed,
+        Some(NotConfirmed {
+            control: Control::Mute,
+            still: false,
+        })
+    );
+    assert!(
+        s.reading.is_none(),
+        "the change may or may not have happened: the old reading is not shown"
+    );
+    assert!(!mics.expire(later(at, 1)), "given up once");
+    // The answer that comes after the deadline changes nothing.
+    assert!(!mics.answer(Some(1), Ok(reading(true)), later(at, 2)));
+}
+
+#[test]
+fn a_change_dropped_because_the_desktop_is_behind_is_not_confirmed() {
+    let (desktop, remote) = fake::desktop();
+    let mut mics = Mics::default();
+    let now = Instant::now();
+    mics.answer(None, Ok(reading(false)), now);
+    // Fill the command queue: the desktop thread is behind.
+    while desktop.send(Command::Mic(MicCommand::Read)) {}
+    mics.set(&desktop, id(2), Control::Mute, true, now);
+    assert!(!mics.write_pending(), "nothing was sent, nothing waits");
+    let s = mics.state(&desktop, id(2), now);
+    assert_eq!(s.waiting, None);
+    assert_eq!(
+        s.not_confirmed,
+        Some(NotConfirmed {
+            control: Control::Mute,
+            still: false,
+        }),
+        "shown, not only logged"
+    );
+    assert_eq!(
+        s.reading,
+        Some(&Ok(reading(false))),
+        "nothing reached the sound system: the current reading stays true"
+    );
+    assert!(
+        remote
+            .commands()
+            .iter()
+            .all(|c| *c == Command::Mic(MicCommand::Read)),
+        "the change was not sent"
+    );
+    // "Try again" once the queue has room sends it.
+    mics.set(&desktop, id(2), Control::Mute, true, now);
+    assert!(mics.write_pending());
+    assert_eq!(mics.state(&desktop, id(2), now).not_confirmed, None);
+}
+
+#[test]
+fn a_reading_that_shows_the_change_asked_for_clears_not_confirmed() {
+    let (desktop, _remote) = fake::desktop();
+    let mut mics = Mics::default();
+    let now = Instant::now();
+    mics.answer(None, Ok(reading(false)), now);
+    mics.set(&desktop, id(2), Control::Mute, true, now);
+    let at = now.checked_add(GIVE_UP).unwrap();
+    assert!(mics.expire(at));
+    // The mute happened after all: "It is still on" with "Try again" would be false.
+    mics.answer(None, Ok(reading(true)), later(at, 10));
+    let s = mics.state(&desktop, id(2), later(at, 10));
+    assert_eq!(s.reading, Some(&Ok(reading(true))));
+    assert_eq!(s.not_confirmed, None);
+}
+
+#[test]
+fn a_reading_that_shows_keep_as_asked_clears_not_confirmed() {
+    let (desktop, _remote) = fake::desktop();
+    let mut mics = Mics::default();
+    let now = Instant::now();
+    mics.answer(None, Ok(reading(false)), now);
+    mics.set(&desktop, id(2), Control::Keep, true, now);
+    assert!(mics.expire(now.checked_add(GIVE_UP).unwrap()));
+    let kept = MicReading {
+        keep: Keep::On,
+        ..reading(false)
+    };
+    mics.answer(None, Ok(kept), later(now, 20_000));
+    assert_eq!(
+        mics.state(&desktop, id(3), later(now, 20_000))
+            .not_confirmed,
+        None,
+        "keep is for every headset"
+    );
 }
