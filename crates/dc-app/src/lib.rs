@@ -509,10 +509,7 @@ pub fn run(args: &Args) -> eframe::Result {
     // for their tray, so the window opens and hides at once.
     let window_first = !in_tray || mode == CloseMode::Hide;
     run_loop::run(&mut core, &sleeper, &front, window_first, |core| {
-        let options = eframe::NativeOptions {
-            viewport: window::viewport(),
-            ..eframe::NativeOptions::default()
-        };
+        let options = window::native_options();
         let (waker, front) = (&waker, front.clone());
         let host = tray_host.as_mut();
         let keys = keys_host.as_mut();

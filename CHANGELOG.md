@@ -3,6 +3,15 @@
 All notable changes are listed here, newest first. This project is pre-alpha: almost
 nothing below has been checked on real hardware yet (see `docs/devices.md`).
 
+## Unreleased
+
+### Fixed
+
+- The window could stop drawing and stop taking clicks after it sat behind other windows for a while
+  (seen with the NVIDIA driver on GNOME, Wayland), until it was resized. A frame the graphics driver
+  does not hand out in time now rebuilds the window's drawing surface and is drawn again, instead of
+  being skipped for good. This is likely also the freeze on quitting listed under 0.1.8.
+
 ## 0.1.8
 
 ### Added
