@@ -58,7 +58,8 @@ struct Env {
 impl Env {
     fn new() -> Self {
         Self {
-            dir: tempfile::tempdir().unwrap(),
+            // Short: macOS allows 104 bytes for a socket path under TMPDIR.
+            dir: tempfile::Builder::new().prefix("dc").tempdir().unwrap(),
         }
     }
 
@@ -76,6 +77,11 @@ impl Env {
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
             .env("HOME", self.dir.path())
             .env("APPDATA", self.dir.path().join("data"))
+            // Where a running app listens: the first on Linux, the second on macOS. Kept in the
+            // temporary directory, so `dcx` never reaches the user's own running app (seen
+            // 2026-12-07: with Device Center 0.1.8 running, `dcx list` here asked it instead).
+            .env("XDG_RUNTIME_DIR", self.dir.path())
+            .env("TMPDIR", self.dir.path())
             .env("TZ", "UTC")
             .stdin(Stdio::null());
         command
