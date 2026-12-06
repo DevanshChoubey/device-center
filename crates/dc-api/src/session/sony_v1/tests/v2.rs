@@ -20,6 +20,7 @@ use crate::{
 
 mod silence;
 mod streams;
+mod touch;
 mod write;
 
 const XM5_INIT: &str = include_str!("../../../../tests/fixtures/xm5_init_derived.txt");

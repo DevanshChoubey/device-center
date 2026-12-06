@@ -47,7 +47,8 @@ use std::time::Duration;
 
 use clap::Parser as _;
 use dc_api::{
-    ApiError, DeviceSnapshot, NcAsmSetting, Setting, Silence, SpeakToChatConfig, WriteOutcome, json,
+    ApiError, DeviceSnapshot, NcAsmSetting, Setting, Silence, SpeakToChatConfig, TouchFunctions,
+    WriteOutcome, json,
 };
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 
@@ -359,37 +360,13 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::SpeakToChatConfig {
             sensitivity,
             duration,
-        } => {
-            let current = confirmed_now(&s.speak_to_chat_config);
-            let sensitivity = sensitivity
-                .map(args::SensitivityArg::sensitivity)
-                .or(current.map(|c| c.sensitivity));
-            let timeout = duration
-                .map(args::DurationArg::timeout)
-                .or(current.map(|c| c.timeout));
-            match (sensitivity, timeout) {
-                (Some(sensitivity), Some(timeout)) => {
-                    Ok(Setting::SpeakToChatConfig(SpeakToChatConfig {
-                        sensitivity,
-                        timeout,
-                    }))
-                }
-                (None, _) | (_, None) => Err(Failure::new(
-                    1,
-                    format!(
-                        "The current speak-to-chat configuration of {} is not known ({}), so the \
-                         part you did not give cannot be kept. Give both --sensitivity and \
-                         --duration, or try again once `dcx status` shows it.",
-                        render::device(s),
-                        reason(&s.speak_to_chat_config, s.silence)
-                    ),
-                )),
-            }
-        }
+        } => speak_to_chat_config(s, *sensitivity, *duration),
         Change::Dsee { state } => Ok(Setting::Dsee(state.is_on())),
         Change::PauseWhenTakenOff { state } => Ok(Setting::PauseWhenTakenOff(state.is_on())),
         Change::AutoPowerOff { when } => Ok(Setting::AutoPowerOff(when.setting())),
         Change::VoiceNotifications { state } => Ok(Setting::VoiceNotifications(state.is_on())),
+        Change::TouchSensor { left, right } => touch_setting(s, *left, *right),
+        Change::NoiseControlCycle { cycle } => Ok(Setting::NcCycle(cycle.cycle())),
         Change::Galaxy(change) => change.setting(s),
         Change::Pixel { change } => change.setting(),
         Change::Nothing { change } => change.setting(s),
@@ -410,6 +387,67 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
 
 /// The value of a setting the device reported on this link (live or read), never one carried
 /// over from an earlier link.
+/// A speak-to-chat configuration: a part not given keeps the device's current one, which must be
+/// from this connection.
+fn speak_to_chat_config(
+    s: &DeviceSnapshot,
+    sensitivity: Option<args::SensitivityArg>,
+    duration: Option<args::DurationArg>,
+) -> Result<Setting, Failure> {
+    let current = confirmed_now(&s.speak_to_chat_config);
+    let sensitivity = sensitivity
+        .map(args::SensitivityArg::sensitivity)
+        .or(current.map(|c| c.sensitivity));
+    let timeout = duration
+        .map(args::DurationArg::timeout)
+        .or(current.map(|c| c.timeout));
+    match (sensitivity, timeout) {
+        (Some(sensitivity), Some(timeout)) => Ok(Setting::SpeakToChatConfig(SpeakToChatConfig {
+            sensitivity,
+            timeout,
+        })),
+        (None, _) | (_, None) => Err(Failure::new(
+            1,
+            format!(
+                "The current speak-to-chat configuration of {} is not known ({}), so the \
+                 part you did not give cannot be kept. Give both --sensitivity and \
+                 --duration, or try again once `dcx status` shows it.",
+                render::device(s),
+                reason(&s.speak_to_chat_config, s.silence)
+            ),
+        )),
+    }
+}
+
+/// Both earbuds' touch functions: a side not given keeps the device's current one, which must be
+/// from this connection.
+fn touch_setting(
+    s: &DeviceSnapshot,
+    left: Option<args::TouchArg>,
+    right: Option<args::TouchArg>,
+) -> Result<Setting, Failure> {
+    let current = confirmed_now(&s.touch_functions);
+    let left = left
+        .map(args::TouchArg::function)
+        .or(current.map(|c| c.left));
+    let right = right
+        .map(args::TouchArg::function)
+        .or(current.map(|c| c.right));
+    match (left, right) {
+        (Some(left), Some(right)) => Ok(Setting::TouchFunctions(TouchFunctions { left, right })),
+        (None, _) | (_, None) => Err(Failure::new(
+            1,
+            format!(
+                "The current touch sensor functions of {} are not known ({}), so the side \
+                 you did not give cannot be kept. Give both --left and --right, or try \
+                 again once `dcx status` shows them.",
+                render::device(s),
+                reason(&s.touch_functions, s.silence)
+            ),
+        )),
+    }
+}
+
 fn confirmed_now<T: Copy>(r: &Reading<WriteState<T>>) -> Option<T> {
     match r {
         Reading::Value { value, freshness } => match freshness {
@@ -470,6 +508,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::PauseWhenTakenOff(_) => confirmed(&s.pause_when_taken_off, |v| render::switch(*v)),
         Setting::AutoPowerOff(_) => confirmed(&s.auto_power_off, |v| render::auto_power_off(*v)),
         Setting::VoiceNotifications(_) => confirmed(&s.voice_notifications, |v| render::switch(*v)),
+        Setting::TouchFunctions(_) => {
+            confirmed(&s.touch_functions, |v| render::touch_functions(*v))
+        }
+        Setting::NcCycle(_) => confirmed(&s.nc_cycle, |v| render::nc_cycle(*v)),
         Setting::Galaxy(galaxy) => match &s.galaxy {
             Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
             None => Err("the device has no Galaxy Buds readings".to_owned()),

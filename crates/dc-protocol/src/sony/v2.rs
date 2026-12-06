@@ -16,7 +16,7 @@ use super::v1::{
     SpeakToChatConfig, band_to_wire, battery_parts, bool_byte, decode_device_info, decode_eq,
     too_short,
 };
-use crate::model::SonyCaps;
+use crate::model::{NcCycle, SonyCaps, TouchFunction};
 
 // Opcodes (`sonyConfig.js` `PayloadTypeV2T1` :318-357).
 const OP_GET_NC_ASM: u8 = 0x66;
@@ -94,9 +94,13 @@ const ASM_WIND: u8 = 0x15;
 const ASM_NA: u8 = 0x19;
 const ASM_ON_OFF: u8 = 0x21;
 const ASM_SEAMLESS: u8 = 0x22;
-/// `payload[1]` of a `67`/`69` message that is the ambient-sound button, not the control
-/// (`handleMessageType1` :1170).
+/// `payload[1]` of a `66`-`69` message that is the noise control cycle (the ambient-sound button
+/// upstream, mos9527 `NC_AMB_TOGGLE`), not the control (`handleMessageType1` :1170).
 const NC_BUTTON: u8 = 0x30;
+/// The system sub-type of the touch sensor functions (`ASSIGNABLE_SETTINGS`, mos9527 L1591).
+const SUB_TOUCH_FUNCTIONS: u8 = 0x03;
+/// The count byte before the two functions, left then right (`setButtonModesLeftRight` :719).
+const TOUCH_SIDES: u8 = 0x02;
 
 // Battery type codes (`BatteryType` :76-83).
 const BATTERY_SINGLE_THD: u8 = 0x08;
@@ -120,6 +124,25 @@ const FN_EQ_EBB: u8 = 0x51;
 const FN_EQ_NON_CUSTOMIZABLE: u8 = 0x52;
 const FN_EQ_CUSTOM: u8 = 0x55;
 const FN_EQ_AND_ERRORCODE: u8 = 0x57;
+// The touch sensor functions and the noise control cycle (`FunctionTypeV2T1` :496, :507, :445;
+// mos9527 `Headphones.cpp` L484-488 tests the same ids). Our deviation: upstream reads both on
+// the model flags alone (`_getCurrentState` :1442, :1448); we also need the device to list them.
+const FN_ASSIGNABLE_SETTING: u8 = 0xF3;
+const FN_ASSIGNABLE_SETTING_WITH_LIMITATION: u8 = 0xFE;
+const FN_NC_MODE_SELECT: u8 = 0x69;
+
+/// How the device's T1 list names the touch sensor setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchListing {
+    /// `ASSIGNABLE_SETTING` (0xF3): read and set with inquiry type 03, as upstream does.
+    Listed,
+    /// Only `ASSIGNABLE_SETTING_WITH_LIMITATION` (0xFE): the device has touch controls in a
+    /// limited form, which mos9527 asks with inquiry type 0x0E (`HeadphonesV2.cpp` L842) and
+    /// BudsLink never asks. Not ported: nothing is read or set.
+    LimitedOnly,
+    /// Neither id.
+    NotListed,
+}
 
 /// What the device's support list decided, needed to build requests and read replies.
 ///
@@ -141,6 +164,10 @@ pub struct Context {
     pub asm_type: Option<u8>,
     /// Pairing-management connection type.
     pub connection_type: u8,
+    /// Whether, and how, the device lists the touch sensor functions.
+    pub touch: TouchListing,
+    /// The device lists the noise control cycle (`AMBIENT_SOUND_CONTROL_MODE_SELECT`).
+    pub nc_cycle: bool,
 }
 
 impl Default for Context {
@@ -153,6 +180,8 @@ impl Default for Context {
             eq_inquiry: 0x01,
             asm_type: None,
             connection_type: 0x02,
+            touch: TouchListing::NotListed,
+            nc_cycle: false,
         }
     }
 }
@@ -198,6 +227,14 @@ impl Context {
                 ],
             ),
             connection_type: first_listed(t1, &[(FN_PAIRING_CLASSIC_BT, 0x00)]).unwrap_or(0x02),
+            touch: if t1.contains(&FN_ASSIGNABLE_SETTING) {
+                TouchListing::Listed
+            } else if t1.contains(&FN_ASSIGNABLE_SETTING_WITH_LIMITATION) {
+                TouchListing::LimitedOnly
+            } else {
+                TouchListing::NotListed
+            },
+            nc_cycle: t1.contains(&FN_NC_MODE_SELECT),
         }
     }
 
@@ -210,6 +247,14 @@ impl Context {
         }
     }
 }
+
+/// The error for a touch-sensor request on a device that did not list `ASSIGNABLE_SETTING`.
+pub const NO_TOUCH: &str = "the device lists no touch sensor function";
+/// The error for a touch-sensor request on a device that lists only the limited form.
+pub const LIMITED_TOUCH: &str =
+    "the device lists only the limited touch sensor setting, which is not ported";
+/// The error for a noise-control-cycle request on a device that did not list it.
+pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
 /// The error for a noise-control request on a device that listed no ambient-sound type.
 const NO_NC: MessageError = MessageError::NotListed {
@@ -317,7 +362,87 @@ pub(super) fn build_unguarded(
         }
         // `_getDeviceList` :1011.
         Request::PairedHosts => Ok(vec![OP_GET_PERI_PARAM, context.connection_type]),
+        // `_getButtonModesLeftRight` :689; `setButtonModesLeftRight` :715 sets both earbuds.
+        Request::TouchFunctions => {
+            touch_listed(caps, context)?;
+            Ok(vec![OP_GET_SYSTEM_PARAM, SUB_TOUCH_FUNCTIONS])
+        }
+        Request::SetTouchFunctions { left, right } => {
+            set_touch_functions(*left, *right, caps, context)
+        }
+        // `_getAmbientSoundButton` :726; `setAmbientSoundButton` :762.
+        Request::NcCycle => {
+            cycle_listed(caps, context)?;
+            Ok(vec![OP_GET_NC_ASM, NC_BUTTON])
+        }
+        Request::SetNcCycle(cycle) => set_nc_cycle(*cycle, caps, context),
     }
+}
+
+/// `F8 03 02 left right`. `payload` ran `request.validate()` first, which refuses an unknown
+/// function; one the model does not list is refused here.
+fn set_touch_functions(
+    left: TouchFunction,
+    right: TouchFunction,
+    caps: &SonyCaps,
+    context: &Context,
+) -> Result<Vec<u8>, MessageError> {
+    touch_listed(caps, context)?;
+    let mut out = vec![OP_SET_SYSTEM_PARAM, SUB_TOUCH_FUNCTIONS, TOUCH_SIDES];
+    for function in [left, right] {
+        let code = function
+            .code()
+            .filter(|_| caps.touch_functions.contains(&function))
+            .ok_or(MessageError::NotOnModel {
+                what: "this touch sensor function",
+            })?;
+        out.push(code);
+    }
+    Ok(out)
+}
+
+/// `68 30 cycle`. `payload` ran `request.validate()` first, which refuses an unknown cycle.
+fn set_nc_cycle(
+    cycle: NcCycle,
+    caps: &SonyCaps,
+    context: &Context,
+) -> Result<Vec<u8>, MessageError> {
+    cycle_listed(caps, context)?;
+    let code = cycle.code().ok_or(MessageError::NotOnModel {
+        what: "this noise control cycle",
+    })?;
+    Ok(vec![OP_SET_NC_ASM, NC_BUTTON, code])
+}
+
+/// Refuses touch-sensor requests on a model without them (`buttonModesLeftRight`), and on a
+/// device that does not list `ASSIGNABLE_SETTING`.
+fn touch_listed(caps: &SonyCaps, context: &Context) -> Result<(), MessageError> {
+    if caps.touch_functions.is_empty() {
+        return Err(MessageError::NotOnModel {
+            what: "touch sensor functions",
+        });
+    }
+    match context.touch {
+        TouchListing::Listed => Ok(()),
+        TouchListing::LimitedOnly => Err(MessageError::NotListed {
+            what: LIMITED_TOUCH,
+        }),
+        TouchListing::NotListed => Err(MessageError::NotListed { what: NO_TOUCH }),
+    }
+}
+
+/// Refuses noise-control-cycle requests on a model without it (`ambientSoundControlButtonMode`),
+/// and on a device that does not list `AMBIENT_SOUND_CONTROL_MODE_SELECT`.
+fn cycle_listed(caps: &SonyCaps, context: &Context) -> Result<(), MessageError> {
+    if !caps.nc_cycle {
+        return Err(MessageError::NotOnModel {
+            what: "a noise control cycle",
+        });
+    }
+    if !context.nc_cycle {
+        return Err(MessageError::NotListed { what: NO_NC_CYCLE });
+    }
+    Ok(())
 }
 
 /// The noise-control setting as `setAmbientSoundControl` puts it on the wire: the level is
@@ -449,7 +574,11 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::AutoPowerOff
         | Request::SetAutoPowerOff(_)
         | Request::Dsee
-        | Request::SetDsee(_) => MessageType::Command1,
+        | Request::SetDsee(_)
+        | Request::TouchFunctions
+        | Request::SetTouchFunctions { .. }
+        | Request::NcCycle
+        | Request::SetNcCycle(_) => MessageType::Command1,
     }
 }
 
@@ -587,8 +716,8 @@ fn unknown(opcode: u8, payload: &[u8]) -> Message {
     }
 }
 
-// `handleMessageType1` :1179-1191: `F7`/`F9` carry pause (01), button modes (03, not ported, so
-// `Unknown`) and speak-to-chat (0C); any other sub-type is dropped upstream and `Unknown` here.
+// `handleMessageType1` :1179-1191: `F7`/`F9` carry pause (01), the touch sensor functions (03)
+// and speak-to-chat (0C); any other sub-type is dropped upstream and `Unknown` here.
 fn decode_system_param(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
     match payload.get(1).copied() {
         // `_parsePauseWhenTakenOff` :864: length 3, payload[2] is the "disabled" flag.
@@ -596,6 +725,21 @@ fn decode_system_param(payload: &[u8], pushed: bool) -> Result<Message, MessageE
             [_, _, disabled] => Ok(Message::PauseWhenTakenOff {
                 enabled: !bool_byte(*disabled, "pause when taken off")?,
                 pushed,
+            }),
+            _ => Err(too_short(payload)),
+        },
+        // `_parseButtonModesLeftRight` :699: `F7 03 02 left right`. Upstream drops a reply whose
+        // count is not 2 or whose bytes are outside `ButtonModes`; we return an error for the
+        // shape (rule A8) and keep an unnamed byte (rule A9).
+        Some(SUB_TOUCH_FUNCTIONS) => match payload {
+            [_, _, TOUCH_SIDES, left, right] => Ok(Message::TouchFunctions {
+                left: TouchFunction::from_code(*left),
+                right: TouchFunction::from_code(*right),
+                pushed,
+            }),
+            [_, _, count, ..] if *count != TOUCH_SIDES => Err(MessageError::OutOfRange {
+                what: "touch sensor count",
+                raw: *count,
             }),
             _ => Err(too_short(payload)),
         },
@@ -716,12 +860,24 @@ fn decode_battery(payload: &[u8], pushed: bool) -> Result<Message, MessageError>
 // Upstream drops a reply whose type differs from the device's (:349-353), leaves the mode unset
 // for an unknown wind sub byte, and replaces a level above 20 with 10; we return errors instead.
 // A reply while the device listed no type cannot be read, so it stays visible as `Unknown`.
+// `_parseAmbientSoundButton` :735: payload[2] is the cycle; mos9527's message is three bytes. A
+// byte outside the table is kept (rule A9); upstream drops it.
+fn decode_nc_cycle(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    match payload {
+        [_, _, code] => Ok(Message::NcCycle {
+            cycle: NcCycle::from_code(*code),
+            pushed,
+        }),
+        _ => Err(too_short(payload)),
+    }
+}
+
 fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Message, MessageError> {
     let Some(&kind) = payload.get(1) else {
         return Err(too_short(payload));
     };
     if kind == NC_BUTTON {
-        return Ok(unknown(payload.first().copied().unwrap_or(0), payload));
+        return decode_nc_cycle(payload, pushed);
     }
     let Some(asm) = context.asm_type else {
         return Ok(unknown(payload.first().copied().unwrap_or(0), payload));
@@ -795,6 +951,9 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
         pushed,
     })
 }
+
+#[cfg(test)]
+mod touch_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1369,7 +1528,8 @@ mod tests {
     // derived-upstream: `_parseAmbientSoundControl` :343-411 drops a reply whose `payload[1]` is
     // not the device's ASM type (:349-353) and `handleMessageType1` :1170 sends `payload[1] ==
     // 0x30` to `_parseAmbientSoundButton` instead (:1168-1176). We return an error for the
-    // mismatch (project rule A8) and `Unknown` for 0x30. [sonySocketV2.js, c7d169b]
+    // mismatch (project rule A8). 0x30 is the noise control cycle (`touch_tests`): three bytes, so
+    // this six-byte one is an error. [sonySocketV2.js, c7d169b]
     #[test]
     fn asm_type_mismatch_is_an_error() {
         assert_eq!(
@@ -1380,11 +1540,11 @@ mod tests {
             })
         );
         assert_eq!(
-            decode_nc(0x17, &[0x67, 0x30, 0x01, 0x01, 0x00, 0x00]).unwrap(),
-            Message::Unknown {
+            decode_nc(0x17, &[0x67, 0x30, 0x01, 0x01, 0x00, 0x00]),
+            Err(MessageError::TooShort {
                 opcode: 0x67,
                 len: 6
-            }
+            })
         );
     }
 
@@ -1846,15 +2006,14 @@ mod tests {
     }
 
     // derived-upstream: `handleMessageType1` :1131-1231 handles F7/F9 only for sub-types 01, 03
-    // (button modes, not ported) and 0C, E7/E9 only for 01, 03 (BGM) and 04 (cinema mode, not
+    // (button modes, in `touch_tests`) and 0C, E7/E9 only for 01, 03 (BGM) and 04 (cinema mode, not
     // ported), and FB/FD only for 0C, and 27/29 only parses sub-type 05 (:897); upstream drops
     // the rest, we keep them visible as `Unknown` (project rule A9), so `Unknown` is our rule.
     // [sonySocketV2.js, c7d169b]
     #[test]
     fn system_sub_types_not_ours_are_unknown() {
         for bytes in [
-            &[0xf7, 0x03, 0x01, 0x02][..],
-            &[0xe7, 0x03, 0x01],
+            &[0xe7, 0x03, 0x01][..],
             &[0xe7, 0x04, 0x01],
             &[0xfb, 0x01, 0x00, 0x00],
             &[0xfd, 0x03, 0x00, 0x00],

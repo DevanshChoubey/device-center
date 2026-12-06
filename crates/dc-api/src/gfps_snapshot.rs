@@ -66,6 +66,8 @@ pub(crate) fn gfps_snapshot(id: DeviceId, name: Option<String>) -> DeviceSnapsho
     s.equalizer = unsupported();
     s.speak_to_chat = unsupported();
     s.speak_to_chat_config = unsupported();
+    s.touch_functions = unsupported();
+    s.nc_cycle = unsupported();
     s.dsee = unsupported();
     s.pause_when_taken_off = unsupported();
     s.auto_power_off = unsupported();

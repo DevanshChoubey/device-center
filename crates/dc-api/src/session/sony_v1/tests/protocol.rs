@@ -219,8 +219,15 @@ fn v2_rows_2(rows: &mut Rows) {
     // 11/13 are the v1 battery opcodes: no reading on v2.
     both(rows, C1, [0x11, 0x13], &[0x00], None);
     both(rows, C1, [0x67, 0x69], &[0x15], Some(Failed::Listening));
-    // `payload[1]` 30 is the ambient-sound button, not the control (:1170).
-    both(rows, C1, [0x67, 0x69], &[0x30], None);
+    // `payload[1]` 30 is the ambient-sound button, not the control (:1170): the noise control
+    // cycle, read since the touch controls feature.
+    both(
+        rows,
+        C1,
+        [0x67, 0x69],
+        &[0x30],
+        Some(Failed::Setting(Want::NcCycle)),
+    );
     both(rows, C1, [0x57, 0x59], &[0x01], Some(Failed::Equalizer));
     both(
         rows,
@@ -243,8 +250,15 @@ fn v2_rows_2(rows: &mut Rows) {
         &[0x0C],
         Some(Failed::Setting(Want::SpeakToChat)),
     );
-    // v1's parameter ids mean nothing here.
-    both(rows, C1, [0xf7, 0xf9], &[0x03], None);
+    // Sub 03 is the touch sensor functions on v2 (`_parseButtonModesLeftRight`, :1181-1187),
+    // read since the touch controls feature; v1's id 03 (pause) means nothing here.
+    both(
+        rows,
+        C1,
+        [0xf7, 0xf9],
+        &[0x03],
+        Some(Failed::Setting(Want::TouchFunctions)),
+    );
     both(
         rows,
         C1,

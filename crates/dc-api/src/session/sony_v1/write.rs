@@ -1,9 +1,10 @@
-// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// Ported from BudsLink (https://github.com/maniacx/BudsLink), sonySocketV1.js, sonySocketV2.js, sonySocketBase.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Writes in the Sony v1 session: refuse, mark pending, send once, confirm by read-back.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteError, WriteState};
+use dc_protocol::model::NcCycle;
 use dc_protocol::sony::frame::MessageType;
 use dc_protocol::sony::v1::{
     AutoPowerOff, ListeningMode, MessageError, NcAsmSetting, Request, SpeakToChatConfig,
@@ -15,12 +16,12 @@ use super::protocol::Protocol;
 use super::reads::TEN_BANDS;
 use super::values::Want;
 use super::{
-    FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING,
+    FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING, FEATURE_NC_CYCLE,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
-    FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate, has_setting,
+    FEATURE_TOUCH, FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate, has_setting,
 };
 use crate::session::reading::{time_out, update};
-use crate::{ApiError, EqPreset, Equalizer, Setting, WriteOutcome};
+use crate::{ApiError, EqPreset, Equalizer, Setting, TouchFunctions, WriteOutcome};
 
 /// The feature named when a Sony session is asked for a Galaxy Buds setting.
 const FEATURE_GALAXY: &str = "Galaxy Buds settings";
@@ -53,6 +54,8 @@ const STATE_DSEE: &str = "DSEE";
 const STATE_PAUSE: &str = "pause when taken off";
 const STATE_AUTO_POWER_OFF: &str = "auto power off";
 const STATE_VOICE_NOTIFICATIONS: &str = "voice notifications";
+const STATE_TOUCH: &str = "touch sensor functions";
+const STATE_NC_CYCLE: &str = "noise control cycle";
 
 /// The feature `setting` writes, as [`ApiError::StateUnknown`] names it.
 fn state_name(setting: Setting) -> &'static str {
@@ -65,6 +68,8 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::PauseWhenTakenOff(_) => STATE_PAUSE,
         Setting::AutoPowerOff(_) => STATE_AUTO_POWER_OFF,
         Setting::VoiceNotifications(_) => STATE_VOICE_NOTIFICATIONS,
+        Setting::TouchFunctions(_) => STATE_TOUCH,
+        Setting::NcCycle(_) => STATE_NC_CYCLE,
         Setting::Galaxy(_) => FEATURE_GALAXY,
         Setting::Pixel(_) => FEATURE_PIXEL,
         Setting::Nothing(_) => FEATURE_NOTHING,
@@ -101,6 +106,10 @@ pub(super) enum Target {
     AutoPowerOff(AutoPowerOff),
     /// Voice notifications on or off.
     VoiceNotifications(bool),
+    /// Both earbuds' touch sensor functions.
+    TouchFunctions(TouchFunctions),
+    /// This noise control cycle.
+    NcCycle(NcCycle),
 }
 
 /// The write in flight.
@@ -178,6 +187,8 @@ impl Session {
             Want::AutoPowerOff => Request::AutoPowerOff,
             Want::VoiceNotifications => Request::VoiceNotifications,
             Want::PairedHosts => Request::PairedHosts,
+            Want::TouchFunctions => Request::TouchFunctions,
+            Want::NcCycle => Request::NcCycle,
         };
         // The read-back GET goes out after the SET's ACK window. Only the reply to it decides.
         self.replies.expect(want);
@@ -202,8 +213,6 @@ impl Session {
         &self,
         setting: Setting,
     ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
-        let caps = self.model.caps;
-        let refuse = |error: MessageError| refusal(&error, self.model.name);
         // A v2 SET is built from what the support list decided; before it was seen there is
         // nothing to build it from.
         if matches!(self.protocol, Protocol::V2 { context: None }) {
@@ -212,31 +221,9 @@ impl Session {
         match setting {
             Setting::Listening(requested) => self.prepare_listening(requested),
             Setting::EqPreset(preset) => {
-                self.check_equalizer()?;
-                let request = Request::SetEqPreset(preset);
-                let payload = self.protocol.payload(&request, &caps).map_err(refuse)?;
-                Ok((
-                    Target::EqPreset(preset),
-                    payload,
-                    self.protocol.message_type(&request),
-                    Want::Equalizer,
-                ))
+                self.prepare_eq(&Request::SetEqPreset(preset), Target::EqPreset(preset))
             }
-            Setting::EqBands(bands) => {
-                self.check_equalizer()?;
-                // derived-upstream: sonyDevice.js:_setEqualizerCustomBands stores the bands
-                // under the current preset. A preset from the previous link is not current
-                // (rule A2), so it is not used.
-                let preset = self.current_eq_preset()?;
-                let request = Request::SetEqBands { preset, bands };
-                let payload = self.protocol.payload(&request, &caps).map_err(refuse)?;
-                Ok((
-                    Target::EqBands(Equalizer { preset, bands }),
-                    payload,
-                    self.protocol.message_type(&request),
-                    Want::Equalizer,
-                ))
-            }
+            Setting::EqBands(bands) => self.prepare_eq_bands(bands),
             Setting::SpeakToChat(on) => self.prepare_setting(
                 Want::SpeakToChat,
                 FEATURE_SPEAK_TO_CHAT,
@@ -273,22 +260,63 @@ impl Session {
                 &Request::SetVoiceNotifications(on),
                 Target::VoiceNotifications(on),
             ),
-            // Galaxy settings belong to a Galaxy Buds session; a Sony device has none.
-            Setting::Galaxy(_) => Err(self.not_on_model(FEATURE_GALAXY)),
-            Setting::Pixel(_) => Err(self.not_on_model(FEATURE_PIXEL)),
-            Setting::Nothing(_) => Err(self.not_on_model(FEATURE_NOTHING)),
-            Setting::Soundcore(_) => Err(self.not_on_model(FEATURE_SOUNDCORE)),
-            // Likewise for Bose.
-            Setting::Bose(_) => Err(self.not_on_model(FEATURE_BOSE)),
-            // Fast Pair settings belong to a Fast Pair session.
-            Setting::Gfps(_) => Err(self.not_on_model(FEATURE_GFPS)),
-            Setting::Oppo(_) => Err(self.not_on_model(FEATURE_OPPO)),
-            Setting::Cambridge(_) => Err(self.not_on_model(FEATURE_CAMBRIDGE)),
-            Setting::Xiaomi(_) => Err(self.not_on_model(FEATURE_XIAOMI)),
-            Setting::Sennheiser(_) => Err(self.not_on_model(FEATURE_SENNHEISER)),
-            Setting::Airpods(_) => Err(self.not_on_model(FEATURE_AIRPODS)),
-            Setting::Edifier(_) => Err(self.not_on_model(FEATURE_EDIFIER)),
+            Setting::TouchFunctions(functions) => self.prepare_touch(functions),
+            Setting::NcCycle(cycle) => self.prepare_setting(
+                Want::NcCycle,
+                FEATURE_NC_CYCLE,
+                &Request::SetNcCycle(cycle),
+                Target::NcCycle(cycle),
+            ),
+            // Another brand's settings belong to that brand's session; a Sony device has none.
+            // `state_name` names each brand's settings.
+            Setting::Galaxy(_)
+            | Setting::Pixel(_)
+            | Setting::Nothing(_)
+            | Setting::Soundcore(_)
+            | Setting::Bose(_)
+            | Setting::Gfps(_)
+            | Setting::Oppo(_)
+            | Setting::Cambridge(_)
+            | Setting::Xiaomi(_)
+            | Setting::Sennheiser(_)
+            | Setting::Airpods(_)
+            | Setting::Edifier(_) => Err(self.not_on_model(state_name(setting))),
         }
+    }
+
+    /// A write of an equalizer preset, or of bands with `request` and `target` built.
+    fn prepare_eq(
+        &self,
+        request: &Request,
+        target: Target,
+    ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
+        self.check_equalizer()?;
+        let payload = self
+            .protocol
+            .payload(request, &self.model.caps)
+            .map_err(|error| refusal(&error, self.model.name))?;
+        Ok((
+            target,
+            payload,
+            self.protocol.message_type(request),
+            Want::Equalizer,
+        ))
+    }
+
+    /// A write of the six bands, under the current preset.
+    fn prepare_eq_bands(
+        &self,
+        bands: [i8; 6],
+    ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
+        self.check_equalizer()?;
+        // derived-upstream: sonyDevice.js:_setEqualizerCustomBands stores the bands under the
+        // current preset. A preset from the previous link is not current (rule A2), so it is not
+        // used.
+        let preset = self.current_eq_preset()?;
+        self.prepare_eq(
+            &Request::SetEqBands { preset, bands },
+            Target::EqBands(Equalizer { preset, bands }),
+        )
     }
 
     fn prepare_listening(
@@ -342,6 +370,43 @@ impl Session {
             }
             | Reading::Unsupported { .. }
             | Reading::Error(_) => Err(Self::current_unknown(STATE_EQUALIZER)),
+        }
+    }
+
+    /// A write of both earbuds' touch sensor functions.
+    fn prepare_touch(
+        &self,
+        functions: TouchFunctions,
+    ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
+        let prepared = self.prepare_setting(
+            Want::TouchFunctions,
+            FEATURE_TOUCH,
+            &Request::SetTouchFunctions {
+                left: functions.left,
+                right: functions.right,
+            },
+            Target::TouchFunctions(functions),
+        )?;
+        // The SET carries both earbuds, so the side the caller did not change is written too: it
+        // must be what the device reported on this link, not an earlier link's value (rule A2),
+        // as the equalizer bands keep the current preset.
+        self.check_touch_current()?;
+        Ok(prepared)
+    }
+
+    /// The touch sensor functions were reported on this link (not stale).
+    fn check_touch_current(&self) -> Result<(), ApiError> {
+        match &self.state.borrow().touch_functions {
+            Reading::Value {
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                ..
+            } => Ok(()),
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => Err(Self::current_unknown(STATE_TOUCH)),
         }
     }
 
@@ -403,6 +468,8 @@ impl Session {
                 FEATURE_VOICE_NOTIFICATIONS,
                 Self::current_unknown(STATE_VOICE_NOTIFICATIONS),
             ),
+            Target::TouchFunctions(_) => (FEATURE_TOUCH, Self::current_unknown(STATE_TOUCH)),
+            Target::NcCycle(_) => (FEATURE_NC_CYCLE, Self::current_unknown(STATE_NC_CYCLE)),
         };
         self.state.send_if_modified(|s| {
             result = match target {
@@ -424,6 +491,10 @@ impl Session {
                 Target::PauseWhenTakenOff(on) => request(&mut s.pause_when_taken_off, |_| on, now),
                 Target::AutoPowerOff(setting) => request(&mut s.auto_power_off, |_| setting, now),
                 Target::VoiceNotifications(on) => request(&mut s.voice_notifications, |_| on, now),
+                Target::TouchFunctions(functions) => {
+                    request(&mut s.touch_functions, |_| functions, now)
+                }
+                Target::NcCycle(cycle) => request(&mut s.nc_cycle, |_| cycle, now),
             }
             .map_err(|missing| match missing {
                 Refused::Pending => ApiError::WritePending,
@@ -482,6 +553,10 @@ impl Session {
                 Target::VoiceNotifications(on) => {
                     confirmed_value(&snapshot.voice_notifications) == Some(&on)
                 }
+                Target::TouchFunctions(functions) => {
+                    confirmed_value(&snapshot.touch_functions) == Some(&functions)
+                }
+                Target::NcCycle(cycle) => confirmed_value(&snapshot.nc_cycle) == Some(&cycle),
             };
             if confirmed {
                 WriteOutcome::Confirmed
@@ -498,6 +573,8 @@ impl Session {
                 Target::PauseWhenTakenOff(_) => update(&mut s.pause_when_taken_off, time_out),
                 Target::AutoPowerOff(_) => update(&mut s.auto_power_off, time_out),
                 Target::VoiceNotifications(_) => update(&mut s.voice_notifications, time_out),
+                Target::TouchFunctions(_) => update(&mut s.touch_functions, time_out),
+                Target::NcCycle(_) => update(&mut s.nc_cycle, time_out),
             });
             WriteOutcome::NotConfirmed
         };

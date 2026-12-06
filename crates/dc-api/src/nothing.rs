@@ -365,6 +365,8 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: Option<&NothingModel>, why: &
     s.equalizer = no_sony_on(on);
     s.speak_to_chat = no_sony_on(on);
     s.speak_to_chat_config = no_sony_on(on);
+    s.touch_functions = no_sony_on(on);
+    s.nc_cycle = no_sony_on(on);
     s.dsee = no_sony_on(on);
     s.pause_when_taken_off = no_sony_on(on);
     s.auto_power_off = no_sony_on(on);

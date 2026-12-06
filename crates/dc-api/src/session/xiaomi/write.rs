@@ -341,6 +341,8 @@ fn own(setting: Setting, model: Option<&'static str>) -> Result<XiaomiSetting, A
         | Setting::EqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
+        | Setting::TouchFunctions(_)
+        | Setting::NcCycle(_)
         | Setting::Dsee(_)
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)

@@ -16,7 +16,8 @@ use crate::args_xiaomi::XiaomiChange;
 use crate::oppo::OppoChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
-    AutoPowerOff, EqPreset, ListeningMode, PowerOffTime, Speak2ChatSensitivity, Speak2ChatTimeout,
+    AutoPowerOff, EqPreset, ListeningMode, NcCycle, PowerOffTime, Speak2ChatSensitivity,
+    Speak2ChatTimeout, TouchFunction,
 };
 
 /// dcx: your Bluetooth headphones from the command line (device-center).
@@ -178,6 +179,22 @@ pub(crate) enum Change {
         /// On or off.
         state: OnOff,
     },
+    /// What each earbud's touch sensor does (Sony). A side not given keeps the device's current
+    /// one; the device sets both in one change.
+    #[command(group = clap::ArgGroup::new("side").required(true).multiple(true))]
+    TouchSensor {
+        /// The left earbud's function.
+        #[arg(long, group = "side")]
+        left: Option<TouchArg>,
+        /// The right earbud's function.
+        #[arg(long, group = "side")]
+        right: Option<TouchArg>,
+    },
+    /// The modes the noise control steps through (Sony).
+    NoiseControlCycle {
+        /// The modes in the cycle.
+        cycle: CycleArg,
+    },
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
@@ -292,6 +309,57 @@ impl DurationArg {
             Self::Standard => Speak2ChatTimeout::Standard,
             Self::Long => Speak2ChatTimeout::Long,
             Self::Off => Speak2ChatTimeout::Off,
+        }
+    }
+}
+
+/// A Sony touch sensor function on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum TouchArg {
+    /// Noise control.
+    NoiseControl,
+    /// Noise control and Quick Access.
+    NoiseControlQuickAccess,
+    /// Volume.
+    Volume,
+    /// Playback.
+    Playback,
+    /// Nothing.
+    Nothing,
+}
+
+impl TouchArg {
+    pub(crate) fn function(self) -> TouchFunction {
+        match self {
+            Self::NoiseControl => TouchFunction::NoiseControl,
+            Self::NoiseControlQuickAccess => TouchFunction::NoiseControlQuickAccess,
+            Self::Volume => TouchFunction::Volume,
+            Self::Playback => TouchFunction::Playback,
+            Self::Nothing => TouchFunction::Nothing,
+        }
+    }
+}
+
+/// A Sony noise control cycle on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum CycleArg {
+    /// Noise cancelling, Ambient sound, Off.
+    NcAmbientOff,
+    /// Noise cancelling, Ambient sound.
+    NcAmbient,
+    /// Noise cancelling, Off.
+    NcOff,
+    /// Ambient sound, Off.
+    AmbientOff,
+}
+
+impl CycleArg {
+    pub(crate) fn cycle(self) -> NcCycle {
+        match self {
+            Self::NcAmbientOff => NcCycle::NcAmbientOff,
+            Self::NcAmbient => NcCycle::NcAmbient,
+            Self::NcOff => NcCycle::NcOff,
+            Self::AmbientOff => NcCycle::AmbientOff,
         }
     }
 }
@@ -523,6 +591,22 @@ mod tests {
             duration.map(DurationArg::timeout),
             Some(Speak2ChatTimeout::Off)
         );
+    }
+
+    #[test]
+    fn touch_sensor_needs_a_side_and_keeps_the_other_unset() {
+        assert!(Cli::try_parse_from(["dcx", "set", "x", "touch-sensor"]).is_err());
+        assert!(Cli::try_parse_from(["dcx", "set", "x", "touch-sensor", "--left", "x"]).is_err());
+        let Change::TouchSensor { left, right } = change(&["touch-sensor", "--left", "nothing"])
+        else {
+            panic!("not touch");
+        };
+        assert_eq!(left.map(TouchArg::function), Some(TouchFunction::Nothing));
+        assert_eq!(right, None);
+        let Change::NoiseControlCycle { cycle } = change(&["noise-control-cycle", "nc-off"]) else {
+            panic!("not a cycle");
+        };
+        assert_eq!(cycle.cycle(), NcCycle::NcOff);
     }
 
     #[test]

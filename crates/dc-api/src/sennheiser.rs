@@ -156,6 +156,8 @@ pub(crate) fn fill_sony_fields(s: &mut DeviceSnapshot) {
     s.equalizer = no();
     s.speak_to_chat = no();
     s.speak_to_chat_config = no();
+    s.touch_functions = no();
+    s.nc_cycle = no();
     s.dsee = no();
     s.pause_when_taken_off = no();
     s.auto_power_off = no();

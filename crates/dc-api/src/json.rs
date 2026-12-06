@@ -143,6 +143,14 @@ words! {
     } Unknown;
     Speak2ChatSensitivity { Auto: "auto", High: "high", Low: "low" } Unknown;
     Speak2ChatTimeout { Short: "short", Standard: "standard", Long: "long", Off: "off" } Unknown;
+    crate::TouchFunction {
+        NoiseControl: "noise-control", NoiseControlQuickAccess: "noise-control-quick-access",
+        Volume: "volume", Playback: "playback", Nothing: "nothing",
+    } Unknown;
+    crate::NcCycle {
+        NcAmbientOff: "noise-cancelling-ambient-off", NcAmbient: "noise-cancelling-ambient",
+        NcOff: "noise-cancelling-off", AmbientOff: "ambient-off",
+    } Unknown;
     PowerOffTime { Min5: "5-min", Min30: "30-min", Hour1: "1-h", Hour3: "3-h" } Unknown;
     WearState {
         Disconnected: "not-connected", Wearing: "in-ear", Idle: "out-of-case", Case: "in-case",
@@ -285,6 +293,7 @@ values! {
     });
     NoiseCycle: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     TouchHold: |v| json!({ "left": v.left.json(), "right": v.right.json() });
+    crate::TouchFunctions: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     AmbientCustom: |v| json!({
         "enabled": v.enabled, "left": v.left, "right": v.right, "tone": v.tone,
     });
@@ -500,6 +509,8 @@ fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.setting("auto_power_off", &s.auto_power_off);
     r.setting("voice_notifications", &s.voice_notifications);
     r.value("paired_devices", &s.paired_hosts);
+    r.setting("touch_functions", &s.touch_functions);
+    r.setting("noise_control_cycle", &s.nc_cycle);
 }
 
 fn galaxy(r: &mut Readings, g: &GalaxyReadings) {

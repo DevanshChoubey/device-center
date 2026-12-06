@@ -245,6 +245,12 @@ pub(crate) fn fill_sony_fields(s: &mut DeviceSnapshot, model: Option<&OppoModel>
     s.speak_to_chat_config = Reading::Unsupported {
         reason: not_available(),
     };
+    s.touch_functions = Reading::Unsupported {
+        reason: not_available(),
+    };
+    s.nc_cycle = Reading::Unsupported {
+        reason: not_available(),
+    };
     s.dsee = Reading::Unsupported {
         reason: not_available(),
     };

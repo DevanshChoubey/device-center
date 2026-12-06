@@ -9,7 +9,7 @@
 
 use dc_core::{DeviceClass, Part};
 
-use crate::model::{DualConnection, ModelEntry, NameRule, SonyCaps};
+use crate::model::{DualConnection, ModelEntry, NameRule, SonyCaps, TouchFunction};
 
 /// Number of Sony models in [`SONY_MODELS`].
 pub const SONY_MODEL_COUNT: usize = 23;
@@ -36,6 +36,11 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            touch_functions: &[
+                TouchFunction::Volume,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
             ..SonyCaps::NONE
         },
     },
@@ -60,6 +65,13 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            touch_functions: &[
+                TouchFunction::NoiseControl,
+                TouchFunction::Volume,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },
@@ -84,6 +96,13 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            touch_functions: &[
+                TouchFunction::NoiseControl,
+                TouchFunction::Volume,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },
@@ -116,6 +135,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
+            touch_functions: &[
+                TouchFunction::NoiseControl,
+                TouchFunction::Volume,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
             ..SonyCaps::NONE
         },
     },
@@ -138,6 +163,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            touch_functions: &[
+                TouchFunction::NoiseControl,
+                TouchFunction::Volume,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
             ..SonyCaps::NONE
         },
     },
@@ -162,6 +193,11 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            touch_functions: &[
+                TouchFunction::NoiseControlQuickAccess,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
             ..SonyCaps::NONE
         },
     },
@@ -186,6 +222,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },
@@ -216,6 +253,11 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             audio_upsampling: true,
             voice_notifications: true,
             no_noise_cancelling: true,
+            touch_functions: &[
+                TouchFunction::NoiseControlQuickAccess,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
             ..SonyCaps::NONE
         },
     },
@@ -237,6 +279,13 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            touch_functions: &[
+                TouchFunction::NoiseControl,
+                TouchFunction::Volume,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },
@@ -251,6 +300,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             ambient_sound_control: true,
             equalizer_six_bands: true,
             audio_upsampling: true,
+            touch_functions: &[
+                TouchFunction::NoiseControlQuickAccess,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },
@@ -267,6 +322,12 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             pause_when_taken_off: true,
             voice_notifications: true,
+            touch_functions: &[
+                TouchFunction::NoiseControl,
+                TouchFunction::Volume,
+                TouchFunction::Playback,
+                TouchFunction::Nothing,
+            ],
             ..SonyCaps::NONE
         },
     },
@@ -349,6 +410,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },
@@ -373,6 +435,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: true,
                 active_fix: true,
             }),
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },
@@ -394,6 +457,7 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: false,
                 active_fix: false,
             }),
+            nc_cycle: true,
             ..SonyCaps::NONE
         },
     },

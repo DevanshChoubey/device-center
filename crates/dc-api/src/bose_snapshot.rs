@@ -303,6 +303,8 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &BoseModel, error: &ReadError
     s.equalizer = unsupported(model);
     s.speak_to_chat = unsupported(model);
     s.speak_to_chat_config = unsupported(model);
+    s.touch_functions = unsupported(model);
+    s.nc_cycle = unsupported(model);
     s.dsee = unsupported(model);
     s.pause_when_taken_off = unsupported(model);
     s.auto_power_off = unsupported(model);

@@ -27,6 +27,10 @@ pub(super) enum Want {
     AutoPowerOff,
     VoiceNotifications,
     PairedHosts,
+    /// The touch sensor function of each earbud (v2 only).
+    TouchFunctions,
+    /// The noise control cycle (v2 only).
+    NcCycle,
 }
 
 /// How many replies (or undecodable replies) of each kind arrived so far.
@@ -48,6 +52,8 @@ pub(super) struct Replies {
     auto_power_off: u32,
     voice_notifications: u32,
     paired_hosts: u32,
+    touch_functions: u32,
+    nc_cycle: u32,
     /// The GETs asked for whose reply has not come, oldest first. A GET has no
     /// identity on the wire, so a reply after its 5 s cannot be told from the answer to a later
     /// GET or to a write's read-back: a write is decided only by the reply that comes after every
@@ -100,6 +106,8 @@ impl Replies {
             Want::AutoPowerOff => &mut self.auto_power_off,
             Want::VoiceNotifications => &mut self.voice_notifications,
             Want::PairedHosts => &mut self.paired_hosts,
+            Want::TouchFunctions => &mut self.touch_functions,
+            Want::NcCycle => &mut self.nc_cycle,
         }
     }
 
@@ -121,6 +129,8 @@ impl Replies {
             Want::AutoPowerOff => self.auto_power_off,
             Want::VoiceNotifications => self.voice_notifications,
             Want::PairedHosts => self.paired_hosts,
+            Want::TouchFunctions => self.touch_functions,
+            Want::NcCycle => self.nc_cycle,
         }
     }
 

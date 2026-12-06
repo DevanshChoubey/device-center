@@ -136,6 +136,90 @@ pub struct DualConnection {
     pub active_fix: bool,
 }
 
+/// What a Sony earbud's touch sensor does (upstream `ButtonModes`, `sonyConfig.js` :175-182;
+/// mos9527 `ProtocolV2T1.hpp` `Preset`). Sent and read as one byte per earbud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TouchFunction {
+    /// Noise control (`AMBIENT_SOUND_CONTROL`, 0x00; upstream key `amb`).
+    NoiseControl,
+    /// Noise control and Quick Access (`AMBIENT_SOUND_CONTROL_QA`, 0x35; upstream key `ambqa`).
+    NoiseControlQuickAccess,
+    /// Volume (`VOLUME_CONTROL`, 0x10; upstream key `vol`).
+    Volume,
+    /// Playback (`PLAYBACK_CONTROL`, 0x20; upstream key `pb`).
+    Playback,
+    /// Nothing (`NO_FUNCTION`, 0xFF; upstream key `na`).
+    Nothing,
+    /// A byte this table does not name, kept as read (rule A9).
+    Unknown(u8),
+}
+
+impl TouchFunction {
+    /// The function a byte names.
+    pub const fn from_code(code: u8) -> Self {
+        match code {
+            0x00 => Self::NoiseControl,
+            0x35 => Self::NoiseControlQuickAccess,
+            0x10 => Self::Volume,
+            0x20 => Self::Playback,
+            0xFF => Self::Nothing,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// The byte for this function, or `None` for [`TouchFunction::Unknown`] (never sent).
+    pub const fn code(self) -> Option<u8> {
+        match self {
+            Self::NoiseControl => Some(0x00),
+            Self::NoiseControlQuickAccess => Some(0x35),
+            Self::Volume => Some(0x10),
+            Self::Playback => Some(0x20),
+            Self::Nothing => Some(0xFF),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+/// The modes a Sony noise control steps through (upstream `AmbientButtonMode`, `sonyConfig.js`
+/// :184-189; mos9527 `ProtocolV2T1.hpp` `Function` 0x01-0x04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum NcCycle {
+    /// Noise cancelling, ambient sound, off (`NC_ASM_OFF`, 0x01).
+    NcAmbientOff,
+    /// Noise cancelling, ambient sound (`NC_ASM`, 0x02).
+    NcAmbient,
+    /// Noise cancelling, off (`NC_OFF`, 0x03).
+    NcOff,
+    /// Ambient sound, off (`ASM_OFF`, 0x04).
+    AmbientOff,
+    /// A byte this table does not name, kept as read (rule A9).
+    Unknown(u8),
+}
+
+impl NcCycle {
+    /// The cycle a byte names.
+    pub const fn from_code(code: u8) -> Self {
+        match code {
+            0x01 => Self::NcAmbientOff,
+            0x02 => Self::NcAmbient,
+            0x03 => Self::NcOff,
+            0x04 => Self::AmbientOff,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// The byte for this cycle, or `None` for [`NcCycle::Unknown`] (never sent).
+    pub const fn code(self) -> Option<u8> {
+        match self {
+            Self::NcAmbientOff => Some(0x01),
+            Self::NcAmbient => Some(0x02),
+            Self::NcOff => Some(0x03),
+            Self::AmbientOff => Some(0x04),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
 /// Features a Sony model has, per its upstream config. A control is shown only if its flag is set.
 #[expect(
     clippy::struct_excessive_bools,
@@ -169,6 +253,12 @@ pub struct SonyCaps {
     pub dual_connection: Option<DualConnection>,
     /// The model has ambient sound but no noise cancelling (`noNoiseCancelling`).
     pub no_noise_cancelling: bool,
+    /// The functions each earbud's touch sensor can have, in upstream order
+    /// (`buttonModesLeftRight`); empty when the model has none. Protocol v2 only.
+    pub touch_functions: &'static [TouchFunction],
+    /// The noise control steps through a chosen set of modes (`ambientSoundControlButtonMode`).
+    /// Protocol v2 only.
+    pub nc_cycle: bool,
 }
 
 impl SonyCaps {
@@ -187,6 +277,8 @@ impl SonyCaps {
         auto_power_off_by_time: false,
         dual_connection: None,
         no_noise_cancelling: false,
+        touch_functions: &[],
+        nc_cycle: false,
     };
 }
 

@@ -1705,6 +1705,9 @@ const ST_LINE = {
   bad: d => `${d.name} sent a value Device Center could not read.`,    /* a message that does not parse */
   notlisted: d => `${d.name} did not report this setting.`,            /* the device's function list leaves it out */
 };
+/* The function list names only the limited touch setting (0xFE, ASSIGNABLE_SETTING_WITH_LIMITATION): the device has
+   touch controls in a form Device Center does not read, so the Touch sensor group shows the model wording (G124). */
+const ST_LIMITED = "Device Center does not read touch controls on this model.";
 function stChips(d, k, list, def, o) {
   const v = fval(k, def), cur = o.unrec ? null : v.now, busy = !!v.wait || o.locked;
   return `<span class="chips">${list.map(x => `<button class="chip ${v.wait === x ? "pending" : ""}" aria-pressed="${x === cur}" ${x === cur ? "" : `data-fx="${fto(k, v.now, x)}"`} ${busy ? "disabled" : ""}>${x}</button>`).join("")}</span>`;
@@ -1726,7 +1729,7 @@ function pageSonyTouch(d) {
     cyRows = [fr("Modes in the cycle", why(d), fdash)];
   } else {
     const waitL = `Waiting for ${d.name} to confirm…`, bad = (n, side) => `${d.name} did not confirm the change. The ${side} earbud is still on ${n}.`;
-    fnRows = [sideRow("Left earbud", stChips(d, "st.l", fns, "Noise control", { locked: unrecR || !!r.wait })),
+    fnRows = st === "limited" ? [fr("Left earbud", ST_LIMITED, fdash), fr("Right earbud", ST_LIMITED, fdash)] : [sideRow("Left earbud", stChips(d, "st.l", fns, "Noise control", { locked: unrecR || !!r.wait })),
       unrecR && `<div class="status-line">Device Center sets both earbuds in one change, so the left earbud cannot change until the right earbud has a function Device Center knows.</div>`,
       fmsg("st.l", "Noise control", waitL, n => bad(n, "left")),
       sideRow("Right earbud", stChips(d, "st.r", fns, "Playback", { unrec: unrecR, locked: !!l.wait })),
@@ -1735,7 +1738,7 @@ function pageSonyTouch(d) {
     cyRows = [sideRow("Modes in the cycle", stChips(d, "st.cycle", ST_CYCLE, ST_CYCLE[1], {})),
       fmsg("st.cycle", ST_CYCLE[1], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   }
-  return top + fgrp("Touch sensor", fnRows, live && !why && st !== "reading" ? "What each earbud's taps and touch and hold do. Sony decides the gestures within each function." : "")
+  return top + fgrp("Touch sensor", fnRows, live && !why && st !== "reading" && st !== "limited" ? "What each earbud's taps and touch and hold do. Sony decides the gestures within each function." : "")
     + fgrp("Noise control cycle", cyRows, live && !why && st !== "reading" ? "What a touch sensor set to Noise control steps through." : live ? "" : "Changes are off while not connected.");
 }
 const stSub = d => {
@@ -1743,6 +1746,7 @@ const stSub = d => {
   if (!isLiveish(d)) return "Not connected";
   if (st === "reading") return "Reading…";
   if (ST_LINE[st]) return ST_LINE[st](d);
+  if (st === "limited") return ST_LIMITED;
   const l = fval("st.l", "Noise control").now, r = st === "unrec" ? "unrecognised" : fval("st.r", "Playback").now;
   return `Left ${l.toLowerCase()} · right ${r.toLowerCase()}`;
 };
@@ -1896,7 +1900,7 @@ const SCENES = {
   "Sony touch controls (proposed)": { "stouch": ["Functions and noise control", { ...SG }], "stouch-wait": ["Change waiting", { ...SG, f: { "st.l": "Noise control>Volume" } }],
     "stouch-failed": ["Change not confirmed", { ...SG, f: { "st.l": "Noise control!Volume" } }], "stouch-cycle-wait": ["Noise control change waiting", { ...SG, f: { "st.cycle": "Noise cancelling, Ambient sound>Noise cancelling, Off" } }],
     "stouch-unrec": ["Unrecognised function", { ...SG, f: { st: "unrec" } }], "stouch-reading": ["Not read yet", { ...SG, f: { st: "reading" } }], "stouch-noanswer": ["No answer", { ...SG, f: { st: "noanswer" } }],
-    "stouch-busy": ["Another app holds the channel", { ...SG, f: { st: "busy" } }], "stouch-bad": ["Value not readable", { ...SG, f: { st: "bad" } }], "stouch-notlisted": ["Not reported", { ...SG, f: { st: "notlisted" } }],
+    "stouch-busy": ["Another app holds the channel", { ...SG, f: { st: "busy" } }], "stouch-bad": ["Value not readable", { ...SG, f: { st: "bad" } }], "stouch-notlisted": ["Not reported", { ...SG, f: { st: "notlisted" } }], "stouch-limited": ["Only a limited touch setting reported", { ...SG, f: { st: "limited" } }],
     "stouch-earlier": ["Values from an earlier link", { ...SG, f: { st: "earlier" } }], "stouch-nc": ["Not connected", { ...SG, f: { "conn.walk": "down" } }], "stouch-page": ["The v2 earbuds' page", { view: "device", dev: "walk" }] },
   "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
     .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-out-left", ["Left earbud out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "left" } }]], ["ear-out-both", ["Both earbuds out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "both" } }]], ["ear-idle", ["Earbud out, nothing playing", { ...G, sub: "f-ear", f: { ear: "idle" } }]], ["ear-toast-left", ["Notification: left earbud", { view: "home", f: { toast: "pausedleft" } }]], ["ear-toast-both", ["Notification: both earbuds", { view: "home", f: { toast: "pausedboth" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),

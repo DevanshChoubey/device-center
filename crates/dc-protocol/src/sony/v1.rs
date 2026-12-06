@@ -11,7 +11,7 @@ use thiserror::Error;
 
 use super::frame::MessageType;
 use super::guard::{Dialect, Refusal, check};
-use crate::model::SonyCaps;
+use crate::model::{NcCycle, SonyCaps, TouchFunction};
 
 /// Highest ambient-sound level the device accepts.
 pub(super) const MAX_AMBIENT_LEVEL: u8 = 20;
@@ -428,6 +428,19 @@ impl EqPreset {
     }
 }
 
+/// Refuses a touch sensor function this table does not name: it is never sent.
+fn check_touch(left: TouchFunction, right: TouchFunction) -> Result<(), MessageError> {
+    for function in [left, right] {
+        if let TouchFunction::Unknown(raw) = function {
+            return Err(MessageError::OutOfRange {
+                what: "touch sensor function",
+                raw,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// A request to the device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
@@ -485,6 +498,19 @@ pub enum Request {
     SetVoiceNotifications(bool),
     /// Ask for the list of paired hosts (command 2).
     PairedHosts,
+    /// Ask what each earbud's touch sensor does (protocol v2).
+    TouchFunctions,
+    /// Set both earbuds' touch sensor functions in one message (protocol v2).
+    SetTouchFunctions {
+        /// The left earbud's function.
+        left: TouchFunction,
+        /// The right earbud's function.
+        right: TouchFunction,
+    },
+    /// Ask which modes the noise control steps through (protocol v2).
+    NcCycle,
+    /// Set the modes the noise control steps through (protocol v2).
+    SetNcCycle(NcCycle),
 }
 
 impl Request {
@@ -540,10 +566,20 @@ impl Request {
             | Request::VoiceNotifications
             | Request::SetVoiceNotifications(_)
             | Request::PairedHosts
+            | Request::TouchFunctions
+            | Request::NcCycle
+            | Request::SetNcCycle(
+                NcCycle::NcAmbientOff | NcCycle::NcAmbient | NcCycle::NcOff | NcCycle::AmbientOff,
+            )
             | Request::SetAutoPowerOff(
                 AutoPowerOff::Off | AutoPowerOff::WhenTakenOff | AutoPowerOff::After(_),
             ) => Ok(()),
             Request::SetEqPreset(preset) => check_preset(*preset),
+            Request::SetTouchFunctions { left, right } => check_touch(*left, *right),
+            Request::SetNcCycle(NcCycle::Unknown(raw)) => Err(MessageError::OutOfRange {
+                what: "noise control cycle",
+                raw: *raw,
+            }),
             Request::SetSpeakToChatConfig(config) => {
                 if let Speak2ChatSensitivity::Unknown(raw) = config.sensitivity {
                     return Err(MessageError::OutOfRange {
@@ -644,6 +680,16 @@ impl Request {
                 vec![OP_SET_VOICE_NOTIFICATIONS, 0x01, 0x01, u8::from(*on)]
             }
             Request::PairedHosts => vec![OP_GET_PAIRED_HOSTS, PAIRED_HOSTS_LIST],
+            // Upstream reads and sets these on protocol v2 only (`sonySocketV2.js`); its v1
+            // socket has neither, although some v1 models carry `touchSensorSingle`.
+            Request::TouchFunctions
+            | Request::SetTouchFunctions { .. }
+            | Request::NcCycle
+            | Request::SetNcCycle(_) => {
+                return Err(MessageError::NotPorted {
+                    what: "touch controls are read and set on protocol v2 only",
+                });
+            }
         })
     }
 
@@ -673,7 +719,11 @@ impl Request {
             | Request::AutoPowerOff
             | Request::SetAutoPowerOff(_)
             | Request::Dsee
-            | Request::SetDsee(_) => MessageType::Command1,
+            | Request::SetDsee(_)
+            | Request::TouchFunctions
+            | Request::SetTouchFunctions { .. }
+            | Request::NcCycle
+            | Request::SetNcCycle(_) => MessageType::Command1,
         }
     }
 }
@@ -919,6 +969,22 @@ pub enum Message {
     PairedHosts {
         /// The hosts, in the order the device lists them.
         hosts: Vec<PairedHostRaw>,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// What each earbud's touch sensor does (protocol v2).
+    TouchFunctions {
+        /// The left earbud's function.
+        left: TouchFunction,
+        /// The right earbud's function.
+        right: TouchFunction,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// The modes the noise control steps through (protocol v2).
+    NcCycle {
+        /// The cycle.
+        cycle: NcCycle,
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },

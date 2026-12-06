@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::model::SonyCaps;
+use crate::model::{NcCycle, SonyCaps, TouchFunction};
 use crate::sony::frame::{Frame, FrameError, encode};
 use crate::sony::v1::{
     self, AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MessageError, NcAsmSetting,
     PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
-use crate::sony::v2::{self, Context};
+use crate::sony::v2::{self, Context, TouchListing};
 use crate::wire::Source;
 
 mod never_sent;
@@ -217,6 +217,10 @@ kinds!(
     VoiceNotifications,
     SetVoiceNotifications,
     PairedHosts,
+    TouchFunctions,
+    SetTouchFunctions,
+    NcCycle,
+    SetNcCycle,
 );
 
 fn kind_of(request: &Request) -> Kind {
@@ -244,6 +248,10 @@ fn kind_of(request: &Request) -> Kind {
         Request::VoiceNotifications => Kind::VoiceNotifications,
         Request::SetVoiceNotifications(_) => Kind::SetVoiceNotifications,
         Request::PairedHosts => Kind::PairedHosts,
+        Request::TouchFunctions => Kind::TouchFunctions,
+        Request::SetTouchFunctions { .. } => Kind::SetTouchFunctions,
+        Request::NcCycle => Kind::NcCycle,
+        Request::SetNcCycle(_) => Kind::SetNcCycle,
     }
 }
 
@@ -261,6 +269,15 @@ const PRESETS: [EqPreset; 13] = [
     EqPreset::Custom1,
     EqPreset::Custom2,
     EqPreset::Unknown(0x77),
+];
+
+const TOUCH: [TouchFunction; 6] = [
+    TouchFunction::NoiseControl,
+    TouchFunction::NoiseControlQuickAccess,
+    TouchFunction::Volume,
+    TouchFunction::Playback,
+    TouchFunction::Nothing,
+    TouchFunction::Unknown(0x47),
 ];
 
 fn bools(make: fn(bool) -> Request) -> Vec<Request> {
@@ -367,6 +384,27 @@ fn values_of(kind: Kind) -> Vec<Request> {
         Kind::VoiceNotifications => vec![Request::VoiceNotifications],
         Kind::SetVoiceNotifications => bools(Request::SetVoiceNotifications),
         Kind::PairedHosts => vec![Request::PairedHosts],
+        Kind::TouchFunctions => vec![Request::TouchFunctions],
+        Kind::SetTouchFunctions => {
+            let mut all = Vec::new();
+            for left in TOUCH {
+                for right in TOUCH {
+                    all.push(Request::SetTouchFunctions { left, right });
+                }
+            }
+            all
+        }
+        Kind::NcCycle => vec![Request::NcCycle],
+        Kind::SetNcCycle => [
+            NcCycle::NcAmbientOff,
+            NcCycle::NcAmbient,
+            NcCycle::NcOff,
+            NcCycle::AmbientOff,
+            NcCycle::Unknown(0x09),
+        ]
+        .into_iter()
+        .map(Request::SetNcCycle)
+        .collect(),
     }
 }
 
@@ -390,6 +428,15 @@ fn caps_variants() -> Vec<SonyCaps> {
                 ambient_sound_control: true,
                 wind_noise_reduction: wind,
                 auto_power_off_by_time: by_time,
+                ..SonyCaps::NONE
+            });
+            // Every touch sensor function and the noise control cycle, so their requests build.
+            all.push(SonyCaps {
+                ambient_sound_control: true,
+                wind_noise_reduction: wind,
+                auto_power_off_by_time: by_time,
+                touch_functions: &TOUCH,
+                nc_cycle: true,
                 ..SonyCaps::NONE
             });
         }
@@ -424,6 +471,10 @@ fn reachable_contexts() -> Vec<Context> {
         let mut c = base.clone();
         c.connection_type = l.connection_type;
         all.push(c);
+        let mut c = base.clone();
+        c.touch = l.touch;
+        c.nc_cycle = l.nc_cycle;
+        all.push(c);
     }
     all
 }
@@ -438,6 +489,8 @@ fn context_variants() -> Vec<Context> {
         eq_inquiry: 0x00,
         asm_type: Some(0x15),
         connection_type: 0x02,
+        touch: TouchListing::Listed,
+        nc_cycle: true,
     };
     let mut all = vec![Context::default(), base.clone()];
     for b in 0..=u8::MAX {
