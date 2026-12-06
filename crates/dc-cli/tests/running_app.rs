@@ -82,6 +82,39 @@ impl Env {
         manager
     }
 
+    /// An app whose settings file kept its one recorded device as the headphones used last, and
+    /// whose manager has connected nothing this run.
+    fn start_app_keeping(&self, recording: &str) -> DeviceManager {
+        let transport = testing::recorded(recording, ReplayOptions::default()).unwrap();
+        let config = ManagerConfig::new([0; 32]);
+        let manager =
+            DeviceManager::start(transport, Clock::system(), Arc::new(|| {}), config).unwrap();
+        manager.listed().wait().unwrap();
+        let kept = manager.devices().first().unwrap().id;
+        match claim_in(self.0.path()) {
+            Claim::Only(listener) => {
+                manager.serve_with(listener, Arc::new(drop), Arc::new(move || Some(kept)));
+            }
+            other @ (Claim::AnotherRuns | Claim::NoPlace(_)) => panic!("{other:?}"),
+        }
+        manager
+    }
+
+    /// `dcx` with this computer's sound system out of reach (test seam).
+    fn run_without_sound(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = self
+            .dcx(args)
+            .env("DC_TEST_NO_SYSTEM_SOUND", "1")
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (status.code(), text(stdout), text(stderr))
+    }
+
     /// A socket where the app's would be.
     fn socket(&self) -> UnixListener {
         let dir = self.0.path().join("device-center");
@@ -207,4 +240,42 @@ fn watch_ends_when_the_app_closes() {
     assert_eq!(ended.status.code(), Some(1));
     let err = String::from_utf8(ended.stderr).unwrap();
     assert_eq!(err, "Device Center was closed. Try again.\n");
+}
+
+// derived-doc: coordinator ruling 2026-12-06 (dcx shortcut): with sound going nowhere known,
+// Connect uses the running app's choice, `last_headphones(manager.last_connected, kept)`; here the
+// manager has none and the settings file kept the headphones, which are connected, so they are
+// disconnected once the system reports it.
+#[test]
+fn shortcut_connect_uses_the_headphones_the_app_kept() {
+    let env = Env::new();
+    let app = env.start_app_keeping(INIT);
+    assert_eq!(app.last_connected(), None);
+    let (code, out, err) = env.run_without_sound(&["shortcut", "connect"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert_eq!(out, "Studio Cans disconnected. Confirmed by the system.\n");
+}
+
+#[test]
+fn shortcut_connect_changes_nothing_when_the_app_kept_no_headphones() {
+    let env = Env::new();
+    let _app = env.start_app(INIT);
+    let (code, out, err) = env.run_without_sound(&["shortcut", "connect"]);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(
+        err,
+        "No headphones to connect. Connect your headphones once in Device Center, and this \
+         command connects them next time while Device Center is running. Nothing changed.\n"
+    );
+}
+
+#[test]
+fn without_an_app_shortcut_connect_has_no_headphones_to_connect() {
+    let env = Env::new();
+    let recording = env.0.path().join("init.txt");
+    std::fs::write(&recording, INIT).unwrap();
+    let recording = recording.to_str().unwrap();
+    let (code, out, err) = env.run(&["--replay", recording, "shortcut", "connect"]);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert!(err.starts_with("No headphones to connect."), "{err}");
 }
