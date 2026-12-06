@@ -8,6 +8,7 @@
 //! One session task drives each connected device and publishes its snapshot; a write counts as
 //! applied only when the device confirms it (rule A5).
 
+mod address;
 pub mod airpods;
 pub mod alerts;
 mod bose_snapshot;
@@ -56,6 +57,7 @@ pub mod frames;
 mod galaxy_snapshot;
 mod gfps_snapshot;
 mod headphones;
+mod hosts;
 pub mod json;
 mod manager;
 pub mod nothing;
@@ -95,6 +97,7 @@ pub const LOG_TARGETS: &[&str] = &[
     "dc_cli",
 ];
 
+pub use address::BluetoothAddress;
 pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use console::attach_parent_console;
 /// The reason of [`ApiError::NotSupported`] when Windows refuses to connect or disconnect a device
@@ -104,6 +107,7 @@ pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
 pub use headphones::{is_audio, last_headphones};
+pub use hosts::lists_paired_hosts;
 pub use manager::{
     DEFAULT_BACKOFF_MS, DeviceManager, EVENTS_CLOSED_HINT, LinkChange, ManagerConfig,
     REFUSAL_RETRY_HINT, SYSTEM_START_TIMEOUT,

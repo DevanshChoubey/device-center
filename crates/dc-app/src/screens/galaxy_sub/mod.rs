@@ -101,12 +101,12 @@ fn link_banner_of(
     match link {
         LinkView::Earlier { .. } => {
             let text = fresh_line(&link, &now, false);
-            banner(ui, BannerKind::Warn, &text.text, "", svgs, pal);
+            banner(ui, BannerKind::Warn, "", &text.text, svgs, pal);
         }
         LinkView::Live { .. } | LinkView::Snapshot { .. } => {
             if let Some(since) = stale_since(page, device) {
                 let text = format!("Values from {}", day_time(since, &now));
-                banner(ui, BannerKind::Warn, &text, "", svgs, pal);
+                banner(ui, BannerKind::Warn, "", &text, svgs, pal);
             }
         }
         LinkView::Lost { .. }

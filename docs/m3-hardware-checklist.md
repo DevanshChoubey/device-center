@@ -187,6 +187,18 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   listening mode): the XM4's mode must not change, and the row says Ctrl Alt N is already set
   for another shortcut. Then "Change…" beside Next listening mode and press Ctrl Alt N again:
   nothing changes and the row keeps Ctrl Alt N.
+- **W-17 Connected devices and Address** (feature 6, G123). Connect the XM4 to this computer
+  and to a phone, then open More › Connection. (1) "Connected devices" lists the hosts by the
+  names the XM4 reports (the names its own app shows), each tagged Playing, Connected or Not
+  connected as the headphones say; play music on the phone: Playing moves to it once the
+  headphones report the change (record how long that takes, and whether it ever does). No host is called "This computer". (2)
+  Disconnect the XM4 (the Disconnect row on its page), open Connection again: the group is one
+  row, "Not connected, so the list is not known.", with a dash. (3) Address: "Hidden", "Shown
+  only on request". Click Show: the address appears at once, with Hide and the line "Hidden
+  again when you leave this page. Device Center never writes it to its log."; it must equal the
+  one in the redaction check above. Click Hide; Show again; go back to the device page and open
+  Connection: it is hidden again. Steps (3) work connected or not. (4) Run the redaction
+  search over `dcx --log debug status <id>` taken while the address is shown: no match.
 - **W-18 `dcx shortcut`** (`pending`: the whole row; that `dcx`, a console process, reads Core
   Audio's default output and mutes the headset microphone as the app does). With the XM4 connected
   and playing and the app running, in PowerShell (`echo $LASTEXITCODE` after each):
@@ -250,6 +262,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
 - **M-16 L2CAP and GATT devices** (optional). As W-13, with the macOS texts "L2CAP devices are
   not supported on macOS yet" and "Bluetooth LE (GATT) devices are not supported on macOS yet".
 - **M-17 Sound codec** (feature 5). As W-15.
+- **M-19 Connected devices and Address** (feature 6). As W-17.
 - **M-11 Forget.** In the app, Forget › confirm. Expect the message "macOS does not let apps
   unpair a device; remove it in System Settings > Bluetooth". The pairing stays.
 - **M-12 Identity facts (cold SDP cache).** With the XM4 connected: `dcx list` shows its UUIDs and
@@ -334,6 +347,8 @@ Needs no headphones for L-1 and L-2. Use `bluetoothctl` for the power changes.
   names them. Then as W-16 (1) to (4). Quit and start the app: record whether the rows still
   show the keys and whether they work, and whether Settings says the desktop may forget them.
   On a desktop without the portal, Settings says this desktop does not offer global shortcuts.
+- **L-6 Connected devices and Address** (feature 6). As W-17; the address must equal the one
+  `bluetoothctl devices` lists for the XM4.
 - **L-7 `dcx shortcut` on a desktop without the portal** (`pending`: the whole row; that `dcx`
   reads PipeWire's default sink and changes the microphone through WirePlumber as the app does). On
   a desktop that does not offer `GlobalShortcuts` (for example Xfce, or GNOME before 48), with the

@@ -1,7 +1,8 @@
-//! The Connection page's "Sound codec" group (feature 5; design/mock/index.html `pageFConn`,
-//! approved 2026-12-05, and G121). The view model is `view::connection::codec_page`; this draws
-//! it and turns a click on a chip or on "Try again" into an [`Intent::SwitchCodec`]. The sound
-//! system confirms: a chip turns on only once its answer reads it back.
+//! The Connection page (features 5 and 6; design/mock/index.html `pageFConn`, approved
+//! 2026-12-05, G121 and G123): "Connected devices" (the `devices` module), "Sound codec" and "Address",
+//! in that order. The codec's view model is `view::connection::codec_page`; this draws it and
+//! turns a click on a chip or on "Try again" into an [`Intent::SwitchCodec`]. The sound system
+//! confirms: a chip turns on only once its answer reads it back.
 
 use dc_api::DeviceSnapshot;
 use dc_api::desktop::codec::Offer;
@@ -21,6 +22,8 @@ use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row, row_with};
 use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
+mod devices;
+
 /// The share of the row the chips may take.
 const CHIPS_SHARE: f32 = 0.5;
 
@@ -32,6 +35,8 @@ pub fn show(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
+    let hosts = core.devices_page(device);
+    devices::devices(ui, &hosts.devices, svgs, pal);
     let page = core.codec_page(device);
     // `--tone`: the device's colour, as on its page.
     let tone = crate::view::headphones::hero_tone(core.devices(), device);
@@ -86,7 +91,10 @@ pub fn show(
     if let Some(note) = page.note {
         footnote_of(ui, note, pal);
     }
-    click.map(|to| Intent::SwitchCodec(device.id, to))
+    let address = devices::address(ui, device.id, hosts.address, svgs, pal);
+    click
+        .map(|to| Intent::SwitchCodec(device.id, to))
+        .or(address)
 }
 
 /// The Codec row with a value or a dash: nothing can be changed.

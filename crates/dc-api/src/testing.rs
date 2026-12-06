@@ -862,3 +862,11 @@ pub(crate) fn system_bluetooth_withheld() -> Option<TransportError> {
         ))
     })
 }
+
+/// A [`BluetoothAddress`](crate::BluetoothAddress) made from its six bytes, for a front end's
+/// tests of a page that shows one (the manager is the only other source,
+/// [`DeviceManager::address`](crate::DeviceManager::address)). Use fictional addresses (`02:00:00:xx:xx:xx`, rule E8).
+#[must_use]
+pub fn address(bytes: [u8; 6]) -> crate::BluetoothAddress {
+    crate::BluetoothAddress::new(dc_transport::BtAddr(bytes))
+}

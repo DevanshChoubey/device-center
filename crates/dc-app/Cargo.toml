@@ -47,6 +47,8 @@ dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake", "test-s
 dc-app = { path = ".", features = ["test-seams"] }
 egui_kittest = { version = "0.36", features = ["eframe"] }
 tempfile = "3"
+# The Connection page test captures the log to prove a shown address never reaches it (G123).
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
 # Tests drive the manager on a paused current-thread runtime.
 tokio = { version = "1", default-features = false, features = ["sync", "rt", "time", "test-util"] }
 

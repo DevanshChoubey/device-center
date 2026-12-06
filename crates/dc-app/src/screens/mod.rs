@@ -135,6 +135,11 @@ pub enum Intent {
     SetMic(DeviceId, crate::view::microphone::Control, bool),
     /// Switch the codec of a headset (a chip, or "Try again"): the sound system confirms.
     SwitchCodec(DeviceId, dc_api::desktop::codec::Offer),
+    /// "Show" on a device's Address row: the address is shown at once, until its page is left
+    /// (G123 (c)).
+    ShowAddress(DeviceId),
+    /// "Hide" on the Address row.
+    HideAddress,
     /// Something on the Add a device page; the shell forwards it to the flow.
     Add(crate::add::AddIntent),
     /// Open the system's Bluetooth settings (the "Open Bluetooth settings" button of a card or

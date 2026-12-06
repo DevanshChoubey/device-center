@@ -107,6 +107,10 @@ fn apply_link(ui: &Ui, core: &mut AppCore, id: DeviceId, connect: bool) -> Optio
 }
 
 /// Applies what a screen or dialog asked for; returns the page it asks for, if it asks for one.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one short arm per intent, each a call into the core; splitting it would scatter them"
+)]
 fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> Option<Route> {
     match intent {
         Some(Intent::Go(route)) => Some(route),
@@ -161,6 +165,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
         }
         Some(Intent::SwitchCodec(device, to)) => {
             core.switch_codec(device, to);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::ShowAddress(id)) => {
+            core.show_address(id);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::HideAddress) => {
+            core.hide_address();
             ui.ctx().request_repaint();
             None
         }
