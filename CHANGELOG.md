@@ -3,7 +3,7 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.9
 
 ### Fixed
 
