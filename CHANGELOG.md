@@ -3,7 +3,14 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.10
+
+### Fixed
+
+- macOS: connected Galaxy Buds Pro were not listed. macOS can store a device's service class list
+  as a single entry rather than a list, and only lists were read, so the buds were not recognised.
+  Both forms are read now (found on the maintainer's Mac with 0.1.9; the fix is not yet checked
+  on that Mac).
 
 ### Added
 
