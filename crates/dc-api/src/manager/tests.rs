@@ -361,3 +361,47 @@ async fn adapter_off_keeps_a_refusal_once_events_are_closed() {
         LinkState::NotConnected { last_seen: Some(_) }
     ));
 }
+
+// derived-doc: gap G123 (c), approved by the coordinator 2026-12-06: the Connection page asks for
+// the address the system lists the device under, on request. 02:00:00:00:00:01 is the fictional
+// address this test pairs (rule E8). An id that is not listed is refused.
+#[tokio::test]
+async fn address_answers_the_listed_address_on_request_only() {
+    let device = dc_transport::PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 1]),
+        name: Some("Studio Cans".to_owned()),
+        // derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', c7d169b
+        modalias: Some("bluetooth:v054Cp0D58d0C00".to_owned()),
+        uuids: vec![dc_protocol::model::SONY_V1_UUID],
+        connected: false,
+        identity_known: true,
+    };
+    let transport = Arc::new(dc_transport::RecordedTransport::new(
+        device,
+        dc_transport::parse("").unwrap(),
+    ));
+    let (manager, _task) = DeviceManager::build(
+        Handle::current(),
+        transport,
+        Clock::system(),
+        Arc::new(|| {}),
+        ManagerConfig::new([0; 32]),
+    );
+    let mut supervisors = JoinSet::new();
+    relist(&manager.shared, &mut supervisors, false, true)
+        .await
+        .unwrap();
+    let id = manager.devices()[0].id;
+    let address = manager.address(&id).unwrap();
+    assert_eq!(address.text(), "02:00:00:00:00:01");
+    // Not in the snapshot: neither its Debug output nor its JSON holds it.
+    let snapshot = &manager.devices()[0];
+    assert!(!format!("{snapshot:?}").contains("02:00:00:00:00:01"));
+    assert!(!crate::json::device(snapshot).contains("02:00:00:00:00:01"));
+    let other = crate::device_id::device_id(&[0; 32], BtAddr([2, 0, 0, 0, 0, 9]));
+    assert!(matches!(
+        manager.address(&other),
+        Err(ApiError::DeviceUnknown)
+    ));
+    supervisors.abort_all();
+}

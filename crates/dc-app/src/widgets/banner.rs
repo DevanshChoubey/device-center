@@ -25,8 +25,8 @@ pub enum BannerKind {
     Err,
 }
 
-/// Draws a banner: `bold` in weight 600, a space, then `rest`. A banner with buttons uses
-/// [`banner_with_actions`].
+/// Draws a banner: `bold` in weight 600, a space, then `rest`; with `bold` empty, `rest` alone in
+/// the regular weight. A banner with buttons uses [`banner_with_actions`].
 pub fn banner(
     ui: &mut Ui,
     kind: BannerKind,
@@ -144,8 +144,10 @@ pub fn banner_with_actions(
     let text_x = inset + BANNER_ICON + BANNER_GAP;
     let mut job = LayoutJob::default();
     job.append(bold, 0.0, text::format(BANNER_BOLD, pal.text));
-    let tail = if rest.is_empty() {
-        String::new()
+    // A banner with no bold lead is all regular text (G40 (h)'s line, design/mock/index.html
+    // `devices-earlier`): no space before it.
+    let tail = if rest.is_empty() || bold.is_empty() {
+        rest.to_owned()
     } else {
         format!(" {rest}")
     };

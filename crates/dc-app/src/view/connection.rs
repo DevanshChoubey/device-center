@@ -7,8 +7,7 @@
 //! switch waits ("Waiting for the sound system to switch to …"), and after one it did not
 //! confirm, the codec it reads after the failure stays with a red line and "Try again".
 //!
-//! The page's "Connected devices" group (New features 3) and its "Address" group are not drawn
-//! yet (G121 (b)).
+//! The page's "Connected devices" and "Address" groups are [`devices`] (G123).
 
 use std::borrow::Cow;
 
@@ -232,6 +231,8 @@ pub fn row_sub(device: &DeviceSnapshot, state: CodecState<'_>) -> Cow<'static, s
         },
     }
 }
+
+pub mod devices;
 
 #[cfg(test)]
 mod tests;

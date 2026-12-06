@@ -483,6 +483,16 @@ impl Rig {
         texts.pop().and_then(|n| n.accesskit_node().description())
     }
 
+    /// The lines under every plain text with this label that has one: a group's title has
+    /// none, so a group whose one row has the group's title gives that row's line.
+    pub fn subs_of(&self, title: &str) -> Vec<String> {
+        self.harness
+            .query_all_by_label(title)
+            .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Label)
+            .filter_map(|n| n.accesskit_node().description())
+            .collect()
+    }
+
     /// The top edge of the plain text with this label (a row's title, beside a switch of the
     /// same name).
     ///
@@ -1665,6 +1675,9 @@ pub fn all_state_ids() -> Vec<String> {
 pub struct Painted {
     /// Every text, in paint order (a banner is one text: its bold lead, a space, the rest).
     pub texts: Vec<String>,
+    /// The format (font, weight, colour) of each text's non-empty runs, in the order of
+    /// [`Painted::texts`].
+    pub fonts: Vec<Vec<egui::TextFormat>>,
     /// The fill of every rectangle.
     pub fills: Vec<egui::Color32>,
     /// The palette the page was drawn with.
@@ -1683,6 +1696,15 @@ impl Painted {
         self.texts.iter().any(|t| t == want)
     }
 
+    /// The formats of the runs of the text equal to `want`, if it was painted.
+    pub fn fonts_of(&self, want: &str) -> Option<&[egui::TextFormat]> {
+        self.texts
+            .iter()
+            .position(|t| t == want)
+            .and_then(|i| self.fonts.get(i))
+            .map(Vec::as_slice)
+    }
+
     /// Whether a `.banner.warn` is on the page: a rectangle with its fill
     /// (design/mock/index.html:248, the orange tint over the surface).
     pub fn has_warn_banner(&self) -> bool {
@@ -1695,28 +1717,48 @@ impl Painted {
     }
 }
 
+/// The formats of each text's runs.
+type Fonts = Vec<Vec<egui::TextFormat>>;
+/// Collects every text, its run formats and every rectangle fill of `shape`.
+fn walk(
+    shape: &egui::Shape,
+    texts: &mut Vec<String>,
+    fonts: &mut Fonts,
+    fills: &mut Vec<egui::Color32>,
+) {
+    match shape {
+        egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fonts, fills)),
+        egui::Shape::Text(t) => {
+            texts.push(t.galley.text().to_owned());
+            fonts.push(
+                t.galley
+                    .job
+                    .sections
+                    .iter()
+                    .filter(|sec| !sec.byte_range.is_empty())
+                    .map(|sec| sec.format.clone())
+                    .collect(),
+            );
+        }
+        egui::Shape::Rect(r) => fills.push(r.fill),
+        egui::Shape::Noop
+        | egui::Shape::Circle(_)
+        | egui::Shape::Ellipse(_)
+        | egui::Shape::LineSegment { .. }
+        | egui::Shape::Path(_)
+        | egui::Shape::Mesh(_)
+        | egui::Shape::QuadraticBezier(_)
+        | egui::Shape::CubicBezier(_)
+        | egui::Shape::Callback(_) => {}
+    }
+}
+
 /// Draws one frame of `draw` on a bare context at 700 x 1200 points, in `theme`, and returns what
 /// it painted. A new helper: it does not touch the rig's own `painted_texts`.
 pub fn painted_screen(
     theme: ThemeMode,
     mut draw: impl FnMut(&mut egui::Ui, &mut dc_app::paint::svg::Svgs, &dc_app::theme::tokens::Palette),
 ) -> Painted {
-    fn walk(shape: &egui::Shape, texts: &mut Vec<String>, fills: &mut Vec<egui::Color32>) {
-        match shape {
-            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, texts, fills)),
-            egui::Shape::Text(t) => texts.push(t.galley.text().to_owned()),
-            egui::Shape::Rect(r) => fills.push(r.fill),
-            egui::Shape::Noop
-            | egui::Shape::Circle(_)
-            | egui::Shape::Ellipse(_)
-            | egui::Shape::LineSegment { .. }
-            | egui::Shape::Path(_)
-            | egui::Shape::Mesh(_)
-            | egui::Shape::QuadraticBezier(_)
-            | egui::Shape::CubicBezier(_)
-            | egui::Shape::Callback(_) => {}
-        }
-    }
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     dc_app::theme::fonts::install(&ctx);
@@ -1751,9 +1793,9 @@ pub fn painted_screen(
             .values()
             .any(|v| v.repaint_delay != std::time::Duration::MAX);
     }
-    let (mut texts, mut fills) = (Vec::new(), Vec::new());
+    let (mut texts, mut fonts, mut fills) = (Vec::new(), Vec::new(), Vec::new());
     for clipped in &output.shapes {
-        walk(&clipped.shape, &mut texts, &mut fills);
+        walk(&clipped.shape, &mut texts, &mut fonts, &mut fills);
     }
     let labels = output
         .platform_output
@@ -1764,6 +1806,7 @@ pub fn painted_screen(
         .collect();
     Painted {
         texts,
+        fonts,
         fills,
         pal,
         labels,
@@ -1790,8 +1833,8 @@ fn before(now: Timestamp, minutes: i64) -> Timestamp {
     )
 }
 
-/// `base` as a snapshot whose drawn readings come from different drops, and whose undrawn readings
-/// (`paired_hosts`, `voice_notifications`) are newer than all of them. Every value is stale. The
+/// `base` as a snapshot whose drawn readings come from different drops, and whose readings no Sony
+/// page but Connection draws (`paired_hosts`, `voice_notifications`) are newer than all of them. Every value is stale. The
 /// times, before `now`: batteries, listening mode and firmware 32 min (14:00 at the rig's 14:32),
 /// equalizer 27 (14:05), DSEE 22 (14:10), auto power off 17 (14:15), pause when taken off 14
 /// (14:18; the Controls page draws it with Speak-to-Chat, so its banner still names the newer
