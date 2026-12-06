@@ -145,6 +145,16 @@ fn a_change_the_earbuds_never_confirm_says_what_is_still_on() {
     );
     assert!(rig.has("Try again"));
     assert_eq!(rig.selected("Left earbud: Noise control"), Some(true));
+    // "Try again" sends the value asked for again; this time the earbuds confirm it (at 14:28:40,
+    // as in headphones.rs's retry: the unanswered read-back is no longer owed).
+    rig.at("14:28:40");
+    rig.click("Try again");
+    rig.advance_ms(5);
+    assert!(connected(&rig), "the retry was not the SET the fixture has");
+    assert!(rig.has(WAITING));
+    rig.at("14:28:41");
+    assert_eq!(rig.selected("Left earbud: Volume"), Some(true));
+    assert!(!rig.has("Try again"));
 }
 
 // stouch-cycle-wait, then confirmed.
@@ -184,7 +194,9 @@ fn an_unrecognised_function_locks_the_other_earbud() {
 }
 
 // The ruling of 2026-12-06 (stouch-limited): a WF-1000XM5 whose function list names only 0xFE
-// shows the model wording on both rows and on the More row, with no value and no chips.
+// shows the model wording on both rows and on the More row, with no value and no chips. (The
+// mock draws the scene on its LinkBuds S, which also has the cycle group; the WF-1000XM5 has
+// none, so the page here is the Touch sensor group alone.)
 #[test]
 fn a_device_that_lists_only_the_limited_setting_gets_the_model_wording() {
     const LIMITED: &str = "Device Center does not read touch controls on this model.";
@@ -247,21 +259,55 @@ fn not_connected_shows_no_value() {
     assert!(!page.has("Noise cancelling, Off"));
 }
 
-// stouch-earlier: a connected link over old values: the sub page's "values from" banner.
+// stouch-earlier (G40 (h)): on a connected link, readings still from an earlier one are dated
+// with the sub page's banner, from the readings this page draws (`drawn_freshness`), and shown.
+// The whole-device "Connected · values from …" form needs every reading of the device old; it is
+// the shared sub page code's (tests/sub.rs).
 #[test]
 fn values_from_an_earlier_link_are_dated() {
     let rig = touch_page(BASE);
     let mut device = rig.device().clone();
-    let at = rig.core().now().0;
-    if let Reading::Value { freshness, .. } = &mut device.touch_functions {
+    // The link came up now; the values are from one that dropped a minute before.
+    let now = rig.core().now().0;
+    device.link = LinkState::Connected { since: now };
+    let at = dc_core::Timestamp::from_millis(now.as_millis() - 60_000);
+    for freshness in [
+        match &mut device.touch_functions {
+            Reading::Value { freshness, .. } => Some(freshness),
+            Reading::Unsupported { .. } | Reading::Error(_) => None,
+        },
+        match &mut device.nc_cycle {
+            Reading::Value { freshness, .. } => Some(freshness),
+            Reading::Unsupported { .. } | Reading::Error(_) => None,
+        },
+    ]
+    .into_iter()
+    .flatten()
+    {
         *freshness = Freshness::Stale { since: at };
     }
     let page = rig.painted_page(&device, SubPage::SonyTouch);
     assert!(
-        page.labels.iter().any(|t| t.starts_with("Values from ")),
+        page.labels.iter().any(|t| t == "Values from 14:27"),
         "{:?}",
         page.labels
     );
+    assert!(page.has("Volume"), "the values are shown");
+}
+
+// stouch-reading: a first read in flight: each row's value is a skeleton.
+#[test]
+fn a_read_in_flight_draws_skeletons() {
+    let rig = touch_page(BASE);
+    let mut device = rig.device().clone();
+    device.link = LinkState::Connected {
+        since: rig.core().now().0,
+    };
+    device.touch_functions = Reading::Error(dc_core::ReadError::NotReadYet);
+    device.nc_cycle = Reading::Error(dc_core::ReadError::NotReadYet);
+    let page = rig.painted_page(&device, SubPage::SonyTouch);
+    assert_eq!(page.skeletons, 3, "left, right and the cycle");
+    assert!(!page.has(TOUCH_NOTE));
 }
 
 // Only a device whose page lists it opens it: any other goes back to its device page.

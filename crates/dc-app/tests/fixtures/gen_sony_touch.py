@@ -63,12 +63,12 @@ def base(t1):
     return out
 
 
-def write(set_payload, get_payload, reply):
-    """A write at 1000 (14:28:01), the device's ack, our read-back GET and its reply (`None`: the
-    device never answers it, as in xm4_mock_write_pause_never_derived.txt)."""
-    ls = [line(1000, 'out', set_payload), line(1010, 'in'), line(1010, 'out', get_payload),
-          line(1020, 'in')]
-    return ls + ([] if reply is None else [line(1030, 'in', reply), line(1030, 'out')])
+def write(set_payload, get_payload, reply, t=1000):
+    """A write at t (1000 is 14:28:01), the device's ack, our read-back GET and its reply
+    (`None`: the device never answers it, as in xm4_mock_write_pause_never_derived.txt)."""
+    ls = [line(t, 'out', set_payload), line(t + 10, 'in'), line(t + 10, 'out', get_payload),
+          line(t + 20, 'in')]
+    return ls + ([] if reply is None else [line(t + 30, 'in', reply), line(t + 30, 'out')])
 
 
 def insert_after(lines, t, d, ack, new):
@@ -110,8 +110,10 @@ FIXTURES = {
         'LinkBuds S', WALK + '; at 1000 a write of left 10 (volume), right 20, confirmed by the read-back',
         walk(0x00, 0x20, 0x02) + write([0xF8, 0x03, 0x02, 0x10, 0x20], [0xF6, 0x03], [0xF7, 0x03, 0x02, 0x10, 0x20])),
     'sony_v2_walk_touch_never_derived.txt': (
-        'LinkBuds S', WALK + '; at 1000 a write of left 10 (volume), right 20, acknowledged, and a read-back GET the device acknowledges and never answers',
-        walk(0x00, 0x20, 0x02) + write([0xF8, 0x03, 0x02, 0x10, 0x20], [0xF6, 0x03], None)),
+        'LinkBuds S', WALK + '; at 1000 a write of left 10 (volume), right 20, acknowledged, and a read-back GET the '
+        'device acknowledges and never answers; at 40000 (14:28:40, "Try again", after the unanswered read-back is no longer owed, as in xm4_mock_write_retry_derived.txt) the same write, confirmed by the read-back',
+        walk(0x00, 0x20, 0x02) + write([0xF8, 0x03, 0x02, 0x10, 0x20], [0xF6, 0x03], None)
+        + write([0xF8, 0x03, 0x02, 0x10, 0x20], [0xF6, 0x03], [0xF7, 0x03, 0x02, 0x10, 0x20], t=40000)),
     'sony_v2_walk_touch_unrec_derived.txt': (
         'LinkBuds S', 'T1 list 29 22 51 68 F3 69; left 00 (noise control), right 47 (not in ButtonModes), cycle 02',
         walk(0x00, 0x47, 0x02)),

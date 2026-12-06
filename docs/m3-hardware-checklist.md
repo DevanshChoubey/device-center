@@ -229,7 +229,8 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   page is open: the right earbud's chip follows once the device confirms. Put it back.
   (6) Disconnect: every row says "Not connected", with "Changes are off while not connected."
   (7) If a group says "{name} did not report this setting." or "Device Center does not read touch
-  controls on this model.", record it with `dcx --log debug status <id>` (the T1 list).
+  controls on this model.", record it with the touch lines of `dcx status <id>`, which give the
+  reason.
   (8) The XM4's page has no Touch Controls row and its Controls & Gestures page is unchanged.
 
 ### macOS (Apple silicon, macOS 11 or later)

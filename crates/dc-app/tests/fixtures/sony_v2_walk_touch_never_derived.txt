@@ -5,7 +5,7 @@
 # address: 02:00:00:00:00:01
 # name: Walk Buds
 # derived-from: crates/dc-api/tests/fixtures/wf_xm5_init_derived.txt, by gen_sony_touch.py
-# note: T1 list 29 22 51 68 F3 69; left 00 (noise control), right 20 (playback), cycle 02 (noise cancelling, ambient sound); at 1000 a write of left 10 (volume), right 20, acknowledged, and a read-back GET the device acknowledges and never answers; values are synthetic inputs, not observed
+# note: T1 list 29 22 51 68 F3 69; left 00 (noise control), right 20 (playback), cycle 02 (noise cancelling, ambient sound); at 1000 a write of left 10 (volume), right 20, acknowledged, and a read-back GET the device acknowledges and never answers; at 40000 (14:28:40, "Try again", after the unanswered read-back is no longer owed, as in xm4_mock_write_retry_derived.txt) the same write, confirmed by the read-back; values are synthetic inputs, not observed
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c
@@ -70,3 +70,9 @@
 1010 in 3e 01 00 00 00 00 00 01 3c
 1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c
 1020 in 3e 01 01 00 00 00 00 02 3c
+40000 out 3e 0c 01 00 00 00 05 f8 03 02 10 20 3f 3c
+40010 in 3e 01 00 00 00 00 00 01 3c
+40010 out 3e 0c 00 00 00 00 02 f6 03 07 3c
+40020 in 3e 01 01 00 00 00 00 02 3c
+40030 in 3e 0c 01 00 00 00 05 f7 03 02 10 20 3d 2e 3c
+40030 out 3e 01 00 00 00 00 00 01 3c
