@@ -49,6 +49,27 @@ pub fn system_backend() -> &'static str {
     }
 }
 
+/// Runs `work` while the main thread serves the OS Bluetooth stack's callbacks, for a program
+/// with no UI loop of its own; call it from the main thread. On macOS, IOBluetooth delivers every
+/// callback on the main thread's run loop, so `work` runs on a new thread while the main thread
+/// runs that loop. Elsewhere `work` just runs here.
+///
+/// # Errors
+/// On macOS, the panic `work` ended with, or why its thread could not start. Elsewhere a panic
+/// unwinds as usual.
+pub fn run_with_main_loop<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> std::thread::Result<T> {
+    #[cfg(target_os = "macos")]
+    {
+        dc_transport_macos::run_with_main_loop(work)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(work())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
