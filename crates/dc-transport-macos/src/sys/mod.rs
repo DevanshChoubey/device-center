@@ -4,6 +4,7 @@
 mod delegate;
 mod link;
 mod list;
+mod main_loop;
 mod notify;
 mod open;
 pub mod probe;
@@ -11,3 +12,4 @@ mod runloop;
 mod waker;
 
 pub use list::MacBluetooth;
+pub use main_loop::run_with_main_loop;

@@ -4,9 +4,11 @@ use super::waker::Waker;
 use crate::bridge::{Bridge, BridgeQueue, LoopAction};
 use crate::error::MacError;
 use crate::host::RunLoopHost;
+use crate::inbox::{ChannelNote, Inbox};
 use objc2::rc::autoreleasepool;
 use objc2_core_foundation::{
-    CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, kCFRunLoopDefaultMode,
+    CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, kCFRunLoopCommonModes,
+    kCFRunLoopDefaultMode,
 };
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSRunLoop};
 use std::ffi::c_void;
@@ -30,9 +32,38 @@ struct State {
 }
 
 thread_local! {
-    /// The thread's own waker, so a callback can ask for another turn (set by `thread_main`).
+    /// The thread's own waker, so a job can ask for another turn (set by `thread_main`).
     static SELF_WAKER: std::cell::RefCell<Option<Arc<OnceLock<Waker>>>> =
         const { std::cell::RefCell::new(None) };
+    /// Where this thread's callbacks leave their notes (set by `thread_main`).
+    static INBOX: std::cell::RefCell<Option<Arc<Inbox>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The calling (run-loop) thread's inbox, for an object IOBluetooth will call back. `None` off
+/// that thread.
+pub(super) fn inbox() -> Option<Arc<Inbox>> {
+    INBOX.with(|slot| slot.try_borrow().ok().and_then(|s| s.clone()))
+}
+
+/// Releases `object` on the main thread, where IOBluetooth delivers its callbacks, so it is never
+/// freed while one of its own callbacks runs there: the release waits behind that callback.
+///
+/// If the main thread runs no run loop the object is never released. A leak is safe where a
+/// use-after-free is not (review C1).
+pub(super) fn release_on_main<T: 'static>(object: T) {
+    let Some(main) = CFRunLoop::main() else {
+        std::mem::forget(object);
+        return;
+    };
+    let slot = std::cell::Cell::new(Some(object));
+    let block = block2::RcBlock::new(move || drop(slot.take()));
+    // SAFETY: reading the extern static `kCFRunLoopCommonModes`, which is always initialised.
+    let modes = unsafe { kCFRunLoopCommonModes };
+    // SAFETY: Apple documents the Core Foundation run-loop functions as callable from any thread
+    // (see `waker.rs`); `modes` is the common-modes constant, a `CFString` as the call expects;
+    // the block is live and copied by the call. It runs once, on the main thread.
+    unsafe { main.perform_block(modes.map(|m| &**m), Some(&block)) };
+    main.wake_up();
 }
 
 /// Asks the run loop of the calling (run-loop) thread for another turn.
@@ -96,6 +127,18 @@ fn thread_main(host: RunLoopHost, ready: oneshot::Sender<Bridge<Job>>) {
             *cell = Some(Arc::clone(&slot));
         }
     });
+    let for_inbox = Arc::clone(&slot);
+    // Safe after the thread ended: signalling an invalidated source does nothing (`waker.rs`).
+    let inbox = Arc::new(Inbox::new(Arc::new(move || {
+        if let Some(waker) = for_inbox.get() {
+            waker.wake();
+        }
+    })));
+    INBOX.with(|cell| {
+        if let Ok(mut cell) = cell.try_borrow_mut() {
+            *cell = Some(inbox);
+        }
+    });
     let stopped = Arc::new(AtomicBool::new(false));
     let state = Box::into_raw(Box::new(State {
         queue,
@@ -157,6 +200,28 @@ fn thread_main(host: RunLoopHost, ready: oneshot::Sender<Bridge<Job>>) {
     free_state(state);
 }
 
+/// Acts on what IOBluetooth's callbacks recorded since the last turn, on this thread.
+fn drain_inbox() {
+    let Some(inbox) = inbox() else {
+        return;
+    };
+    let pending = inbox.take();
+    for (id, note) in pending.channels {
+        match note {
+            ChannelNote::Closed => super::open::forget_closed(id),
+            ChannelNote::Broken => super::open::teardown(id),
+        }
+    }
+    for (addr, note) in pending.links {
+        for (connected, paired) in note.steps() {
+            super::notify::on_link(addr, connected, paired);
+        }
+    }
+    for (addr, note) in pending.sdp {
+        super::notify::on_sdp_complete(addr, note);
+    }
+}
+
 fn free_state(state: *mut State) {
     // SAFETY: `state` came from `Box::into_raw` in `thread_main`, the source that held it is
     // invalidated or never created, and no callback runs after the loop returned.
@@ -177,7 +242,9 @@ extern "C-unwind" fn perform(info: *mut c_void) {
         LoopAction::ALREADY_STOPPED
     } else {
         let step = autoreleasepool(|_| {
-            // A turn later than any delegate callback: free retired delegates, sweep dead links.
+            // What the callbacks recorded first, then the sweeps: free retired objects, close
+            // dead links.
+            drain_inbox();
             super::open::on_turn();
             super::notify::on_turn();
             super::link::on_turn();

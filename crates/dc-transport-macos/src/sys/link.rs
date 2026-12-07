@@ -18,12 +18,14 @@
 //! happens. The disconnect notification it causes is delivered on a later turn of the loop.
 //!
 //! IOBluetooth does not say that it retains the target, so each target is kept in a thread-local
-//! list before the call and freed on a later turn after its `connectionComplete` ran, never inside
-//! its own callback. A call refused at once issues no command, so no callback will come: its target
+//! list before the call. `connectionComplete` arrives on the main thread (as every IOBluetooth
+//! callback does; observed on the owner's Mac, 2026-12-07), so once it ran the target is let go on
+//! the main thread, behind that callback, never freed here. A call refused at once issues no command, so no callback will come: its target
 //! is dropped from the list right away (derived-doc: same file, `:773-774`: the call returns
 //! success "if asynchronous, if the `CREATE_CONNECTION` command was successfully issued").
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, NSObjectProtocol};
@@ -32,6 +34,7 @@ use objc2_foundation::{NSObject, NSString};
 use objc2_io_bluetooth::{IOBluetoothDevice, IOBluetoothDeviceAsyncCallbacks};
 
 use super::list::{MacBluetooth, check_ready};
+use super::runloop::release_on_main;
 use crate::addr::address_string;
 use crate::error::{MacError, from_ioreturn};
 
@@ -41,10 +44,17 @@ thread_local! {
     static TARGETS: RefCell<Vec<Retained<DcConnectTarget>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The target's state: whether its `connectionComplete` arrived.
+/// The target's state: whether its `connectionComplete` arrived. Set on the main thread, read on
+/// `dc-iobluetooth`.
 pub(super) struct Ivars {
-    done: Cell<bool>,
+    done: AtomicBool,
 }
+
+// Callbacks arrive on another thread than `on_turn`: no `Cell` may come back here.
+const _: () = {
+    const fn shared_across_threads<T: Send + Sync>() {}
+    shared_across_threads::<Ivars>();
+};
 
 define_class!(
     // SAFETY: the superclass `NSObject` has no subclassing requirements; the class does not
@@ -65,7 +75,7 @@ define_class!(
             autoreleasepool(|_| {
                 // The status alone: never the address or name.
                 tracing::debug!(status = status.cast_unsigned(), "connect attempt completed");
-                self.ivars().done.set(true);
+                self.ivars().done.store(true, Ordering::Release);
             });
         }
 
@@ -77,7 +87,7 @@ define_class!(
 impl DcConnectTarget {
     fn new() -> Retained<Self> {
         let this = Self::alloc().set_ivars(Ivars {
-            done: Cell::new(false),
+            done: AtomicBool::new(false),
         });
         // SAFETY: `init` on a freshly allocated object whose ivars are set, as `define_class!`
         // requires; `NSObject`'s `init` takes no arguments and returns the same object.
@@ -85,14 +95,21 @@ impl DcConnectTarget {
     }
 }
 
-/// Frees the targets whose completion ran on an earlier turn (called from the run loop's perform
-/// callback, outside any IOBluetooth callback).
+/// Lets go of the targets whose completion arrived, on the main thread (called from the run
+/// loop's perform callback).
 pub(super) fn on_turn() {
-    TARGETS.with(|targets| {
-        if let Ok(mut list) = targets.try_borrow_mut() {
-            list.retain(|t| !t.ivars().done.get());
-        }
+    let done: Vec<Retained<DcConnectTarget>> = TARGETS.with(|targets| {
+        targets.try_borrow_mut().map_or_default(|mut list| {
+            let (done, waiting) = std::mem::take(&mut *list)
+                .into_iter()
+                .partition(|t| t.ivars().done.load(Ordering::Acquire));
+            *list = waiting;
+            done
+        })
     });
+    if !done.is_empty() {
+        release_on_main(done);
+    }
 }
 
 impl MacBluetooth {
@@ -167,4 +184,37 @@ fn close_link(addr: [u8; 6]) -> Result<(), MacError> {
     // module text says why its short wait is acceptable here).
     let status = unsafe { device.closeConnection() };
     from_ioreturn(status).map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct OnAnotherThread(Retained<DcConnectTarget>);
+    // SAFETY: test only. The ivars are `Send + Sync` (asserted above) and Objective-C reference
+    // counting is atomic; IOBluetooth calls the target on the main thread.
+    unsafe impl Send for OnAnotherThread {}
+
+    #[test]
+    #[allow(
+        clippy::semicolon_if_nothing_returned,
+        reason = "msg_send needs the unit return type spelled out"
+    )]
+    fn a_completion_on_another_thread_is_seen_here() {
+        // observed: IOBluetooth delivers its callbacks on the main thread (owner's Mac,
+        // 2026-12-07); the flag must be seen by `on_turn` on dc-iobluetooth.
+        let target = DcConnectTarget::new();
+        let there = OnAnotherThread(target.clone());
+        std::thread::spawn(move || {
+            let there = there;
+            let t: &DcConnectTarget = &there.0;
+            // SAFETY: the selector and argument types the class implements; nil device.
+            let (): () = unsafe {
+                msg_send![t, connectionComplete: None::<&IOBluetoothDevice>, status: 0_i32]
+            };
+        })
+        .join()
+        .unwrap();
+        assert!(target.ivars().done.load(Ordering::Acquire));
+    }
 }

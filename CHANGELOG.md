@@ -3,6 +3,23 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Fixed
+
+- macOS: a device that connected while the app was running was not seen until the app restarted,
+  and a disconnect or reconnect stopped the device's updates. macOS delivers Bluetooth callbacks
+  on the main thread, and the app expected them on its own Bluetooth thread. The callbacks now
+  hand their news to that thread (found on the maintainer's Mac with 0.1.10; the fix is not yet
+  checked on that Mac).
+- macOS: `dcx` run without the app open never finished opening a device, because nothing ran the
+  main thread's run loop that macOS answers on. It runs now (not yet checked on a Mac).
+
+### Known issues
+
+- macOS 26: Galaxy Buds Pro stay at "Connecting". macOS's own Braille support takes the buds'
+  control channel as soon as they connect, and macOS gives no error when the app asks for it.
+
 ## 0.1.10
 
 ### Fixed
