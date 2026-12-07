@@ -33,6 +33,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
   "std",
   "CFRunLoop",
+  "CFDate",
   "block2",
 ] }
 objc2-io-bluetooth = { version = "0.3.2", default-features = false, features = [

@@ -48,4 +48,4 @@ pub use radio::{
     ScanSession,
 };
 pub use recorded::RecordedTransport;
-pub use system::{system_backend, system_transport};
+pub use system::{run_with_main_loop, system_backend, system_transport};

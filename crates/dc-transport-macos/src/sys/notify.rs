@@ -1,7 +1,13 @@
 //! Connect and disconnect notifications, and the SDP query that identifies a cold-cache device.
 //!
-//! Everything here runs on the `dc-iobluetooth` thread: the state is thread-local, and the
-//! callbacks IOBluetooth makes arrive on that thread's run loop (hardware gate HW-M0).
+//! The state is thread-local on `dc-iobluetooth`. IOBluetooth delivers the callbacks on the main
+//! thread instead (observed: macOS 26, device-center 0.1.10, owner's Mac, 2026-12-07:
+//! `sdpQueryComplete:status:` on main with Galaxy Buds Pro; a WH-1000XM4 that connected while the
+//! app ran was never seen until a restart; hardware gate HW-M0 had assumed the opposite). So a
+//! callback reads only what it is handed (the address, whether it is paired, the status), leaves
+//! it in the thread's [`Inbox`], and the thread acts on it at its next turn ([`on_link`],
+//! [`on_sdp_complete`]). Objects IOBluetooth calls are let go on the main thread
+//! (`release_on_main`), behind any callback running there.
 //!
 //! Lifetime rules, as for the RFCOMM delegate (M4a):
 //! - Every callback body runs in its own autorelease pool.
@@ -14,13 +20,14 @@
 //! No Bluetooth address or device name reaches a log line.
 
 use super::list::{device_addr, has_cached_services};
-use super::runloop::{wake_after, wake_self};
+use super::runloop::{inbox, release_on_main, wake_after, wake_self};
 use crate::error::MacError;
 use crate::fanout::Fanout;
 use crate::identity_rule::{
     IDENTITY_TIMEOUT, IdentityAction, IdentityFacts, IdentityOutcome, QueryState, identity_action,
     identity_outcome, identity_timed_out, is_current_target,
 };
+use crate::inbox::{Inbox, SdpNote};
 use crate::notify_rule::{
     POWER_POLL, PowerWatch, RegistrationStreak, notify_event, power_poll_due, registration_due,
     subscription_allowed,
@@ -32,50 +39,74 @@ use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send, sel};
 use objc2_io_bluetooth::{IOBluetoothDevice, IOBluetoothUserNotification};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
+/// The SDP target's state: whose query it is, and where its answer goes.
+struct SdpIvars {
+    addr: [u8; 6],
+    inbox: Arc<Inbox>,
+}
+
+// Callbacks arrive on the main thread: no `RefCell` or `Cell` may come back into these ivars.
+const _: () = {
+    const fn shared_across_threads<T: Send + Sync>() {}
+    shared_across_threads::<Arc<Inbox>>();
+    shared_across_threads::<SdpIvars>();
+};
+
 define_class!(
     // SAFETY: the superclass `NSObject` has no subclassing requirements; the class does not
-    // implement `Drop` and has no ivars.
+    // implement `Drop`, and its ivar is `'static`.
     #[unsafe(super(NSObject))]
     #[name = "DcConnectObserver"]
+    #[ivars = Arc<Inbox>]
     struct DcConnectObserver;
 
     impl DcConnectObserver {
         #[unsafe(method(connected:device:))]
         fn connected(&self, _note: Option<&AnyObject>, device: Option<&IOBluetoothDevice>) {
-            autoreleasepool(|_| {
-                if let Some(device) = device {
-                    on_connected(device);
-                }
-            });
+            autoreleasepool(|_| self.record(device, true));
         }
 
         #[unsafe(method(disconnected:device:))]
         fn disconnected(&self, _note: Option<&AnyObject>, device: Option<&IOBluetoothDevice>) {
-            autoreleasepool(|_| {
-                if let Some(device) = device {
-                    on_disconnected(device);
-                }
-            });
+            autoreleasepool(|_| self.record(device, false));
         }
     }
 );
 
+impl DcConnectObserver {
+    /// Leaves a connect or disconnect for the thread: the address and whether it is paired, read
+    /// from the object IOBluetooth handed over, on the thread it handed it over on.
+    fn record(&self, device: Option<&IOBluetoothDevice>, connected: bool) {
+        let Some(device) = device else {
+            return;
+        };
+        let Some(addr) = device_addr(device) else {
+            return;
+        };
+        // SAFETY: a plain property read on the live device object IOBluetooth passed in.
+        let paired = unsafe { device.isPaired() };
+        self.ivars().link(addr, connected, paired);
+    }
+}
+
 define_class!(
     // SAFETY: the superclass `NSObject` has no subclassing requirements; the class does not
-    // implement `Drop`, and its ivar (the device address) is `'static`.
+    // implement `Drop`, and its ivars are `'static`.
     #[unsafe(super(NSObject))]
     #[name = "DcSdpTarget"]
-    #[ivars = [u8; 6]]
+    #[ivars = SdpIvars]
     struct DcSdpTarget;
 
     impl DcSdpTarget {
         #[unsafe(method(sdpQueryComplete:status:))]
-        fn sdp_query_complete(&self, device: Option<&IOBluetoothDevice>, status: i32) {
-            let me = std::ptr::from_ref(self) as usize;
-            autoreleasepool(|_| on_sdp_complete(*self.ivars(), me, device, status));
+        fn sdp_query_complete(&self, _device: Option<&IOBluetoothDevice>, status: i32) {
+            let target = std::ptr::from_ref(self) as usize;
+            let ivars = self.ivars();
+            autoreleasepool(|_| ivars.inbox.sdp_complete(ivars.addr, SdpNote { target, status }));
         }
     }
 );
@@ -98,8 +129,6 @@ struct NotifyState {
     disconnect: HashMap<[u8; 6], Retained<IOBluetoothUserNotification>>,
     /// Notifications to unregister on the next turn (never inside their own callback).
     retired_notes: Vec<Retained<IOBluetoothUserNotification>>,
-    /// Targets of finished queries, freed on the next turn.
-    retired_targets: Vec<Retained<DcSdpTarget>>,
     queries: HashMap<[u8; 6], Query>,
     /// Addresses whose query finished or failed on this connection.
     tried: BTreeSet<[u8; 6]>,
@@ -233,8 +262,11 @@ fn ensure_registered() -> bool {
         None => return false,
         Some(false) => {}
     }
+    let Some(inbox) = inbox() else {
+        return false;
+    };
     let observer: Retained<DcConnectObserver> = {
-        let this = DcConnectObserver::alloc().set_ivars(());
+        let this = DcConnectObserver::alloc().set_ivars(inbox);
         // SAFETY: `init` on a freshly allocated object whose ivars are set, as `define_class!`
         // requires; `NSObject`'s `init` takes no arguments and returns the same object.
         unsafe { msg_send![super(this), init] }
@@ -293,30 +325,40 @@ fn watch_disconnect(device: &IOBluetoothDevice) {
     }
 }
 
-fn on_connected(device: &IOBluetoothDevice) {
-    let Some(addr) = device_addr(device) else {
-        return;
-    };
-    // SAFETY: a plain property read on a live device object.
-    let paired = unsafe { device.isPaired() };
+/// Acts on a connect (`connected: true`) or disconnect notification the inbox held, on the
+/// run-loop thread.
+pub(super) fn on_link(addr: [u8; 6], connected: bool, paired: bool) {
+    if connected {
+        on_connected(addr, paired);
+    } else {
+        on_disconnected(addr, paired);
+    }
+}
+
+fn on_connected(addr: [u8; 6], paired: bool) {
     let events = with_state(|s| {
         s.tried.remove(&addr);
         notify_event(&mut s.seen, addr, paired, true)
     })
     .unwrap_or_default();
-    if paired {
-        watch_disconnect(device);
-        maybe_identify(device);
+    let mut dropped = false;
+    if paired && let Some(device) = device_for(addr) {
+        watch_disconnect(&device);
+        // The disconnect notification is registered a turn after the connect callback: a device
+        // that dropped in between would get none, and stay shown as connected.
+        // SAFETY: a plain property read on a live device object.
+        dropped = !unsafe { device.isConnected() };
+        if !dropped {
+            maybe_identify(&device);
+        }
     }
     emit(events);
+    if dropped {
+        on_disconnected(addr, paired);
+    }
 }
 
-fn on_disconnected(device: &IOBluetoothDevice) {
-    let Some(addr) = device_addr(device) else {
-        return;
-    };
-    // SAFETY: a plain property read on a live device object.
-    let paired = unsafe { device.isPaired() };
+fn on_disconnected(addr: [u8; 6], paired: bool) {
     let events = with_state(|s| {
         s.tried.remove(&addr);
         // The query of the ended connection is abandoned (review m3): the next connection may
@@ -368,8 +410,11 @@ pub(super) fn maybe_identify(device: &IOBluetoothDevice) {
 }
 
 fn start_query(device: &IOBluetoothDevice, addr: [u8; 6]) {
+    let Some(inbox) = inbox() else {
+        return;
+    };
     let target: Retained<DcSdpTarget> = {
-        let this = DcSdpTarget::alloc().set_ivars(addr);
+        let this = DcSdpTarget::alloc().set_ivars(SdpIvars { addr, inbox });
         // SAFETY: `init` on a freshly allocated object whose ivars are set, as `define_class!`
         // requires; `NSObject`'s `init` takes no arguments and returns the same object.
         unsafe { msg_send![super(this), init] }
@@ -398,7 +443,9 @@ fn start_query(device: &IOBluetoothDevice, addr: [u8; 6]) {
     wake_after(IDENTITY_TIMEOUT);
 }
 
-fn on_sdp_complete(addr: [u8; 6], me: usize, device: Option<&IOBluetoothDevice>, status: i32) {
+/// Acts on a finished identification query the inbox held, on the run-loop thread.
+pub(super) fn on_sdp_complete(addr: [u8; 6], note: SdpNote) {
+    let SdpNote { target: me, status } = note;
     // Only the stored query's own callback counts (review I3): a late callback of a timed-out or
     // abandoned target must not touch the newer query for the same address.
     let query = with_state(|s| {
@@ -417,15 +464,13 @@ fn on_sdp_complete(addr: [u8; 6], me: usize, device: Option<&IOBluetoothDevice>,
         tracing::debug!("a stale identification callback was ignored");
         return;
     };
-    let cached = match device {
-        Some(device) => has_cached_services(device),
-        None => device_for(addr).is_some_and(|device| has_cached_services(&device)),
-    };
+    let cached = device_for(addr).is_some_and(|device| has_cached_services(&device));
     let outcome = identity_outcome(status, cached);
     with_state(|s| {
         s.tried.insert(addr);
-        s.retired_targets.push(query.target);
     });
+    // Let go behind the callback that may still be returning on the main thread.
+    release_on_main(query.target);
     match outcome {
         IdentityOutcome::Identified => emit(vec![RawEvent::Changed(addr)]),
         IdentityOutcome::Failed(error) => {
@@ -446,7 +491,7 @@ fn device_for(addr: [u8; 6]) -> Option<Retained<IOBluetoothDevice>> {
 /// frees retired notifications and targets, gives up timed-out queries, and tears the
 /// registrations down once no subscriber is left.
 pub(super) fn on_turn() {
-    let Some((notes, targets, timed_out, idle)) = with_state(|s| {
+    let Some((notes, timed_out, idle)) = with_state(|s| {
         s.fanout.prune();
         let timed_out: Vec<[u8; 6]> = s
             .queries
@@ -463,7 +508,6 @@ pub(super) fn on_turn() {
         }
         (
             std::mem::take(&mut s.retired_notes),
-            std::mem::take(&mut s.retired_targets),
             timed_out.len(),
             s.fanout.is_empty() && s.connect.is_some(),
         )
@@ -474,7 +518,6 @@ pub(super) fn on_turn() {
         // SAFETY: the notification is live and unregistered once; it was removed from the state.
         unsafe { note.unregister() };
     }
-    drop(targets);
     if timed_out > 0 {
         tracing::debug!(
             kind = ?crate::error::MacError::Timeout,
@@ -513,8 +556,11 @@ fn teardown() {
         // SAFETY: the notification is live and unregistered once; it was removed from the state.
         unsafe { note.unregister() };
     }
-    // Released only after every notification that names it is unregistered.
-    drop(observer);
+    // Let go only after every notification that names it is unregistered, and on the main
+    // thread, behind any of its callbacks running there.
+    if let Some(observer) = observer {
+        release_on_main(observer);
+    }
 }
 
 /// Runs once when the thread's loop ends: unregisters everything and leaks nothing but the
@@ -525,19 +571,66 @@ pub(super) fn shutdown() {
     let rest = with_state(|s| {
         (
             std::mem::take(&mut s.retired_notes),
-            std::mem::take(&mut s.retired_targets),
             std::mem::take(&mut s.queries),
         )
     });
-    if let Some((notes, targets, queries)) = rest {
+    if let Some((notes, queries)) = rest {
         for note in notes {
             // SAFETY: the notification is live and unregistered once; it left the state.
             unsafe { note.unregister() };
         }
-        drop(targets);
         for (_, query) in queries {
             std::mem::forget(query.target);
         }
     }
     teardown();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct OnAnotherThread(Retained<DcSdpTarget>);
+    // SAFETY: test only. The ivars are `Send + Sync` (asserted above) and Objective-C reference
+    // counting is atomic; IOBluetooth calls the target on the main thread.
+    unsafe impl Send for OnAnotherThread {}
+
+    #[test]
+    #[allow(
+        clippy::semicolon_if_nothing_returned,
+        reason = "msg_send needs the unit return type spelled out"
+    )]
+    fn an_sdp_completion_on_another_thread_reaches_the_inbox() {
+        // observed: `sdpQueryComplete:status:` arrives on the main thread (macOS 26, Galaxy Buds
+        // Pro on the owner's Mac, 2026-12-07).
+        let inbox = Arc::new(Inbox::new(Arc::new(|| {})));
+        let addr = [1, 2, 3, 4, 5, 6];
+        let target: Retained<DcSdpTarget> = {
+            let this = DcSdpTarget::alloc().set_ivars(SdpIvars {
+                addr,
+                inbox: Arc::clone(&inbox),
+            });
+            // SAFETY: `init` on a freshly allocated object whose ivars are set.
+            unsafe { msg_send![super(this), init] }
+        };
+        let me = Retained::as_ptr(&target) as usize;
+        let there = OnAnotherThread(target);
+        std::thread::spawn(move || {
+            let there = there;
+            let t: &DcSdpTarget = &there.0;
+            // SAFETY: the selector and argument types the class implements; nil device.
+            let (): () = unsafe {
+                msg_send![t, sdpQueryComplete: None::<&IOBluetoothDevice>, status: 0_i32]
+            };
+        })
+        .join()
+        .unwrap();
+        assert_eq!(
+            inbox.take().sdp.get(&addr),
+            Some(&SdpNote {
+                target: me,
+                status: 0
+            })
+        );
+    }
 }

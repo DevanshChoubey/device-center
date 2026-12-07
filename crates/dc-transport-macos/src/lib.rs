@@ -8,6 +8,7 @@ pub mod error;
 pub mod fanout;
 pub mod host;
 pub mod identity_rule;
+pub mod inbox;
 pub mod notify_rule;
 pub mod open_state;
 pub mod raw;
@@ -19,7 +20,7 @@ pub mod writer;
 pub mod sys;
 
 #[cfg(target_os = "macos")]
-pub use sys::MacBluetooth;
+pub use sys::{MacBluetooth, run_with_main_loop};
 
 pub use addr::*;
 pub use bridge::*;
@@ -27,6 +28,7 @@ pub use error::*;
 pub use fanout::*;
 pub use host::*;
 pub use identity_rule::*;
+pub use inbox::*;
 pub use notify_rule::*;
 pub use open_state::*;
 pub use raw::*;

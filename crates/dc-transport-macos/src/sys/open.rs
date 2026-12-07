@@ -1,12 +1,15 @@
 //! Opening an RFCOMM channel: the service-record lookup, the open, the writer task and the
 //! thread's registry of open channels.
 //!
-//! Every IOBluetooth object here lives on the `dc-iobluetooth` thread: the registry is
-//! thread-local and only jobs run there reach it. The async side holds only a channel id.
+//! The registry is thread-local on `dc-iobluetooth`: only jobs and the turn's inbox drain reach
+//! it. IOBluetooth calls the delegates on the main thread (`delegate.rs`), so a released channel
+//! and its delegate are let go on the main thread, never on a later turn here: a later turn of
+//! this thread says nothing about a callback still running there. The async side holds only a
+//! channel id.
 
 use super::delegate::DcRfcommDelegate;
 use super::list::{MacBluetooth, check_ready};
-use super::runloop::Job;
+use super::runloop::{Job, inbox, release_on_main};
 use crate::addr::address_string;
 use crate::bridge::Bridge;
 use crate::error::{MacError, from_ioreturn};
@@ -39,11 +42,8 @@ struct OpenChannel {
 }
 
 thread_local! {
-    /// Released channels (with their delegates) kept alive until the next run-loop turn, so no
-    /// delegate is freed inside its own callback or IOBluetooth's dispatch frame (review I1).
-    static RETIRED: RefCell<Vec<OpenChannel>> = const { RefCell::new(Vec::new()) };
-    /// The channels this thread has open, by id. Touched only by jobs and delegate callbacks,
-    /// which all run on the `dc-iobluetooth` thread.
+    /// The channels this thread has open, by id. Touched only by jobs and the inbox drain, which
+    /// run on the `dc-iobluetooth` thread; never by a delegate callback.
     static CHANNELS: RefCell<HashMap<u64, OpenChannel>> = RefCell::new(HashMap::new());
 }
 
@@ -113,14 +113,15 @@ fn open_channel(
     answer: oneshot::Sender<OpenStep>,
 ) -> Result<(), MacError> {
     let device = paired_connected_device(addr)?;
-    let delegate = DcRfcommDelegate::new(id, sink, answer);
+    let inbox = inbox().ok_or(MacError::Stopped)?;
+    let delegate = DcRfcommDelegate::new(id, sink, answer, inbox);
     let mut channel: Option<Retained<IOBluetoothRFCOMMChannel>> = None;
     let as_object: &AnyObject = &delegate;
     // SAFETY: `channel` is a live out-parameter that objc2 writes back with the autoreleasing
     // convention; `as_object` is a live delegate implementing the channel delegate methods. The
-    // open runs asynchronously and its outcome reaches the delegate on this thread's run loop
-    // (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothDevice.rs` `openRFCOMMChannelAsync:`
-    // header text, read 2026-12-01).
+    // open runs asynchronously and its outcome reaches the delegate on the main thread's run loop
+    // (observed: macOS 26, device-center 0.1.10, Galaxy Buds Pro on the owner's Mac, 2026-12-07),
+    // which `delegate.rs` is built for.
     let status = unsafe {
         device.openRFCOMMChannelAsync_withChannelID_delegate(
             Some(&mut channel),
@@ -161,7 +162,7 @@ pub(super) fn teardown(id: u64) {
 
 /// Forgets channel `id` after the device or system closed it (`rfcommChannelClosed:`): ends the
 /// host's `rx` and detaches the delegate, but does not call `closeChannel` on a channel that is
-/// already closing, from inside its own callback.
+/// already closing.
 pub(super) fn forget_closed(id: u64) {
     release_channel(id, false);
 }
@@ -197,29 +198,16 @@ fn release_channel(id: u64, close: bool) {
         }
     }
     match delegate_fate(detach_error.is_none()) {
-        // Freed on a later turn, not here: we may be inside the delegate's own callback.
-        DelegateFate::Retire => RETIRED.with(|retired| {
-            if let Ok(mut list) = retired.try_borrow_mut() {
-                list.push(entry);
-            } else {
-                std::mem::forget(entry);
-            }
-        }),
+        // Released behind any callback the main thread is running now.
+        DelegateFate::Retire => release_on_main(entry),
         // A leak is safe, a use-after-free is not (review C1).
         DelegateFate::Leak => std::mem::forget(entry),
     }
 }
 
-/// Runs at the start of every perform callback, a later run-loop turn than any delegate callback:
-/// frees the retired channels and closes every channel whose host dropped its `rx` (review I1,
-/// I3), which recovers a close job that could not be queued.
+/// Runs at every perform callback, after the inbox drain: closes every channel whose host
+/// dropped its `rx` (review I3), which recovers a close job that could not be queued.
 pub(super) fn on_turn() {
-    let retired = RETIRED.with(|retired| {
-        retired
-            .try_borrow_mut()
-            .map_or_default(|mut list| std::mem::take(&mut *list))
-    });
-    drop(retired);
     let states: Vec<(u64, bool)> = CHANNELS.with(|channels| {
         channels.try_borrow().map_or_default(|map| {
             map.iter()
