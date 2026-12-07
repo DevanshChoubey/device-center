@@ -16,6 +16,7 @@ use crate::addr::addr_to_u64;
 use crate::error::{WinError, from_bluetooth_error};
 use crate::guid::guid_u128;
 use crate::link::{LinkIo, start};
+use crate::lookup::{FIRST, Lookup, Next, after_failure, after_lookup};
 use crate::raw::{OPEN_TIMEOUT, READ_CHUNK_U32, RawLink};
 use crate::stream::{EndReason, WriteStep, read_len, store_end_reason};
 
@@ -76,23 +77,26 @@ async fn connect(handle: &Handle, addr: [u8; 6], service: [u8; 16]) -> Result<Ra
     }
     let id = RfcommServiceId::FromUuid(GUID::from_u128(guid_u128(service)))
         .map_err(|e| win_error(&e))?;
-    let result = awaited!(
-        device.GetRfcommServicesForIdWithCacheModeAsync(&id, BluetoothCacheMode::Uncached)
-    )
-    .map_err(|e| win_error(&e))?;
-    if let Some(e) = from_bluetooth_error(result.Error().map_err(|e| win_error(&e))?.0) {
-        return Err(e);
-    }
-    let (host, name) = connection_target(&result)?;
-
-    let socket = SocketGuard::new(StreamSocket::new().map_err(|e| win_error(&e))?);
+    // Cached records first, then the device; a stale cached record gets one fresh retry
+    // (`lookup.rs`).
+    let mut lookup = FIRST;
+    let socket = loop {
+        let next = match find_target(&device, &id, lookup).await {
+            Ok(Some((host, name))) => match connect_socket(&host, &name).await {
+                Ok(socket) => break socket,
+                Err(error) => after_failure(lookup, error),
+            },
+            Ok(None) => after_lookup(lookup, false),
+            Err(error) => after_failure(lookup, error),
+        };
+        match next {
+            Next::LookUp(again) => lookup = again,
+            Next::Fail(error) => return Err(error),
+            // Neither rule answers `Connect` for a lookup that found nothing or a failure.
+            Next::Connect => return Err(WinError::ServiceNotFound),
+        }
+    };
     let sock = socket.handle().ok_or(WinError::NotConnected)?;
-    // `pending` until hardware step W-6: the two-argument ConnectAsync is used, so the protection
-    // level is whatever Windows picks for the service. Microsoft's StreamSocket.ConnectAsync page
-    // (https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.connectasync,
-    // read 2026-12-01) does not say which level this overload uses. W-6 records the negotiated
-    // RfcommDeviceService.ProtectionLevel against MaxProtectionLevel on the XM4.
-    awaited!(sock.ConnectAsync(&host, &name)).map_err(|e| win_error(&e))?;
     // The stream interfaces are `!Send`: each task takes its stream from the (Send) socket itself.
     // Fetching them here too surfaces a failure as an open error, not a silent dead link.
     sock.InputStream().map_err(|e| win_error(&e))?;
@@ -108,6 +112,41 @@ async fn connect(handle: &Handle, addr: [u8; 6], service: [u8; 16]) -> Result<Ra
     let (link, _supervisor) = start(handle, io);
     tracing::debug!("rfcomm link open");
     Ok(link)
+}
+
+/// The service's connection target from `lookup`'s records; `None` when they list none.
+async fn find_target(
+    device: &BluetoothDevice,
+    id: &RfcommServiceId,
+    lookup: Lookup,
+) -> Result<Option<(HostName, HSTRING)>, WinError> {
+    let mode = match lookup {
+        Lookup::Cached => BluetoothCacheMode::Cached,
+        Lookup::Fresh => BluetoothCacheMode::Uncached,
+    };
+    let result = awaited!(device.GetRfcommServicesForIdWithCacheModeAsync(id, mode))
+        .map_err(|e| win_error(&e))?;
+    if let Some(e) = from_bluetooth_error(result.Error().map_err(|e| win_error(&e))?.0) {
+        return Err(e);
+    }
+    match connection_target(&result) {
+        Ok(target) => Ok(Some(target)),
+        Err(WinError::ServiceNotFound) => Ok(None),
+        Err(other) => Err(other),
+    }
+}
+
+/// A socket connected to `host` and `name`, closed again if the connect fails.
+async fn connect_socket(host: &HostName, name: &HSTRING) -> Result<SocketGuard, WinError> {
+    let socket = SocketGuard::new(StreamSocket::new().map_err(|e| win_error(&e))?);
+    let sock = socket.handle().ok_or(WinError::NotConnected)?;
+    // `pending` until hardware step W-6: the two-argument ConnectAsync is used, so the protection
+    // level is whatever Windows picks for the service. Microsoft's StreamSocket.ConnectAsync page
+    // (https://learn.microsoft.com/en-us/uwp/api/windows.networking.sockets.streamsocket.connectasync,
+    // read 2026-12-01) does not say which level this overload uses. W-6 records the negotiated
+    // RfcommDeviceService.ProtectionLevel against MaxProtectionLevel on the XM4.
+    awaited!(sock.ConnectAsync(host, name)).map_err(|e| win_error(&e))?;
+    Ok(socket)
 }
 
 /// The first service's host and service name. Sync, so the `!Send` collection never lives

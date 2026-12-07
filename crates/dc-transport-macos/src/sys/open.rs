@@ -14,8 +14,8 @@ use crate::addr::address_string;
 use crate::bridge::Bridge;
 use crate::error::{MacError, from_ioreturn};
 use crate::open_state::{
-    DelegateFate, OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, channels_to_close, delegate_fate,
-    sdp_next,
+    DelegateFate, OpenStart, OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, channels_to_close,
+    delegate_fate, open_start, query_start_failure_ends_open, sdp_next,
 };
 use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, RawLink};
 use crate::sink::{LinkSink, write_chunks};
@@ -129,11 +129,15 @@ fn open_channel(
             Some(as_object),
         )
     };
-    io_result(status)?;
-    let Some(channel) = channel else {
-        // The open started with our unretained delegate: never free it (review m2, C1 rule).
-        std::mem::forget(delegate);
-        return Err(MacError::NotConnected);
+    let started = io_result(status);
+    let channel = match (open_start(started.is_ok(), channel.is_some()), channel) {
+        (OpenStart::Register, Some(channel)) => channel,
+        (OpenStart::Register, None) | (OpenStart::LeakDelegate, _) => {
+            // The channel, if any, may still hold our unretained delegate: never free it (review
+            // m2, C1 rule; audit 2026-12-07). A channel object that came back is dropped.
+            std::mem::forget(delegate);
+            return Err(started.err().unwrap_or(MacError::NotConnected));
+        }
     };
     let entry = OpenChannel { channel, delegate };
     let registered = CHANNELS.with(|channels| {
@@ -302,7 +306,14 @@ impl MacBluetooth {
             match sdp_next(found, queried, started.elapsed() >= SDP_TIMEOUT) {
                 SdpLookup::Found(id) => return Ok(id),
                 SdpLookup::QueryOnce => {
-                    self.call(move || sdp_query(addr)).await?;
+                    match self.call(move || sdp_query(addr)).await {
+                        Ok(()) => {}
+                        Err(error) if query_start_failure_ends_open(error) => return Err(error),
+                        // The cache is still read until the deadline (`open_state.rs`).
+                        Err(error) => {
+                            tracing::debug!(kind = ?error, "SDP query did not start; reading the cache");
+                        }
+                    }
                     queried = true;
                 }
                 SdpLookup::Wait => sleep(SDP_POLL).await,

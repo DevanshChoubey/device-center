@@ -15,6 +15,14 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - macOS: `dcx` run without the app open never finished opening a device, because nothing ran the
   main thread's run loop that macOS answers on. It runs now (not yet checked on a Mac).
 
+- Windows: when another app (such as Samsung's Galaxy Buds app) holds the device's connection,
+  the app now says the connection is in use instead of retrying silently. Socket time-outs and
+  missing services are named too.
+- Windows: opening a device reads Windows' saved service records first and asks the device only
+  when they have nothing or turn out stale, so a stale record no longer fails every attempt.
+- macOS: an open that failed at once could free a callback object macOS still held; it is now
+  kept. A service query that does not start no longer fails the whole open.
+
 ### Known issues
 
 - macOS 26: Galaxy Buds Pro stay at "Connecting". macOS's own Braille support takes the buds'
