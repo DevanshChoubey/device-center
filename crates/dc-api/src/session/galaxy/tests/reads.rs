@@ -276,7 +276,7 @@ async fn no_reply_is_no_reply_and_pushes_still_apply() {
         "# provenance: derived-upstream\n0 out {OUT_STATUS}\n\
          2000 in fd 04 00 77 01 ef 81 dd\n\
          7000 in {PRO_STATUS}\n\
-         7001 out {OUT_MANAGER_INFO}\n"
+         7001 out {OUT_MANAGER_INFO}\n7001 out {OUT_ALL_DATA}\n"
     );
     let mut h = start(&fixture, None).await;
     // a push inside the 5 s wait stays
@@ -590,7 +590,7 @@ async fn refresh_while_a_status_is_in_flight_sends_nothing() {
 #[tokio::test(start_paused = true)]
 async fn refresh_before_the_first_status_sends_nothing_extra() {
     let fixture = format!(
-        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n3000 in {PRO_STATUS}\n3001 out {OUT_MANAGER_INFO}\n"
+        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n3000 in {PRO_STATUS}\n3001 out {OUT_MANAGER_INFO}\n3001 out {OUT_ALL_DATA}\n"
     );
     let mut h = start(&fixture, None).await;
     h.at(1_000).await;
@@ -619,7 +619,7 @@ async fn refresh_before_the_first_status_sends_nothing_extra() {
 #[tokio::test(start_paused = true)]
 async fn refresh_after_no_reply_asks_again_and_reads_as_snapshot() {
     let fixture = format!(
-        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n6000 out {OUT_STATUS}\n6040 in {PRO_STATUS}\n6041 out {OUT_MANAGER_INFO}\n"
+        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n6000 out {OUT_STATUS}\n6040 in {PRO_STATUS}\n6041 out {OUT_MANAGER_INFO}\n6041 out {OUT_ALL_DATA}\n"
     );
     let mut h = start(&fixture, None).await;
     h.until("the no-reply result", |s| {
@@ -954,4 +954,55 @@ fn a_busy_reading_goes_back_to_not_read_yet() {
     assert_eq!(s.firmware, Reading::Error(ReadError::NotReadYet));
     let g = s.galaxy.as_ref().unwrap();
     assert_eq!(g.noise_control, Reading::Error(ReadError::NotReadYet));
+}
+
+// derived-doc: GalaxyBudsClient `DebugGetAllDataDecoder.cs` (`VersionDataToString`, Buds+ to Buds
+// Core) and `Constants.cs` (`BuildPrefix` "R190" for the Buds Pro), commit
+// 591e7243a676065677c948d85ba343ebeaeeb2a6: version bytes 01 60 01 -> "R190XXU0AUA1". The rest of
+// the payload (touch firmware, two fictional addresses) is not read. Not checked on hardware.
+const ALL_DATA_REPLY: [u8; 18] = [
+    0x01, 0x11, 0x01, 0x60, 0x01, 0x07, 2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 2,
+];
+
+// The firmware comes from the reply to the 0x26 sent once after the manager info; it is our
+// request, so the reading is a snapshot at the reply's time.
+#[tokio::test(start_paused = true)]
+async fn the_all_data_reply_reads_the_firmware() {
+    let fixture = init_with(
+        &status_payload(),
+        &format!("60 in {}\n", frame_hex(0x26, &ALL_DATA_REPLY)),
+    );
+    let mut h = start(&fixture, None).await;
+    let s = h
+        .until("the firmware", |s| s.firmware.value().is_some())
+        .await;
+    assert_eq!(
+        s.firmware,
+        Reading::Value {
+            value: "R190XXU0AUA1".to_owned(),
+            freshness: snapshot_at(60),
+        }
+    );
+    // lockstep: one 0x26 after the manager info, and nothing more
+    h.at(10_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A reply whose version is past the tables changes nothing: the firmware stays not reported.
+#[tokio::test(start_paused = true)]
+async fn a_bad_all_data_reply_is_not_a_firmware() {
+    let mut reply = ALL_DATA_REPLY;
+    reply[4] = 36;
+    let fixture = init_with(
+        &status_payload(),
+        &format!("60 in {}\n", frame_hex(0x26, &reply)),
+    );
+    let mut h = start(&fixture, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    assert_eq!(
+        h.state.borrow().firmware,
+        Reading::Error(ReadError::NotReported)
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

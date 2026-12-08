@@ -18,6 +18,7 @@ use super::frame::{Frame, FrameError};
 use super::guard;
 use super::models::{GalaxyCaps, GalaxyModel, Layout};
 
+mod all_data;
 mod values;
 
 pub use values::{
@@ -246,8 +247,11 @@ pub enum Message {
     TouchLock(bool),
     /// The touch-and-hold options changed (0x92), raw values.
     Touch(TouchAndHold),
-    /// The firmware version (0x68).
+    /// The firmware version (0x68), pushed by the earbuds.
     Firmware(String),
+    /// The firmware version in the reply to [`Request::AllData`] (0x26). Nothing else of the reply
+    /// is kept: it also carries both earbuds' Bluetooth addresses.
+    FirmwareRead(String),
     /// An acknowledgement (0x42): the id of the message the earbuds took, then the value they took
     /// (see [`Request::acknowledged_by`]). Upstream ignores it.
     Ack {
@@ -408,7 +412,9 @@ fn uses_advanced_touch(caps: &GalaxyCaps) -> bool {
 
 /// Decodes one frame from a model's earbuds.
 ///
-/// Unknown ids decode to [`Message::Unknown`]; nothing is guessed.
+/// Unknown ids decode to [`Message::Unknown`]; nothing is guessed. The reply to
+/// [`Request::AllData`] (0x26) decodes to [`Message::FirmwareRead`] for a model it is asked of, and to
+/// [`Message::Unknown`] for the others.
 ///
 /// # Errors
 /// [`MessageError::LayoutNotPorted`] for status messages (0x60, 0x61) on a layout other than
@@ -416,6 +422,8 @@ fn uses_advanced_touch(caps: &GalaxyCaps) -> bool {
 /// [`MessageError::OutOfRange`] for an on/off byte that is neither 0 nor 1;
 /// [`MessageError::NotPorted`] for a touch-lock push on a model with the advanced touch lock;
 /// [`MessageError::NotAscii`] for a firmware version with non-printable bytes.
+/// A 0x26 reply too short for its version bytes is [`MessageError::TooShort`], and one whose year,
+/// month or release is past its table is [`MessageError::OutOfRange`].
 pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageError> {
     let pro_only = |layout| match layout {
         Layout::Pro => Ok(()),
@@ -460,6 +468,13 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
             right: require(frame, 1)?,
         }),
         id::FIRMWARE => Message::Firmware(firmware(frame)?),
+        all_data::ALL_DATA => match all_data::build_prefix(model.id) {
+            Some(prefix) => Message::FirmwareRead(all_data::version(prefix, &frame.payload)?),
+            None => Message::Unknown {
+                id: frame.id,
+                len: frame.payload.len(),
+            },
+        },
         id::ACK => Message::Ack {
             id: require(frame, 0)?,
             value: frame.payload.get(1..).unwrap_or_default().to_vec(),
@@ -478,6 +493,9 @@ pub enum Request {
     ExtendedStatus,
     /// Send the manager info the earbuds expect after the first status (0x88).
     ManagerInfo,
+    /// Ask for the debug data (0x26), whose reply carries the firmware version. Only for models
+    /// whose reply is decoded.
+    AllData,
     /// Set the noise control mode (0x78).
     SetNoiseControl(NoiseControl),
     /// Set the ambient level (0x84).
@@ -576,6 +594,7 @@ impl Request {
         let (id, payload) = match self {
             Request::ExtendedStatus => (id::EXTENDED_STATUS, Vec::new()),
             Request::ManagerInfo => (id::MANAGER_INFO, MANAGER_INFO_PAYLOAD.to_vec()),
+            Request::AllData => (all_data::ALL_DATA, all_data::request(model.id)?),
             Request::SetNoiseControl(mode) => {
                 mode_needs(caps, *mode)?;
                 (id::NOISE_CONTROL, vec![mode.code()])
@@ -680,6 +699,7 @@ impl Request {
             }),
             Request::ExtendedStatus
             | Request::ManagerInfo
+            | Request::AllData
             | Request::SetEq(_)
             | Request::SetStereoBalance(_) => false,
         }

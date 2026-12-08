@@ -30,6 +30,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   every five minutes (found on the maintainer's Mac with 0.1.10, where reconnecting the buds from
   the Mac's Bluetooth menu cleared it; the automatic recovery is not yet checked on that Mac).
 
+### Added
+
+- Galaxy Buds+ to Buds Core: the firmware version is read at connect. The app asks once with the
+  same request the Galaxy Buds Client and Budsy send, and shows only the version from the reply
+  (the reply also carries the buds' Bluetooth addresses, which are dropped). Not yet checked on a
+  real device.
+
 ## 0.1.10
 
 ### Fixed

@@ -189,6 +189,8 @@ def push77(s):
 
 REQ_STATUS = frame(0x61)
 REQ_MANAGER_INFO = frame(0x88, [1, 1, 0x22])
+# Not upstream: GalaxyBudsClient DEBUG_GET_ALL_DATA = 38 (591e7243), asked once after the manager info.
+REQ_ALL_DATA = frame(0x26)
 
 
 def header(model, name, note, extra=()):
@@ -211,7 +213,7 @@ def session(s, live=True, status=True, firmware=True):
     """The init exchange and what the earbuds push after it. `live` adds a status nobody asked for."""
     out = [(0, 'out', REQ_STATUS)]
     if status:
-        out += [(40, 'in', ext61(s)), (41, 'out', REQ_MANAGER_INFO)]
+        out += [(40, 'in', ext61(s)), (41, 'out', REQ_MANAGER_INFO), (41, 'out', REQ_ALL_DATA)]
     out += [(900, 'in', push60(s))]
     if firmware:
         out += [(920, 'in', push68(s))]
