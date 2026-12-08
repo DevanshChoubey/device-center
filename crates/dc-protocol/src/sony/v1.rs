@@ -1204,9 +1204,10 @@ fn decode_system_ext(payload: &[u8], pushed: bool) -> Result<Message, MessageErr
 }
 
 fn decode_audio(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
-    // Upstream dispatches on `payload[1] === 0x01` only. Accepting 02 too is a recorded local
-    // ruling, pending a hardware capture (02 has not been observed).
-    if !matches!(payload.get(1).copied(), Some(0x01 | 0x02)) {
+    // DSEE (upscaling) is sub 02, the sub our GET asks for. Sub 01 is the connection mode
+    // (mos9527/SonyHeadphonesClient@6d6296ad ProtocolV1T1.hpp:150-156, `AudioInquiredType`), so
+    // it is not DSEE. Upstream dispatches on `payload[1] === 0x01` (`docs/upstream-sync.md`).
+    if payload.get(1).copied() != Some(PARAM_AUDIO_UPSAMPLING) {
         return Ok(unknown(payload));
     }
     let [_, _, _, value] = payload else {
@@ -2236,17 +2237,22 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling, c7d169b; second byte 02 accepted: recorded ruling
+    // derived-upstream: mos9527/SonyHeadphonesClient@6d6296ad
+    // libmdr/include/mdr/Generated/ProtocolV1T1.hpp:150-156 (`AudioInquiredType`:
+    // CONNECTION_MODE = 0x01, UPSCALING = 0x02); libmdr/src/HeadphonesV1.cpp:336-344 asks for
+    // both, so a v1 device can send `E7 01` / `E9 01` about the connection mode. The GET we send
+    // is `E6 02` (Gadgetbridge@a0948ee1 SonyProtocolImplV1.java:253-261, `AUDIO_UPSAMPLING_GET`,
+    // 0x02). BudsLink c7d169b (sonySocketV1.js:_parseAudioUpsampling dispatch) reads DSEE from
+    // sub 01, which is the bug fixed here: a connection-mode report was shown as DSEE. The value
+    // byte is [3] (Gadgetbridge SonyProtocolImplV1.java:811-821, length 4, `payload[3]`).
     #[test]
-    fn dsee_reply_accepts_type_01_and_02() {
+    fn dsee_reply_is_sub_02_only() {
         assert_eq!(
             Request::Dsee.payload(&caps(false)).unwrap(),
             vec![0xE6, 0x02]
         );
         for (bytes, pushed) in [
-            ([0xE7, 0x01, 0x00, 0x01], false),
             ([0xE7, 0x02, 0x00, 0x01], false),
-            ([0xE9, 0x01, 0x00, 0x01], true),
             ([0xE9, 0x02, 0x00, 0x01], true),
         ] {
             assert_eq!(
@@ -2258,12 +2264,22 @@ mod tests {
             );
         }
         assert_eq!(
-            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0xE7, 0x02, 0x00, 0x00]).unwrap(),
             Message::Dsee {
                 enabled: false,
                 pushed: false
             }
         );
+        // Sub 01 is the connection mode (mos `CONNECTION_MODE`), not DSEE.
+        for bytes in [[0xE7, 0x01, 0x00, 0x01], [0xE9, 0x01, 0x00, 0x00]] {
+            assert_eq!(
+                decode(MessageType::Command1, &bytes).unwrap(),
+                Message::Unknown {
+                    opcode: bytes[0],
+                    len: 4
+                }
+            );
+        }
     }
 
     // derived-upstream: sonySocketV1.js:setSpeakToChatEnabled/setSpeakToChatConfig/setPauseWhenTakenOff/setAutomaticPowerOff/setAudioUpsampling, c7d169b
@@ -2326,7 +2342,7 @@ mod tests {
             Err(MessageError::OutOfRange { raw: 2, .. })
         ));
         assert!(matches!(
-            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x02]),
+            decode(MessageType::Command1, &[0xE7, 0x02, 0x00, 0x02]),
             Err(MessageError::OutOfRange { raw: 2, .. })
         ));
         // open-ended enums keep the raw value
@@ -2448,11 +2464,11 @@ mod tests {
             Err(too_short_err(0xF7, 6))
         );
         assert_eq!(
-            decode(MessageType::Command1, &[0xE7, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xE7, 0x02, 0x00]),
             Err(too_short_err(0xE7, 3))
         );
         assert_eq!(
-            decode(MessageType::Command1, &[0xE9, 0x01, 0x00, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xE9, 0x02, 0x00, 0x01, 0x00]),
             Err(too_short_err(0xE9, 5))
         );
     }

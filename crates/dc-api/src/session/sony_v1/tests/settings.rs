@@ -94,7 +94,8 @@ async fn settings_read_at_init() {
     // derived-upstream: sonySocketV1.js:_parseVoiceNotifications (47 01 01 01: value byte 01),
     // reply at fixture time 140, c7d169b
     assert_eq!(s.voice_notifications, value(true, 140));
-    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling (e7 01 00 00: value byte 00), at 160
+    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling (e7 02 00 00: value byte 00; sub 02
+    // per mos9527@6d6296ad ProtocolV1T1.hpp:154 UPSCALING), at 160
     assert_eq!(s.dsee, value(false, 160));
     // derived-upstream: sonySocketV1.js:_parsePauseWhenTakenOff (f7 03 00 01), at 180
     assert_eq!(s.pause_when_taken_off, value(true, 180));
@@ -270,7 +271,7 @@ async fn features_missing_on_model_are_unsupported() {
             reason: "The paired-device list is not on WH-1000XM3".to_owned(),
         }
     );
-    // derived-upstream: the supported ones read as in the tail: voice at 140, DSEE (e7 01 00 00)
+    // derived-upstream: the supported ones read as in the tail: voice at 140, DSEE (e7 02 00 00)
     // at 160, timed auto power off (f7 04 01 02 02: state 02, time 02 = 1 hour) at 180
     assert_eq!(s.voice_notifications, value(true, 140));
     assert_eq!(s.dsee, value(false, 160));

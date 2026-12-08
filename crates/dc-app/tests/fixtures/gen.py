@@ -118,10 +118,11 @@ def base_lines(ntfy=True, level=72, charging=0):
     assert p[second_conn] == 0x00 and p[second_conn + 1] == 0x0a, p.hex()
     p[second_conn] = 0x01
     ls[i]['payload'] = bytes(p)
-    # DSEE on (mock :450): the DSEE reply e7 01 00 <value>; the checked-in fixture answers off (00).
-    i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\xe7\x01')
-    assert ls[i]['payload'] == bytes([0xe7, 0x01, 0x00, 0x00])
-    ls[i]['payload'] = bytes([0xe7, 0x01, 0x00, 0x01])
+    # DSEE on (mock :450): the DSEE reply e7 02 00 <value> (sub 02 = UPSCALING, mos9527@6d6296ad
+    # ProtocolV1T1.hpp:154); the checked-in fixture answers off (00).
+    i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\xe7\x02')
+    assert ls[i]['payload'] == bytes([0xe7, 0x02, 0x00, 0x00])
+    ls[i]['payload'] = bytes([0xe7, 0x02, 0x00, 0x01])
     last = ls[-1]['t']
     assert last == 260
     if ntfy:
