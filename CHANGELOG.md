@@ -23,10 +23,12 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - macOS: an open that failed at once could free a callback object macOS still held; it is now
   kept. A service query that does not start no longer fails the whole open.
 
-### Known issues
-
-- macOS 26: Galaxy Buds Pro stay at "Connecting". macOS's own Braille support takes the buds'
-  control channel as soon as they connect, and macOS gives no error when the app asks for it.
+- macOS: Galaxy Buds that connected by themselves (out of the case, say) could stay at
+  "Connecting" until they were disconnected: macOS refused every control-channel open without an
+  error. After two timed-out opens the app now drops the Bluetooth link once and connects the
+  buds again from the Mac, which clears it; the audio pauses for a few seconds, at most once
+  every five minutes (found on the maintainer's Mac with 0.1.10, where reconnecting the buds from
+  the Mac's Bluetooth menu cleared it; the automatic recovery is not yet checked on that Mac).
 
 ## 0.1.10
 
