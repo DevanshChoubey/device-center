@@ -14,6 +14,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   checked on that Mac).
 - macOS: `dcx` run without the app open never finished opening a device, because nothing ran the
   main thread's run loop that macOS answers on. It runs now (not yet checked on a Mac).
+- Sony (protocol v2, models with timed auto power off such as the WF-C700N): choosing a timer
+  sent `28 05 10 t`, which the device reads as "power off when taken off", and a reply carrying a
+  timer was shown as an error. A timer is now sent as `28 05 t t` and read from byte 2, as
+  Gadgetbridge and mos9527/SonyHeadphonesClient do (not checked on a real device).
 
 ### Known issues
 
