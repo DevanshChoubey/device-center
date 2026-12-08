@@ -533,7 +533,7 @@ fn auto_power_off_bytes(setting: AutoPowerOff, by_time: bool) -> Result<(u8, u8)
 ///
 /// # Errors
 /// [`MessageError::OutOfRange`] for an element the model's kind cannot show: a timer on a model
-/// without timers, "when taken off" on a timed model, or a code no source names for it.
+/// without timers, or a code no source names for it.
 pub fn auto_power_off_from(
     state: u8,
     _last_selected: u8,
@@ -541,7 +541,9 @@ pub fn auto_power_off_from(
 ) -> Result<AutoPowerOff, MessageError> {
     match state {
         APO_DISABLE => Ok(AutoPowerOff::Off),
-        APO_WHEN_TAKEN_OFF if !by_time => Ok(AutoPowerOff::WhenTakenOff),
+        // On both kinds: the WF-C700N, the one timed v2 model, also has "when taken off"
+        // (BudsLink c7d169b deviceConfigs/WF-C700N.js:15-16), so the device can report it.
+        APO_WHEN_TAKEN_OFF => Ok(AutoPowerOff::WhenTakenOff),
         0..=APO_MAX_TIME if by_time => Ok(AutoPowerOff::After(PowerOffTime::from_code(state))),
         raw if by_time && raw > APO_MAX_TIME && raw < APO_WHEN_TAKEN_OFF => {
             Err(MessageError::OutOfRange {
@@ -1885,7 +1887,7 @@ mod tests {
     // keeps `currentPowerOffElements` alone. Gadgetbridge@a0948ee1
     // devices/sony/headphones/prefs/AutomaticPowerOff.java:28-33 gives the same meaning for byte
     // 2 (OFF 11 00, AFTER_30_MIN 01 01, AFTER_1_HOUR 02 02, AFTER_3_HOUR 03 03, WHEN_TAKEN_OFF
-    // 10 00). So `10 xx` is "when taken off", which a timed model cannot show, and `01 00` (what
+    // 10 00). So `10 xx` is "when taken off" on either kind of model, and `01 00` (what
     // mos sends, HeadphonesV2.cpp:893-897) is 30 minutes. 04 (15 min) has no `PowerOffTime`.
     // BudsLink c7d169b (sonySocketV2.js `_parseAutomaticPowerOff` :896) read byte 2 as a state
     // and byte 3 as the time; that is the bug fixed here.
@@ -1923,14 +1925,13 @@ mod tests {
                 raw: 0x12
             })
         );
-        // "When taken off" on a timed model, and a timer on a model without timers.
+        // "When taken off" (10) on a timed model is that element too: the WF-C700N has both
+        // flags (BudsLink c7d169b deviceConfigs/WF-C700N.js:15-16). Byte 3 (01) is the last timer.
         assert_eq!(
             auto_power_off_from(0x10, 0x01, true),
-            Err(MessageError::OutOfRange {
-                what: "auto power off state",
-                raw: 0x10
-            })
+            Ok(AutoPowerOff::WhenTakenOff)
         );
+        // A timer on a model without timers.
         assert_eq!(
             auto_power_off_from(0x01, 0x01, false),
             Err(MessageError::OutOfRange {
