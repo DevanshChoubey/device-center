@@ -1980,15 +1980,6 @@ mod tests {
         );
         assert_eq!(
             send(
-                &Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Min30)),
-                &timed
-            )
-            .unwrap(),
-            // Gadgetbridge@a0948ee1 prefs/AutomaticPowerOff.java:30 AFTER_30_MIN {01, 01}.
-            vec![0x28, 0x05, 0x01, 0x01]
-        );
-        assert_eq!(
-            send(
                 &Request::SetAutoPowerOff(AutoPowerOff::WhenTakenOff),
                 &timed
             ),
@@ -2032,6 +2023,27 @@ mod tests {
                 pushed: true
             })
         ));
+    }
+
+    // derived-upstream: Gadgetbridge@a0948ee1 devices/sony/headphones/prefs/AutomaticPowerOff.java
+    // :29-32 (AFTER_5_MIN {00, 00}, AFTER_30_MIN {01, 01}, AFTER_1_HOUR {02, 02}, AFTER_3_HOUR
+    // {03, 03}), sent by service/.../protocol/impl/v2/SonyProtocolImplV2.java:250-259 as
+    // `28 05 code[0] code[1]`. mos9527/SonyHeadphonesClient@6d6296ad ProtocolV2T1.hpp:7789-7799
+    // agrees on byte 2 (the current element, :293-296); byte 3 is its last-selected timer.
+    #[test]
+    fn timed_auto_power_off_sends_each_timer_twice() {
+        let timed = timed_caps();
+        for (time, code) in [
+            (PowerOffTime::Min5, 0x00),
+            (PowerOffTime::Min30, 0x01),
+            (PowerOffTime::Hour1, 0x02),
+            (PowerOffTime::Hour3, 0x03),
+        ] {
+            assert_eq!(
+                send(&Request::SetAutoPowerOff(AutoPowerOff::After(time)), &timed).unwrap(),
+                vec![0x28, 0x05, code, code]
+            );
+        }
     }
 
     // derived-upstream: `_getAudioUpsampling` :656 sends `[E6, 01]`; `_parseAudioUpsampling` :666
