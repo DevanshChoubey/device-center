@@ -4,6 +4,7 @@
 // `_parseFirmwareVersion` :507-520, `_parseBatteryEntries` :536-565, EQ :567-592, bass :605-640,
 // ANC :761-856, features :858-985), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+// Expressions also found in Gadgetbridge (AGPL-3.0): the firmware version triples; see NOTICE.
 
 //! OPPO-family requests and messages.
 //!
@@ -160,7 +161,8 @@ pub enum Message {
         /// The 3-byte id.
         id: u32,
     },
-    /// The firmware version (`0x8105`): the dotted part of the version string, else its first.
+    /// The firmware version (`0x8105`): its firmware triples joined, else the dotted part of the
+    /// version string, else its first part.
     Version {
         /// The text.
         text: String,
@@ -323,8 +325,50 @@ fn is_dotted_version(part: &str) -> bool {
             .all(|g| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The firmware version from `part,type,version` triples, as Gadgetbridge reads them
+/// (Gadgetbridge@a0948ee1 `OppoHeadphonesProtocol.java:143-205`): the field count is a multiple of
+/// three, type `2` is firmware, and parts `1`, `2` and `3` are joined with `.` in that order,
+/// stopping after the first that already holds a dot. `None` when the text is not triples or holds
+/// no firmware triple.
+// Gadgetbridge's test checks this against the OPPO Enco Air ("160.160.827"), the Enco Air2
+// ("142.142.129") and one Realme model it does not name ("1.1.0.75",
+// OppoHeadphonesProtocolTest.java:18-31). OnePlus models and the other Realme models are
+// unverified: no capture of their reply has been read.
+fn firmware_from_triples(parts: &[&str]) -> Option<String> {
+    let (triples, rest) = parts.as_chunks::<3>();
+    if !rest.is_empty() {
+        return None;
+    }
+    let mut slots: [Option<&str>; 3] = [None; 3];
+    for [part, kind, version] in triples {
+        if *kind != "2" {
+            continue;
+        }
+        let slot = match *part {
+            "1" => slots.get_mut(0),
+            "2" => slots.get_mut(1),
+            "3" => slots.get_mut(2),
+            _ => None,
+        };
+        if let Some(slot) = slot {
+            *slot = Some(version);
+        }
+    }
+    let mut joined: Vec<&str> = Vec::new();
+    for version in slots.into_iter().flatten() {
+        joined.push(version);
+        if version.contains('.') {
+            break;
+        }
+    }
+    (!joined.is_empty()).then(|| joined.join("."))
+}
+
 /// The version text of a `0x8105` payload after its status byte: the bytes after one more byte,
-/// trailing NULs removed, split on `,`, the first dotted part, else the first part.
+/// trailing NULs removed, split on `,`. Firmware triples are read as Gadgetbridge does
+/// ([`firmware_from_triples`]); any other text keeps upstream's rule (`opoBudsSocket.js:507-520`):
+/// the first dotted part, else the first part. Gadgetbridge shows such text whole; we keep
+/// upstream's rule there, which our scrubber relies on (`docs/upstream-sync.md`).
 pub(crate) fn version_text(after_status: &[u8]) -> Option<String> {
     let [_, text @ ..] = after_status else {
         return None;
@@ -332,6 +376,9 @@ pub(crate) fn version_text(after_status: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(text);
     let text = text.trim_end_matches('\0');
     let parts: Vec<&str> = text.split(',').collect();
+    if let Some(version) = firmware_from_triples(&parts) {
+        return Some(version);
+    }
     let chosen = parts
         .iter()
         .find(|p| is_dotted_version(p))

@@ -84,6 +84,43 @@ fn version_falls_back_to_first_part() {
     ));
 }
 
+// derived-upstream: Gadgetbridge@a0948ee1cbc2a870f91d313f8e37df5f524465f7
+// app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/oppo/
+// OppoHeadphonesProtocolTest.java: the payloads of the three 0x8105 frames at :18, :23 and :28
+// (bytes after the 9-byte header `aa len 00/04 00 05 81 seq lenLo lenHi`) and the versions the
+// test expects at :21 ("160.160.827", OPPO Enco Air), :26 ("142.142.129", Enco Air2) and :31
+// ("1.1.0.75", a Realme model the test does not name). Parse: OppoHeadphonesProtocol.java:143-205
+// (triples `part,type,version`; type 2 is firmware; parts 1, 2, 3 joined with '.', stopping after
+// the first that already holds a dot). BudsLink c7d169b took the first dotted field, else the
+// first field, so the first payload read as "1": the bug fixed here.
+#[test]
+fn version_joins_gadgetbridge_firmware_triples() {
+    for (count, text, want) in [
+        (
+            0x0a,
+            &b"1,1,1,1,2,160,1,3,888,1,4,0,2,1,1,2,2,160,2,3,888,2,4,0,3,1,1,3,2,827\0"[..],
+            "160.160.827",
+        ),
+        (
+            0x09,
+            &b"1,1,0,1,2,142,1,4,0,2,1,8,2,2,142,2,4,0,3,1,33,3,2,129,3,4,0"[..],
+            "142.142.129",
+        ),
+        (0x03, &b"1,2,1.1.0.75,2,2,1.1.0.75,3,2,001"[..], "1.1.0.75"),
+    ] {
+        let mut payload = vec![0x00, count];
+        payload.extend_from_slice(text);
+        assert_eq!(
+            msg(0x8105, &payload),
+            Ok(Message::Version {
+                text: want.to_owned()
+            }),
+            "{}",
+            String::from_utf8_lossy(text)
+        );
+    }
+}
+
 // derived-upstream: opoBudsSocket.js `_parseBatteryResponse` / `_parseBatteryEntries`
 // (:526-565), c7d169b, bytes computed by hand: 0x48 = 72, 0xc1 = 0x80 | 65, 0x28 = 40.
 #[test]

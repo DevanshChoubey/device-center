@@ -21,6 +21,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Sony (protocol v1): a connection-mode report (`E7`/`E9 01`) was shown as the DSEE state. DSEE is
   now read only from its own reply (`E7`/`E9 02`), as mos9527/SonyHeadphonesClient names them (not
   checked on a real device).
+- OPPO family: a firmware reply made of `part,type,version` triples was shown by its first field,
+  so an OPPO Enco Air showed firmware "1". It is now read as Gadgetbridge reads it ("160.160.827");
+  OnePlus and most Realme models are unverified (not checked on a real device).
 
 ### Known issues
 

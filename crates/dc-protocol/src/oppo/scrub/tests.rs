@@ -55,6 +55,13 @@ const IN_EAR_MASKED: &str = "aa 0d 00 00 04 02 00 06 00 00 00 00 00 00 00";
 // part "1.2.3.4" stays, with both length fields fixed.
 const VERSION: &str = "aa 15 00 00 05 81 04 0e 00 00 00 42 54 2c 31 2e 32 2e 33 2e 34 00 00";
 const VERSION_SCRUBBED: &str = "aa 10 00 00 05 81 04 09 00 00 00 31 2e 32 2e 33 2e 34";
+// Firmware version reply in triples: the frame of Gadgetbridge@a0948ee1
+// OppoHeadphonesProtocolTest.java:18 (OPPO Enco Air), whose version the test expects as
+// "160.160.827" (:21). Only that text stays: payload `00 0a` + 11 bytes = 0x0d, total
+// 7 + 0x0d = 0x14, computed by hand from the framing algorithm above.
+const VERSION_TRIPLES: &str = "aa 4f 00 00 05 81 f3 48 00 00 0a 31 2c 31 2c 31 2c 31 2c 32 2c 31 36 30 2c 31 2c 33 2c 38 38 38 2c 31 2c 34 2c 30 2c 32 2c 31 2c 31 2c 32 2c 32 2c 31 36 30 2c 32 2c 33 2c 38 38 38 2c 32 2c 34 2c 30 2c 33 2c 31 2c 31 2c 33 2c 32 2c 38 32 37 00";
+const VERSION_TRIPLES_SCRUBBED: &str =
+    "aa 14 00 00 05 81 f3 0d 00 00 0a 31 36 30 2e 31 36 30 2e 38 32 37";
 // A multi-operation acknowledgement (0x840B) carries an address: masked to zeros.
 const MULTI_ACK: &str = "aa 0d 00 00 0b 84 07 06 00 cc bb aa 00 00 02";
 const MULTI_ACK_MASKED: &str = "aa 0d 00 00 0b 84 07 06 00 00 00 00 00 00 00";
@@ -115,6 +122,14 @@ fn the_device_address_in_a_known_payload_is_masked() {
     assert_eq!(out.masked, 1);
     assert!(!out.bytes.windows(6).any(|w| w == OWN));
     assert_eq!(out.bytes.len(), frame.len());
+}
+
+#[test]
+fn version_in_triples_keeps_the_joined_version_and_stays_stable() {
+    let out = scrub(VERSION_TRIPLES);
+    assert_eq!(out.bytes, hex(VERSION_TRIPLES_SCRUBBED));
+    let again = scrub(VERSION_TRIPLES_SCRUBBED);
+    assert_eq!(again.bytes, hex(VERSION_TRIPLES_SCRUBBED));
 }
 
 #[test]

@@ -35,6 +35,9 @@ BudsLink credits them in its source files. This is why device-center is AGPL-3.0
   its E21 tables, the message type, opcode and config id names, the target info attributes and
   the model table. Files marked "Expressions also found in Gadgetbridge (AGPL-3.0)" in
   crates/dc-protocol/src/xiaomi and crates/dc-api/src/session/xiaomi.
+  Read directly from Gadgetbridge (OppoHeadphonesProtocol.java, commit a0948ee1): the reading of
+  the OPPO firmware version reply as part, type, version triples, in
+  crates/dc-protocol/src/oppo/messages.rs.
   Separately, device-center reads Gadgetbridge's names and values (no code) as a second source
   for Sony and Nothing ids (docs/upstream-sync.md). It is not a second source for Xiaomi ids,
   since BudsLink took them from it.
