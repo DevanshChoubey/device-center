@@ -509,6 +509,66 @@ async fn speak_to_chat_config_write() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// Voice focus on in a speak-to-chat configuration push (`FD 05 00 sens focus timeout`, focus 01):
+// byte 4 per Gadgetbridge@a0948ee1 SonyProtocolImplV1.java:1216 and mos9527@6d6296ad
+// ProtocolV1T1.hpp:2309-2324 (`voiceFocus` at 0x4, ON 01). High (01), Long (02). Device seq 1
+// after the tail (as NTFY_PAUSE_OFF), acknowledged with seq 0; frames computed by hand from
+// sonySocketBase.js `_encodeSonyMessage` (checksum = sum of type..payload mod 256).
+const NTFY_CONFIG_FOCUS_ON: &str = "900 in 3e 0c 01 00 00 00 06 fd 05 00 01 01 02 19 3c\n\
+900 out 3e 01 00 00 00 00 00 01 3c\n";
+// The same push with focus byte 05, which no source names.
+const NTFY_CONFIG_FOCUS_05: &str = "900 in 3e 0c 01 00 00 00 06 fd 05 00 01 05 02 1d 3c\n\
+900 out 3e 01 00 00 00 00 00 01 3c\n";
+// The write keeps focus on: `FC 05 00 01 01 02` (Gadgetbridge SonyProtocolImplV1.java:183-196,
+// byte 4 `isFocusOnVoice() ? 1 : 0`), then the read-back GET, then the reply with device seq 0
+// (the push was seq 1), acknowledged with seq 1.
+const SET_CONFIG_FOCUS_ON: &str = "1000 out 3e 0c 01 00 00 00 06 fc 05 00 01 01 02 18 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 fa 05 0d 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n";
+const RET_CONFIG_FOCUS_ON: &str = "1030 in 3e 0c 00 00 00 00 06 fb 05 00 01 01 02 16 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+
+#[tokio::test(start_paused = true)]
+async fn speak_to_chat_config_write_keeps_voice_focus() {
+    let mut h = start(
+        &format!("{INIT}{NTFY_CONFIG_FOCUS_ON}{SET_CONFIG_FOCUS_ON}{RET_CONFIG_FOCUS_ON}"),
+        xm4(),
+        None,
+    )
+    .await;
+    settings_done(&mut h).await;
+    h.at(1000).await;
+    let config = SpeakToChatConfig {
+        sensitivity: Speak2ChatSensitivity::High,
+        timeout: Speak2ChatTimeout::Long,
+    };
+    let outcome = h.set(Setting::SpeakToChatConfig(config)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    // The SET in the stream carries focus 01: a write with byte 4 = 00 would be a mismatch.
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn speak_to_chat_config_write_refused_when_voice_focus_unknown() {
+    // No SET frame in the stream: any written frame is a mismatch.
+    let mut h = start(&format!("{INIT}{NTFY_CONFIG_FOCUS_05}"), xm4(), None).await;
+    settings_done(&mut h).await;
+    h.at(1000).await;
+    let config = SpeakToChatConfig {
+        sensitivity: Speak2ChatSensitivity::High,
+        timeout: Speak2ChatTimeout::Long,
+    };
+    let outcome = h.set(Setting::SpeakToChatConfig(config)).await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::StateUnknown {
+            feature: "speak-to-chat voice focus"
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 #[tokio::test(start_paused = true)]
 async fn set_refused_when_not_on_model() {
     // The XM3 has no speak-to-chat (sonyConfig / deviceConfigs/WH-1000XM3.js, c7d169b). The

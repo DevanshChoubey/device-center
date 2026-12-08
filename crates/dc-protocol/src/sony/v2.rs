@@ -340,7 +340,8 @@ pub(super) fn build_unguarded(
         ]),
         Request::SpeakToChatConfig => Ok(vec![OP_GET_SYSTEM_EXT_PARAM, SUB_SPEAK_TO_CHAT]),
         // `request.validate()` ran first and refuses an `Unknown` sensitivity or timeout.
-        Request::SetSpeakToChatConfig(config) => Ok(vec![
+        // v2 carries no voice-focus byte, so the reported focus is not needed.
+        Request::SetSpeakToChatConfig { config, .. } => Ok(vec![
             OP_SET_SYSTEM_EXT_PARAM,
             SUB_SPEAK_TO_CHAT,
             config.sensitivity.code(),
@@ -579,7 +580,7 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::SpeakToChat
         | Request::SetSpeakToChat(_)
         | Request::SpeakToChatConfig
-        | Request::SetSpeakToChatConfig(_)
+        | Request::SetSpeakToChatConfig { .. }
         | Request::PauseWhenTakenOff
         | Request::SetPauseWhenTakenOff(_)
         | Request::AutoPowerOff
@@ -775,6 +776,7 @@ fn decode_speak_to_chat_config(payload: &[u8], pushed: bool) -> Result<Message, 
                 sensitivity: Speak2ChatSensitivity::from_code(*sens),
                 timeout: Speak2ChatTimeout::from_code(*timeout),
             },
+            focus_on_voice: None,
             pushed,
         }),
         [_, SUB_SPEAK_TO_CHAT, ..] => Err(too_short(payload)),
@@ -1788,6 +1790,7 @@ mod tests {
             cmd1(&[0xfb, 0x0c, 0x01, 0x02]).unwrap(),
             Message::SpeakToChatConfig {
                 config,
+                focus_on_voice: None,
                 pushed: false
             }
         );
@@ -1795,10 +1798,21 @@ mod tests {
             cmd1(&[0xfd, 0x0c, 0x01, 0x02]),
             Ok(Message::SpeakToChatConfig { pushed: true, .. })
         ));
-        assert_eq!(
-            send(&Request::SetSpeakToChatConfig(config), &caps).unwrap(),
-            vec![0xfc, 0x0c, 0x01, 0x02]
-        );
+        // v2 has no voice-focus byte (Gadgetbridge@a0948ee1 SonyProtocolImplV2.java
+        // setSpeakToChatConfig: `FC 0C sens timeout`), so an unknown focus does not matter.
+        for focus_on_voice in [None, Some(true)] {
+            assert_eq!(
+                send(
+                    &Request::SetSpeakToChatConfig {
+                        config,
+                        focus_on_voice
+                    },
+                    &caps
+                )
+                .unwrap(),
+                vec![0xfc, 0x0c, 0x01, 0x02]
+            );
+        }
         assert_eq!(
             cmd1(&[0xfb, 0x0c, 0x07, 0x02]).unwrap(),
             Message::SpeakToChatConfig {
@@ -1806,15 +1820,19 @@ mod tests {
                     sensitivity: Speak2ChatSensitivity::Unknown(7),
                     timeout: Speak2ChatTimeout::Long
                 },
+                focus_on_voice: None,
                 pushed: false
             }
         );
         assert_eq!(
             send(
-                &Request::SetSpeakToChatConfig(SpeakToChatConfig {
-                    sensitivity: Speak2ChatSensitivity::Unknown(7),
-                    timeout: Speak2ChatTimeout::Long
-                }),
+                &Request::SetSpeakToChatConfig {
+                    config: SpeakToChatConfig {
+                        sensitivity: Speak2ChatSensitivity::Unknown(7),
+                        timeout: Speak2ChatTimeout::Long
+                    },
+                    focus_on_voice: None
+                },
                 &caps
             ),
             Err(MessageError::OutOfRange {

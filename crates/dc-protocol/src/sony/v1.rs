@@ -157,6 +157,12 @@ pub enum MessageError {
     /// The wire guard refused a command that is on no list of commands we send.
     #[error("not a command we send")]
     NotSent,
+    /// The write must carry a value the device has not reported (rule A1: never guessed).
+    #[error("{what} has not been reported by the device")]
+    CurrentUnknown {
+        /// The value that is not known.
+        what: &'static str,
+    },
 }
 
 impl From<Refusal> for MessageError {
@@ -479,7 +485,14 @@ pub enum Request {
     /// Ask for the speak-to-chat configuration.
     SpeakToChatConfig,
     /// Set the speak-to-chat configuration.
-    SetSpeakToChatConfig(SpeakToChatConfig),
+    SetSpeakToChatConfig {
+        /// The sensitivity and timeout to set.
+        config: SpeakToChatConfig,
+        /// Voice focus as the device last reported it, `None` when it has not. Protocol v1
+        /// writes it in the same command, so it is carried, never guessed: v1 refuses the write
+        /// without it ([`MessageError::CurrentUnknown`]). Protocol v2 has no such byte.
+        focus_on_voice: Option<bool>,
+    },
     /// Ask whether playback pauses when the device is taken off.
     PauseWhenTakenOff,
     /// Turn pause-when-taken-off on or off.
@@ -580,7 +593,7 @@ impl Request {
                 what: "noise control cycle",
                 raw: *raw,
             }),
-            Request::SetSpeakToChatConfig(config) => {
+            Request::SetSpeakToChatConfig { config, .. } => {
                 if let Speak2ChatSensitivity::Unknown(raw) = config.sensitivity {
                     return Err(MessageError::OutOfRange {
                         what: "speak-to-chat sensitivity",
@@ -649,14 +662,10 @@ impl Request {
                 ]
             }
             Request::SpeakToChatConfig => vec![OP_GET_SYSTEM_EXT, PARAM_SPEAK_TO_CHAT],
-            Request::SetSpeakToChatConfig(config) => vec![
-                OP_SET_SYSTEM_EXT,
-                PARAM_SPEAK_TO_CHAT,
-                0x00,
-                config.sensitivity.code(),
-                0x00,
-                config.timeout.code(),
-            ],
+            Request::SetSpeakToChatConfig {
+                config,
+                focus_on_voice,
+            } => speak_to_chat_config_payload(*config, *focus_on_voice)?,
             Request::PauseWhenTakenOff => vec![OP_GET_SYSTEM_PARAM, PARAM_PAUSE],
             Request::SetPauseWhenTakenOff(on) => {
                 vec![OP_SET_SYSTEM_PARAM, PARAM_PAUSE, 0x00, u8::from(*on)]
@@ -713,7 +722,7 @@ impl Request {
             | Request::SpeakToChat
             | Request::SetSpeakToChat(_)
             | Request::SpeakToChatConfig
-            | Request::SetSpeakToChatConfig(_)
+            | Request::SetSpeakToChatConfig { .. }
             | Request::PauseWhenTakenOff
             | Request::SetPauseWhenTakenOff(_)
             | Request::AutoPowerOff
@@ -726,6 +735,29 @@ impl Request {
             | Request::SetNcCycle(_) => MessageType::Command1,
         }
     }
+}
+
+/// `FC 05 00 sens focus timeout`. Byte 4 is voice focus (Gadgetbridge@a0948ee1
+/// SonyProtocolImplV1.java:191; mos9527@6d6296ad ProtocolV1T1.hpp:4064-4079, `voiceFocus`).
+/// Upstream BudsLink writes 00, which turns voice focus off on every write
+/// (`docs/upstream-sync.md`); here it is carried, and the write is refused when it is not known.
+fn speak_to_chat_config_payload(
+    config: SpeakToChatConfig,
+    focus_on_voice: Option<bool>,
+) -> Result<Vec<u8>, MessageError> {
+    let Some(focus) = focus_on_voice else {
+        return Err(MessageError::CurrentUnknown {
+            what: "speak-to-chat voice focus",
+        });
+    };
+    Ok(vec![
+        OP_SET_SYSTEM_EXT,
+        PARAM_SPEAK_TO_CHAT,
+        0x00,
+        config.sensitivity.code(),
+        u8::from(focus),
+        config.timeout.code(),
+    ])
 }
 
 /// The `(state, time)` bytes upstream sends for an auto-power-off setting.
@@ -931,6 +963,9 @@ pub enum Message {
     SpeakToChatConfig {
         /// The configuration.
         config: SpeakToChatConfig,
+        /// Voice focus (protocol v1 only): `None` on v2, which does not carry it, and for a
+        /// byte other than `00` (off) or `01` (on).
+        focus_on_voice: Option<bool>,
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },
@@ -1191,14 +1226,22 @@ fn decode_system_ext(payload: &[u8], pushed: bool) -> Result<Message, MessageErr
     if payload.get(1).copied() != Some(PARAM_SPEAK_TO_CHAT) {
         return Ok(unknown(payload));
     }
-    let [_, _, _, sensitivity, _, timeout] = payload else {
+    // Byte 4 is voice focus, `CommonOnOffSettingValue` OFF 00 / ON 01 (mos9527@6d6296ad
+    // ProtocolV1T1.hpp:361-365, :3179-3194; Gadgetbridge@a0948ee1 SonyProtocolImplV1.java:1216).
+    let [_, _, _, sensitivity, focus, timeout] = payload else {
         return Err(too_short(payload));
+    };
+    let focus_on_voice = match focus {
+        0x00 => Some(false),
+        0x01 => Some(true),
+        _ => None,
     };
     Ok(Message::SpeakToChatConfig {
         config: SpeakToChatConfig {
             sensitivity: Speak2ChatSensitivity::from_code(*sensitivity),
             timeout: Speak2ChatTimeout::from_code(*timeout),
         },
+        focus_on_voice,
         pushed,
     })
 }
@@ -2096,6 +2139,11 @@ mod tests {
     }
 
     // derived-upstream: sonySocketV1.js:_parseSpeakToChatConfig/setSpeakToChatConfig, sonyConfig.js:Speak2ChatSensitivity/Speak2ChatTimeout, c7d169b
+    // Byte 4 of `FB/FD 05 00 sens focus timeout` is voice focus: Gadgetbridge@a0948ee1
+    // SonyProtocolImplV1.java:1216 (`booleanFromByte(payload[4])`, null for any other byte) and
+    // mos9527/SonyHeadphonesClient@6d6296ad ProtocolV1T1.hpp:3179-3194
+    // (`RetSystemExParamChildPayloadSmartTalkingModeExParamType1Param`, `voiceFocus` at 0x4,
+    // `CommonOnOffSettingValue` OFF 00 / ON 01, :361-365). BudsLink drops it.
     #[test]
     fn speak_to_chat_config_roundtrip() {
         assert_eq!(
@@ -2109,6 +2157,7 @@ mod tests {
                     sensitivity: Speak2ChatSensitivity::High,
                     timeout: Speak2ChatTimeout::Long
                 },
+                focus_on_voice: Some(false),
                 pushed: false
             }
         );
@@ -2119,6 +2168,7 @@ mod tests {
                     sensitivity: Speak2ChatSensitivity::Low,
                     timeout: Speak2ChatTimeout::Off
                 },
+                focus_on_voice: Some(false),
                 pushed: true
             }
         );
@@ -2129,6 +2179,7 @@ mod tests {
                     sensitivity: Speak2ChatSensitivity::Auto,
                     timeout: Speak2ChatTimeout::Short
                 },
+                focus_on_voice: Some(false),
                 pushed: false
             }
         );
@@ -2139,6 +2190,30 @@ mod tests {
                     sensitivity: Speak2ChatSensitivity::Auto,
                     timeout: Speak2ChatTimeout::Standard
                 },
+                focus_on_voice: Some(false),
+                pushed: false
+            }
+        );
+        // Byte 4 is voice focus: 01 on, anything but 00 or 01 is not known (never "off").
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x01, 0x01, 0x02]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::High,
+                    timeout: Speak2ChatTimeout::Long
+                },
+                focus_on_voice: Some(true),
+                pushed: false
+            }
+        );
+        assert_eq!(
+            decode(MessageType::Command1, &[0xFB, 0x05, 0x00, 0x01, 0x02, 0x02]).unwrap(),
+            Message::SpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::High,
+                    timeout: Speak2ChatTimeout::Long
+                },
+                focus_on_voice: None,
                 pushed: false
             }
         );
@@ -2294,14 +2369,42 @@ mod tests {
             Request::SetSpeakToChat(false).payload(&c).unwrap(),
             vec![0xF8, 0x05, 0x01, 0x00]
         );
+        // Byte 4 carries voice focus as the device reported it: Gadgetbridge@a0948ee1
+        // SonyProtocolImplV1.java:183-196 (`config.isFocusOnVoice() ? 0x01 : 0x00` at :191);
+        // mos9527@6d6296ad ProtocolV1T1.hpp:4064-4079 (`SetSystemExParammartTalkingModeExParam
+        // Type1Param`, `voiceFocus` at 0x4). BudsLink sends 00 whatever the device had.
+        let low_standard = SpeakToChatConfig {
+            sensitivity: Speak2ChatSensitivity::Low,
+            timeout: Speak2ChatTimeout::Standard,
+        };
         assert_eq!(
-            Request::SetSpeakToChatConfig(SpeakToChatConfig {
-                sensitivity: Speak2ChatSensitivity::Low,
-                timeout: Speak2ChatTimeout::Standard
-            })
+            Request::SetSpeakToChatConfig {
+                config: low_standard,
+                focus_on_voice: Some(false)
+            }
             .payload(&c)
             .unwrap(),
             vec![0xFC, 0x05, 0x00, 0x02, 0x00, 0x01]
+        );
+        assert_eq!(
+            Request::SetSpeakToChatConfig {
+                config: low_standard,
+                focus_on_voice: Some(true)
+            }
+            .payload(&c)
+            .unwrap(),
+            vec![0xFC, 0x05, 0x00, 0x02, 0x01, 0x01]
+        );
+        // Not reported: the write is refused, never sent with a guessed byte.
+        assert_eq!(
+            Request::SetSpeakToChatConfig {
+                config: low_standard,
+                focus_on_voice: None
+            }
+            .payload(&c),
+            Err(MessageError::CurrentUnknown {
+                what: "speak-to-chat voice focus"
+            })
         );
         assert_eq!(
             Request::SetPauseWhenTakenOff(true).payload(&c).unwrap(),
@@ -2324,6 +2427,41 @@ mod tests {
         assert_eq!(
             Request::SetDsee(false).payload(&c).unwrap(),
             vec![0xE8, 0x02, 0x00, 0x00]
+        );
+    }
+
+    // derived-upstream: sonyConfig.js:Speak2ChatSensitivity/Speak2ChatTimeout, c7d169b (codes
+    // 00..02 and 00..03); an unknown code is refused before the payload is built (rule A1). Moved
+    // out of `out_of_set_values_are_errors` unchanged.
+    #[test]
+    fn speak_to_chat_config_write_refuses_unknown_codes() {
+        let bad_sens = Request::SetSpeakToChatConfig {
+            config: SpeakToChatConfig {
+                sensitivity: Speak2ChatSensitivity::Unknown(7),
+                timeout: Speak2ChatTimeout::Short,
+            },
+            focus_on_voice: Some(false),
+        };
+        assert_eq!(
+            bad_sens.payload(&caps(false)),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat sensitivity",
+                raw: 7
+            })
+        );
+        let bad_timeout = Request::SetSpeakToChatConfig {
+            config: SpeakToChatConfig {
+                sensitivity: Speak2ChatSensitivity::Auto,
+                timeout: Speak2ChatTimeout::Unknown(9),
+            },
+            focus_on_voice: Some(false),
+        };
+        assert_eq!(
+            bad_timeout.payload(&caps(false)),
+            Err(MessageError::OutOfRange {
+                what: "speak-to-chat timeout",
+                raw: 9
+            })
         );
     }
 
@@ -2353,30 +2491,9 @@ mod tests {
                     sensitivity: Speak2ChatSensitivity::Unknown(7),
                     timeout: Speak2ChatTimeout::Unknown(9)
                 },
+                focus_on_voice: Some(false),
                 pushed: false
             }
-        );
-        let bad_sens = Request::SetSpeakToChatConfig(SpeakToChatConfig {
-            sensitivity: Speak2ChatSensitivity::Unknown(7),
-            timeout: Speak2ChatTimeout::Short,
-        });
-        assert_eq!(
-            bad_sens.payload(&caps(false)),
-            Err(MessageError::OutOfRange {
-                what: "speak-to-chat sensitivity",
-                raw: 7
-            })
-        );
-        let bad_timeout = Request::SetSpeakToChatConfig(SpeakToChatConfig {
-            sensitivity: Speak2ChatSensitivity::Auto,
-            timeout: Speak2ChatTimeout::Unknown(9),
-        });
-        assert_eq!(
-            bad_timeout.payload(&caps(false)),
-            Err(MessageError::OutOfRange {
-                what: "speak-to-chat timeout",
-                raw: 9
-            })
         );
         let bad_time = Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(5)));
         assert_eq!(
@@ -2738,10 +2855,13 @@ mod tests {
             Request::SpeakToChat,
             Request::SetSpeakToChat(true),
             Request::SpeakToChatConfig,
-            Request::SetSpeakToChatConfig(SpeakToChatConfig {
-                sensitivity: Speak2ChatSensitivity::Auto,
-                timeout: Speak2ChatTimeout::Standard,
-            }),
+            Request::SetSpeakToChatConfig {
+                config: SpeakToChatConfig {
+                    sensitivity: Speak2ChatSensitivity::Auto,
+                    timeout: Speak2ChatTimeout::Standard,
+                },
+                focus_on_voice: Some(false),
+            },
             Request::PauseWhenTakenOff,
             Request::SetPauseWhenTakenOff(true),
             Request::AutoPowerOff,

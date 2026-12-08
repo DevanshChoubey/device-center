@@ -233,7 +233,10 @@ impl Session {
             Setting::SpeakToChatConfig(config) => self.prepare_setting(
                 Want::SpeakToChatConfig,
                 FEATURE_SPEAK_TO_CHAT_CONFIG,
-                &Request::SetSpeakToChatConfig(config),
+                &Request::SetSpeakToChatConfig {
+                    config,
+                    focus_on_voice: self.current_speak_to_chat_focus(),
+                },
                 Target::SpeakToChatConfig(config),
             ),
             Setting::Dsee(on) => self.prepare_setting(
@@ -392,6 +395,23 @@ impl Session {
         // as the equalizer bands keep the current preset.
         self.check_touch_current()?;
         Ok(prepared)
+    }
+
+    /// Voice focus as reported with the speak-to-chat configuration on this link, while that
+    /// reading holds a value that is not stale; `None` otherwise (the v1 write is then refused).
+    fn current_speak_to_chat_focus(&self) -> Option<bool> {
+        match &self.state.borrow().speak_to_chat_config {
+            Reading::Value {
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                ..
+            } => self.speak_to_chat_focus,
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => None,
+        }
     }
 
     /// The touch sensor functions were reported on this link (not stale).
@@ -633,6 +653,7 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
             reason: "this command is never sent by this app",
         },
         MessageError::OutOfRange { what, .. } => ApiError::InvalidValue { what },
+        MessageError::CurrentUnknown { what } => ApiError::StateUnknown { feature: what },
         MessageError::Empty
         | MessageError::TooShort { .. }
         | MessageError::UnknownMode { .. }
