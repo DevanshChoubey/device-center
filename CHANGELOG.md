@@ -25,12 +25,12 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - macOS: Galaxy Buds that connected by themselves (out of the case, say) could stay at
   "Connecting" until they were disconnected: macOS refused every control-channel open without an
-  error. After two timed-out opens the app now drops the Bluetooth link once and connects the
-  buds again from the Mac, which clears it; the audio pauses for a few seconds, at most once
+  error. After one timed-out open (10 s) the app now drops the Bluetooth link once and connects
+  the buds again from the Mac, which clears it; the audio pauses for a few seconds, at most once
   every five minutes. On the maintainer's Mac (macOS 26, Galaxy Buds Pro, 2026-12-09) the hold
   came from macOS's own Braille service, which had taken the buds' control channel; with `dcx`
-  the recovery fired after about 20 s, the session started, and the audio came back without
-  Braille.
+  and the first version, which waited for two timed-out opens, the session started after about
+  25 s and the audio came back without Braille. Waiting for one is not yet checked on that Mac.
 
 ### Known issues
 

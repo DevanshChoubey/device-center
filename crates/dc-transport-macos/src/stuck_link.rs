@@ -16,14 +16,17 @@
 //! once per 300 s.
 //!
 //! Dropping the link stops the audio for a few seconds, so it happens only after
-//! [`TIMEOUTS_BEFORE_RESET`] timed-out opens in a row, and at most once per [`RESET_INTERVAL`] per
-//! device.
+//! [`TIMEOUTS_BEFORE_RESET`] timed-out open over a live link, and at most once per
+//! [`RESET_INTERVAL`] per device. One is enough: on the owner's Mac (macOS 26, Galaxy Buds Pro,
+//! 2026-12-09) the hold came from macOS's Braille service on RFCOMM channel 1, the reset cleared
+//! it, and the next open finished in about 50 ms, so waiting out a second 10 s open only delayed
+//! the session (observed, `dcx --log debug watch`: about 25 s to the session with two timeouts).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// Timed-out opens in a row, over a live link, before the link is reset.
-pub const TIMEOUTS_BEFORE_RESET: u8 = 2;
+pub const TIMEOUTS_BEFORE_RESET: u8 = 1;
 /// The shortest time between two resets of one device's link.
 pub const RESET_INTERVAL: Duration = Duration::from_secs(300);
 /// How long the link stays down before the Mac dials the device again.
@@ -87,23 +90,19 @@ mod tests {
     const STUCK: OpenOutcome = OpenOutcome::TimedOutOverLiveLink;
 
     #[test]
-    fn two_timeouts_in_a_row_reset_the_link() {
+    fn one_timeout_over_a_live_link_resets_the_link() {
+        // observed: once the hold was cleared, the open finished in about 50 ms (owner's Mac,
+        // Galaxy Buds Pro, 2026-12-09), so a second 10 s timeout only delays the recovery.
         let mut links = StuckLinks::default();
-        let t = Instant::now();
-        assert!(!links.after_open(A, STUCK, t));
-        assert!(links.after_open(A, STUCK, t));
+        assert!(links.after_open(A, STUCK, Instant::now()));
     }
 
     #[test]
-    fn a_success_or_another_error_starts_the_count_again() {
+    fn a_success_or_another_error_never_resets() {
         let mut links = StuckLinks::default();
         let t = Instant::now();
-        assert!(!links.after_open(A, STUCK, t));
         assert!(!links.after_open(A, OpenOutcome::Opened, t));
-        assert!(!links.after_open(A, STUCK, t));
         assert!(!links.after_open(A, OpenOutcome::OtherFailure, t));
-        assert!(!links.after_open(A, STUCK, t));
-        assert!(links.after_open(A, STUCK, t));
     }
 
     #[test]
@@ -112,7 +111,6 @@ mod tests {
         // every few seconds.
         let mut links = StuckLinks::default();
         let t = Instant::now();
-        links.after_open(A, STUCK, t);
         assert!(links.after_open(A, STUCK, t));
         let soon = t + (RESET_INTERVAL.saturating_sub(Duration::from_secs(1)));
         assert!(!links.after_open(A, STUCK, soon));
@@ -127,8 +125,8 @@ mod tests {
     fn devices_are_counted_apart() {
         let mut links = StuckLinks::default();
         let t = Instant::now();
-        assert!(!links.after_open(A, STUCK, t));
-        assert!(!links.after_open(B, STUCK, t));
         assert!(links.after_open(A, STUCK, t));
+        assert!(links.after_open(B, STUCK, t));
+        assert!(!links.after_open(A, STUCK, t));
     }
 }
