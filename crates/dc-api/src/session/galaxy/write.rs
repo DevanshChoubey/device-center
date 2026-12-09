@@ -128,7 +128,7 @@ pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, reque
             now.outside_double_tap = before.outside_double_tap.clone();
         }
         Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
-        Request::ExtendedStatus | Request::ManagerInfo => {}
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {}
     }
 }
 
@@ -300,7 +300,7 @@ fn ready(request: &Request, g: &GalaxyReadings) -> Result<(), ApiError> {
         }
         Request::SetAmbientCustom(_) => usable(&g.ambient_custom, AMBIENT_CUSTOM).map(drop),
         // Not settings: never built by `request_for`.
-        Request::ExtendedStatus | Request::ManagerInfo => {
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {
             Err(ApiError::InvalidValue { what: "setting" })
         }
     }
@@ -410,7 +410,7 @@ fn slot<'a>(
         Request::SetOneEarbud(v) => target(&mut g.one_earbud, v, ONE_EARBUD),
         Request::SetOutsideDoubleTap(v) => target(&mut g.outside_double_tap, v, OUTSIDE_DOUBLE_TAP),
         Request::SetAmbientCustom(v) => target(&mut g.ambient_custom, v, AMBIENT_CUSTOM),
-        Request::ExtendedStatus | Request::ManagerInfo => return None,
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => return None,
     };
     Some(slot)
 }

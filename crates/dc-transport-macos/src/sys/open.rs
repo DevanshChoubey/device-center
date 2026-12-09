@@ -14,11 +14,12 @@ use crate::addr::address_string;
 use crate::bridge::Bridge;
 use crate::error::{MacError, from_ioreturn};
 use crate::open_state::{
-    DelegateFate, OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, channels_to_close, delegate_fate,
-    sdp_next,
+    DelegateFate, OpenStart, OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, channels_to_close,
+    delegate_fate, open_start, query_start_failure_ends_open, sdp_next,
 };
 use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, RawLink};
 use crate::sink::{LinkSink, write_chunks};
+use crate::stuck_link::{OpenOutcome, RESET_PAUSE};
 use crate::writer::{WriterJob, run_writer};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -129,11 +130,15 @@ fn open_channel(
             Some(as_object),
         )
     };
-    io_result(status)?;
-    let Some(channel) = channel else {
-        // The open started with our unretained delegate: never free it (review m2, C1 rule).
-        std::mem::forget(delegate);
-        return Err(MacError::NotConnected);
+    let started = io_result(status);
+    let channel = match (open_start(started.is_ok(), channel.is_some()), channel) {
+        (OpenStart::Register, Some(channel)) => channel,
+        (OpenStart::Register, None) | (OpenStart::LeakDelegate, _) => {
+            // The channel, if any, may still hold our unretained delegate: never free it (review
+            // m2, C1 rule; audit 2026-12-07). A channel object that came back is dropped.
+            std::mem::forget(delegate);
+            return Err(started.err().unwrap_or(MacError::NotConnected));
+        }
     };
     let entry = OpenChannel { channel, delegate };
     let registered = CHANNELS.with(|channels| {
@@ -292,6 +297,34 @@ fn writer_job(id: u64, job: WriterJob) -> Job {
 }
 
 impl MacBluetooth {
+    /// Records how an open of `addr` ended; resets a stuck link when the rule says so
+    /// (`stuck_link.rs`). The reset runs in its own task, so it completes even if the caller's
+    /// open is dropped: a link is never left down. The manager sees the disconnect and the
+    /// connect it causes, and opens again.
+    fn after_open(&self, addr: [u8; 6], outcome: OpenOutcome) {
+        let reset = self
+            .stuck
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .after_open(addr, outcome, std::time::Instant::now());
+        if !reset {
+            return;
+        }
+        tracing::info!(
+            "the control channel was refused over a live link; dropping the link once and dialling the device again"
+        );
+        let this = self.clone();
+        tokio::spawn(async move {
+            if let Err(error) = this.disconnect(addr).await {
+                tracing::debug!(kind = ?error, "dropping a stuck link failed");
+            }
+            sleep(RESET_PAUSE).await;
+            if let Err(error) = this.connect(addr).await {
+                tracing::debug!(kind = ?error, "dialling the device after a link reset failed");
+            }
+        });
+    }
+
     /// Finds the RFCOMM channel ID of `service` in the device's service records: one SDP query
     /// if it is not cached, then a wait for the records until [`SDP_TIMEOUT`].
     async fn rfcomm_channel_id(&self, addr: [u8; 6], service: [u8; 16]) -> Result<u8, MacError> {
@@ -302,7 +335,14 @@ impl MacBluetooth {
             match sdp_next(found, queried, started.elapsed() >= SDP_TIMEOUT) {
                 SdpLookup::Found(id) => return Ok(id),
                 SdpLookup::QueryOnce => {
-                    self.call(move || sdp_query(addr)).await?;
+                    match self.call(move || sdp_query(addr)).await {
+                        Ok(()) => {}
+                        Err(error) if query_start_failure_ends_open(error) => return Err(error),
+                        // The cache is still read until the deadline (`open_state.rs`).
+                        Err(error) => {
+                            tracing::debug!(kind = ?error, "SDP query did not start; reading the cache");
+                        }
+                    }
                     queried = true;
                 }
                 SdpLookup::Wait => sleep(SDP_POLL).await,
@@ -333,7 +373,15 @@ impl MacBluetooth {
         };
         self.call(move || open_channel(id, addr, rfcomm_id, sink, answer))
             .await?;
-        match timeout(OPEN_TIMEOUT, opened).await {
+        let answer = timeout(OPEN_TIMEOUT, opened).await;
+        let outcome = match &answer {
+            Ok(Ok(OpenStep::Opened)) => OpenOutcome::Opened,
+            // The device was connected when the open started (`paired_connected_device`).
+            Err(_elapsed) => OpenOutcome::TimedOutOverLiveLink,
+            Ok(Err(_) | Ok(OpenStep::Failed(_) | OpenStep::Closed)) => OpenOutcome::OtherFailure,
+        };
+        self.after_open(addr, outcome);
+        match answer {
             Err(_elapsed) => return Err(MacError::Timeout),
             Ok(Err(_dropped)) => return Err(MacError::Stopped),
             Ok(Ok(OpenStep::Failed(error))) => return Err(error),

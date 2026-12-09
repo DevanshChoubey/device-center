@@ -52,7 +52,8 @@ async fn real_earbuds_that_go_quiet_are_still_answering() {
         .lines()
         .take_while(|line| !line.starts_with("32726 "))
         .collect();
-    let mut h = start(&connect.join("\n"), None).await;
+    // The capture predates our 0x26 request: `with_all_data` adds it, the rest is as captured.
+    let mut h = start(&with_all_data(&connect.join("\n")), None).await;
     h.init_done().await;
     for t in [60_000, 64_600, 66_000, 70_000, 130_000, 400_000] {
         h.answering_at(t).await;

@@ -298,6 +298,7 @@ fn all_requests() -> Vec<Request> {
     vec![
         Request::ExtendedStatus,
         Request::ManagerInfo,
+        Request::AllData,
         Request::SetNoiseControl(NoiseControl::Off),
         Request::SetAmbientLevel(1),
         Request::SetAncLevel(0),
@@ -337,7 +338,10 @@ fn the_known_ids_cover_every_decoded_and_requested_id() {
             payload: vec![0x41; 40],
         };
         if !matches!(decode(&frame, pro), Ok(Message::Unknown { .. })) {
-            assert!(KNOWN_IDS.contains(&id), "decoded id {id:#04x} is not known");
+            assert!(
+                KNOWN_IDS.contains(&id) || ADDRESS_IDS.contains(&id),
+                "decoded id {id:#04x} is not known"
+            );
         }
     }
     let mut requested = Vec::new();
@@ -346,7 +350,7 @@ fn the_known_ids_cover_every_decoded_and_requested_id() {
         for model in &GALAXY_MODELS {
             if let Ok(frame) = request.frame(model) {
                 assert!(
-                    KNOWN_IDS.contains(&frame.id),
+                    KNOWN_IDS.contains(&frame.id) || ADDRESS_IDS.contains(&frame.id),
                     "{request:?} sends id {:#04x}, which is not known",
                     frame.id
                 );
@@ -373,6 +377,26 @@ fn the_known_ids_cover_every_decoded_and_requested_id() {
             "known id {id:#04x} is neither decoded nor requested"
         );
     }
-    // Never a serial.
+    // Never a serial, and never a payload that holds the earbuds' addresses.
     assert!(!KNOWN_IDS.contains(&0x29) && !KNOWN_IDS.contains(&0xCD));
+    for id in ADDRESS_IDS {
+        assert!(!KNOWN_IDS.contains(&id), "{id:#04x}");
+    }
+}
+
+// derived-doc: GalaxyBudsClient `DebugGetAllDataDecoder.cs`, commit
+// 591e7243a676065677c948d85ba343ebeaeeb2a6: after the version come the local and the peer
+// Bluetooth address. The whole 0x26 payload is zeroed, the device's own address included, and
+// the frame keeps its id and length. Frame bytes and CRCs computed by an independent script.
+const ALL_DATA: &str = "fd 15 00 26 01 11 01 60 01 07 02 00 00 00 00 01 02 00 00 00 00 02 b1 c1 dd";
+const ALL_DATA_MASKED: &str =
+    "fd 15 00 26 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ba 84 dd";
+
+#[test]
+fn all_data_payload_is_zeroed() {
+    let mut s = scrubber();
+    let out = s.push(&hex(ALL_DATA));
+    assert_eq!(out.bytes, hex(ALL_DATA_MASKED));
+    assert_eq!((out.masked, out.unmasked), (1, 0));
+    assert_eq!(decoded(&out.bytes).id, 0x26);
 }

@@ -81,12 +81,17 @@ pub fn from_bluetooth_error(code: i32) -> Option<WinError> {
 ///
 /// derived-doc: `0x8007xxxx` is `HRESULT_FROM_WIN32`; `ERROR_DEVICE_NOT_CONNECTED` 0x48F,
 /// `ERROR_TIMEOUT` 0x5B4, `ERROR_SEM_TIMEOUT` 0x79, `E_ACCESSDENIED` 0x80070005 (Microsoft
-/// Learn winerror and system-error-codes pages, read 2026-11-30).
+/// Learn winerror and system-error-codes pages, read 2026-11-30). Socket errors are
+/// `HRESULT_FROM_WIN32` of the Winsock codes: `WSAEADDRINUSE` 10048 (0x2740, the channel is held
+/// by another app), `WSAETIMEDOUT` 10060 (0x274C), `WSASERVICE_NOT_FOUND` 10108 (0x277C)
+/// (Microsoft Learn "Windows Sockets Error Codes", read 2026-12-07).
 #[must_use]
 pub fn from_hresult(hresult: u32) -> WinError {
     match hresult {
         0x8007_048F => WinError::NotConnected,
-        0x8007_05B4 | 0x8007_0079 => WinError::Timeout,
+        0x8007_05B4 | 0x8007_0079 | 0x8007_274C => WinError::Timeout,
+        0x8007_2740 => WinError::ProfileBusy,
+        0x8007_277C => WinError::ServiceNotFound,
         0x8007_0005 => WinError::PermissionDenied,
         other => WinError::Hresult(other),
     }
@@ -149,6 +154,18 @@ mod tests {
         assert_eq!(from_hresult(0x8007_0079), WinError::Timeout);
         assert_eq!(from_hresult(0x8007_0005), WinError::PermissionDenied);
         assert_eq!(from_hresult(0x8000_4005), WinError::Hresult(0x8000_4005));
+    }
+
+    #[test]
+    fn socket_hresults_map() {
+        // derived-doc: https://learn.microsoft.com/en-us/windows/win32/winsock/windows-sockets-error-codes-2
+        // (read 2026-12-07): WSAEADDRINUSE 10048, WSAETIMEDOUT 10060, WSASERVICE_NOT_FOUND 10108,
+        // wrapped by HRESULT_FROM_WIN32 as 0x8007xxxx. GalaxyBudsClient's WinRT backend reads
+        // 0x80072740 as "another app holds the connection" (timschneeb/GalaxyBudsClient
+        // GalaxyBudsClient.Platform.WindowsRT/BluetoothService.cs, read 2026-12-07).
+        assert_eq!(from_hresult(0x8007_2740), WinError::ProfileBusy);
+        assert_eq!(from_hresult(0x8007_274C), WinError::Timeout);
+        assert_eq!(from_hresult(0x8007_277C), WinError::ServiceNotFound);
     }
 
     #[test]

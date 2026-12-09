@@ -1078,6 +1078,9 @@ const GALAXY_HEADER: &str = "# provenance: derived-upstream\n# model: Galaxy Bud
 // computed with an independent python script (the same frames as the dc-api session tests).
 const GALAXY_OUT_STATUS: &str = "fd 03 00 61 87 7c dd";
 const GALAXY_OUT_MANAGER_INFO: &str = "fd 06 00 88 01 01 22 da 58 dd";
+// derived-doc: GalaxyBudsClient `DEBUG_GET_ALL_DATA = 38`, commit 591e7243; CRC by an
+// independent script. The session asks for it once after the manager info.
+const GALAXY_OUT_ALL_DATA: &str = "fd 03 00 26 a4 44 dd";
 // derived-upstream: _parseExtendedStatusUpdate :526-690 (Pro branch, revision 9, 37 bytes), c7d169b.
 // Bytes 2, 3, 7 = 72, 65, 40 percent; byte 6 = 0x13: left high nibble 1 (Wearing), right low nibble
 // 3 (Case) per GalaxyBudsEarDetectionState (galaxyBudsConfig.js :134-140); byte 12 = 0x02 Ambient
@@ -1100,7 +1103,7 @@ const GALAXY_PUSH_NOISE_REDUCTION: &str = "fd 04 00 77 01 ef 81 dd";
 
 fn galaxy_init(status: &str) -> String {
     format!(
-        "{GALAXY_HEADER}0 out {GALAXY_OUT_STATUS}\n40 in {status}\n41 out {GALAXY_OUT_MANAGER_INFO}\n"
+        "{GALAXY_HEADER}0 out {GALAXY_OUT_STATUS}\n40 in {status}\n41 out {GALAXY_OUT_MANAGER_INFO}\n41 out {GALAXY_OUT_ALL_DATA}\n"
     )
 }
 

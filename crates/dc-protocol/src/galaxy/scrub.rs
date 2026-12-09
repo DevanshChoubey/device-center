@@ -20,7 +20,8 @@
 //!   masking as the Sony scrubber (the device's own address in binary in either byte order, ASCII
 //!   addresses, known device names);
 //! - 0x29 (debug serial) and 0xCD (cradle serial): the payload becomes `*` bytes;
-//! - any other id: the payload becomes zeros, with id and length kept.
+//! - 0x26 (all data, which holds both earbuds' addresses) and any other id: the payload becomes
+//!   zeros, with id and length kept.
 //!
 //! Every payload changed counts once in [`Scrubbed::masked`] (a known payload counts each pattern
 //! masked).
@@ -46,6 +47,11 @@ const KNOWN_IDS: [u8; 21] = [
     0x8F, 0x90, 0x92, 0x95, 0x9B,
 ];
 // 0x56 is not listed: it is Samsung's RF test command, not the equalizer, and is never sent.
+/// Ids we decode or send whose payload holds the earbuds' Bluetooth addresses: never passed, their
+/// payload is zeroed like an unknown id's. 0x26 (`DEBUG_GET_ALL_DATA`) carries the local and the
+/// peer address after the firmware version (`GalaxyBudsClient` `DebugGetAllDataDecoder.cs`, commit
+/// 591e7243a676065677c948d85ba343ebeaeeb2a6).
+const ADDRESS_IDS: [u8; 1] = [0x26];
 /// The debug serial number message.
 const DEBUG_SERIAL: u8 = 0x29;
 /// The cradle (case) serial number message.
@@ -69,6 +75,8 @@ enum Policy {
 fn policy(id: u8) -> Policy {
     if id == DEBUG_SERIAL || id == CRADLE_SERIAL {
         Policy::Serial
+    } else if ADDRESS_IDS.contains(&id) {
+        Policy::Unknown
     } else if KNOWN_IDS.contains(&id) {
         Policy::Known
     } else {

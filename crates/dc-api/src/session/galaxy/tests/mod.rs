@@ -52,6 +52,30 @@ const PRO_STATUS: &str = "fd 28 00 61 09 00 48 41 01 00 12 28 00 03 00 21 02 00 
 pub(super) const OUT_STATUS: &str = "fd 03 00 61 87 7c dd";
 // derived-upstream: galaxyBudsSocket.js:_sendManagerInfo :692-696 ([01 01 22]), c7d169b.
 pub(super) const OUT_MANAGER_INFO: &str = "fd 06 00 88 01 01 22 da 58 dd";
+// derived-doc: GalaxyBudsClient `DEBUG_GET_ALL_DATA = 38` (0x26, empty payload), commit
+// 591e7243a676065677c948d85ba343ebeaeeb2a6, framed as `galaxyBudsSocket.js:_encode`; CRC computed
+// by an independent script. Sent once, right after the manager info.
+pub(super) const OUT_ALL_DATA: &str = "fd 03 00 26 a4 44 dd";
+
+/// `fixture` with our 0x26 request after its manager info, at the same time. For replaying a
+/// capture made before we sent 0x26: the added line is ours (derived), the rest is unchanged.
+pub(super) fn with_all_data(fixture: &str) -> String {
+    let mut out = String::new();
+    for line in fixture.lines() {
+        out.push_str(line);
+        out.push('\n');
+        let mut words = line.splitn(3, ' ');
+        if let (Some(at), Some("out"), Some(OUT_MANAGER_INFO)) =
+            (words.next(), words.next(), words.next())
+        {
+            out.push_str(at);
+            out.push_str(" out ");
+            out.push_str(OUT_ALL_DATA);
+            out.push('\n');
+        }
+    }
+    out
+}
 
 pub(super) fn pro() -> &'static GalaxyModel {
     GALAXY_MODELS
@@ -112,7 +136,7 @@ pub(super) fn status_payload() -> Vec<u8> {
 /// A fixture of the init exchange whose extended status carries `payload`.
 pub(super) fn init_with(payload: &[u8], tail: &str) -> String {
     format!(
-        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n40 in {}\n41 out {OUT_MANAGER_INFO}\n{tail}",
+        "# provenance: derived-upstream\n0 out {OUT_STATUS}\n40 in {}\n41 out {OUT_MANAGER_INFO}\n41 out {OUT_ALL_DATA}\n{tail}",
         frame_hex(0x61, payload)
     )
 }
@@ -256,7 +280,7 @@ fn fixture_frames_are_the_task_frames() {
         .filter(|l| l.dir == Dir::Out)
         .map(|l| hex_of(&l.bytes))
         .collect();
-    assert_eq!(outs, [OUT_STATUS, OUT_MANAGER_INFO]);
+    assert_eq!(outs, [OUT_STATUS, OUT_MANAGER_INFO, OUT_ALL_DATA]);
 }
 
 pub(super) fn part_battery(s: &DeviceSnapshot, part: Part) -> Option<&Reading<Battery>> {

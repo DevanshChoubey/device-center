@@ -34,10 +34,11 @@ fn mode(h: &Harness) -> Reading<WriteState<NoiseControl>> {
         .clone()
 }
 
-/// A link whose init is the observed one, then `tail`.
+/// A link whose init is the observed one (plus our 0x26 request, which the capture predates),
+/// then `tail`.
 async fn observed_init(tail: &str) -> Harness {
     let text = format!(
-        "# provenance: observed\n0 out {OUT_STATUS}\n491 in {STATUS_OFF}\n495 out {OUT_MANAGER_INFO}\n{tail}"
+        "# provenance: observed\n0 out {OUT_STATUS}\n491 in {STATUS_OFF}\n495 out {OUT_MANAGER_INFO}\n495 out {OUT_ALL_DATA}\n{tail}"
     );
     let mut h = start(&text, None).await;
     h.init_done().await;
@@ -47,7 +48,8 @@ async fn observed_init(tail: &str) -> Harness {
 // The bug of 0.1.5: both writes ended "did not confirm" although the earbuds took them.
 #[tokio::test(start_paused = true)]
 async fn the_observed_writes_are_confirmed() {
-    let mut h = start(OBSERVED, None).await;
+    // The capture predates our 0x26 request: `with_all_data` adds it, the rest is as captured.
+    let mut h = start(&with_all_data(OBSERVED), None).await;
     h.init_done().await;
     h.at(40_034).await;
     let answer = h.set(nc(NoiseControl::Ambient)).await;

@@ -13,6 +13,7 @@ pub mod notify_rule;
 pub mod open_state;
 pub mod raw;
 pub mod sink;
+pub mod stuck_link;
 pub mod uuid;
 pub mod writer;
 
@@ -33,5 +34,6 @@ pub use notify_rule::*;
 pub use open_state::*;
 pub use raw::*;
 pub use sink::*;
+pub use stuck_link::*;
 pub use uuid::*;
 pub use writer::*;

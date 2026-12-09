@@ -1,12 +1,12 @@
 // derived-upstream (SENT_IDS): BudsLink galaxyBudsConfig.js `GalaxyBudsMsgIds`, commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5, cross-checked against GalaxyBudsClient (see
-// docs/galaxy-id-audit.md). derived-doc (NEVER_SENT_IDS): see the list.
+// docs/galaxy-id-audit.md). derived-doc (OTHER_SENT_IDS, NEVER_SENT_IDS): see each list.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The wire guard: which message ids this app may send, and which it must never send.
 //!
-//! Both lists are checked in production, not only in tests: [`super::messages::Request::frame`]
-//! refuses an id that is not in [`SENT_IDS`], and [`super::frame::encode`] refuses an id in
+//! The lists are checked in production, not only in tests: [`super::messages::Request::frame`]
+//! refuses an id that is not in [`SENT_IDS`] or [`OTHER_SENT_IDS`], and [`super::frame::encode`] refuses an id in
 //! [`NEVER_SENT_IDS`]. In v0.1.3 an id taken from BudsLink for the equalizer (0x56) was Samsung's
 //! RF test command and renamed and disconnected real earbuds.
 
@@ -90,6 +90,48 @@ pub const SENT_IDS: [SentId; 15] = [
     ),
 ];
 
+/// One message id we send that BudsLink does not have: two other sources that agree on the value,
+/// and why it is safe to send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OtherSentId {
+    /// The id.
+    pub id: u8,
+    /// Its name in the second source.
+    pub name: &'static str,
+    /// The second source: `GalaxyBudsClient` or a capture.
+    pub second: Source,
+    /// The third source, independent of the second.
+    pub third: Source,
+    /// Why sending it is safe.
+    pub why: &'static str,
+}
+
+/// Message ids we send that BudsLink does not have. Each needs two sources besides BudsLink that
+/// agree on the value, one of them `GalaxyBudsClient` or a capture (`docs/galaxy-id-audit.md`).
+// derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs:68`
+// (`DEBUG_GET_ALL_DATA = 38`) and `Interface/ViewModels/Pages/HomePageViewModel.cs:31-46` (sent
+// on every connect, every 12 s and after each status update), commit
+// 591e7243a676065677c948d85ba343ebeaeeb2a6; vedatkilic/galaxy-buds-mac (Budsy),
+// `Sources/Bluetooth/MessageId.swift:7` (`debugGetAllData = 38`) and `BluetoothManager.swift:875`
+// (sent for the About screen), commit c2b4ebb50638daa320a05261831a57be6744d37e; both read
+// 2026-12-09.
+pub const OTHER_SENT_IDS: [OtherSentId; 1] = [OtherSentId {
+    id: 0x26,
+    name: "DEBUG_GET_ALL_DATA",
+    second: Source::GalaxyBudsClient {
+        name: "DEBUG_GET_ALL_DATA",
+        value: 38,
+    },
+    third: Source::Command {
+        name: "debugGetAllData = 38",
+        id: 38,
+        url: "https://github.com/vedatkilic/galaxy-buds-mac/blob/c2b4ebb50638daa320a05261831a57be6744d37e/Sources/Bluetooth/MessageId.swift#L7",
+        date: "2026-12-09",
+    },
+    why: "a read with an empty payload: both clients send it as an ordinary request on connect; \
+          the reply carries the firmware version (and the earbuds' addresses, which we drop)",
+}];
+
 /// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
 /// find-my-earbuds and similar. Values and names are copied exactly.
 // derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs`
@@ -107,7 +149,8 @@ pub const NEVER_SENT_IDS: &[(u8, &str)] = &[
     (33, "DEBUG_MODE_LOG"),
     (34, "DEBUG_SKU"),
     (36, "DEBUG_GET_VERSION"),
-    (38, "DEBUG_GET_ALL_DATA"),
+    // 38 (DEBUG_GET_ALL_DATA) is not here: it is a read, sent on every connect by both clients
+    // (see `OTHER_SENT_IDS`).
     (39, "UNKNOWN_39"), // upstream comment: Buds+ disconnects device
     (40, "DEBUG_BUILD_INFO"),
     (41, "DEBUG_SERIAL_NUMBER"),
@@ -191,5 +234,5 @@ pub fn never_sent(id: u8) -> Option<&'static str> {
 /// Whether `id` is one we deliberately send.
 #[must_use]
 pub fn is_sent(id: u8) -> bool {
-    SENT_IDS.iter().any(|sent| sent.id == id)
+    SENT_IDS.iter().any(|sent| sent.id == id) || OTHER_SENT_IDS.iter().any(|sent| sent.id == id)
 }
