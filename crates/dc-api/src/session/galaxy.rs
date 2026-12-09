@@ -8,6 +8,9 @@
 //! - The one request at connect is the extended status, 0x61 with an empty payload
 //!   (`postConnectInitialization`). The first extended status that arrives, whenever it does,
 //!   releases the manager info 0x88 `[01 01 22]` once (`processData`, `_sendManagerInfo`).
+//! - Not upstream: right after the manager info we ask once for the debug data, 0x26 with an
+//!   empty payload, whose reply carries the firmware version (`GalaxyBudsClient` and Budsy ask for
+//!   it on connect; see `dc_protocol::galaxy::guard::OTHER_SENT_IDS`). Its reply is a snapshot.
 //! - Pushes: 0x60 (battery and wear), 0x68 (firmware), 0x77 (noise control), 0x84 (ambient
 //!   level), 0x90 (touch lock), 0x92 (touch options), and a 0x61 nobody asked for.
 //! - 0x81 and 0x9B are handled upstream only for models without combined noise control
@@ -503,6 +506,10 @@ impl Session {
         if !self.manager_info_sent {
             self.manager_info_sent = true;
             self.send(&Request::ManagerInfo).await?;
+            // Once per link, for the firmware version (GalaxyBudsClient and Budsy ask on connect).
+            // Not sent to a model whose reply is not decoded (`Request::frame` refuses it). With
+            // no reply the firmware stays "not reported".
+            self.send(&Request::AllData).await?;
         }
         Ok(())
     }
@@ -634,6 +641,13 @@ impl Session {
             Message::Firmware(version) => self
                 .state
                 .send_modify(|s| apply_firmware(s, version, freshness)),
+            // The reply to our request: a snapshot, like the reply to our 0x61.
+            Message::FirmwareRead(version) => {
+                let read = Freshness::Snapshot {
+                    read_at: self.clock.now(),
+                };
+                self.state.send_modify(|s| apply_firmware(s, version, read));
+            }
             Message::AmbientOn(_) | Message::NoiseReduction(_) => {
                 debug!("on/off push of a model without combined noise control ignored");
             }
@@ -704,6 +718,7 @@ fn pushed_setting(message: &Message) -> Option<Request> {
         | Message::AmbientOn(_)
         | Message::NoiseReduction(_)
         | Message::Firmware(_)
+        | Message::FirmwareRead(_)
         | Message::Ack { .. }
         | Message::Unknown { .. } => None,
     }

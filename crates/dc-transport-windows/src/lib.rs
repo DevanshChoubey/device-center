@@ -7,6 +7,7 @@ pub mod error;
 pub mod guid;
 pub mod link;
 pub mod listing;
+pub mod lookup;
 pub mod pending;
 pub mod raw;
 pub mod sdp;

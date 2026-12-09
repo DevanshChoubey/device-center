@@ -3,7 +3,7 @@
 use super::super::frame::{Framing, decode_frame, encode};
 use super::super::models::{GALAXY_MODELS, GalaxyModelId, Layout};
 use super::*;
-use crate::galaxy::guard::{NEVER_SENT_IDS, SENT_IDS};
+use crate::galaxy::guard::{NEVER_SENT_IDS, OTHER_SENT_IDS, SENT_IDS};
 
 fn model(id: GalaxyModelId) -> &'static GalaxyModel {
     GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
@@ -659,6 +659,7 @@ fn no_ring_request_exists() {
                 anc: false,
             },
         }),
+        Request::AllData,
         Request::SetDetectConversations(false),
         Request::SetConversationTimeout(ConversationTimeout::Seconds5),
         Request::SetStereoBalance(0),
@@ -675,6 +676,7 @@ fn no_ring_request_exists() {
     let listed = |r: &Request| match r {
         Request::ExtendedStatus
         | Request::ManagerInfo
+        | Request::AllData
         | Request::SetNoiseControl(_)
         | Request::SetAmbientLevel(_)
         | Request::SetAncLevel(_)
@@ -772,6 +774,7 @@ macro_rules! kinds {
 kinds!(
     ExtendedStatus,
     ManagerInfo,
+    AllData,
     NoiseControl,
     AmbientLevel,
     AncLevel,
@@ -792,6 +795,7 @@ fn kind_of(r: &Request) -> Kind {
     match r {
         Request::ExtendedStatus => Kind::ExtendedStatus,
         Request::ManagerInfo => Kind::ManagerInfo,
+        Request::AllData => Kind::AllData,
         Request::SetNoiseControl(_) => Kind::NoiseControl,
         Request::SetAmbientLevel(_) => Kind::AmbientLevel,
         Request::SetAncLevel(_) => Kind::AncLevel,
@@ -872,6 +876,7 @@ fn values_of(kind: Kind) -> Vec<Request> {
     let bytes = |make: fn(u8) -> Request| (0..=u8::MAX).map(make).collect::<Vec<_>>();
     match kind {
         Kind::ExtendedStatus => vec![Request::ExtendedStatus],
+        Kind::AllData => vec![Request::AllData],
         Kind::ManagerInfo => vec![Request::ManagerInfo],
         Kind::NoiseControl => [
             NoiseControl::Off,
@@ -942,6 +947,29 @@ fn guard_lists_do_not_overlap() {
             sent.id
         );
     }
+    for other in OTHER_SENT_IDS {
+        assert!(
+            !NEVER_SENT_IDS.iter().any(|(d, _)| *d == other.id),
+            "{} ({:#04x}) is in both lists",
+            other.name,
+            other.id
+        );
+        assert!(
+            SENT_IDS.iter().all(|sent| sent.id != other.id),
+            "{} ({:#04x}) is listed twice",
+            other.name,
+            other.id
+        );
+    }
+}
+
+/// Every id on either allowlist.
+fn listed_ids() -> std::collections::BTreeSet<u8> {
+    SENT_IDS
+        .iter()
+        .map(|sent| sent.id)
+        .chain(OTHER_SENT_IDS.iter().map(|other| other.id))
+        .collect()
 }
 
 // Every id we encode is one we deliberately send, and every deliberate id is produced.
@@ -952,7 +980,7 @@ fn every_encoded_request_uses_an_allowed_id() {
         for r in every_request() {
             if let Ok(frame) = r.frame(m) {
                 assert!(
-                    SENT_IDS.iter().any(|sent| sent.id == frame.id),
+                    listed_ids().contains(&frame.id),
                     "{r:?} on {} encodes id {:#04x}, which is not in the allowlist",
                     m.name,
                     frame.id
@@ -961,8 +989,11 @@ fn every_encoded_request_uses_an_allowed_id() {
             }
         }
     }
-    let listed: std::collections::BTreeSet<u8> = SENT_IDS.iter().map(|sent| sent.id).collect();
-    assert_eq!(seen, listed, "the allowlist and the ids encoded differ");
+    assert_eq!(
+        seen,
+        listed_ids(),
+        "the allowlist and the ids encoded differ"
+    );
 }
 
 // The guard is in production code too: an id that is not listed cannot leave `frame()`.
@@ -971,8 +1002,11 @@ fn an_id_that_is_not_listed_is_refused() {
     for sent in SENT_IDS {
         assert_eq!(check_sent(sent.id), Ok(()), "{}", sent.budslink);
     }
+    for other in OTHER_SENT_IDS {
+        assert_eq!(check_sent(other.id), Ok(()), "{}", other.name);
+    }
     for id in 0..=u8::MAX {
-        if SENT_IDS.iter().all(|sent| sent.id != id) {
+        if !listed_ids().contains(&id) {
             assert_eq!(check_sent(id), Err(MessageError::NotSent { id }));
         }
     }
@@ -1046,6 +1080,36 @@ fn every_sent_id_has_a_second_source_that_agrees() {
     assert_eq!(ids.len(), SENT_IDS.len());
 }
 
+// Wire safety for an id BudsLink does not have: two other sources name the same value, one of
+// them GalaxyBudsClient or a capture and the other of a different kind (so not the same source
+// twice), and the entry says why sending it is safe.
+#[test]
+fn every_id_outside_budslink_has_two_other_sources_that_agree() {
+    use crate::wire::Source;
+    for other in OTHER_SENT_IDS {
+        let label = format!("{} ({:#04x})", other.name, other.id);
+        assert!(
+            matches!(
+                other.second,
+                Source::GalaxyBudsClient { .. } | Source::Observed { .. }
+            ),
+            "{label}: the second source is GalaxyBudsClient or a capture"
+        );
+        assert!(other.second.agrees(other.id, None), "{label}: second");
+        assert_ne!(
+            std::mem::discriminant(&other.second),
+            std::mem::discriminant(&other.third),
+            "{label}: the third source is the same kind as the second"
+        );
+        assert!(
+            other.third.agrees(other.id, None) || other.third.agrees_id(u16::from(other.id)),
+            "{label}: {} does not give the same value",
+            other.third.label()
+        );
+        assert!(!other.name.is_empty() && !other.why.is_empty(), "{label}");
+    }
+}
+
 // The second source's own value is not on the denylist under a different name: a source that
 // calls the id a test, reset or power command would be a disagreement, not a second source.
 #[test]
@@ -1057,6 +1121,14 @@ fn second_sources_never_name_a_denied_command() {
             "{} ({:#04x}) is denied",
             sent.budslink,
             sent.id
+        );
+    }
+    for other in OTHER_SENT_IDS {
+        assert!(
+            NEVER_SENT_IDS.iter().all(|(id, _)| *id != other.id),
+            "{} ({:#04x}) is denied",
+            other.name,
+            other.id
         );
     }
 }
@@ -1085,4 +1157,104 @@ fn an_acknowledgement_names_the_setting_and_its_value() {
     assert!(!custom.acknowledged_by(model, 0x82, &[1, 1, 2]));
     assert!(!Request::SetStereoBalance(16).acknowledged_by(model, 0x8f, &[16]));
     assert!(!Request::ExtendedStatus.acknowledged_by(model, 0x61, &[]));
+}
+
+// derived-doc: GalaxyBudsClient `DebugGetAllDataDecoder.cs` (`VersionDataToString`, the branch for
+// Buds+ to Buds Core: start index 2, three bytes) and `Model/Constants.cs` (`BuildPrefix`), commit
+// 591e7243a676065677c948d85ba343ebeaeeb2a6, read 2026-12-09. Byte 2 bit 0 = 1 -> "U"; byte 3 =
+// 0x60 -> year table [6] = "U", month table [0] = "A"; byte 4 = 1 -> release "1". GBC writes "XX"
+// and "0A" itself. Payload: message version, hardware revision, the three version bytes, touch
+// firmware, then two addresses (fictional here) and sensor data. Not hardware-verified.
+const ALL_DATA_PRO: [u8; 18] = [
+    0x01, 0x11, 0x01, 0x60, 0x01, 0x07, 2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 2,
+];
+
+fn all_data(payload: &[u8]) -> Frame {
+    Frame {
+        id: 0x26,
+        payload: payload.to_vec(),
+    }
+}
+
+#[test]
+fn all_data_request_is_the_empty_0x26_frame() {
+    assert_eq!(
+        Request::AllData.frame(pro()),
+        Ok(Frame {
+            id: 0x26,
+            payload: Vec::new()
+        })
+    );
+}
+
+// Only models whose reply we decode are asked: the first Buds use another layout and Buds3 and
+// later send an ASCII string (GBC `VersionDataToString`), neither ported.
+#[test]
+fn all_data_is_asked_only_where_its_reply_is_decoded() {
+    use GalaxyModelId as M;
+    for m in &GALAXY_MODELS {
+        let decoded = match m.id {
+            M::BudsPlus
+            | M::BudsLive
+            | M::BudsPro
+            | M::Buds2
+            | M::Buds2Pro
+            | M::BudsFe
+            | M::BudsCore => true,
+            M::Buds | M::Buds3 | M::Buds3Pro | M::Buds3Fe | M::Buds4 | M::Buds4Pro => false,
+        };
+        let frame = Request::AllData.frame(m);
+        assert_eq!(frame.is_ok(), decoded, "{}: {frame:?}", m.name);
+    }
+}
+
+#[test]
+fn all_data_reply_gives_the_firmware_version() {
+    assert_eq!(
+        decode(&all_data(&ALL_DATA_PRO), pro()),
+        Ok(Message::FirmwareRead("R190XXU0AUA1".to_owned()))
+    );
+    // byte 2 bit 0 = 0 -> "E"; year 0xB -> "Z", month 0xB -> "L"; release 35 -> "Z"
+    let mut p = ALL_DATA_PRO;
+    p[2] = 0x00;
+    p[3] = 0xBB;
+    p[4] = 35;
+    assert_eq!(
+        decode(&all_data(&p), model(GalaxyModelId::Buds2)),
+        Ok(Message::FirmwareRead("R177XXE0AZLZ".to_owned()))
+    );
+}
+
+// The tables have 12 years, 12 months and 36 releases: a value past them is an error, never a
+// guessed letter.
+#[test]
+fn all_data_reply_outside_the_tables_is_refused() {
+    for (at, raw) in [(3, 0xC0), (3, 0x0C), (4, 36)] {
+        let mut p = ALL_DATA_PRO;
+        p[at] = raw;
+        assert!(
+            matches!(
+                decode(&all_data(&p), pro()),
+                Err(MessageError::OutOfRange { .. })
+            ),
+            "byte {at} = {raw:#04x}"
+        );
+    }
+}
+
+#[test]
+fn short_all_data_reply_is_too_short() {
+    assert_eq!(
+        decode(&all_data(&ALL_DATA_PRO[..4]), pro()),
+        Err(MessageError::TooShort { id: 0x26, len: 4 })
+    );
+}
+
+// A model whose reply is not ported keeps only the id and length.
+#[test]
+fn all_data_reply_of_another_model_is_unknown() {
+    assert_eq!(
+        decode(&all_data(&ALL_DATA_PRO), model(GalaxyModelId::Buds3Pro)),
+        Ok(Message::Unknown { id: 0x26, len: 18 })
+    );
 }

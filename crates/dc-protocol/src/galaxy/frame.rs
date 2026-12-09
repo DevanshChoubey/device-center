@@ -347,6 +347,14 @@ mod tests {
                 sent.id
             );
         }
+        for other in crate::galaxy::guard::OTHER_SENT_IDS {
+            assert!(
+                encode(Framing::Standard, &frame(other.id, &[])).is_ok(),
+                "{} ({:#04x})",
+                other.name,
+                other.id
+            );
+        }
     }
 
     // our rule L1 (no payload bytes in logs): the session logs these errors with `%`, so their

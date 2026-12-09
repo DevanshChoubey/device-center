@@ -103,6 +103,52 @@ pub fn delegate_fate(detached: bool) -> DelegateFate {
     }
 }
 
+/// What to do after `openRFCOMMChannelAsync` returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenStart {
+    /// The open started and a channel came back: register it, the delegate answers later.
+    Register,
+    /// The open failed or gave no channel. The channel object (if any) may still hold our
+    /// unretained delegate, so the delegate is never freed; the error is returned.
+    LeakDelegate,
+}
+
+/// Decides what follows `openRFCOMMChannelAsync` from whether its status was success and whether
+/// a channel object came back (audit 2026-12-07: a failed status with a channel object freed the
+/// delegate at once, a possible use-after-free; review C1 rule: a deliberate leak is safe).
+#[must_use]
+pub fn open_start(status_ok: bool, channel: bool) -> OpenStart {
+    if status_ok && channel {
+        OpenStart::Register
+    } else {
+        OpenStart::LeakDelegate
+    }
+}
+
+/// Whether a failure to *start* an SDP query ends the open. Only a failure a later read of the
+/// cache cannot outlive does: the radio, the permission or the device is gone. Anything else (a
+/// query already running, say the identification query in `notify.rs`) leaves the cache to be
+/// polled until the deadline (audit 2026-12-07; the Galaxy Buds Client reads the cache whatever the
+/// query start returned).
+#[must_use]
+pub fn query_start_failure_ends_open(error: MacError) -> bool {
+    match error {
+        MacError::AdapterMissing
+        | MacError::AdapterOff
+        | MacError::NotPaired
+        | MacError::NotConnected
+        | MacError::PermissionDenied
+        | MacError::AuthorizationUnknown(_)
+        | MacError::PowerState(_)
+        | MacError::Stopped => true,
+        MacError::ServiceNotFound
+        | MacError::ProfileBusy
+        | MacError::Timeout
+        | MacError::Unpair
+        | MacError::IoReturn(_) => false,
+    }
+}
+
 /// The sweep: given `(channel id, host dropped its receiver)` per open channel, the ids to close.
 /// It recovers a close that could not be queued (review I3, rule D4).
 #[must_use]
@@ -134,6 +180,27 @@ mod tests {
             open_complete(0x04),
             OpenStep::Failed(MacError::IoReturn(0x04))
         );
+    }
+
+    #[test]
+    fn a_failed_open_never_frees_its_delegate() {
+        // Behaviour defined here (audit 2026-12-07, review C1).
+        assert_eq!(open_start(true, true), OpenStart::Register);
+        assert_eq!(open_start(false, true), OpenStart::LeakDelegate);
+        assert_eq!(open_start(true, false), OpenStart::LeakDelegate);
+        assert_eq!(open_start(false, false), OpenStart::LeakDelegate);
+    }
+
+    #[test]
+    fn a_query_that_did_not_start_still_lets_the_cache_be_read() {
+        // Behaviour defined here (audit 2026-12-07).
+        assert!(!query_start_failure_ends_open(MacError::IoReturn(
+            0xE000_02BC
+        )));
+        assert!(!query_start_failure_ends_open(MacError::Timeout));
+        assert!(query_start_failure_ends_open(MacError::NotConnected));
+        assert!(query_start_failure_ends_open(MacError::PermissionDenied));
+        assert!(query_start_failure_ends_open(MacError::AdapterOff));
     }
 
     #[test]

@@ -876,7 +876,7 @@ async fn a_refresh_in_flight_does_not_hold_or_decide_the_write() {
 async fn the_held_queue_is_bounded() {
     let fixture = format!(
         "# provenance: derived-upstream\n0 out {OUT_STATUS}\n3000 in {PRO_STATUS}\n\
-         3001 out {OUT_MANAGER_INFO}\n"
+         3001 out {OUT_MANAGER_INFO}\n3001 out {OUT_ALL_DATA}\n"
     );
     let h = start(&fixture, None).await;
     let mut answers = Vec::new();
@@ -1147,7 +1147,7 @@ async fn a_push_unread_in_the_channel_is_applied_before_the_set_is_built() {
     const SET_TOUCH_BOTH_VOLUME: &str = "fd 05 00 92 03 03 69 73 dd";
     let text = format!(
         "# provenance: derived-upstream\n0 out {OUT_STATUS}\n40 in {PRO_STATUS}\n40 in {}\n\
-         41 out {OUT_MANAGER_INFO}\n41 out {SET_TOUCH_BOTH_VOLUME}\n41 out {OUT_STATUS}\n\
+         41 out {OUT_MANAGER_INFO}\n41 out {OUT_ALL_DATA}\n41 out {SET_TOUCH_BOTH_VOLUME}\n41 out {OUT_STATUS}\n\
          200 in {}\n",
         frame_hex(0x92, &[2, 3]),
         frame_hex(0x92, &[3, 3])

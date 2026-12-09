@@ -200,8 +200,9 @@ pub(super) fn apply_extended(
         battery_field(right, freshness, bud_level),
         battery_field(case, freshness, case_level),
     );
-    // The device answers, but firmware only ever comes from a 0x68 push (plan call 7): until one
-    // arrives it was not reported, which is not "no reply" and not "not connected".
+    // The device answers, but firmware comes only from a 0x68 push or the reply to the 0x26 we
+    // send after the first status: until one arrives it was not reported, which is not "no reply"
+    // and not "not connected".
     // A value left Stale by the previous link is not this link's: it counts as missing.
     if !matches!(
         s.firmware,
@@ -430,7 +431,7 @@ pub(super) fn apply_touch(
     }
 }
 
-/// The firmware version (0x68).
+/// The firmware version (a 0x68 push, or the reply to our 0x26).
 pub(super) fn apply_firmware(s: &mut DeviceSnapshot, version: String, freshness: Freshness) {
     s.firmware = Reading::Value {
         value: version,

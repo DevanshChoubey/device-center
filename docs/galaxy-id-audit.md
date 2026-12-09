@@ -41,6 +41,7 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `TOUCH` | 0x92 | `SET_TOUCHPAD_OPTION` / 0x92 | `SET_TOUCHPAD_OPTION` / 146 | send, parse | yes |
 | `OUTSIDE_DOUBLE_TAP` | 0x95 | `OUTSIDE_DOUBLE_TAP` / 0x95 | `OUTSIDE_DOUBLE_TAP` / 149 | send | yes |
 | `NOISE_REDUCTION` | 0x9B | `NOISE_REDUCTION_MODE_UPDATE` / 0x9B | `NOISE_REDUCTION_MODE_UPDATE` / 155 | parse | yes |
+| `ALL_DATA` | 0x26 | (none) | `DEBUG_GET_ALL_DATA` / 38; Budsy `debugGetAllData = 38` | send (empty request, Buds+ to Buds Core only), parse (firmware version only), mask | yes (two non-BudsLink sources); see Notes |
 | `DEBUG_SERIAL` (scrub) | 0x29 | `DEBUG_SERIAL` / 0x29 | `DEBUG_SERIAL_NUMBER` / 41 | mask (never requested) | yes |
 | `CRADLE_SERIAL` (scrub) | 0xCD | `CRADLE_SERIAL` / 0xCD | `CRADLE_SERIAL_NUMBER` / 205 | mask | yes |
 | `EQUALIZER` (removed) | **0x56** | `EQUALIZER` / 0x56 | **`RFTESTMODE` / 86** (also `HiddenCmds` `TWU_AT_CMD_ID_RF_TEST`); `EQUALIZER` is **134 (0x86)** | was send | **NO** |
@@ -92,3 +93,24 @@ The GalaxyBudsClient name and value of every id we send is stored beside the id 
 `crates/dc-protocol/src/galaxy/guard.rs` (`SENT_IDS`, as `wire::Source`), and a test fails if an
 entry has no second source or the second source disagrees. The Sony equivalent is
 `docs/sony-id-audit.md`. Rule: `docs/engineering-rules.md`, section H.
+
+## 0x26 `DEBUG_GET_ALL_DATA` (added 2026-12-09)
+
+BudsLink does not send it, so it sits in its own list, `OTHER_SENT_IDS` in `guard.rs`, which needs
+two other sources that agree, one of them `GalaxyBudsClient`. Sources:
+
+- `GalaxyBudsClient` commit 591e7243a676065677c948d85ba343ebeaeeb2a6: `SppMessageEnums.cs:68`
+  (`DEBUG_GET_ALL_DATA = 38`), sent on connect, every 12 s and after each status update
+  (`HomePageViewModel.cs:31-46`); the reply is read in `DebugGetAllDataDecoder.cs`.
+- Budsy (vedatkilic/galaxy-buds-mac) commit c2b4ebb50638daa320a05261831a57be6744d37e:
+  `MessageId.swift:7` (`debugGetAllData = 38`), sent for its About screen (`BluetoothManager.swift:875`).
+  Its README credits no other client; whether it was written from `GalaxyBudsClient` is not known.
+
+It is a read with an empty payload. Until 0.1.10 it was on the never-send list with the other debug
+ids; it was moved because both clients send it as an ordinary request. The reply holds the firmware
+version and then both earbuds' Bluetooth addresses: we read only the version, and the scrubber
+zeroes the whole payload.
+
+The version is decoded only for the Buds+ to the Buds Core (three bytes, `VersionDataToString`);
+`XX`, `0A` and the build prefix are written by the decoder, not sent by the earbuds. The first Buds
+and the Buds3 and later use other layouts and are not asked. Not yet checked against a capture.
