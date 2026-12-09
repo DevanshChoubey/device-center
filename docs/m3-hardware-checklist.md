@@ -340,9 +340,12 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   `Services: 0x800000 < ACL >`). (2) Connect it again from the Bluetooth menu: the card reads it
   again, with no restart. (3) Repeat (1) from System Settings › Bluetooth. (4) With the headset
   connected, start a call or a voice memo so macOS switches it to hands-free, stop, and repeat
-  twice: the card must stay connected throughout. Record if it ever shows lost. (5) Optional,
-  for the time: `log stream --predicate 'subsystem == "com.apple.coreaudio"'` while doing (4),
-  and note how long the headset's device is missing from the list, if it ever is.
+  twice: the card must stay connected throughout. Record if it ever shows lost. (5) Quit the
+  app, run `~/bin/dcx --log debug watch <id>` and repeat (1) and (4): each "audio reading" line
+  says whether Core Audio could be read (`known`) and how many held devices have audio
+  (`held_with_audio`). Record the lines with their times: how long the headset's audio is gone
+  during a switch, if it ever is, and, if (1) did not work, whether `known` was `false` or
+  `held_with_audio` never went to 0.
 
 ### Linux (BlueZ)
 

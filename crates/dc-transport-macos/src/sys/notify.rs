@@ -141,6 +141,17 @@ struct NotifyState {
     next_power_poll: Option<Instant>,
     /// Which devices' audio macOS dropped while our channel held their link (`audio_rule.rs`).
     audio: AudioWatch,
+    /// What the last audio reading logged, so a line is logged only when it changes.
+    audio_logged: Option<AudioSummary>,
+}
+
+/// One audio reading as counts, never addresses (rule D7): whether it could be made, how many
+/// devices we hold a channel to, and how many of those have audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AudioSummary {
+    known: bool,
+    held: usize,
+    held_with_audio: usize,
 }
 
 thread_local! {
@@ -270,6 +281,23 @@ fn poll_audio() {
         return;
     }
     let audio = super::audio::bluetooth_audio();
+    let summary = AudioSummary {
+        known: audio.is_some(),
+        held: held.len(),
+        held_with_audio: audio
+            .as_ref()
+            .map_or(0, |audio| held.intersection(audio).count()),
+    };
+    let changed = with_state(|s| s.audio_logged.replace(summary) != Some(summary));
+    if changed == Some(true) {
+        // For the owner's checklist (row M-22): when a held device's audio leaves and returns.
+        tracing::debug!(
+            known = summary.known,
+            held = summary.held,
+            held_with_audio = summary.held_with_audio,
+            "audio reading"
+        );
+    }
     let now = Instant::now();
     let actions = with_state(|s| s.audio.observe(audio.as_ref(), &held, now)).unwrap_or_default();
     for action in actions {
