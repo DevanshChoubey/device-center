@@ -14,6 +14,14 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   checked on that Mac).
 - macOS: `dcx` run without the app open never finished opening a device, because nothing ran the
   main thread's run loop that macOS answers on. It runs now (not yet checked on a Mac).
+- macOS: disconnecting headphones from the Bluetooth menu or System Settings left them half
+  connected while the app was open. macOS dropped their audio, but the app's control channel kept
+  the Bluetooth link up, so the headphones never really disconnected, the app kept showing them
+  connected, and a later connect from the menu started from that half state. When a device's
+  audio leaves macOS's sound devices for 4 s while the app holds its control channel, the app now
+  closes the channel, shows the device's link as lost with no reading shown as current, as for
+  any other disconnect, and opens it again only once macOS connects it again. A device whose audio never showed on the Mac is left alone (not checked on a
+  real device).
 
 ### Known issues
 

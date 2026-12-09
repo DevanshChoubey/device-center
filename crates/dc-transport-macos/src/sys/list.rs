@@ -184,7 +184,11 @@ fn list_paired() -> Result<Vec<RawDevice>, MacError> {
     let mut out: Vec<RawDevice> = paired_objects()
         .iter()
         .filter_map(|device| {
-            let raw = raw_device(device)?;
+            let mut raw = raw_device(device)?;
+            // macOS dropped its audio and we let it go; only our channel kept the link up.
+            if raw.connected && super::notify::audio_released(raw.addr) {
+                raw.connected = false;
+            }
             // A connected device with no cached records is identified by one SDP query; the
             // listing itself never waits for it or fails because of it.
             if raw.connected && !raw.identity_read {

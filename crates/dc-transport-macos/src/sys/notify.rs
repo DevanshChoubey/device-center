@@ -21,6 +21,7 @@
 
 use super::list::{device_addr, has_cached_services};
 use super::runloop::{inbox, release_on_main, wake_after, wake_self};
+use crate::audio_rule::{AudioAction, AudioWatch};
 use crate::error::MacError;
 use crate::fanout::Fanout;
 use crate::identity_rule::{
@@ -138,6 +139,8 @@ struct NotifyState {
     registration: RegistrationStreak,
     /// When the next power poll is due; `None` while nothing is subscribed.
     next_power_poll: Option<Instant>,
+    /// Which devices' audio macOS dropped while our channel held their link (`audio_rule.rs`).
+    audio: AudioWatch,
 }
 
 thread_local! {
@@ -252,7 +255,45 @@ fn poll_power() {
     if let Some(event) = event {
         emit(vec![event]);
     }
+    poll_audio();
     wake_after(POWER_POLL);
+}
+
+/// Reads which Bluetooth devices have audio, while we hold a channel or a release is latched, and
+/// acts on the audio rule (`audio_rule.rs`). A release is latched by the rule before anything
+/// here runs, then reported, then the device's channels are closed: the listing the report causes
+/// already lists the device as not connected, and the supervisor that sees its channel end finds
+/// it so, rather than opening it again.
+fn poll_audio() {
+    let held = super::open::held_addresses();
+    if with_state(|s| s.audio.wanted(&held)) != Some(true) {
+        return;
+    }
+    let audio = super::audio::bluetooth_audio();
+    let now = Instant::now();
+    let actions = with_state(|s| s.audio.observe(audio.as_ref(), &held, now)).unwrap_or_default();
+    for action in actions {
+        match action {
+            AudioAction::Release(addr) => {
+                tracing::info!(
+                    "macOS dropped a device's audio while our control channel held its link; \
+                     closing the channel and listing the device as not connected"
+                );
+                emit(vec![RawEvent::Disconnected(addr)]);
+                super::open::close_device(addr);
+            }
+            AudioAction::Back(addr) => {
+                tracing::info!("the audio of a device we let go is back; listing it as connected");
+                emit(vec![RawEvent::Connected(addr)]);
+            }
+        }
+    }
+}
+
+/// Whether macOS dropped the audio of `addr` and we let it go: listed as not connected and not
+/// opened until IOBluetooth reports its link again or its audio is back.
+pub(super) fn audio_released(addr: [u8; 6]) -> bool {
+    with_state(|s| s.audio.released(addr)).unwrap_or(false)
 }
 
 /// Registers for connect notifications once; `false` when macOS gave no notification.
@@ -338,6 +379,7 @@ pub(super) fn on_link(addr: [u8; 6], connected: bool, paired: bool) {
 fn on_connected(addr: [u8; 6], paired: bool) {
     let events = with_state(|s| {
         s.tried.remove(&addr);
+        s.audio.link_changed(addr);
         notify_event(&mut s.seen, addr, paired, true)
     })
     .unwrap_or_default();
@@ -361,6 +403,7 @@ fn on_connected(addr: [u8; 6], paired: bool) {
 fn on_disconnected(addr: [u8; 6], paired: bool) {
     let events = with_state(|s| {
         s.tried.remove(&addr);
+        s.audio.link_changed(addr);
         // The query of the ended connection is abandoned (review m3): the next connection may
         // start its own. IOBluetooth may still message the old target, so it is leaked, and its
         // late callback is ignored by `is_current_target`.

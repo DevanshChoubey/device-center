@@ -1,6 +1,7 @@
 //! The IOBluetooth FFI layer. Every `unsafe` block in this crate lives under this module.
 #![allow(unsafe_code, reason = "IOBluetooth FFI")]
 
+mod audio;
 mod delegate;
 mod link;
 mod list;

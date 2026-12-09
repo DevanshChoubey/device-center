@@ -329,6 +329,20 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   example) and whether the microphone muted.
 - **M-21 Sony v2 Touch Controls** (`pending`, **needs v2 hardware**). As W-19, with
   `~/bin/dcx`.
+- **M-22 Disconnect from the macOS menu while the app is open** (`pending`: the whole row; that
+  a connected headset's Core Audio device has a unique id beginning with its address, input and
+  output, that it leaves the device list when macOS drops the audio, and how long it is gone
+  while the headset switches between hands-free and A2DP). (1) With the Galaxy Buds Pro or the
+  XM4 connected and the app open, run `system_profiler SPAudioDataType` and record whether the
+  headset's devices show; then disconnect it from the Bluetooth menu in the menu bar. Within
+  about 6 s the app's card and `~/bin/dcx list` show its link lost, with no reading shown as
+  current, and `system_profiler SPBluetoothDataType` no longer lists it connected (no
+  `Services: 0x800000 < ACL >`). (2) Connect it again from the Bluetooth menu: the card reads it
+  again, with no restart. (3) Repeat (1) from System Settings › Bluetooth. (4) With the headset
+  connected, start a call or a voice memo so macOS switches it to hands-free, stop, and repeat
+  twice: the card must stay connected throughout. Record if it ever shows lost. (5) Optional,
+  for the time: `log stream --predicate 'subsystem == "com.apple.coreaudio"'` while doing (4),
+  and note how long the headset's device is missing from the list, if it ever is.
 
 ### Linux (BlueZ)
 

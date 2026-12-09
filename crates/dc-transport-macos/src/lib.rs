@@ -1,8 +1,10 @@
 //! The IOBluetooth backend for device-center: pure helpers (address, error, UUID, raw-data seams,
-//! run-loop bridge, event fan-out and link sink) and the macOS-only `sys` FFI layer, whose
-//! `MacBluetooth` lists paired devices and opens RFCOMM channels on the `dc-iobluetooth` thread.
+//! run-loop bridge, event fan-out, link sink and the audio rule that lets a device go once macOS
+//! dropped its audio) and the macOS-only `sys` FFI layer, whose `MacBluetooth` lists paired
+//! devices and opens RFCOMM channels on the `dc-iobluetooth` thread.
 
 pub mod addr;
+pub mod audio_rule;
 pub mod bridge;
 pub mod error;
 pub mod fanout;
@@ -23,6 +25,7 @@ pub mod sys;
 pub use sys::{MacBluetooth, run_with_main_loop};
 
 pub use addr::*;
+pub use audio_rule::*;
 pub use bridge::*;
 pub use error::*;
 pub use fanout::*;
