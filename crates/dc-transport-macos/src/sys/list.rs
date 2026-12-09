@@ -52,6 +52,8 @@ const ATTR_VENDOR_ID_SOURCE: u16 = 0x0205;
 #[derive(Clone)]
 pub struct MacBluetooth {
     pub(super) bridge: Bridge<Job>,
+    /// Timed-out opens per device, for the stuck-link recovery (`stuck_link.rs`).
+    pub(super) stuck: std::sync::Arc<std::sync::Mutex<crate::stuck_link::StuckLinks>>,
 }
 
 impl MacBluetooth {
@@ -67,7 +69,10 @@ impl MacBluetooth {
         let value = std::env::var("DC_MACOS_RUNLOOP").ok();
         let (bridge, _handle) = spawn(host_from_env(value.as_deref())).await?;
         // The join handle is dropped: the thread ends by itself when the last bridge is gone.
-        Ok(Self { bridge })
+        Ok(Self {
+            bridge,
+            stuck: std::sync::Arc::default(),
+        })
     }
 
     /// Runs `work` on the run-loop thread and awaits its answer for at most [`CALL_TIMEOUT`].

@@ -23,22 +23,28 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - macOS: an open that failed at once could free a callback object macOS still held; it is now
   kept. A service query that does not start no longer fails the whole open.
 
+- macOS: Galaxy Buds that connected by themselves (out of the case, say) could stay at
+  "Connecting" until they were disconnected: macOS refused every control-channel open without an
+  error. After two timed-out opens the app now drops the Bluetooth link once and connects the
+  buds again from the Mac, which clears it; the audio pauses for a few seconds, at most once
+  every five minutes. On the maintainer's Mac (macOS 26, Galaxy Buds Pro, 2026-12-09) the hold
+  came from macOS's own Braille service, which had taken the buds' control channel; with `dcx`
+  the recovery fired after about 20 s, the session started, and the audio came back without
+  Braille.
+
 ### Known issues
 
-- macOS: Galaxy Buds that connected by themselves (out of the case, say) can stay at
-  "Connecting": macOS refuses every control-channel open without an error until the Bluetooth
-  link drops. Disconnecting the buds and connecting them again from the Mac clears it. An
-  automatic recovery (drop the link, then dial the buds from the app) was tried and taken out
-  before release: the app's redial brings back only the radio link, not the audio, so a connect
-  from the Mac's Bluetooth menu while the app ran could hang (the menu showed the buds connected
-  while Bluetooth Settings showed them not connected; seen on the maintainer's Mac, 2026-12-09).
+- macOS 26: connecting Galaxy Buds Pro from the Bluetooth menu in the menu bar can time out
+  while the buds' audio is in fact connected: the menu shows them connected and System Settings
+  shows "Not Connected". This happens with Device Center closed too (macOS waits for every
+  service the buds list, including the serial port it never opens; seen 2026-12-09).
 
 ### Added
 
 - Galaxy Buds+ to Buds Core: the firmware version is read at connect. The app asks once with the
   same request the Galaxy Buds Client and Budsy send, and shows only the version from the reply
-  (the reply also carries the buds' Bluetooth addresses, which are dropped). Not yet checked on a
-  real device.
+  (the reply also carries the buds' Bluetooth addresses, which are dropped). Checked with `dcx`
+  on Galaxy Buds Pro (macOS 26, 2026-12-09); the other models are not yet checked.
 
 ## 0.1.10
 
