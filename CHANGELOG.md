@@ -23,12 +23,15 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - macOS: an open that failed at once could free a callback object macOS still held; it is now
   kept. A service query that does not start no longer fails the whole open.
 
-- macOS: Galaxy Buds that connected by themselves (out of the case, say) could stay at
-  "Connecting" until they were disconnected: macOS refused every control-channel open without an
-  error. After two timed-out opens the app now drops the Bluetooth link once and connects the
-  buds again from the Mac, which clears it; the audio pauses for a few seconds, at most once
-  every five minutes (found on the maintainer's Mac with 0.1.10, where reconnecting the buds from
-  the Mac's Bluetooth menu cleared it; the automatic recovery is not yet checked on that Mac).
+### Known issues
+
+- macOS: Galaxy Buds that connected by themselves (out of the case, say) can stay at
+  "Connecting": macOS refuses every control-channel open without an error until the Bluetooth
+  link drops. Disconnecting the buds and connecting them again from the Mac clears it. An
+  automatic recovery (drop the link, then dial the buds from the app) was tried and taken out
+  before release: the app's redial brings back only the radio link, not the audio, so a connect
+  from the Mac's Bluetooth menu while the app ran could hang (the menu showed the buds connected
+  while Bluetooth Settings showed them not connected; seen on the maintainer's Mac, 2026-12-09).
 
 ### Added
 
