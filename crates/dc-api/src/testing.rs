@@ -52,7 +52,7 @@ use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
-use dc_protocol::oppo::models::{FAMILY_LABEL, OPPO_MODELS};
+use dc_protocol::oppo::models::{FAMILY_LABEL, all_models};
 use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
@@ -424,8 +424,7 @@ pub fn replay_challenge(fixture_text: &str) -> Option<[u8; 16]> {
 /// An OPPO-family device is recognised by its service alone; the model is read from the product id
 /// the fixture replays.
 fn oppo_uuids(model: &str) -> Option<Vec<Uuid128>> {
-    (model == FAMILY_LABEL || OPPO_MODELS.iter().any(|m| m.label() == model))
-        .then(|| vec![OPPO_UUID])
+    (model == FAMILY_LABEL || all_models().any(|m| m.label() == model)).then(|| vec![OPPO_UUID])
 }
 
 fn header_millis(

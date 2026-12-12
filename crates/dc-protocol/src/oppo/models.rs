@@ -3,11 +3,19 @@
 // preferences/devices/opoBuds/configureWindow.js (preset labels :314-326), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+// The OnePlus Nord Buds 4 and Nord Buds 4 Pro rows (`QUICKBUDS_MODELS`) are derived from QuickBuds
+// (https://github.com/spizganed/QuickBuds), app/src/main/assets/models.json (:136, :140),
+// docs/MODELS.md (:35-36), docs/OPPO-PROTOCOL.md, app/src/main/kotlin/.../protocol/AncModes.kt
+// (:41-79), core/src/cmd.rs (`anc_set` :84-91), core/src/msg.rs (`le_n` :17, `anc` :351-357) and
+// core/src/oppo/types.rs (`eq_builtins` :416-475), commit 3f8e25c1fc953fd3683fa88a00d6a5ba7d28bf08.
+// Facts only (ids, bits, preset ids); no code is copied.
+// Copyright (C) spizganed and QuickBuds contributors. GPL-3.0.
 
 //! The OPPO-family model table: one row per model, as data (rule A10).
 //!
 //! The service UUID names the family, not the model; the model comes from the product id the
-//! earbuds report. No OPPO-branded model is in upstream's table.
+//! earbuds report. No OPPO-branded model is in upstream's table. [`OPPO_MODELS`] holds BudsLink's
+//! six models; [`QUICKBUDS_MODELS`] the two taken from `QuickBuds`.
 
 use dc_core::Brand;
 
@@ -150,6 +158,17 @@ pub struct NoiseBytes {
     pub event: &'static [u8],
 }
 
+/// How a model's noise reports are compared with its table's event bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoiseReport {
+    /// Byte for byte, as BudsLink compares them.
+    Bytes,
+    /// As one little-endian number of one to four bytes, as `QuickBuds` reads them (`le_n`,
+    /// core/src/msg.rs:17 and :354; OPPO-PROTOCOL.md:482 "`<mode LE, 1-4 bytes>`"). The sources
+    /// do not say how many bytes these models report, so a report of any width counts.
+    Value,
+}
+
 /// One OPPO-family model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OppoModel {
@@ -163,6 +182,8 @@ pub struct OppoModel {
     pub left_right_case: bool,
     /// The noise modes, with their bytes.
     pub noise: &'static [NoiseBytes],
+    /// How a noise report is compared with the `event` bytes of [`Self::noise`].
+    pub noise_report: NoiseReport,
     /// The EQ presets and their ids.
     pub eq_presets: &'static [(OppoEqPreset, u8)],
     /// The feature switches, in `FEATURE_CONFIG_MAP` order.
@@ -202,7 +223,16 @@ impl OppoModel {
     /// The noise mode a reported event byte string means, if the table has it.
     #[must_use]
     pub fn mode_of_event(&self, event: &[u8]) -> Option<NoiseMode> {
-        self.noise.iter().find(|n| n.event == event).map(|n| n.mode)
+        match self.noise_report {
+            NoiseReport::Bytes => self.noise.iter().find(|n| n.event == event).map(|n| n.mode),
+            NoiseReport::Value => {
+                let value = le_value(event)?;
+                self.noise
+                    .iter()
+                    .find(|n| le_value(n.event) == Some(value))
+                    .map(|n| n.mode)
+            }
+        }
     }
 
     /// The row of a noise mode, if the model has it.
@@ -228,6 +258,19 @@ impl OppoModel {
             .find(|(_, i)| *i == id)
             .map_or(OppoEqPreset::Unknown(id), |(p, _)| *p)
     }
+}
+
+/// One to four bytes as a little-endian number; `None` for none or more than four.
+fn le_value(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() || bytes.len() > 4 {
+        return None;
+    }
+    Some(
+        bytes
+            .iter()
+            .rev()
+            .fold(0_u32, |value, b| value << 8 | u32::from(*b)),
+    )
 }
 
 use AncLevel::{Auto, High, Low, Mid};
@@ -301,6 +344,26 @@ const NOISE_NO_LEVELS: [NoiseBytes; 3] = [
     },
 ];
 
+/// Nord Buds 4 and Nord Buds 4 Pro (`QuickBuds` `ancModes`, models.json :136 and :140): set bits
+/// as Buds 4, reports as Buds 4 (OPPO-PROTOCOL.md:690-700), no Adaptive. The events are the
+/// reported bits in the fewest bytes; they are compared by value ([`NoiseReport::Value`]).
+const NOISE_NORD4: [NoiseBytes; 6] = [
+    NoiseBytes {
+        mode: Off,
+        set: &[0x01],
+        event: &[0x08],
+    },
+    NoiseBytes {
+        mode: Transparency,
+        set: &[0x04],
+        event: &[0x00, 0x01],
+    },
+    nc(Auto, &[0x80], &[0x80]),
+    nc(Low, &[0x40], &[0x40]),
+    nc(Mid, &[0x20], &[0x20]),
+    nc(High, &[0x10], &[0x10]),
+];
+
 const PRESETS_REALME: [(OppoEqPreset, u8); 4] = [
     (OppoEqPreset::Balanced, 0x00),
     (OppoEqPreset::DeepBass, 0x01),
@@ -311,6 +374,13 @@ const PRESETS_BUDS4: [(OppoEqPreset, u8); 3] = [
     (OppoEqPreset::Balanced, 0x00),
     (OppoEqPreset::Vocal, 0x01),
     (OppoEqPreset::Bass, 0x02),
+];
+
+/// Nord Buds 4 Pro: Bass and Vocal swap places (models.json :136 `eqPresets`).
+const PRESETS_NORD4_PRO: [(OppoEqPreset, u8); 3] = [
+    (OppoEqPreset::Balanced, 0x00),
+    (OppoEqPreset::Vocal, 0x02),
+    (OppoEqPreset::Bass, 0x01),
 ];
 
 use Feature::{
@@ -327,6 +397,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         brand: Brand::Realme,
         left_right_case: true,
         noise: &NOISE_LEVELS,
+        noise_report: NoiseReport::Bytes,
         eq_presets: &PRESETS_REALME,
         features: &[
             InEarDetection,
@@ -348,6 +419,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         brand: Brand::Realme,
         left_right_case: true,
         noise: &NOISE_LEVELS,
+        noise_report: NoiseReport::Bytes,
         eq_presets: &PRESETS_REALME,
         features: &[
             InEarDetection,
@@ -369,6 +441,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         brand: Brand::Realme,
         left_right_case: true,
         noise: &NOISE_LEVELS,
+        noise_report: NoiseReport::Bytes,
         eq_presets: &PRESETS_REALME,
         features: &[
             InEarDetection,
@@ -388,6 +461,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         brand: Brand::Realme,
         left_right_case: false,
         noise: &NOISE_NO_LEVELS,
+        noise_report: NoiseReport::Bytes,
         eq_presets: &PRESETS_REALME,
         features: &[GameMode, SpatialAudio, DynamicBass],
         bass_level: true,
@@ -399,6 +473,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         brand: Brand::Realme,
         left_right_case: false,
         noise: &NOISE_LEVELS,
+        noise_report: NoiseReport::Bytes,
         eq_presets: &PRESETS_REALME,
         features: &[
             GameMode,
@@ -418,6 +493,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         brand: Brand::OnePlus,
         left_right_case: true,
         noise: &NOISE_BUDS4,
+        noise_report: NoiseReport::Bytes,
         eq_presets: &PRESETS_BUDS4,
         features: &[
             InEarDetection,
@@ -431,18 +507,60 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
     },
 ];
 
+/// The two models taken from `QuickBuds` (models.json, commit 3f8e25c), in that file's order.
+///
+/// Left out on both, as not handled by this family's code or not shown by the source: game mode
+/// (`06` or `28` by the bitmap), the bass level, hearing profile (`0B`), game sound (`27`), Swift
+/// Pair (`37`), log collection (`1E`), gestures, the ANC hold cycle, custom EQ, codecs, the dual
+/// connection device list and find my earbuds (owner ruling 3).
+pub const QUICKBUDS_MODELS: [OppoModel; 2] = [
+    // models.json :136; MODELS.md :36, confirmed by its owner on Android and Windows.
+    OppoModel {
+        product_id: 0x06_6814,
+        name: "Nord Buds 4 Pro",
+        brand: Brand::OnePlus,
+        left_right_case: true,
+        noise: &NOISE_NORD4,
+        noise_report: NoiseReport::Value,
+        eq_presets: &PRESETS_NORD4_PRO,
+        features: &[
+            InEarDetection,
+            DualConnection,
+            HighRes,
+            SpatialAudio,
+            DynamicBass,
+        ],
+        bass_level: false,
+    },
+    // models.json :140; MODELS.md :35, confirmed by its owner on Windows.
+    OppoModel {
+        product_id: 0x06_7014,
+        name: "Nord Buds 4",
+        brand: Brand::OnePlus,
+        left_right_case: true,
+        noise: &NOISE_NORD4,
+        noise_report: NoiseReport::Value,
+        eq_presets: &PRESETS_BUDS4,
+        features: &[InEarDetection, DualConnection, SpatialAudio, DynamicBass],
+        bass_level: false,
+    },
+];
+
+/// Every model: BudsLink's, then `QuickBuds`'.
+pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
+    OPPO_MODELS.iter().chain(QUICKBUDS_MODELS.iter())
+}
+
 /// The model with this product id.
 #[must_use]
 pub fn model_by_product_id(id: u32) -> Option<&'static OppoModel> {
-    OPPO_MODELS.iter().find(|m| m.product_id == id)
+    all_models().find(|m| m.product_id == id)
 }
 
 /// The model with this brand and name (the snapshot's `brand` and `model`).
 #[must_use]
 pub fn model_by_label(brand: Brand, name: &str) -> Option<&'static OppoModel> {
-    OPPO_MODELS
-        .iter()
-        .find(|m| m.brand == brand && m.name == name)
+    all_models().find(|m| m.brand == brand && m.name == name)
 }
 
 #[cfg(test)]
@@ -649,5 +767,162 @@ mod tests {
         let m = model(0x06_5414);
         assert_eq!(m.mode_of_event(&[0x00, 0x01]), Some(Transparency));
         assert_eq!(m.mode_of_event(&[0x04]), None);
+    }
+
+    // BudsLink's six rows keep comparing reports byte for byte: [08] is not Buds 4's [08 00].
+    #[test]
+    fn budslink_rows_compare_bytes() {
+        for m in &OPPO_MODELS {
+            assert_eq!(m.noise_report, NoiseReport::Bytes, "{}", m.name);
+        }
+        assert_eq!(model(0x06_5414).mode_of_event(&[0x08]), None);
+        assert_eq!(model(0x06_4812).mode_of_event(&[0x02, 0x00]), None);
+    }
+
+    const NORD4: u32 = 0x06_7014;
+    const NORD4_PRO: u32 = 0x06_6814;
+
+    // derived-upstream: QuickBuds app/src/main/assets/models.json :140 `"id":"067014","name":"OnePlus
+    // Nord Buds 4"` and :136 `"id":"066814","name":"OnePlus Nord Buds 4 Pro"`, 3f8e25c. The product
+    // id is the 3-byte little-endian reply of 0x0103 (OPPO-PROTOCOL.md:317), read as six hex
+    // digits (core/src/cmd.rs `product_text` :45).
+    #[test]
+    fn nord_product_ids() {
+        let m = model(NORD4);
+        assert_eq!((m.brand, m.name), (Brand::OnePlus, "Nord Buds 4"));
+        assert_eq!(m.label(), "OnePlus Nord Buds 4");
+        let m = model(NORD4_PRO);
+        assert_eq!((m.brand, m.name), (Brand::OnePlus, "Nord Buds 4 Pro"));
+        assert_eq!(m.label(), "OnePlus Nord Buds 4 Pro");
+        assert_eq!(
+            model_by_label(Brand::OnePlus, "Nord Buds 4").map(|m| m.product_id),
+            Some(NORD4)
+        );
+        assert_eq!(
+            model_by_label(Brand::OnePlus, "Nord Buds 4 Pro").map(|m| m.product_id),
+            Some(NORD4_PRO)
+        );
+        assert_eq!(QUICKBUDS_MODELS.len(), 2);
+        // Neither id is one of BudsLink's: the two tables do not overlap.
+        for q in &QUICKBUDS_MODELS {
+            assert!(OPPO_MODELS.iter().all(|m| m.product_id != q.product_id));
+        }
+    }
+
+    // derived-upstream: models.json :140 (067014) `statusQuery` "05 04 0B 11 06 1B 1D 1E 27 28 37"
+    // and :136 (066814) "05 04 0B 11 18 06 1B 1D 27 28 37", 3f8e25c: the ids we handle, in that
+    // order. `05` is never written (OPPO-PROTOCOL.md section 16), `0B` hearing profile, `1E`, `27`,
+    // `28` and `37` are not in our switch list. Game mode `06` is left out: on models with game sound
+    // (`27 28`, `gameSoundFx`) QuickBuds picks `28` or `06` from the 0x0100 bitmap
+    // (core/src/oppo/types.rs `game_mode_id` :227-229, OPPO-PROTOCOL.md:1172-1173), which we do not
+    // read.
+    #[test]
+    fn nord_features_in_upstream_order() {
+        assert_eq!(ids(model(NORD4)), vec![0x04, 0x11, 0x1b, 0x1d]);
+        assert_eq!(ids(model(NORD4_PRO)), vec![0x04, 0x11, 0x18, 0x1b, 0x1d]);
+        for id in [NORD4, NORD4_PRO] {
+            assert!(!model(id).has(Feature::GameMode));
+        }
+    }
+
+    // derived-upstream: models.json :136 and :140 `ancModes` (the same tree on both):
+    // Off (mode 1) slot 0 with report child slot 3; noise reduction (5) slot 1 with children Smart
+    // (7) slot 7, Deep (4) slot 4, Medium (8) slot 5, Light (3) slot 6; Transparency (2) slot 2 with
+    // report child slot 8; no Adaptive (10). Mode names: AncModes.kt `nameOf` :41-52. A SET sends the
+    // mode's slot as one bit in `bit / 8 + 1` bytes, low byte first (core/src/cmd.rs `anc_set`
+    // :84-91; OPPO-PROTOCOL.md:663); a report is the child's bit (OPPO-PROTOCOL.md:690-700). For the
+    // Pro the bits match its firmware, [FIRMWARE] (OPPO-PROTOCOL.md:687).
+    #[test]
+    fn nord_noise_bytes() {
+        let level = |l| NoiseMode::NoiseCancelling { level: Some(l) };
+        for id in [NORD4, NORD4_PRO] {
+            let m = model(id);
+            let row = |mode| {
+                let n = m.noise_of(mode).unwrap();
+                (n.set.to_vec(), n.event.to_vec())
+            };
+            assert_eq!(m.noise.len(), 6, "{}", m.name);
+            assert_eq!(row(Off), (vec![0x01], vec![0x08]));
+            assert_eq!(row(Transparency), (vec![0x04], vec![0x00, 0x01]));
+            assert_eq!(row(level(Auto)), (vec![0x80], vec![0x80]));
+            assert_eq!(row(level(High)), (vec![0x10], vec![0x10]));
+            assert_eq!(row(level(Mid)), (vec![0x20], vec![0x20]));
+            assert_eq!(row(level(Low)), (vec![0x40], vec![0x40]));
+            assert!(m.noise_of(Adaptive).is_none());
+            assert!(
+                m.noise_of(NoiseMode::NoiseCancelling { level: None })
+                    .is_none()
+            );
+        }
+    }
+
+    // derived-upstream: QuickBuds reads the reported mode as a little-endian number of 1 to 4
+    // bytes (core/src/msg.rs `le_n` :17, `anc` :354), so the width does not matter. A report of
+    // the parent "noise reduction" bit 1 (0x0002) names no level and maps to no mode of ours.
+    #[test]
+    fn nord_reports_compare_by_value() {
+        let level = |l| NoiseMode::NoiseCancelling { level: Some(l) };
+        for id in [NORD4, NORD4_PRO] {
+            let m = model(id);
+            assert_eq!(m.noise_report, NoiseReport::Value);
+            assert_eq!(m.mode_of_event(&[0x08]), Some(Off));
+            assert_eq!(m.mode_of_event(&[0x08, 0x00]), Some(Off));
+            assert_eq!(m.mode_of_event(&[0x00, 0x01]), Some(Transparency));
+            assert_eq!(
+                m.mode_of_event(&[0x00, 0x01, 0x00, 0x00]),
+                Some(Transparency)
+            );
+            assert_eq!(m.mode_of_event(&[0x80, 0x00]), Some(level(Auto)));
+            assert_eq!(m.mode_of_event(&[0x40]), Some(level(Low)));
+            assert_eq!(m.mode_of_event(&[0x20, 0x00]), Some(level(Mid)));
+            assert_eq!(m.mode_of_event(&[0x10]), Some(level(High)));
+            assert_eq!(m.mode_of_event(&[0x02, 0x00]), None);
+            assert_eq!(m.mode_of_event(&[0x00, 0x08]), None);
+            assert_eq!(m.mode_of_event(&[]), None);
+            assert_eq!(m.mode_of_event(&[0x08, 0, 0, 0, 0]), None);
+        }
+    }
+
+    // derived-upstream: models.json `eqPresets`, 3f8e25c: 067014 (:140) {mode 11, slot 0},
+    // {14, 1}, {12, 2}; 066814 (:136) {11, 0}, {14, 2}, {12, 1}. The slot is the 0x0406 id
+    // (OPPO-PROTOCOL.md:966); mode 11 is Balanced, 14 Clear Vocals, 12 Bass
+    // (core/src/oppo/types.rs `eq_builtins` :438, :446-447).
+    #[test]
+    fn nord_presets() {
+        let m = model(NORD4);
+        assert_eq!(
+            m.eq_presets,
+            &[
+                (OppoEqPreset::Balanced, 0),
+                (OppoEqPreset::Vocal, 1),
+                (OppoEqPreset::Bass, 2)
+            ]
+        );
+        assert_eq!(m.preset_of(1), OppoEqPreset::Vocal);
+        // The Pro swaps Bass and Vocal.
+        let m = model(NORD4_PRO);
+        assert_eq!(
+            m.eq_presets,
+            &[
+                (OppoEqPreset::Balanced, 0),
+                (OppoEqPreset::Vocal, 2),
+                (OppoEqPreset::Bass, 1)
+            ]
+        );
+        assert_eq!(m.preset_of(1), OppoEqPreset::Bass);
+        assert_eq!(m.preset_of(2), OppoEqPreset::Vocal);
+        assert_eq!(m.preset_id(OppoEqPreset::DeepBass), None);
+        assert_eq!(m.preset_of(4), OppoEqPreset::Unknown(4));
+    }
+
+    // Two buds and a case: models.json gives neither model `oneButton` (QuickBuds' key for a
+    // neckband with one battery, OPPO-PROTOCOL.md section 21.4). The bass level (`bassEngine`,
+    // 0x0124 / 0x041B) is left out: no owner confirmation or firmware note covers it on these models.
+    #[test]
+    fn nord_battery_and_bass() {
+        for id in [NORD4, NORD4_PRO] {
+            assert!(model(id).left_right_case);
+            assert!(!model(id).bass_level);
+        }
     }
 }

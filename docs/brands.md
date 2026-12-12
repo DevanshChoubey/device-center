@@ -41,7 +41,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Bose | Supported (Untested) | BudsLink `boseBuds/` at `c7d169b` | RFCOMM (serial UUID) | M6 (5th) | 7 models, [devices.md](devices.md). **Settings in `dcx`:** QuietComfort Ultra Earbuds, QuietComfort 35, QuietComfort 35 II. **Battery, firmware and what else they report, no settings:** QuietComfort Earbuds II, QuietComfort Ultra Earbuds (2nd Gen), QuietComfort Ultra Headphones and (2nd Gen). Ids and layouts: [bose-id-audit.md](bose-id-audit.md). Nothing is tested on Bose hardware |
 | Google Fast Pair (cross-brand) | Supported (Untested) | BudsLink `gfps/` at `c7d169b` | RFCOMM (Fast Pair message stream UUID) | M6 (rest); plan `2026-11-30-brand-gfps` | No model list; matched by service UUID. Any device advertising the Fast Pair message stream that no brand module claims: battery, noise control, firmware and model ID in `dcx`, as far as the device reports them; the app lists battery and link only. Several devices report no noise control, and only Pixel Buds were seen answering it: [gfps-id-audit.md](gfps-id-audit.md). Not tested on hardware. Pixel Buds are excluded (they get their own module) |
 | Google Pixel Buds | Supported (Untested) | BudsLink `googleBuds/` at `c7d169b` | RFCOMM (Maestro service UUID) | M6 (rest) | One entry, Pixel Buds, matched by the Maestro UUID; settings in `dcx` only. Listed in the app with battery. Captures exist for the Pro and the Pro 2 only (`pixel-id-audit.md`) |
-| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` | RFCOMM (vendor service UUID) | M6 (rest) | OnePlus Buds 4 only; no OPPO model upstream. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
+| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/`; QuickBuds `models.json` at `3f8e25c` for the Nord Buds 4 and 4 Pro | RFCOMM (vendor service UUID) | M6 (rest) | 3 OnePlus models: Buds 4 (BudsLink), Nord Buds 4 and Nord Buds 4 Pro (QuickBuds: noise control, equalizer preset, in-ear detection, spatial audio and dynamic bass change; dual connection, high-res audio on the Pro and dynamic bass on the Nord Buds 4 are read only; no game mode or bass level). No OPPO model yet. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | Realme | Supported (Untested) | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models: Buds Air 7, Air 7 Pro, Air 8, Wireless 3 (read only), Wireless 5 ANC. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models: battery and firmware; six read settings; the Redmi Buds 6 Play changes its equalizer preset, low latency and gestures, in `dcx` only, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
 | Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | 6 of 8 models: battery; the Momentum 4 Wireless reads noise cancelling, adaptive and anti-wind and changes the first two, in `dcx` only, [sennheiser-id-audit.md](sennheiser-id-audit.md); HDB 630 and Momentum Wireless 5 have one source and are left out; not tested on hardware |
@@ -165,13 +165,15 @@ Three pairs of files differ only in letter case (`NothingEara`/`NothingEarA`,
 </details>
 
 <details>
-<summary>OPPO, OnePlus and Realme (<code>opoBuds/</code>, 6)</summary>
+<summary>OPPO, OnePlus and Realme (<code>opoBuds/</code>, 6; QuickBuds, 2)</summary>
 
 - OnePlus Buds 4
+- OnePlus Nord Buds 4, OnePlus Nord Buds 4 Pro (from QuickBuds `models.json`, commit `3f8e25c`)
 - Realme Buds Air 7, Realme Buds Air 7 Pro, Realme Buds Air 8
 - Realme Buds Wireless 3, Realme Buds Wireless 5 ANC
 
 Upstream has no OPPO-named model. The family name `opoBuds` and the README disclaimer name OPPO.
+QuickBuds lists 143 entries of the family; only these two are taken so far.
 
 </details>
 

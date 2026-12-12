@@ -565,3 +565,69 @@ proptest! {
         let _ = decode(&Frame { command, seq: 0, payload });
     }
 }
+
+// derived-upstream: QuickBuds, 3f8e25c. Product id reply `00 <id, 3 bytes LE>`
+// (OPPO-PROTOCOL.md:317) for models.json :140 (067014) and :136 (066814).
+#[test]
+fn nord_product_id_reply() {
+    assert_eq!(
+        msg(0x8103, &[0x00, 0x14, 0x70, 0x06]),
+        Ok(Message::ProductId { id: 0x06_7014 })
+    );
+    assert_eq!(
+        msg(0x8103, &[0x00, 0x14, 0x68, 0x06]),
+        Ok(Message::ProductId { id: 0x06_6814 })
+    );
+}
+
+// derived-upstream: the 0x010D read `<count> <ids>` (QuickBuds core/src/cmd.rs `features` :75)
+// with the ids of models.json `statusQuery` we handle, in order (see models.rs), seq 7, typed out.
+#[test]
+fn nord_feature_requests() {
+    assert_eq!(
+        Request::FeatureSwitches(feats(0x06_7014))
+            .encode(7)
+            .unwrap(),
+        [
+            0xaa, 0x0c, 0x00, 0x00, 0x0d, 0x01, 0x07, 0x05, 0x00, 0x04, 0x04, 0x11, 0x1b, 0x1d
+        ]
+    );
+    assert_eq!(
+        Request::FeatureSwitches(feats(0x06_6814))
+            .encode(7)
+            .unwrap(),
+        [
+            0xaa, 0x0d, 0x00, 0x00, 0x0d, 0x01, 0x07, 0x06, 0x00, 0x05, 0x04, 0x11, 0x18, 0x1b,
+            0x1d
+        ]
+    );
+}
+
+// derived-upstream: OPPO-PROTOCOL.md:657 (reply `00 01 01 <mode LE>`) and :482 (push `03`,
+// `01 01 <mode LE, 1-4 bytes>`); report bits :690-700. Decoded and then named by the Nord table.
+#[test]
+fn nord_noise_reports_decode_to_modes() {
+    let nord = model_by_product_id(0x06_7014).unwrap();
+    let mode = |command, payload: &[u8]| match msg(command, payload) {
+        Ok(Message::NoiseControl { event }) => nord.mode_of_event(&event),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        mode(0x810C, &[0x00, 0x01, 0x01, 0x08, 0x00]),
+        Some(crate::oppo::models::NoiseMode::Off)
+    );
+    assert_eq!(
+        mode(0x810C, &[0x00, 0x01, 0x01, 0x08]),
+        Some(crate::oppo::models::NoiseMode::Off)
+    );
+    assert_eq!(
+        mode(0x0204, &[0x03, 0x01, 0x01, 0x00, 0x01]),
+        Some(crate::oppo::models::NoiseMode::Transparency)
+    );
+    assert_eq!(
+        mode(0x0204, &[0x03, 0x01, 0x01, 0x80, 0x00]),
+        Some(crate::oppo::models::NoiseMode::NoiseCancelling {
+            level: Some(crate::oppo::models::AncLevel::Auto)
+        })
+    );
+}

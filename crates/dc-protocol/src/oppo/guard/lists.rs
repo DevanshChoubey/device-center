@@ -239,6 +239,11 @@ pub static OFF: &[Off] = &[
         reason: "nothing shows how the Buds Wireless 3 confirm a change, so this app only reads their settings",
     },
     Off {
+        models: &[0x06_7014],
+        feature: Some(Feature::DynamicBass),
+        reason: "only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working, so this app only reads it",
+    },
+    Off {
         models: &[],
         feature: Some(Feature::HighRes),
         reason: "changing high-res audio drops the connection or is refused by the earbuds; use the maker's app",
