@@ -14,6 +14,8 @@ use eframe::wgpu::CurrentSurfaceTexture;
 use egui::viewport::ResizeDirection;
 use egui::{CursorIcon, Pos2, Rect, Vec2, ViewportBuilder, pos2, vec2};
 
+use crate::render_health::RenderWatch;
+
 /// The window's default size when the monitor is not known (design/mock/NOTES.md, "P0-1
 /// Window": 1140 x 780).
 pub const DEFAULT_SIZE: Vec2 = vec2(1140.0, 780.0);
@@ -42,13 +44,24 @@ pub fn viewport() -> ViewportBuilder {
 }
 
 /// The options the window is created with: its [`viewport`], and what the renderer does when it
-/// cannot get a frame to draw into: a frame that times out reconfigures the surface.
-pub fn native_options() -> eframe::NativeOptions {
+/// cannot get a frame to draw into: a frame that times out reconfigures the surface. With a
+/// `watch` (`--log`), every such status and the action taken are told to it as well.
+pub fn native_options(watch: Option<&RenderWatch>) -> eframe::NativeOptions {
     let mut options = eframe::NativeOptions {
         viewport: viewport(),
         ..eframe::NativeOptions::default()
     };
-    options.wgpu_options.on_surface_status = std::sync::Arc::new(surface_action);
+    options.wgpu_options.on_surface_status = match watch {
+        None => std::sync::Arc::new(surface_action),
+        Some(watch) => {
+            let watch = watch.clone();
+            std::sync::Arc::new(move |status: &CurrentSurfaceTexture| {
+                let action = surface_action(status);
+                watch.surface(status, &action);
+                action
+            })
+        }
+    };
     options
 }
 
@@ -211,7 +224,27 @@ mod tests {
     use egui::viewport::ResizeDirection as D;
 
     fn action(status: &CurrentSurfaceTexture) -> SurfaceErrorAction {
-        (native_options().wgpu_options.on_surface_status)(status)
+        (native_options(None).wgpu_options.on_surface_status)(status)
+    }
+
+    // `--log` watches the statuses without changing what is done about them.
+    #[test]
+    fn a_watched_surface_keeps_its_handling() {
+        let watch = RenderWatch::default();
+        let watched = native_options(Some(&watch)).wgpu_options.on_surface_status;
+        for status in [
+            CurrentSurfaceTexture::Timeout,
+            CurrentSurfaceTexture::Outdated,
+            CurrentSurfaceTexture::Lost,
+            CurrentSurfaceTexture::Occluded,
+            CurrentSurfaceTexture::Validation,
+        ] {
+            assert_eq!(
+                std::mem::discriminant(&watched(&status)),
+                std::mem::discriminant(&action(&status)),
+                "{status:?}"
+            );
+        }
     }
 
     // Observed 2026-12-06 on 0.1.8, Ubuntu GNOME (Wayland), NVIDIA RTX 4090, driver 580.196.07,
@@ -245,7 +278,7 @@ mod tests {
 
     #[test]
     fn the_window_is_created_with_its_viewport() {
-        let options = native_options();
+        let options = native_options(None);
         assert_eq!(options.viewport.inner_size, Some(DEFAULT_SIZE));
         assert_eq!(options.viewport.min_inner_size, Some(MIN_SIZE));
     }

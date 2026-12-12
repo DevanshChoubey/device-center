@@ -13,8 +13,10 @@ pub mod core;
 pub mod desktop;
 pub mod forgets;
 pub mod link_requests;
+pub mod logging;
 pub mod paint;
 pub mod prefs;
+pub mod render_health;
 pub mod route;
 pub mod run_loop;
 pub mod screens;
@@ -40,6 +42,7 @@ use crate::boot::{Boot, Source};
 use crate::core::{AppCore, CloseStep, WindowAsk};
 use crate::desktop::DesktopHub;
 use crate::paint::svg::Svgs;
+use crate::render_health::RenderWatch;
 use crate::run_loop::Waker;
 use crate::single::{Front, Start};
 use crate::theme::fonts;
@@ -142,6 +145,8 @@ pub struct Window<'a> {
     fitted: bool,
     /// Second starts waiting for this window.
     front: Front,
+    /// What became of each frame, for `--log` (none without it).
+    watch: Option<RenderWatch>,
 }
 
 impl<'a> Window<'a> {
@@ -169,7 +174,28 @@ impl<'a> Window<'a> {
             chrome: Chrome::native(),
             fitted: false,
             front,
+            watch: None,
         }
+    }
+
+    /// The window with `--log`'s render watch, told that a window opened; the GPU adapter the
+    /// renderer chose is logged here.
+    #[must_use]
+    pub fn with_watch(
+        mut self,
+        cc: &eframe::CreationContext<'_>,
+        watch: Option<RenderWatch>,
+    ) -> Self {
+        if let Some(watch) = &watch {
+            watch.opened();
+            if let Some(render) = &cc.wgpu_render_state {
+                render_health::log_adapter(&render.adapter.get_info());
+            } else {
+                tracing::info!("render: no wgpu render state");
+            }
+        }
+        self.watch = watch;
+        self
     }
 
     /// The window with this system's tray host (Windows, macOS), closing to the tray as
@@ -340,6 +366,9 @@ impl Drop for Window<'_> {
         if let Some(waker) = &self.waker {
             waker.detach();
         }
+        if let Some(watch) = &self.watch {
+            watch.closed();
+        }
     }
 }
 
@@ -347,6 +376,18 @@ impl eframe::App for Window<'_> {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Under test, a blocking call made in a frame fails (the UI thread never blocks).
         let _ui_frame = dc_api::ui_guard::Frame::enter();
+        if let Some(watch) = &self.watch {
+            let shown = self.visibility == Visibility::Shown;
+            watch.pass(ctx.input(|i| {
+                let v = i.viewport();
+                render_health::View {
+                    focused: v.focused,
+                    minimized: v.minimized,
+                    occluded: v.occluded,
+                    shown,
+                }
+            }));
+        }
         // The Windows and macOS tray acts on what the desktop thread asked, on this thread.
         if let Some(host) = self.tray_host.as_deref_mut() {
             host.pump();
@@ -395,6 +436,10 @@ impl eframe::App for Window<'_> {
         // A frame that painted a sweeping skeleton asks for the next one; one that painted none
         // asks for nothing (design/mock/NOTES.md, "Cost note for the Rust build").
         paint::skeleton::end_frame(ui.ctx());
+        // `--log`: an empty paint callback that tells when this frame is drawn.
+        if let Some(watch) = &self.watch {
+            ui.painter().add(watch.ui(ui.ctx().content_rect()));
+        }
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -474,6 +519,15 @@ fn login_env() -> dc_api::desktop::login::LoginEnv {
 /// # Errors
 /// [`eframe::Error`] when the window or its renderer cannot be created.
 pub fn run(args: &Args) -> eframe::Result {
+    // `--log`: diagnostics on stderr, and a watch over every frame (off by default).
+    let watch = args.log.map(|level| {
+        logging::install(level);
+        let watch = RenderWatch::default();
+        if let Err(error) = watch.spawn_watchdog() {
+            tracing::warn!(%error, "render: the stall watchdog could not start");
+        }
+        watch
+    });
     // A replay uses no Bluetooth, so it runs beside the app.
     let listener = if args.is_replay() {
         None
@@ -484,6 +538,7 @@ pub fn run(args: &Args) -> eframe::Result {
         }
     };
     let (waker, sleeper) = Waker::new();
+    let waker = waker.with_watch(watch.clone());
     // Read once, before the first window (see `prefs::start_up`).
     let dir = boot::system_data_dir().ok();
     let stored = dir
@@ -509,8 +564,8 @@ pub fn run(args: &Args) -> eframe::Result {
     // for their tray, so the window opens and hides at once.
     let window_first = !in_tray || mode == CloseMode::Hide;
     run_loop::run(&mut core, &sleeper, &front, window_first, |core| {
-        let options = window::native_options();
-        let (waker, front) = (&waker, front.clone());
+        let options = window::native_options(watch.as_ref());
+        let (waker, front, watch) = (&waker, front.clone(), watch.clone());
         let host = tray_host.as_mut();
         let keys = keys_host.as_mut();
         eframe::run_native(
@@ -520,7 +575,8 @@ pub fn run(args: &Args) -> eframe::Result {
                 Ok(Box::new(
                     Window::open(cc, core, waker, front)
                         .in_tray(host, mode, in_tray)
-                        .with_keys(keys),
+                        .with_keys(keys)
+                        .with_watch(cc, watch),
                 ))
             }),
         )

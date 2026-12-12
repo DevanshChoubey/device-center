@@ -15,6 +15,24 @@ pub struct Args {
     /// or no tray, the window opens as usual.
     #[arg(long)]
     pub tray: bool,
+    /// Write diagnostics to stderr at this level (off by default): device-center's own, and the
+    /// renderer's (frames, surface errors, the GPU adapter). Bluetooth addresses and device
+    /// names are never logged.
+    #[arg(long, value_enum, value_name = "LEVEL")]
+    pub log: Option<LogLevel>,
+}
+
+/// How much `--log` writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum LogLevel {
+    /// Errors only.
+    Error,
+    /// Warnings and errors, including a window that has drawn no frame for a while.
+    Warn,
+    /// Also the GPU adapter and every frame the renderer could not draw.
+    Info,
+    /// Also the window's focus and visibility, and a summary of passes every 30 s.
+    Debug,
 }
 
 impl Args {
@@ -90,6 +108,22 @@ mod tests {
             assert!(parsed.is_ok(), "{args:?}");
             assert!(!attached, "{args:?}");
         }
+    }
+
+    #[test]
+    fn the_log_is_off_unless_asked_for() {
+        assert_eq!(Args::try_parse_from(["device-center"]).unwrap().log, None);
+        for (arg, level) in [
+            ("error", LogLevel::Error),
+            ("warn", LogLevel::Warn),
+            ("info", LogLevel::Info),
+            ("debug", LogLevel::Debug),
+        ] {
+            let args = Args::try_parse_from(["device-center", "--log", arg]).unwrap();
+            assert_eq!(args.log, Some(level));
+        }
+        assert!(Args::try_parse_from(["device-center", "--log", "trace"]).is_err());
+        assert!(Args::try_parse_from(["device-center", "--log"]).is_err());
     }
 
     #[test]

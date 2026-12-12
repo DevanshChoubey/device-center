@@ -3,6 +3,21 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- `device-center --log <error|warn|info|debug>` writes diagnostics to stderr, as `dcx --log`
+  does; it is off by default. Besides device-center's own messages it shows the renderer's: the
+  GPU adapter in use, every frame the renderer could not draw (a surface Timeout, Outdated, Lost,
+  Occluded or Validation, counted in a row, with what was done about it), when a frame is drawn
+  again, and one warning when the window has wanted a frame for 5 s and none was drawn. At
+  `debug` it also shows the window's focus and visibility changes and a summary of passes every
+  30 s. Repeats are rate-limited, so a stuck window cannot flood the log. Messages from
+  egui-wgpu, wgpu, eframe and winit come through; Bluetooth and accessibility libraries stay out,
+  so no address or device name is logged. This is to find why the window can freeze on Linux
+  (GNOME on Wayland, NVIDIA); it changes nothing about how frames are drawn.
+
 ## 0.1.11
 
 ### Added

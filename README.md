@@ -208,6 +208,11 @@ the headphones' control channel, stop it first (for example `systemctl --user st
 start it again afterwards (`systemctl --user start sonyd`). Closing the window is meant to release the
 channel, so a phone can connect again (not yet checked on hardware).
 
+`--log <error|warn|info|debug>` writes diagnostics to stderr (off by default), as `dcx --log`
+does: device-center's own messages and the renderer's, so a window that stops drawing says why
+(for example `device-center --log debug 2> ~/dc-render.log`). Bluetooth addresses and device
+names are never logged.
+
 To try it without a device, replay recorded sessions (dev builds only; a release is built with
 `--no-default-features` and has no `--replay`):
 
