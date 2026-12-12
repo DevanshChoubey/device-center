@@ -26,7 +26,7 @@ use objc2::runtime::AnyObject;
 use objc2_foundation::NSString;
 use objc2_io_bluetooth::{IOBluetoothDevice, IOBluetoothRFCOMMChannel, IOBluetoothSDPUUID};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::{mpsc, oneshot};
@@ -38,6 +38,8 @@ static NEXT_CHANNEL: AtomicU64 = AtomicU64::new(1);
 
 /// An open (or opening) channel and the delegate that serves it.
 struct OpenChannel {
+    /// The device it is to.
+    addr: [u8; 6],
     channel: Retained<IOBluetoothRFCOMMChannel>,
     delegate: Retained<DcRfcommDelegate>,
 }
@@ -66,6 +68,11 @@ fn paired_connected_device(addr: [u8; 6]) -> Result<Retained<IOBluetoothDevice>,
     }
     // SAFETY: a plain property read on a live device object.
     if !unsafe { device.isConnected() } {
+        return Err(MacError::NotConnected);
+    }
+    // macOS dropped its audio and we let it go (`audio_rule.rs`): not opened again until the
+    // release clears, or our channel would hold the link up once more.
+    if super::notify::audio_released(addr) {
         return Err(MacError::NotConnected);
     }
     Ok(device)
@@ -140,7 +147,11 @@ fn open_channel(
             return Err(started.err().unwrap_or(MacError::NotConnected));
         }
     };
-    let entry = OpenChannel { channel, delegate };
+    let entry = OpenChannel {
+        addr,
+        channel,
+        delegate,
+    };
     let registered = CHANNELS.with(|channels| {
         if let Ok(mut map) = channels.try_borrow_mut() {
             map.insert(id, entry);
@@ -207,6 +218,30 @@ fn release_channel(id: u64, close: bool) {
         DelegateFate::Retire => release_on_main(entry),
         // A leak is safe, a use-after-free is not (review C1).
         DelegateFate::Leak => std::mem::forget(entry),
+    }
+}
+
+/// The devices we hold a channel to, open or opening.
+pub(super) fn held_addresses() -> BTreeSet<[u8; 6]> {
+    CHANNELS.with(|channels| {
+        channels
+            .try_borrow()
+            .map_or_default(|map| map.values().map(|entry| entry.addr).collect())
+    })
+}
+
+/// Closes every channel we hold to `addr`: each host's `rx` ends, as on any close.
+pub(super) fn close_device(addr: [u8; 6]) {
+    let ids: Vec<u64> = CHANNELS.with(|channels| {
+        channels.try_borrow().map_or_default(|map| {
+            map.iter()
+                .filter(|(_, entry)| entry.addr == addr)
+                .map(|(id, _)| *id)
+                .collect()
+        })
+    });
+    for id in ids {
+        teardown(id);
     }
 }
 
