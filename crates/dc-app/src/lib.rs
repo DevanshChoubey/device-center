@@ -533,15 +533,14 @@ fn login_env() -> dc_api::desktop::login::LoginEnv {
 /// # Errors
 /// [`eframe::Error`] when the window or its renderer cannot be created.
 pub fn run(args: &Args) -> eframe::Result {
-    // `--log`: diagnostics on stderr, and a watch over every frame (off by default).
-    let watch = args.log.map(|level| {
-        logging::install(level);
-        let watch = RenderWatch::default();
-        if let Err(error) = watch.spawn_watchdog() {
-            tracing::warn!(%error, "render: the stall watchdog could not start");
-        }
-        watch
-    });
+    // The render log file is written on every launch; `--log` adds stderr. The watch over every
+    // frame is always on, so its lines reach the file whichever way the app was started.
+    logging::install(args.log);
+    let watch = RenderWatch::default();
+    if let Err(error) = watch.spawn_watchdog() {
+        tracing::warn!(%error, "render: the stall watchdog could not start");
+    }
+    let watch = Some(watch);
     // A replay uses no Bluetooth, so it runs beside the app.
     let listener = if args.is_replay() {
         None

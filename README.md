@@ -213,6 +213,12 @@ does: device-center's own messages and the renderer's, so a window that stops dr
 (for example `device-center --log debug 2> ~/dc-render.log`). Bluetooth addresses and device
 names are never logged.
 
+Every launch also writes the render-health lines to `render.log`, with or without `--log`: in
+`$XDG_STATE_HOME/device-center` (or `~/.local/state/device-center`) on Linux,
+`~/Library/Logs/device-center` on macOS and `%LOCALAPPDATA%\device-center` on Windows. The file
+keeps only those lines and the renderer's warnings, and is capped at 1 MiB (the older half is
+kept as `render.log.1`); it is for finding out why a window froze after the fact.
+
 To try it without a device, replay recorded sessions (dev builds only; a release is built with
 `--no-default-features` and has no `--replay`):
 
