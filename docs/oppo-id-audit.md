@@ -4,8 +4,8 @@ Every command the OPPO-family port sends, checked against a second source: the n
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs` (`SENT`, `SWITCHES`, `NEVER_SENT`,
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
-**Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches and every
-setting of the Buds Wireless 3 are read but not changed. Seventeen commands or ranges are never sent, and anything
+**Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches, every
+setting of the Buds Wireless 3 and the dynamic bass of the Nord Buds 4 are read but not changed. Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -16,6 +16,7 @@ on 2026-12-05. Only names, numbers and single captured frames were taken, no cod
 | Source | Commit | Licence | Used for |
 | :--- | :--- | :--- | :--- |
 | spizganed/QuickBuds, `docs/OPPO-PROTOCOL.md` | `3f8e25c` | GPL-3.0 | The second source of every number sent. Its author owns OnePlus Buds 4 |
+| spizganed/QuickBuds, `app/src/main/assets/models.json`, `docs/MODELS.md`, `core/src/cmd.rs`, `core/src/msg.rs`, `core/src/oppo/types.rs`, `AncModes.kt`; read 2026-12-12 | `3f8e25c` | GPL-3.0 | The first source of the Nord Buds 4 and Nord Buds 4 Pro rows (section below) |
 | utkarshhxd/realme-buds-control | `e095201` | MIT | Captured answers of Buds Air 8 (firmware 1.1.0.104) |
 | Omega-Destroyer/PairFree | `46e760b` | GPL-3.0 | Noise control and equalizer values of the Buds 4 |
 | hakimifr/realme-buds | `b8122f9` | GPL-3.0 | Captures of Buds Air 7 Pro |
@@ -59,6 +60,8 @@ is "not confirmed". A write is sent once.
 | Buds Wireless 5 ANC, 1.1.0.63 (BudsLink issue 85) | Changes are reported only to other devices. The next connection read the changed values of `11` and `1A` |
 | Buds Air 8, 1.1.0.104 (realme-buds-control) | Answers `010D` and acknowledges writes. No capture has a read-back after a write |
 | Buds 4 (`OPPO-PROTOCOL.md`) | QuickBuds describes a noise control report and the read-backs |
+| Nord Buds 4 (QuickBuds `MODELS.md`:35) | The owner's model test on Windows passed noise control, equalizer, 3D audio and wear detection. QuickBuds' test marks noise control and the equalizer from the log (an ANC event line, an `EQ: current=` line; `ModelTest.kt` `EVIDENCE` :149-155); 3D audio and wear detection are the owner's word. No frame of this model is published |
+| Nord Buds 4 Pro (QuickBuds `MODELS.md`:36, `OPPO-PROTOCOL.md`:908-917) | As the Nord Buds 4, on Android and Windows. Its firmware answers a switch write with `01` when it lacks the switch and `02` when it refuses the change, and a `0x010D` read leaves out a switch it does not have (`[FIRMWARE]`). No frame of this model is published |
 
 A refusal has a status: `0E` for noise control means that no earbud is worn, `01` for a switch that the earbuds do not
 have it. The app shows that reason. `session/oppo/tests/confirm.rs` covers earbuds that only acknowledge, that repeat
@@ -78,6 +81,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Every setting of the Buds Wireless 3 | Nothing shows how they confirm a change, and they report switches they do not have |
 | High-res audio `18`, every model | Changing it drops the connection of the Buds Air 7, and the Buds 4 refuse it from a computer |
 | Dual connection `11`, every model | It can disconnect the other device, and only acknowledgements were seen |
+| Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data in `models.json` lists it (`bassEngine`); the owner's test does not name it and no firmware note covers it |
 
 ## Where the app differs from BudsLink
 
@@ -94,6 +98,57 @@ connection over that is the Nord Buds 3 Pro, which is not supported. hakimifr's 
 must be answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
 got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
 Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
+
+## OnePlus Nord Buds 4 and Nord Buds 4 Pro
+
+BudsLink has neither model. Their rows come from QuickBuds at `3f8e25c1fc953fd3683fa88a00d6a5ba7d28bf08`, read
+2026-12-12: `models.json` :140 (`067014`, Nord Buds 4) and :136 (`066814`, Nord Buds 4 Pro). No command, switch or
+payload rule is added: every byte these rows send is already allowed for Buds 4 or the Realme models.
+
+QuickBuds tags each fact. `[VENDOR]` is the maker's app's data, `[FIRMWARE]` a published firmware image, `[CAPTURE]`
+a frame from its own Buds 4, `[GUESS]` unverified. `MODELS.md` :35-36 says an owner confirmed each model with a model
+test. Nord Buds 4 on Windows; Nord Buds 4 Pro on Android and Windows. Their lists name battery, noise control, low
+latency, 3D audio, hearing profile, equalizer, dual connection, gestures, wear detection and find my earbuds, and
+high-quality audio on the Pro.
+
+| What | Value | Source and tag |
+| :--- | :--- | :--- |
+| Product id | `067014` and `066814`, the `0x8103` reply `00 14 70 06` and `00 14 68 06` | `models.json` `id`; `OPPO-PROTOCOL.md`:316 `[CAPTURE]` (layout) |
+| Noise control SET | Off `01`, Transparency `04`, Deep `10`, Medium `20`, Light `40`, Smart `80` after `01 01` | `ancModes` slots 0, 2, 4, 5, 6, 7 `[VENDOR]`, one bit in `bit / 8 + 1` bytes (`cmd.rs` `anc_set` :84-91, `OPPO-PROTOCOL.md`:663 `[CAPTURE]`); the Pro's firmware uses the same bits (:687 `[FIRMWARE]`) |
+| Noise control report | Off `0x08`, Transparency `0x0100`, the levels as their SET bit | the report children slot 3 and 8 `[VENDOR]` (the same tree in PairFree :1353, :1384); `OPPO-PROTOCOL.md`:690-700 `[CAPTURE]` on Buds 4 |
+| Equalizer presets | Nord Buds 4: Balanced 0, Vocal 1, Bass 2. Pro: Balanced 0, Bass 1, Vocal 2 | `eqPresets` `[VENDOR]`, the same in PairFree `docs/oneplus/MODELS.md` :1352, :1383 (`46e760b`, a second extraction of HeyMelody's data); slot is the `0x0406` id (:966); mode 11, 14, 12 named in `types.rs` `eq_builtins` :438, :446-447 |
+| Switches | `04`, `11`, `1B`, `1D`, and `18` on the Pro, in `statusQuery` order | `statusQuery` `[VENDOR]`; the Pro's firmware sets and reads all five (:917 `[FIRMWARE]`) |
+| Batteries | left, right and case | no `oneButton` key in either entry |
+
+What `dcx` does with them:
+
+- **Changes:** noise control, the equalizer preset, in-ear detection `04` and spatial audio `1B` on both, and dynamic
+  bass `1D` on the Pro. Each is in its owner's confirmation or in the Pro's firmware.
+- **Reads only:** dual connection `11` and high-res audio `18` (as on every model), and dynamic bass `1D` on the Nord
+  Buds 4.
+- **Noise reports are compared by value.** QuickBuds reads the mode as a little-endian number of one to four bytes
+  (`msg.rs` `le_n` :17, `anc` :354). The width these models send is in no source, so `[08]` and `[08 00]` are both
+  Off. BudsLink's rows keep comparing bytes.
+- **Only the report children name a mode.** QuickBuds also reads a parent's slot as a report (`AncModes.kt` :64:
+  `0x01` Off, `0x04` Transparency, `0x02` noise cancelling with no level). Those are invalid values here, so if a Nord
+  reports them, its noise reading shows the raw value and a noise write ends "not confirmed". A capture settles it.
+- **One source per value.** Every per-model value (which bit, which preset id) comes from HeyMelody's data, read
+  through QuickBuds and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
+  model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
+- **Spatial audio:** QuickBuds sends `0x0422` instead of `1B` when the `0x0100` bitmap has `0x012A`
+  (`OPPO-PROTOCOL.md` section 18). We do not read the bitmap. A model without the `1B` switch leaves it out of the
+  `0x810D` reply, and a write of it is refused with status `01`.
+
+Left out on both models, as follow-ups:
+
+- Game mode. QuickBuds writes `28` instead of `06` when the bitmap has `0x0423`. Both models list `27 28` and game
+  sound (`types.rs` `game_mode_id` :227-229, `OPPO-PROTOCOL.md`:1172-1173). Which switch push `05` reports there is
+  not in the source.
+- The bass level (`0x0124`, `0x041B`). Only `bassEngine` `[VENDOR]` lists it; no confirmation or firmware note covers
+  it.
+- Hearing profile `0B`, game sound `27`, Swift Pair `37`, log collection `1E`, gestures, the ANC hold cycle, the level
+  Smart chose, custom EQ, codecs, the dual connection device list. Our family code has none of them.
+- Find my earbuds: owner ruling 3.
 
 ## Never sent
 

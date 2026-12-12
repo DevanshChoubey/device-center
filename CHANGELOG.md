@@ -5,6 +5,16 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- OnePlus Nord Buds 4 and Nord Buds 4 Pro are recognised by their product ids and named as such
+  instead of "OPPO, OnePlus or Realme earbuds". `dcx` reads and changes noise control (off,
+  transparency, noise cancelling auto, low, medium, high), the equalizer preset, in-ear detection
+  and spatial audio, and on the Pro dynamic bass; it reads dual connection, high-res audio (Pro)
+  and dynamic bass (Nord Buds 4) without changing them. Game mode and the bass level are not
+  offered on these two. The model data comes from QuickBuds (`spizganed/QuickBuds`, commit
+  `3f8e25c`). Not checked on a real device.
+
 ### Fixed
 
 - macOS: a device that connected while the app was running was not seen until the app restarted,

@@ -1,6 +1,7 @@
 //! Tests of the OPPO wire guard: the lists, and that the encoder obeys them.
 
 use super::*;
+use crate::oppo::models::OPPO_MODELS;
 
 fn refusal(command: u16, payload: &[u8]) -> Option<Refusal> {
     encode(command, 1, payload).err()
@@ -133,4 +134,100 @@ fn what_cannot_be_confirmed_is_read_only() {
 fn the_unguarded_builder_is_private_to_the_module() {
     let source = include_str!("../frame.rs");
     assert!(source.contains("pub(super) fn assemble(") && !source.contains("pub fn assemble("));
+}
+
+const NORD4: u32 = 0x06_7014;
+const NORD4_PRO: u32 = 0x06_6814;
+
+fn quickbuds(id: u32) -> &'static OppoModel {
+    crate::oppo::models::QUICKBUDS_MODELS
+        .iter()
+        .find(|m| m.product_id == id)
+        .unwrap()
+}
+
+// The Nord Buds 4 and 4 Pro add no command, switch or payload rule: every request their rows make
+// already passes (rule H4). The frames are typed out from QuickBuds core/src/cmd.rs (`anc_set`
+// :84-91, `eq_select` :108, `feature` :105, `features` :75) and the frame layout
+// (OPPO-PROTOCOL.md section 2), 3f8e25c, with seq 1.
+#[test]
+fn nord_requests_pass_with_their_bytes() {
+    for id in [NORD4, NORD4_PRO] {
+        let m = quickbuds(id);
+        assert!(Request::FeatureSwitches(m.features).encode(1).is_ok());
+        for n in m.noise {
+            assert!(Request::SetNoiseControl(n.set).encode(1).is_ok(), "{n:?}");
+        }
+        for (_, preset) in m.eq_presets {
+            assert!(Request::SetEqPreset(*preset).encode(1).is_ok());
+        }
+        // A switch that is read only on every model (`OFF`) is not on `SWITCHES` either.
+        for f in m.features {
+            let on = Request::SetFeatureSwitch(*f, true);
+            let everywhere_off = matches!(f, Feature::HighRes | Feature::DualConnection);
+            assert_eq!(on.encode(1).is_ok(), !everywhere_off, "{f:?}");
+        }
+    }
+    let frame = |r: Request| r.encode(1).unwrap();
+    // Off: slot 0 -> 0404 [01 01 01]; Smart: slot 7 -> [01 01 80].
+    assert_eq!(
+        frame(Request::SetNoiseControl(&[0x01])),
+        [
+            0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x01, 0x03, 0x00, 0x01, 0x01, 0x01
+        ]
+    );
+    assert_eq!(
+        frame(Request::SetNoiseControl(&[0x80])),
+        [
+            0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x01, 0x03, 0x00, 0x01, 0x01, 0x80
+        ]
+    );
+    // Pro Bass is slot 1: 0406 [01].
+    assert_eq!(
+        frame(Request::SetEqPreset(0x01)),
+        [0xaa, 0x08, 0x00, 0x00, 0x06, 0x04, 0x01, 0x01, 0x00, 0x01]
+    );
+    // Spatial audio on: 0403 [1B 01].
+    assert_eq!(
+        frame(Request::SetFeatureSwitch(Feature::SpatialAudio, true)),
+        [
+            0xaa, 0x09, 0x00, 0x00, 0x03, 0x04, 0x01, 0x02, 0x00, 0x1b, 0x01
+        ]
+    );
+}
+
+// What the Nord rows may change. High-res audio and dual connection stay read only on every model.
+// The Nord Buds 4's BassWave `1D` is read only too: only HeyMelody's data lists it (models.json :140
+// `bassEngine`, [VENDOR]); its owner's confirmation (MODELS.md :35) does not name it. The Pro's
+// firmware sets and reads `1D` (OPPO-PROTOCOL.md:917, [FIRMWARE]).
+#[test]
+fn nord_writes_that_are_off() {
+    let off = |id, r: &Request| write_off(quickbuds(id), r).is_some();
+    for id in [NORD4, NORD4_PRO] {
+        assert!(!off(id, &Request::SetNoiseControl(&[0x01])));
+        assert!(!off(id, &Request::SetEqPreset(0)));
+        for f in [Feature::InEarDetection, Feature::SpatialAudio] {
+            assert!(!off(id, &Request::SetFeatureSwitch(f, true)), "{f:?}");
+        }
+        for f in [Feature::HighRes, Feature::DualConnection] {
+            assert!(off(id, &Request::SetFeatureSwitch(f, true)), "{f:?}");
+        }
+    }
+    assert!(off(
+        NORD4,
+        &Request::SetFeatureSwitch(Feature::DynamicBass, true)
+    ));
+    assert!(!off(
+        NORD4_PRO,
+        &Request::SetFeatureSwitch(Feature::DynamicBass, true)
+    ));
+    // BudsLink's Buds 4 keeps its dynamic bass switch.
+    let buds4 = crate::oppo::models::model_by_product_id(0x06_5414).unwrap();
+    assert!(
+        write_off(
+            buds4,
+            &Request::SetFeatureSwitch(Feature::DynamicBass, true)
+        )
+        .is_none()
+    );
 }
