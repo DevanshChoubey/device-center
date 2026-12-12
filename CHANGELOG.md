@@ -3,7 +3,7 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.11
 
 ### Added
 
@@ -14,6 +14,12 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   and dynamic bass (Nord Buds 4) without changing them. Game mode and the bass level are not
   offered on these two. The model data comes from QuickBuds (`spizganed/QuickBuds`, commit
   `3f8e25c`). Not checked on a real device.
+
+- Galaxy Buds+ to Buds Core: the firmware version is read at connect. The app asks once with the
+  same request the Galaxy Buds Client and Budsy send, and shows only the version from the reply
+  (the reply also carries the buds' Bluetooth addresses, which are dropped). Checked with `dcx`
+  on Galaxy Buds Pro (macOS 26, 2026-12-09); the other models are not yet checked.
+
 
 ### Fixed
 
@@ -57,12 +63,6 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   shows "Not Connected". This happens with Device Center closed too (macOS waits for every
   service the buds list, including the serial port it never opens; seen 2026-12-09).
 
-### Added
-
-- Galaxy Buds+ to Buds Core: the firmware version is read at connect. The app asks once with the
-  same request the Galaxy Buds Client and Budsy send, and shows only the version from the reply
-  (the reply also carries the buds' Bluetooth addresses, which are dropped). Checked with `dcx`
-  on Galaxy Buds Pro (macOS 26, 2026-12-09); the other models are not yet checked.
 
 ## 0.1.10
 
