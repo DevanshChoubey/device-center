@@ -14,6 +14,7 @@ use dc_api::Repaint;
 use eframe::egui;
 
 use crate::core::{AppCore, CloseStep, WindowAsk};
+use crate::render_health::RenderWatch;
 use crate::single::Front;
 
 /// The longest the loop sleeps when nothing asks for a wake sooner.
@@ -27,6 +28,8 @@ const CLOSING_POLL: Duration = Duration::from_millis(50);
 pub struct Waker {
     window: Arc<Mutex<Option<egui::Context>>>,
     loop_wake: SyncSender<()>,
+    /// `--log`: told of each repaint asked of an open window.
+    watch: Option<RenderWatch>,
 }
 
 /// The loop's end of a [`Waker`].
@@ -42,15 +45,26 @@ impl Waker {
             Self {
                 window: Arc::new(Mutex::new(None)),
                 loop_wake,
+                watch: None,
             },
             Wakes(wakes),
         )
+    }
+
+    /// The waker telling `watch` of each repaint it asks of an open window (`--log`).
+    #[must_use]
+    pub fn with_watch(mut self, watch: Option<RenderWatch>) -> Self {
+        self.watch = watch;
+        self
     }
 
     /// Wakes the window and the loop. Never blocks.
     pub fn wake(&self) {
         if let Some(ctx) = &*self.window.lock().unwrap_or_else(PoisonError::into_inner) {
             ctx.request_repaint();
+            if let Some(watch) = &self.watch {
+                watch.requested();
+            }
         }
         match self.loop_wake.try_send(()) {
             Ok(()) | Err(TrySendError::Full(()) | TrySendError::Disconnected(())) => {}

@@ -28,6 +28,7 @@ impl DcApp {
             chrome: Chrome::Mac,
             fitted: true,
             front: crate::single::Front::default(),
+            watch: None,
         }
     }
 

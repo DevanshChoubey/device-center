@@ -40,6 +40,11 @@ jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-sy
 tokio = { version = "1", default-features = false, features = ["sync"] }
 thiserror.workspace = true
 tracing.workspace = true
+# `--log`: device-center's targets and the rendering stack's on stderr (src/logging.rs).
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
+# egui-wgpu, wgpu and eframe log through `log`; `--log` bridges their records into `tracing`.
+tracing-log = { version = "0.2", default-features = false, features = ["std", "log-tracer"] }
+log = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 # Scan and pairing tests use FakeRadio. Dev only, so no normal or release build carries it.
@@ -47,8 +52,6 @@ dc-api = { path = "../dc-api", features = ["fake-radio", "desktop-fake", "test-s
 dc-app = { path = ".", features = ["test-seams"] }
 egui_kittest = { version = "0.36", features = ["eframe"] }
 tempfile = "3"
-# The Connection page test captures the log to prove a shown address never reaches it (G123).
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "registry"] }
 # Tests drive the manager on a paused current-thread runtime.
 tokio = { version = "1", default-features = false, features = ["sync", "rt", "time", "test-util"] }
 
