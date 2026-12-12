@@ -198,6 +198,13 @@ impl<'a> Window<'a> {
         self
     }
 
+    /// `--log`: the app asked to be woken `after` from now, so a pass is due then.
+    fn watch_wake(&self, after: std::time::Duration) {
+        if let Some(watch) = &self.watch {
+            watch.repaint_due(after);
+        }
+    }
+
     /// The window with this system's tray host (Windows, macOS), closing to the tray as
     /// `mode` says, and hidden from its first frame when it `starts_hidden` in the tray.
     #[must_use]
@@ -378,15 +385,20 @@ impl eframe::App for Window<'_> {
         let _ui_frame = dc_api::ui_guard::Frame::enter();
         if let Some(watch) = &self.watch {
             let shown = self.visibility == Visibility::Shown;
-            watch.pass(ctx.input(|i| {
-                let v = i.viewport();
-                render_health::View {
-                    focused: v.focused,
-                    minimized: v.minimized,
-                    occluded: v.occluded,
-                    shown,
-                }
-            }));
+            // A pass index above zero: egui runs this frame again after discarding the first.
+            let rerun = ctx.current_pass_index() > 0;
+            watch.pass(
+                rerun,
+                ctx.input(|i| {
+                    let v = i.viewport();
+                    render_health::View {
+                        focused: v.focused,
+                        minimized: v.minimized,
+                        occluded: v.occluded,
+                        shown,
+                    }
+                }),
+            );
         }
         // The Windows and macOS tray acts on what the desktop thread asked, on this thread.
         if let Some(host) = self.tray_host.as_deref_mut() {
@@ -411,6 +423,7 @@ impl eframe::App for Window<'_> {
         }
         if let Some(after) = outcome.repaint_after {
             ctx.request_repaint_after(after);
+            self.watch_wake(after);
         }
         // A placeholder that stands still (reduced motion) turns to text when the deadline
         // passes: one wake, and only while one is on screen.
@@ -419,6 +432,7 @@ impl eframe::App for Window<'_> {
             .skeleton_wake(paint::skeleton::painted_last_frame(ctx))
         {
             ctx.request_repaint_after(left);
+            self.watch_wake(left);
         }
         #[cfg(feature = "test-seams")]
         if self.core.frames == core::FrameRequests::Forever {

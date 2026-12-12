@@ -245,6 +245,8 @@ pub struct RenderHealth {
     waiting_since: Option<Instant>,
     stall_noted_at: Option<Instant>,
     view: Option<View>,
+    /// When the app asked to be woken next (its own `request_repaint_after`).
+    due: Option<Instant>,
     drawn_any: bool,
     beat_since: Option<Instant>,
     beat_passes: u64,
@@ -265,9 +267,18 @@ impl RenderHealth {
         *self = Self::default();
     }
 
-    /// A pass of the app began (`logic`), with the window as the platform reports it.
-    pub fn pass(&mut self, now: Instant, view: View) -> Vec<Note> {
+    /// A pass of the app began (`logic`), with the window as the platform reports it. A
+    /// `rerun` is the same frame's pass run again because egui discarded the first
+    /// (`request_discard`): it only starts over.
+    pub fn pass(&mut self, now: Instant, rerun: bool, view: View) -> Vec<Note> {
         let mut notes = Vec::new();
+        if rerun {
+            self.stage = Stage::Logic;
+            return notes;
+        }
+        if self.due.is_some_and(|due| due <= now) {
+            self.due = None;
+        }
         if self.view != Some(view) {
             notes.push(Note::ViewChanged {
                 from: self.view,
@@ -345,10 +356,23 @@ impl RenderHealth {
         self.want(now);
     }
 
+    /// The app asked to be woken at `at` (`request_repaint_after`): a pass is due then, and none
+    /// following is a stall even when nothing else asks for a frame.
+    pub fn repaint_due(&mut self, at: Instant) {
+        if self.open {
+            self.due = Some(self.due.map_or(at, |due| due.min(at)));
+        }
+    }
+
     /// Looks for a stall: one note at most. A window that is minimised or hidden in the tray is
     /// expected not to draw.
     pub fn check(&mut self, now: Instant) -> Option<Note> {
-        let since = self.waiting_since?;
+        let overdue = self.due.filter(|due| *due <= now);
+        let since = match (self.waiting_since, overdue) {
+            (Some(wanted), Some(due)) => wanted.min(due),
+            (Some(since), None) | (None, Some(since)) => since,
+            (None, None) => return None,
+        };
         let waiting = now.saturating_duration_since(since);
         let resting = self
             .view
@@ -592,9 +616,16 @@ impl RenderWatch {
     }
 
     /// See [`RenderHealth::pass`].
-    pub fn pass(&self, view: View) {
-        let notes = self.with(|h| h.pass(Instant::now(), view));
+    pub fn pass(&self, rerun: bool, view: View) {
+        let notes = self.with(|h| h.pass(Instant::now(), rerun, view));
         notes.iter().for_each(emit);
+    }
+
+    /// See [`RenderHealth::repaint_due`]: the app asked to be woken `after` from now.
+    pub fn repaint_due(&self, after: Duration) {
+        let now = Instant::now();
+        let at = now.checked_add(after).unwrap_or(now);
+        self.with(|h| h.repaint_due(at));
     }
 
     /// See [`RenderHealth::ui`]. Returns the shape to paint over `rect` (the whole window)
@@ -684,6 +715,17 @@ mod tests {
         }
     }
 
+    /// First passes of their frames.
+    trait NextPass {
+        fn next_pass(&mut self, at: Instant, view: View) -> Vec<Note>;
+    }
+
+    impl NextPass for RenderHealth {
+        fn next_pass(&mut self, at: Instant, view: View) -> Vec<Note> {
+            self.pass(at, false, view)
+        }
+    }
+
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
@@ -701,7 +743,7 @@ mod tests {
     /// One pass whose frame times out and is reconfigured (what the owner's window would log if
     /// the surface were stuck).
     fn timeout_pass(h: &mut RenderHealth, at: Instant) -> Vec<Note> {
-        let mut notes = h.pass(at, shown());
+        let mut notes = h.next_pass(at, shown());
         h.ui(at);
         notes.extend(h.surface(at, Status::Timeout, Action::Reconfigure));
         notes
@@ -780,7 +822,7 @@ mod tests {
             timeout_pass(&mut h, t + ms(16 * i));
         }
         let at = t + ms(48);
-        let mut notes = h.pass(at, shown());
+        let mut notes = h.next_pass(at, shown());
         h.ui(at);
         notes.extend(h.surface(at, Status::Outdated, Action::Reconfigure));
         assert_eq!(
@@ -807,7 +849,7 @@ mod tests {
             timeout_pass(&mut h, t + ms(16 * i));
         }
         let at = t + ms(32);
-        h.pass(at, shown());
+        h.next_pass(at, shown());
         h.ui(at);
         let notes = h.surface(at, Status::Lost, Action::RecreateSurface);
         assert_eq!(
@@ -823,10 +865,10 @@ mod tests {
     #[test]
     fn the_first_drawn_frame_is_written_once() {
         let (mut h, t) = open();
-        h.pass(t, shown());
+        h.next_pass(t, shown());
         h.ui(t);
         assert_eq!(h.drawn(t), vec![Note::FirstFrame]);
-        h.pass(t + ms(16), shown());
+        h.next_pass(t + ms(16), shown());
         h.ui(t + ms(16));
         assert_eq!(h.drawn(t + ms(16)), vec![]);
     }
@@ -834,14 +876,14 @@ mod tests {
     #[test]
     fn a_frame_drawn_after_misses_says_how_many_and_how_long() {
         let (mut h, t) = open();
-        h.pass(t, shown());
+        h.next_pass(t, shown());
         h.ui(t);
         h.drawn(t);
         for i in 1..=3 {
             timeout_pass(&mut h, t + ms(100 * i));
         }
         let at = t + ms(400);
-        h.pass(at, shown());
+        h.next_pass(at, shown());
         h.ui(at);
         assert_eq!(
             h.drawn(at),
@@ -852,7 +894,7 @@ mod tests {
             }]
         );
         // The next good frame is quiet.
-        h.pass(at + ms(16), shown());
+        h.next_pass(at + ms(16), shown());
         h.ui(at + ms(16));
         assert_eq!(h.drawn(at + ms(16)), vec![]);
     }
@@ -860,9 +902,9 @@ mod tests {
     #[test]
     fn a_ui_with_no_frame_and_no_status_is_unpainted() {
         let (mut h, t) = open();
-        h.pass(t, shown());
+        h.next_pass(t, shown());
         h.ui(t);
-        let notes = h.pass(t + ms(16), shown());
+        let notes = h.next_pass(t + ms(16), shown());
         assert_eq!(
             notes,
             vec![Note::Missed {
@@ -880,8 +922,8 @@ mod tests {
             minimized: Some(true),
             ..shown()
         };
-        h.pass(t, hidden);
-        let notes = h.pass(t + ms(16), hidden);
+        h.next_pass(t, hidden);
+        let notes = h.next_pass(t + ms(16), hidden);
         assert_eq!(
             notes,
             vec![Note::Missed {
@@ -918,7 +960,7 @@ mod tests {
     #[test]
     fn a_repaint_asked_for_with_no_pass_since_is_a_stall_with_no_passes() {
         let (mut h, t) = open();
-        h.pass(t, shown());
+        h.next_pass(t, shown());
         h.ui(t);
         h.drawn(t);
         h.requested(t + secs(1));
@@ -938,12 +980,12 @@ mod tests {
     #[test]
     fn a_drawn_frame_after_a_stall_is_written_even_without_misses() {
         let (mut h, t) = open();
-        h.pass(t, shown());
+        h.next_pass(t, shown());
         h.ui(t);
         h.drawn(t);
         h.requested(t + secs(1));
         h.check(t + secs(7));
-        h.pass(t + secs(8), shown());
+        h.next_pass(t + secs(8), shown());
         h.ui(t + secs(8));
         assert_eq!(
             h.drawn(t + secs(8)),
@@ -961,7 +1003,7 @@ mod tests {
     fn a_drawn_frame_clears_what_was_wanted() {
         let (mut h, t) = open();
         h.requested(t);
-        h.pass(t, shown());
+        h.next_pass(t, shown());
         h.ui(t);
         h.drawn(t);
         assert_eq!(h.check(t + secs(30)), None);
@@ -980,8 +1022,8 @@ mod tests {
             },
         ] {
             let (mut h, t) = open();
-            h.pass(t, view);
-            h.pass(t + ms(16), view);
+            h.next_pass(t, view);
+            h.next_pass(t + ms(16), view);
             assert_eq!(h.check(t + secs(30)), None, "{view:?}");
         }
     }
@@ -998,7 +1040,7 @@ mod tests {
     #[test]
     fn a_change_of_focus_or_visibility_is_written_at_debug() {
         let (mut h, t) = open();
-        let notes = h.pass(t, shown());
+        let notes = h.next_pass(t, shown());
         assert_eq!(
             notes,
             vec![Note::ViewChanged {
@@ -1012,7 +1054,7 @@ mod tests {
             focused: Some(false),
             ..shown()
         };
-        let notes = h.pass(t + ms(16), unfocused);
+        let notes = h.next_pass(t + ms(16), unfocused);
         assert_eq!(
             notes,
             vec![Note::ViewChanged {
@@ -1023,7 +1065,7 @@ mod tests {
         assert_eq!(notes.first().map(Note::level), Some(Level::Debug));
         h.ui(t + ms(16));
         h.drawn(t + ms(16));
-        assert_eq!(h.pass(t + ms(32), unfocused), vec![]);
+        assert_eq!(h.next_pass(t + ms(32), unfocused), vec![]);
     }
 
     #[test]
@@ -1033,7 +1075,7 @@ mod tests {
         for i in 0..=31 {
             let at = t + secs(i);
             beats.extend(
-                h.pass(at, shown())
+                h.next_pass(at, shown())
                     .into_iter()
                     .filter(|n| matches!(n, Note::Heartbeat { .. })),
             );
@@ -1052,6 +1094,66 @@ mod tests {
                 over: secs(30),
             }]
         );
+    }
+
+    // egui runs a frame's pass twice when the first is discarded (`request_discard`); only the
+    // second is painted. The first is no miss.
+    #[test]
+    fn a_discarded_pass_of_the_same_frame_is_no_miss() {
+        let (mut h, t) = open();
+        h.pass(t, false, shown());
+        h.ui(t);
+        assert_eq!(h.pass(t, true, shown()), vec![]);
+        h.ui(t);
+        assert_eq!(h.drawn(t), vec![Note::FirstFrame]);
+        let notes = h.pass(t + ms(16), false, shown());
+        assert_eq!(missed(&notes), Vec::<u64>::new());
+    }
+
+    // The frozen window of 2026-12-12 woke on input but drew nothing. If no pass runs at all, the
+    // app's own timed wake-up still makes the stall show.
+    #[test]
+    fn a_timed_wake_up_with_no_pass_since_is_a_stall() {
+        let (mut h, t) = open();
+        h.pass(t, false, shown());
+        h.ui(t);
+        h.drawn(t);
+        h.repaint_due(t + secs(1));
+        assert_eq!(h.check(t + secs(5)), None);
+        assert_eq!(
+            h.check(t + secs(6)),
+            Some(Note::Stalled {
+                waiting: secs(5),
+                passes: 0,
+                missed: 0,
+                last: None,
+                view: Some(shown()),
+            })
+        );
+    }
+
+    #[test]
+    fn a_pass_at_the_wake_up_clears_it() {
+        let (mut h, t) = open();
+        h.pass(t, false, shown());
+        h.ui(t);
+        h.drawn(t);
+        h.repaint_due(t + secs(1));
+        h.pass(t + secs(1), false, shown());
+        h.ui(t + secs(1));
+        h.drawn(t + secs(1));
+        assert_eq!(h.check(t + secs(30)), None);
+    }
+
+    #[test]
+    fn the_earliest_wake_up_counts() {
+        let (mut h, t) = open();
+        h.pass(t, false, shown());
+        h.ui(t);
+        h.drawn(t);
+        h.repaint_due(t + secs(10));
+        h.repaint_due(t + secs(1));
+        assert!(matches!(h.check(t + secs(6)), Some(Note::Stalled { .. })));
     }
 
     #[test]

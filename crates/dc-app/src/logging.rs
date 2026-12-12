@@ -15,13 +15,10 @@ use tracing_subscriber::{Layer as _, fmt};
 
 use crate::args::LogLevel;
 
-/// device-center's own targets beyond [`dc_api::LOG_TARGETS`]: the app and its desktop crates.
-pub const APP_TARGETS: &[&str] = &[
-    "dc_app",
-    "dc_desktop",
-    "dc_desktop_windows",
-    "dc_desktop_macos",
-];
+/// device-center's own targets beyond [`dc_api::LOG_TARGETS`]: the app. Its events name no
+/// device; their `%error` fields are `DesktopError`s, whose text never carries a device name or
+/// address (dc-desktop's contract).
+pub const APP_TARGETS: &[&str] = &["dc_app"];
 
 /// The rendering stack's targets and the most each may show. Each one was read for what it
 /// logs at that level: GPU adapters, surfaces, window-system errors and eframe's window life,
