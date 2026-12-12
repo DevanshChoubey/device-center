@@ -24,6 +24,19 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   checked on that Mac).
 - macOS: `dcx` run without the app open never finished opening a device, because nothing ran the
   main thread's run loop that macOS answers on. It runs now (not yet checked on a Mac).
+- Sony (protocol v2, models with timed auto power off such as the WF-C700N): choosing a timer
+  sent `28 05 10 t`, which the device reads as "power off when taken off", and a reply carrying a
+  timer was shown as an error. A timer is now sent as `28 05 t t` and read from byte 2, as
+  Gadgetbridge and mos9527/SonyHeadphonesClient do (not checked on a real device).
+- Sony (protocol v1): changing the speak-to-chat sensitivity or timeout also turned voice focus
+  off, because the write always sent it as off. The write now keeps the voice focus the device
+  reported, and is refused when the device has not reported it (not checked on a real device).
+- Sony (protocol v1): a connection-mode report (`E7`/`E9 01`) was shown as the DSEE state. DSEE is
+  now read only from its own reply (`E7`/`E9 02`), as mos9527/SonyHeadphonesClient names them (not
+  checked on a real device).
+- OPPO family: a firmware reply made of `part,type,version` triples was shown by its first field,
+  so an OPPO Enco Air showed firmware "1". It is now read as Gadgetbridge reads it ("160.160.827");
+  OnePlus and most Realme models are unverified (not checked on a real device).
 
 - Windows: when another app (such as Samsung's Galaxy Buds app) holds the device's connection,
   the app now says the connection is in use instead of retrying silently. Socket time-outs and

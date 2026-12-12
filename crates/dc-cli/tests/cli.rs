@@ -1316,7 +1316,7 @@ fn mask_times(text: &str) -> String {
 //   ... sensitivity High    line 55, payload fb 05 00 01 00 02: _parseSpeakToChatConfig
 //                           payload[3]=01 (Speak2ChatSensitivity.HIGH)
 //   ... duration Long       same frame: payload[5]=02 (Speak2ChatTimeout.LONG)
-//   DSEE Off                line 39, payload e7 01 00 00: _parseAudioUpsampling payload[3]=00
+//   DSEE Off                line 39, payload e7 02 00 00: _parseAudioUpsampling payload[3]=00
 //   Pause when taken off On line 43, payload f7 03 00 01: _parsePauseWhenTakenOff payload[3]=01
 //   Auto power off          line 47, payload f7 04 01 10 00: _parseAutomaticPowerOff
 //                           state=payload[3]=0x10 (AutoPowerOffState.ENABLE), time=payload[4]=0;

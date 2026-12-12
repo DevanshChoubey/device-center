@@ -77,8 +77,11 @@ const HOST_ADDRESS_LEN: usize = 17;
 /// Bytes after `conn` in a v2 host entry that upstream skips (`offset += 3`, :1042).
 const HOST_SKIPPED: usize = 3;
 
-// `AutoPowerOffState` (sonyConfig.js :191-194) and the highest `AutoPowerOffTime` (:196-201).
-const APO_ENABLE: u8 = 0x10;
+// Auto-power-off elements: `AutoPowerOffState` (sonyConfig.js :191-194) names 10 and 11; their
+// meaning, and that a timer is its own element 00..03, is from Gadgetbridge@a0948ee1
+// prefs/AutomaticPowerOff.java:28-33 and mos9527/SonyHeadphonesClient@6d6296ad
+// ProtocolV2T1.hpp:291-301 (`AutoPowerOffWearingDetectionElements`).
+const APO_WHEN_TAKEN_OFF: u8 = 0x10;
 const APO_DISABLE: u8 = 0x11;
 const APO_MAX_TIME: u8 = 0x03;
 
@@ -337,7 +340,8 @@ pub(super) fn build_unguarded(
         ]),
         Request::SpeakToChatConfig => Ok(vec![OP_GET_SYSTEM_EXT_PARAM, SUB_SPEAK_TO_CHAT]),
         // `request.validate()` ran first and refuses an `Unknown` sensitivity or timeout.
-        Request::SetSpeakToChatConfig(config) => Ok(vec![
+        // v2 carries no voice-focus byte, so the reported focus is not needed.
+        Request::SetSpeakToChatConfig { config, .. } => Ok(vec![
             OP_SET_SYSTEM_EXT_PARAM,
             SUB_SPEAK_TO_CHAT,
             config.sensitivity.code(),
@@ -494,15 +498,20 @@ fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
     Ok(out)
 }
 
-// `setAutomaticPowerOff` :920 sends `[28, 05, state, byTime ? time : 00]`; the two refusals are
-// the settings the model's kind cannot express (as v1's `auto_power_off_bytes`).
+// `28 05 current last`: byte 2 is the element the device switches to, byte 3 the timer last
+// picked (mos9527@6d6296ad ProtocolV2T1.hpp:7789-7799). The pairs are Gadgetbridge's
+// (a0948ee1 prefs/AutomaticPowerOff.java:28-33, sent by SonyProtocolImplV2.java:250-259): off
+// `11 00`, when taken off `10 00`, a timer `t t`. Upstream BudsLink (`setAutomaticPowerOff` :920)
+// sends a timer as `10 t`, which both sources read as "when taken off" (`docs/upstream-sync.md`).
+// The two refusals are the settings the model's kind cannot express (as v1's
+// `auto_power_off_bytes`).
 fn auto_power_off_bytes(setting: AutoPowerOff, by_time: bool) -> Result<(u8, u8), MessageError> {
     match setting {
         AutoPowerOff::Off => Ok((APO_DISABLE, 0x00)),
         AutoPowerOff::WhenTakenOff if by_time => Err(MessageError::NotOnModel {
             what: "auto power off when taken off",
         }),
-        AutoPowerOff::WhenTakenOff => Ok((APO_ENABLE, 0x00)),
+        AutoPowerOff::WhenTakenOff => Ok((APO_WHEN_TAKEN_OFF, 0x00)),
         AutoPowerOff::After(_) if !by_time => Err(MessageError::NotOnModel {
             what: "timed auto power off",
         }),
@@ -510,33 +519,38 @@ fn auto_power_off_bytes(setting: AutoPowerOff, by_time: bool) -> Result<(u8, u8)
             what: "auto power off time",
             raw,
         }),
-        AutoPowerOff::After(time) => Ok((APO_ENABLE, time.code())),
+        AutoPowerOff::After(time) => Ok((time.code(), time.code())),
     }
 }
 
 /// Interprets the raw bytes of a v2 automatic-power-off reply for a model, with or without timed
 /// power off.
 ///
-/// v2 differs from v1: the state byte is `10` (enabled) or `11` (disabled)
-/// (`AutoPowerOffState`), and the time byte is `00..=03` on every model.
+/// Byte 2 (`state`) is the current element: `11` off, `10` when taken off, `00..=03` a timer
+/// (5 min, 30 min, 1 h, 3 h). Byte 3 is only the timer last picked, which the device keeps while
+/// another element is current; it is not shown, so it is not read (mos9527
+/// `HeadphonesV2T1.cpp:471-477` reads byte 2 alone).
 ///
 /// # Errors
-/// [`MessageError::OutOfRange`] for a time byte above `03` or a state byte other than `10`/`11`.
+/// [`MessageError::OutOfRange`] for an element the model's kind cannot show: a timer on a model
+/// without timers, or a code no source names for it.
 pub fn auto_power_off_from(
     state: u8,
-    time: u8,
+    _last_selected: u8,
     by_time: bool,
 ) -> Result<AutoPowerOff, MessageError> {
-    if time > APO_MAX_TIME {
-        return Err(MessageError::OutOfRange {
-            what: "auto power off time",
-            raw: time,
-        });
-    }
     match state {
         APO_DISABLE => Ok(AutoPowerOff::Off),
-        APO_ENABLE if by_time => Ok(AutoPowerOff::After(PowerOffTime::from_code(time))),
-        APO_ENABLE => Ok(AutoPowerOff::WhenTakenOff),
+        // On both kinds: the WF-C700N, the one timed v2 model, also has "when taken off"
+        // (BudsLink c7d169b deviceConfigs/WF-C700N.js:15-16), so the device can report it.
+        APO_WHEN_TAKEN_OFF => Ok(AutoPowerOff::WhenTakenOff),
+        0..=APO_MAX_TIME if by_time => Ok(AutoPowerOff::After(PowerOffTime::from_code(state))),
+        raw if by_time && raw > APO_MAX_TIME && raw < APO_WHEN_TAKEN_OFF => {
+            Err(MessageError::OutOfRange {
+                what: "auto power off time",
+                raw,
+            })
+        }
         raw => Err(MessageError::OutOfRange {
             what: "auto power off state",
             raw,
@@ -568,7 +582,7 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::SpeakToChat
         | Request::SetSpeakToChat(_)
         | Request::SpeakToChatConfig
-        | Request::SetSpeakToChatConfig(_)
+        | Request::SetSpeakToChatConfig { .. }
         | Request::PauseWhenTakenOff
         | Request::SetPauseWhenTakenOff(_)
         | Request::AutoPowerOff
@@ -764,6 +778,7 @@ fn decode_speak_to_chat_config(payload: &[u8], pushed: bool) -> Result<Message, 
                 sensitivity: Speak2ChatSensitivity::from_code(*sens),
                 timeout: Speak2ChatTimeout::from_code(*timeout),
             },
+            focus_on_voice: None,
             pushed,
         }),
         [_, SUB_SPEAK_TO_CHAT, ..] => Err(too_short(payload)),
@@ -1777,6 +1792,7 @@ mod tests {
             cmd1(&[0xfb, 0x0c, 0x01, 0x02]).unwrap(),
             Message::SpeakToChatConfig {
                 config,
+                focus_on_voice: None,
                 pushed: false
             }
         );
@@ -1784,10 +1800,21 @@ mod tests {
             cmd1(&[0xfd, 0x0c, 0x01, 0x02]),
             Ok(Message::SpeakToChatConfig { pushed: true, .. })
         ));
-        assert_eq!(
-            send(&Request::SetSpeakToChatConfig(config), &caps).unwrap(),
-            vec![0xfc, 0x0c, 0x01, 0x02]
-        );
+        // v2 has no voice-focus byte (Gadgetbridge@a0948ee1 SonyProtocolImplV2.java
+        // setSpeakToChatConfig: `FC 0C sens timeout`), so an unknown focus does not matter.
+        for focus_on_voice in [None, Some(true)] {
+            assert_eq!(
+                send(
+                    &Request::SetSpeakToChatConfig {
+                        config,
+                        focus_on_voice
+                    },
+                    &caps
+                )
+                .unwrap(),
+                vec![0xfc, 0x0c, 0x01, 0x02]
+            );
+        }
         assert_eq!(
             cmd1(&[0xfb, 0x0c, 0x07, 0x02]).unwrap(),
             Message::SpeakToChatConfig {
@@ -1795,15 +1822,19 @@ mod tests {
                     sensitivity: Speak2ChatSensitivity::Unknown(7),
                     timeout: Speak2ChatTimeout::Long
                 },
+                focus_on_voice: None,
                 pushed: false
             }
         );
         assert_eq!(
             send(
-                &Request::SetSpeakToChatConfig(SpeakToChatConfig {
-                    sensitivity: Speak2ChatSensitivity::Unknown(7),
-                    timeout: Speak2ChatTimeout::Long
-                }),
+                &Request::SetSpeakToChatConfig {
+                    config: SpeakToChatConfig {
+                        sensitivity: Speak2ChatSensitivity::Unknown(7),
+                        timeout: Speak2ChatTimeout::Long
+                    },
+                    focus_on_voice: None
+                },
                 &caps
             ),
             Err(MessageError::OutOfRange {
@@ -1847,12 +1878,19 @@ mod tests {
         );
     }
 
-    // derived-upstream: `AutoPowerOffState` sonyConfig.js :191-194 (ENABLE 10, DISABLE 11) and
-    // `AutoPowerOffTime` :196-201 (00..03). `_parseAutomaticPowerOff` :896 rejects any other
-    // state or time (:905-913) and reads `enabled = state == ENABLE`; the time only matters on
-    // by-time models (`setAutomaticPowerOff` :920 sends 00 otherwise). The `WhenTakenOff` /
-    // `After` split is our reading of those two flags (rule A1); the byte pairs are
-    // [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
+    // derived-upstream: byte 2 of `27 05 b2 b3` is the current element and byte 3 the last
+    // timer the user picked: mos9527/SonyHeadphonesClient@6d6296ad
+    // libmdr/include/mdr/Generated/ProtocolV2T1.hpp:7464-7476 (`PowerRetParamAutoPowerOffWith
+    // WearingDetection`: `currentPowerOffElements` 0x2, `lastSelectPowerOffElements` 0x3) and
+    // :291-301 (`AutoPowerOffWearingDetectionElements`: 00 5 min, 01 30 min, 02 60 min, 03 180 min,
+    // 04 15 min, 10 when removed from ears, 11 disable); libmdr/src/HeadphonesV2T1.cpp:471-477
+    // keeps `currentPowerOffElements` alone. Gadgetbridge@a0948ee1
+    // devices/sony/headphones/prefs/AutomaticPowerOff.java:28-33 gives the same meaning for byte
+    // 2 (OFF 11 00, AFTER_30_MIN 01 01, AFTER_1_HOUR 02 02, AFTER_3_HOUR 03 03, WHEN_TAKEN_OFF
+    // 10 00). So `10 xx` is "when taken off" on either kind of model, and `01 00` (what
+    // mos sends, HeadphonesV2.cpp:893-897) is 30 minutes. 04 (15 min) has no `PowerOffTime`.
+    // BudsLink c7d169b (sonySocketV2.js `_parseAutomaticPowerOff` :896) read byte 2 as a state
+    // and byte 3 as the time; that is the bug fixed here.
     #[test]
     fn auto_power_off_v2_meaning() {
         assert_eq!(
@@ -1864,8 +1902,20 @@ mod tests {
             Ok(AutoPowerOff::Off)
         );
         assert_eq!(
-            auto_power_off_from(0x10, 0x01, true),
+            auto_power_off_from(0x01, 0x01, true),
             Ok(AutoPowerOff::After(PowerOffTime::Min30))
+        );
+        assert_eq!(
+            auto_power_off_from(0x01, 0x00, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Min30))
+        );
+        assert_eq!(
+            auto_power_off_from(0x00, 0x00, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Min5))
+        );
+        assert_eq!(
+            auto_power_off_from(0x03, 0x03, true),
+            Ok(AutoPowerOff::After(PowerOffTime::Hour3))
         );
         assert_eq!(auto_power_off_from(0x11, 0x02, true), Ok(AutoPowerOff::Off));
         assert_eq!(
@@ -1875,8 +1925,23 @@ mod tests {
                 raw: 0x12
             })
         );
+        // "When taken off" (10) on a timed model is that element too: the WF-C700N has both
+        // flags (BudsLink c7d169b deviceConfigs/WF-C700N.js:15-16). Byte 3 (01) is the last timer.
         assert_eq!(
-            auto_power_off_from(0x10, 0x04, true),
+            auto_power_off_from(0x10, 0x01, true),
+            Ok(AutoPowerOff::WhenTakenOff)
+        );
+        // A timer on a model without timers.
+        assert_eq!(
+            auto_power_off_from(0x01, 0x01, false),
+            Err(MessageError::OutOfRange {
+                what: "auto power off state",
+                raw: 0x01
+            })
+        );
+        // 15 minutes (mos 04) is not a time we know.
+        assert_eq!(
+            auto_power_off_from(0x04, 0x04, true),
             Err(MessageError::OutOfRange {
                 what: "auto power off time",
                 raw: 0x04
@@ -1894,6 +1959,9 @@ mod tests {
     // (plan 2026-11-30-sony-v2), not upstream, which sends the stored time
     // (`docs/upstream-sync.md`).
     // [sonySocketV2.js + sonyConfig.js, c7d169b, computed by hand from the algorithm]
+    // The timed rows do not follow upstream's `[28, 05, 10, time]`, which Gadgetbridge and mos9527
+    // both read as "when taken off" (see `auto_power_off_v2_meaning`); they follow Gadgetbridge,
+    // cited on each row.
     #[test]
     fn auto_power_off_set_payloads() {
         let plain = SonyCaps::NONE;
@@ -1924,7 +1992,10 @@ mod tests {
                 &timed
             )
             .unwrap(),
-            vec![0x28, 0x05, 0x10, 0x02]
+            // Gadgetbridge@a0948ee1 prefs/AutomaticPowerOff.java:31 AFTER_1_HOUR {02, 02}, sent
+            // by SonyProtocolImplV2.java:250-259 as `28 05 code[0] code[1]`; mos9527@6d6296ad
+            // ProtocolV2T1.hpp:7789-7799 reads byte 2 as the current element (02 = 60 min, :295).
+            vec![0x28, 0x05, 0x02, 0x02]
         );
         assert_eq!(
             send(
@@ -1971,6 +2042,27 @@ mod tests {
                 pushed: true
             })
         ));
+    }
+
+    // derived-upstream: Gadgetbridge@a0948ee1 devices/sony/headphones/prefs/AutomaticPowerOff.java
+    // :29-32 (AFTER_5_MIN {00, 00}, AFTER_30_MIN {01, 01}, AFTER_1_HOUR {02, 02}, AFTER_3_HOUR
+    // {03, 03}), sent by service/.../protocol/impl/v2/SonyProtocolImplV2.java:250-259 as
+    // `28 05 code[0] code[1]`. mos9527/SonyHeadphonesClient@6d6296ad ProtocolV2T1.hpp:7789-7799
+    // agrees on byte 2 (the current element, :293-296); byte 3 is its last-selected timer.
+    #[test]
+    fn timed_auto_power_off_sends_each_timer_twice() {
+        let timed = timed_caps();
+        for (time, code) in [
+            (PowerOffTime::Min5, 0x00),
+            (PowerOffTime::Min30, 0x01),
+            (PowerOffTime::Hour1, 0x02),
+            (PowerOffTime::Hour3, 0x03),
+        ] {
+            assert_eq!(
+                send(&Request::SetAutoPowerOff(AutoPowerOff::After(time)), &timed).unwrap(),
+                vec![0x28, 0x05, code, code]
+            );
+        }
     }
 
     // derived-upstream: `_getAudioUpsampling` :656 sends `[E6, 01]`; `_parseAudioUpsampling` :666

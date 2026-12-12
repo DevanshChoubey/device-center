@@ -117,7 +117,9 @@ use dc_core::{
 };
 use dc_protocol::model::ModelEntry;
 use dc_protocol::sony::frame::{Decoder, Frame, MessageType, encode};
-use dc_protocol::sony::v1::{Message, MessageError, NcAsmSetting, Request, asm_type_for};
+use dc_protocol::sony::v1::{
+    Message, MessageError, NcAsmSetting, Request, SpeakToChatConfig, asm_type_for,
+};
 use dc_transport::Link;
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::{mpsc, watch};
@@ -570,6 +572,10 @@ struct Session {
     support_error: Option<ReadError>,
     /// The silence timer: one status request after 60 s with no frame (see `probe`).
     watchdog: Watchdog,
+    /// Voice focus as the device last reported it with the speak-to-chat configuration on this
+    /// link (protocol v1 writes it in the same command). Set together with that reading, so it is
+    /// used only while the reading holds a value; `None` when not reported.
+    speak_to_chat_focus: Option<bool>,
 }
 
 impl Session {
@@ -601,6 +607,7 @@ impl Session {
             initialised: false,
             support_error: None,
             watchdog: Watchdog::new(Instant::now(), now),
+            speak_to_chat_focus: None,
         }
     }
 
@@ -873,7 +880,8 @@ impl Session {
                 | MessageError::BadUtf8
                 | MessageError::NotOnModel { .. }
                 | MessageError::NotListed { .. }
-                | MessageError::NotPorted { .. },
+                | MessageError::NotPorted { .. }
+                | MessageError::CurrentUnknown { .. },
             ) => None,
         }
     }
@@ -1220,11 +1228,11 @@ impl Session {
                     &mut s.speak_to_chat
                 });
             }
-            Message::SpeakToChatConfig { config, pushed } => {
-                self.apply_setting(Want::SpeakToChatConfig, config, pushed, now, |s| {
-                    &mut s.speak_to_chat_config
-                });
-            }
+            Message::SpeakToChatConfig {
+                config,
+                focus_on_voice,
+                pushed,
+            } => self.apply_speak_to_chat_config(config, focus_on_voice, pushed, now),
             Message::PauseWhenTakenOff { enabled, pushed } => {
                 self.apply_setting(Want::PauseWhenTakenOff, enabled, pushed, now, |s| {
                     &mut s.pause_when_taken_off
@@ -1344,6 +1352,24 @@ impl Session {
 
     /// The device reported `value` for a setting: it is the confirmed value now. A report for a
     /// feature the model lacks is ignored.
+    /// A speak-to-chat configuration report: the reading, and with it the voice focus a v1
+    /// write must carry (kept only when the report reached the reading).
+    fn apply_speak_to_chat_config(
+        &mut self,
+        config: SpeakToChatConfig,
+        focus_on_voice: Option<bool>,
+        pushed: bool,
+        now: Timestamp,
+    ) {
+        let applied = self.apply_setting(Want::SpeakToChatConfig, config, pushed, now, |s| {
+            &mut s.speak_to_chat_config
+        });
+        if applied {
+            self.speak_to_chat_focus = focus_on_voice;
+        }
+    }
+
+    /// Returns whether the report reached the reading (not held, and the model has it).
     fn apply_setting<T: PartialEq>(
         &mut self,
         want: Want,
@@ -1351,18 +1377,21 @@ impl Session {
         pushed: bool,
         now: Timestamp,
         pick: fn(&mut DeviceSnapshot) -> &mut Reading<WriteState<T>>,
-    ) {
+    ) -> bool {
         let held = self.hold_report(want, pushed);
+        let mut applied = false;
         if held {
             debug!("setting report held: a write waits for its read-back");
         } else if self.setting_on(want) {
             let freshness = freshness(pushed, now);
             self.state
                 .send_modify(|s| observe(pick(s), value, freshness));
+            applied = true;
         } else {
             debug!("setting report from a model without it ignored");
         }
         self.replies.report(want, pushed);
+        applied
     }
 
     /// A report for a setting did not decode: that reading becomes `error` (not on a model

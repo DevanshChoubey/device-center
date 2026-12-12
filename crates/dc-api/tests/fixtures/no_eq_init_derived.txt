@@ -5,6 +5,7 @@
 # name: Studio Cans
 # note: hand-written init exchange; as xm4_init_derived.txt without the equalizer read (_getCurrentState skips _getEqualizer when equalizerSixBands is off); frames computed by hand from the upstream framing algorithm
 # settings-reads: after the noise-control reply the session reads, in our order, which differs from upstream's `_getCurrentState` in three ways (voice notifications come after the equalizer and noise control; upstream v1 never reads auto power off at init, because `sonySocketV1.js:1015` tests `_automaticPowerOffWhenTakenOffSupported` while `:61` assigns `_automaticPowerOffWhenTakenOff`, and we read `F6 04` on every model that has it; the paired hosts are read at init): voice notifications, DSEE, pause when taken off, auto power off, speak-to-chat, speak-to-chat configuration, paired hosts; replies are laid out as sonySocketV1.js reads them (_parseVoiceNotifications, _parseAudioUpsampling, _parsePauseWhenTakenOff, _parseAutomaticPowerOff, _parseSpeakToChatEnable, _parseSpeakToChatConfig, _parseDeviceList), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5, frames computed by hand from the framing algorithm; values are fictional; paired hosts use made-up addresses 02:00:00:aa:00:01 and :02 and made-up names; the readings answered are voice on, DSEE off, pause on, auto power off when taken off, speak-to-chat off, configuration High/Long, hosts Test Laptop (connected, playing) and Test Phone
+# dsee: the DSEE reply is e7 02 00 <value>: sub 02 is UPSCALING in mos9527/SonyHeadphonesClient@6d6296ad libmdr/include/mdr/Generated/ProtocolV1T1.hpp:150-156, the sub of our GET e6 02 (Gadgetbridge@a0948ee1 SonyProtocolImplV1.java:253-261); upstream BudsLink parses sub 01, which mos names CONNECTION_MODE
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 03 01 00 40 50 3c
@@ -32,7 +33,7 @@
 120 out 3e 01 00 00 00 00 00 01 3c
 130 in 3e 01 01 00 00 00 00 02 3c
 130 out 3e 0c 01 00 00 00 02 f6 03 08 3c
-140 in 3e 0c 00 00 00 00 04 e7 01 00 00 f8 3c
+140 in 3e 0c 00 00 00 00 04 e7 02 00 00 f9 3c
 140 out 3e 01 01 00 00 00 00 02 3c
 150 in 3e 01 00 00 00 00 00 01 3c
 150 out 3e 0c 00 00 00 00 02 f6 04 08 3c

@@ -578,7 +578,7 @@ Manual checks for speak-to-chat, DSEE, pause when taken off, auto power off, voi
 and the paired hosts, on a WH-1000XM4. Stop sonyd first. Record each as an `observed` capture
 (`dcx record`: model, firmware, OS, date).
 
-- Which DSEE reply type byte arrives (01 or 02)? The codec accepts both until a capture shows it.
+- Which DSEE reply type byte arrives? The codec accepts only 02 (UPSCALING per mos9527/SonyHeadphonesClient); a capture showing 01 for DSEE would prove that wrong.
 - Does `36 01` get a host list?
 - Does auto power off read back?
 - Does every new setting confirm by read-back (`dcx set` prints `Confirmed`)?

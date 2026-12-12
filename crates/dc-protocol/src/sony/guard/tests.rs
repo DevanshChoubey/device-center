@@ -238,7 +238,7 @@ fn kind_of(request: &Request) -> Kind {
         Request::SpeakToChat => Kind::SpeakToChat,
         Request::SetSpeakToChat(_) => Kind::SetSpeakToChat,
         Request::SpeakToChatConfig => Kind::SpeakToChatConfig,
-        Request::SetSpeakToChatConfig(_) => Kind::SetSpeakToChatConfig,
+        Request::SetSpeakToChatConfig { .. } => Kind::SetSpeakToChatConfig,
         Request::PauseWhenTakenOff => Kind::PauseWhenTakenOff,
         Request::SetPauseWhenTakenOff(_) => Kind::SetPauseWhenTakenOff,
         Request::AutoPowerOff => Kind::AutoPowerOff,
@@ -356,10 +356,15 @@ fn values_of(kind: Kind) -> Vec<Request> {
                     Speak2ChatTimeout::Off,
                     Speak2ChatTimeout::Unknown(9),
                 ] {
-                    all.push(Request::SetSpeakToChatConfig(SpeakToChatConfig {
-                        sensitivity,
-                        timeout,
-                    }));
+                    for focus_on_voice in [Some(false), Some(true), None] {
+                        all.push(Request::SetSpeakToChatConfig {
+                            config: SpeakToChatConfig {
+                                sensitivity,
+                                timeout,
+                            },
+                            focus_on_voice,
+                        });
+                    }
                 }
             }
             all
@@ -614,7 +619,8 @@ fn the_payload_builders_return_only_sent_commands() {
                         | MessageError::NotOnModel { .. }
                         | MessageError::NotListed { .. }
                         | MessageError::BadUtf8
-                        | MessageError::NotPorted { .. },
+                        | MessageError::NotPorted { .. }
+                        | MessageError::CurrentUnknown { .. },
                     ) => {}
                 }
             }
