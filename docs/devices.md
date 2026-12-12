@@ -33,6 +33,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` only (the app lists battery and link) |
 | Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature in the app on Linux |
 | Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | OnePlus | Nord Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware (rows from QuickBuds); settings in `dcx`, not in the app; dynamic bass read only, no game mode or bass level |
+| Earbuds | OnePlus | Nord Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware (rows from QuickBuds); settings in `dcx`, not in the app; no game mode or bass level |
 | Earbuds | Realme | Buds Air 7 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Realme | Buds Air 7 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Realme | Buds Air 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
@@ -444,6 +446,9 @@ fixture.
   (`docs/oppo-id-audit.md`), but never with this app.
 - Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected. A drop a few
   seconds after connecting would mean that the model wants its time request (`0500`) answered.
+- Nord Buds 4 and Nord Buds 4 Pro: does `dcx status` show the noise mode, or "invalid noise control" with a
+  raw value? The report width is not in the source; the raw value settles it. Does `dcx set <id> oppo
+  eq-preset bass` select Bass (id 2 on the Nord Buds 4, id 1 on the Pro) and confirm?
 
 ## Hardware checklist: Melomania A100 (Linux)
 

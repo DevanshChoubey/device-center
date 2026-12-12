@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use super::frame;
 use super::messages::Request;
-use super::models::{Feature, OPPO_MODELS, OppoModel};
+use super::models::{Feature, OppoModel, all_models};
 use crate::wire::Source;
 
 mod lists;
@@ -106,10 +106,9 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
             usize::from(*count) == ids.len() && ids.iter().all(|id| Feature::from_id(*id).is_some())
         }
         (0x0403, [id, 0x00 | 0x01]) => SWITCHES.iter().any(|s| s.feature.id() == *id),
-        (0x0404, [0x01, 0x01, mode @ ..]) => OPPO_MODELS
-            .iter()
-            .flat_map(|m| m.noise)
-            .any(|n| n.set == mode),
+        (0x0404, [0x01, 0x01, mode @ ..]) => {
+            all_models().flat_map(|m| m.noise).any(|n| n.set == mode)
+        }
         (0x0406, [preset]) => *preset <= 0x03,
         (0x041B, [0xFB, 0x05, level]) => (-5..=5).contains(&i8::from_le_bytes([*level])),
         _ => false,
