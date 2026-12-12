@@ -1,10 +1,12 @@
 //! `OnePlus` Nord Buds 4 and Nord Buds 4 Pro: the two rows taken from `QuickBuds`.
 //!
 //! derived-upstream: `spizganed/QuickBuds`, commit 3f8e25c1fc953fd3683fa88a00d6a5ba7d28bf08,
-//! app/src/main/assets/models.json :136 (066814) and :140 (067014), docs/OPPO-PROTOCOL.md (frame
-//! layout section 2, product id :317, noise reply :657 and push :482, report bits :690-700, the
-//! 0x0406 preset id :966) and core/src/cmd.rs (`anc_set` :84-91, `eq_select` :108, `features`
-//! :75). The replies are laid out by hand from those; no byte was copied from our encoder.
+//! app/src/main/assets/models.json :136 (066814) and :140 (067014) ([VENDOR]: ids, `ancModes`,
+//! `eqPresets`, `statusQuery`), docs/OPPO-PROTOCOL.md (frame layout section 2, product id :316,
+//! noise reply :657 and push :482, report bits :690-700, all [CAPTURE] on Buds 4; the 0x0406 preset
+//! id :966, [VENDOR]; the Pro's noise bits :687 and switch ids :917, [FIRMWARE]) and core/src/cmd.rs
+//! (`anc_set` :84-91, `eq_select` :108, `features` :75). The replies are laid out by hand from
+//! those; no byte was copied from our encoder.
 
 use dc_core::ReadError;
 use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
@@ -171,7 +173,9 @@ async fn nord4_transparency_confirms_on_the_reported_bit() {
 
 #[tokio::test(start_paused = true)]
 async fn nord4_read_back_of_the_set_bit_is_not_a_confirmation() {
-    // [04] is the SET bit (Transparency's parent slot), not a report this table names
+    // Local design: [04] is the SET bit (Transparency's parent slot). QuickBuds would read it as
+    // Transparency (AncModes.kt :64); this table names only the report children OPPO-PROTOCOL.md
+    // :690-700 lists, so it is an invalid value and the write is not confirmed.
     let script = Script::nord4()
         .push_step(set_at(0x0404, &[1, 1, 4], &[0], 1000))
         .push_step(step(0x010C, &[1, 1], &[0, 1, 1, 4]));

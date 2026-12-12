@@ -60,6 +60,8 @@ is "not confirmed". A write is sent once.
 | Buds Wireless 5 ANC, 1.1.0.63 (BudsLink issue 85) | Changes are reported only to other devices. The next connection read the changed values of `11` and `1A` |
 | Buds Air 8, 1.1.0.104 (realme-buds-control) | Answers `010D` and acknowledges writes. No capture has a read-back after a write |
 | Buds 4 (`OPPO-PROTOCOL.md`) | QuickBuds describes a noise control report and the read-backs |
+| Nord Buds 4 (QuickBuds `MODELS.md`:35) | The owner's model test on Windows passed noise control, equalizer, 3D audio and wear detection. QuickBuds' test marks noise control and the equalizer from the log (an ANC event line, an `EQ: current=` line; `ModelTest.kt` `EVIDENCE` :149-155); 3D audio and wear detection are the owner's word. No frame of this model is published |
+| Nord Buds 4 Pro (QuickBuds `MODELS.md`:36, `OPPO-PROTOCOL.md`:908-917) | As the Nord Buds 4, on Android and Windows. Its firmware answers a switch write with `01` when it lacks the switch and `02` when it refuses the change, and a `0x010D` read leaves out a switch it does not have (`[FIRMWARE]`). No frame of this model is published |
 
 A refusal has a status: `0E` for noise control means that no earbud is worn, `01` for a switch that the earbuds do not
 have it. The app shows that reason. `session/oppo/tests/confirm.rs` covers earbuds that only acknowledge, that repeat
@@ -111,10 +113,10 @@ high-quality audio on the Pro.
 
 | What | Value | Source and tag |
 | :--- | :--- | :--- |
-| Product id | `067014` and `066814`, the `0x8103` reply `00 14 70 06` and `00 14 68 06` | `models.json` `id`; `OPPO-PROTOCOL.md`:317 `[CAPTURE]` (layout) |
+| Product id | `067014` and `066814`, the `0x8103` reply `00 14 70 06` and `00 14 68 06` | `models.json` `id`; `OPPO-PROTOCOL.md`:316 `[CAPTURE]` (layout) |
 | Noise control SET | Off `01`, Transparency `04`, Deep `10`, Medium `20`, Light `40`, Smart `80` after `01 01` | `ancModes` slots 0, 2, 4, 5, 6, 7 `[VENDOR]`, one bit in `bit / 8 + 1` bytes (`cmd.rs` `anc_set` :84-91, `OPPO-PROTOCOL.md`:663 `[CAPTURE]`); the Pro's firmware uses the same bits (:687 `[FIRMWARE]`) |
-| Noise control report | Off `0x08`, Transparency `0x0100`, the levels as their SET bit | the report children slot 3 and 8 `[VENDOR]`; `OPPO-PROTOCOL.md`:690-700 `[CAPTURE]` on Buds 4 |
-| Equalizer presets | Nord Buds 4: Balanced 0, Vocal 1, Bass 2. Pro: Balanced 0, Bass 1, Vocal 2 | `eqPresets` `[VENDOR]`; slot is the `0x0406` id (:966); mode 11, 14, 12 named in `types.rs` `eq_builtins` :438, :446-447 |
+| Noise control report | Off `0x08`, Transparency `0x0100`, the levels as their SET bit | the report children slot 3 and 8 `[VENDOR]` (the same tree in PairFree :1353, :1384); `OPPO-PROTOCOL.md`:690-700 `[CAPTURE]` on Buds 4 |
+| Equalizer presets | Nord Buds 4: Balanced 0, Vocal 1, Bass 2. Pro: Balanced 0, Bass 1, Vocal 2 | `eqPresets` `[VENDOR]`, the same in PairFree `docs/oneplus/MODELS.md` :1352, :1383 (`46e760b`, a second extraction of HeyMelody's data); slot is the `0x0406` id (:966); mode 11, 14, 12 named in `types.rs` `eq_builtins` :438, :446-447 |
 | Switches | `04`, `11`, `1B`, `1D`, and `18` on the Pro, in `statusQuery` order | `statusQuery` `[VENDOR]`; the Pro's firmware sets and reads all five (:917 `[FIRMWARE]`) |
 | Batteries | left, right and case | no `oneButton` key in either entry |
 
@@ -127,6 +129,12 @@ What `dcx` does with them:
 - **Noise reports are compared by value.** QuickBuds reads the mode as a little-endian number of one to four bytes
   (`msg.rs` `le_n` :17, `anc` :354). The width these models send is in no source, so `[08]` and `[08 00]` are both
   Off. BudsLink's rows keep comparing bytes.
+- **Only the report children name a mode.** QuickBuds also reads a parent's slot as a report (`AncModes.kt` :64:
+  `0x01` Off, `0x04` Transparency, `0x02` noise cancelling with no level). Those are invalid values here, so if a Nord
+  reports them, its noise reading shows the raw value and a noise write ends "not confirmed". A capture settles it.
+- **One source per value.** Every per-model value (which bit, which preset id) comes from HeyMelody's data, read
+  through QuickBuds and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
+  model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
 - **Spatial audio:** QuickBuds sends `0x0422` instead of `1B` when the `0x0100` bitmap has `0x012A`
   (`OPPO-PROTOCOL.md` section 18). We do not read the bitmap. A model without the `1B` switch leaves it out of the
   `0x810D` reply, and a write of it is refused with status `01`.

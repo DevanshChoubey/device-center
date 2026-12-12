@@ -784,8 +784,8 @@ mod tests {
 
     // derived-upstream: QuickBuds app/src/main/assets/models.json :140 `"id":"067014","name":"OnePlus
     // Nord Buds 4"` and :136 `"id":"066814","name":"OnePlus Nord Buds 4 Pro"`, 3f8e25c. The product
-    // id is the 3-byte little-endian reply of 0x0103 (OPPO-PROTOCOL.md:317), read as six hex
-    // digits (core/src/cmd.rs `product_text` :45).
+    // id is the 3-byte little-endian reply of 0x0103 (OPPO-PROTOCOL.md:316, [CAPTURE]), read as six hex
+    // digits (core/src/cmd.rs `product_text` :45). The ids are [VENDOR] (HeyMelody's model list).
     #[test]
     fn nord_product_ids() {
         let m = model(NORD4);
@@ -810,8 +810,9 @@ mod tests {
     }
 
     // derived-upstream: models.json :140 (067014) `statusQuery` "05 04 0B 11 06 1B 1D 1E 27 28 37"
-    // and :136 (066814) "05 04 0B 11 18 06 1B 1D 27 28 37", 3f8e25c: the ids we handle, in that
-    // order. `05` is never written (OPPO-PROTOCOL.md section 16), `0B` hearing profile, `1E`, `27`,
+    // and :136 (066814) "05 04 0B 11 18 06 1B 1D 27 28 37", [VENDOR], 3f8e25c: the ids we handle, in
+    // that order. The switch ids are [CAPTURE] (OPPO-PROTOCOL.md:845, :854, :858, :860, :862); the
+    // Pro's firmware sets and reads all five, [FIRMWARE] (:917). `05` is never written (OPPO-PROTOCOL.md section 16), `0B` hearing profile, `1E`, `27`,
     // `28` and `37` are not in our switch list. Game mode `06` is left out: on models with game sound
     // (`27 28`, `gameSoundFx`) QuickBuds picks `28` or `06` from the 0x0100 bitmap
     // (core/src/oppo/types.rs `game_mode_id` :227-229, OPPO-PROTOCOL.md:1172-1173), which we do not
@@ -825,12 +826,15 @@ mod tests {
         }
     }
 
-    // derived-upstream: models.json :136 and :140 `ancModes` (the same tree on both):
+    // derived-upstream: models.json :136 and :140 `ancModes`, [VENDOR] (the same tree on both;
+    // a second extraction of HeyMelody's data, Omega-Destroyer/PairFree docs/oneplus/MODELS.md
+    // :1353 and :1384 at 46e760b, gives the same `noiseReductionMode`):
     // Off (mode 1) slot 0 with report child slot 3; noise reduction (5) slot 1 with children Smart
     // (7) slot 7, Deep (4) slot 4, Medium (8) slot 5, Light (3) slot 6; Transparency (2) slot 2 with
     // report child slot 8; no Adaptive (10). Mode names: AncModes.kt `nameOf` :41-52. A SET sends the
     // mode's slot as one bit in `bit / 8 + 1` bytes, low byte first (core/src/cmd.rs `anc_set`
-    // :84-91; OPPO-PROTOCOL.md:663); a report is the child's bit (OPPO-PROTOCOL.md:690-700). For the
+    // :84-91; OPPO-PROTOCOL.md:663, [CAPTURE]); a report is the child's bit (OPPO-PROTOCOL.md:690-700,
+    // [CAPTURE] on Buds 4). For the
     // Pro the bits match its firmware, [FIRMWARE] (OPPO-PROTOCOL.md:687).
     #[test]
     fn nord_noise_bytes() {
@@ -857,8 +861,11 @@ mod tests {
     }
 
     // derived-upstream: QuickBuds reads the reported mode as a little-endian number of 1 to 4
-    // bytes (core/src/msg.rs `le_n` :17, `anc` :354), so the width does not matter. A report of
-    // the parent "noise reduction" bit 1 (0x0002) names no level and maps to no mode of ours.
+    // bytes (core/src/msg.rs `le_n` :17, `anc` :354), so the width does not matter.
+    // Local design, narrower than QuickBuds: AncModes.kt :64 also reads a parent's slot as a report
+    // (0x01 Off, 0x04 Transparency, 0x02 noise cancelling with no level); only the report children
+    // that OPPO-PROTOCOL.md:690-700 lists ([CAPTURE] on Buds 4) name a mode here, so a parent bit is
+    // an invalid value, never a guessed mode.
     #[test]
     fn nord_reports_compare_by_value() {
         let level = |l| NoiseMode::NoiseCancelling { level: Some(l) };
@@ -883,9 +890,10 @@ mod tests {
         }
     }
 
-    // derived-upstream: models.json `eqPresets`, 3f8e25c: 067014 (:140) {mode 11, slot 0},
-    // {14, 1}, {12, 2}; 066814 (:136) {11, 0}, {14, 2}, {12, 1}. The slot is the 0x0406 id
-    // (OPPO-PROTOCOL.md:966); mode 11 is Balanced, 14 Clear Vocals, 12 Bass
+    // derived-upstream: models.json `eqPresets`, [VENDOR], 3f8e25c: 067014 (:140) {mode 11, slot 0},
+    // {14, 1}, {12, 2}; 066814 (:136) {11, 0}, {14, 2}, {12, 1}; PairFree docs/oneplus/MODELS.md
+    // :1352 and :1383 at 46e760b give the same `equalizerMode`. The slot is the 0x0406 id
+    // (OPPO-PROTOCOL.md:966, [VENDOR]); mode 11 is Balanced, 14 Clear Vocals, 12 Bass
     // (core/src/oppo/types.rs `eq_builtins` :438, :446-447).
     #[test]
     fn nord_presets() {

@@ -567,7 +567,7 @@ proptest! {
 }
 
 // derived-upstream: QuickBuds, 3f8e25c. Product id reply `00 <id, 3 bytes LE>`
-// (OPPO-PROTOCOL.md:317) for models.json :140 (067014) and :136 (066814).
+// (OPPO-PROTOCOL.md:316, [CAPTURE]) for models.json :140 (067014) and :136 (066814), [VENDOR].
 #[test]
 fn nord_product_id_reply() {
     assert_eq!(
@@ -581,7 +581,8 @@ fn nord_product_id_reply() {
 }
 
 // derived-upstream: the 0x010D read `<count> <ids>` (QuickBuds core/src/cmd.rs `features` :75)
-// with the ids of models.json `statusQuery` we handle, in order (see models.rs), seq 7, typed out.
+// with the ids of models.json `statusQuery` ([VENDOR]) we handle, in order (see models.rs), seq 7,
+// typed out; the frame layout is [CAPTURE] (OPPO-PROTOCOL.md section 2).
 #[test]
 fn nord_feature_requests() {
     assert_eq!(
@@ -604,7 +605,7 @@ fn nord_feature_requests() {
 }
 
 // derived-upstream: OPPO-PROTOCOL.md:657 (reply `00 01 01 <mode LE>`) and :482 (push `03`,
-// `01 01 <mode LE, 1-4 bytes>`); report bits :690-700. Decoded and then named by the Nord table.
+// `01 01 <mode LE, 1-4 bytes>`); report bits :690-700; all [CAPTURE] on Buds 4. Decoded and then named by the Nord table.
 #[test]
 fn nord_noise_reports_decode_to_modes() {
     let nord = model_by_product_id(0x06_7014).unwrap();
