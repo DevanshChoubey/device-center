@@ -17,6 +17,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   egui-wgpu, wgpu, eframe and winit come through; Bluetooth and accessibility libraries stay out,
   so no address or device name is logged. This is to find why the window can freeze on Linux
   (GNOME on Wayland, NVIDIA); it changes nothing about how frames are drawn.
+- Every launch writes the render diagnostics to a small file, so a freeze is on disk even when
+  the app was started from the launcher with no flag. The file is `render.log` in
+  `$XDG_STATE_HOME/device-center` (or `~/.local/state/device-center`) on Linux,
+  `~/Library/Logs/device-center` on macOS and `%LOCALAPPDATA%\device-center` on Windows. It holds
+  only the render-health lines and the renderer's warnings: no device names, Bluetooth addresses
+  or health data. Each run starts with a line naming the version. The file is capped at 1 MiB;
+  when full it moves to `render.log.1`, so both files together stay at about 2 MiB.
 
 ## 0.1.11
 
