@@ -25,7 +25,7 @@ dc-api = { path = "../dc-api", features = ["desktop"] }
 dc-core.workspace = true
 clap = { version = "4", features = ["derive"] }
 # Local wall-clock times (HH:MM:SS) from the system time zone database; no network.
-jiff = { version = "0.2.46", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Ctrl-C for `dcx watch` and `dcx record`, on every target.
 tokio = { workspace = true, features = ["signal"] }
 # `dc --log`: tracing events of our own crates on stderr.
