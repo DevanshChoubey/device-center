@@ -3,6 +3,18 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Fixed
+
+- Windows: a connected WH-1000XM4 still showed as "not recognised" with 0.1.12. The device-node
+  fallback read the Device ID only when all four properties were there, but Windows had stored
+  no `DeviceProductVersion` on any node of that XM4 (it had the source, 2, and VID 054C / PID
+  0D58). Source, vendor and product are now the identity, and a missing version reads as 0: no
+  model matcher reads the version. A missing source, vendor or product, or any value over 16
+  bits, still gives no Device ID. The property values are from the reporter's XM4; the fix is not
+  yet checked on that device.
+
 ## 0.1.12
 
 ### Added
