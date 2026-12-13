@@ -2,23 +2,40 @@
 
 use windows::Devices::Bluetooth::Rfcomm::RfcommDeviceServicesResult;
 use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothConnectionStatus, BluetoothDevice};
-use windows::Devices::Enumeration::DeviceInformation;
+use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
+use windows::Foundation::{IPropertyValue, PropertyType};
 use windows::Storage::Streams::DataReader;
+use windows::core::{HSTRING, IInspectable, Interface as _};
+use windows_collections::IIterable;
 
 use super::adapter::checked_adapter;
 use tokio::runtime::Handle;
 
 use super::cancel::awaited;
+use super::link::container_of;
 use super::{timeout, win_error};
 use crate::addr::addr_from_u64;
 use crate::error::{WinError, from_bluetooth_error};
 use crate::guid::uuid_from_guid_u128;
 use crate::listing::{
-    device_removed, identity_read, merge_uuids, needs_uncached_requery, pick_pnp, rfcomm_status,
+    container_filter, device_removed, identity_read, merge_uuids, needs_node_pnp,
+    needs_uncached_requery, pick_pnp, pnp_from_node, rfcomm_status, with_node_pnp,
 };
 use crate::raw::{PnpId, REQUERY_TIMEOUT, RawDevice};
 use crate::sdp::{device_id, parse_record, service_class_uuids};
 use crate::stream::E_UNEXPECTED;
+
+/// `DEVPKEY_Bluetooth_DeviceVIDSource`, `DeviceVID`, `DevicePID` and `DeviceProductVersion` as
+/// property names, in that order.
+///
+/// derived-doc: fmtid {2bd67d8b-8beb-48d5-87e0-6cda3428040a}, pids 6, 7, 8 and 9 (windows 0.62.2
+/// `Wdk::Devices::Bluetooth`, from devpkey.h), read 2026-12-13.
+const NODE_PNP_KEYS: [&str; 4] = [
+    "{2BD67D8B-8BEB-48D5-87E0-6CDA3428040A} 6",
+    "{2BD67D8B-8BEB-48D5-87E0-6CDA3428040A} 7",
+    "{2BD67D8B-8BEB-48D5-87E0-6CDA3428040A} 8",
+    "{2BD67D8B-8BEB-48D5-87E0-6CDA3428040A} 9",
+];
 
 /// What one cache mode told us about a device.
 #[derive(Default)]
@@ -94,6 +111,16 @@ async fn describe(
             tracing::debug!("uncached service query timed out; identity not read");
         }
     }
+    let mut node = None;
+    if needs_node_pnp(&found.pnp) {
+        // A fallback, bounded like the requery: a failed or slow read leaves the device as it was
+        // (no Device ID, so "needs modalias"), never fails the listing.
+        match timeout(handle, REQUERY_TIMEOUT, node_pnp(device)).await {
+            Ok(Ok(pnp)) => node = pnp,
+            Ok(Err(e)) => tracing::debug!(error = ?e, "device node Device ID not read"),
+            Err(_) => tracing::debug!("device node Device ID query timed out"),
+        }
+    }
     let identity_read = identity_read(
         connected,
         found.not_connected,
@@ -104,7 +131,7 @@ async fn describe(
     Ok(Some(RawDevice {
         addr,
         name,
-        pnp: pick_pnp(&found.pnp),
+        pnp: pick_pnp(&with_node_pnp(found.pnp, node)),
         uuids: merge_uuids(found.rfcomm, found.sdp),
         connected,
         identity_read,
@@ -134,6 +161,55 @@ async fn gather(device: &BluetoothDevice, mode: BluetoothCacheMode) -> Result<Ga
         out.pnp.extend(device_id(&record));
     }
     Ok(out)
+}
+
+/// The Device ID Windows keeps on the device's nodes (the first node of its container that has all
+/// four properties), which it fills even when `SdpRecords` comes back empty.
+async fn node_pnp(device: &BluetoothDevice) -> Result<Option<PnpId>, WinError> {
+    let container = container_of(device).await?;
+    // The property list is not `Send`, so it is dropped before the await.
+    let nodes = awaited!({
+        let wanted = IIterable::<HSTRING>::from(
+            NODE_PNP_KEYS
+                .iter()
+                .map(|k| HSTRING::from(*k))
+                .collect::<Vec<_>>(),
+        );
+        DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
+            &HSTRING::from(container_filter(container)),
+            &wanted,
+            DeviceInformationKind::Device,
+        )
+    })
+    .map_err(|e| win_error(&e))?;
+    for node in &nodes {
+        let props = node.Properties().map_err(|e| win_error(&e))?;
+        let [source, vendor, product, version] = NODE_PNP_KEYS.map(|k| {
+            props
+                .Lookup(&HSTRING::from(k))
+                .ok()
+                .and_then(|v| unsigned(&v))
+        });
+        if let Some(pnp) = pnp_from_node(source, vendor, product, version) {
+            return Ok(Some(pnp));
+        }
+    }
+    Ok(None)
+}
+
+/// A boxed unsigned number (`DEVPROP_TYPE_BYTE` or `UINT16` arrive as `UInt8` or `UInt16`).
+fn unsigned(value: &IInspectable) -> Option<u32> {
+    let value = value.cast::<IPropertyValue>().ok()?;
+    let kind = value.Type().ok()?;
+    if kind == PropertyType::UInt8 {
+        value.GetUInt8().ok().map(u32::from)
+    } else if kind == PropertyType::UInt16 {
+        value.GetUInt16().ok().map(u32::from)
+    } else if kind == PropertyType::UInt32 {
+        value.GetUInt32().ok()
+    } else {
+        None
+    }
 }
 
 /// The service UUIDs, and whether the status was `DeviceNotConnected`.
