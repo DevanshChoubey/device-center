@@ -25,6 +25,15 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   or health data. Each run starts with a line naming the version. The file is capped at 1 MiB;
   when full it moves to `render.log.1`, so both files together stay at about 2 MiB.
 
+### Fixed
+
+- Windows: a connected Sony headphone (reported with a WH-1000XM4) showed as "not recognised"
+  and got no controls, because Windows returned no SDP records for it and the listing took the
+  vendor and product id only from those. When no SDP record gives one, the listing now reads the
+  Device ID Windows keeps on the device's node (`DEVPKEY_Bluetooth_DeviceVID`, `DevicePID`,
+  `DeviceVIDSource`, `DeviceProductVersion`); an SDP record still wins when there is one. Not
+  checked on a real device yet.
+
 ## 0.1.11
 
 ### Added

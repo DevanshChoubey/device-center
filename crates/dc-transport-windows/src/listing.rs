@@ -83,6 +83,56 @@ pub fn pick_pnp(ids: &[PnpId]) -> Option<PnpId> {
         .copied()
 }
 
+/// Whether the listing must read the Device ID Windows keeps on the device's node: true when no
+/// SDP record gave one with a known `VendorIDSource`. Windows often returns no SDP records at all
+/// for a connected classic device, while its node still carries the Device ID it read at pairing.
+#[must_use]
+pub fn needs_node_pnp(sdp: &[PnpId]) -> bool {
+    !sdp.iter().any(|p| matches!(p.source, 1 | 2))
+}
+
+/// The Device ID from the node properties `DEVPKEY_Bluetooth_DeviceVIDSource`, `DeviceVID`,
+/// `DevicePID` and `DeviceProductVersion`, each read as an unsigned number. `None` unless all four
+/// are present and fit in 16 bits: a partial or out-of-range set is never completed or truncated
+/// into an identity (rule A1).
+#[must_use]
+pub fn pnp_from_node(
+    source: Option<u32>,
+    vendor: Option<u32>,
+    product: Option<u32>,
+    version: Option<u32>,
+) -> Option<PnpId> {
+    let field = |v: Option<u32>| v.and_then(|v| u16::try_from(v).ok());
+    Some(PnpId {
+        source: field(source)?,
+        vendor: field(vendor)?,
+        product: field(product)?,
+        version: field(version)?,
+    })
+}
+
+/// The SDP Device IDs followed by the node's, so [`pick_pnp`] still prefers an SDP record with a
+/// known source and takes the node's only in its place.
+#[must_use]
+pub fn with_node_pnp(mut sdp: Vec<PnpId>, node: Option<PnpId>) -> Vec<PnpId> {
+    sdp.extend(node);
+    sdp
+}
+
+/// The AQS filter that selects the device nodes of the container `container` (a GUID as
+/// `windows_core::GUID::to_u128` gives it).
+#[must_use]
+pub fn container_filter(container: u128) -> String {
+    let data1 = container >> 96;
+    let data2 = (container >> 80) & 0xFFFF;
+    let data3 = (container >> 64) & 0xFFFF;
+    let data4 = (container >> 48) & 0xFFFF;
+    let data5 = container & 0xFFFF_FFFF_FFFF;
+    format!(
+        "System.Devices.ContainerId:=\"{{{data1:08x}-{data2:04x}-{data3:04x}-{data4:04x}-{data5:012x}}}\""
+    )
+}
+
 /// Whether a failed `BluetoothDevice::FromIdAsync` means the device is gone, so a listing skips
 /// it as BlueZ skips one removed mid-listing. True only for a null result (code 0) and
 /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` (0x80070490, "Element not found"); every other error,
@@ -192,6 +242,99 @@ mod tests {
         assert_eq!(pick_pnp(&[id(2), id(1)]), Some(id(2)));
         assert_eq!(pick_pnp(&[id(7)]), Some(id(7)));
         assert_eq!(pick_pnp(&[]), None);
+    }
+
+    /// The XM4's Device ID: vendor 0x054C (Sony), product 0x0D58.
+    ///
+    /// observed: a WH-1000XM4 that `dcx list` showed as "not recognised" on Windows
+    /// (device-center v0.1.10, firmware not recorded, 2026-12-13) had VID 054C, PID 0D58 on its
+    /// Windows device node and the Sony RFCOMM service 96cc203e-…; derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58',
+    /// c7d169b. The version 0x0C00 is a test input.
+    const XM4: PnpId = PnpId {
+        source: 1,
+        vendor: 0x054C,
+        product: 0x0D58,
+        version: 0x0C00,
+    };
+
+    #[test]
+    fn node_properties_make_a_device_id_only_when_all_four_fit() {
+        // derived-doc: DEVPKEY_Bluetooth_DeviceVIDSource (pid 6, DEVPROP_TYPE_BYTE), DeviceVID 7,
+        // DevicePID 8, DeviceProductVersion 9 (DEVPROP_TYPE_UINT16), fmtid
+        // {2bd67d8b-8beb-48d5-87e0-6cda3428040a}: windows 0.62.2 Wdk::Devices::Bluetooth and
+        // devpkey.h, read 2026-12-13.
+        assert_eq!(
+            pnp_from_node(Some(1), Some(0x054C), Some(0x0D58), Some(0x0C00)),
+            Some(XM4)
+        );
+        // Any missing value: no Device ID, never a guessed one (rule A1).
+        assert_eq!(
+            pnp_from_node(None, Some(0x054C), Some(0x0D58), Some(0x0C00)),
+            None
+        );
+        assert_eq!(
+            pnp_from_node(Some(1), None, Some(0x0D58), Some(0x0C00)),
+            None
+        );
+        assert_eq!(
+            pnp_from_node(Some(1), Some(0x054C), None, Some(0x0C00)),
+            None
+        );
+        assert_eq!(
+            pnp_from_node(Some(1), Some(0x054C), Some(0x0D58), None),
+            None
+        );
+        // A value that is not a 16-bit Device ID field is not truncated into one.
+        assert_eq!(
+            pnp_from_node(Some(1), Some(0x1_054C), Some(0x0D58), Some(0x0C00)),
+            None
+        );
+        assert_eq!(
+            pnp_from_node(Some(0x1_0001), Some(0x054C), Some(0x0D58), Some(0x0C00)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_node_is_asked_only_when_no_sdp_record_has_a_known_source() {
+        // Behaviour defined here: Windows often returns no SDP records for a connected classic
+        // device (the XM4 above), so its node's Device ID is the fallback, never an override.
+        assert!(needs_node_pnp(&[]));
+        assert!(needs_node_pnp(&[PnpId { source: 7, ..XM4 }]));
+        assert!(!needs_node_pnp(&[XM4]));
+        assert!(!needs_node_pnp(&[PnpId { source: 2, ..XM4 }]));
+    }
+
+    #[test]
+    fn an_sdp_record_wins_over_the_node_and_the_node_fills_an_empty_list() {
+        let node = PnpId {
+            product: 0x0DF0,
+            ..XM4
+        };
+        // No SDP record (the reported XM4): the node's Device ID is listed.
+        assert_eq!(pick_pnp(&with_node_pnp(Vec::new(), Some(XM4))), Some(XM4));
+        // A known-source SDP record keeps winning.
+        assert_eq!(pick_pnp(&with_node_pnp(vec![XM4], Some(node))), Some(XM4));
+        // An unknown-source SDP record loses to the node's known-source one.
+        let odd = PnpId { source: 7, ..XM4 };
+        assert_eq!(pick_pnp(&with_node_pnp(vec![odd], Some(node))), Some(node));
+        // No node Device ID: the list is unchanged.
+        assert_eq!(with_node_pnp(vec![odd], None), vec![odd]);
+    }
+
+    #[test]
+    fn container_query_names_the_guid_in_its_text_form() {
+        // derived-doc: GUID text form {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}, the u128 layout of
+        // windows-core GUID::from_u128; AQS `System.Devices.ContainerId:=`, Microsoft Learn
+        // "Build a device selector", read 2026-12-13.
+        assert_eq!(
+            container_filter(0x0123_4567_89ab_cdef_0011_2233_4455_6677),
+            "System.Devices.ContainerId:=\"{01234567-89ab-cdef-0011-223344556677}\""
+        );
+        assert_eq!(
+            container_filter(1),
+            "System.Devices.ContainerId:=\"{00000000-0000-0000-0000-000000000001}\""
+        );
     }
 
     #[test]

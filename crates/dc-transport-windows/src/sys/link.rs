@@ -54,7 +54,7 @@ pub(super) async fn change_link(
 }
 
 /// The device's container, asked for explicitly (it is not in the default property set).
-async fn container_of(device: &BluetoothDevice) -> Result<u128, WinError> {
+pub(super) async fn container_of(device: &BluetoothDevice) -> Result<u128, WinError> {
     let id = device.DeviceId().map_err(|e| win_error(&e))?;
     // The property list is not `Send`, so it is dropped before the await.
     let info = awaited!({
