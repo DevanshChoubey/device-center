@@ -415,6 +415,23 @@ mod tests {
         );
     }
 
+    // observed: on Windows the XM4's device node gives VIDSource 2 (USB-IF), VID 0x054C,
+    // PID 0x0D58 and no product version (Windows 11 Pro 10.0.26300, device-center v0.1.12,
+    // firmware not recorded, 2026-12-14), which the WinRT backend turns into this modalias;
+    // derived-upstream: cfg/WH-1000XM4.js modaliasPrefix 'v054Cp0D58', c7d169b
+    #[test]
+    fn xm4_matches_by_usb_source_modalias_without_a_version() {
+        let u = [uuid(V1)];
+        let r = match_device(&DeviceFacts {
+            name: Some("Studio Cans"),
+            modalias: Some("usb:v054Cp0D58d0000"),
+            uuids: &u,
+        });
+        assert!(
+            matches!(r, MatchResult::Matched(m) if m.model.name == "WH-1000XM4" && m.family == Family::SonyV1)
+        );
+    }
+
     // derived-upstream: cfg/WH-1000XM4.js pattern /.*WH-1000XM4.*/, c7d169b
     #[test]
     fn name_match_when_modalias_unknown_prefix() {

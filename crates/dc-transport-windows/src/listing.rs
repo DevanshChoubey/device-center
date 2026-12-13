@@ -92,9 +92,14 @@ pub fn needs_node_pnp(sdp: &[PnpId]) -> bool {
 }
 
 /// The Device ID from the node properties `DEVPKEY_Bluetooth_DeviceVIDSource`, `DeviceVID`,
-/// `DevicePID` and `DeviceProductVersion`, each read as an unsigned number. `None` unless all four
-/// are present and fit in 16 bits: a partial or out-of-range set is never completed or truncated
-/// into an identity (rule A1).
+/// `DevicePID` and `DeviceProductVersion`, each read as an unsigned number.
+///
+/// Source, vendor and product are the identity: `None` unless all three are present and fit in
+/// 16 bits, so a partial or out-of-range identity is never completed or truncated (rule A1).
+/// Windows often stores no `DeviceProductVersion` at all; then the version is 0. No model matcher
+/// reads the version (they match the vendor and product, and at most need the `d` field to be
+/// there), so a missing version changes no identity. A version that is present but does not fit
+/// in 16 bits is still refused, never truncated.
 #[must_use]
 pub fn pnp_from_node(
     source: Option<u32>,
@@ -103,11 +108,15 @@ pub fn pnp_from_node(
     version: Option<u32>,
 ) -> Option<PnpId> {
     let field = |v: Option<u32>| v.and_then(|v| u16::try_from(v).ok());
+    let version = match version {
+        None => 0,
+        Some(v) => u16::try_from(v).ok()?,
+    };
     Some(PnpId {
         source: field(source)?,
         vendor: field(vendor)?,
         product: field(product)?,
-        version: field(version)?,
+        version,
     })
 }
 
@@ -258,7 +267,7 @@ mod tests {
     };
 
     #[test]
-    fn node_properties_make_a_device_id_only_when_all_four_fit() {
+    fn node_properties_make_a_device_id_only_when_the_identity_fits() {
         // derived-doc: DEVPKEY_Bluetooth_DeviceVIDSource (pid 6, DEVPROP_TYPE_BYTE), DeviceVID 7,
         // DevicePID 8, DeviceProductVersion 9 (DEVPROP_TYPE_UINT16), fmtid
         // {2bd67d8b-8beb-48d5-87e0-6cda3428040a}: windows 0.62.2 Wdk::Devices::Bluetooth and
@@ -267,7 +276,7 @@ mod tests {
             pnp_from_node(Some(1), Some(0x054C), Some(0x0D58), Some(0x0C00)),
             Some(XM4)
         );
-        // Any missing value: no Device ID, never a guessed one (rule A1).
+        // A missing source, vendor or product: no Device ID, never a guessed one (rule A1).
         assert_eq!(
             pnp_from_node(None, Some(0x054C), Some(0x0D58), Some(0x0C00)),
             None
@@ -280,9 +289,10 @@ mod tests {
             pnp_from_node(Some(1), Some(0x054C), None, Some(0x0C00)),
             None
         );
+        // A missing version is not part of the identity: version 0 (see the observed case below).
         assert_eq!(
             pnp_from_node(Some(1), Some(0x054C), Some(0x0D58), None),
-            None
+            Some(PnpId { version: 0, ..XM4 })
         );
         // A value that is not a 16-bit Device ID field is not truncated into one.
         assert_eq!(
@@ -292,6 +302,39 @@ mod tests {
         assert_eq!(
             pnp_from_node(Some(0x1_0001), Some(0x054C), Some(0x0D58), Some(0x0C00)),
             None
+        );
+        assert_eq!(
+            pnp_from_node(Some(1), Some(0x054C), Some(0x0D58), Some(0x1_0C00)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_node_without_a_product_version_still_gives_the_xm4() {
+        // observed: a connected WH-1000XM4 on Windows 11 Pro 10.0.26300, Intel Wireless Bluetooth
+        // adapter, device-center v0.1.12 still "not recognised", firmware not recorded,
+        // 2026-12-14. Every node of its container (the device node and each service node) carried
+        // DeviceVIDSource 2 (Byte), DeviceVID 1356 = 0x054C and DevicePID 3416 = 0x0D58 (UInt16),
+        // and none carried DeviceProductVersion (pid 9).
+        assert_eq!(
+            pnp_from_node(Some(2), Some(1356), Some(3416), None),
+            Some(PnpId {
+                source: 2,
+                vendor: 0x054C,
+                product: 0x0D58,
+                version: 0,
+            })
+        );
+        // With no SDP record it is the Device ID the listing reports.
+        let node = pnp_from_node(Some(2), Some(1356), Some(3416), None);
+        assert_eq!(
+            pick_pnp(&with_node_pnp(Vec::new(), node)),
+            Some(PnpId {
+                source: 2,
+                vendor: 0x054C,
+                product: 0x0D58,
+                version: 0,
+            })
         );
     }
 
