@@ -86,7 +86,7 @@ pub fn show(
 fn reading(ui: &mut Ui, skeleton: &Skeleton, svgs: &mut Svgs, pal: &Palette) {
     group_title(ui, NOISE_GROUP, pal);
     group(ui, pal, |ui| {
-        modes_loading(ui, skeleton.segments, false, pal)
+        modes_loading(ui, skeleton.segments, false, pal);
     });
     for (title, rows) in [
         (SOUND_GROUP, &skeleton.sound),

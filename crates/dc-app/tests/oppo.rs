@@ -124,7 +124,10 @@ fn nord_buds_4_page_has_its_settings() {
     }
     // a row's line is the description of its title
     for (title, sub) in [
-        ("In-ear detection", "The earbuds pause music when one comes out"),
+        (
+            "In-ear detection",
+            "The earbuds pause music when one comes out",
+        ),
         ("Dynamic bass", DYNAMIC_BASS_LINE),
         ("Dual connection", ONEPLUS_DUAL_LINE),
     ] {

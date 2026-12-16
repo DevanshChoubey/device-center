@@ -827,16 +827,16 @@ fn skeleton(drawn: &Drawn<'_>) -> Skeleton {
 /// The mode a segment sets: the family's mode; for noise cancelling, Auto when the model has it
 /// ("Choosing Noise Cancelling from another mode asks for Auto", NOTES.md).
 fn target(model: &OppoModel, f: Family) -> Option<NoiseMode> {
-    let modes = || model.noise.iter().map(|n| n.mode);
+    let all = || model.noise.iter().map(|n| n.mode);
     match f {
-        Family::Nc => modes()
+        Family::Nc => all()
             .find(|m| {
                 *m == NoiseMode::NoiseCancelling {
                     level: Some(AncLevel::Auto),
                 }
             })
-            .or_else(|| modes().find(|m| family(*m) == Family::Nc)),
-        Family::Off | Family::Transparency | Family::Adaptive => modes().find(|m| family(*m) == f),
+            .or_else(|| all().find(|m| family(*m) == Family::Nc)),
+        Family::Off | Family::Transparency | Family::Adaptive => all().find(|m| family(*m) == f),
     }
 }
 
