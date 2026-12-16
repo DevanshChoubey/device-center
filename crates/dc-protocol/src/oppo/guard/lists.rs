@@ -5,7 +5,7 @@
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{Feature, NeverSent, Off, Sent, Switch};
+use super::{Feature, NeverSent, Off, Sent, Switch, Target};
 use crate::wire::Source;
 
 /// A row of the command or switch tables in the protocol notes of `QuickBuds`.
@@ -235,22 +235,22 @@ pub static NEVER_SENT: &[NeverSent] = &[
 pub static OFF: &[Off] = &[
     Off {
         models: &[0x20_0005],
-        feature: None,
+        what: Target::Every,
         reason: "nothing shows how the Buds Wireless 3 confirm a change, so this app only reads their settings",
     },
     Off {
         models: &[0x06_7014],
-        feature: Some(Feature::DynamicBass),
+        what: Target::Switch(Feature::DynamicBass),
         reason: "only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working, so this app only reads it",
     },
     Off {
         models: &[],
-        feature: Some(Feature::HighRes),
+        what: Target::Switch(Feature::HighRes),
         reason: "changing high-res audio drops the connection or is refused by the earbuds; use the maker's app",
     },
     Off {
         models: &[],
-        feature: Some(Feature::DualConnection),
+        what: Target::Switch(Feature::DualConnection),
         reason: "changing dual connection can disconnect your other device; use the maker's app",
     },
 ];

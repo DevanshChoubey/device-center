@@ -231,3 +231,56 @@ fn nord_writes_that_are_off() {
         .is_none()
     );
 }
+
+// Local design: a row can turn off one model's equalizer writes and nothing else, so a model whose
+// noise control may be written can still have a read-only equalizer. The rows here are made up for
+// the test; `Target::Every` keeps meaning every setting.
+#[test]
+fn an_equalizer_row_turns_off_only_the_equalizer() {
+    let m = crate::oppo::models::model_by_product_id(0x06_5414).unwrap();
+    let rows = [Off {
+        models: &[0x06_5414],
+        what: Target::Equalizer,
+        reason: "eq",
+    }];
+    assert_eq!(off_in(&rows, m, &Request::SetEqPreset(0)), Some("eq"));
+    assert_eq!(off_in(&rows, m, &Request::SetNoiseControl(&[0x01])), None);
+    assert_eq!(off_in(&rows, m, &Request::SetBassLevel(0)), None);
+    assert_eq!(
+        off_in(
+            &rows,
+            m,
+            &Request::SetFeatureSwitch(Feature::SpatialAudio, true)
+        ),
+        None
+    );
+    let every = [Off {
+        models: &[0x06_5414],
+        what: Target::Every,
+        reason: "all",
+    }];
+    assert_eq!(off_in(&every, m, &Request::SetEqPreset(0)), Some("all"));
+    assert_eq!(off_in(&every, m, &Request::SetBassLevel(0)), Some("all"));
+    let switch = [Off {
+        models: &[],
+        what: Target::Switch(Feature::SpatialAudio),
+        reason: "sw",
+    }];
+    assert_eq!(off_in(&switch, m, &Request::SetEqPreset(0)), None);
+    assert_eq!(
+        off_in(
+            &switch,
+            m,
+            &Request::SetFeatureSwitch(Feature::SpatialAudio, false)
+        ),
+        Some("sw")
+    );
+    assert_eq!(
+        off_in(
+            &switch,
+            m,
+            &Request::SetFeatureSwitch(Feature::InEarDetection, false)
+        ),
+        None
+    );
+}

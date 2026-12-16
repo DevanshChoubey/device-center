@@ -59,10 +59,21 @@ pub struct NeverSent {
 pub struct Off {
     /// The product ids; empty for every model.
     pub models: &'static [u32],
-    /// The switch; `None` for every setting of the model.
-    pub feature: Option<Feature>,
+    /// What is not changed.
+    pub what: Target,
     /// The reason shown to the user.
     pub reason: &'static str,
+}
+
+/// What an [`Off`] row turns off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Every setting of the model.
+    Every,
+    /// One feature switch.
+    Switch(Feature),
+    /// The equalizer preset.
+    Equalizer,
 }
 
 /// Why the guard refused a request.
@@ -123,9 +134,15 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
 /// Why `request` is not sent to `model`, if it changes something and is not.
 #[must_use]
 pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
-    let feature = match request {
-        Request::SetFeatureSwitch(feature, _) => Some(*feature),
-        Request::SetNoiseControl(_) | Request::SetEqPreset(_) | Request::SetBassLevel(_) => None,
+    off_in(OFF, model, request)
+}
+
+/// [`write_off`] over the rows `offs`.
+fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static str> {
+    let target = match request {
+        Request::SetFeatureSwitch(feature, _) => Some(Target::Switch(*feature)),
+        Request::SetEqPreset(_) => Some(Target::Equalizer),
+        Request::SetNoiseControl(_) | Request::SetBassLevel(_) => None,
         Request::Handshake
         | Request::RegisterNotification
         | Request::ProductId
@@ -136,10 +153,10 @@ pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
         | Request::EqPreset
         | Request::BassLevel => return None,
     };
-    OFF.iter()
+    offs.iter()
         .find(|o| {
             (o.models.is_empty() || o.models.contains(&model.product_id))
-                && (o.feature.is_none() || o.feature == feature)
+                && (o.what == Target::Every || Some(o.what) == target)
         })
         .map(|o| o.reason)
 }
