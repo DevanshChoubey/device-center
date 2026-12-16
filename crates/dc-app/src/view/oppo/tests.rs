@@ -183,6 +183,10 @@ fn bass(g: &Groups) -> &BassRow {
 }
 
 /// The write a control asks for.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with a control's `write`, which is an `Option`"
+)]
 fn oppo(o: OppoSetting) -> Option<Setting> {
     Some(Setting::Oppo(o))
 }
@@ -198,7 +202,7 @@ fn page_of(s: &DeviceSnapshot) -> OppoPage {
 fn groups(p: &OppoPage) -> &Groups {
     match p {
         OppoPage::Groups(g) => g,
-        other => panic!("groups expected, got {other:?}"),
+        OppoPage::Reading(_) | OppoPage::Lines { .. } => panic!("groups expected, got {p:?}"),
     }
 }
 
@@ -448,7 +452,7 @@ fn noise_cancelling_asked_for_shows_the_levels() {
     readings(&mut s).noise_control = pending(AUTO, NoiseMode::Off);
     let p = page_of(&s);
     let levels = strip(groups(&p)).levels.as_ref().expect("the levels");
-    assert!(on(&levels.chips).is_empty());
+    assert_eq!(on(&levels.chips), [] as [&str; 0]);
 }
 
 // `oppo-nc-failed`.
@@ -554,7 +558,7 @@ fn a_preset_the_model_does_not_list_selects_nothing() {
     readings(&mut s).eq_preset = live(OppoEqPreset::Unknown(5));
     let p = page_of(&s);
     let g = groups(&p);
-    assert!(on(&eq(g).chips).is_empty());
+    assert_eq!(on(&eq(g).chips), [] as [&str; 0]);
     assert_eq!(
         eq(g).unknown.as_deref(),
         Some(
@@ -617,7 +621,7 @@ fn lines(p: &OppoPage) -> (Vec<&'static str>, Vec<String>, Option<&'static str>)
             rows.iter().map(|r| r.1.clone()).collect(),
             *note,
         ),
-        other => panic!("lines expected, got {other:?}"),
+        OppoPage::Reading(_) | OppoPage::Groups(_) => panic!("lines expected, got {p:?}"),
     }
 }
 

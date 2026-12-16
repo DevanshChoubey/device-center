@@ -93,6 +93,10 @@ fn nord(fixture: &str) -> Rig {
     rig
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with `drawn_mode_status`, which is an `Option`"
+)]
 fn line(text: &str) -> Option<ModeStatus> {
     Some(ModeStatus::Line {
         text: text.to_owned(),
