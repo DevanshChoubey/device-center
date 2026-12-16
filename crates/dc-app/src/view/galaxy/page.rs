@@ -25,7 +25,7 @@ use crate::view::device::{
 use crate::view::headphones::{
     BannerAction, BannerTone, LinkBanner, link_banner, request_link_banner,
 };
-use crate::view::labels::{ModeBlock, ModeButton, ModeStatus, mode_label};
+use crate::view::labels::{Face, ModeBlock, ModeButton, ModeStatus, mode_label};
 use crate::view::loading::battery_loading;
 use crate::view::skeleton::link_in_flight;
 use crate::view::time::{Now, clock_time};
@@ -361,6 +361,7 @@ fn mode_block(
         .map(|&(mode, listening)| ModeButton {
             mode: listening,
             label: mode_label(listening),
+            face: Face::Mode,
             on: shown == Some(listening),
             pending: requested == Some(mode) && shown != Some(listening),
             enabled: can,

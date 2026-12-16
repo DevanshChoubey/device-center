@@ -3,6 +3,18 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- OnePlus and Realme earbuds have their settings on their device page (G105): noise control
+  (with the noise cancelling levels, and Adaptive on the Buds 4), the EQ preset, the bass level
+  where the model has one, and the model's switches (spatial audio, dynamic bass, in-ear
+  detection, game mode, wind noise reduction, vocal enhancement, auto answer). Dual connection,
+  high-res audio and the Nord Buds 4's dynamic bass are shown read only, with why; the Buds
+  Wireless 3's settings are all shown read only. Each change waits for the earbuds to confirm
+  it, one at a time. Not checked on a real device.
+
 ## 0.1.13
 
 ### Fixed

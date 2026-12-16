@@ -42,7 +42,7 @@ use crate::theme::text::{
     self, BTN_SMALL, MODE_LABEL, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TRAY_MODE_LABEL, TextSpec,
 };
 use crate::theme::tokens::Palette;
-use crate::view::labels::{ModeBlock, ModeButton, ModeStatus, mode_label};
+use crate::view::labels::{Face, ModeBlock, ModeButton, ModeStatus, mode_label};
 
 /// What the control reports in one frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +95,7 @@ fn short_label(mode: ListeningMode) -> &'static str {
 /// index.html:859, UX review P0-7): the long names drop to "Wind" and "Ambient"; the full name
 /// stays in the tooltip, the accessible name and the status line.
 fn strip_label(button: &ModeButton, many: bool) -> &str {
-    if !many {
+    if !many || button.face != Face::Mode {
         return button.label;
     }
     match button.mode {
@@ -383,8 +383,10 @@ fn segments(
     for (index, button) in block.buttons.iter().enumerate() {
         let left = inner.left() + (each + gap) * super::count(index);
         let rect = Rect::from_min_size(pos2(left, inner.top()), vec2(each, form.height));
-        let label = if compact {
+        let label = if compact && button.face == Face::Mode {
             short_label(button.mode)
+        } else if compact {
+            button.label
         } else {
             strip_label(button, block.buttons.len() > 3)
         };
@@ -474,7 +476,10 @@ fn paint_segment(
             MODE_OUTLINE_DASH_GAP,
         ));
     }
-    let icon = form.icons.then(|| icon_of(button.mode));
+    let icon = form.icons.then(|| match button.face {
+        Face::Mode | Face::Kept => icon_of(button.mode),
+        Face::Adaptive => Icon::Adaptive,
+    });
     let mut fixed: Vec<f32> = Vec::new();
     let spin = button.pending && form.spinner;
     if spin {
@@ -526,7 +531,10 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
     } else {
         pal.text_2a
     };
-    let retry = matches!(block.status, ModeStatus::Failed { .. });
+    let retry = matches!(
+        block.status,
+        ModeStatus::Failed { .. } | ModeStatus::Line { failed: true, .. }
+    );
     let retry_width = if retry {
         galley(ui, "Try again", BTN_SMALL, pal.text, f32::INFINITY)
             .size()

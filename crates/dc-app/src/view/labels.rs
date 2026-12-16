@@ -85,6 +85,15 @@ pub enum ModeStatus {
     /// A note in place of the status: the mode is not one of the three the model has, or has no
     /// value (a Galaxy device, design/mock/index.html:974-975). Plain text, not an error.
     Note(String),
+    /// A line the page words itself, for a family whose modes the lines above do not name (an
+    /// OPPO-family device, design/mock/index.html `opNoise`). `failed` draws it as an error with
+    /// "Try again", as [`ModeStatus::Failed`].
+    Line {
+        /// The line.
+        text: String,
+        /// The earbuds did not confirm a change.
+        failed: bool,
+    },
 }
 
 /// The ambient level slider and the Focus on voice switch, shown while Ambient Sound is on.
@@ -125,6 +134,19 @@ impl AmbientPending {
     }
 }
 
+/// How a segment of the strip is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Face {
+    /// As its listening mode: the mode's icon, and the strip's shorter label where it has one.
+    Mode,
+    /// With the mode's icon and the label as given, never shortened (an OPPO-family strip, whose
+    /// "Transparency" is not Sony's "Ambient Sound").
+    Kept,
+    /// The Adaptive icon and the label as given: an OPPO-family Adaptive mode, which is none of
+    /// the listening modes; `mode` only names the segment for the click.
+    Adaptive,
+}
+
 /// One mode button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModeButton {
@@ -132,6 +154,8 @@ pub struct ModeButton {
     pub mode: ListeningMode,
     /// Its label.
     pub label: &'static str,
+    /// How it is drawn.
+    pub face: Face,
     /// The device confirmed this mode.
     pub on: bool,
     /// A change to this mode is waiting for the device.
@@ -187,7 +211,9 @@ impl ModeBlock {
             ModeStatus::Confirmed { mode } => {
                 format!("{} · confirmed by the device", mode_label(*mode))
             }
-            ModeStatus::Refused(text) | ModeStatus::Note(text) => text.clone(),
+            ModeStatus::Refused(text) | ModeStatus::Note(text) | ModeStatus::Line { text, .. } => {
+                text.clone()
+            }
         }
     }
 
@@ -195,6 +221,7 @@ impl ModeBlock {
     pub fn status_is_error(&self) -> bool {
         match self.status {
             ModeStatus::Failed { .. } | ModeStatus::Refused(_) => true,
+            ModeStatus::Line { failed, .. } => failed,
             ModeStatus::LastKnown
             | ModeStatus::Earlier { .. }
             | ModeStatus::Waiting { .. }
@@ -295,6 +322,7 @@ fn build(
         .map(|&mode| ModeButton {
             mode,
             label: mode_label(mode),
+            face: Face::Mode,
             on: shown.mode == mode,
             pending: requested.is_some_and(|r| r.mode == mode && r.mode != shown.mode),
             enabled: can,

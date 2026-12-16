@@ -32,14 +32,14 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Sony | WI-SP600N | 🟡 | 🟡 | 🟡 | | | |
 | Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` only (the app lists battery and link) |
 | Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature in the app on Linux |
-| Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OnePlus | Nord Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware (rows from QuickBuds); settings in `dcx`, not in the app; dynamic bass read only, no game mode or bass level |
-| Earbuds | OnePlus | Nord Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware (rows from QuickBuds); settings in `dcx`, not in the app; no game mode or bass level |
-| Earbuds | Realme | Buds Air 7 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air 7 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Air 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | Realme | Buds Wireless 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads its settings and changes none |
-| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | OnePlus | Nord Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware (rows from QuickBuds); settings in the app (G105) and `dcx`; dynamic bass read only, no game mode or bass level |
+| Earbuds | OnePlus | Nord Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware (rows from QuickBuds); settings in the app (G105) and `dcx`; no game mode or bass level |
+| Earbuds | Realme | Buds Air 7 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Air 7 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Air 8 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Realme | Buds Wireless 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app and `dcx` read its settings and change none |
+| Earbuds | Realme | Buds Wireless 5 ANC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | Cambridge Audio | Melomania A100 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control and mono in `dcx`, not in the app |
 | Earbuds | Xiaomi | Redmi Buds 6 Play | 🟡 | 🟡 | 🟡 | | | not tested on hardware; equalizer preset, low latency and gestures in `dcx`, not in the app |
 | Earbuds | Xiaomi | Redmi Buds 3 Pro, 5 Pro, 6 Pro, 8 Lite, 8 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads their settings and changes none |

@@ -14,6 +14,8 @@
 //! This module is the only place a front end imports OPPO types from (`dc_api::oppo`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::oppo::guard::write_off;
+use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
@@ -89,6 +91,63 @@ pub(crate) fn model_of(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     let brand = s.brand?;
     let name = s.model?;
     model_by_label(brand, name)
+}
+
+/// The OPPO-family model of a device, once its earbuds have said which they are; `None` before
+/// that and for every other family.
+#[must_use]
+pub fn model(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
+    s.oppo.as_ref()?;
+    model_of(s)
+}
+
+/// Whether this app sends `setting` to `model`: the model has it, and it is not on the protocol's
+/// list of changes not made (`docs/oppo-id-audit.md`), whose reason `dcx` shows and a write is
+/// refused with. A front end asks this rather than reading the reason. The value itself is not
+/// checked against the readings (a write still needs a current one).
+#[must_use]
+pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
+    let request = match setting {
+        OppoSetting::NoiseControl(mode) => match model.noise_of(mode) {
+            Some(bytes) => Request::SetNoiseControl(bytes.set),
+            None => return false,
+        },
+        OppoSetting::EqPreset(preset) => match model.preset_id(preset) {
+            Some(id) => Request::SetEqPreset(id),
+            None => return false,
+        },
+        OppoSetting::BassLevel(level) if model.bass_level => Request::SetBassLevel(level),
+        OppoSetting::Switch(feature, on) if model.has(feature) => {
+            Request::SetFeatureSwitch(feature, on)
+        }
+        // A bass level or a switch the model does not have.
+        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) => return false,
+    };
+    write_off(model, &request).is_none()
+}
+
+/// Whether this app changes `feature` on `model`, either way. `false` for a switch it only reads.
+#[must_use]
+pub fn changes_switch(model: &OppoModel, feature: Feature) -> bool {
+    changes(model, OppoSetting::Switch(feature, true))
+        && changes(model, OppoSetting::Switch(feature, false))
+}
+
+/// Whether this app only reads every setting of `model` (the Buds Wireless 3): no change of any
+/// kind is sent to it.
+#[must_use]
+pub fn reads_only(model: &OppoModel) -> bool {
+    let noise = model
+        .noise
+        .iter()
+        .any(|n| changes(model, OppoSetting::NoiseControl(n.mode)));
+    let eq = model
+        .eq_presets
+        .iter()
+        .any(|(p, _)| changes(model, OppoSetting::EqPreset(*p)));
+    let bass = changes(model, OppoSetting::BassLevel(0));
+    let switch = model.features.iter().any(|f| changes_switch(model, *f));
+    !(noise || eq || bass || switch)
 }
 
 fn error<T>(why: &ReadError) -> Reading<T> {

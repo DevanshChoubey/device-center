@@ -536,6 +536,15 @@ pub fn touch_more_rows(snapshot: &DeviceSnapshot, now: &Now) -> Vec<MoreRow> {
     ]
 }
 
+/// The rows of "More" on an OPPO-family device's page: About alone (design/mock/index.html
+/// `pageOppo`, G105).
+pub fn about_more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
+    vec![MoreRow {
+        page: SubPage::About,
+        sub: Some(about_sub(snapshot)),
+    }]
+}
+
 /// "Firmware 2.5.0" (design/mock/index.html:644); the model when the firmware has no value, or
 /// why it has none when it is in error.
 fn about_sub(snapshot: &DeviceSnapshot) -> String {

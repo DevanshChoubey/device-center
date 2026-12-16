@@ -1,0 +1,1131 @@
+//! An OPPO-family device's settings on its device page (`OnePlus` and Realme earbuds, gap G105):
+//! noise control, EQ preset and the feature switches, as pure functions of a [`DeviceSnapshot`],
+//! the app's [`Writes`] and the clock. No egui.
+//!
+//! Every text is the approved mock's (`design/mock/index.html` `pageOppo`, `opNoise`, `opTog`,
+//! `opRO`, `OP_NC`, `ST_LINE`; approved by the owner on 2026-12-16 as drawn in a8fd67f, "Approved
+//! as drawn"), and the rows drawn for the other models at the owner's request on 2026-12-16 (an
+//! Adaptive segment, noise cancelling without levels, the Realme presets, the bass level, game
+//! mode, wind noise reduction, vocal enhancement, auto answer, high-res audio, and a page of
+//! values only for a model this app only reads). The page is drawn only for a model each of
+//! whose settings has a row ([`has_page`]): every model of the table today. A model added later
+//! without its rows keeps the notice that its settings are in `dcx`.
+//!
+//! A control is on only when the earbuds confirmed that value, and a write is applied only when
+//! they confirm it (rule A5). One write at a time: while one waits, every other control is off.
+
+use dc_api::oppo::{AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoSetting};
+use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
+use dc_core::{Freshness, ReadError, Reading, WriteState};
+
+use super::device::{brand_label, can_write, display_name, link_is_connected};
+use super::galaxy::WriteLine;
+use super::labels::{Face, ModeBlock, ModeButton, ModeStatus};
+use super::skeleton::reading_in_flight;
+use super::sony_touch::{BUSY, Chip, NOT_CONNECTED, OFF_NOTE};
+use super::time::Now;
+use crate::writes::Writes;
+
+/// The noise control group's title and its row's.
+pub const NOISE_GROUP: &str = "Noise control";
+/// The group of the EQ preset, spatial audio and dynamic bass.
+pub const SOUND_GROUP: &str = "Sound";
+/// The group of in-ear detection and dual connection.
+pub const CONTROLS_GROUP: &str = "Controls";
+/// The one group of a page without values (`!live`, `ST_LINE`).
+pub const SETTINGS_GROUP: &str = "Settings";
+/// The row over the noise cancelling level chips.
+pub const LEVEL_ROW: &str = "Noise cancelling level";
+/// The EQ preset row.
+pub const EQ_ROW: &str = "EQ preset";
+/// The bass level row.
+pub const BASS_ROW: &str = "Bass level";
+/// The bass level's lowest and highest values (dc-api refuses any other).
+pub const BASS_RANGE: (i8, i8) = (-5, 5);
+/// The line under the bass level while dynamic bass is not confirmed on: dc-api refuses a level
+/// then (`BASS_NEEDS_DYNAMIC`).
+pub const BASS_NEEDS_DYNAMIC: &str = "Turn on Dynamic bass to change the level.";
+/// The footnote of a page whose values are current.
+pub const CONFIRMED_NOTE: &str = "Every setting shows what the earbuds last confirmed.";
+/// The footnote while the values are from an earlier link (`oppo-earlier`).
+pub const EARLIER_NOTE: &str = "Changes are off until the earbuds send current values.";
+/// The footnote while the first read is in flight (`oppo-reading`).
+pub const READING_NOTE: &str = "Changes are off until the earbuds answer.";
+/// The width of a switch row's value skeleton (`skValueRow(.., 40)`).
+pub const SWITCH_SKELETON: f32 = 40.0;
+/// The width of the EQ preset row's value skeleton (`skValueRow("EQ preset", 120)`).
+pub const EQ_SKELETON: f32 = 120.0;
+
+/// The switch rows of the "Settings" group after noise control and the EQ preset, in the mock's
+/// order (`pageOppo` `rows`).
+const LINES_ORDER: [Feature; 9] = [
+    Feature::SpatialAudio,
+    Feature::InEarDetection,
+    Feature::DualConnection,
+    Feature::DynamicBass,
+    Feature::HighRes,
+    Feature::VocalEnhancement,
+    Feature::GameMode,
+    Feature::WindNoise,
+    Feature::AutoAnswer,
+];
+
+/// The strip's families, in the mock's order; a model draws those it has.
+const FAMILIES: [Family; 4] = [
+    Family::Off,
+    Family::Transparency,
+    Family::Nc,
+    Family::Adaptive,
+];
+
+/// The switches the page draws, with their group, title and line under the title; in the mock's
+/// order (Sound: spatial audio, dynamic bass; Controls: in-ear detection, dual connection), with
+/// the other models' switches after each group's own.
+const SWITCHES: [(Feature, Group, &str, Option<&str>); 9] = [
+    (Feature::SpatialAudio, Group::Sound, "Spatial audio", None),
+    (Feature::DynamicBass, Group::Sound, "Dynamic bass", None),
+    (Feature::HighRes, Group::Sound, "High-res audio", None),
+    (
+        Feature::VocalEnhancement,
+        Group::Sound,
+        "Vocal enhancement",
+        None,
+    ),
+    (
+        Feature::InEarDetection,
+        Group::Controls,
+        "In-ear detection",
+        Some("The earbuds pause music when one comes out"),
+    ),
+    (
+        Feature::GameMode,
+        Group::Controls,
+        "Game mode",
+        Some("Less audio delay, for games"),
+    ),
+    (
+        Feature::WindNoise,
+        Group::Controls,
+        "Wind noise reduction",
+        None,
+    ),
+    (Feature::AutoAnswer, Group::Controls, "Auto answer", None),
+    (
+        Feature::DualConnection,
+        Group::Controls,
+        "Dual connection",
+        None,
+    ),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Sound,
+    Controls,
+}
+
+/// A noise mode's family: one segment of the strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Family {
+    Off,
+    Transparency,
+    Nc,
+    Adaptive,
+}
+
+fn family(mode: NoiseMode) -> Family {
+    match mode {
+        NoiseMode::Off => Family::Off,
+        NoiseMode::Transparency => Family::Transparency,
+        NoiseMode::NoiseCancelling { .. } => Family::Nc,
+        NoiseMode::Adaptive => Family::Adaptive,
+    }
+}
+
+/// The segment a family is drawn as: the strip widget's mode (its icon, and the click's name),
+/// the mock's label, and its face. Adaptive is none of the listening modes: Wind only names its
+/// segment for the click, and the Adaptive face draws its own icon.
+fn segment(f: Family) -> (ListeningMode, &'static str, Face) {
+    match f {
+        Family::Off => (ListeningMode::Off, "Off", Face::Kept),
+        Family::Transparency => (ListeningMode::Ambient, "Transparency", Face::Kept),
+        Family::Nc => (
+            ListeningMode::NoiseCancelling,
+            "Noise Cancelling",
+            Face::Kept,
+        ),
+        Family::Adaptive => (ListeningMode::Wind, "Adaptive", Face::Adaptive),
+    }
+}
+
+/// A noise mode's words in the status line (`OP_NC`). `None` for a mode the page has no words for.
+pub fn noise_label(mode: NoiseMode) -> Option<&'static str> {
+    match mode {
+        NoiseMode::Off => Some("Off"),
+        NoiseMode::Transparency => Some("Transparency"),
+        NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::Auto),
+        } => Some("Noise cancelling, auto"),
+        NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::Low),
+        } => Some("Noise cancelling, low"),
+        NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::Mid),
+        } => Some("Noise cancelling, mid"),
+        NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::High),
+        } => Some("Noise cancelling, high"),
+        NoiseMode::NoiseCancelling { level: None } => Some("Noise cancelling"),
+        NoiseMode::Adaptive => Some("Adaptive"),
+    }
+}
+
+/// A level chip's label (`OP_LEVELS`).
+pub fn level_label(level: AncLevel) -> &'static str {
+    match level {
+        AncLevel::Auto => "Auto",
+        AncLevel::Low => "Low",
+        AncLevel::Mid => "Mid",
+        AncLevel::High => "High",
+    }
+}
+
+/// An EQ preset chip's label (`OP_EQ`). `None` for a preset the page has no chip for.
+pub fn eq_label(preset: OppoEqPreset) -> Option<&'static str> {
+    match preset {
+        OppoEqPreset::Balanced => Some("Balanced"),
+        OppoEqPreset::Vocal => Some("Vocal"),
+        OppoEqPreset::Bass => Some("Bass"),
+        OppoEqPreset::DeepBass => Some("Deep bass"),
+        OppoEqPreset::ClearBass => Some("Clear bass"),
+        OppoEqPreset::Unknown(_) => None,
+    }
+}
+
+/// The line under a read-only switch's title (`opRO`), by switch: only the two the mock words.
+fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
+    match feature {
+        Feature::DynamicBass => Some(format!(
+            "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the {brand} app."
+        )),
+        Feature::DualConnection => Some(format!(
+            "Read only: changing it can disconnect your other device. Change it in the {brand} app."
+        )),
+        Feature::HighRes => Some(format!(
+            "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app."
+        )),
+        Feature::InEarDetection
+        | Feature::GameMode
+        | Feature::WindNoise
+        | Feature::VocalEnhancement
+        | Feature::SpatialAudio
+        | Feature::AutoAnswer => None,
+    }
+}
+
+/// Whether the page has a row for every setting of `model`, worded as the mock words it.
+fn page_covers(model: &OppoModel, brand: &str) -> bool {
+    let modes_drawn = !model.noise.is_empty()
+        && model
+            .noise
+            .iter()
+            .all(|n| noise_label(n.mode).is_some() && FAMILIES.contains(&family(n.mode)));
+    let presets_drawn = !model.eq_presets.is_empty()
+        && model.eq_presets.iter().all(|(p, _)| eq_label(*p).is_some());
+    // A model this app only reads has its values drawn, with one note for all of them.
+    let reads_only = dc_api::oppo::reads_only(model);
+    let switches_drawn = model.features.iter().all(|f| {
+        SWITCHES.iter().any(|(s, ..)| s == f)
+            && (reads_only
+                || dc_api::oppo::changes_switch(model, *f)
+                || read_only_line(*f, brand).is_some())
+    });
+    modes_drawn && presets_drawn && switches_drawn
+}
+
+/// The model of a device whose page has the OPPO settings, with its brand's name. `None` for
+/// every other device.
+fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
+    let model = dc_api::oppo::model(s)?;
+    let brand = brand_label(model.brand);
+    page_covers(model, brand).then_some((model, brand))
+}
+
+/// Whether the device's page draws the OPPO settings in place of the notice that they are in
+/// `dcx`.
+pub fn has_page(s: &DeviceSnapshot) -> bool {
+    drawn_model(s).is_some()
+}
+
+/// The page under the hero and the banners.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OppoPage {
+    /// The first read is in flight (`oppo-reading`): a skeleton per control.
+    Reading(Skeleton),
+    /// Nothing can be read: one "Settings" group whose rows each have a line and a dash
+    /// (`!live` and `ST_LINE`), and the footnote, if any.
+    Lines {
+        /// Each row's title and line.
+        rows: Vec<(&'static str, String)>,
+        /// The footnote.
+        note: Option<&'static str>,
+    },
+    /// The groups.
+    Groups(Groups),
+}
+
+/// The rows of the reading page, by group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skeleton {
+    /// The strip has this many segments.
+    pub segments: usize,
+    /// "Sound": each row's title and its value's width.
+    pub sound: Vec<(&'static str, f32)>,
+    /// "Controls": the same.
+    pub controls: Vec<(&'static str, f32)>,
+}
+
+/// The page with values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Groups {
+    /// "Noise control".
+    pub noise: Noise,
+    /// "Sound": the EQ preset and its switches.
+    pub sound: Vec<Control>,
+    /// "Controls".
+    pub controls: Vec<Control>,
+    /// The footnote under the last group.
+    pub note: String,
+}
+
+/// The "Noise control" group.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Noise {
+    /// The strip, its status line, and the level chips while noise cancelling is on or asked for.
+    Strip(NoiseStrip),
+    /// The row with its line and a dash.
+    Dash(String),
+    /// The row with the value the earbuds reported, on a model this app only reads.
+    Value(String),
+}
+
+/// The strip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoiseStrip {
+    /// What the strip widget draws.
+    pub block: ModeBlock,
+    /// The level chips, when they are shown.
+    pub levels: Option<Levels>,
+    /// What "Try again" sends.
+    pub retry: Option<Setting>,
+    /// What each segment sets.
+    targets: Vec<(ListeningMode, NoiseMode)>,
+}
+
+impl NoiseStrip {
+    /// The write a click on the segment `mode` makes. `None` for a segment that is on or off.
+    pub fn write(&self, mode: ListeningMode) -> Option<Setting> {
+        let button = self.block.buttons.iter().find(|b| b.mode == mode)?;
+        if !button.enabled || button.on {
+            return None;
+        }
+        let (_, target) = self.targets.iter().find(|(m, _)| *m == mode)?;
+        Some(Setting::Oppo(OppoSetting::NoiseControl(*target)))
+    }
+}
+
+/// The noise cancelling level chips.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Levels {
+    /// The model's levels, in its order.
+    pub chips: Vec<Chip<AncLevel>>,
+    /// Whether a click is accepted.
+    pub enabled: bool,
+}
+
+impl Levels {
+    /// The write a click on chip `index` makes. `None` for a chip that cannot be used or is on.
+    pub fn write(&self, index: usize) -> Option<Setting> {
+        if !self.enabled {
+            return None;
+        }
+        let level = self.chips.get(index).filter(|c| !c.on)?.value;
+        Some(Setting::Oppo(OppoSetting::NoiseControl(
+            NoiseMode::NoiseCancelling { level: Some(level) },
+        )))
+    }
+}
+
+/// One control of "Sound" or "Controls".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Control {
+    /// The EQ preset chips.
+    Eq(EqChips),
+    /// The bass level slider.
+    Bass(BassRow),
+    /// A switch.
+    Switch(SwitchRow),
+    /// A setting this app only reads: its value and why (`opRO`). No line on a model this app
+    /// only reads, whose footnote says why for all of them.
+    ReadOnly {
+        /// The row's title.
+        title: &'static str,
+        /// Why it is read only.
+        line: Option<String>,
+        /// The value: "On" or "Off", a preset, a level.
+        value: String,
+    },
+    /// A row without a value: its line and a dash.
+    Dash {
+        /// The row's title.
+        title: &'static str,
+        /// Why it has no value.
+        line: String,
+    },
+}
+
+/// The EQ preset row and its chips.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EqChips {
+    /// The model's presets, in its order.
+    pub chips: Vec<Chip<OppoEqPreset>>,
+    /// Whether a click is accepted.
+    pub enabled: bool,
+    /// The earbuds use a preset the model's list does not have (`oppo-eq-unknown`).
+    pub unknown: Option<String>,
+    /// The line about a write.
+    pub line: WriteLine,
+    /// What "Try again" sends, when the line offers it.
+    pub retry: Option<Setting>,
+}
+
+impl EqChips {
+    /// The write a click on chip `index` makes. `None` for a chip that cannot be used or is on.
+    pub fn write(&self, index: usize) -> Option<Setting> {
+        if !self.enabled {
+            return None;
+        }
+        let preset = self.chips.get(index).filter(|c| !c.on)?.value;
+        Some(Setting::Oppo(OppoSetting::EqPreset(preset)))
+    }
+}
+
+/// The bass level row and its slider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BassRow {
+    /// What the earbuds confirmed.
+    pub level: i8,
+    /// A change waits for the earbuds.
+    pub pending: bool,
+    /// Whether the slider can be moved: dynamic bass is confirmed on and nothing waits.
+    pub enabled: bool,
+    /// Why it cannot be moved while dynamic bass is not confirmed on.
+    pub note: Option<&'static str>,
+    /// The line about a write.
+    pub line: WriteLine,
+    /// What "Try again" sends, when the line offers it.
+    pub retry: Option<Setting>,
+}
+
+impl BassRow {
+    /// The write a slider let go at `level` makes. `None` while it cannot be used, or at the
+    /// level the earbuds confirmed.
+    pub fn write(&self, level: i8) -> Option<Setting> {
+        (self.enabled && !self.pending && level != self.level)
+            .then_some(Setting::Oppo(OppoSetting::BassLevel(level)))
+    }
+}
+
+/// A bass level's words: "+2", "0", "-3".
+pub fn bass_words(level: i8) -> String {
+    if level > 0 {
+        format!("+{level}")
+    } else {
+        level.to_string()
+    }
+}
+
+/// A switch row (`opTog`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SwitchRow {
+    /// Which switch.
+    pub feature: Feature,
+    /// The row's title.
+    pub title: &'static str,
+    /// The line under the title.
+    pub sub: Option<&'static str>,
+    /// What the earbuds confirmed.
+    pub on: bool,
+    /// A change waits for the earbuds.
+    pub pending: bool,
+    /// Whether a click is accepted.
+    pub enabled: bool,
+    /// The line about a write.
+    pub line: WriteLine,
+    /// What "Try again" sends, when the line offers it.
+    pub retry: Option<Setting>,
+}
+
+impl SwitchRow {
+    /// The write a click makes: the other value. `None` while it cannot be used.
+    pub fn write(&self) -> Option<Setting> {
+        (self.enabled && !self.pending)
+            .then_some(Setting::Oppo(OppoSetting::Switch(self.feature, !self.on)))
+    }
+}
+
+/// Whether the reading's write waits for the device.
+fn waits<T>(r: &Reading<WriteState<T>>) -> bool {
+    matches!(
+        r,
+        Reading::Value {
+            value: WriteState::Pending { .. },
+            ..
+        }
+    )
+}
+
+fn stale<T>(r: &Reading<T>) -> bool {
+    matches!(
+        r,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    )
+}
+
+/// The readings the page draws, as (in flight, no value, stale) facts.
+struct Drawn<'a> {
+    model: &'static OppoModel,
+    noise: &'a Reading<WriteState<NoiseMode>>,
+    eq: &'a Reading<WriteState<OppoEqPreset>>,
+    /// The bass level, on a model that has one.
+    bass: Option<&'a Reading<WriteState<i8>>>,
+    /// Dynamic bass, which the bass level needs on.
+    dynamic_bass: &'a Reading<WriteState<bool>>,
+    switches: Vec<(Feature, &'a Reading<WriteState<bool>>)>,
+}
+
+impl Drawn<'_> {
+    fn any(&self, f: impl Fn(&dyn Fact) -> bool) -> bool {
+        f(self.noise)
+            || f(self.eq)
+            || self.bass.is_some_and(|r| f(r))
+            || self.switches.iter().any(|(_, r)| f(*r))
+    }
+
+    fn all(&self, f: impl Fn(&dyn Fact) -> bool) -> bool {
+        f(self.noise)
+            && f(self.eq)
+            && self.bass.is_none_or(|r| f(r))
+            && self.switches.iter().all(|(_, r)| f(*r))
+    }
+}
+
+/// What the page asks of any reading, whatever its type.
+trait Fact {
+    fn has_value(&self) -> bool;
+    fn waits(&self) -> bool;
+    fn stale(&self) -> bool;
+    fn in_flight(&self, s: &DeviceSnapshot, now: &Now) -> bool;
+}
+
+impl<T> Fact for Reading<WriteState<T>> {
+    fn has_value(&self) -> bool {
+        matches!(self, Reading::Value { .. })
+    }
+    fn waits(&self) -> bool {
+        waits(self)
+    }
+    fn stale(&self) -> bool {
+        stale(self)
+    }
+    /// A read is in flight (`view::skeleton`: Connecting, or a value not read yet on a young
+    /// link).
+    fn in_flight(&self, s: &DeviceSnapshot, now: &Now) -> bool {
+        reading_in_flight(s, self, now)
+    }
+}
+
+/// Why a reading has no value, in the row's line (`ST_LINE`, and `!live`'s "Not connected").
+fn no_value_line<T>(s: &DeviceSnapshot, r: &Reading<T>) -> String {
+    if !link_is_connected(s) {
+        return NOT_CONNECTED.to_owned();
+    }
+    let name = display_name(s);
+    match r {
+        Reading::Value { .. } | Reading::Unsupported { .. } => {
+            format!("{name} did not report this setting.")
+        }
+        Reading::Error(error) => match error {
+            // Past the session's reply wait the earbuds have not answered (`view::skeleton`).
+            ReadError::NotReadYet | ReadError::NoReply | ReadError::LinkDropped => {
+                format!("{name} did not answer.")
+            }
+            ReadError::ControlChannelBusy => BUSY.to_owned(),
+            ReadError::InvalidValue { .. } | ReadError::NotReported => {
+                format!("{name} sent a value Device Center could not read.")
+            }
+            ReadError::FeatureNotOnModel | ReadError::ModelNotRecognised => {
+                format!("{name} did not report this setting.")
+            }
+            ReadError::NotConnected => NOT_CONNECTED.to_owned(),
+        },
+    }
+}
+
+/// The manager's refusal of the last write, if it was one `is_this` names.
+fn refusal<'a>(
+    s: &DeviceSnapshot,
+    writes: &'a Writes,
+    is_this: impl Fn(&OppoSetting) -> bool,
+) -> Option<&'a ApiError> {
+    let (setting, error) = writes.refusal_of(s.id)?;
+    if let Setting::Oppo(o) = setting
+        && is_this(o)
+    {
+        return Some(error);
+    }
+    None
+}
+
+/// What every control of the page is built with.
+struct Ctx<'a> {
+    s: &'a DeviceSnapshot,
+    model: &'static OppoModel,
+    brand: &'static str,
+    writes: &'a Writes,
+    name: String,
+    /// No write waits, here or in the manager (one write at a time).
+    free: bool,
+}
+
+/// The OPPO settings of `s`, or `None` for a device without them ([`has_page`]).
+pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> {
+    let (model, brand) = drawn_model(s)?;
+    let readings = s.oppo.as_ref()?;
+    let drawn = Drawn {
+        model,
+        noise: &readings.noise_control,
+        eq: &readings.eq_preset,
+        bass: model.bass_level.then_some(&readings.bass_level),
+        dynamic_bass: &readings.dynamic_bass,
+        switches: SWITCHES
+            .iter()
+            .filter(|(f, ..)| model.has(*f))
+            .map(|(f, ..)| (*f, readings.switch(*f)))
+            .collect(),
+    };
+    if drawn.any(|r| r.in_flight(s, now)) {
+        return Some(OppoPage::Reading(skeleton(&drawn)));
+    }
+    let unrecognised = matches!(drawn.noise, Reading::Error(ReadError::InvalidValue { .. }));
+    if !link_is_connected(s) || (drawn.all(|r| !r.has_value()) && !unrecognised) {
+        let mut rows = vec![
+            (NOISE_GROUP, no_value_line(s, drawn.noise)),
+            (EQ_ROW, no_value_line(s, drawn.eq)),
+        ];
+        if let Some(bass) = drawn.bass {
+            rows.push((BASS_ROW, no_value_line(s, bass)));
+        }
+        for feature in LINES_ORDER {
+            let title = SWITCHES.iter().find(|(f, ..)| *f == feature).map(|w| w.2);
+            if let (Some(title), Some((_, r))) =
+                (title, drawn.switches.iter().find(|(f, _)| *f == feature))
+            {
+                rows.push((title, no_value_line(s, *r)));
+            }
+        }
+        let note = (!link_is_connected(s)).then_some(OFF_NOTE);
+        return Some(OppoPage::Lines { rows, note });
+    }
+    let ctx = Ctx {
+        s,
+        model,
+        brand,
+        writes,
+        name: display_name(s),
+        // One write at a time: anything waiting, here or in the manager, turns every control off.
+        free: !writes.pending(s.id) && !drawn.any(|r| r.waits()),
+    };
+    let stale = drawn.any(|r| r.stale());
+    if dc_api::oppo::reads_only(model) {
+        return Some(OppoPage::Groups(values_only(&ctx, &drawn, stale)));
+    }
+    let noise = noise_group(&ctx, drawn.noise);
+    let mut sound = vec![eq_control(&ctx, drawn.eq)];
+    if let Some(bass) = drawn.bass {
+        sound.push(bass_control(&ctx, bass, drawn.dynamic_bass));
+    }
+    let mut controls = Vec::new();
+    for (feature, group, title, sub) in SWITCHES {
+        let Some((_, r)) = drawn.switches.iter().find(|(f, _)| *f == feature) else {
+            continue;
+        };
+        let c = switch_control(&ctx, (feature, title, sub), r);
+        match group {
+            Group::Sound => sound.push(c),
+            Group::Controls => controls.push(c),
+        }
+    }
+    let note = if stale { EARLIER_NOTE } else { CONFIRMED_NOTE };
+    Some(OppoPage::Groups(Groups {
+        noise,
+        sound,
+        controls,
+        note: note.to_owned(),
+    }))
+}
+
+/// The page of a model this app only reads (the Buds Wireless 3): each setting's value, and one
+/// footnote that says why none can be changed.
+fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, stale: bool) -> Groups {
+    let s = ctx.s;
+    let value_or_dash = |title: &'static str, value: Option<String>, line: String| match value {
+        Some(value) => Control::ReadOnly {
+            title,
+            line: None,
+            value,
+        },
+        None => Control::Dash { title, line },
+    };
+    let noise = match drawn.noise {
+        Reading::Value { value, .. } => Noise::Value(noise_words(*value.shown()).to_owned()),
+        Reading::Unsupported { .. } | Reading::Error(_) => {
+            Noise::Dash(no_value_line(s, drawn.noise))
+        }
+    };
+    let mut sound = vec![value_or_dash(
+        EQ_ROW,
+        drawn.eq.value().map(|v| preset_words(*v.shown())),
+        no_value_line(s, drawn.eq),
+    )];
+    if let Some(bass) = drawn.bass {
+        sound.push(value_or_dash(
+            BASS_ROW,
+            bass.value().map(|v| bass_words(*v.shown())),
+            no_value_line(s, bass),
+        ));
+    }
+    let mut controls = Vec::new();
+    for (feature, group, title, _) in SWITCHES {
+        let Some((_, r)) = drawn.switches.iter().find(|(f, _)| *f == feature) else {
+            continue;
+        };
+        let c = value_or_dash(
+            title,
+            r.value().map(|v| on_off_title(*v.shown()).to_owned()),
+            no_value_line(s, *r),
+        );
+        match group {
+            Group::Sound => sound.push(c),
+            Group::Controls => controls.push(c),
+        }
+    }
+    let note = if stale {
+        EARLIER_NOTE.to_owned()
+    } else {
+        format!(
+            "Device Center only reads the settings of the {}: nothing shows how they confirm a change. Change them in the {} app.",
+            ctx.model.name, ctx.brand
+        )
+    };
+    Groups {
+        noise,
+        sound,
+        controls,
+        note,
+    }
+}
+
+/// "On" or "Off", as a row's value.
+fn on_off_title(on: bool) -> &'static str {
+    if on { "On" } else { "Off" }
+}
+
+/// The bass level row (`opBass`): its slider is off until dynamic bass is confirmed on.
+fn bass_control(
+    ctx: &Ctx<'_>,
+    r: &Reading<WriteState<i8>>,
+    dynamic_bass: &Reading<WriteState<bool>>,
+) -> Control {
+    let (s, name) = (ctx.s, &ctx.name);
+    let Reading::Value { value, .. } = r else {
+        return Control::Dash {
+            title: BASS_ROW,
+            line: no_value_line(s, r),
+        };
+    };
+    let dynamic_on = matches!(
+        dynamic_bass,
+        Reading::Value {
+            value: WriteState::Confirmed(true),
+            ..
+        }
+    );
+    let enabled = ctx.free && can_write(s, r) && dynamic_on;
+    let level = *value.shown();
+    let (line, retry) = match value {
+        WriteState::Pending { requested, .. } => (
+            WriteLine::Waiting(format!(
+                "Waiting for {name} to confirm {}\u{2026}",
+                bass_words(*requested)
+            )),
+            None,
+        ),
+        WriteState::NotConfirmed { requested, .. } => (
+            WriteLine::NotConfirmed {
+                text: format!(
+                    "{name} did not confirm the change. Still {}.",
+                    bass_words(level)
+                ),
+            },
+            enabled.then_some(Setting::Oppo(OppoSetting::BassLevel(*requested))),
+        ),
+        WriteState::Confirmed(_) => (
+            refusal(s, ctx.writes, |o| matches!(o, OppoSetting::BassLevel(_)))
+                .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+            None,
+        ),
+    };
+    Control::Bass(BassRow {
+        level,
+        pending: waits(r),
+        enabled,
+        note: (!dynamic_on).then_some(BASS_NEEDS_DYNAMIC),
+        line,
+        retry,
+    })
+}
+
+fn skeleton(drawn: &Drawn<'_>) -> Skeleton {
+    let segments = FAMILIES
+        .iter()
+        .filter(|f| drawn.model.noise.iter().any(|n| family(n.mode) == **f))
+        .count();
+    let mut sound = vec![(EQ_ROW, EQ_SKELETON)];
+    if drawn.bass.is_some() {
+        sound.push((BASS_ROW, EQ_SKELETON));
+    }
+    let mut controls = Vec::new();
+    for (feature, group, title, _) in SWITCHES {
+        if drawn.switches.iter().any(|(f, _)| *f == feature) {
+            match group {
+                Group::Sound => sound.push((title, SWITCH_SKELETON)),
+                Group::Controls => controls.push((title, SWITCH_SKELETON)),
+            }
+        }
+    }
+    Skeleton {
+        segments,
+        sound,
+        controls,
+    }
+}
+
+/// The mode a segment sets: the family's mode; for noise cancelling, Auto when the model has it
+/// ("Choosing Noise Cancelling from another mode asks for Auto", NOTES.md).
+fn target(model: &OppoModel, f: Family) -> Option<NoiseMode> {
+    let all = || model.noise.iter().map(|n| n.mode);
+    match f {
+        Family::Nc => all()
+            .find(|m| {
+                *m == NoiseMode::NoiseCancelling {
+                    level: Some(AncLevel::Auto),
+                }
+            })
+            .or_else(|| all().find(|m| family(*m) == Family::Nc)),
+        Family::Off | Family::Transparency | Family::Adaptive => all().find(|m| family(*m) == f),
+    }
+}
+
+fn noise_group(ctx: &Ctx<'_>, r: &Reading<WriteState<NoiseMode>>) -> Noise {
+    let s = ctx.s;
+    let (state, unrecognised) = match r {
+        Reading::Value { value, .. } => (Some(value), None),
+        Reading::Error(ReadError::InvalidValue { raw, .. }) => (None, Some(*raw)),
+        Reading::Unsupported { .. } | Reading::Error(_) => {
+            return Noise::Dash(no_value_line(s, r));
+        }
+    };
+    let enabled = ctx.free && can_write(s, r);
+    let shown = state.map(|v| *v.shown());
+    let asked = state.and_then(|v| match v {
+        WriteState::Pending { requested, .. } => Some(*requested),
+        WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => None,
+    });
+    let mut buttons = Vec::new();
+    let mut targets = Vec::new();
+    for f in FAMILIES {
+        let Some(to) = target(ctx.model, f) else {
+            continue;
+        };
+        let (mode, label, face) = segment(f);
+        let on = shown.is_some_and(|m| family(m) == f);
+        buttons.push(ModeButton {
+            mode,
+            label,
+            face,
+            on,
+            pending: asked.is_some_and(|m| family(m) == f) && !on,
+            enabled: enabled && !on,
+        });
+        targets.push((mode, to));
+    }
+    let (status, retry) = match (state, unrecognised) {
+        (_, Some(raw)) => (
+            ModeStatus::Note(format!(
+                "Noise control: unrecognised value (0x{raw:02X}). No option is selected."
+            )),
+            None,
+        ),
+        (Some(value), None) => noise_status(ctx, value, enabled),
+        (None, None) => (ModeStatus::Note(no_value_line(s, r)), None),
+    };
+    let nc = |m: Option<NoiseMode>| m.is_some_and(|m| family(m) == Family::Nc);
+    let levels = (nc(shown) || nc(asked))
+        .then(|| levels(ctx.model, shown, asked, enabled))
+        .filter(|l| !l.chips.is_empty());
+    Noise::Strip(NoiseStrip {
+        block: ModeBlock {
+            buttons,
+            status,
+            retry_enabled: enabled,
+            ambient: None,
+        },
+        levels,
+        retry,
+        targets,
+    })
+}
+
+/// A noise mode's words, or what to say for one the page has no words for.
+fn noise_words(m: NoiseMode) -> &'static str {
+    noise_label(m).unwrap_or("an unrecognised mode")
+}
+
+/// The strip's status line and what its "Try again" sends (`opNoise`).
+fn noise_status(
+    ctx: &Ctx<'_>,
+    value: &WriteState<NoiseMode>,
+    enabled: bool,
+) -> (ModeStatus, Option<Setting>) {
+    let name = &ctx.name;
+    match value {
+        WriteState::Pending { requested, .. } => (
+            ModeStatus::Line {
+                text: format!(
+                    "Waiting for {name} to confirm {}\u{2026}",
+                    noise_words(*requested)
+                ),
+                failed: false,
+            },
+            None,
+        ),
+        WriteState::NotConfirmed {
+            requested,
+            last_confirmed,
+        } => (
+            ModeStatus::Line {
+                text: format!(
+                    "{name} did not confirm {}. Still on {}.",
+                    noise_words(*requested),
+                    noise_words(*last_confirmed)
+                ),
+                failed: true,
+            },
+            enabled.then_some(Setting::Oppo(OppoSetting::NoiseControl(*requested))),
+        ),
+        WriteState::Confirmed(mode) => {
+            match refusal(ctx.s, ctx.writes, |o| {
+                matches!(o, OppoSetting::NoiseControl(_))
+            }) {
+                Some(e) => (ModeStatus::Refused(e.to_string()), None),
+                None => (
+                    ModeStatus::Line {
+                        text: format!("{} \u{b7} confirmed by the device", noise_words(*mode)),
+                        failed: false,
+                    },
+                    None,
+                ),
+            }
+        }
+    }
+}
+
+/// The level chips: the model's noise cancelling levels, in its order.
+fn levels(
+    model: &OppoModel,
+    shown: Option<NoiseMode>,
+    asked: Option<NoiseMode>,
+    enabled: bool,
+) -> Levels {
+    let chips = model
+        .noise
+        .iter()
+        .filter_map(|n| match n.mode {
+            NoiseMode::NoiseCancelling { level: Some(level) } => Some(Chip {
+                value: level,
+                label: level_label(level),
+                on: shown == Some(n.mode),
+                pending: asked == Some(n.mode) && shown != Some(n.mode),
+            }),
+            NoiseMode::NoiseCancelling { level: None }
+            | NoiseMode::Off
+            | NoiseMode::Transparency
+            | NoiseMode::Adaptive => None,
+        })
+        .collect();
+    Levels { chips, enabled }
+}
+
+/// "Still on Balanced" words of a preset; a preset the model does not list by its id.
+fn preset_words(p: OppoEqPreset) -> String {
+    match (eq_label(p), p) {
+        (Some(label), _) => label.to_owned(),
+        (None, OppoEqPreset::Unknown(id)) => format!("preset {id}"),
+        (
+            None,
+            OppoEqPreset::Balanced
+            | OppoEqPreset::DeepBass
+            | OppoEqPreset::Vocal
+            | OppoEqPreset::ClearBass
+            | OppoEqPreset::Bass,
+        ) => "a preset this model does not list".to_owned(),
+    }
+}
+
+fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
+    let (s, name, brand) = (ctx.s, &ctx.name, ctx.brand);
+    let Reading::Value { value, .. } = r else {
+        return Control::Dash {
+            title: EQ_ROW,
+            line: no_value_line(s, r),
+        };
+    };
+    let enabled = ctx.free && can_write(s, r);
+    let shown = *value.shown();
+    let asked = match value {
+        WriteState::Pending { requested, .. } => Some(*requested),
+        WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => None,
+    };
+    let chips = ctx
+        .model
+        .eq_presets
+        .iter()
+        .filter_map(|(p, _)| {
+            Some(Chip {
+                value: *p,
+                label: eq_label(*p)?,
+                on: *p == shown,
+                pending: asked == Some(*p) && *p != shown,
+            })
+        })
+        .collect();
+    let unknown = match shown {
+        OppoEqPreset::Unknown(id) => Some(format!(
+            "The earbuds use preset {id}, which is not in this model's list (a custom EQ set in the {brand} app). No option is selected."
+        )),
+        OppoEqPreset::Balanced
+        | OppoEqPreset::DeepBass
+        | OppoEqPreset::Vocal
+        | OppoEqPreset::ClearBass
+        | OppoEqPreset::Bass => None,
+    };
+    let (line, retry) = match value {
+        WriteState::Pending { .. } => (
+            WriteLine::Waiting(format!("Waiting for {name} to confirm\u{2026}")),
+            None,
+        ),
+        WriteState::NotConfirmed { requested, .. } => (
+            WriteLine::NotConfirmed {
+                text: format!(
+                    "{name} did not confirm the change. Still {}.",
+                    preset_words(shown)
+                ),
+            },
+            enabled.then_some(Setting::Oppo(OppoSetting::EqPreset(*requested))),
+        ),
+        WriteState::Confirmed(_) => (
+            refusal(s, ctx.writes, |o| matches!(o, OppoSetting::EqPreset(_)))
+                .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+            None,
+        ),
+    };
+    Control::Eq(EqChips {
+        chips,
+        enabled,
+        unknown,
+        line,
+        retry,
+    })
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
+fn switch_control(
+    ctx: &Ctx<'_>,
+    (feature, title, sub): (Feature, &'static str, Option<&'static str>),
+    r: &Reading<WriteState<bool>>,
+) -> Control {
+    let (s, name) = (ctx.s, &ctx.name);
+    let Reading::Value { value, .. } = r else {
+        return Control::Dash {
+            title,
+            line: no_value_line(s, r),
+        };
+    };
+    let on = *value.shown();
+    if !dc_api::oppo::changes_switch(ctx.model, feature) {
+        return match read_only_line(feature, ctx.brand) {
+            Some(line) => Control::ReadOnly {
+                title,
+                line: Some(line),
+                value: on_off_title(on).to_owned(),
+            },
+            // `page_covers` draws no model with a read-only switch the mock does not word.
+            None => Control::Dash {
+                title,
+                line: no_value_line(s, r),
+            },
+        };
+    }
+    let enabled = ctx.free && can_write(s, r);
+    let (line, retry) = match value {
+        WriteState::Pending { .. } => (
+            WriteLine::Waiting(format!("Waiting for {name} to confirm\u{2026}")),
+            None,
+        ),
+        WriteState::NotConfirmed { requested, .. } => (
+            WriteLine::NotConfirmed {
+                text: format!("{name} did not confirm the change. Still {}.", on_off(on)),
+            },
+            enabled.then_some(Setting::Oppo(OppoSetting::Switch(feature, *requested))),
+        ),
+        WriteState::Confirmed(_) => (
+            refusal(
+                s,
+                ctx.writes,
+                |o| matches!(o, OppoSetting::Switch(f, _) if *f == feature),
+            )
+            .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+            None,
+        ),
+    };
+    Control::Switch(SwitchRow {
+        feature,
+        title,
+        sub,
+        on,
+        pending: waits(r),
+        enabled,
+        line,
+        retry,
+    })
+}
+
+#[cfg(test)]
+mod tests;

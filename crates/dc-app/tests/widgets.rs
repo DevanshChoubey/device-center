@@ -1489,7 +1489,7 @@ use dc_app::paint::svg::Art;
 use dc_app::theme::effect;
 use dc_app::view::device::{BatteryView, Level};
 use dc_app::view::labels::{
-    AmbientPending, AmbientView, ModeBlock, ModeButton, ModeStatus, mode_label,
+    AmbientPending, AmbientView, Face, ModeBlock, ModeButton, ModeStatus, mode_label,
 };
 use dc_app::view::nav::{NavItem, NavSub, RingColor, RingView};
 use dc_app::widgets::badge::badge;
@@ -1566,6 +1566,7 @@ fn mode_button(mode: ListeningMode, on: bool, pending: bool, enabled: bool) -> M
     ModeButton {
         mode,
         label: mode_label(mode),
+        face: Face::Mode,
         on,
         pending,
         enabled,

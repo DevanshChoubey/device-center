@@ -189,8 +189,8 @@ fn cycle_rows(
 }
 
 /// The chip picker under a row (`.f-pick`, design/mock/index.html:554-555): the chips from the
-/// left, each named for the screen reader. Returns the chip clicked.
-fn pick<V>(
+/// left, each named for the screen reader. Returns the chip clicked. Shared with the OPPO page.
+pub(crate) fn pick<V>(
     ui: &mut Ui,
     items: &[Chip<V>],
     names: &[String],
@@ -234,7 +234,7 @@ fn pick<V>(
 }
 
 /// A plain status line inside the card (`.status-line`).
-fn note_line(ui: &mut Ui, text: &str, pal: &Palette) {
+pub(crate) fn note_line(ui: &mut Ui, text: &str, pal: &Palette) {
     let line = StatusLine {
         text,
         error: false,
@@ -247,7 +247,7 @@ fn note_line(ui: &mut Ui, text: &str, pal: &Palette) {
 
 /// The line about a write inside the card (`fmsg`): waiting, not confirmed with "Try again", or
 /// refused. Returns what "Try again" sends when it was clicked.
-fn write_line(
+pub(crate) fn write_line(
     ui: &mut Ui,
     line: &WriteLine,
     retry: Option<&Setting>,

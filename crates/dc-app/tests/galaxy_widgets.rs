@@ -16,7 +16,7 @@ use dc_app::paint::svg::Svgs;
 use dc_app::theme::color::{Mix, mix};
 use dc_app::theme::fonts;
 use dc_app::theme::tokens::{GALAXY_TONE, Material, Palette, ThemeMode, palette};
-use dc_app::view::labels::{ModeBlock, ModeButton, ModeStatus};
+use dc_app::view::labels::{Face, ModeBlock, ModeButton, ModeStatus};
 use dc_app::widgets::chips::{ChipSpec, chips};
 use dc_app::widgets::modes::{ModesOutcome, modes, modes_galaxy};
 use dc_app::widgets::seg::{GalaxySeg, seg_galaxy};
@@ -329,6 +329,7 @@ fn block(pending_enabled: bool) -> ModeBlock {
     let button = |mode, label, pending| ModeButton {
         mode,
         label,
+        face: Face::Mode,
         on: false,
         pending,
         enabled: pending && pending_enabled,
