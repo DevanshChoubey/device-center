@@ -538,12 +538,11 @@ G123/G124 lines; values from an earlier link reuse G40 (h)'s banner.
 **Built (2026-12-16).** `view::oppo` and `screens::oppo`, matching the page point to point, with one difference: in
 `oppo-unrec` the segments are off, because dc-api refuses a change from a value the earbuds did not report (`StateUnknown`).
 
-## OnePlus and Realme settings: the other models (drawn at the owner's request 2026-12-16, for approval, G105)
+## OnePlus and Realme settings: the other models (drawn at the owner's request 2026-12-16, approved by the owner 2026-12-16, "Approved as drawn", G105)
 
 The owner asked for the Nord Buds 4 Pro, the Buds 4 and the Realme models too ("please fix Nord Buds 4 Pro, Buds 4 and the
 Realme models as well"). The same page, with only the rows each model's row of `crates/dc-protocol/src/oppo/models.rs` adds.
-Drawn and built together in one pull request; **the new rows and copy below are not yet approved** and are there for the owner
-to approve or change.
+Drawn and built together in one pull request; the new rows and copy below were approved as drawn by the owner on 2026-12-16.
 - **Adaptive** (Buds 4, `NOISE_BUDS4`): a fourth segment after Noise Cancelling, with a new icon `I.adaptive` (a ring, half
   filled). Its status words are "Adaptive". No level row while it is on.
 - **Noise cancelling without levels** (Buds Wireless 3): "Noise cancelling", and no level row.

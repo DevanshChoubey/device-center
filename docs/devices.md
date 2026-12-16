@@ -67,14 +67,14 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; controls in `dcx`, the app lists the device |
 | Earbuds | Soundcore | Liberty 5 Pro | — | — | — | | | recognised only: it uses a newer Soundcore protocol ([soundcore-id-audit.md](soundcore-id-audit.md)) |
-| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
-| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Bose | QuietComfort Earbuds II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
 | Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
-| Earbuds | Google | Pixel Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
+| Earbuds | Google | Pixel Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported, or not
 available on that system (the row says why)

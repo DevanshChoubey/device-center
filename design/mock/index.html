@@ -1794,7 +1794,7 @@ function opNoise(d, lock) {
 const opRO = (title, value, why) => fr(title, why, `<span class="row-value">${value}</span>`);
 const opTog = (d, k, title, sub, lock) => [fr(title, sub, (() => { const v = fval(k, OP_DEF[k]), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: lock && !v.wait }); })()),
   fmsg(k, OP_DEF[k], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
-/* ---------- 5d. The other OnePlus and Realme models, drawn at the owner's request 2026-12-16 (G105, for approval in PR 209) ----------
+/* ---------- 5d. The other OnePlus and Realme models, drawn at the owner's request 2026-12-16 (G105), approved by the owner 2026-12-16 ----------
    Each model's rows are its row of crates/dc-protocol/src/oppo/models.rs: the Buds 4 add an Adaptive segment (its own icon,
    I.adaptive), a bass level from -5 to +5 that moves only while dynamic bass is on (dc-api refuses a level otherwise), game mode
    and high-res audio (read only on every model: guard/lists.rs). The Realme models add the Deep bass and Clear bass presets,
@@ -2035,7 +2035,7 @@ const SCENES = {
     "oppo-eq-unknown": ["Preset not in the model's list", { ...OP, f: { op: "eq-unknown" } }], "oppo-reading": ["Not read yet", { ...OP, f: { op: "reading" } }],
     "oppo-noanswer": ["No answer", { ...OP, f: { op: "noanswer" } }], "oppo-busy": ["Another app holds the channel", { ...OP, f: { op: "busy" } }], "oppo-bad": ["Value not readable", { ...OP, f: { op: "bad" } }],
     "oppo-earlier": ["Values from an earlier link", { ...OP, f: { op: "earlier" } }], "oppo-nc": ["Not connected", { ...OP, f: { "conn.oppo": "down" } }] },
-  "OnePlus and Realme, the other models (G105, for approval)": { "oppo-buds4": ["Buds 4: Adaptive, bass level, game mode", { ...OP, f: { "op.model": "buds4" } }],
+  "OnePlus and Realme, the other models (approved, G105)": { "oppo-buds4": ["Buds 4: Adaptive, bass level, game mode", { ...OP, f: { "op.model": "buds4" } }],
     "oppo-buds4-adaptive-wait": ["Buds 4: Adaptive waiting", { ...OP, f: { "op.model": "buds4", "op.nc": "nc-auto>adaptive" } }],
     "oppo-buds4-adaptive": ["Buds 4: Adaptive on", { ...OP, f: { "op.model": "buds4", "op.nc": "adaptive" } }],
     "oppo-buds4-bass-wait": ["Buds 4: bass level waiting", { ...OP, f: { "op.model": "buds4", "op.bass": "2>4" } }],
