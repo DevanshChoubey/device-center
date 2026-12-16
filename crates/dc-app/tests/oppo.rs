@@ -1,12 +1,11 @@
 //! OPPO-family devices through the app's pages.
 //!
-//! A Realme Buds Air 7: dc-api reads, writes and confirms its settings and the `dcx` CLI shows the
-//! confirmation, but the approved page draws only a model each of whose settings it has a row for,
-//! so the app lists it with what the session read and no control, and the device page says to use
-//! the `dcx` CLI. Its session is `fixtures/oppo_air7_init_derived.txt`, a copy of
+//! A Realme Buds Air 7: its page has its settings as the session read them (the rows drawn for the
+//! Realme models at the owner's request on 2026-12-16, G105). Its session is
+//! `fixtures/oppo_air7_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/oppo_air7_init_derived.txt` (derived-upstream, opoBudsSocket.js,
-//! c7d169b; levels 72, 65 and 40 are synthetic inputs named in its header). The notice is the
-//! Galaxy Buds Pro's sentence.
+//! c7d169b; levels 72, 65 and 40 and the settings are synthetic inputs named in its header: noise
+//! cancelling high, EQ deep bass, game mode off and the other switches on).
 //!
 //! A `OnePlus` Nord Buds 4: the settings page of the approved mock (design/mock/index.html
 //! `pageOppo`, approved by the owner on 2026-12-16 as drawn in a8fd67f; gap G105). Its sessions
@@ -24,6 +23,9 @@ use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only page says in place of the settings.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
+/// Why dual connection is read only, on a Realme page.
+const REALME_DUAL_LINE: &str =
+    "Read only: changing it can disconnect your other device. Change it in the Realme app.";
 
 fn air7() -> Rig {
     let mut rig = Rig::new(
@@ -36,13 +38,30 @@ fn air7() -> Rig {
 }
 
 #[test]
-fn oppo_device_listed_with_cli_notice() {
+fn buds_air_7_page_has_its_settings() {
     let mut rig = air7();
     rig.show(Screen::Home);
     assert!(rig.has("Studio Cans"), "the device is listed");
     rig.show(Screen::Device);
     assert!(rig.has("Studio Cans"));
-    assert!(rig.has(NOTICE), "the notice");
+    assert!(!rig.has(NOTICE), "the settings in place of the notice");
+    assert_eq!(
+        rig.drawn_mode_status(),
+        line("Noise cancelling, high \u{b7} confirmed by the device")
+    );
+    assert_eq!(rig.selected("High"), Some(true));
+    assert_eq!(rig.selected("Deep bass"), Some(true));
+    assert_eq!(rig.selected("Clear bass"), Some(false));
+    assert!(!rig.switch_on("Game mode"));
+    for on in [
+        "In-ear detection",
+        "Spatial audio",
+        "Wind noise reduction",
+        "Auto answer",
+    ] {
+        assert!(rig.switch_on(on), "{on}");
+    }
+    assert!(rig.has(REALME_DUAL_LINE));
     assert!(rig.has("Realme Buds Air 7"), "the model, with its brand");
     // the battery the session read: the init levels 72, 65 and 40, then the fixture's push at
     // 900 ms (left 71); the app draws the number and the percent sign as two texts
@@ -56,8 +75,7 @@ fn oppo_device_listed_with_cli_notice() {
     for text in ["Listening mode", "Equalizer", "DSEE", "Speak-to-Chat"] {
         assert!(!rig.has(text), "{text} is on the page");
     }
-    assert!(rig.drawn_switches().is_empty(), "no switch");
-    assert_eq!(rig.sliders().len(), 0, "no slider");
+    assert_eq!(rig.sliders().len(), 0, "no bass level");
 }
 
 fn nord(fixture: &str) -> Rig {
@@ -132,7 +150,11 @@ fn nord_buds_4_transparency_waits_for_the_earbuds() {
         rig.drawn_mode_status(),
         line("Waiting for Trail Buds to confirm Transparency\u{2026}")
     );
-    assert_eq!(rig.selected("Noise Cancelling"), Some(true), "not before it confirms");
+    assert_eq!(
+        rig.selected("Noise Cancelling"),
+        Some(true),
+        "not before it confirms"
+    );
     assert!(rig.disabled("Vocal"), "one write at a time");
     rig.at("14:28:02");
     assert!(!rig.core().write_pending(id));

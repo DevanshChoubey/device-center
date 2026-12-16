@@ -7,11 +7,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
-- A OnePlus Nord Buds 4's device page has its settings (G105, the mock approved on 2026-12-16):
-  noise control (Off, Transparency, Noise Cancelling with Auto, Low, Mid and High), the EQ
-  preset, spatial audio and in-ear detection; dynamic bass and dual connection are shown read
-  only, with why. Each change waits for the earbuds to confirm it, one at a time. The other
-  OnePlus and Realme models keep their settings in `dcx`. Not checked on a real device.
+- OnePlus and Realme earbuds have their settings on their device page (G105): noise control
+  (with the noise cancelling levels, and Adaptive on the Buds 4), the EQ preset, the bass level
+  where the model has one, and the model's switches (spatial audio, dynamic bass, in-ear
+  detection, game mode, wind noise reduction, vocal enhancement, auto answer). Dual connection,
+  high-res audio and the Nord Buds 4's dynamic bass are shown read only, with why; the Buds
+  Wireless 3's settings are all shown read only. Each change waits for the earbuds to confirm
+  it, one at a time. Not checked on a real device.
 
 ## 0.1.13
 

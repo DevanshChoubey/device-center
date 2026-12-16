@@ -535,10 +535,34 @@ G123/G124 lines; values from an earlier link reuse G40 (h)'s banner.
 - Read-only rows: "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus
   app." and "Read only: changing it can disconnect your other device. Change it in the OnePlus app."
 
+**Built (2026-12-16).** `view::oppo` and `screens::oppo`, matching the page point to point, with one difference: in
+`oppo-unrec` the segments are off, because dc-api refuses a change from a value the earbuds did not report (`StateUnknown`).
+
+## OnePlus and Realme settings: the other models (drawn at the owner's request 2026-12-16, for approval, G105)
+
+The owner asked for the Nord Buds 4 Pro, the Buds 4 and the Realme models too ("please fix Nord Buds 4 Pro, Buds 4 and the
+Realme models as well"). The same page, with only the rows each model's row of `crates/dc-protocol/src/oppo/models.rs` adds.
+Drawn and built together in one pull request; **the new rows and copy below are not yet approved** and are there for the owner
+to approve or change.
+- **Adaptive** (Buds 4, `NOISE_BUDS4`): a fourth segment after Noise Cancelling, with a new icon `I.adaptive` (a ring, half
+  filled). Its status words are "Adaptive". No level row while it is on.
+- **Noise cancelling without levels** (Buds Wireless 3): "Noise cancelling", and no level row.
+- **Presets** Deep bass and Clear bass (Realme, `PRESETS_REALME`).
+- **Bass level** (Buds 4 and Buds Wireless 3): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
+  -5 to +5 under the EQ preset. dc-api refuses a level while dynamic bass is not confirmed on, so the slider is off then, with
+  "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other.
+- **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games", Wind noise reduction and Auto answer
+  (Controls), each as the Nord Buds 4's switches. **High-res audio read only** on every model, with the guard's reason:
+  "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
+  is read only on every model; "{brand}" is OnePlus or Realme.
+- **Buds Wireless 3:** this app only reads them (`guard/lists.rs`), so their page has each value as a row and no control, and
+  the footnote "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change
+  them in the Realme app."
+
+States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adaptive`, `oppo-buds4-bass-wait`, `oppo-buds4-nodyn`,
+`oppo-air7`, `oppo-w3`; the other states are the Nord Buds 4's.
+
 **Left open for the owner.**
-- Realme and other OPPO-family models: a model with a **bass level** (Realme rows) would add a slider under EQ preset, and a
-  model with **game mode** a switch under Controls. Not drawn until a page for such a model is wanted.
-- Nord Buds 4 Pro: same page, plus high-res audio read only; dynamic bass is a switch there.
 - The tray popover and Home card show no listening-mode buttons for this device yet (as for Walk Buds). Whether the tray should
   offer Off / Transparency / Noise Cancelling for it is a separate decision.
 - Whether the OPPO session really takes one write at a time (assumed from the Sony touch page) must be checked when the screen is

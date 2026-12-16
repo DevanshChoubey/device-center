@@ -26,6 +26,8 @@ pub enum Icon {
     Ambient,
     /// `assets/icons/wind.svg`.
     Wind,
+    /// `assets/icons/adaptive.svg`.
+    Adaptive,
     /// `assets/icons/off.svg`.
     Off,
     /// `assets/icons/bolt.svg`.
@@ -85,13 +87,14 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon, in the mock's order.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::Chev,
         Self::Back,
         Self::Home,
         Self::Nc,
         Self::Ambient,
         Self::Wind,
+        Self::Adaptive,
         Self::Off,
         Self::Bolt,
         Self::Warn,
@@ -130,6 +133,7 @@ impl Icon {
             Self::Nc => include_str!("../../assets/icons/nc.svg"),
             Self::Ambient => include_str!("../../assets/icons/ambient.svg"),
             Self::Wind => include_str!("../../assets/icons/wind.svg"),
+            Self::Adaptive => include_str!("../../assets/icons/adaptive.svg"),
             Self::Off => include_str!("../../assets/icons/off.svg"),
             Self::Bolt => include_str!("../../assets/icons/bolt.svg"),
             Self::Warn => include_str!("../../assets/icons/warn.svg"),

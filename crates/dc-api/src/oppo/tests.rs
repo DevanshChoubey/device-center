@@ -134,14 +134,44 @@ fn a_switch_on_the_read_only_list_is_not_changed() {
     let nord = model_by_label(dc_core::Brand::OnePlus, "Nord Buds 4").unwrap();
     assert!(changes_switch(nord, Feature::InEarDetection));
     assert!(changes_switch(nord, Feature::SpatialAudio));
-    assert!(!changes_switch(nord, Feature::DynamicBass), "read only on the Nord Buds 4");
-    assert!(!changes_switch(nord, Feature::DualConnection), "read only everywhere");
+    assert!(
+        !changes_switch(nord, Feature::DynamicBass),
+        "read only on the Nord Buds 4"
+    );
+    assert!(
+        !changes_switch(nord, Feature::DualConnection),
+        "read only everywhere"
+    );
     assert!(!changes_switch(nord, Feature::GameMode), "not on the model");
     let pro = model_by_label(dc_core::Brand::OnePlus, "Nord Buds 4 Pro").unwrap();
     assert!(changes_switch(pro, Feature::DynamicBass));
     assert!(!changes_switch(pro, Feature::HighRes));
     let w3 = model_by_label(dc_core::Brand::Realme, "Buds Wireless 3").unwrap();
-    assert!(!changes_switch(w3, Feature::SpatialAudio), "the model only reads");
+    assert!(
+        !changes_switch(w3, Feature::SpatialAudio),
+        "the model only reads"
+    );
+}
+
+// derived-doc: as above; the Buds Wireless 3 row of `OFF` names every setting of the model.
+#[test]
+fn every_change_of_a_read_only_model_is_off() {
+    let model = |brand, name| model_by_label(brand, name).unwrap();
+    let w3 = model(dc_core::Brand::Realme, "Buds Wireless 3");
+    assert!(reads_only(w3));
+    assert!(!changes(w3, OppoSetting::EqPreset(OppoEqPreset::Vocal)));
+    assert!(!changes(w3, OppoSetting::BassLevel(1)));
+    let buds4 = model(dc_core::Brand::OnePlus, "Buds 4");
+    assert!(!reads_only(buds4));
+    let adaptive = OppoSetting::NoiseControl(NoiseMode::Adaptive);
+    assert!(changes(buds4, adaptive));
+    assert!(changes(buds4, OppoSetting::BassLevel(2)));
+    assert!(changes(buds4, OppoSetting::EqPreset(OppoEqPreset::Bass)));
+    let deep = OppoSetting::EqPreset(OppoEqPreset::DeepBass);
+    assert!(!changes(buds4, deep), "not in the model's list");
+    let nord = model(dc_core::Brand::OnePlus, "Nord Buds 4");
+    assert!(!changes(nord, OppoSetting::BassLevel(0)), "no bass level");
+    assert!(!changes(nord, adaptive));
 }
 
 #[test]

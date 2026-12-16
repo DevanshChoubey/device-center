@@ -246,6 +246,12 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   "Noise control: unrecognised value (0x…)", record the value with `dcx status <id>`: the noise
   report's width is not in the source. (7) Disconnect: every row says "Not connected", with
   "Changes are off while not connected."
+- **W-21 Other OnePlus and Realme settings** (G105; `pending`, **needs one of the models**: Buds 4,
+  Nord Buds 4 Pro, Buds Air 7, Air 7 Pro, Air 8, Wireless 3 or Wireless 5 ANC). As W-20, with
+  the model's own rows: Adaptive (Buds 4) confirms and is what the OnePlus app calls it; the
+  bass level is off until dynamic bass is on, then a level let go is confirmed and audible; each
+  Realme preset and switch confirms. On the Buds Wireless 3 the page shows values only, and
+  they match the Realme app. Record the model, the firmware and `dcx status <id>`.
 
 ### macOS (Apple silicon, macOS 11 or later)
 

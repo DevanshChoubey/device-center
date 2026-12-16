@@ -6,7 +6,7 @@
 //! A5). The hero, the link banner, More and Forget are drawn by `screens::headphones` around this.
 
 use dc_api::{DeviceSnapshot, Setting};
-use egui::{Color32, Ui};
+use egui::{Color32, Frame, Margin, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
@@ -17,17 +17,22 @@ use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
 use crate::view::oppo::{
-    CONTROLS_GROUP, Control, EQ_ROW, EqChips, Groups, LEVEL_ROW, Levels, NOISE_GROUP, Noise,
-    NoiseStrip, OppoPage, READING_NOTE, SETTINGS_GROUP, SOUND_GROUP, Skeleton, SwitchRow, page,
+    BASS_RANGE, BASS_ROW, BassRow, CONTROLS_GROUP, Control, EQ_ROW, EqChips, Groups, LEVEL_ROW,
+    Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage, READING_NOTE, SETTINGS_GROUP, SOUND_GROUP,
+    Skeleton, SwitchRow, bass_words, page,
 };
 use crate::view::time::Now;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
+use crate::widgets::slider::{RangeOutcome, range};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// The dash of a row with no value (`fdash`).
 const DASH: &str = "\u{2014}";
+
+/// The slider's padding in its row (`.slider-row`: 16 px at the sides).
+const SLIDER_PAD: Margin = Margin::symmetric(16, 6);
 
 fn spec<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> RowSpec<'a> {
     RowSpec {
@@ -80,7 +85,9 @@ pub fn show(
 /// `oppo-reading`: the strip and each row's value are skeletons; changes are off.
 fn reading(ui: &mut Ui, skeleton: &Skeleton, svgs: &mut Svgs, pal: &Palette) {
     group_title(ui, NOISE_GROUP, pal);
-    group(ui, pal, |ui| modes_loading(ui, skeleton.segments, false, pal));
+    group(ui, pal, |ui| {
+        modes_loading(ui, skeleton.segments, false, pal)
+    });
     for (title, rows) in [
         (SOUND_GROUP, &skeleton.sound),
         (CONTROLS_GROUP, &skeleton.controls),
@@ -120,7 +127,20 @@ fn groups_of(
     group(ui, pal, |ui| match &groups.noise {
         Noise::Strip(strip) => write = noise(ui, device, strip, tone, svgs, pal),
         Noise::Dash(line) => {
-            row(ui, svgs, &spec(NOISE_GROUP, Some(line.as_str()), Some(DASH)), pal);
+            row(
+                ui,
+                svgs,
+                &spec(NOISE_GROUP, Some(line.as_str()), Some(DASH)),
+                pal,
+            );
+        }
+        Noise::Value(value) => {
+            row(
+                ui,
+                svgs,
+                &spec(NOISE_GROUP, None, Some(value.as_str())),
+                pal,
+            );
         }
     });
     for (title, controls) in [
@@ -139,7 +159,7 @@ fn groups_of(
             }
         });
     }
-    footnote_of(ui, groups.note, pal);
+    footnote_of(ui, &groups.note, pal);
     write
 }
 
@@ -188,9 +208,15 @@ fn control(
 ) -> Option<Setting> {
     match c {
         Control::Eq(eq) => eq_rows(ui, eq, tone, svgs, pal),
+        Control::Bass(bass) => bass_rows(ui, bass, svgs, pal),
         Control::Switch(s) => switch_rows(ui, s, svgs, pal),
         Control::ReadOnly { title, line, value } => {
-            row(ui, svgs, &spec(title, Some(line.as_str()), Some(*value)), pal);
+            row(
+                ui,
+                svgs,
+                &spec(title, line.as_deref(), Some(value.as_str())),
+                pal,
+            );
             None
         }
         Control::Dash { title, line } => {
@@ -217,6 +243,30 @@ fn eq_rows(
         write = Some(retry);
     }
     write
+}
+
+/// The bass level: its row with the confirmed level, the slider, and the lines under it. The
+/// write is made when the slider is let go, never mid-drag.
+fn bass_rows(ui: &mut Ui, bass: &BassRow, svgs: &mut Svgs, pal: &Palette) -> Option<Setting> {
+    let words = bass_words(bass.level);
+    row(ui, svgs, &spec(BASS_ROW, bass.note, Some(&words)), pal);
+    let mut write = match bass_slider(ui, bass, pal) {
+        RangeOutcome::Released(level) => bass.write(level),
+        RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,
+    };
+    if let Some(retry) = write_line(ui, &bass.line, bass.retry.as_ref(), pal) {
+        write = Some(retry);
+    }
+    write
+}
+
+fn bass_slider(ui: &mut Ui, bass: &BassRow, pal: &Palette) -> RangeOutcome {
+    let (min, max) = BASS_RANGE;
+    let (level, enabled) = (bass.level, bass.enabled);
+    Frame::new()
+        .inner_margin(SLIDER_PAD)
+        .show(ui, |ui| range(ui, level, min, max, false, enabled, pal))
+        .inner
 }
 
 fn switch_rows(ui: &mut Ui, s: &SwitchRow, svgs: &mut Svgs, pal: &Palette) -> Option<Setting> {

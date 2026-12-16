@@ -30,8 +30,8 @@ use crate::view::device::{
     model_label, settings_notice,
 };
 use crate::view::headphones::{
-    DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, footnote as footnote_text, hero_is_off,
-    about_more_rows, hero_tone, link_banner, more_rows, offers_disconnect, touch_more_rows,
+    DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, about_more_rows, footnote as footnote_text,
+    hero_is_off, hero_tone, link_banner, more_rows, offers_disconnect, touch_more_rows,
 };
 use crate::view::labels::{ModeView, mode_block};
 use crate::view::loading::{

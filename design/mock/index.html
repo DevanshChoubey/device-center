@@ -728,6 +728,7 @@ const I = {
   nc: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="9"/><circle cx="13" cy="13" r="4.5" fill="currentColor" stroke="none"/></svg>',
   ambient: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="3.2"/><path d="M7.5 7.5a7.8 7.8 0 0 0 0 11M18.5 7.5a7.8 7.8 0 0 1 0 11M4.3 4.3a12.3 12.3 0 0 0 0 17.4M21.7 4.3a12.3 12.3 0 0 1 0 17.4"/></svg>',
   wind: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.5 9.5h12a3 3 0 1 0-3-3"/><path d="M3.5 14h17a3.2 3.2 0 1 1-3.2 3.2"/><path d="M3.5 18.5h8a2.4 2.4 0 1 1-2.4 2.4"/></svg>',
+  adaptive: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="9"/><path d="M13 8.5a4.5 4.5 0 0 0 0 9z" fill="currentColor" stroke="none"/><path d="M13 8.5a4.5 4.5 0 0 1 0 9"/></svg>',
   off: '<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="13" cy="13" r="9"/><path d="M7.5 18.5 18.5 7.5"/></svg>',
   bolt: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>',
   warn: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 3 2.5 16.5h15z"/><path d="M10 8v4M10 14.3v.2"/></svg>',
@@ -1793,7 +1794,69 @@ function opNoise(d, lock) {
 const opRO = (title, value, why) => fr(title, why, `<span class="row-value">${value}</span>`);
 const opTog = (d, k, title, sub, lock) => [fr(title, sub, (() => { const v = fval(k, OP_DEF[k]), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: lock && !v.wait }); })()),
   fmsg(k, OP_DEF[k], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
+/* ---------- 5d. The other OnePlus and Realme models, drawn at the owner's request 2026-12-16 (G105, for approval in PR 209) ----------
+   Each model's rows are its row of crates/dc-protocol/src/oppo/models.rs: the Buds 4 add an Adaptive segment (its own icon,
+   I.adaptive), a bass level from -5 to +5 that moves only while dynamic bass is on (dc-api refuses a level otherwise), game mode
+   and high-res audio (read only on every model: guard/lists.rs). The Realme models add the Deep bass and Clear bass presets,
+   vocal enhancement, wind noise reduction and auto answer. The Buds Wireless 3 are only read (guard/lists.rs): each value as a
+   row, no control, and one footnote. The states (waiting, not confirmed, reading, not connected) are the Nord Buds 4's. */
+const RO_HIRES = b => `Read only: changing it drops the connection or is refused by the earbuds. Change it in the ${b} app.`;
+const RO_DUAL = b => `Read only: changing it can disconnect your other device. Change it in the ${b} app.`;
+const OP_MODELS = {
+  buds4: { model: "OnePlus Buds 4", brand: "OnePlus", adaptive: true, eq: ["Balanced", "Vocal", "Bass"], bass: true,
+    sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES]],
+    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["op.game", "Game mode", "Less audio delay, for games"], ["ro", "Dual connection", "On", RO_DUAL]] },
+  air7: { model: "Realme Buds Air 7", brand: "Realme", eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
+    sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES], ["op.vocal", "Vocal enhancement"]],
+    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["op.game", "Game mode", "Less audio delay, for games"], ["op.wind", "Wind noise reduction"], ["op.answer", "Auto answer"], ["ro", "Dual connection", "On", RO_DUAL]] },
+  w3: { model: "Realme Buds Wireless 3", brand: "Realme", readOnly: true }
+};
+const OP_MORE_DEF = { "op.dyn": "on", "op.game": "off", "op.vocal": "off", "op.wind": "on", "op.answer": "off", "op.bass": "2" };
+const opBassWords = v => Number(v) > 0 ? `+${v}` : `${v}`;
+function opBass(d, lock) {
+  const v = fval("op.bass", OP_MORE_DEF["op.bass"]), dyn = fval("op.dyn", OP_MORE_DEF["op.dyn"]).now === "on";
+  return [fr("Bass level", dyn ? "" : "Turn on Dynamic bass to change the level.", `<span class="row-value">${opBassWords(v.now)}</span>`),
+    `<div class="slider-row"><input type="range" min="-5" max="5" value="${v.now}" aria-label="Bass level" ${dyn && !lock ? "" : "disabled"}></div>`,
+    v.wait ? fwait(`Waiting for ${d.name} to confirm ${opBassWords(v.wait)}…`) : v.bad ? ferr(`${d.name} did not confirm the change. Still ${opBassWords(v.now)}.`, fto("op.bass", v.now, v.bad)) : ""];
+}
+function pageOppoMore(d0, m) {
+  const d = { ...d0, model: m.model, brand: m.brand }, live = isLiveish(d);
+  const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
+    <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  if (!live) return `${hero(d)}${linkBanner(d)}${fgrp("Settings", ["Noise control", "EQ preset", "Bass level"].map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
+  if (m.readOnly) {
+    const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`);
+    return `${hero(d)}${linkBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling")])}
+      ${fgrp("Sound", [val("EQ preset", "Deep bass"), val("Bass level", "+2"), val("Spatial audio", "Off"), val("Dynamic bass", "On")])}
+      ${fgrp("Controls", [val("Game mode", "Off")], `Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change them in the ${m.brand} app.`)}${tail}`;
+  }
+  const lock = opWaiting() || ["op.dyn", "op.game", "op.vocal", "op.wind", "op.answer", "op.bass"].some(k => fval(k, OP_MORE_DEF[k]).wait);
+  const def = k => OP_DEF[k] ?? OP_MORE_DEF[k];
+  const tog = ([k, title, a, b]) => k === "ro" ? opRO(title, a, b(m.brand)) : [fr(title, a || "", (() => { const v = fval(k, def(k)), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: lock && !v.wait }); })()),
+    fmsg(k, def(k), `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
+  const eq = fval("op.eq", m.eq[0]);
+  const eqRows = [`<div class="row noicon side"><span class="row-main"><span class="row-title">EQ preset</span></span></div><div class="f-pick"><span class="chips">${m.eq.map(x => `<button class="chip ${eq.wait === x ? "pending" : ""}" aria-pressed="${x === eq.now}" ${x === eq.now ? "" : `data-fx="${fto("op.eq", eq.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`,
+    fmsg("op.eq", m.eq[0], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
+  /* The strip: the Nord Buds 4's, with Adaptive after Noise Cancelling where the model has it. */
+  const v = fval("op.nc", OP_DEF["op.nc"]), now = v.now, fam = opFam(now), waitFam = opFam(v.wait);
+  const segs = [["off", I.off, "Off"], ["transparency", I.ambient, "Transparency"], ["nc", I.nc, "Noise Cancelling"], ...(m.adaptive ? [["adaptive", I.adaptive, "Adaptive"]] : [])];
+  const strip = segs.map(([k, icon, label]) => {
+    const target = k === "nc" ? (fam === "nc" ? now : "nc-auto") : k, on = fam === k, pend = waitFam === k && !on;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${label}" aria-label="${label}" aria-pressed="${on}" ${on || lock ? "disabled" : `data-fx="${fto("op.nc", v.now, target)}"`}>${pend ? '<span class="spin"></span>' : ""}${icon}<span>${label}</span></button>`;
+  }).join("");
+  const words = x => x === "adaptive" ? "Adaptive" : OP_NC[x];
+  const status = v.wait ? `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span></div>` : v.bad ? `<div class="mode-status err">${d.name} did not confirm ${words(v.bad)}. Still on ${words(v.now)}. ${fbtn("Try again", fto("op.nc", v.now, v.bad))}</div>` : `<div class="mode-status">${words(now)} · confirmed by the device</div>`;
+  const showLv = fam === "nc" || waitFam === "nc";
+  const levels = showLv ? `<div class="row noicon side"><span class="row-main"><span class="row-title">Noise cancelling level</span></span></div><div class="f-pick"><span class="chips">${OP_LEVELS.map(([k, l]) => `<button class="chip ${v.wait === k ? "pending" : ""}" aria-pressed="${k === now}" ${k === now ? "" : `data-fx="${fto("op.nc", v.now, k)}"`} ${lock ? "disabled" : ""}>${l}</button>`).join("")}</span></div>` : "";
+  const noise = `<div class="group-title">Noise control</div><div class="group"><div class="modes" style="--n:${segs.length}">${strip}</div>${status}${levels}</div>`;
+  return `${hero(d)}${linkBanner(d)}${noise}
+    ${fgrp("Sound", [...eqRows, ...(m.bass ? opBass(d, lock) : []), ...m.sound.flatMap(tog)])}
+    ${fgrp("Controls", m.controls.flatMap(tog), "Every setting shows what the earbuds last confirmed.")}
+    ${tail}`;
+}
 function pageOppo(d) {
+  const om = fv("op.model", "nord4");
+  if (OP_MODELS[om]) return pageOppoMore(d, OP_MODELS[om]);
   const st = fv("op"), live = isLiveish(d), why = ST_LINE[st], earlier = st === "earlier";
   const lock = opWaiting() || earlier;
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : ""; /* G40 (h), regular weight */
@@ -1972,6 +2035,13 @@ const SCENES = {
     "oppo-eq-unknown": ["Preset not in the model's list", { ...OP, f: { op: "eq-unknown" } }], "oppo-reading": ["Not read yet", { ...OP, f: { op: "reading" } }],
     "oppo-noanswer": ["No answer", { ...OP, f: { op: "noanswer" } }], "oppo-busy": ["Another app holds the channel", { ...OP, f: { op: "busy" } }], "oppo-bad": ["Value not readable", { ...OP, f: { op: "bad" } }],
     "oppo-earlier": ["Values from an earlier link", { ...OP, f: { op: "earlier" } }], "oppo-nc": ["Not connected", { ...OP, f: { "conn.oppo": "down" } }] },
+  "OnePlus and Realme, the other models (G105, for approval)": { "oppo-buds4": ["Buds 4: Adaptive, bass level, game mode", { ...OP, f: { "op.model": "buds4" } }],
+    "oppo-buds4-adaptive-wait": ["Buds 4: Adaptive waiting", { ...OP, f: { "op.model": "buds4", "op.nc": "nc-auto>adaptive" } }],
+    "oppo-buds4-adaptive": ["Buds 4: Adaptive on", { ...OP, f: { "op.model": "buds4", "op.nc": "adaptive" } }],
+    "oppo-buds4-bass-wait": ["Buds 4: bass level waiting", { ...OP, f: { "op.model": "buds4", "op.bass": "2>4" } }],
+    "oppo-buds4-nodyn": ["Buds 4: bass level needs dynamic bass", { ...OP, f: { "op.model": "buds4", "op.dyn": "off" } }],
+    "oppo-air7": ["Realme Buds Air 7: presets and switches", { ...OP, f: { "op.model": "air7", "op.nc": "nc-high", "op.eq": "Deep bass" } }],
+    "oppo-w3": ["Realme Buds Wireless 3: read only", { ...OP, f: { "op.model": "w3" } }] },
   "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
     .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-out-left", ["Left earbud out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "left" } }]], ["ear-out-both", ["Both earbuds out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "both" } }]], ["ear-idle", ["Earbud out, nothing playing", { ...G, sub: "f-ear", f: { ear: "idle" } }]], ["ear-toast-left", ["Notification: left earbud", { view: "home", f: { toast: "pausedleft" } }]], ["ear-toast-both", ["Notification: both earbuds", { view: "home", f: { toast: "pausedboth" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
   "Shortcuts and command line": { "keys": ["None set", SET], "keys-wait": ["Desktop is asking", { ...SET, f: { keys: "wait" } }], "keys-set": ["Set", { ...SET, f: { keys: "set" } }], "keys-refused": ["Desktop refused", { ...SET, f: { keys: "refused" } }], "keys-own": ["Windows and macOS: set one", { ...SET, f: { keys: "own" } }], "keys-record": ["Windows and macOS: press the keys", { ...SET, f: { keys: "record" } }], "keys-used": ["Keys already in use", { ...SET, f: { keys: "used" } }], "keys-os": ["Not offered by this desktop", { ...SET, f: { keys: "os" } }],

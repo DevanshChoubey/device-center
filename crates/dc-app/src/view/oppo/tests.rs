@@ -2,10 +2,13 @@
 //! `opTog`, `opRO`, `OP_NC`, `OP_LEVELS`, `OP_EQ`, `ST_LINE`; approved by the owner on 2026-12-16
 //! as drawn in a8fd67f), and each test names the mock state it checks. The Nord Buds 4's modes,
 //! presets and switches are derived-upstream (`spizganed/QuickBuds` models.json :140, 3f8e25c, as
-//! `dc_protocol::oppo::models` records them); its read-only switches are the guard's list
-//! (`docs/oppo-id-audit.md`).
+//! dc-protocol's `oppo::models` records them); its read-only switches are the guard's list
+//! (`docs/oppo-id-audit.md`). The other models' rows (`pageOppo` with `OP_MODELS`, drawn at the
+//! owner's request on 2026-12-16) are checked against dc-protocol's `oppo::models` the same way.
 
-use dc_api::oppo::{AncLevel, Feature, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting};
+use dc_api::oppo::{
+    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting, model_by_label,
+};
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting, SettingsSupport};
 use dc_core::{
     Brand, DeviceClass, DeviceId, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState,
@@ -24,6 +27,11 @@ const LOW: NoiseMode = NoiseMode::NoiseCancelling {
 const DYNAMIC_BASS_LINE: &str = "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.";
 const DUAL_LINE: &str =
     "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
+const REALME_DUAL_LINE: &str =
+    "Read only: changing it can disconnect your other device. Change it in the Realme app.";
+const HIRES_LINE: &str = "Read only: changing it drops the connection or is refused by the earbuds. Change it in the OnePlus app.";
+const BASS_NOTE: &str = "Turn on Dynamic bass to change the level.";
+const W3_NOTE: &str = "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change them in the Realme app.";
 
 fn live<T>(value: T) -> Reading<WriteState<T>> {
     Reading::Value {
@@ -51,6 +59,10 @@ fn not_confirmed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
         },
         freshness: live_at("2026-11-25T14:32:00Z"),
     }
+}
+
+fn not_read<T>() -> Reading<T> {
+    Reading::Error(ReadError::NotReadYet)
 }
 
 fn not_on_model<T>() -> Reading<T> {
@@ -91,6 +103,89 @@ fn trail() -> DeviceSnapshot {
     s
 }
 
+/// Every model of the table.
+fn table_models() -> Vec<&'static OppoModel> {
+    let mut models = Vec::new();
+    for brand in [Brand::OnePlus, Brand::Realme] {
+        for name in MODEL_NAMES {
+            models.extend(model_by_label(brand, name));
+        }
+    }
+    models
+}
+
+/// The labels of dc-protocol's `oppo::models` (derived-upstream, as that table records them).
+const MODEL_NAMES: [&str; 8] = [
+    "Buds Air 7",
+    "Buds Air 7 Pro",
+    "Buds Air 8",
+    "Buds Wireless 3",
+    "Buds Wireless 5 ANC",
+    "Buds 4",
+    "Nord Buds 4",
+    "Nord Buds 4 Pro",
+];
+
+/// A connected `model` called Trail Buds, with a value for each of its settings: its first noise
+/// mode (noise cancelling auto when it has it), its first preset, bass level +2, dynamic bass on
+/// and every other switch off.
+fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
+    let model = model_by_label(brand, label).expect("in the table");
+    let mut s = trail();
+    s.brand = Some(brand);
+    s.model = Some(label);
+    let switch = |f: Feature, on: bool| {
+        if model.has(f) {
+            live(on)
+        } else {
+            not_on_model()
+        }
+    };
+    let noise = model
+        .noise
+        .iter()
+        .map(|n| n.mode)
+        .find(|m| *m == AUTO)
+        .unwrap_or(model.noise[0].mode);
+    s.oppo = Some(OppoReadings {
+        noise_control: live(noise),
+        eq_preset: live(model.eq_presets[0].0),
+        bass_level: if model.bass_level {
+            live(2)
+        } else {
+            not_on_model()
+        },
+        in_ear_detection: switch(Feature::InEarDetection, true),
+        game_mode: switch(Feature::GameMode, false),
+        dual_connection: switch(Feature::DualConnection, true),
+        wind_noise: switch(Feature::WindNoise, false),
+        vocal_enhancement: switch(Feature::VocalEnhancement, false),
+        spatial_audio: switch(Feature::SpatialAudio, false),
+        high_res: switch(Feature::HighRes, false),
+        dynamic_bass: switch(Feature::DynamicBass, true),
+        auto_answer: switch(Feature::AutoAnswer, false),
+    });
+    s
+}
+
+fn bass(g: &Groups) -> &BassRow {
+    g.sound
+        .iter()
+        .find_map(|c| match c {
+            Control::Bass(b) => Some(b),
+            Control::Eq(_)
+            | Control::Switch(_)
+            | Control::ReadOnly { .. }
+            | Control::Dash { .. } => None,
+        })
+        .expect("the bass level row")
+}
+
+/// The write a control asks for.
+fn oppo(o: OppoSetting) -> Option<Setting> {
+    Some(Setting::Oppo(o))
+}
+
 fn readings(s: &mut DeviceSnapshot) -> &mut OppoReadings {
     s.oppo.as_mut().unwrap()
 }
@@ -109,7 +204,7 @@ fn groups(p: &OppoPage) -> &Groups {
 fn strip(g: &Groups) -> &NoiseStrip {
     match &g.noise {
         Noise::Strip(s) => s,
-        Noise::Dash(line) => panic!("a strip expected, got {line}"),
+        Noise::Dash(line) | Noise::Value(line) => panic!("a strip expected, got {line}"),
     }
 }
 
@@ -122,7 +217,10 @@ fn eq(g: &Groups) -> &EqChips {
         .iter()
         .find_map(|c| match c {
             Control::Eq(e) => Some(e),
-            Control::Switch(_) | Control::ReadOnly { .. } | Control::Dash { .. } => None,
+            Control::Switch(_)
+            | Control::Bass(_)
+            | Control::ReadOnly { .. }
+            | Control::Dash { .. } => None,
         })
         .expect("the EQ preset row")
 }
@@ -135,6 +233,7 @@ fn switch_row(g: &Groups, title: &str) -> SwitchRow {
             Control::Switch(s) if s.title == title => Some(s.clone()),
             Control::Switch(_)
             | Control::Eq(_)
+            | Control::Bass(_)
             | Control::ReadOnly { .. }
             | Control::Dash { .. } => None,
         })
@@ -146,6 +245,7 @@ fn titles(controls: &[Control]) -> Vec<&'static str> {
         .iter()
         .map(|c| match c {
             Control::Eq(_) => EQ_ROW,
+            Control::Bass(_) => BASS_ROW,
             Control::Switch(s) => s.title,
             Control::ReadOnly { title, .. } | Control::Dash { title, .. } => title,
         })
@@ -180,17 +280,16 @@ fn nothing_can_change(g: &Groups) {
 }
 
 #[test]
-fn only_a_model_the_approved_page_covers_has_it() {
+fn every_model_of_the_table_has_the_page() {
     assert!(has_page(&trail()));
-    // the Nord Buds 4 Pro has high-res audio, which the page has no row for (NOTES.md)
-    let mut pro = trail();
-    pro.model = Some("Nord Buds 4 Pro");
-    assert!(!has_page(&pro));
-    // a Realme model has presets and switches the page does not draw
-    let mut air7 = trail();
-    air7.brand = Some(Brand::Realme);
-    air7.model = Some("Buds Air 7");
-    assert!(!has_page(&air7));
+    let models = table_models();
+    assert_eq!(models.len(), MODEL_NAMES.len());
+    for model in models {
+        let s = of(model.brand, model.name);
+        assert!(has_page(&s), "{}", model.name);
+        let drawn = page(&s, &Writes::new(), &now());
+        assert!(drawn.is_some(), "{}", model.name);
+    }
     // before the earbuds said which model they are
     let mut family = trail();
     family.brand = None;
@@ -216,8 +315,14 @@ fn the_page_has_the_mock_rows() {
             ("Noise Cancelling", true, false, false),
         ]
     );
-    assert_eq!(status(g), "Noise cancelling, auto \u{b7} confirmed by the device");
-    let levels = strip(g).levels.as_ref().expect("levels while noise cancelling is on");
+    assert_eq!(
+        status(g),
+        "Noise cancelling, auto \u{b7} confirmed by the device"
+    );
+    let levels = strip(g)
+        .levels
+        .as_ref()
+        .expect("levels while noise cancelling is on");
     assert_eq!(labels(&levels.chips), ["Auto", "Low", "Mid", "High"]);
     assert_eq!(on(&levels.chips), ["Auto"]);
     assert_eq!(
@@ -234,15 +339,18 @@ fn the_page_has_the_mock_rows() {
     assert_eq!(ear.sub, Some("The earbuds pause music when one comes out"));
     assert!(g.sound.contains(&Control::ReadOnly {
         title: "Dynamic bass",
-        line: DYNAMIC_BASS_LINE.to_owned(),
-        value: "Off",
+        line: Some(DYNAMIC_BASS_LINE.to_owned()),
+        value: "Off".to_owned(),
     }));
     assert!(g.controls.contains(&Control::ReadOnly {
         title: "Dual connection",
-        line: DUAL_LINE.to_owned(),
-        value: "On",
+        line: Some(DUAL_LINE.to_owned()),
+        value: "On".to_owned(),
     }));
-    assert_eq!(g.note, "Every setting shows what the earbuds last confirmed.");
+    assert_eq!(
+        g.note,
+        "Every setting shows what the earbuds last confirmed."
+    );
 }
 
 // `oppo-transparency`: no level row while noise cancelling is neither on nor asked for.
@@ -262,7 +370,6 @@ fn transparency_has_no_level_row() {
 fn each_control_asks_for_its_value() {
     let p = page_of(&trail());
     let g = groups(&p);
-    let oppo = |o: OppoSetting| Some(Setting::Oppo(o));
     assert_eq!(
         strip(g).write(ListeningMode::Ambient),
         oppo(OppoSetting::NoiseControl(NoiseMode::Transparency))
@@ -271,7 +378,10 @@ fn each_control_asks_for_its_value() {
     let levels = strip(g).levels.as_ref().unwrap();
     assert_eq!(levels.write(1), oppo(OppoSetting::NoiseControl(LOW)));
     assert_eq!(levels.write(0), None, "on");
-    assert_eq!(eq(g).write(1), oppo(OppoSetting::EqPreset(OppoEqPreset::Vocal)));
+    assert_eq!(
+        eq(g).write(1),
+        oppo(OppoSetting::EqPreset(OppoEqPreset::Vocal))
+    );
     assert_eq!(
         switch_row(g, "Spatial audio").write(),
         oppo(OppoSetting::Switch(Feature::SpatialAudio, true))
@@ -316,7 +426,12 @@ fn a_level_that_waits_is_pending_on_its_chip() {
     let g = groups(&p);
     let levels = strip(g).levels.as_ref().unwrap();
     assert_eq!(on(&levels.chips), ["Auto"]);
-    let waiting: Vec<_> = levels.chips.iter().filter(|c| c.pending).map(|c| c.label).collect();
+    let waiting: Vec<_> = levels
+        .chips
+        .iter()
+        .filter(|c| c.pending)
+        .map(|c| c.label)
+        .collect();
     assert_eq!(waiting, ["Low"]);
     assert_eq!(
         status(g),
@@ -403,7 +518,10 @@ fn a_switch_change_waits_then_says_what_is_still_on() {
     );
     assert_eq!(
         spatial.retry,
-        Some(Setting::Oppo(OppoSetting::Switch(Feature::SpatialAudio, true)))
+        Some(Setting::Oppo(OppoSetting::Switch(
+            Feature::SpatialAudio,
+            true
+        )))
     );
 }
 
@@ -451,7 +569,6 @@ fn a_read_in_flight_is_a_skeleton() {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:32:00Z"),
     };
-    let not_read = || Reading::Error(ReadError::NotReadYet);
     let o = readings(&mut s);
     o.noise_control = not_read();
     o.eq_preset = not_read();
@@ -560,10 +677,7 @@ fn values_from_an_earlier_link_turn_the_controls_off() {
     );
     assert_eq!(on(&eq(g).chips), ["Balanced"]);
     nothing_can_change(g);
-    assert!(matches!(
-        o_freshness(&s),
-        Some(Freshness::Stale { .. })
-    ));
+    assert!(matches!(o_freshness(&s), Some(Freshness::Stale { .. })));
 }
 
 fn o_freshness(s: &DeviceSnapshot) -> Option<Freshness> {
@@ -590,4 +704,160 @@ fn a_refused_change_is_said_under_its_control() {
         WriteLine::Refused(ApiError::NotConnected.to_string())
     );
     assert_eq!(switch_row(g, "Spatial audio").line, WriteLine::None);
+}
+
+// The Buds 4: an Adaptive segment after noise cancelling, with its own face; the bass level after
+// the EQ preset; game mode and high-res audio (read only, with why).
+#[test]
+fn the_buds_4_page_has_adaptive_and_the_bass_level() {
+    let s = of(Brand::OnePlus, "Buds 4");
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(
+        buttons(g),
+        vec![
+            ("Off", false, false, true),
+            ("Transparency", false, false, true),
+            ("Noise Cancelling", true, false, false),
+            ("Adaptive", false, false, true),
+        ]
+    );
+    let adaptive = strip(g).block.buttons[3];
+    assert_eq!(adaptive.face, Face::Adaptive);
+    assert_eq!(
+        strip(g).write(adaptive.mode),
+        oppo(OppoSetting::NoiseControl(NoiseMode::Adaptive))
+    );
+    assert_eq!(
+        titles(&g.sound),
+        [
+            "EQ preset",
+            "Bass level",
+            "Spatial audio",
+            "Dynamic bass",
+            "High-res audio",
+        ]
+    );
+    assert_eq!(
+        titles(&g.controls),
+        ["In-ear detection", "Game mode", "Dual connection"]
+    );
+    assert!(g.sound.contains(&Control::ReadOnly {
+        title: "High-res audio",
+        line: Some(HIRES_LINE.to_owned()),
+        value: "Off".to_owned(),
+    }));
+    let dynamic = switch_row(g, "Dynamic bass");
+    assert!(dynamic.enabled, "the Buds 4 change it");
+    assert_eq!(
+        switch_row(g, "Game mode").write(),
+        oppo(OppoSetting::Switch(Feature::GameMode, true))
+    );
+}
+
+// The bass level: its slider moves only while dynamic bass is confirmed on (dc-api refuses a level
+// otherwise), and a slider let go where it was asks for nothing.
+#[test]
+fn the_bass_level_needs_dynamic_bass_on() {
+    let mut s = of(Brand::OnePlus, "Buds 4");
+    let p = page_of(&s);
+    let row = bass(groups(&p));
+    assert_eq!((row.level, row.enabled, row.note), (2, true, None));
+    assert_eq!(row.write(-3), oppo(OppoSetting::BassLevel(-3)));
+    assert_eq!(row.write(2), None);
+    assert_eq!(bass_words(2), "+2");
+    assert_eq!(bass_words(0), "0");
+    assert_eq!(bass_words(-3), "-3");
+    readings(&mut s).dynamic_bass = live(false);
+    let p = page_of(&s);
+    let row = bass(groups(&p));
+    assert!(!row.enabled);
+    assert_eq!(row.note, Some(BASS_NOTE));
+    assert_eq!(row.write(-3), None);
+    readings(&mut s).dynamic_bass = live(true);
+    readings(&mut s).bass_level = pending(4, 2);
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(
+        bass(g).line,
+        WriteLine::Waiting("Waiting for Trail Buds to confirm +4\u{2026}".to_owned())
+    );
+    assert!(!eq(g).enabled, "one write at a time");
+    readings(&mut s).bass_level = not_confirmed(4, 2);
+    let p = page_of(&s);
+    assert_eq!(
+        bass(groups(&p)).line,
+        WriteLine::NotConfirmed {
+            text: "Trail Buds did not confirm the change. Still +2.".to_owned()
+        }
+    );
+}
+
+// A Realme Buds Air 7: its four presets, its levels, and every switch it has in its group.
+#[test]
+fn the_buds_air_7_page_has_the_realme_presets_and_switches() {
+    let s = of(Brand::Realme, "Buds Air 7");
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(buttons(g).len(), 3);
+    assert_eq!(
+        labels(&eq(g).chips),
+        ["Balanced", "Deep bass", "Vocal", "Clear bass"]
+    );
+    assert_eq!(
+        titles(&g.sound),
+        [
+            "EQ preset",
+            "Spatial audio",
+            "Dynamic bass",
+            "High-res audio",
+            "Vocal enhancement",
+        ]
+    );
+    assert_eq!(
+        titles(&g.controls),
+        [
+            "In-ear detection",
+            "Game mode",
+            "Wind noise reduction",
+            "Auto answer",
+            "Dual connection",
+        ]
+    );
+    assert!(g.controls.contains(&Control::ReadOnly {
+        title: "Dual connection",
+        line: Some(REALME_DUAL_LINE.to_owned()),
+        value: "On".to_owned(),
+    }));
+    assert_eq!(
+        eq(g).write(1),
+        oppo(OppoSetting::EqPreset(OppoEqPreset::DeepBass))
+    );
+}
+
+// The Buds Wireless 3: this app only reads them, so the page has each value and no control, and
+// the footnote says why. Noise cancelling without levels is "Noise cancelling".
+#[test]
+fn the_buds_wireless_3_page_has_values_only() {
+    let mut s = of(Brand::Realme, "Buds Wireless 3");
+    readings(&mut s).noise_control = live(NoiseMode::NoiseCancelling { level: None });
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(g.noise, Noise::Value("Noise cancelling".to_owned()));
+    let value = |title: &'static str, value: &str| Control::ReadOnly {
+        title,
+        line: None,
+        value: value.to_owned(),
+    };
+    assert_eq!(
+        g.sound,
+        [
+            value("EQ preset", "Balanced"),
+            value("Bass level", "+2"),
+            value("Spatial audio", "Off"),
+            value("Dynamic bass", "On"),
+        ]
+    );
+    assert_eq!(g.controls, [value("Game mode", "Off")]);
+    assert_eq!(g.note, W3_NOTE);
 }
