@@ -1,8 +1,8 @@
 //! Every expected text is the approved mock's (design/mock/index.html `pageOppo`, `opNoise`,
 //! `opTog`, `opRO`, `OP_NC`, `OP_LEVELS`, `OP_EQ`, `ST_LINE`; approved by the owner on 2026-12-16
 //! as drawn in a8fd67f), and each test names the mock state it checks. The Nord Buds 4's modes,
-//! presets and switches are derived-upstream (`spizganed/QuickBuds` models.json :140, 3f8e25c, as
-//! dc-protocol's `oppo::models` records them); its read-only switches are the guard's list
+//! presets and switches are derived-private (PN-OPPO-27, as dc-protocol's `oppo::models` records
+//! them); its read-only switches are the guard's list
 //! (`docs/oppo-id-audit.md`). The other models' rows (`pageOppo` with `OP_MODELS`, drawn at the
 //! owner's request on 2026-12-16) are checked against dc-protocol's `oppo::models` the same way.
 

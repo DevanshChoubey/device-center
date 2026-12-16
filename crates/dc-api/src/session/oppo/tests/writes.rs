@@ -275,7 +275,7 @@ async fn feature_write_reads_back_model_list() {
 
 #[tokio::test(start_paused = true)]
 async fn spatial_sends_the_switch_alone() {
-    // observed: a Realme Buds Air 7 Pro takes 0x0403 [1b v] alone (QuickBuds issue 9, 2026-10-07); upstream
+    // observed: a Realme Buds Air 7 Pro takes 0x0403 [1b v] alone (derived-private: PN-OPPO-24, 2026-10-07); upstream
     // also sends 0x041E (opoBudsSocket.js :954-961)
     let mut script = Script::air7();
     let (request, reply) = air7_features(1, 0);

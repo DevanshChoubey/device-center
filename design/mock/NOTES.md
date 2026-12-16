@@ -507,7 +507,7 @@ owner on 2026-12-16: the screen may now be built from it (rule F7), matching it 
 the items under "Left open for the owner" are not part of the approval.
 
 **What it draws, and why only that.** Exactly what `OppoReadings` (`crates/dc-api/src/oppo.rs`) holds for the Nord Buds 4 row
-(`QUICKBUDS_MODELS`, `crates/dc-protocol/src/oppo/models.rs`). A setting the model does not have gets no row.
+(`NORD4_MODELS`, `crates/dc-protocol/src/oppo/models.rs`). A setting the model does not have gets no row.
 - **Noise control:** the approved three-segment strip (Off, Transparency, Noise Cancelling) with its status line
   ("… · confirmed by the device"), and under it, only while noise cancelling is on or asked for, a **Noise cancelling level**
   row with chips Auto, Low, Mid, High (`NOISE_NORD4`). Choosing Noise Cancelling from another mode asks for Auto.
@@ -566,4 +566,4 @@ States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adapti
   offer Off / Transparency / Noise Cancelling for it is a separate decision.
 - Whether the OPPO session really takes one write at a time (assumed from the Sony touch page) must be checked when the screen is
   built.
-- Not checked on real earbuds: the Nord Buds 4 rows come from QuickBuds (`docs/devices.md`).
+- Not checked on real earbuds: the Nord Buds 4 rows come from private protocol notes, owner-held (`docs/devices.md`).

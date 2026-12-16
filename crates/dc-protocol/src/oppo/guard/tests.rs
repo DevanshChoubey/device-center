@@ -21,7 +21,7 @@ fn every_sent_id_has_a_second_source_that_agrees() {
             panic!("{id:#x} has no pinned source");
         };
         assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
-        assert_eq!(date, "2026-12-05");
+        assert_eq!(date, "2026-12-17");
     }
 }
 
@@ -139,21 +139,20 @@ fn the_unguarded_builder_is_private_to_the_module() {
 const NORD4: u32 = 0x06_7014;
 const NORD4_PRO: u32 = 0x06_6814;
 
-fn quickbuds(id: u32) -> &'static OppoModel {
-    crate::oppo::models::QUICKBUDS_MODELS
+fn nord4(id: u32) -> &'static OppoModel {
+    crate::oppo::models::NORD4_MODELS
         .iter()
         .find(|m| m.product_id == id)
         .unwrap()
 }
 
 // The Nord Buds 4 and 4 Pro add no command, switch or payload rule: every request their rows make
-// already passes (rule H4). The frames are typed out from QuickBuds core/src/cmd.rs (`anc_set`
-// :84-91, `eq_select` :108, `feature` :105, `features` :75) and the frame layout
-// (OPPO-PROTOCOL.md section 2), 3f8e25c, with seq 1.
+// already passes (rule H4). The frames are typed out from derived-private: PN-OPPO-30 (the noise
+// SET, preset select, switch write and switch read) and the frame layout (PN-OPPO-28), with seq 1.
 #[test]
 fn nord_requests_pass_with_their_bytes() {
     for id in [NORD4, NORD4_PRO] {
-        let m = quickbuds(id);
+        let m = nord4(id);
         assert!(Request::FeatureSwitches(m.features).encode(1).is_ok());
         for n in m.noise {
             assert!(Request::SetNoiseControl(n.set).encode(1).is_ok(), "{n:?}");
@@ -197,12 +196,12 @@ fn nord_requests_pass_with_their_bytes() {
 }
 
 // What the Nord rows may change. High-res audio and dual connection stay read only on every model.
-// The Nord Buds 4's BassWave `1D` is read only too: only HeyMelody's data lists it (models.json :140
-// `bassEngine`, [VENDOR]); its owner's confirmation (MODELS.md :35) does not name it. The Pro's
-// firmware sets and reads `1D` (OPPO-PROTOCOL.md:917, [FIRMWARE]).
+// The Nord Buds 4's BassWave `1D` is read only too: only HeyMelody's data lists it
+// (derived-private: PN-OPPO-27, [VENDOR]); its owner's confirmation (PN-OPPO-34) does not name it.
+// The Pro's firmware sets and reads `1D` (PN-OPPO-29, [FIRMWARE]).
 #[test]
 fn nord_writes_that_are_off() {
-    let off = |id, r: &Request| write_off(quickbuds(id), r).is_some();
+    let off = |id, r: &Request| write_off(nord4(id), r).is_some();
     for id in [NORD4, NORD4_PRO] {
         assert!(!off(id, &Request::SetNoiseControl(&[0x01])));
         assert!(!off(id, &Request::SetEqPreset(0)));

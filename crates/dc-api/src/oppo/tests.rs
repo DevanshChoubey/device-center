@@ -127,8 +127,8 @@ fn freshness_of<T>(r: &Reading<T>) -> Option<Freshness> {
 
 // derived-doc: the read-only rows of crates/dc-protocol/src/oppo/guard/lists.rs `OFF` (dynamic bass
 // on the Nord Buds 4, dual connection and high-res audio on every model, every setting of the Buds
-// Wireless 3), recorded in docs/oppo-id-audit.md; the model rows are QuickBuds models.json :136,
-// :140 and BudsLink deviceConfigs, as the model table says.
+// Wireless 3), recorded in docs/oppo-id-audit.md; the model rows are derived-private: PN-OPPO-26,
+// PN-OPPO-27 and BudsLink deviceConfigs, as the model table says.
 #[test]
 fn a_switch_on_the_read_only_list_is_not_changed() {
     let nord = model_by_label(dc_core::Brand::OnePlus, "Nord Buds 4").unwrap();

@@ -1,5 +1,5 @@
-# provenance: derived-upstream
-# upstream: spizganed/QuickBuds 3f8e25c1fc953fd3683fa88a00d6a5ba7d28bf08, app/src/main/assets/models.json :140 (id 067014, statusQuery 04 11 1B 1D, eqPresets) and docs/OPPO-PROTOCOL.md (frame layout section 2, product id :316, noise reply :657 and push :482, report bits :690-700); BudsLink opoBudsSocket.js postConnectInitialization (:41-84), c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# provenance: derived-upstream and derived-private
+# upstream: derived-private: PN-OPPO-27 (id 067014, switch list 04 11 1B 1D, presets) and PN-OPPO-28 (frame layout, product id, noise reply and push, report bits); BudsLink opoBudsSocket.js postConnectInitialization (:41-84), c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
 # model: OnePlus Nord Buds 4
 # address: 02:00:00:00:00:01
 # name: Trail Buds

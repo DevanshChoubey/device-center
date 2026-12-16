@@ -194,7 +194,7 @@ fn a_piece_of_a_message_is_masked() {
     assert_eq!((out.masked, out.unmasked), (1, 0));
 }
 
-// Events 0F and 10 can carry an address (spizganed/QuickBuds docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 10).
+// Events 0F and 10 can carry an address (derived-private: PN-OPPO-36).
 #[test]
 fn events_we_do_not_read_are_masked() {
     let out = scrub("aa 0a 00 00 04 02 00 03 00 0f 04 01");

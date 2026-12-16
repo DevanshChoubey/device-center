@@ -1,6 +1,8 @@
 // derived-upstream (the BudsLink names): opoBudsConfig.js `Cmd` :19-101 and `FeatureId` :118-129, commit
-// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources and the denylist are derived-doc:
-// docs/OPPO-PROTOCOL.md of spizganed/QuickBuds, read 2026-12-05 (facts only). See docs/oppo-id-audit.md.
+// c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources are derived-doc: utkarshhxd/realme-buds-control
+// buds/protocol.py at e095201 and Omega-Destroyer/PairFree docs/oneplus/PROTOCOL.md and
+// data/oneplus/commands.json at 46e760b, read 2026-12-17 (facts only). The denylist is
+// derived-private: PN-OPPO-43. See docs/oppo-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
@@ -8,18 +10,35 @@
 use super::{Feature, NeverSent, Off, Sent, Switch, Target};
 use crate::wire::Source;
 
-/// A row of the command or switch tables in the protocol notes of `QuickBuds`.
-macro_rules! second {
+/// A row of the command or switch tables in realme-buds-control's `buds/protocol.py`.
+macro_rules! rbc {
     ($name:literal, $id:literal, $line:literal) => {
         Source::Command {
             name: $name,
             id: $id,
             url: concat!(
-                "https://github.com/spizganed/QuickBuds/blob/3f8e25c1fc953fd3683fa88a00d6a5ba7d28bf08/",
-                "docs/OPPO-PROTOCOL.md#L",
+                "https://github.com/utkarshhxd/realme-buds-control/blob/e0952011a13ed0f7addd9901a18218283038bdbd/",
+                "buds/protocol.py#L",
                 $line
             ),
-            date: "2026-12-05",
+            date: "2026-12-17",
+        }
+    };
+}
+
+/// A row of `PairFree`'s `OnePlus` protocol notes (`docs/oneplus/`, `data/oneplus/`).
+macro_rules! pairfree {
+    ($name:literal, $id:literal, $file:literal, $line:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/",
+                $file,
+                "#L",
+                $line
+            ),
+            date: "2026-12-17",
         }
     };
 }
@@ -51,54 +70,42 @@ const fn never(first: u16, last: u16, name: &'static str, what: &'static str) ->
 
 /// Every command we send.
 pub static SENT: &[Sent] = &[
-    sent(0x0100, "HANDSHAKE", second!("Handshake", 0x0100, "339")),
-    sent(0x0103, "PRODUCT_ID", second!("Product id", 0x0103, "342")),
+    sent(0x0100, "HANDSHAKE", rbc!("CMD_CAPABILITY", 0x0100, "33")),
     sent(
-        0x0105,
-        "VERSION",
-        second!("Firmware version", 0x0105, "344"),
+        0x0103,
+        "PRODUCT_ID",
+        pairfree!("Product id", 0x0103, "docs/oneplus/PROTOCOL.md", "58"),
     ),
-    sent(0x0106, "BATTERY", second!("Battery", 0x0106, "345")),
-    sent(
-        0x010C,
-        "ANC",
-        second!("ANC state / hold cycle", 0x010C, "352"),
-    ),
+    sent(0x0105, "VERSION", rbc!("CMD_FIRMWARE", 0x0105, "34")),
+    sent(0x0106, "BATTERY", rbc!("CMD_BATTERY", 0x0106, "35")),
+    sent(0x010C, "ANC", rbc!("CMD_ANC_STATE", 0x010C, "37")),
     sent(
         0x010D,
         "FEATURE_SWITCH",
-        second!("Feature switches", 0x010D, "353"),
+        rbc!("CMD_GET_FEATURE", 0x010D, "38"),
     ),
-    sent(0x010F, "EQ", second!("Current EQ", 0x010F, "354")),
+    sent(0x010F, "EQ", rbc!("CMD_GET_EQ_PRESET", 0x010F, "39")),
     sent(
         0x0124,
         "GET_BASS_ENGINE",
-        second!("BassWave level", 0x0124, "368"),
+        rbc!("CMD_BASS_ENGINE", 0x0124, "42"),
     ),
     sent(
         0x0205,
         "REGISTER_NOTIFICATION",
-        second!("Subscribe", 0x0205, "397"),
+        pairfree!("SET_EVENTS", 0x0205, "data/oneplus/commands.json", "46"),
     ),
     sent(
         0x0403,
         "SET_FEATURE_SWITCH",
-        second!("Feature switch", 0x0403, "417"),
+        rbc!("CMD_SET_FEATURE", 0x0403, "45"),
     ),
-    sent(
-        0x0404,
-        "SET_ANC",
-        second!("ANC mode / hold cycle", 0x0404, "418"),
-    ),
-    sent(
-        0x0406,
-        "SET_EQ",
-        second!("Select built-in EQ", 0x0406, "420"),
-    ),
+    sent(0x0404, "SET_ANC", rbc!("CMD_SET_ANC", 0x0404, "46")),
+    sent(0x0406, "SET_EQ", rbc!("CMD_SET_EQ_PRESET", 0x0406, "47")),
     sent(
         0x041B,
         "SET_BASS_ENGINE",
-        second!("BassWave level", 0x041B, "439"),
+        rbc!("CMD_SET_BASS_ENGINE", 0x041B, "49"),
     ),
 ];
 
@@ -107,41 +114,37 @@ pub static SWITCHES: &[Switch] = &[
     switch(
         Feature::InEarDetection,
         "IN_EAR",
-        second!("Wear detection (auto play/pause)", 0x04, "845"),
+        rbc!("FEATURES 4: Wear detection", 0x04, "74"),
     ),
     switch(
         Feature::GameMode,
         "GAME_MODE",
-        second!("Game mode, low latency", 0x06, "847"),
+        rbc!("FEATURES 6: Game mode", 0x06, "76"),
     ),
     switch(
         Feature::AutoAnswer,
         "AUTO_ANSWER",
-        second!("Auto-answer calls", 0x08, "849"),
+        rbc!("FEATURES 8: Auto answer", 0x08, "77"),
     ),
     switch(
         Feature::VocalEnhancement,
         "VOLUME_ENHANCER",
-        second!(
-            "Vocal enhancement; realme Link calls it Enhance voices",
-            0x09,
-            "850"
-        ),
+        rbc!("FEATURES 9: Vocal enhance", 0x09, "78"),
     ),
     switch(
         Feature::WindNoise,
         "WIND_NOISE",
-        second!("Wind noise reduction", 0x1A, "859"),
+        rbc!("FEATURES 26: Wind noise reduction", 0x1A, "83"),
     ),
     switch(
         Feature::SpatialAudio,
         "SPATIAL",
-        second!("Spatial sound", 0x1B, "860"),
+        rbc!("FEATURES 27: Spatial audio", 0x1B, "84"),
     ),
     switch(
         Feature::DynamicBass,
         "DYNAMIC_BASS",
-        second!("BassWave", 0x1D, "862"),
+        rbc!("FEATURES 29: Dynamic bass engine", 0x1D, "85"),
     ),
 ];
 

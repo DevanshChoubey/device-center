@@ -10,8 +10,8 @@
 //! A `OnePlus` Nord Buds 4: the settings page of the approved mock (design/mock/index.html
 //! `pageOppo`, approved by the owner on 2026-12-16 as drawn in a8fd67f; gap G105). Its sessions
 //! are `fixtures/oppo_nord4_*_derived.txt`, laid out by hand from the Nord Buds 4 script of
-//! `crates/dc-api/src/session/oppo/tests/nord.rs` (derived-upstream, `spizganed/QuickBuds`
-//! 3f8e25c; the values are the mock's Trail Buds, synthetic). Every expected text is the mock's;
+//! `crates/dc-api/src/session/oppo/tests/nord.rs` (derived-private, PN-OPPO-27 and
+//! PN-OPPO-28; the values are the mock's Trail Buds, synthetic). Every expected text is the mock's;
 //! every other expectation is our rules A1, A5 and A10, not output of the app.
 
 mod rig;

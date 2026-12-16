@@ -203,8 +203,8 @@ fn noise_push() {
 }
 
 // observed: Realme Buds Air 7, firmware 1.1.0.62 (BudsLink issue 85, 2026-08-30): `04 01 10` follows the push of
-// mode 20 (Auto) and is the strength it chose, not a mode. derived-doc: spizganed/QuickBuds
-// docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 14, for `01 02` and `02`.
+// mode 20 (Auto) and is the strength it chose, not a mode. derived-private: PN-OPPO-37, for `01 02`
+// and `02`.
 #[test]
 fn other_noise_pushes_are_not_the_mode() {
     for payload in [[3, 4, 1, 0x10], [3, 1, 2, 5], [3, 2, 1, 3]] {
@@ -246,7 +246,7 @@ fn what_an_air_7_sent() {
     );
 }
 
-// observed: Realme Buds Air 7 Pro, firmware 1.1.0.84, Windows, 2026-10-07 (QuickBuds issue 9, log read 2026-12-05).
+// observed: Realme Buds Air 7 Pro, firmware 1.1.0.84, Windows, 2026-10-07 (derived-private: PN-OPPO-24, log read 2026-12-05).
 // The answer to `0x010D` after vocal enhancement (09) was turned on. It is padded with zeros.
 #[test]
 fn what_an_air_7_pro_answered() {
@@ -487,8 +487,8 @@ fn set_eq() {
 }
 
 // derived-upstream: opoBudsSocket.js `_parseNotificationEvent` GAME_MODE (:436-439), c7d169b. Upstream reads 0x0F
-// (:453-456) and 0x10 (:458-461) as spatial and high-res audio; spizganed/QuickBuds docs/OPPO-PROTOCOL.md at
-// 3f8e25c1fc, section 10, reads them as something else, and no capture has them. So they say nothing.
+// (:453-456) and 0x10 (:458-461) as spatial and high-res audio; the private protocol notes
+// (derived-private: PN-OPPO-36) read them as something else, and no capture has them. So they say nothing.
 #[test]
 fn game_mode_event() {
     assert_eq!(msg(0x0204, &[0x05, 0x01]), Ok(Message::GameMode(true)));
@@ -566,8 +566,8 @@ proptest! {
     }
 }
 
-// derived-upstream: QuickBuds, 3f8e25c. Product id reply `00 <id, 3 bytes LE>`
-// (OPPO-PROTOCOL.md:316, [CAPTURE]) for models.json :140 (067014) and :136 (066814), [VENDOR].
+// derived-private: PN-OPPO-28. Product id reply `00 <id, 3 bytes LE>` ([CAPTURE]) for
+// PN-OPPO-27 (067014) and PN-OPPO-26 (066814), [VENDOR].
 #[test]
 fn nord_product_id_reply() {
     assert_eq!(
@@ -580,9 +580,9 @@ fn nord_product_id_reply() {
     );
 }
 
-// derived-upstream: the 0x010D read `<count> <ids>` (QuickBuds core/src/cmd.rs `features` :75)
-// with the ids of models.json `statusQuery` ([VENDOR]) we handle, in order (see models.rs), seq 7,
-// typed out; the frame layout is [CAPTURE] (OPPO-PROTOCOL.md section 2).
+// derived-private: the 0x010D read `<count> <ids>` (PN-OPPO-30) with the ids of the models' switch
+// lists (PN-OPPO-26, PN-OPPO-27, [VENDOR]) we handle, in order (see models.rs), seq 7, typed out;
+// the frame layout is [CAPTURE] (PN-OPPO-28).
 #[test]
 fn nord_feature_requests() {
     assert_eq!(
@@ -604,8 +604,8 @@ fn nord_feature_requests() {
     );
 }
 
-// derived-upstream: OPPO-PROTOCOL.md:657 (reply `00 01 01 <mode LE>`) and :482 (push `03`,
-// `01 01 <mode LE, 1-4 bytes>`); report bits :690-700; all [CAPTURE] on Buds 4. Decoded and then named by the Nord table.
+// derived-private: PN-OPPO-28 (reply `00 01 01 <mode LE>`, push `03`, `01 01 <mode LE, 1-4
+// bytes>`, report bits); all [CAPTURE] on Buds 4. Decoded and then named by the Nord table.
 #[test]
 fn nord_noise_reports_decode_to_modes() {
     let nord = model_by_product_id(0x06_7014).unwrap();

@@ -47,7 +47,7 @@ const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 const ID: [u8; 16] = [0xab; 16];
 
 /// The events we subscribe to, with their count first: the register payload. The maker's app asks for these three
-/// (spizganed/QuickBuds docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 8).
+/// (derived-private: PN-OPPO-25).
 const REGISTER: [u8; 4] = [0x03, 0x01, 0x02, 0x03];
 
 /// How long the session waits for a reply, and for the acknowledgement of the registration.

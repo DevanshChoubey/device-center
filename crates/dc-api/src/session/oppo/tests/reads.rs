@@ -355,7 +355,7 @@ async fn reply_with_wrong_seq_is_not_matched() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// observed: a Realme Buds Air 7 Pro answered this request after 3.2 s (QuickBuds issue 9, 2026-10-07).
+// observed: a Realme Buds Air 7 Pro answered this request after 3.2 s (derived-private: PN-OPPO-24, 2026-10-07).
 #[tokio::test(start_paused = true)]
 async fn a_reply_after_three_seconds_counts() {
     let mut script = Script::air7();
