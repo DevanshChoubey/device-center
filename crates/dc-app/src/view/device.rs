@@ -673,7 +673,9 @@ pub const NO_SETTINGS_YET: &str =
 /// Whether the app draws the device's settings: only for a model with an approved mock (Sony
 /// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
 /// [`settings_notice`] and no control; the one exception is a Sony v2 model with touch controls,
-/// whose page has Touch Controls and About instead of the notice (`view::sony_touch`, G124).
+/// whose page has Touch Controls and About instead of the notice (`view::sony_touch`, G124), and
+/// another is an OPPO-family model the approved page covers, whose page has its settings
+/// (`view::oppo`, G105).
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,

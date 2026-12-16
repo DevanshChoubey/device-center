@@ -526,7 +526,10 @@ fn status(ui: &mut Ui, block: &ModeBlock, name: &str, pal: &Palette) -> bool {
     } else {
         pal.text_2a
     };
-    let retry = matches!(block.status, ModeStatus::Failed { .. });
+    let retry = matches!(
+        block.status,
+        ModeStatus::Failed { .. } | ModeStatus::Line { failed: true, .. }
+    );
     let retry_width = if retry {
         galley(ui, "Try again", BTN_SMALL, pal.text, f32::INFINITY)
             .size()

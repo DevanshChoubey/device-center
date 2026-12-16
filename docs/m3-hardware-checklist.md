@@ -232,6 +232,20 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   controls on this model.", record it with the touch lines of `dcx status <id>`, which give the
   reason.
   (8) The XM4's page has no Touch Controls row and its Controls & Gestures page is unchanged.
+- **W-20 OnePlus Nord Buds 4 settings** (G105; `pending`, **needs a Nord Buds 4**). Pair and
+  connect them and open their page. Record the firmware and `dcx status <id>`. (1) The page has
+  Noise control, Sound (EQ preset, Spatial audio, Dynamic bass read only) and Controls (In-ear
+  detection, Dual connection read only), "Every setting shows what the earbuds last confirmed.",
+  More with About, and no "use the `dcx` CLI" notice; what is on matches the OnePlus app.
+  (2) Pick Transparency: "Waiting for {name} to confirm Transparency…" and every other control is
+  off, then "Transparency · confirmed by the device" and the level row goes; listen that it is
+  transparency. (3) Pick Noise Cancelling: Auto is asked for; pick Low, Mid and High in turn and
+  each confirms. (4) Pick each EQ preset and each switch; each confirms and the earbuds follow
+  it (in-ear detection: take an earbud out and the music pauses). Put everything back.
+  (5) Change the noise mode on the earbuds themselves: the page follows. (6) If the strip says
+  "Noise control: unrecognised value (0x…)", record the value with `dcx status <id>`: the noise
+  report's width is not in the source. (7) Disconnect: every row says "Not connected", with
+  "Changes are off while not connected."
 
 ### macOS (Apple silicon, macOS 11 or later)
 

@@ -14,6 +14,7 @@ pub mod labels;
 pub mod loading;
 pub mod microphone;
 pub mod nav;
+pub mod oppo;
 pub mod skeleton;
 pub mod sony_touch;
 pub mod sub;

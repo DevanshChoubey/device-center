@@ -124,3 +124,33 @@ fn freshness_of<T>(r: &Reading<T>) -> Option<Freshness> {
         Reading::Unsupported { .. } | Reading::Error(_) => None,
     }
 }
+
+// derived-doc: the read-only rows of crates/dc-protocol/src/oppo/guard/lists.rs `OFF` (dynamic bass
+// on the Nord Buds 4, dual connection and high-res audio on every model, every setting of the Buds
+// Wireless 3), recorded in docs/oppo-id-audit.md; the model rows are QuickBuds models.json :136,
+// :140 and BudsLink deviceConfigs, as the model table says.
+#[test]
+fn a_switch_on_the_read_only_list_is_not_changed() {
+    let nord = model_by_label(dc_core::Brand::OnePlus, "Nord Buds 4").unwrap();
+    assert!(changes_switch(nord, Feature::InEarDetection));
+    assert!(changes_switch(nord, Feature::SpatialAudio));
+    assert!(!changes_switch(nord, Feature::DynamicBass), "read only on the Nord Buds 4");
+    assert!(!changes_switch(nord, Feature::DualConnection), "read only everywhere");
+    assert!(!changes_switch(nord, Feature::GameMode), "not on the model");
+    let pro = model_by_label(dc_core::Brand::OnePlus, "Nord Buds 4 Pro").unwrap();
+    assert!(changes_switch(pro, Feature::DynamicBass));
+    assert!(!changes_switch(pro, Feature::HighRes));
+    let w3 = model_by_label(dc_core::Brand::Realme, "Buds Wireless 3").unwrap();
+    assert!(!changes_switch(w3, Feature::SpatialAudio), "the model only reads");
+}
+
+#[test]
+fn the_model_is_named_once_the_earbuds_said_which_they_are() {
+    let mut s = snapshot(Some(dc_core::Brand::OnePlus), "Nord Buds 4");
+    assert_eq!(model(&s), None, "not an OPPO-family snapshot");
+    s.oppo = Some(OppoReadings::for_model(None, &ReadError::NotConnected));
+    assert_eq!(model(&s).map(|m| m.name), Some("Nord Buds 4"));
+    s.model = Some(FAMILY_LABEL);
+    s.brand = None;
+    assert_eq!(model(&s), None, "before the product id is read");
+}

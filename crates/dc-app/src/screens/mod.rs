@@ -86,6 +86,7 @@ pub mod galaxy_sub;
 pub mod headphones;
 pub mod home;
 pub mod microphone;
+pub mod oppo;
 mod rail;
 pub mod settings;
 pub mod settings_keys;

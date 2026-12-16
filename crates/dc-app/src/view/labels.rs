@@ -85,6 +85,15 @@ pub enum ModeStatus {
     /// A note in place of the status: the mode is not one of the three the model has, or has no
     /// value (a Galaxy device, design/mock/index.html:974-975). Plain text, not an error.
     Note(String),
+    /// A line the page words itself, for a family whose modes the lines above do not name (an
+    /// OPPO-family device, design/mock/index.html `opNoise`). `failed` draws it as an error with
+    /// "Try again", as [`ModeStatus::Failed`].
+    Line {
+        /// The line.
+        text: String,
+        /// The earbuds did not confirm a change.
+        failed: bool,
+    },
 }
 
 /// The ambient level slider and the Focus on voice switch, shown while Ambient Sound is on.
@@ -187,7 +196,9 @@ impl ModeBlock {
             ModeStatus::Confirmed { mode } => {
                 format!("{} · confirmed by the device", mode_label(*mode))
             }
-            ModeStatus::Refused(text) | ModeStatus::Note(text) => text.clone(),
+            ModeStatus::Refused(text) | ModeStatus::Note(text) | ModeStatus::Line { text, .. } => {
+                text.clone()
+            }
         }
     }
 
@@ -195,6 +206,7 @@ impl ModeBlock {
     pub fn status_is_error(&self) -> bool {
         match self.status {
             ModeStatus::Failed { .. } | ModeStatus::Refused(_) => true,
+            ModeStatus::Line { failed, .. } => failed,
             ModeStatus::LastKnown
             | ModeStatus::Earlier { .. }
             | ModeStatus::Waiting { .. }

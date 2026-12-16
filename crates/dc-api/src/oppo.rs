@@ -14,6 +14,8 @@
 //! This module is the only place a front end imports OPPO types from (`dc_api::oppo`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::oppo::guard::write_off;
+use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
@@ -89,6 +91,24 @@ pub(crate) fn model_of(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     let brand = s.brand?;
     let name = s.model?;
     model_by_label(brand, name)
+}
+
+/// The OPPO-family model of a device, once its earbuds have said which they are; `None` before
+/// that and for every other family.
+#[must_use]
+pub fn model(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
+    s.oppo.as_ref()?;
+    model_of(s)
+}
+
+/// Whether this app changes `feature` on `model`. `false` for a switch it only reads: the
+/// protocol's list of changes not made (`docs/oppo-id-audit.md`), whose reason `dcx` shows and a
+/// write is refused with. A front end asks this rather than reading the reason.
+#[must_use]
+pub fn changes_switch(model: &OppoModel, feature: Feature) -> bool {
+    model.has(feature)
+        && write_off(model, &Request::SetFeatureSwitch(feature, true)).is_none()
+        && write_off(model, &Request::SetFeatureSwitch(feature, false)).is_none()
 }
 
 fn error<T>(why: &ReadError) -> Reading<T> {
