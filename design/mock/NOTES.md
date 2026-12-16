@@ -497,3 +497,50 @@ Linux, Windows and macOS are the same: the device confirms, and the operating sy
 - The About row opens the About page, which draws the model and the firmware; every other v2 sub page keeps the notice. A v2 model with neither setting keeps G66's page.
 - One write at a time: while a function change waits, the cycle's chips are off too, and the other way round. The session takes one write of a device at a time, so a click there could only be refused. `stouch-wait` and `stouch-cycle-wait` were redrawn to match (the other group's chips off), approved by the coordinator 2026-12-06 (G124).
 - A read-back that answers with the old value ends the write with the device's value, as on every Sony page: the chip stays where the device says and no line is drawn. "did not confirm" (`stouch-failed`) is the read-back that never comes.
+
+## OnePlus and Realme settings (approved by the owner 2026-12-16, "Approved as drawn", gap G105)
+
+A settings page for an OPPO-family device, drawn on **Trail Buds** (OnePlus Nord Buds 4), a new device in the list while
+"Proposed features" is **Shown**. Today such a device shows only "Settings for this model aren't in the app yet; use the `dcx` CLI"
+(G105); `dc-api` already reads, writes and confirms these settings, so this page is the missing design. Approved as drawn by the
+owner on 2026-12-16: the screen may now be built from it (rule F7), matching it point to point. The copy below is approved with it;
+the items under "Left open for the owner" are not part of the approval.
+
+**What it draws, and why only that.** Exactly what `OppoReadings` (`crates/dc-api/src/oppo.rs`) holds for the Nord Buds 4 row
+(`QUICKBUDS_MODELS`, `crates/dc-protocol/src/oppo/models.rs`). A setting the model does not have gets no row.
+- **Noise control:** the approved three-segment strip (Off, Transparency, Noise Cancelling) with its status line
+  ("… · confirmed by the device"), and under it, only while noise cancelling is on or asked for, a **Noise cancelling level**
+  row with chips Auto, Low, Mid, High (`NOISE_NORD4`). Choosing Noise Cancelling from another mode asks for Auto.
+- **Sound:** EQ preset chips Balanced, Vocal, Bass (`PRESETS_BUDS4`); Spatial audio switch; **Dynamic bass read only** with
+  the backend's reason (`guard/lists.rs`: only the maker's data lists BassWave on the Nord Buds 4).
+- **Controls:** In-ear detection switch; **Dual connection read only** (`guard/lists.rs`: changing it can disconnect the other
+  device).
+- **More:** About. Then Disconnect and Forget, as on every page.
+- Not drawn for this model: game mode, bass level, high-res audio, wind noise reduction, vocal enhancement, auto answer.
+
+**Behaviour.** Every change is pending (dashed outline, "Waiting for {name} to confirm …") until the earbuds confirm it, or
+fails with "did not confirm … Still …" and Try again (rule A5), following "Device answer to writes". One write at a time, as on
+the Sony touch page: while one change waits, every other control is off.
+
+**States (`#scene=`).** `oppo`, `oppo-nc-wait`, `oppo-nc-failed`, `oppo-level-wait`, `oppo-eq-wait`, `oppo-eq-failed`,
+`oppo-switch-wait`, `oppo-switch-failed`, `oppo-transparency`, `oppo-unrec`, `oppo-eq-unknown`, `oppo-reading`,
+`oppo-noanswer`, `oppo-busy`, `oppo-bad`, `oppo-earlier`, `oppo-nc`. Not-read, no-answer, busy and unreadable reuse the
+G123/G124 lines; values from an earlier link reuse G40 (h)'s banner.
+
+**New copy (approved with the page, 2026-12-16).**
+- `oppo-unrec`: "Noise control: unrecognised value (0x02). No option is selected." The docs' hardware checklist asks whether
+  the Nord Buds 4 report noise control in the expected width; this is what a value outside the table shows.
+- `oppo-eq-unknown`: "The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OnePlus app). No option
+  is selected." (`OppoEqPreset::Unknown`.)
+- Read-only rows: "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus
+  app." and "Read only: changing it can disconnect your other device. Change it in the OnePlus app."
+
+**Left open for the owner.**
+- Realme and other OPPO-family models: a model with a **bass level** (Realme rows) would add a slider under EQ preset, and a
+  model with **game mode** a switch under Controls. Not drawn until a page for such a model is wanted.
+- Nord Buds 4 Pro: same page, plus high-res audio read only; dynamic bass is a switch there.
+- The tray popover and Home card show no listening-mode buttons for this device yet (as for Walk Buds). Whether the tray should
+  offer Off / Transparency / Noise Cancelling for it is a separate decision.
+- Whether the OPPO session really takes one write at a time (assumed from the Sony touch page) must be checked when the screen is
+  built.
+- Not checked on real earbuds: the Nord Buds 4 rows come from QuickBuds (`docs/devices.md`).
