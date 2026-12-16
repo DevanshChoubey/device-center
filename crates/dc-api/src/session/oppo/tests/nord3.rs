@@ -104,31 +104,11 @@ async fn nord3_noise_cancelling_sends_bit_0_and_confirms_on_it() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn nord3_game_mode_is_written() {
-    // 0403 [06 00], then the switch read answers 06 = 0
-    let pairs: Vec<(u8, u8)> = NORD3_IDS
-        .iter()
-        .map(|id| (*id, u8::from(*id != 0x06)))
-        .collect();
-    let script = Script::nord3()
-        .push_step(set_at(0x0403, &[0x06, 0], &[0], 1000))
-        .push_step(step(
-            0x010D,
-            &feature_request(&NORD3_IDS),
-            &feature_reply(&pairs),
-        ));
-    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::GameMode, false)).await;
-    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
-    assert_eq!(oppo(&s).game_mode, confirmed(false, snapshot_at(1030)));
-    h.at(3000).await;
-    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
-}
-
-#[tokio::test(start_paused = true)]
-async fn nord3_equalizer_and_bass_boost_are_not_written() {
+async fn nord3_equalizer_bass_boost_and_game_mode_are_not_written() {
     for setting in [
         OppoSetting::EqPreset(OppoEqPreset::Bass),
         OppoSetting::Switch(Feature::DynamicBass, false),
+        OppoSetting::Switch(Feature::GameMode, false),
     ] {
         let (h, outcome, _) = write(&Script::nord3(), setting).await;
         assert!(

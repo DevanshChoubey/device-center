@@ -366,8 +366,10 @@ fn added_writes_that_are_off() {
     for id in [BUDS_3, NORD_BUDS_3_PRO, NORD_BUDS_3] {
         assert!(!off(id, &sw(Feature::SpatialAudio)), "{id:#x}");
     }
+    // Game mode `06` is read only on the two Nords: that it is `06` and not `28` there is inferred
+    // from the missing game-sound flag (PN-OPPO-18), not shown by a second source.
     for id in [NORD_BUDS_3_PRO, NORD_BUDS_3] {
-        assert!(!off(id, &sw(Feature::GameMode)), "{id:#x}");
+        assert!(off(id, &sw(Feature::GameMode)), "{id:#x}");
     }
     // Buds Pro 2: wear detection and low latency are read only.
     assert!(off(BUDS_PRO_2, &sw(Feature::InEarDetection)));

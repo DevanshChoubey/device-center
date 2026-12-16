@@ -85,6 +85,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data in `models.json` lists it (`bassEngine`); the owner's test does not name it and no firmware note covers it |
 | Dynamic bass `1D`, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3, Nord Buds 3 Pro | No owner confirmation names bass boost (PN-OPPO-6 to PN-OPPO-10) |
 | Equalizer, Nord Buds 3 and Nord Buds 3 Pro | Their preset ids are 3 to 5 (PN-OPPO-3, PN-OPPO-4); the guard sends `0406` ids 0 to 3 only |
+| Game mode `06`, Nord Buds 3 and Nord Buds 3 Pro | Whether these earbuds use `06` or `28` is inferred, not sourced (PN-OPPO-18) |
 | Equalizer, in-ear detection `04` and game mode `06`, Buds Pro 2 | Its owner confirmation names only noise control among its settings, and says low latency does not work yet (PN-OPPO-10) |
 
 ## Where the app differs from BudsLink
@@ -167,8 +168,8 @@ passes the guard. One guard change: an `OFF` row can now name the equalizer alon
 | Buds Pro 2 | `062014` | PN-OPPO-5, owner line PN-OPPO-10 | noise control | equalizer, `04`, `06`, `11`, `18`, `1D` |
 | Buds 3 | `063C14` | PN-OPPO-1, owner line PN-OPPO-6 | noise control, equalizer, `04`, `1B` | `11`, `18`, `1D` |
 | Buds Pro 3 | `064014` | PN-OPPO-2, owner line PN-OPPO-7 | noise control, equalizer, `04` | `11`, `18`, `1D` |
-| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04`, `06`, `1B` | equalizer, `11`, `18`, `1D` |
-| Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control, `06`, `1B` | equalizer, `11`, `18`, `1D` |
+| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04`, `1B` | equalizer, `06`, `11`, `18`, `1D` |
+| Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control, `1B` | equalizer, `06`, `11`, `1D` |
 
 - **Tiers.** A write is on only where the owner line names the feature and the command already has a second source in
   this audit. Everything else the row has is read. All five stay Untested.
@@ -181,9 +182,10 @@ passes the guard. One guard change: an `OFF` row can now name the equalizer alon
   firmware-gated Buds 3 slot 3 and the Buds Pro 3 and Buds Pro 2 slot 7 read as an unknown preset. The Nord Buds 3 and
   3 Pro number their presets 3 to 5. `0406` with an id above 3 stays refused by the guard (and a guard test pins it),
   so their equalizer is read only until that is decided.
-- **Game mode `06`** is in the rows without game sound (Buds Pro 2, Nord Buds 3, Nord Buds 3 Pro). It is left out of
-  the Buds 3 and Buds Pro 3, which have game sound: there the switch may be `28`, chosen by a bitmap the app does not
-  read (PN-OPPO-18).
+- **Game mode `06`** is in the rows without game sound (Buds Pro 2, Nord Buds 3, Nord Buds 3 Pro), read only. That
+  it is `06` and not `28` on those rows is an inference from the missing game-sound flag; the bitmap that decides is
+  not read (PN-OPPO-18), so no second source backs a write. It is left out of the Buds 3 and Buds Pro 3, which have
+  game sound.
 - **3D audio** on the Buds Pro 3 (and the Buds Pro 2) goes through `0x0422` (PN-OPPO-19, PN-OPPO-20); neither lists
   `1B`. The app does not send `0x0422`, so 3D audio is left out on both.
 - **Batteries:** left, right and case on all five.

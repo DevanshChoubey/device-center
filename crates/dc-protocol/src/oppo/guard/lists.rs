@@ -255,6 +255,13 @@ pub static OFF: &[Off] = &[
         what: Target::Equalizer,
         reason: "these earbuds number their presets 3 to 5, and this app does not send preset numbers above 3 yet, so it only reads the preset",
     },
+    // derived-private: PN-OPPO-3, PN-OPPO-4, PN-OPPO-18: game mode is `06` on these two only by
+    // inference (no game-sound flag); the bitmap that picks `06` or `28` is not read.
+    Off {
+        models: &[0x06_4414, 0x06_5014],
+        what: Target::Switch(Feature::GameMode),
+        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+    },
     // PN-OPPO-10: the Buds Pro 2's owner line names noise control alone among its settings, and
     // says low latency does not work yet.
     Off {
