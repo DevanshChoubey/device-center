@@ -243,6 +243,35 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::DynamicBass),
         reason: "only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working, so this app only reads it",
     },
+    // derived-private: PN-OPPO-6 to PN-OPPO-10 (no owner line names bass boost).
+    Off {
+        models: &[0x06_2014, 0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014],
+        what: Target::Switch(Feature::DynamicBass),
+        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-3, PN-OPPO-4: preset ids 3 to 5; the guard sends 0 to 3 only.
+    Off {
+        models: &[0x06_4414, 0x06_5014],
+        what: Target::Equalizer,
+        reason: "these earbuds number their presets 3 to 5, and this app does not send preset numbers above 3 yet, so it only reads the preset",
+    },
+    // PN-OPPO-10: the Buds Pro 2's owner line names noise control alone among its settings, and
+    // says low latency does not work yet.
+    Off {
+        models: &[0x06_2014],
+        what: Target::Equalizer,
+        reason: "nothing shows the equalizer working on the Buds Pro 2, so this app only reads it",
+    },
+    Off {
+        models: &[0x06_2014],
+        what: Target::Switch(Feature::InEarDetection),
+        reason: "nothing shows in-ear detection working on the Buds Pro 2, so this app only reads it",
+    },
+    Off {
+        models: &[0x06_2014],
+        what: Target::Switch(Feature::GameMode),
+        reason: "game mode is reported not to work on the Buds Pro 2 yet, so this app only reads it",
+    },
     Off {
         models: &[],
         what: Target::Switch(Feature::HighRes),

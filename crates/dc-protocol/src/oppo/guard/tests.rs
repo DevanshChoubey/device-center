@@ -284,3 +284,95 @@ fn an_equalizer_row_turns_off_only_the_equalizer() {
         None
     );
 }
+
+const BUDS_PRO_2: u32 = 0x06_2014;
+const BUDS_3: u32 = 0x06_3C14;
+const BUDS_PRO_3: u32 = 0x06_4014;
+const NORD_BUDS_3_PRO: u32 = 0x06_4414;
+const NORD_BUDS_3: u32 = 0x06_5014;
+
+fn added(id: u32) -> &'static OppoModel {
+    crate::oppo::models::ADDED_MODELS
+        .iter()
+        .find(|m| m.product_id == id)
+        .unwrap()
+}
+
+// The five added rows add no command, switch or payload rule. Their noise bytes, switch reads and
+// switches pass as they are; preset ids above 3 stay refused (`a_known_command_with_another_payload_is_refused`
+// keeps `0406 [04]` refused), so those models' equalizer is read only by an `OFF` row.
+// derived-private: PN-OPPO-12, PN-OPPO-16, PN-OPPO-22 (the frames these requests build).
+#[test]
+fn added_requests_pass_with_their_bytes() {
+    for id in [BUDS_PRO_2, BUDS_3, BUDS_PRO_3, NORD_BUDS_3_PRO, NORD_BUDS_3] {
+        let m = added(id);
+        assert!(Request::FeatureSwitches(m.features).encode(1).is_ok());
+        for n in m.noise {
+            assert!(Request::SetNoiseControl(n.set).encode(1).is_ok(), "{n:?}");
+        }
+        for (_, preset) in m.eq_presets {
+            let passes = Request::SetEqPreset(*preset).encode(1).is_ok();
+            assert_eq!(passes, *preset <= 3, "{} {preset}", m.name);
+            if !passes {
+                assert!(write_off(m, &Request::SetEqPreset(*preset)).is_some());
+            }
+        }
+    }
+    // Nord Buds 3 Off: slot 1 -> 0404 [01 01 02]; game mode on: 0403 [06 01].
+    let frame = |r: Request| r.encode(1).unwrap();
+    assert_eq!(
+        frame(Request::SetNoiseControl(&[0x02])),
+        [
+            0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x01, 0x03, 0x00, 0x01, 0x01, 0x02
+        ]
+    );
+    assert_eq!(
+        frame(Request::SetFeatureSwitch(Feature::GameMode, true)),
+        [
+            0xaa, 0x09, 0x00, 0x00, 0x03, 0x04, 0x01, 0x02, 0x00, 0x06, 0x01
+        ]
+    );
+}
+
+// The Tiers ruling: a confirmed model's writes are only what its owner line names (PN-OPPO-6 to
+// PN-OPPO-10) and whose command already has a second source. No line names bass boost, so `1D` is
+// read only on all five; the Buds Pro 2's line names noise control alone among settings.
+#[test]
+fn added_writes_that_are_off() {
+    let off = |id, r: &Request| write_off(added(id), r).is_some();
+    let sw = |f| Request::SetFeatureSwitch(f, true);
+    for id in [BUDS_PRO_2, BUDS_3, BUDS_PRO_3, NORD_BUDS_3_PRO, NORD_BUDS_3] {
+        let m = added(id);
+        let nc = m.noise.first().unwrap().set;
+        assert!(!off(id, &Request::SetNoiseControl(nc)), "{}", m.name);
+        for f in [
+            Feature::DynamicBass,
+            Feature::HighRes,
+            Feature::DualConnection,
+        ] {
+            assert!(off(id, &sw(f)), "{} {f:?}", m.name);
+        }
+    }
+    // Equalizer: on where the owner line names it and the ids are 0 to 3.
+    assert!(!off(BUDS_3, &Request::SetEqPreset(1)));
+    assert!(!off(BUDS_PRO_3, &Request::SetEqPreset(3)));
+    for id in [BUDS_PRO_2, NORD_BUDS_3_PRO, NORD_BUDS_3] {
+        assert!(off(id, &Request::SetEqPreset(3)), "{id:#x}");
+    }
+    // Wear detection, 3D audio and low latency, as named.
+    for id in [BUDS_3, BUDS_PRO_3, NORD_BUDS_3_PRO] {
+        assert!(!off(id, &sw(Feature::InEarDetection)), "{id:#x}");
+    }
+    for id in [BUDS_3, NORD_BUDS_3_PRO, NORD_BUDS_3] {
+        assert!(!off(id, &sw(Feature::SpatialAudio)), "{id:#x}");
+    }
+    for id in [NORD_BUDS_3_PRO, NORD_BUDS_3] {
+        assert!(!off(id, &sw(Feature::GameMode)), "{id:#x}");
+    }
+    // Buds Pro 2: wear detection and low latency are read only.
+    assert!(off(BUDS_PRO_2, &sw(Feature::InEarDetection)));
+    assert!(off(BUDS_PRO_2, &sw(Feature::GameMode)));
+    // The Nord Buds 4 Pro keeps its dynamic bass switch: the new rows name only the five.
+    let nord4_pro = crate::oppo::models::model_by_product_id(0x06_6814).unwrap();
+    assert!(write_off(nord4_pro, &sw(Feature::DynamicBass)).is_none());
+}

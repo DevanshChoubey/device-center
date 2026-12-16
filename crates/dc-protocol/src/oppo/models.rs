@@ -19,6 +19,10 @@
 
 use dc_core::Brand;
 
+mod added;
+
+pub use added::ADDED_MODELS;
+
 /// What an OPPO-family device that has not told us its model is called (plan call 1).
 pub const FAMILY_LABEL: &str = "OPPO, OnePlus or Realme earbuds";
 
@@ -546,9 +550,12 @@ pub const QUICKBUDS_MODELS: [OppoModel; 2] = [
     },
 ];
 
-/// Every model: BudsLink's, then `QuickBuds`'.
+/// Every model: BudsLink's, then the two Nord Buds 4 rows, then [`ADDED_MODELS`].
 pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
-    OPPO_MODELS.iter().chain(QUICKBUDS_MODELS.iter())
+    OPPO_MODELS
+        .iter()
+        .chain(QUICKBUDS_MODELS.iter())
+        .chain(ADDED_MODELS.iter())
 }
 
 /// The model with this product id.
@@ -595,6 +602,21 @@ mod tests {
             assert_eq!((m.brand, m.name), (brand, name));
         }
         assert!(model_by_product_id(0x12_3456).is_none());
+        // derived-private: PN-OPPO-5 (`062014`), PN-OPPO-1 (`063C14`), PN-OPPO-2 (`064014`),
+        // PN-OPPO-3 (`064414`), PN-OPPO-4 (`065014`): `id` and `name` of each entry; the 3-byte
+        // little-endian product id layout is PN-OPPO-11.
+        let added = [
+            (0x06_2014, Brand::OnePlus, "Buds Pro 2"),
+            (0x06_3C14, Brand::OnePlus, "Buds 3"),
+            (0x06_4014, Brand::OnePlus, "Buds Pro 3"),
+            (0x06_4414, Brand::OnePlus, "Nord Buds 3 Pro"),
+            (0x06_5014, Brand::OnePlus, "Nord Buds 3"),
+        ];
+        assert_eq!(ADDED_MODELS.len(), added.len());
+        for (id, brand, name) in added {
+            let m = model(id);
+            assert_eq!((m.brand, m.name), (brand, name));
+        }
     }
 
     // derived-upstream: opoBudsConfig.js FEATURE_CONFIG_MAP (:132-143) order and FeatureId

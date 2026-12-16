@@ -5,7 +5,8 @@ Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
 **Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches, every
-setting of the Buds Wireless 3 and the dynamic bass of the Nord Buds 4 are read but not changed. Seventeen commands or ranges are never sent, and anything
+setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the five added OnePlus rows
+(section below) are read but not changed. Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -82,6 +83,9 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | High-res audio `18`, every model | Changing it drops the connection of the Buds Air 7, and the Buds 4 refuse it from a computer |
 | Dual connection `11`, every model | It can disconnect the other device, and only acknowledgements were seen |
 | Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data in `models.json` lists it (`bassEngine`); the owner's test does not name it and no firmware note covers it |
+| Dynamic bass `1D`, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3, Nord Buds 3 Pro | No owner confirmation names bass boost (PN-OPPO-6 to PN-OPPO-10) |
+| Equalizer, Nord Buds 3 and Nord Buds 3 Pro | Their preset ids are 3 to 5 (PN-OPPO-3, PN-OPPO-4); the guard sends `0406` ids 0 to 3 only |
+| Equalizer, in-ear detection `04` and game mode `06`, Buds Pro 2 | Its owner confirmation names only noise control among its settings, and says low latency does not work yet (PN-OPPO-10) |
 
 ## Where the app differs from BudsLink
 
@@ -94,7 +98,8 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 
 Like BudsLink, the app does not answer the earbuds' own time request (`0500`). The only model seen to drop the
-connection over that is the Nord Buds 3 Pro, which is not supported. hakimifr's notes, from a Buds Air 7 Pro, say it
+connection over that is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3 to 5 s after connecting when no answer
+comes). Its row is now in the table, so until the app answers `0500` it is expected to connect and then drop. hakimifr's notes, from a Buds Air 7 Pro, say it
 must be answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
 got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
 Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
@@ -149,6 +154,42 @@ Left out on both models, as follow-ups:
 - Hearing profile `0B`, game sound `27`, Swift Pair `37`, log collection `1E`, gestures, the ANC hold cycle, the level
   Smart chose, custom EQ, codecs, the dual connection device list. Our family code has none of them.
 - Find my earbuds: owner ruling 3.
+
+## Added OnePlus rows (derived-private)
+
+Five confirmed OnePlus models, from facts cited by key (`derived-private: PN-OPPO-<n>`; the keys are listed in the
+owner's private notes, outside the repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/added.rs`
+(`ADDED_MODELS`), tests beside them. No command, switch or payload rule is added: every byte these rows send already
+passes the guard. One guard change: an `OFF` row can now name the equalizer alone (`Target::Equalizer`).
+
+| Model | Id | Facts used | Changes | Reads only |
+| :--- | :--- | :--- | :--- | :--- |
+| Buds Pro 2 | `062014` | PN-OPPO-5, owner line PN-OPPO-10 | noise control | equalizer, `04`, `06`, `11`, `18`, `1D` |
+| Buds 3 | `063C14` | PN-OPPO-1, owner line PN-OPPO-6 | noise control, equalizer, `04`, `1B` | `11`, `18`, `1D` |
+| Buds Pro 3 | `064014` | PN-OPPO-2, owner line PN-OPPO-7 | noise control, equalizer, `04` | `11`, `18`, `1D` |
+| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04`, `06`, `1B` | equalizer, `11`, `18`, `1D` |
+| Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control, `06`, `1B` | equalizer, `11`, `18`, `1D` |
+
+- **Tiers.** A write is on only where the owner line names the feature and the command already has a second source in
+  this audit. Everything else the row has is read. All five stay Untested.
+- **Noise control.** Four rows have the Nord Buds 4 tree: Off `01`, Transparency `04`, levels `10` to `80`; reports
+  Off `0x08`, Transparency `0x0100`, compared by value (PN-OPPO-1 to PN-OPPO-3, PN-OPPO-5, PN-OPPO-12, PN-OPPO-15).
+  The Nord Buds 3 has a flat tree: noise cancelling `01`, Off `02`, Transparency `04`, no levels; with no report
+  children its report is the mode's own bit (PN-OPPO-4, PN-OPPO-13). On that tree the Buds 4 Off bit turns noise
+  cancelling on (PN-OPPO-14), so the row has its own table. The flat report rests on the maker's data only; no capture.
+- **Equalizer.** Only Balanced, Clear Vocals (`Vocal`) and Bass map to our presets (PN-OPPO-17). Bold (mode 13), the
+  firmware-gated Buds 3 slot 3 and the Buds Pro 3 and Buds Pro 2 slot 7 read as an unknown preset. The Nord Buds 3 and
+  3 Pro number their presets 3 to 5. `0406` with an id above 3 stays refused by the guard (and a guard test pins it),
+  so their equalizer is read only until that is decided.
+- **Game mode `06`** is in the rows without game sound (Buds Pro 2, Nord Buds 3, Nord Buds 3 Pro). It is left out of
+  the Buds 3 and Buds Pro 3, which have game sound: there the switch may be `28`, chosen by a bitmap the app does not
+  read (PN-OPPO-18).
+- **3D audio** on the Buds Pro 3 (and the Buds Pro 2) goes through `0x0422` (PN-OPPO-19, PN-OPPO-20); neither lists
+  `1B`. The app does not send `0x0422`, so 3D audio is left out on both.
+- **Batteries:** left, right and case on all five.
+- **Left out on all five:** hearing profile `0B`, personalised noise cancelling `0C`, zen mode `0F`, sound record `13`,
+  smart volume `1C`, gestures, the hold's noise cycle, the level Smart chose, custom EQ, the bass level, codecs, the
+  dual connection device list, find my earbuds.
 
 ## Never sent
 

@@ -33,6 +33,7 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod confirm;
 mod nord;
+mod nord3;
 mod reads;
 mod writes;
 
