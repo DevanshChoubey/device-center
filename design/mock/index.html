@@ -1759,7 +1759,7 @@ const pageWalk = d => `${hero(d)}${linkBanner(d)}<div class="group-title">More</
   <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>
   <p class="footnote">The other settings of this model have no screen yet. They are in the dcx command.</p>`;
 
-/* ---------- 5c. OnePlus and Realme settings (OPPO family), proposed 2026-12-16, gap G105: the earbuds confirm ----------
+/* ---------- 5c. OnePlus and Realme settings (OPPO family), approved by the owner 2026-12-16, gap G105: the earbuds confirm ----------
    Draws only what dc-api's OppoReadings holds for the Nord Buds 4 (crates/dc-api/src/oppo.rs; model row in
    crates/dc-protocol/src/oppo/models.rs): noise control Off, Transparency, Noise cancelling with Auto, Low, Mid, High
    (NOISE_NORD4); EQ preset Balanced, Vocal, Bass (PRESETS_BUDS4); in-ear detection and spatial audio. Dual connection and
@@ -1964,7 +1964,7 @@ const SCENES = {
     "stouch-unrec": ["Unrecognised function", { ...SG, f: { st: "unrec" } }], "stouch-reading": ["Not read yet", { ...SG, f: { st: "reading" } }], "stouch-noanswer": ["No answer", { ...SG, f: { st: "noanswer" } }],
     "stouch-busy": ["Another app holds the channel", { ...SG, f: { st: "busy" } }], "stouch-bad": ["Value not readable", { ...SG, f: { st: "bad" } }], "stouch-notlisted": ["Not reported", { ...SG, f: { st: "notlisted" } }], "stouch-limited": ["Only a limited touch setting reported", { ...SG, f: { st: "limited" } }],
     "stouch-earlier": ["Values from an earlier link", { ...SG, f: { st: "earlier" } }], "stouch-nc": ["Not connected", { ...SG, f: { "conn.walk": "down" } }], "stouch-page": ["The v2 earbuds' page", { view: "device", dev: "walk" }] },
-  "OnePlus and Realme settings (proposed, G105)": { "oppo": ["Settings, confirmed", OP], "oppo-nc-wait": ["Noise control change waiting", { ...OP, f: { "op.nc": "nc-auto>transparency" } }],
+  "OnePlus and Realme settings (approved, G105)": { "oppo": ["Settings, confirmed", OP], "oppo-nc-wait": ["Noise control change waiting", { ...OP, f: { "op.nc": "nc-auto>transparency" } }],
     "oppo-nc-failed": ["Noise control change not confirmed", { ...OP, f: { "op.nc": "nc-auto!off" } }], "oppo-level-wait": ["Level change waiting", { ...OP, f: { "op.nc": "nc-auto>nc-high" } }],
     "oppo-eq-wait": ["EQ preset change waiting", { ...OP, f: { "op.eq": "Balanced>Bass" } }], "oppo-eq-failed": ["EQ preset change not confirmed", { ...OP, f: { "op.eq": "Balanced!Bass" } }],
     "oppo-switch-wait": ["Switch change waiting", { ...OP, f: { "op.ear": "on>off" } }], "oppo-switch-failed": ["Switch change not confirmed", { ...OP, f: { "op.spatial": "off!on" } }],

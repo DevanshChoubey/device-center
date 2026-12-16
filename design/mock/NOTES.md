@@ -498,12 +498,13 @@ Linux, Windows and macOS are the same: the device confirms, and the operating sy
 - One write at a time: while a function change waits, the cycle's chips are off too, and the other way round. The session takes one write of a device at a time, so a click there could only be refused. `stouch-wait` and `stouch-cycle-wait` were redrawn to match (the other group's chips off), approved by the coordinator 2026-12-06 (G124).
 - A read-back that answers with the old value ends the write with the device's value, as on every Sony page: the chip stays where the device says and no line is drawn. "did not confirm" (`stouch-failed`) is the read-back that never comes.
 
-## OnePlus and Realme settings (proposed 2026-12-16, pending owner approval, gap G105)
+## OnePlus and Realme settings (approved by the owner 2026-12-16, "Approved as drawn", gap G105)
 
 A settings page for an OPPO-family device, drawn on **Trail Buds** (OnePlus Nord Buds 4), a new device in the list while
 "Proposed features" is **Shown**. Today such a device shows only "Settings for this model aren't in the app yet; use the `dcx` CLI"
-(G105); `dc-api` already reads, writes and confirms these settings, so this page is the missing design. Nothing here is approved:
-no screen may be built from it until the owner approves it (rule F7).
+(G105); `dc-api` already reads, writes and confirms these settings, so this page is the missing design. Approved as drawn by the
+owner on 2026-12-16: the screen may now be built from it (rule F7), matching it point to point. The copy below is approved with it;
+the items under "Left open for the owner" are not part of the approval.
 
 **What it draws, and why only that.** Exactly what `OppoReadings` (`crates/dc-api/src/oppo.rs`) holds for the Nord Buds 4 row
 (`QUICKBUDS_MODELS`, `crates/dc-protocol/src/oppo/models.rs`). A setting the model does not have gets no row.
@@ -526,7 +527,7 @@ the Sony touch page: while one change waits, every other control is off.
 `oppo-noanswer`, `oppo-busy`, `oppo-bad`, `oppo-earlier`, `oppo-nc`. Not-read, no-answer, busy and unreadable reuse the
 G123/G124 lines; values from an earlier link reuse G40 (h)'s banner.
 
-**New copy (not approved).**
+**New copy (approved with the page, 2026-12-16).**
 - `oppo-unrec`: "Noise control: unrecognised value (0x02). No option is selected." The docs' hardware checklist asks whether
   the Nord Buds 4 report noise control in the expected width; this is what a value outside the table shows.
 - `oppo-eq-unknown`: "The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OnePlus app). No option
