@@ -23,6 +23,11 @@ use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only page says in place of the settings.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
+/// Why dynamic bass is read only on the Nord Buds 4.
+const DYNAMIC_BASS_LINE: &str = "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.";
+/// Why dual connection is read only, on a `OnePlus` page.
+const ONEPLUS_DUAL_LINE: &str =
+    "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
 /// Why dual connection is read only, on a Realme page.
 const REALME_DUAL_LINE: &str =
     "Read only: changing it can disconnect your other device. Change it in the Realme app.";
@@ -61,7 +66,10 @@ fn buds_air_7_page_has_its_settings() {
     ] {
         assert!(rig.switch_on(on), "{on}");
     }
-    assert!(rig.has(REALME_DUAL_LINE));
+    assert_eq!(
+        rig.sub_of("Dual connection").as_deref(),
+        Some(REALME_DUAL_LINE)
+    );
     assert!(rig.has("Realme Buds Air 7"), "the model, with its brand");
     // the battery the session read: the init levels 72, 65 and 40, then the fixture's push at
     // 900 ms (left 71); the app draws the number and the percent sign as two texts
@@ -108,14 +116,19 @@ fn nord_buds_4_page_has_its_settings() {
         "Dynamic bass",
         "Controls",
         "In-ear detection",
-        "The earbuds pause music when one comes out",
         "Dual connection",
-        "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.",
-        "Read only: changing it can disconnect your other device. Change it in the OnePlus app.",
         "Every setting shows what the earbuds last confirmed.",
         "About",
     ] {
         assert!(rig.has(text), "{text}");
+    }
+    // a row's line is the description of its title
+    for (title, sub) in [
+        ("In-ear detection", "The earbuds pause music when one comes out"),
+        ("Dynamic bass", DYNAMIC_BASS_LINE),
+        ("Dual connection", ONEPLUS_DUAL_LINE),
+    ] {
+        assert_eq!(rig.sub_of(title).as_deref(), Some(sub), "{title}");
     }
     assert_eq!(
         rig.drawn_mode_status(),

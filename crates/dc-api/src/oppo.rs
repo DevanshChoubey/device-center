@@ -117,11 +117,11 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
             None => return false,
         },
         OppoSetting::BassLevel(level) if model.bass_level => Request::SetBassLevel(level),
-        OppoSetting::BassLevel(_) => return false,
         OppoSetting::Switch(feature, on) if model.has(feature) => {
             Request::SetFeatureSwitch(feature, on)
         }
-        OppoSetting::Switch(..) => return false,
+        // A bass level or a switch the model does not have.
+        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) => return false,
     };
     write_off(model, &request).is_none()
 }

@@ -7,7 +7,8 @@
 //! owner's request on 2026-12-16) are checked against dc-protocol's `oppo::models` the same way.
 
 use dc_api::oppo::{
-    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting, model_by_label,
+    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
+    model_by_label,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting, SettingsSupport};
 use dc_core::{
