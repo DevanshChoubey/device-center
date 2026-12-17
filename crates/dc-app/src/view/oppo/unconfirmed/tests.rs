@@ -9,10 +9,12 @@ use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, model_by_product_id,
 };
 use dc_api::{DeviceSnapshot, SettingsSupport};
-use dc_core::{DeviceClass, DeviceId, LinkState, ReadError, Reading, WriteState};
+use dc_core::{DeviceClass, DeviceId, Freshness, LinkState, ReadError, Reading, WriteState};
 
 use crate::view::fixtures::{at, live_at, now};
-use crate::view::oppo::{Control, Groups, Noise, OppoPage, has_page, noise_label, page};
+use crate::view::oppo::{
+    Control, EQ_SKELETON, Groups, Noise, OppoPage, SWITCH_SKELETON, Skeleton, has_page, page,
+};
 use crate::view::sony_touch::OFF_NOTE;
 use crate::writes::Writes;
 
@@ -138,16 +140,13 @@ fn note(model: &str, brand: &str) -> String {
 // (no strip, chip, slider or switch), and the footnote that says why.
 #[test]
 fn an_unconfirmed_model_has_values_only_and_its_own_footnote() {
-    let s = of(BUDS_ACE3);
+    let mut s = of(BUDS_ACE3);
+    // synthetic input; the words are the mock's `OP_NC`
+    readings(&mut s).noise_control = live(NoiseMode::Transparency);
     let p = page_of(&s);
     let g = groups(&p);
-    // its first noise mode in the row's order (derived-private: PN-OPPO-168)
-    let noise = model(BUDS_ACE3).noise.first().map(|n| n.mode).unwrap();
-    assert!(matches!(&g.noise, Some(Noise::Value(_))), "{:?}", g.noise);
-    assert_eq!(
-        g.noise,
-        Some(Noise::Value(noise_label(noise).unwrap().to_owned()))
-    );
+    assert_eq!(g.noise, Some(Noise::Value("Transparency".to_owned())));
+    assert!(!g.sound.is_empty() && !g.controls.is_empty());
     for c in g.sound.iter().chain(&g.controls) {
         assert!(
             matches!(c, Control::ReadOnly { line: None, .. }),
@@ -329,4 +328,50 @@ fn a_levelled_noise_mode_is_its_words() {
         groups(&p).noise,
         Some(Noise::Value("Noise cancelling, high".to_owned()))
     );
+}
+
+// While the first read is in flight (`oppo-reading`) the skeleton has only the model's rows: no
+// strip for a model without noise control.
+#[test]
+fn the_skeleton_has_only_the_models_rows() {
+    let mut s = of(ENCO_AIR3);
+    s.link = LinkState::Connected {
+        since: at("2026-11-25T14:32:00Z"),
+    };
+    let o = readings(&mut s);
+    o.eq_preset = Reading::Error(ReadError::NotReadYet);
+    o.spatial_audio = Reading::Error(ReadError::NotReadYet);
+    o.game_mode = Reading::Error(ReadError::NotReadYet);
+    o.dual_connection = Reading::Error(ReadError::NotReadYet);
+    assert_eq!(
+        page_of(&s),
+        OppoPage::Reading(Skeleton {
+            segments: 0,
+            sound: vec![
+                ("EQ preset", EQ_SKELETON),
+                ("Spatial audio", SWITCH_SKELETON)
+            ],
+            controls: vec![
+                ("Game mode", SWITCH_SKELETON),
+                ("Dual connection", SWITCH_SKELETON)
+            ],
+        })
+    );
+}
+
+// Values from an earlier link keep the footnote: changes never come back on this model, so the
+// Buds Wireless 3's "Changes are off until the earbuds send current values." is not used.
+#[test]
+fn stale_values_keep_the_footnote() {
+    let mut s = of(ENCO_AIR3);
+    readings(&mut s).game_mode = Reading::Value {
+        value: WriteState::Confirmed(false),
+        freshness: Freshness::Stale {
+            since: at("2026-11-25T14:29:00Z"),
+        },
+    };
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(g.note, note("Enco Air3", "OPPO"));
+    assert!(g.controls.contains(&value("Game mode", "Off")));
 }
