@@ -461,7 +461,8 @@ fn an_unlisted_preset_is_a_dash_with_the_mocks_sentence() {
         Some(&Control::Dash {
             title: "EQ preset",
             // derived-doc: design/mock/index.html `pageOppo` eqUnknown, NOTES.md `oppo-eq-unknown`
-            line: "The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OPPO app). No option is selected.".to_owned(),
+            // the first sentence only (ruling 2026-12-17: no option to select on this page)
+            line: "The earbuds use preset 5, which is not in this model's list.".to_owned(),
         })
     );
 }
