@@ -2,7 +2,8 @@
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources are derived-doc: utkarshhxd/realme-buds-control
 // buds/protocol.py at e095201 and Omega-Destroyer/PairFree docs/oneplus/PROTOCOL.md and
 // data/oneplus/commands.json at 46e760b, and hakimifr/realme-buds tests/test_real_capture.py at
-// b8122f9 (a captured answer to the time request), and OP22007/Sony-Sound-Studio
+// b8122f9 (a captured answer to the time request), Omega-Destroyer/PairFree
+// docs/oneplus/CATALOG_MAPPING.md at 46e760b (the gesture function bytes), and OP22007/Sony-Sound-Studio
 // src-tauri/src/oneplus_models.json at c089ec8 (`BY_LINK` game mode ids), read 2026-12-17 (facts
 // only). The denylist is
 // derived-private: PN-OPPO-43. See docs/oppo-id-audit.md.
@@ -10,7 +11,7 @@
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{ByLink, Feature, NeverSent, Off, Sent, Switch, Target};
+use super::{ByLink, Feature, Function, NeverSent, Off, Sent, Switch, Target};
 use crate::wire::Source;
 
 /// A row of the command or switch tables in realme-buds-control's `buds/protocol.py`.
@@ -81,6 +82,13 @@ pub static SENT: &[Sent] = &[
     ),
     sent(0x0105, "VERSION", rbc!("CMD_FIRMWARE", 0x0105, "34")),
     sent(0x0106, "BATTERY", rbc!("CMD_BATTERY", 0x0106, "35")),
+    // The gesture table (BudsLink `KEY_FUNCTION`, opoBudsConfig.js:32), read with no payload
+    // (derived-private: PN-OPPO-248).
+    sent(
+        0x0108,
+        "KEY_FUNCTION",
+        rbc!("CMD_KEY_FUNCTIONS", 0x0108, "36"),
+    ),
     sent(0x010C, "ANC", rbc!("CMD_ANC_STATE", 0x010C, "37")),
     sent(
         0x010D,
@@ -97,6 +105,13 @@ pub static SENT: &[Sent] = &[
         0x0205,
         "REGISTER_NOTIFICATION",
         pairfree!("SET_EVENTS", 0x0205, "data/oneplus/commands.json", "46"),
+    ),
+    // The gesture write (BudsLink `SET_KEY_FUNCTION`, opoBudsConfig.js:58): one gesture of one
+    // bud (derived-private: PN-OPPO-248).
+    sent(
+        0x0401,
+        "SET_KEY_FUNCTION",
+        pairfree!("SET_KEYS", 0x0401, "data/oneplus/commands.json", "29"),
     ),
     sent(
         0x0403,
@@ -162,6 +177,36 @@ pub static SWITCHES: &[Switch] = &[
         "DYNAMIC_BASS",
         rbc!("FEATURES 29: Dynamic bass engine", 0x1D, "85"),
     ),
+];
+
+const fn function(function: u8, second: Source) -> Function {
+    Function {
+        function,
+        // The function table of the private notes; the bytes it marks as measured on Buds 4.
+        first: "PN-OPPO-249",
+        second,
+    }
+}
+
+/// A function of the maker's own table, as `PairFree`'s notes give it (`docs/oneplus/CATALOG_MAPPING.md`).
+macro_rules! maker_fn {
+    ($name:literal, $id:literal, $line:literal) => {
+        pairfree!($name, $id, "docs/oneplus/CATALOG_MAPPING.md", $line)
+    };
+}
+
+/// Every gesture function we write. Switch device (`0D`) is not here: BudsLink writes `0A` for it
+/// (`docs/oppo-id-audit.md`).
+pub static FUNCTIONS: &[Function] = &[
+    function(0x00, maker_fn!("none 0", 0x00, "27")),
+    function(0x01, maker_fn!("play/pause 1", 0x01, "27")),
+    function(0x03, maker_fn!("voice assistant 3", 0x03, "27")),
+    function(0x05, maker_fn!("previous 5", 0x05, "27")),
+    function(0x06, maker_fn!("next 6", 0x06, "28")),
+    function(0x08, maker_fn!("noise control switch 8", 0x08, "28")),
+    function(0x0B, maker_fn!("volume up 11", 0x0B, "28")),
+    function(0x0C, maker_fn!("volume down 12", 0x0C, "28")),
+    function(0x11, maker_fn!("game mode 17", 0x11, "29")),
 ];
 
 /// What must never be sent.

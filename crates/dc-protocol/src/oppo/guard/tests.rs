@@ -14,7 +14,10 @@ fn every_sent_id_has_a_second_source_that_agrees() {
     let switches = SWITCHES
         .iter()
         .map(|s| (u16::from(s.feature.id()), s.second, s.budslink));
-    for (id, second, budslink) in commands.chain(switches) {
+    let functions = FUNCTIONS
+        .iter()
+        .map(|f| (u16::from(f.function), f.second, f.first));
+    for (id, second, budslink) in commands.chain(switches).chain(functions) {
         assert!(second.agrees_id(id), "{id:#x}");
         assert!(!second.label().is_empty() && !budslink.is_empty());
         let Source::Command { url, date, .. } = second else {
@@ -25,15 +28,17 @@ fn every_sent_id_has_a_second_source_that_agrees() {
     }
 }
 
-// Typed out, so a change to the lists cannot move with the test.
+// Typed out, so a change to the lists cannot move with the test. The gesture read and write
+// (`0x0108`, `0x0401`) joined in their own change (rule H4); `docs/oppo-id-audit.md` names their
+// sources.
 #[test]
-fn only_fourteen_commands_pass_and_never_one_of_the_denylist() {
+fn only_sixteen_commands_pass_and_never_one_of_the_denylist() {
     let sent: Vec<u16> = SENT.iter().map(|s| s.command).collect();
     assert_eq!(
         sent,
         [
-            0x0100, 0x0103, 0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x0403, 0x0404,
-            0x0406, 0x041B, 0x8500
+            0x0100, 0x0103, 0x0105, 0x0106, 0x0108, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x0401,
+            0x0403, 0x0404, 0x0406, 0x041B, 0x8500
         ]
     );
     let payloads: [&[u8]; 6] = [&[], &[0], &[1], &[1, 1], &[1, 1, 1], &[3, 1, 2, 3]];
@@ -41,7 +46,7 @@ fn only_fourteen_commands_pass_and_never_one_of_the_denylist() {
         let passes = payloads.iter().any(|p| refusal(command, p).is_none());
         assert_eq!(
             passes,
-            sent.contains(&command) && ![0x0403, 0x041B, 0x8500].contains(&command)
+            sent.contains(&command) && ![0x0401, 0x0403, 0x041B, 0x8500].contains(&command)
         );
     }
     // ring, find, forget a paired device, delete an equalizer, spatial audio source, firmware
@@ -878,5 +883,94 @@ fn the_bitmap_opens_nothing_else() {
                 m.name
             );
         }
+    }
+}
+
+// The gesture table read (`0x0108`) goes out with no payload only: as the private notes' capture
+// sends it (derived-private: PN-OPPO-248) and as hakimifr/realme-buds reads a real Air7 Pro
+// (`realmebuds/client.py:479`, `docs/PROTOCOL.md:137`, b8122f9). The maker's app asks with
+// `02 03 01` (Omega-Destroyer/PairFree `data/oneplus/emulator_vectors.json:130`, 46e760b) and
+// BudsLink with `02 01 02` (opoBudsSocket.js:1105): neither is sent.
+#[test]
+fn the_gesture_read_passes_only_empty() {
+    assert!(refusal(0x0108, &[]).is_none());
+    for payload in [
+        &[0x02, 0x03, 0x01][..],
+        &[0x02, 0x01, 0x02],
+        &[0x00],
+        &[0x01],
+    ] {
+        assert_eq!(refusal(0x0108, payload), Some(Refusal::Payload(0x0108)));
+    }
+}
+
+// The function bytes a gesture write may carry, typed out: none `00`, play/pause `01`, voice
+// assistant `03`, previous `05`, next `06`, noise control cycle `08`, volume up `0B`, volume down
+// `0C`, game mode `11` (derived-private: PN-OPPO-249, measured on Buds 4; the maker's own table in
+// Omega-Destroyer/PairFree `docs/oneplus/CATALOG_MAPPING.md:27-29`, 46e760b). Not sent: switch device
+// `0D` (BudsLink gives `0A`), the slide's `07` and `0A`, the older previous and next `04` and `05`
+// (PN-OPPO-249), and the call functions `1C`, `1D`.
+#[test]
+fn only_nine_gesture_functions_are_sent() {
+    let functions: Vec<u8> = FUNCTIONS.iter().map(|f| f.function).collect();
+    assert_eq!(
+        functions,
+        [0x00, 0x01, 0x03, 0x05, 0x06, 0x08, 0x0B, 0x0C, 0x11]
+    );
+    for function in 0..=u8::MAX {
+        let write = [0x01, 0x01, 0x01, 0x02, function];
+        assert_eq!(
+            refusal(0x0401, &write).is_none(),
+            functions.contains(&function),
+            "{function:#04x}"
+        );
+    }
+}
+
+// A gesture write sets one gesture of one bud: a count, then that many 4-byte entries `<dev>
+// <button> <act> <fn>` (derived-private: PN-OPPO-248), every entry the same bud (`01` left, `02`
+// right), the same gesture (single, double, triple tap, hold: `01` to `04`) and the same function,
+// each on its own button, never the on-call group `06`. The maker's app writes one entry: a left
+// double tap to next is `01 01 01 02 06` (Omega-Destroyer/PairFree
+// `data/oneplus/emulator_vectors.json:116`, 46e760b); BudsLink writes one, or every slot asked for
+// (opoBudsSocket.js:1125-1153); hakimifr/realme-buds every slot of the bud's gesture
+// (`realmebuds/client.py:700-707`, b8122f9).
+#[test]
+fn a_gesture_write_passes_only_for_one_gesture_of_one_bud() {
+    for payload in [
+        &[0x01, 0x01, 0x01, 0x02, 0x06][..],
+        &[0x01, 0x02, 0x01, 0x02, 0x05],
+        &[0x01, 0x02, 0x01, 0x04, 0x08],
+        &[0x01, 0x01, 0x03, 0x01, 0x00],
+        &[0x02, 0x02, 0x01, 0x03, 0x11, 0x02, 0x02, 0x03, 0x11],
+    ] {
+        assert!(refusal(0x0401, payload).is_none(), "{payload:02x?}");
+    }
+    for payload in [
+        // empty, no entry, a count that does not match the entries
+        &[][..],
+        &[0x00],
+        &[0x01, 0x01, 0x01, 0x02],
+        &[0x02, 0x01, 0x01, 0x02, 0x06],
+        &[0x01, 0x01, 0x01, 0x02, 0x06, 0x00],
+        // both buds, the on-call group, button 0, slide, long hold
+        &[0x01, 0x04, 0x01, 0x04, 0x11],
+        &[0x01, 0x04, 0x06, 0x02, 0x1D],
+        &[0x01, 0x01, 0x06, 0x02, 0x00],
+        &[0x01, 0x01, 0x00, 0x02, 0x00],
+        &[0x01, 0x01, 0x01, 0x05, 0x07],
+        &[0x01, 0x01, 0x01, 0x06, 0x00],
+        &[0x01, 0x01, 0x01, 0x00, 0x00],
+        // two buds, two gestures, two functions, one button twice
+        &[0x02, 0x01, 0x01, 0x02, 0x06, 0x02, 0x01, 0x02, 0x06],
+        &[0x02, 0x01, 0x01, 0x02, 0x06, 0x01, 0x02, 0x03, 0x06],
+        &[0x02, 0x01, 0x01, 0x02, 0x06, 0x01, 0x02, 0x02, 0x05],
+        &[0x02, 0x01, 0x01, 0x02, 0x06, 0x01, 0x01, 0x02, 0x06],
+    ] {
+        assert_eq!(
+            refusal(0x0401, payload),
+            Some(Refusal::Payload(0x0401)),
+            "{payload:02x?}"
+        );
     }
 }

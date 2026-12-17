@@ -20,7 +20,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{BY_LINK, NEVER_SENT, OFF, SENT, SWITCHES};
+pub use lists::{BY_LINK, FUNCTIONS, NEVER_SENT, OFF, SENT, SWITCHES};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,18 @@ pub struct Switch {
     /// BudsLink's name for it (first source).
     pub budslink: &'static str,
     /// The second source that gives the same number.
+    pub second: Source,
+}
+
+/// A gesture function we write with command `0x0401`: the byte that says what a gesture does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Function {
+    /// The function byte.
+    pub function: u8,
+    /// The first source: the key of the private notes that give it (`PN-OPPO-<n>`). BudsLink's
+    /// bytes disagree for some functions (`docs/oppo-id-audit.md`).
+    pub first: &'static str,
+    /// The second source that gives the same byte.
     pub second: Source,
 }
 
@@ -128,7 +140,7 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
         return Err(Refusal::NotListed(command));
     }
     let known = match (command, payload) {
-        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x010F | 0x0124, [])
+        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0124, [])
         | (0x010C, [0x01, 0x01])
         | (0x0205, [0x03, 0x01, 0x02, 0x03])
         // The answer to the earbuds' time request: a zero status and four bytes of time.
@@ -136,6 +148,7 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
         (0x010D, [count, ids @ ..]) => {
             usize::from(*count) == ids.len() && ids.iter().all(|id| Feature::from_id(*id).is_some())
         }
+        (0x0401, [count, entries @ ..]) => one_gesture(*count, entries),
         (0x0403, [id, 0x00 | 0x01]) => SWITCHES.iter().any(|s| s.feature.id() == *id),
         (0x0404, [0x01, 0x01, mode @ ..]) => {
             all_models().flat_map(|m| m.noise).any(|n| n.set == mode)
@@ -149,6 +162,32 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
     } else {
         Err(Refusal::Payload(command))
     }
+}
+
+/// Whether `entries` are `count` gesture entries `<dev> <button> <act> <fn>` that set one gesture of
+/// one bud: the same bud (`01` left, `02` right) and tap or hold (`01` to `04`) and a function of
+/// [`FUNCTIONS`] in each, each on its own button, never the on-call group (`06`).
+fn one_gesture(count: u8, entries: &[u8]) -> bool {
+    let (entries, rest) = entries.as_chunks::<4>();
+    let Some([dev, _, act, function]) = entries.first() else {
+        return false;
+    };
+    let mut buttons = 0_u8;
+    let one_button_each = entries.iter().all(|[_, button, ..]| {
+        let bit = (1_u8 << button.min(&7)) & 0b0011_1110;
+        let fresh = bit != 0 && buttons & bit == 0;
+        buttons |= bit;
+        fresh
+    });
+    rest.is_empty()
+        && usize::from(count) == entries.len()
+        && matches!(dev, 0x01 | 0x02)
+        && (0x01..=0x04).contains(act)
+        && FUNCTIONS.iter().any(|f| f.function == *function)
+        && one_button_each
+        && entries
+            .iter()
+            .all(|[d, _, a, f]| d == dev && a == act && f == function)
 }
 
 /// Why no change is sent to a model no owner has confirmed ([`OppoModel::is_unconfirmed`]): it

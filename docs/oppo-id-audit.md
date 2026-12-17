@@ -4,7 +4,7 @@ Every command the OPPO-family port sends, checked against a second source: the n
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs` (`SENT`, `SWITCHES`, `NEVER_SENT`,
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
-**Result.** Fourteen commands are sent (thirteen requests and the answer to the earbuds' time request) and seven switches changed, all with a second source. Two switches, every
+**Result.** Sixteen commands are sent (fifteen requests and the answer to the earbuds' time request), seven switches changed and nine gesture functions written, all with a second source. Two switches, every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
 realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
@@ -18,7 +18,7 @@ on 2026-12-05. Only names, numbers and single captured frames were taken, no cod
 | :--- | :--- | :--- | :--- |
 | Private protocol notes (owner-held), PN-OPPO-24 to PN-OPPO-47 | in the notes | in the notes | Until 2026-12-17 the second source of every number sent (PN-OPPO-42), the denylist (PN-OPPO-43), and the first source of the Nord Buds 4 and Nord Buds 4 Pro rows (section below; read 2026-12-12) |
 | utkarshhxd/realme-buds-control, `buds/protocol.py` | `e095201` | MIT | Captured answers of Buds Air 8 (firmware 1.1.0.104). Since 2026-12-17, the second source of every command and switch sent except `0103` and `0205` (read 2026-12-17) |
-| Omega-Destroyer/PairFree | `46e760b` | GPL-3.0 | Noise control and equalizer values of the Buds 4. Since 2026-12-17, the second source of `0103` (`docs/oneplus/PROTOCOL.md`) and `0205` (`data/oneplus/commands.json`), read 2026-12-17 |
+| Omega-Destroyer/PairFree | `46e760b` | GPL-3.0 | Noise control and equalizer values of the Buds 4. Since 2026-12-17, the second source of `0103` (`docs/oneplus/PROTOCOL.md`), `0205` and `0401` (`data/oneplus/commands.json`) and of the gesture function bytes (`docs/oneplus/CATALOG_MAPPING.md`, the maker's own table), and the maker's app's own gesture writes and read (`data/oneplus/emulator_vectors.json`, frames HeyMelody 117.6.6 sent to a made-up Buds Pro 2), read 2026-12-17 |
 | hakimifr/realme-buds | `b8122f9` | GPL-3.0 | Captures of Buds Air 7 Pro |
 | hrithikvish/OnePlusBuds4-ANC-Quick-Toggle | `0e50696` | none | Noise control values of the Buds 4 |
 | OP22007/Sony-Sound-Studio | `c089ec8` | MIT | Bass level of the Buds 4. Since 2026-12-17, the reading order of the command bitmap and its bits 38, 47 and 49 (`src-tauri/src/oneplus.rs` L221-224, L259, L422, L1195) |
@@ -36,11 +36,13 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `0103` | Product id | PairFree `docs/oneplus/PROTOCOL.md` L58 | none |
 | `0105` | Firmware version | rbc L34 `CMD_FIRMWARE` | none |
 | `0106` | Battery | rbc L35 `CMD_BATTERY` | none |
+| `0108` | Read the gesture table | rbc L36 `CMD_KEY_FUNCTIONS` | none (section "Gestures") |
 | `010C` | Read noise control | rbc L37 `CMD_ANC_STATE` | `01 01` |
 | `010D` | Read switches | rbc L38 `CMD_GET_FEATURE` | a count, then the switches of the model |
 | `010F` | Read the equalizer | rbc L39 `CMD_GET_EQ_PRESET` | none |
 | `0124` | Read the bass level | rbc L42 `CMD_BASS_ENGINE` | none |
 | `0205` | Subscribe | PairFree `data/oneplus/commands.json` L46 `SET_EVENTS` (517) | `03 01 02 03` |
+| `0401` | Change a gesture | PairFree `data/oneplus/commands.json` L29 `SET_KEYS` (1025) | a count, then that many entries `<bud> <button> <gesture> <function>` that set one gesture of one bud (section "Gestures") |
 | `0403` | Change a switch | rbc L45 `CMD_SET_FEATURE` | the switch, then 0 or 1 |
 | `0404` | Change noise control | rbc L46 `CMD_SET_ANC` | `01 01`, then the bytes of a mode in the model table |
 | `0406` | Select an equalizer preset | rbc L47 `CMD_SET_EQ_PRESET` | 0 to 3 |
@@ -50,6 +52,12 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
 `08` (L77), vocal enhancement `09` (L78), wind noise reduction `1A` (26, L83), spatial audio `1B` (27, L84) and
 dynamic bass `1D` (29, L85).
+
+Gesture functions written (`FUNCTIONS`; PairFree `docs/oneplus/CATALOG_MAPPING.md`, the maker's own table, decimal
+there; first source PN-OPPO-249, measured on Buds 4): none `00` (L27), play/pause `01` (L27), voice assistant `03`
+(L27), previous `05` (L27), next `06` (L28), noise control cycle `08` (L28), volume up `0B` (11, L28), volume down
+`0C` (12, L28), game mode `11` (17, L29). Not written: switch device `0D` (BudsLink writes `0A`, below), the slide's
+`07` and `0A`, the older previous and next `04` and `05`, and the call functions `1C` and `1D`.
 
 ## What confirms a write
 
@@ -170,6 +178,8 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Earbuds took up to 3.6 s to answer | Waits 5 s |
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, the private protocol notes for something else (PN-OPPO-36) | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
+| BudsLink's gesture configs (Buds 4, Air 7, Air 7 Pro, Air 8, Wireless 5 ANC) write voice assistant as `04` and switch device as `0A`, the switch-track byte. The private notes measured `03` for voice assistant on Buds 4 and say `04` is not an alias (PN-OPPO-249); the maker's table gives 3 and 13 (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27, L29) | Writes voice assistant as `03`; never writes switch device. BudsLink's gesture code is not ported: the menus come from the private notes (section "Gestures") |
+| BudsLink reads the gesture table with `02 01 02` | Reads it with no payload, as the private notes' capture and hakimifr/realme-buds do (section "Gestures") |
 
 Unlike BudsLink, the app answers the earbuds' own time request (`0500`) since 2026-12-17: at once, only when the
 earbuds send it on the link, whether or not the model is known yet, with `00` and the session's clock in Unix seconds
@@ -182,6 +192,33 @@ when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be a
 connection. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
 got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
 Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
+
+## Gestures
+
+The gesture table is read with `0108` and one gesture of one bud is changed with `0401` (both in "Sent"; first source
+PN-OPPO-248, BudsLink names them `KEY_FUNCTION` and `SET_KEY_FUNCTION`, opoBudsConfig.js L32, L58). The answer is a
+zero status, a count and that many 4-byte entries `<bud> <button> <gesture> <function>`: bud `01` left, `02` right,
+`04` both; button `01` the main gestures, `06` the on-call group; gesture `01` single, `02` double, `03` triple tap,
+`04` hold, `05` slide, `06` long hold (PN-OPPO-248; hakimifr/realme-buds `docs/PROTOCOL.md` L177-179 gives the same
+numbers).
+
+- **The read has no payload.** The private notes' capture of Buds 4 reads it so (PN-OPPO-248), and hakimifr/realme-buds
+  reads a real Buds Air 7 Pro so (`realmebuds/client.py` L479, `docs/PROTOCOL.md` L137, "reported"). The maker's app
+  asks with `02 03 01` (PairFree `data/oneplus/emulator_vectors.json` L130) and BudsLink with `02 01 02`
+  (opoBudsSocket.js L1105); neither has a second source, and neither is sent.
+- **The write sets one gesture of one bud.** A count, then one entry per slot of that bud's gesture in the table read on
+  the link, each with the new function; never the on-call group, never both buds, never the slide or the long hold
+  (`guard::one_gesture`). The maker's app writes one entry: a left double tap to next is `0401 01 01 01 02 06` and a
+  right one to previous `0401 01 02 01 02 05` (PairFree `data/oneplus/emulator_vectors.json` L114-124). BudsLink writes
+  one entry, or every slot asked for (opoBudsSocket.js L1125-1153); hakimifr/realme-buds every slot of the bud's
+  gesture (`realmebuds/client.py` L700-707); realme Link's `setKeyFunction` takes a count and entries
+  (hakimifr/realme-buds `docs/PROTOCOL.md` L43). The private notes' source writes the whole table (PN-OPPO-248); one-entry
+  writes are captured landing there too (call control on Buds 4, the realme Buds Air Pro).
+- **Functions.** Only the nine of "Sent". The guard refuses any other byte.
+- **Not sent.** `0416`, which the bitmap's bit 3 also enables and PairFree calls a "model-selected alternate" write
+  (`docs/oneplus/PROTOCOL.md` L112): no source says which models use it, and the private notes call it unused
+  (PN-OPPO-248). A model that takes gestures only through it ignores a `0401` without an answer, so the read-back
+  shows the old function and the write is "not confirmed".
 
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 
