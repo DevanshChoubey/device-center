@@ -16,9 +16,11 @@
 use dc_core::Brand;
 
 mod added;
+mod enco;
 mod oneplus;
 
 pub use added::ADDED_MODELS;
+pub use enco::ENCO_MODELS;
 pub use oneplus::ONEPLUS_MODELS;
 
 /// What an OPPO-family device that has not told us its model is called (plan call 1).
@@ -549,13 +551,15 @@ pub const NORD4_MODELS: [OppoModel; 2] = [
     },
 ];
 
-/// Every model: BudsLink's, then the two Nord Buds 4 rows, then [`ADDED_MODELS`] and [`ONEPLUS_MODELS`].
+/// Every model: BudsLink's, then the two Nord Buds 4 rows, then [`ADDED_MODELS`],
+/// [`ONEPLUS_MODELS`] and [`ENCO_MODELS`].
 pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
     OPPO_MODELS
         .iter()
         .chain(NORD4_MODELS.iter())
         .chain(ADDED_MODELS.iter())
         .chain(ONEPLUS_MODELS.iter())
+        .chain(ENCO_MODELS.iter())
 }
 
 /// The model with this product id.
@@ -632,6 +636,28 @@ mod tests {
         ];
         assert_eq!(ONEPLUS_MODELS.len(), oneplus.len());
         for (id, brand, name) in oneplus {
+            let m = model(id);
+            assert_eq!((m.brand, m.name), (brand, name));
+        }
+        // derived-private: PN-OPPO-59 to PN-OPPO-71: `id` and `name` of each entry; the brand is
+        // written `OPPO` (PN-OPPO-48).
+        let enco = [
+            (0x06_3810, Brand::Oppo, "Enco Air2 Pro"),
+            (0x06_7010, Brand::Oppo, "Enco Air3i"),
+            (0x06_5C10, Brand::Oppo, "Enco Air3 Pro"),
+            (0x06_D810, Brand::Oppo, "Enco Air5"),
+            (0x06_C410, Brand::Oppo, "Enco Air5 Pro"),
+            (0x06_2410, Brand::Oppo, "Enco Buds"),
+            (0x06_4810, Brand::Oppo, "Enco Buds2"),
+            (0x06_8010, Brand::Oppo, "Enco Buds2 Pro"),
+            (0x06_A850, Brand::Oppo, "Enco Buds3 Pro"),
+            (0x06_2010, Brand::Oppo, "Enco Free2"),
+            (0x06_6010, Brand::Oppo, "Enco Free3"),
+            (0x06_EC10, Brand::Oppo, "Enco X4"),
+            (0x06_1410, Brand::Oppo, "Enco X"),
+        ];
+        assert_eq!(ENCO_MODELS.len(), enco.len());
+        for (id, brand, name) in enco {
             let m = model(id);
             assert_eq!((m.brand, m.name), (brand, name));
         }

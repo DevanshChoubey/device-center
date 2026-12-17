@@ -5,8 +5,8 @@ Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
 **Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches, every
-setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the added OnePlus rows
-(sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
+setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the added OnePlus and OPPO
+rows (sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -93,6 +93,12 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Game mode `06`, Buds Ace, Buds Clip, Buds Pro 2R, Nord Buds 2, Nord Buds 2r, Nord Buds 3r | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18); the Buds Pro 2R's owner also says low latency does not work yet (PN-OPPO-75) |
 | Noise control and in-ear detection `04`, Buds Pro 2R | Its owner confirmation names neither (PN-OPPO-75) |
 | Equalizer, Buds Ace | Its owner confirmation names noise control and low latency only (PN-OPPO-72) |
+| Game mode `06`, Enco Air2 Pro, Air3i, Air3 Pro, Buds, Buds2, Buds2 Pro, Free2, Free3 | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18); the Enco Free2's owner also says the source app shows it off (PN-OPPO-91) |
+| Dynamic bass `1D`, Enco Air5 Pro and Enco X4 | No owner confirmation names bass boost (PN-OPPO-86, PN-OPPO-93) |
+| 3D audio `1B`, Enco X4 | Spatial types (`spatialModes`, PN-OPPO-70): it may go through `0x0422` (PN-OPPO-98) |
+| 3D audio `1B`, Enco Free3 | Its owner confirmation does not name 3D audio (PN-OPPO-92) |
+| In-ear detection `04`, Enco Air5 Pro | Its owner confirmation does not name wear detection (PN-OPPO-86) |
+| Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95): a change to it could not be undone here. Local design |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
 
 ## Where the app differs from BudsLink
@@ -240,6 +246,52 @@ Buds Pro 2R.
   neckband by `oneButton` alone and neither entry has it (PN-OPPO-100); a reply with one entry leaves the other parts
   not reported.
 - **Left out on all ten:** as on the five above, and the ids `16`, `1E`, `27`, `28`, `32`, `37`, `3A`, `3B`.
+
+## OPPO rows (derived-private)
+
+The 13 confirmed OPPO models, brand `OPPO` (`Brand::Oppo`, new; `docs/interface-requests.md`), by the same method and
+mapping. Facts cited by key (PN-OPPO-59 to PN-OPPO-71 for the model data, PN-OPPO-82 to PN-OPPO-94 for the owner
+lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-101; keys in the owner's private notes, outside the repo). Read
+2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/enco.rs` (`ENCO_MODELS`), tests beside them; one session test
+(`session/oppo/tests/enco.rs`, Enco Free2). No command, switch or payload rule is added.
+
+| Model | Id | Facts used | Changes | Reads only |
+| :--- | :--- | :--- | :--- | :--- |
+| Enco Air2 Pro | `063810` | PN-OPPO-59, owner line PN-OPPO-82 | noise control, `04` | equalizer, `06` |
+| Enco Air3i | `067010` | PN-OPPO-60, owner line PN-OPPO-83 | `1B` | equalizer, `06` |
+| Enco Air3 Pro | `065C10` | PN-OPPO-61, owner line PN-OPPO-84 | noise control, `04`, `1B` | `06`, `11`, `18` |
+| Enco Air5 | `06D810` | PN-OPPO-62, owner line PN-OPPO-85 | noise control, `04`, `1B` | `11` |
+| Enco Air5 Pro | `06C410` | PN-OPPO-63, owner line PN-OPPO-86 | noise control, `1B` | `04`, `11`, `18`, `1D` |
+| Enco Buds | `062410` | PN-OPPO-64, owner line PN-OPPO-87 | (none) | `06` |
+| Enco Buds2 | `064810` | PN-OPPO-65, owner line PN-OPPO-88 | (none) | equalizer, `06` |
+| Enco Buds2 Pro | `068010` | PN-OPPO-66, owner line PN-OPPO-89 | equalizer | `06` |
+| Enco Buds3 Pro | `06A850` | PN-OPPO-67, owner line PN-OPPO-90 | (none) | equalizer, `11` |
+| Enco Free2 | `062010` | PN-OPPO-68, owner line PN-OPPO-91 | noise control, `04` | equalizer, `06`, `11` |
+| Enco Free3 | `066010` | PN-OPPO-69, owner line PN-OPPO-92 | noise control, `04` | `06`, `11`, `18`, `1B` |
+| Enco X4 | `06EC10` | PN-OPPO-70, owner line PN-OPPO-93 | noise control, `04` | `11`, `18`, `1B`, `1D` |
+| Enco X | `061410` | PN-OPPO-71, owner line PN-OPPO-94 | noise control, `04` | `18` |
+
+- **Noise control.** The Air3 Pro, Air5, Air5 Pro, Free3 and X4 have the Nord Buds 4 tree; the X4's Adaptive is left
+  out as on the Buds Pro 4. The Air2 Pro and Free2 have the Nord Buds 3's flat tree plus transparency with voice
+  (mode 6, slot 3), which has no mode of ours and is left out (PN-OPPO-97): a report of that bit reads as an invalid
+  value. The Enco X has the Buds Z2's flat tree of levels. The others have no noise control.
+- **Equalizer.** Most OPPO presets have names no preset of ours has (PN-OPPO-95). The Buds2 Pro maps Balanced 0 and
+  Bass 2. The Air2 Pro, Air3i, Buds2 and Free2 map only Clear Vocals (mode 3, id 2) and the Buds3 Pro only Clear
+  Vocals (mode 32, id 1); their equalizer is read only, so a change cannot leave the earbuds on a preset the app
+  cannot select back. The Air3 Pro, Air5, Air5 Pro, Free3, X4 and X map none: their rows list no preset, so the
+  equalizer is not read and shows as not on the model, although each has one. That needs presets of ours for the
+  other names (a later task).
+- **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18); left out of the Air5,
+  Air5 Pro, Buds3 Pro and X4 (game sound).
+- **3D audio `1B`.** Written where the owner line names it and the entry has no `spatialModes`: Air3i, Air3 Pro, Air5,
+  Air5 Pro. Read only on the X4 (`spatialModes`) and the Free3 (not named). The Buds3 Pro's entry hides `1B` on
+  purpose: it reports `1B` but no 3D audio is heard (PN-OPPO-99), so the row has none.
+- **High-quality audio.** The Air3 Pro and Free3 pick a codec on that row instead of switch `18` (PN-OPPO-101); `18`
+  is read only on every model anyway.
+- **Batteries:** left, right and case on all 13. The Air3i's owner says the case level shows 0 (PN-OPPO-83); this
+  app shows what the earbuds report.
+- **No `0500` answer** is known to be needed by any of these 13 (only the Nord Buds 3 Pro is reported to drop).
+- **Left out on all 13:** as on the OnePlus rows.
 
 ## Never sent
 

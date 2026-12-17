@@ -329,6 +329,49 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::SpatialAudio),
         reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
     },
+    // derived-private: PN-OPPO-18, PN-OPPO-91: game mode is `06` or `28` by a bitmap this app does
+    // not read; these entries have no game-sound flag, so `06` is only inferred. The Enco Free2's
+    // owner also says the app shows it off.
+    Off {
+        models: &[
+            0x06_3810, 0x06_7010, 0x06_5C10, 0x06_2410, 0x06_4810, 0x06_8010, 0x06_2010, 0x06_6010,
+        ],
+        what: Target::Switch(Feature::GameMode),
+        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-86, PN-OPPO-93 (no owner line names bass boost).
+    Off {
+        models: &[0x06_C410, 0x06_EC10],
+        what: Target::Switch(Feature::DynamicBass),
+        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-70 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
+    // on this model, which this app does not send.
+    Off {
+        models: &[0x06_EC10],
+        what: Target::Switch(Feature::SpatialAudio),
+        reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
+    },
+    // derived-private: PN-OPPO-92: the Enco Free3's owner line does not name 3D audio.
+    Off {
+        models: &[0x06_6010],
+        what: Target::Switch(Feature::SpatialAudio),
+        reason: "nothing shows 3D audio working on the Enco Free3, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-86: the Enco Air5 Pro's owner line does not name wear detection.
+    Off {
+        models: &[0x06_C410],
+        what: Target::Switch(Feature::InEarDetection),
+        reason: "nothing shows in-ear detection working on the Enco Air5 Pro, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-59, PN-OPPO-60, PN-OPPO-65, PN-OPPO-67, PN-OPPO-68, PN-OPPO-95: of
+    // these earbuds' presets only Clear Vocals has a name of ours, so a change could not be undone
+    // here. Local design.
+    Off {
+        models: &[0x06_3810, 0x06_7010, 0x06_4810, 0x06_A850, 0x06_2010],
+        what: Target::Equalizer,
+        reason: "this app knows only one of these earbuds' presets, so it only reads the preset",
+    },
     Off {
         models: &[],
         what: Target::Switch(Feature::HighRes),

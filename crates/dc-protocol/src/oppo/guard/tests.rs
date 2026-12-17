@@ -480,3 +480,35 @@ fn oneplus_writes_that_are_off() {
         [0xaa, 0x08, 0x00, 0x00, 0x06, 0x04, 0x01, 0x01, 0x00, 0x03]
     );
 }
+
+// The Tiers ruling for the confirmed OPPO rows (derived-private: PN-OPPO-82 to PN-OPPO-94). Read
+// only: game mode `06` on every row (PN-OPPO-18; the Enco Free2's owner also says the app shows it
+// off); bass boost `1D` (no line names it); 3D audio on the Enco X4 (`spatialModes`, PN-OPPO-70,
+// PN-OPPO-98) and the Enco Free3 (its line does not name it); wear detection on the Enco Air5 Pro
+// (not named); the equalizer where the only preset of ours is Clear Vocals (Enco Air2 Pro, Air3i,
+// Buds2, Buds3 Pro, Free2: a write could not go back to the others); high-res audio and dual
+// connection on every model.
+#[test]
+fn enco_writes_that_are_off() {
+    use Feature::{InEarDetection as Wear, SpatialAudio as Spatial};
+    assert_writes(&[
+        (0x06_3810, true, false, &[Wear]),
+        (0x06_7010, false, false, &[Spatial]),
+        (0x06_5C10, true, false, &[Wear, Spatial]),
+        (0x06_D810, true, false, &[Wear, Spatial]),
+        (0x06_C410, true, false, &[Spatial]),
+        (0x06_2410, false, false, &[]),
+        (0x06_4810, false, false, &[]),
+        (0x06_8010, false, true, &[]),
+        (0x06_A850, false, false, &[]),
+        (0x06_2010, true, false, &[Wear]),
+        (0x06_6010, true, false, &[Wear]),
+        (0x06_EC10, true, false, &[Wear]),
+        (0x06_1410, true, false, &[Wear]),
+    ]);
+    // The Enco Buds2 Pro's Bass is 0406 [02] (PN-OPPO-66, PN-OPPO-16).
+    assert_eq!(
+        Request::SetEqPreset(0x02).encode(1).unwrap(),
+        [0xaa, 0x08, 0x00, 0x00, 0x06, 0x04, 0x01, 0x01, 0x00, 0x02]
+    );
+}

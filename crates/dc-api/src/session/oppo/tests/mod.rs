@@ -32,6 +32,7 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod confirm;
+mod enco;
 mod nord;
 mod nord3;
 mod reads;
