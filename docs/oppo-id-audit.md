@@ -4,7 +4,7 @@ Every command the OPPO-family port sends, checked against a second source: the n
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs` (`SENT`, `SWITCHES`, `NEVER_SENT`,
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
-**Result.** Sixteen commands are sent (fifteen requests and the answer to the earbuds' time request), seven switches changed and eight gesture functions written, all with a second source. Two switches, every
+**Result.** Seventeen commands are sent (sixteen requests and the answer to the earbuds' time request), eight switches changed and eight gesture functions written, all with a second source. The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). Two switches, every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
 realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
@@ -40,6 +40,7 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `010C` | Read noise control | rbc L37 `CMD_ANC_STATE` | `01 01` |
 | `010D` | Read switches | rbc L38 `CMD_GET_FEATURE` | a count, then the switches of the model |
 | `010F` | Read the equalizer | rbc L39 `CMD_GET_EQ_PRESET` | none |
+| `0122` | Read the custom equalizer presets | rbc L41 `CMD_GET_EQ_LIST`; PairFree `data/oneplus/commands.json` L30 `CUSTOM_EQ` (290). BudsLink `GET_ALL_EQ_INFO` (opoBudsConfig.js L44), first source with PN-OPPO-368 | none (section "Custom equalizer") |
 | `0124` | Read the bass level | rbc L42 `CMD_BASS_ENGINE` | none |
 | `0205` | Subscribe | PairFree `data/oneplus/commands.json` L46 `SET_EVENTS` (517) | `03 01 02 03` |
 | `0401` | Change a gesture | PairFree `data/oneplus/commands.json` L29 `SET_KEYS` (1025) | a count, then that many entries `<bud> <button> <gesture> <function>` that set one gesture of one bud (section "Gestures") |
@@ -50,8 +51,10 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `8500` | Answer the earbuds' time request (`0500`) | hakimifr/realme-buds `tests/test_real_capture.py` L20, the answer captured from a Buds Air 7 Pro on 2026-11-07. First source: the private notes (PN-OPPO-246); BudsLink does not send it | `00`, then the time in Unix seconds, 4 bytes little-endian; the request's sequence number |
 
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
-`08` (L77), vocal enhancement `09` (L78), wind noise reduction `1A` (26, L83), spatial audio `1B` (27, L84) and
-dynamic bass `1D` (29, L85).
+`08` (L77), vocal enhancement `09` (L78), the hearing profile `0B` (11, L79, "Hearing enhancement"; also PairFree
+`docs/oneplus/PROTOCOL.md` L201, "`0403` | `11, 1` the enhancement switch"; first source PN-OPPO-372, BudsLink has no
+`0B`), wind noise reduction `1A` (26, L83), spatial audio `1B` (27, L84) and dynamic bass `1D` (29, L85). The hearing
+profile is read with its own `010D 01 0B`, after the gestures (section "Hearing profile").
 
 Gesture functions written (`FUNCTIONS`; PairFree `docs/oneplus/CATALOG_MAPPING.md`, the maker's own table, decimal
 there; first source PN-OPPO-249, measured on Buds 4): none `00` (L27), play/pause `01` (L27), previous `05` (L27),
@@ -99,7 +102,8 @@ assumes every command until the answer comes).
 
 | Bit | Commands | Sources |
 | :--- | :--- | :--- |
-| 7 | `0403` (switch changes) | PN-OPPO-247; Sony-Sound-Studio `oneplus.rs` L424, its notes L110 |
+| 7 | `0403` (switch changes) | PN-OPPO-247; Sony-Sound-Studio `oneplus.rs` L424, its notes L110; rbc L109 |
+| 34 | `0122`, `0418` (custom equalizer) | PN-OPPO-369; rbc L115; PairFree `docs/oneplus/PROTOCOL.md` L117 |
 | 38 | `0124`, `041B` (bass level) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L259 |
 | 43 | `EF03`, `041E` (the earbuds make the 3D effect) | PN-OPPO-245 only |
 | 47 | `0422`, `012A` (3D audio by type) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L422 |
@@ -279,6 +283,67 @@ reads them:
 | OPPO Enco X4 `06EC10` | Its owner says gestures do not work yet (PN-OPPO-93) |
 | Other confirmed rows | Their lines do not name gestures (`GESTURES_NOT_NAMED`): OnePlus Buds Ace, Buds Pro 2, Bullets Wireless Z2 ANC and Z3, OPPO Enco Buds, realme Buds Air 3 Neo, Air 5 Pro, T100, Wireless 3 |
 | realme Buds Wireless 5 ANC `051412` | One button: not ported |
+
+## Custom equalizer
+
+The presets the earbuds keep are read with `0122` and no payload (in "Sent"; PN-OPPO-368; BudsLink
+`getCustomEqInfo`, opoBudsSocket.js L706-708). The answer is a zero status, a count, then per preset `<selected>
+<min> <max> <id> <name length> <name> <band count>` and per band `<frequency, u16 little-endian> <gain>`; min, max
+and gain are signed (PN-OPPO-368; BudsLink `_parseCustomEqInfo` L656-703; rbc L254-282 `parse_eq_list`; PairFree
+`docs/oneplus/PROTOCOL.md` L141-142). `oppo/custom_eq.rs` decodes it; a flag other than 0 or 1, a min above the max or
+a gain outside the preset's own range is an invalid answer, and a list cut short is too short. Names that are not
+UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app keeps them.
+
+- **Which models.** The rows whose entry has `customEq` (PN-OPPO-371, 43 entries) and BudsLink's Buds Air 7 and Air 7
+  Pro (`customEqSupport`, deviceConfigs/RealmeBudsAir7.js L17, RealmeBudsAir7Pro.js L17), which the private source's
+  entries leave out. That is a dispute on the row, not on a byte: the list is only read, and only where the link's
+  bitmap sets bit 34, so the earbuds settle it themselves (`oppo/models/sound.rs`, `CUSTOM_EQ_MODELS`, 45 rows).
+- **Read only where the bitmap lists it.** The private notes' source reads it only where bit 34 is set (PN-OPPO-369,
+  PN-OPPO-370). Where the link has no bitmap byte for bit 34 (no answer, another status, a status alone) it is not
+  read and says the capabilities were not read; where bit 34 is clear it says the earbuds do not list it. The next
+  link asks again. BudsLink reads it with no bitmap; this app does not.
+- **Bands and range.** As the earbuds report them, per preset: nothing is assumed. The private source's app shows 10
+  bands (31 to 16000 Hz) on 10 entries (`customEqBands`: `066414 066814 067014 067414 067814 06C410 06C810 06D810
+  06E810 06EC10`, PN-OPPO-377) and HeyMelody's 6 (62, 250, 1000, 4000, 8000, 16000 Hz) on the rest, and `FA 06`
+  (-6 to +6) in every frame seen; the notes also name `FB 05` (-5 to +5) for a preset (PN-OPPO-368, PN-OPPO-376). Gains are shown in the earbuds' own steps with the
+  preset's range, never as dB: PairFree warns a byte may not be one dB (`docs/oneplus/PROTOCOL.md` L143); rbc
+  found +-6 by probing (L96-99).
+- **Never changed.** `0418` stays never sent. Its shape has several sources (`<action> <min> <max> <id> <name length>
+  <name> <band count> <bands>`: PN-OPPO-368, BudsLink `setCustomEq` opoBudsSocket.js L710-733 with actions add `01`,
+  modify `02`, delete `03`, request `05` at opoBudsConfig.js L103-108, rbc L48), but no owner confirmation names custom
+  curves: the keys are `battery anc dual eq find game gestures golden hires spatial wear wind`, and the model test's
+  equalizer step only selects built-in presets (PN-OPPO-374). And the sources disagree on whether a save also
+  selects the preset: the private notes' source and rbc (`write_eq`, "Store an EQ profile and make it active") say it
+  does, PairFree says "Preset selection is a separate operation" (`docs/oneplus/PROTOCOL.md` L144). A curve asked for
+  (`dcx set … oppo eq-custom`) is refused before any byte: an unconfirmed model, a model without them, no list read on
+  the link, a preset not in the list, another band count or a gain outside the preset's range each say so, and
+  otherwise the refusal says no owner confirmation names custom curves.
+- **Not read.** The push `0506` (a preset changed) is not decoded; the scrubber masks it.
+
+## Hearing profile
+
+Switch `0B` turns on or off the hearing record the earbuds already hold; it runs no hearing test (PN-OPPO-372). It is
+written `0403 0B <01|00>` like every switch, and read with its own `010D 01 0B` after the gestures, so a row's own
+switch query stays as it was (PN-OPPO-30, PN-OPPO-375). The hearing test and the stored hearing data (`040D`, `040E`,
+`0411`, `0412`, `0415`) stay never sent.
+
+- **Which models.** The rows whose entry's `statusQuery` asks `0B` (PN-OPPO-373, 39 rows; `HEARING_PROFILE_MODELS`).
+  An answer without `0B` makes it "not reported"; the row's other switches are untouched.
+- **Who may change it.** A confirmed row whose owner line names the hearing profile (`guard::HEARING_WRITES`, 16 rows:
+  OnePlus Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Pro 4, Nord Buds 4, Nord Buds 4 Pro; OPPO Enco Air3
+  Pro, Air5, Free2, Free3, X4, X; realme Buds Air6 Pro, Air7 Pro, Air8 Pro; PN-OPPO-6 to PN-OPPO-9, PN-OPPO-74,
+  PN-OPPO-255, PN-OPPO-256, PN-OPPO-84, PN-OPPO-85, PN-OPPO-91 to PN-OPPO-94, PN-OPPO-129, PN-OPPO-253, PN-OPPO-130),
+  and only where the bitmap read on the link sets bit 7 (`NO_SWITCH_SET`, else `CAPS_NOT_READ`: the private notes'
+  source sends no command whose bit is clear, PN-OPPO-369). Every other row only reads it: unconfirmed rows
+  (`NOT_CONFIRMED`), the Buds 4 (its line names no feature, PN-OPPO-257, as for gestures), and the rows whose line does
+  not name it (`HEARING_NOT_NAMED`: OnePlus Buds Pro 2, Buds Pro 2R, OPPO Enco Air5 Pro, realme Buds Air 5 Pro;
+PN-OPPO-10, PN-OPPO-75, PN-OPPO-86, PN-OPPO-127, whose "feature switches" are read only for its other switches too).
+- **Disputed rows.** The realme Buds Air 7, T200, T500 Pro and Buds Wireless 3 owner lines name a hearing profile
+  (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148), but their entries do not ask `0B`, and the private notes say the
+  T500 Pro has none (PN-OPPO-372). This app has no other way to read it, so these rows, and BudsLink's Buds Wireless 3
+  row `200005`, read "not ported yet", neither a value nor "not on" (`oppo/models/not_ported.rs`).
+- **What confirms a change.** Its own read after the write showing the asked value, as for every switch (section "What
+  confirms a write"); the private notes' source re-reads the switches after a hearing profile write too (PN-OPPO-375).
 
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 
@@ -770,7 +835,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 | `0405` | plays test sounds |
 | `040B`, `0429` | disconnect or unpair devices |
 | `040D`, `040E`, `0411`, `0412`, `0415` | scan the ears or change stored hearing data |
-| `0418` | deletes stored equalizers |
+| `0418` | creates, saves (and selects) or deletes stored equalizers; no owner confirmation names custom curves (section "Custom equalizer") |
 | `041C` | binds the earbuds to an account |
 | `041E` | the sources disagree about what it changes |
 | `042C` | records sound |
