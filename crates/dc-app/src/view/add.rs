@@ -143,7 +143,8 @@ impl Target {
                 | Brand::Sennheiser
                 | Brand::Apple
                 | Brand::Edifier
-                | Brand::Oppo => ArtKind::Earbuds,
+                | Brand::Oppo
+                | Brand::Dizo => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -172,7 +173,8 @@ impl Target {
                 | Brand::Sennheiser
                 | Brand::Apple
                 | Brand::Edifier
-                | Brand::Oppo => ToneKind::Neutral,
+                | Brand::Oppo
+                | Brand::Dizo => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }

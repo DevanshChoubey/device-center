@@ -181,6 +181,21 @@ mod tests {
         assert_eq!(crate::render::device(&s), "Studio Cans (OPPO Enco X)");
     }
 
+    // derived-private: PN-OPPO-155 (the brand word is written `DIZO`, as in `DIZO GoPods`).
+    #[test]
+    fn a_dizo_brand_model_shows_its_brand() {
+        use dc_core::{Brand, DeviceId};
+        let mut s = dc_api::DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([0xab; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("GoPods"),
+            None,
+        );
+        s.brand = Some(Brand::Dizo);
+        s.oppo = Some(all_not_connected());
+        assert_eq!(crate::render::device(&s), "Studio Cans (DIZO GoPods)");
+    }
+
     // The earbuds name their model a moment after they connect. Until then nothing says it is not recognised.
     #[test]
     fn a_model_still_being_read_is_not_called_unrecognised() {

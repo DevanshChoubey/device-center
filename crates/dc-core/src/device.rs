@@ -56,6 +56,8 @@ pub enum Brand {
     Edifier,
     /// OPPO (earbuds that speak the OPPO-family protocol).
     Oppo,
+    /// DIZO (earbuds that speak the OPPO-family protocol).
+    Dizo,
 }
 
 /// A stable 16-byte device identifier.

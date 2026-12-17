@@ -229,6 +229,7 @@ impl OppoModel {
             Brand::Apple => "Apple",
             Brand::Edifier => "Edifier",
             Brand::Oppo => "OPPO",
+            Brand::Dizo => "DIZO",
         };
         format!("{brand} {}", self.name)
     }
@@ -915,6 +916,17 @@ mod tests {
             Some(0x06_6812)
         );
         assert!(model_by_label(Brand::OnePlus, "Buds Air 8").is_none());
+    }
+
+    // derived-private: PN-OPPO-155: the brand word is written `DIZO`.
+    #[test]
+    fn a_dizo_row_is_labelled_dizo() {
+        let row = OppoModel {
+            brand: Brand::Dizo,
+            name: "GoPods",
+            ..OPPO_MODELS[0]
+        };
+        assert_eq!(row.label(), "DIZO GoPods");
     }
 
     #[test]

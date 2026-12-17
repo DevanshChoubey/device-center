@@ -723,6 +723,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
         Brand::Apple => "Apple",
         Brand::Edifier => "Edifier",
         Brand::Oppo => "OPPO",
+        Brand::Dizo => "DIZO",
         Brand::Bose => "Bose",
         Brand::Soundcore => "Soundcore",
         Brand::Nothing => "Nothing",
@@ -1293,6 +1294,16 @@ mod tests {
         s.brand = Some(Brand::Oppo);
         s.model = Some("Enco X");
         assert_eq!(model_label(&s), "OPPO Enco X");
+    }
+
+    // derived-private: PN-OPPO-155 (the brand word is written `DIZO`, as in `DIZO GoPods`).
+    #[test]
+    fn brand_label_names_dizo() {
+        assert_eq!(brand_label(Brand::Dizo), "DIZO");
+        let mut s = studio_cans(72);
+        s.brand = Some(Brand::Dizo);
+        s.model = Some("GoPods");
+        assert_eq!(model_label(&s), "DIZO GoPods");
     }
 
     #[test]

@@ -207,6 +207,21 @@ fn an_oppo_device_has_the_maker_oppo() {
     assert_eq!(device["device"]["maker"], json!("oppo"));
 }
 
+// The maker word of a DIZO device is this format's own (docs/json.md).
+#[test]
+fn a_dizo_device_has_the_maker_dizo() {
+    let mut s = DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([1; 16]),
+        Some("Studio Cans".to_owned()),
+        Some("GoPods"),
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Dizo);
+    let device = parsed(&s);
+    check(&device);
+    assert_eq!(device["device"]["maker"], json!("dizo"));
+}
+
 // derived-upstream: the values are those of the session test
 // init_reads_every_pro_reading_as_snapshot, on the same status frame.
 #[tokio::test(start_paused = true)]

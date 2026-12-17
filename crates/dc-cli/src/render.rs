@@ -534,6 +534,7 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
         Some(Brand::OnePlus) => format!("OnePlus {model}"),
         Some(Brand::Realme) => format!("Realme {model}"),
         Some(Brand::Oppo) => format!("OPPO {model}"),
+        Some(Brand::Dizo) => format!("DIZO {model}"),
         Some(
             Brand::Sony
             | Brand::Samsung
