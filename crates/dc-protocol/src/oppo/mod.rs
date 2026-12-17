@@ -10,6 +10,7 @@ pub mod custom_eq;
 pub mod frame;
 pub mod gestures;
 pub mod guard;
+pub mod hosts;
 pub mod messages;
 pub mod models;
 pub mod scrub;

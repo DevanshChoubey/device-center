@@ -525,10 +525,12 @@ fn write_ack() {
 // derived-upstream: opoBudsSocket.js `_parseData` default (:413-416), c7d169b (rule A9).
 #[test]
 fn unknown_command_is_unknown() {
+    // A reply this app never asks for and does not decode (`0x8117`, the earphone identity, never
+    // sent). This test used `0x8112` until Task 8, which decodes it as the dual connection list.
     assert_eq!(
-        msg(0x8112, &[1, 2, 3]),
+        msg(0x8117, &[1, 2, 3]),
         Ok(Message::Unknown {
-            command: 0x8112,
+            command: 0x8117,
             len: 3
         })
     );
@@ -773,5 +775,44 @@ fn custom_eq_list_reply() {
     assert_eq!(
         msg(0x8122, &[]),
         Err(MessageError::TooShort { command: 0x8122 })
+    );
+}
+
+// The dual connection device list: the reply `0x8112` after a zero status and the push `0x0204` with
+// code 06 carry the same list (derived-private: PN-OPPO-415; BudsLink opoBudsSocket.js
+// `_parseMultiConnectInfo` :1000-1065, c7d169b, reads both). One entry by hand: address
+// 02:00:00:00:00:21 reversed, len 04, state 02, flags 01, name "A".
+#[test]
+fn dual_connection_list_reply_and_push() {
+    let entry = [
+        0x21, 0x00, 0x00, 0x00, 0x00, 0x02, 0x04, 0x02, 0x01, 0x01, b'A',
+    ];
+    let mut reply = vec![0x00, 0x01];
+    reply.extend(entry);
+    let mut push = vec![0x06, 0x01];
+    push.extend(entry);
+    for (command, payload) in [(0x8112, reply), (0x0204, push)] {
+        let Ok(Message::Hosts(list)) = msg(command, &payload) else {
+            panic!("no list: {command:#06x}");
+        };
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "A");
+        assert_eq!(list[0].state, crate::oppo::hosts::HostState::Connected);
+        assert!(list[0].this_device && !list[0].main_audio && !list[0].playing);
+    }
+    assert_eq!(
+        msg(0x8112, &[0x01]),
+        Err(MessageError::Status {
+            command: 0x8112,
+            status: 0x01
+        })
+    );
+    assert_eq!(
+        msg(0x8112, &[]),
+        Err(MessageError::TooShort { command: 0x8112 })
+    );
+    assert_eq!(
+        msg(0x0204, &[0x06]),
+        Err(MessageError::TooShort { command: 0x0204 })
     );
 }

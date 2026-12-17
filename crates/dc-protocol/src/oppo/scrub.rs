@@ -20,7 +20,11 @@
 //!   fixed;
 //! - the custom equalizer list `0x8122` keeps its structure and only its preset names become `*`;
 //!   a list the decoder does not take becomes all `ff`, never a list of no preset;
-//! - every other payload (multi-connect, the custom EQ push, key functions, unknown commands, event
+//! - the dual connection device list (`0x8112`, and push `0x0204` code `06`) keeps its structure:
+//!   each address becomes the placeholder `02:00:00:00:00:01` and each name `*`. A list the
+//!   decoder does not take becomes all `ff` after the reply's status or the push's code, never a
+//!   list of no device;
+//! - every other payload (the multi-connect acknowledgements, the custom EQ push, key functions, unknown commands, event
 //!   codes we do not decode) is masked in place: the same length, bytes `00`, the header kept. So is
 //!   a piece of a longer message.
 //!
@@ -32,6 +36,7 @@
 use std::fmt;
 
 use super::frame::{Frame, FrameError, SOF, decode_frame, frame_len, length_bytes, payload_at};
+use super::hosts::personal_spans;
 use super::messages::version_text;
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
@@ -49,8 +54,12 @@ const PUSHES: [u16; 3] = [0x0503, 0x0504, 0x0508];
 const VERSION_REPLY: u16 = 0x8105;
 /// The custom equalizer list reply: preset names are the user's own.
 const CUSTOM_EQ_LIST: u16 = 0x8122;
+/// The dual connection device list reply: the other devices' addresses and names.
+const HOSTS_REPLY: u16 = 0x8112;
 /// The event push; its first payload byte is the event code.
 const EVENT: u16 = 0x0204;
+/// The event code of the dual connection device list push.
+const HOSTS_EVENT: u8 = 0x06;
 /// Event codes we decode: battery, noise control, game mode.
 const EVENT_CODES: [u8; 3] = [0x01, 0x03, 0x05];
 /// Bytes of a pattern an address can take: the longest pattern the inner scrubber looks for.
@@ -66,6 +75,12 @@ enum Policy {
     Unknown,
     /// The custom equalizer list: only the names are masked (see [`custom_list`]).
     CustomEqList,
+    /// The dual connection device list: only the addresses and names are masked (see
+    /// [`host_list`]); `push` for the event push, whose first byte is its code.
+    HostList {
+        /// The list comes in the event push, not the reply.
+        push: bool,
+    },
 }
 
 fn policy(frame: &Frame) -> Policy {
@@ -79,6 +94,10 @@ fn policy(frame: &Frame) -> Policy {
         Policy::Version
     } else if command == CUSTOM_EQ_LIST {
         Policy::CustomEqList
+    } else if command == HOSTS_REPLY {
+        Policy::HostList { push: false }
+    } else if command == EVENT && frame.payload.first() == Some(&HOSTS_EVENT) {
+        Policy::HostList { push: true }
     } else if KNOWN.contains(&command)
         || ACKS.contains(&command)
         || PUSHES.contains(&command)
@@ -102,6 +121,41 @@ fn custom_list(payload: &mut [u8]) -> u32 {
     for span in spans {
         if let Some(name) = payload.get_mut(span) {
             changed |= fill(name, NAME_MASK);
+        }
+    }
+    changed
+}
+
+/// The dual connection device list (`0x8112`, or the push with code `06`): each address becomes the
+/// placeholder (written reversed, as the list writes addresses) and each name `*`; the status or
+/// code, the count, the lengths, the states and the flags stay, so a replay reads the same devices
+/// (rule A1). A payload the decoder does not take becomes all `ff` after its first byte (a reply
+/// whose status is not 0 becomes `ff` whole): a status that is not 0, or a count of 255 with too
+/// few bytes, so it never replays as a list of no device. 1 if that changed anything, else 0.
+fn host_list(payload: &mut [u8], push: bool) -> u32 {
+    let command = if push { EVENT } else { HOSTS_REPLY };
+    let spans = match payload.first() {
+        Some(0x00) if !push => personal_spans(command, payload, 1),
+        Some(&HOSTS_EVENT) if push => personal_spans(command, payload, 1),
+        Some(_) | None => None,
+    };
+    let Some(spans) = spans else {
+        let keep = usize::from(push);
+        return payload.get_mut(keep..).map_or(0, |rest| fill(rest, 0xFF));
+    };
+    let mut placeholder = RAW_PLACEHOLDER;
+    placeholder.reverse();
+    let mut changed = 0;
+    for (address, name) in spans {
+        if let Some(bytes) = payload.get_mut(address)
+            && bytes.len() == placeholder.len()
+            && bytes != placeholder
+        {
+            bytes.copy_from_slice(&placeholder);
+            changed = 1;
+        }
+        if let Some(bytes) = payload.get_mut(name) {
+            changed |= fill(bytes, NAME_MASK);
         }
     }
     changed
@@ -238,6 +292,7 @@ impl OppoScrubber {
             Policy::Known => self.mask_patterns(&mut payload),
             Policy::Unknown => fill(&mut payload, 0),
             Policy::CustomEqList => custom_list(&mut payload),
+            Policy::HostList { push } => host_list(&mut payload, push),
             Policy::Version => return self.version(head, frame, out),
         };
         out.masked = out.masked.saturating_add(masked);

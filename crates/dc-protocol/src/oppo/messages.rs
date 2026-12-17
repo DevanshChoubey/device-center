@@ -24,6 +24,7 @@ use super::custom_eq::{self, CustomPreset};
 use super::frame::Frame;
 use super::gestures::{Gesture, GestureEntry, Side};
 use super::guard::{self, Refusal};
+use super::hosts::{self, Host};
 use super::models::Feature;
 
 /// The events we subscribe to: battery, wearing and noise control, as the maker's app does. Upstream's
@@ -246,6 +247,9 @@ pub enum Message {
     Gestures(Vec<GestureEntry>),
     /// The custom equalizer presets (`0x8122`), in the earbuds' order (PN-OPPO-368).
     CustomEq(Vec<CustomPreset>),
+    /// The other devices listed for dual connection (`0x8112`, or event `06`), in the earbuds'
+    /// order, without their addresses (derived-private: PN-OPPO-415).
+    Hosts(Vec<Host>),
     /// The response to a SET (`0x84xx`): a status, 0 when the earbuds took it. Upstream does not read
     /// it.
     WriteAck {
@@ -352,6 +356,7 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
         0x8122 => {
             custom_eq::presets(command, after_status(command, payload)?).map(Message::CustomEq)
         }
+        0x8112 => hosts::hosts(command, after_status(command, payload)?).map(Message::Hosts),
         0x0204 => event(command, payload),
         _ if command & 0xFF00 == 0x8400 => Ok(Message::WriteAck {
             command: command & 0x7FFF,
@@ -562,6 +567,7 @@ fn event(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
             }),
             [] => Err(MessageError::TooShort { command }),
         },
+        0x06 => hosts::hosts(command, data).map(Message::Hosts),
         _ => Ok(Message::Unknown {
             command,
             len: payload.len(),

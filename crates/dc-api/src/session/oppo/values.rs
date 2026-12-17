@@ -443,8 +443,10 @@ pub(super) fn apply(
             }
         }
         // Nothing to show: the answer to a request of ours is matched by the session, and the
-        // product id is handled when it arrives.
-        Message::Version { .. }
+        // product id is handled when it arrives. The dual connection list is not read yet
+        // (`0x0112` is never sent), and a push of it is not shown.
+        Message::Hosts(_)
+        | Message::Version { .. }
         | Message::HandshakeAck
         | Message::NotificationAck
         | Message::ProductId { .. }

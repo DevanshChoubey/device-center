@@ -38,11 +38,41 @@ const SET_NOISE: &str = "aa 0a 00 00 04 04 07 03 00 01 01 02";
 // The acknowledgement of that SET (0x8404, status 0), computed by hand (independent script).
 const ACK: &str = "aa 08 00 00 04 84 07 01 00 00";
 // Multi-connect (0x8112, 20 payload bytes with a fictional address `cc bb aa 00 00 02` and the
-// name "Desk Laptop"), computed by hand (independent script).
+// name "Desk Laptop"), computed by hand (independent script). It has no state, flags or name
+// length, so it is not a list of the layout the earbuds send (derived-private: PN-OPPO-415): its
+// `len` (0b) is not that of its name. Nothing in it is known to be a name, so all of it becomes
+// `ff`, a status that is not 0. It used to become zeros, which a replay reads as a list of no
+// device, a value the earbuds never reported (rule A1, Task 8).
 const MULTI: &str =
     "aa 1b 00 00 12 81 09 14 00 00 01 cc bb aa 00 00 02 0b 44 65 73 6b 20 4c 61 70 74 6f 70";
 const MULTI_MASKED: &str =
-    "aa 1b 00 00 12 81 09 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
+    "aa 1b 00 00 12 81 09 14 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff";
+// The dual connection device list (0x8112) as the earbuds send it (layout derived-private:
+// PN-OPPO-415): status 00, count 02, then "Desk Laptop" (02:00:00:00:00:21, written reversed, len
+// 0e, state 02, flags 05) and "Pocket Phone" (:22, len 0f, state 00, flags 02). Each address
+// becomes the placeholder `02:00:00:00:00:01` (written reversed) and each name `*`; the status,
+// count, lengths, states and flags stay, so a replay reads the same list with masked names (rule
+// A1). Computed by hand (independent script).
+const HOSTS: &str = "aa 34 00 00 12 81 09 2d 00 00 02 21 00 00 00 00 02 0e 02 05 0b 44 65 73 6b 20 \
+    4c 61 70 74 6f 70 22 00 00 00 00 02 0f 00 02 0c 50 6f 63 6b 65 74 20 50 68 6f 6e 65";
+const HOSTS_MASKED: &str = "aa 34 00 00 12 81 09 2d 00 00 02 01 00 00 00 00 02 0e 02 05 0b 2a 2a \
+    2a 2a 2a 2a 2a 2a 2a 2a 2a 01 00 00 00 00 02 0f 00 02 0c 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a";
+// The same list pushed (0x0204, event code 06, PN-OPPO-415): the code stays, the rest as above.
+const HOSTS_PUSH: &str = "aa 34 00 00 04 02 00 2d 00 06 02 21 00 00 00 00 02 0e 02 05 0b 44 65 73 \
+    6b 20 4c 61 70 74 6f 70 22 00 00 00 00 02 0f 00 02 0c 50 6f 63 6b 65 74 20 50 68 6f 6e 65";
+const HOSTS_PUSH_MASKED: &str = "aa 34 00 00 04 02 00 2d 00 06 02 01 00 00 00 00 02 0e 02 05 0b 2a \
+    2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 01 00 00 00 00 02 0f 00 02 0c 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a";
+// Lists that do not decode (count 2, one entry): the reply becomes all `ff` (a status that is not
+// 0), the push keeps its code and the rest becomes `ff` (a count of 255 with too few bytes), so
+// neither replays as a list of no device.
+const HOSTS_BROKEN: &str = "aa 1e 00 00 12 81 09 17 00 00 02 21 00 00 00 00 02 0e 02 05 0b 44 65 \
+    73 6b 20 4c 61 70 74 6f 70";
+const HOSTS_BROKEN_MASKED: &str = "aa 1e 00 00 12 81 09 17 00 ff ff ff ff ff ff ff ff ff ff ff ff ff \
+    ff ff ff ff ff ff ff ff ff ff";
+const HOSTS_PUSH_BROKEN: &str = "aa 1e 00 00 04 02 00 17 00 06 02 21 00 00 00 00 02 0e 02 05 0b 44 \
+    65 73 6b 20 4c 61 70 74 6f 70";
+const HOSTS_PUSH_BROKEN_MASKED: &str = "aa 1e 00 00 04 02 00 17 00 06 ff ff ff ff ff ff ff ff ff ff \
+    ff ff ff ff ff ff ff ff ff ff ff ff";
 // Custom EQ (0x8506): the payload becomes zeros.
 const CUSTOM_EQ: &str = "aa 0c 00 00 06 85 04 05 00 01 02 03 04 05";
 const CUSTOM_EQ_MASKED: &str = "aa 0c 00 00 06 85 04 05 00 00 00 00 00 00";
@@ -89,6 +119,50 @@ fn masks_multi_connect_payload() {
     assert_eq!((out.masked, out.unmasked), (1, 0));
     let out = scrub(MULTI_ACK);
     assert_eq!(out.bytes, hex(MULTI_ACK_MASKED));
+}
+
+fn decoded(bytes: &[u8]) -> Result<Message, crate::oppo::messages::MessageError> {
+    crate::oppo::messages::decode(&decode_frame(bytes).unwrap())
+}
+
+#[test]
+fn masks_only_the_addresses_and_names_of_the_dual_connection_list() {
+    for (frame, masked) in [(HOSTS, HOSTS_MASKED), (HOSTS_PUSH, HOSTS_PUSH_MASKED)] {
+        let out = scrub(frame);
+        assert_eq!(out.bytes, hex(masked), "{frame}");
+        assert_eq!((out.masked, out.unmasked), (1, 0), "{frame}");
+        // The scrubbed frame decodes as the same list, the names masked.
+        let (Ok(Message::Hosts(before)), Ok(Message::Hosts(after))) =
+            (decoded(&hex(frame)), decoded(&out.bytes))
+        else {
+            panic!("not a list: {frame}");
+        };
+        let mut want = before;
+        want[0].name = "*".repeat(11);
+        want[1].name = "*".repeat(12);
+        assert_eq!(after, want);
+        // Scrubbing the scrubbed frame changes nothing.
+        assert_eq!(scrub(masked).bytes, hex(masked));
+        assert_eq!(scrub(masked).masked, 0);
+    }
+}
+
+#[test]
+fn a_dual_connection_list_that_does_not_decode_never_replays_as_a_list() {
+    for (frame, masked) in [
+        (HOSTS_BROKEN, HOSTS_BROKEN_MASKED),
+        (HOSTS_PUSH_BROKEN, HOSTS_PUSH_BROKEN_MASKED),
+        (MULTI, MULTI_MASKED),
+    ] {
+        let out = scrub(frame);
+        assert_eq!(out.bytes, hex(masked), "{frame}");
+        assert_eq!((out.masked, out.unmasked), (1, 0), "{frame}");
+        assert!(
+            decoded(&out.bytes).is_err(),
+            "{frame}: {:?}",
+            decoded(&out.bytes)
+        );
+    }
 }
 
 #[test]
