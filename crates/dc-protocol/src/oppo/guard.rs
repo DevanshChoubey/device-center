@@ -24,7 +24,8 @@ pub use lists::{NEVER_SENT, OFF, SENT, SWITCHES};
 pub struct Sent {
     /// The command.
     pub command: u16,
-    /// BudsLink's name for it (first source).
+    /// The first source: BudsLink's name for it, or, for a command BudsLink does not send, the key
+    /// of the private notes that give it (`PN-OPPO-<n>`).
     pub budslink: &'static str,
     /// The second source that gives the same number.
     pub second: Source,
