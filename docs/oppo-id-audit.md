@@ -24,9 +24,8 @@ on 2026-12-05. Only names, numbers and single captured frames were taken, no cod
 | OP22007/Sony-Sound-Studio | `c089ec8` | MIT | Bass level of the Buds 4. Since 2026-12-17, the reading order of the command bitmap and its bits 38, 47 and 49 (`src-tauri/src/oneplus.rs` L221-224, L259, L422, L1195) |
 | Logs in BudsLink issues 85, 94, 95 and 112, and the logs of PN-OPPO-24 | | | What real earbuds answer. In the BudsLink logs, BudsLink sent the requests |
 
-A candidate extra second source for `041B`, `0403`, `0404` and `0406`: Sony-Sound-Studio's `src-tauri/src/oneplus.rs`
-(`c089ec8`) also writes these commands. It is noted only: it is not read line by line yet, and nothing here cites it
-for them.
+A candidate extra second source for `041B`, `0403`, `0404` and `0406`, named in review: Sony-Sound-Studio's
+`src-tauri/src/oneplus.rs` (`c089ec8`). It has not been read for these commands, and nothing here cites it for them.
 
 ## Sent
 
@@ -226,8 +225,8 @@ request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00`, answer `AA 0C 00 00 00 85 1B 0
 that day; the shape also in PN-OPPO-246). A clock that does not fit 4 bytes gets no answer. The model seen
 to drop the connection without it is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3 to 5 s after connecting
 when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be answered or some firmwares drop the
-connection. That the earbuds take the answer is not separately captured: the only evidence is that the captured
-session sent it and stayed connected. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
+connection. That the earbuds take the answer is not separately captured: the captured session shows only that it
+was sent. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
 got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
 Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
 
@@ -515,6 +514,8 @@ owner's private notes, outside the repo). Read 2026-12-17. Rows in `crates/dc-pr
 (`ADDED_MODELS`), tests beside them. No command, switch or payload rule is added: every byte these rows send already
 passes the guard. One guard change: an `OFF` row can now name the equalizer alone (`Target::Equalizer`).
 
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
+
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
 | Buds Pro 2 | `062014` | PN-OPPO-5, owner line PN-OPPO-10 | noise control | equalizer, `04`, `06`, `11`, `18`, `1D` |
@@ -554,6 +555,8 @@ are listed in the owner's private notes, outside the repo). Read 2026-12-17. Row
 `crates/dc-protocol/src/oppo/models/oneplus.rs` (`ONEPLUS_MODELS`), tests beside them. No command, switch or payload
 rule is added. One guard change: an `OFF` row can now name noise control alone (`Target::NoiseControl`), for the
 Buds Pro 2R.
+
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
@@ -601,6 +604,8 @@ mapping. Facts cited by key (PN-OPPO-59 to PN-OPPO-71 for the model data, PN-OPP
 lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private notes, outside the repo). Read
 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/enco.rs` (`ENCO_MODELS`), tests beside them; one session test
 (`session/oppo/tests/enco.rs`, Enco Free2). No command, switch or payload rule is added.
+
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
@@ -652,6 +657,8 @@ cited by key (PN-OPPO-106 to PN-OPPO-123 and PN-OPPO-147 for the model data, PN-
 PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; keys in the owner's private notes, outside the repo). Read 2026-12-17. Rows in
 `crates/dc-protocol/src/oppo/models/realme.rs` (`REALME_MODELS`), tests beside them; one session test
 (`session/oppo/tests/realme.rs`, Buds T300). No command, switch or payload rule is added.
+
+This table predates the writes that depend on the link (Tasks 5 to 8). Where it disagrees, the sections "Changed only where the link's bitmap settles it", "Gestures", "Hearing profile", "Dual connection" and "Find my earbuds" win.
 
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
