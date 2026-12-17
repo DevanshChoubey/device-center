@@ -24,7 +24,7 @@
 //!   each address becomes the placeholder `02:00:00:00:00:01` and each name `*`. A list the
 //!   decoder does not take becomes all `ff` after the reply's status or the push's code, never a
 //!   list of no device;
-//! - every other payload (the multi-connect acknowledgements, the custom EQ push, key functions, unknown commands, event
+//! - every other payload (the multi-connect acknowledgements, the custom EQ push, unknown commands, event
 //!   codes we do not decode) is masked in place: the same length, bytes `00`, the header kept. So is
 //!   a piece of a longer message.
 //!
@@ -41,13 +41,16 @@ use super::messages::version_text;
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
 /// Commands whose payload holds no personal data: replies and pushes we decode, and every request
-/// we send (`Cmd`, opoBudsConfig.js:19-101).
-const KNOWN: [u16; 22] = [
-    0x0100, 0x0103, 0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x0400, 0x0403, 0x0404,
-    0x0406, 0x041B, 0x8100, 0x8103, 0x8106, 0x810C, 0x810D, 0x810F, 0x8124, 0x8205,
+/// we send (`Cmd`, opoBudsConfig.js:19-101; `guard::SENT`, which a test checks against this list),
+/// the time answer `0x8500` among them. The gesture table `0x8108` holds bud, button, gesture and
+/// function bytes only (derived-private: PN-OPPO-248).
+const KNOWN: [u16; 28] = [
+    0x0100, 0x0103, 0x0105, 0x0106, 0x0108, 0x010C, 0x010D, 0x010F, 0x0112, 0x0122, 0x0124, 0x0205,
+    0x0400, 0x0401, 0x0403, 0x0404, 0x0406, 0x041B, 0x8100, 0x8103, 0x8106, 0x8108, 0x810C, 0x810D,
+    0x810F, 0x8124, 0x8205, 0x8500,
 ];
 /// The responses to the SETs we send: they carry a status, not data.
-const ACKS: [u16; 5] = [0x8400, 0x8403, 0x8404, 0x8406, 0x841B];
+const ACKS: [u16; 6] = [0x8400, 0x8401, 0x8403, 0x8404, 0x8406, 0x841B];
 /// Push commands without an event code.
 const PUSHES: [u16; 3] = [0x0503, 0x0504, 0x0508];
 /// The firmware version reply.

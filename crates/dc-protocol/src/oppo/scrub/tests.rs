@@ -347,3 +347,56 @@ fn events_we_do_not_read_are_masked() {
     let out = scrub("aa 0a 00 00 04 02 00 03 00 0f 04 01");
     assert_eq!(out.bytes, hex("aa 0a 00 00 04 02 00 03 00 00 00 00"));
 }
+
+// Gestures (Task 6) and the dual connection list read (Task 8): the gesture table read `0108`, its
+// reply `8108`, the write `0401` and its acknowledgement `8401`, and the empty list read `0112`
+// carry no address or name, only bud, button, gesture and function bytes and a status
+// (derived-private: PN-OPPO-248, PN-OPPO-415). They must replay as they were: zeroed, a write
+// replays as a write of function `00` and a refused acknowledgement as a success (rule A1). Frames
+// by hand from that layout: a left double tap to next (`01 01 02 06`), a right double tap to
+// previous (`02 01 02 05`); the statuses are synthetic.
+const GESTURE_READ: &str = "aa 07 00 00 08 01 0f 00 00";
+const GESTURE_TABLE: &str = "aa 11 00 00 08 81 0f 0a 00 00 02 01 01 02 06 02 01 02 05";
+const GESTURE_WRITE: &str = "aa 0c 00 00 01 04 0d 05 00 01 01 01 02 06";
+const GESTURE_ACK: &str = "aa 08 00 00 01 84 0d 01 00 00";
+const GESTURE_REFUSED: &str = "aa 08 00 00 01 84 0d 01 00 01";
+const HOSTS_READ: &str = "aa 07 00 00 12 01 0e 00 00";
+
+#[test]
+fn gesture_frames_replay_as_they_were() {
+    for frame in [
+        GESTURE_READ,
+        GESTURE_TABLE,
+        GESTURE_WRITE,
+        GESTURE_ACK,
+        GESTURE_REFUSED,
+        HOSTS_READ,
+    ] {
+        let out = scrub(frame);
+        assert_eq!(out.bytes, hex(frame), "{frame}");
+        assert_eq!((out.masked, out.unmasked), (0, 0), "{frame}");
+    }
+}
+
+// Every command we send (`guard::SENT`) carries only what this app wrote, and none carries an
+// address or a name, so each replays as it was, with a payload byte that is not zero. So does the
+// acknowledgement of each SET (`04xx`, answered as `84xx`).
+#[test]
+fn every_command_we_send_and_every_set_acknowledgement_replays_as_it_was() {
+    let sets = crate::oppo::guard::SENT
+        .iter()
+        .map(|s| s.command)
+        .filter(|c| c & 0xFF00 == 0x0400)
+        .map(|c| c | 0x8000);
+    let commands = crate::oppo::guard::SENT
+        .iter()
+        .map(|s| s.command)
+        .chain(sets);
+    for command in commands {
+        let [low, high] = command.to_le_bytes();
+        let frame = [SOF, 0x08, 0x00, 0x00, low, high, 0x01, 0x01, 0x00, 0x05];
+        let out = OppoScrubber::new(rules()).push(&frame);
+        assert_eq!(out.bytes, frame, "{command:04x}");
+        assert_eq!((out.masked, out.unmasked), (0, 0), "{command:04x}");
+    }
+}
