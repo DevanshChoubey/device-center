@@ -74,6 +74,8 @@ pub enum Target {
     Switch(Feature),
     /// The equalizer preset.
     Equalizer,
+    /// The noise control mode.
+    NoiseControl,
 }
 
 /// Why the guard refused a request.
@@ -142,7 +144,8 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
     let target = match request {
         Request::SetFeatureSwitch(feature, _) => Some(Target::Switch(*feature)),
         Request::SetEqPreset(_) => Some(Target::Equalizer),
-        Request::SetNoiseControl(_) | Request::SetBassLevel(_) => None,
+        Request::SetNoiseControl(_) => Some(Target::NoiseControl),
+        Request::SetBassLevel(_) => None,
         Request::Handshake
         | Request::RegisterNotification
         | Request::ProductId

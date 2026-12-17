@@ -284,6 +284,41 @@ fn an_equalizer_row_turns_off_only_the_equalizer() {
     );
 }
 
+// Local design: a row can turn off one model's noise control writes and nothing else, so a model
+// whose owner confirmed the equalizer but not noise control keeps its equalizer writes. The rows
+// here are made up for the test.
+#[test]
+fn a_noise_control_row_turns_off_only_noise_control() {
+    let m = crate::oppo::models::model_by_product_id(0x06_5414).unwrap();
+    let rows = [Off {
+        models: &[0x06_5414],
+        what: Target::NoiseControl,
+        reason: "noise",
+    }];
+    assert_eq!(
+        off_in(&rows, m, &Request::SetNoiseControl(&[0x01])),
+        Some("noise")
+    );
+    assert_eq!(off_in(&rows, m, &Request::SetEqPreset(0)), None);
+    assert_eq!(off_in(&rows, m, &Request::SetBassLevel(0)), None);
+    assert_eq!(
+        off_in(
+            &rows,
+            m,
+            &Request::SetFeatureSwitch(Feature::SpatialAudio, true)
+        ),
+        None
+    );
+    // Reads are never turned off.
+    assert_eq!(off_in(&rows, m, &Request::NoiseControl), None);
+    // Another model is not touched.
+    let other = crate::oppo::models::model_by_product_id(0x06_4812).unwrap();
+    assert_eq!(
+        off_in(&rows, other, &Request::SetNoiseControl(&[0x01])),
+        None
+    );
+}
+
 const BUDS_PRO_2: u32 = 0x06_2014;
 const BUDS_3: u32 = 0x06_3C14;
 const BUDS_PRO_3: u32 = 0x06_4014;
