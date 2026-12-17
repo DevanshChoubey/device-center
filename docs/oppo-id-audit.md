@@ -98,7 +98,8 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | 3D audio `1B`, Enco X4 | Spatial types (`spatialModes`, PN-OPPO-70): it may go through `0x0422` (PN-OPPO-98) |
 | 3D audio `1B`, Enco Free3 | Its owner confirmation does not name 3D audio (PN-OPPO-92) |
 | In-ear detection `04`, Enco Air5 Pro | Its owner confirmation does not name wear detection (PN-OPPO-86) |
-| Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95): a change to it could not be undone here. Local design |
+| Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95). A change to Clear Vocals moves the earbuds off a preset this app cannot name, and no other preset can be picked here to move them back, so the change could not be undone in this app. Local design, accepted by the controller on 2026-12-17 |
+| 3D audio `1B`, Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro | On a OnePlus or OPPO model the source sends 3D audio as `0x0422` where the `0x0100` bitmap has `0x012A`, else as switch `1B` (PN-OPPO-103); the app does not read the bitmap, so which one these earbuds take is not known. Controller ruling, 2026-12-17; a later task may turn it back on once the bitmap is read |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
 
 ## Where the app differs from BudsLink
@@ -155,7 +156,11 @@ What `dcx` does with them:
   through the private protocol notes and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
   model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
 - **Spatial audio:** the source sends `0x0422` instead of `1B` when the `0x0100` bitmap has `0x012A`
-  (PN-OPPO-40). We do not read the bitmap. A model without the `1B` switch leaves it out of the
+  (PN-OPPO-40). We do not read the bitmap. On 2026-12-17 the controller ruled `1B` read only wherever the source picks
+  it by the bitmap (PN-OPPO-103). The Nord Buds 4 and 4 Pro are such models, but they still write `1B`: turning it off
+  there drops their approved app page (it has no read-only wording for 3D audio), so they wait for a ruling. The Buds
+  4's captured bitmap has no `0x012A` (PN-OPPO-104), and realme rows with `spatialToggle` use `1B` whatever the bitmap
+  says (PN-OPPO-105). A model without the `1B` switch leaves it out of the
   `0x810D` reply, and a write of it is refused with status `01`.
 
 Left out on both models, as follow-ups:
@@ -179,10 +184,10 @@ passes the guard. One guard change: an `OFF` row can now name the equalizer alon
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
 | Buds Pro 2 | `062014` | PN-OPPO-5, owner line PN-OPPO-10 | noise control | equalizer, `04`, `06`, `11`, `18`, `1D` |
-| Buds 3 | `063C14` | PN-OPPO-1, owner line PN-OPPO-6 | noise control, equalizer, `04`, `1B` | `11`, `18`, `1D` |
+| Buds 3 | `063C14` | PN-OPPO-1, owner line PN-OPPO-6 | noise control, equalizer, `04` | `11`, `18`, `1B`, `1D` |
 | Buds Pro 3 | `064014` | PN-OPPO-2, owner line PN-OPPO-7 | noise control, equalizer, `04` | `11`, `18`, `1D` |
-| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04`, `1B` | equalizer, `06`, `11`, `18`, `1D` |
-| Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control, `1B` | equalizer, `06`, `11`, `1D` |
+| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04` | equalizer, `06`, `11`, `18`, `1B`, `1D` |
+| Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control | equalizer, `06`, `11`, `1B`, `1D` |
 
 - **Tiers.** A write is on only where the owner line names the feature and the command already has a second source in
   this audit. Everything else the row has is read. All five stay Untested.
@@ -218,15 +223,15 @@ Buds Pro 2R.
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
 | Buds Ace | `062814` | PN-OPPO-49, owner line PN-OPPO-72 | noise control | equalizer, `06`, `1D` |
-| Buds Clip | `06E410` | PN-OPPO-50, owner line PN-OPPO-73 | equalizer, `04`, `1B` | `06`, `11`, `18` |
+| Buds Clip | `06E410` | PN-OPPO-50, owner line PN-OPPO-73 | equalizer, `04` | `06`, `11`, `18`, `1B` |
 | Buds Pro 4 | `067814` | PN-OPPO-51, owner line PN-OPPO-74 | noise control, equalizer, `04` | `11`, `18`, `1B`, `1D` |
 | Buds Pro 2R | `063414` | PN-OPPO-52, owner line PN-OPPO-75 | equalizer | noise control, `04`, `06`, `11`, `18`, `1D` |
 | Buds Z2 | `061014` | PN-OPPO-53, owner line PN-OPPO-76 | noise control, `04` | (none) |
 | BulletsWireless Z2 ANC | `050C14` | PN-OPPO-54, owner line PN-OPPO-77 | noise control, equalizer | `1D` |
-| Bullets Wireless Z3 | `051014` | PN-OPPO-55, owner line PN-OPPO-78 | equalizer, `1B` | `1D` |
+| Bullets Wireless Z3 | `051014` | PN-OPPO-55, owner line PN-OPPO-78 | equalizer | `1B`, `1D` |
 | Nord Buds 2 | `062414` | PN-OPPO-56, owner line PN-OPPO-79 | noise control, equalizer | `06`, `1D` |
 | Nord Buds 2r | `062C14` | PN-OPPO-57, owner line PN-OPPO-80 | equalizer | `06` |
-| Nord Buds 3r | `065854` | PN-OPPO-58, owner line PN-OPPO-81 | equalizer, `1B` | `06`, `11` |
+| Nord Buds 3r | `065854` | PN-OPPO-58, owner line PN-OPPO-81 | equalizer | `06`, `11`, `1B` |
 
 - **Noise control.** The Buds Pro 4 and Buds Pro 2R have the Nord Buds 4 tree. The Buds Ace, BulletsWireless Z2 ANC
   and Nord Buds 2 have the Nord Buds 3's flat tree. The Buds Z2 has a flat tree of levels: Off `01`, Transparency
@@ -239,8 +244,9 @@ Buds Pro 2R.
   `eqKind` null, so the source shows no built-in presets (PN-OPPO-96); its row lists none.
 - **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18). It is left out of the
   Buds Pro 4 (game sound). The Buds Z2's owner names low latency, but its entry has no `06`, so the row has none.
-- **3D audio `1B`** is written on the Buds Clip, Bullets Wireless Z3 and Nord Buds 3r (no `spatialModes`). The Buds
-  Pro 4 has `spatialModes`, so it may take `0x0422` instead (PN-OPPO-98); read only there.
+- **3D audio `1B`** is read only on all of these rows. The Buds Clip, Bullets Wireless Z3 and Nord Buds 3r have no
+  `spatialModes`, but the source still picks `0x0422` or `1B` by a bitmap the app does not read (PN-OPPO-103). The
+  Buds Pro 4 has `spatialModes`, so it takes `0x0422` (PN-OPPO-98).
 - **Wear detection.** The Nord Buds 2's owner line names it, but its entry has no `04` (PN-OPPO-56), so the row has
   none.
 - **Batteries:** left, right and case on all ten. The two Bullets models are neckbands, but the source marks a
@@ -259,10 +265,10 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
 | Model | Id | Facts used | Changes | Reads only |
 | :--- | :--- | :--- | :--- | :--- |
 | Enco Air2 Pro | `063810` | PN-OPPO-59, owner line PN-OPPO-82 | noise control, `04` | equalizer, `06` |
-| Enco Air3i | `067010` | PN-OPPO-60, owner line PN-OPPO-83 | `1B` | equalizer, `06` |
-| Enco Air3 Pro | `065C10` | PN-OPPO-61, owner line PN-OPPO-84 | noise control, `04`, `1B` | `06`, `11`, `18` |
-| Enco Air5 | `06D810` | PN-OPPO-62, owner line PN-OPPO-85 | noise control, `04`, `1B` | `11` |
-| Enco Air5 Pro | `06C410` | PN-OPPO-63, owner line PN-OPPO-86 | noise control, `1B` | `04`, `11`, `18`, `1D` |
+| Enco Air3i | `067010` | PN-OPPO-60, owner line PN-OPPO-83 | none | equalizer, `06`, `1B` |
+| Enco Air3 Pro | `065C10` | PN-OPPO-61, owner line PN-OPPO-84 | noise control, `04` | `06`, `11`, `18`, `1B` |
+| Enco Air5 | `06D810` | PN-OPPO-62, owner line PN-OPPO-85 | noise control, `04` | `11`, `1B` |
+| Enco Air5 Pro | `06C410` | PN-OPPO-63, owner line PN-OPPO-86 | noise control | `04`, `11`, `18`, `1B`, `1D` |
 | Enco Buds | `062410` | PN-OPPO-64, owner line PN-OPPO-87 | (none) | (none); battery only |
 | Enco Buds2 | `064810` | PN-OPPO-65, owner line PN-OPPO-88 | (none) | equalizer, `06` |
 | Enco Buds2 Pro | `068010` | PN-OPPO-66, owner line PN-OPPO-89 | equalizer | `06` |
@@ -287,8 +293,9 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
 - **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18); left out of the Air5,
   Air5 Pro, Buds3 Pro and X4 (game sound). It is also left out of the Enco Buds: on that product id the game-mode push
   has the state in byte 3 (PN-OPPO-102), and the push decoder reads byte 1, so a push would show a wrong value.
-- **3D audio `1B`.** Written where the owner line names it and the entry has no `spatialModes`: Air3i, Air3 Pro, Air5,
-  Air5 Pro. Read only on the X4 (`spatialModes`) and the Free3 (not named). The Buds3 Pro's entry hides `1B` on
+- **3D audio `1B`** is read only on every row that has it: on the Air3i, Air3 Pro, Air5 and Air5 Pro the source picks
+  `0x0422` or `1B` by a bitmap the app does not read (PN-OPPO-103); the X4 has `spatialModes` and the Free3's owner
+  does not name it. The Buds3 Pro's entry hides `1B` on
   purpose: it reports `1B` but no 3D audio is heard (PN-OPPO-99), so the row has none.
 - **High-quality audio.** The Air3 Pro and Free3 pick a codec on that row instead of switch `18` (PN-OPPO-101); `18`
   is read only on every model anyway.

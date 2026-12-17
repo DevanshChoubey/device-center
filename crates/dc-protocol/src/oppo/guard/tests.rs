@@ -205,6 +205,8 @@ fn nord_writes_that_are_off() {
     for id in [NORD4, NORD4_PRO] {
         assert!(!off(id, &Request::SetNoiseControl(&[0x01])));
         assert!(!off(id, &Request::SetEqPreset(0)));
+        // 3D audio stays writable here until a ruling on the app page (see
+        // `spatial_audio_is_read_only_where_the_bitmap_picks_it`).
         for f in [Feature::InEarDetection, Feature::SpatialAudio] {
             assert!(!off(id, &Request::SetFeatureSwitch(f, true)), "{f:?}");
         }
@@ -397,8 +399,9 @@ fn added_writes_that_are_off() {
     for id in [BUDS_3, BUDS_PRO_3, NORD_BUDS_3_PRO] {
         assert!(!off(id, &sw(Feature::InEarDetection)), "{id:#x}");
     }
+    // 3D audio is read only: `1B` or `0x0422` by a bitmap this app does not read (PN-OPPO-103).
     for id in [BUDS_3, NORD_BUDS_3_PRO, NORD_BUDS_3] {
-        assert!(!off(id, &sw(Feature::SpatialAudio)), "{id:#x}");
+        assert!(off(id, &sw(Feature::SpatialAudio)), "{id:#x}");
     }
     // Game mode `06` is read only on the two Nords: that it is `06` and not `28` there is inferred
     // from the missing game-sound flag (PN-OPPO-18), not shown by a second source.
@@ -453,18 +456,18 @@ fn assert_writes(want: &[Writes]) {
 // (not named); high-res audio and dual connection on every model.
 #[test]
 fn oneplus_writes_that_are_off() {
-    use Feature::{InEarDetection as Wear, SpatialAudio as Spatial};
+    use Feature::InEarDetection as Wear;
     assert_writes(&[
         (0x06_2814, true, false, &[]),
-        (0x06_E410, false, true, &[Wear, Spatial]),
+        (0x06_E410, false, true, &[Wear]),
         (0x06_7814, true, true, &[Wear]),
         (0x06_3414, false, true, &[]),
         (0x06_1014, true, false, &[Wear]),
         (0x05_0C14, true, true, &[]),
-        (0x05_1014, false, true, &[Spatial]),
+        (0x05_1014, false, true, &[]),
         (0x06_2414, true, true, &[]),
         (0x06_2C14, false, true, &[]),
-        (0x06_5854, false, true, &[Spatial]),
+        (0x06_5854, false, true, &[]),
     ]);
     // The new rows add no command, switch or payload rule: Buds Z2 Deep is slot 3 -> 0404 [01 01
     // 08] (PN-OPPO-12, PN-OPPO-53), and the Bullets Z2 ANC's Vocal is 0406 [03] (PN-OPPO-16).
@@ -490,13 +493,13 @@ fn oneplus_writes_that_are_off() {
 // connection on every model.
 #[test]
 fn enco_writes_that_are_off() {
-    use Feature::{InEarDetection as Wear, SpatialAudio as Spatial};
+    use Feature::InEarDetection as Wear;
     assert_writes(&[
         (0x06_3810, true, false, &[Wear]),
-        (0x06_7010, false, false, &[Spatial]),
-        (0x06_5C10, true, false, &[Wear, Spatial]),
-        (0x06_D810, true, false, &[Wear, Spatial]),
-        (0x06_C410, true, false, &[Spatial]),
+        (0x06_7010, false, false, &[]),
+        (0x06_5C10, true, false, &[Wear]),
+        (0x06_D810, true, false, &[Wear]),
+        (0x06_C410, true, false, &[]),
         (0x06_2410, false, false, &[]),
         (0x06_4810, false, false, &[]),
         (0x06_8010, false, true, &[]),
@@ -511,4 +514,47 @@ fn enco_writes_that_are_off() {
         Request::SetEqPreset(0x02).encode(1).unwrap(),
         [0xaa, 0x08, 0x00, 0x00, 0x06, 0x04, 0x01, 0x01, 0x00, 0x02]
     );
+}
+
+// Controller ruling (2026-12-17): on a OnePlus or OPPO model the source picks 3D audio by the bitmap
+// this app does not read: `0x0422` where the bitmap has `0x012A` (or the model has head tracking),
+// else switch `1B` (derived-private: PN-OPPO-103). So `1B` is read only on every such row, as game
+// mode is. It stays writable where a source settles `1B` regardless of the bitmap: realme models
+// with `spatialToggle` take `1B` whatever the bitmap says (PN-OPPO-103, PN-OPPO-105), and the Buds 4's
+// captured bitmap has neither `0x012A` nor `0x0422` (PN-OPPO-104). One Task 1 row and one of the
+// later rows are named; the loop covers every row.
+#[test]
+fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
+    let sw = Request::SetFeatureSwitch(Feature::SpatialAudio, true);
+    let off = |id| write_off(crate::oppo::models::model_by_product_id(id).unwrap(), &sw).is_some();
+    // Buds 3 (Task 1) and Buds Clip (later): read only.
+    assert!(off(0x06_3C14));
+    assert!(off(0x06_E410));
+    // realme `spatialToggle` rows and the Buds 4: writable.
+    for id in [0x06_4812, 0x06_4C12, 0x06_6812, 0x05_1412, 0x06_5414] {
+        assert!(!off(id), "{id:#x}");
+    }
+    for m in crate::oppo::models::all_models() {
+        if !m.has(Feature::SpatialAudio) {
+            continue;
+        }
+        let settled =
+            [0x06_4812, 0x06_4C12, 0x06_6812, 0x05_1412, 0x06_5414].contains(&m.product_id);
+        // The Nord Buds 4 and 4 Pro wait for a ruling: their app page has no read-only wording for
+        // 3D audio in the mock.
+        if [0x06_6814, 0x06_7014].contains(&m.product_id) {
+            assert!(write_off(m, &sw).is_none(), "{}", m.name);
+            continue;
+        }
+        let every_off = m.product_id == 0x20_0005;
+        assert_eq!(
+            write_off(m, &sw).is_some(),
+            !settled || every_off,
+            "{}",
+            m.name
+        );
+    }
+    // Reading it is not turned off.
+    let buds3 = crate::oppo::models::model_by_product_id(0x06_3C14).unwrap();
+    assert!(write_off(buds3, &Request::FeatureSwitches(buds3.features)).is_none());
 }

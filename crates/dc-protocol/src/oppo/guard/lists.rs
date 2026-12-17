@@ -372,6 +372,20 @@ pub static OFF: &[Off] = &[
         what: Target::Equalizer,
         reason: "this app knows only one of these earbuds' presets, so it only reads the preset",
     },
+    // derived-private: PN-OPPO-103: on a OnePlus or OPPO model the source sends 3D audio as `0x0422`
+    // where the bitmap has `0x012A`, else as switch `1B`; this app does not read the bitmap. Only the
+    // Buds 4 (captured bitmap, PN-OPPO-104) and the realme `spatialToggle` rows (PN-OPPO-105) are
+    // settled on `1B`. The Buds Pro 4, Enco X4 and Enco Free3 have their own rows above. The Nord
+    // Buds 4 and 4 Pro are not on this row yet: their app page has no read-only wording for 3D audio
+    // in the mock, so that change waits for a ruling.
+    Off {
+        models: &[
+            0x06_3C14, 0x06_4414, 0x06_5014, 0x06_E410, 0x05_1014, 0x06_5854, 0x06_7010, 0x06_5C10,
+            0x06_D810, 0x06_C410,
+        ],
+        what: Target::Switch(Feature::SpatialAudio),
+        reason: "which way these earbuds switch 3D audio is not known for sure yet, so this app only reads it",
+    },
     Off {
         models: &[],
         what: Target::Switch(Feature::HighRes),
