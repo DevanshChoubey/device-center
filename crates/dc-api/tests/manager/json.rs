@@ -192,6 +192,21 @@ fn a_device_not_identified_yet_is_never_called_unrecognised() {
     );
 }
 
+// The maker word of an OPPO-branded device is this format's own (docs/json.md).
+#[test]
+fn an_oppo_device_has_the_maker_oppo() {
+    let mut s = DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([1; 16]),
+        Some("Studio Cans".to_owned()),
+        Some("Enco X"),
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Oppo);
+    let device = parsed(&s);
+    check(&device);
+    assert_eq!(device["device"]["maker"], json!("oppo"));
+}
+
 // derived-upstream: the values are those of the session test
 // init_reads_every_pro_reading_as_snapshot, on the same status frame.
 #[tokio::test(start_paused = true)]

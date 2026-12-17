@@ -165,6 +165,21 @@ mod tests {
         assert!(crate::render::busy(&s).starts_with("Another app is using the earbuds"));
     }
 
+    // derived-private: PN-OPPO-48 (the brand is written `OPPO`) and PN-OPPO-71 (`OPPO Enco X`).
+    #[test]
+    fn an_oppo_brand_model_shows_its_brand() {
+        use dc_core::{Brand, DeviceId};
+        let mut s = dc_api::DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([0xab; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("Enco X"),
+            None,
+        );
+        s.brand = Some(Brand::Oppo);
+        s.oppo = Some(all_not_connected());
+        assert_eq!(crate::render::device(&s), "Studio Cans (OPPO Enco X)");
+    }
+
     // The earbuds name their model a moment after they connect. Until then nothing says it is not recognised.
     #[test]
     fn a_model_still_being_read_is_not_called_unrecognised() {
