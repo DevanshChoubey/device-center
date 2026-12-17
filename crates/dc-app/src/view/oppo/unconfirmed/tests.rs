@@ -1,0 +1,332 @@
+//! The page of an OPPO-family model no owner has confirmed (gap G125). Every expected text is the
+//! approved mock's (design/mock/index.html `pageOppoMore`, the `readOnly === "unconfirmed"` branch,
+//! scene `oppo-unconf`; NOTES.md, the section on models not confirmed yet;
+//! approved by the owner on 2026-12-17, "Approve as drawn"). Each model's rows are its row of
+//! dc-protocol's `oppo::models` (derived-private, the key named at each model); the values are
+//! synthetic inputs.
+
+use dc_api::oppo::{
+    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, model_by_product_id,
+};
+use dc_api::{DeviceSnapshot, SettingsSupport};
+use dc_core::{DeviceClass, DeviceId, LinkState, ReadError, Reading, WriteState};
+
+use crate::view::fixtures::{at, live_at, now};
+use crate::view::oppo::{Control, Groups, Noise, OppoPage, has_page, noise_label, page};
+use crate::view::sony_touch::OFF_NOTE;
+use crate::writes::Writes;
+
+const NAME: &str = "Studio Cans";
+
+/// derived-private: PN-OPPO-168, the `OnePlus` Buds Ace 3 (`066414`): the Nord Buds 4 noise tree,
+/// presets and switches.
+const BUDS_ACE3: u32 = 0x06_6414;
+/// derived-private: PN-OPPO-190, the OPPO Enco Air3 (`064C10`): no noise control, the Vocal
+/// preset, dual connection, game mode and spatial audio.
+const ENCO_AIR3: u32 = 0x06_4C10;
+/// derived-private: PN-OPPO-200, the OPPO Enco Free4 (`068C10`): an equalizer whose presets are
+/// not ported yet.
+const ENCO_FREE4: u32 = 0x06_8C10;
+/// derived-private: PN-OPPO-221, the realme Buds Wireless 6 ANC (`052052`).
+const WIRELESS6_ANC: u32 = 0x05_2052;
+/// derived-private: PN-OPPO-240, the DIZO `GoPods` (`C70A70`): no setting data.
+const GOPODS: u32 = 0xC7_0A70;
+
+fn live<T>(value: T) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value: WriteState::Confirmed(value),
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    }
+}
+
+fn not_on<T>(why: &str) -> Reading<T> {
+    Reading::Unsupported {
+        reason: why.to_owned(),
+    }
+}
+
+fn model(id: u32) -> &'static OppoModel {
+    model_by_product_id(id).expect("in the table")
+}
+
+/// A connected unconfirmed model called Studio Cans, as dc-api reads it: a value for each
+/// setting of its row (its first noise mode, its first preset, every switch off but dual
+/// connection), and every other setting `Unsupported` as dc-api words it.
+fn of(id: u32) -> DeviceSnapshot {
+    let m = model(id);
+    assert!(m.is_unconfirmed(), "{} is confirmed", m.name);
+    let why = if m.has_no_data() {
+        "no data for this model yet".to_owned()
+    } else {
+        format!("not on {}", m.name)
+    };
+    let switch = |f: Feature| {
+        if m.has(f) {
+            live(f == Feature::DualConnection)
+        } else {
+            not_on(&why)
+        }
+    };
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes([9; 16]),
+        Some(NAME.to_owned()),
+        Some(m.name),
+        Some(DeviceClass::Earbuds),
+    );
+    s.brand = Some(m.brand);
+    s.settings = SettingsSupport::CliOnly;
+    s.link = LinkState::Connected {
+        since: at("2026-11-25T14:00:00Z"),
+    };
+    s.oppo = Some(OppoReadings {
+        noise_control: m
+            .noise
+            .first()
+            .map_or_else(|| not_on(&why), |n| live(n.mode)),
+        eq_preset: m
+            .eq_presets
+            .first()
+            .map_or_else(|| not_on(&why), |(p, _)| live(*p)),
+        bass_level: if m.bass_level { live(2) } else { not_on(&why) },
+        in_ear_detection: switch(Feature::InEarDetection),
+        game_mode: switch(Feature::GameMode),
+        dual_connection: switch(Feature::DualConnection),
+        wind_noise: switch(Feature::WindNoise),
+        vocal_enhancement: switch(Feature::VocalEnhancement),
+        spatial_audio: switch(Feature::SpatialAudio),
+        high_res: switch(Feature::HighRes),
+        dynamic_bass: switch(Feature::DynamicBass),
+        auto_answer: switch(Feature::AutoAnswer),
+        product_id: Some(m.product_id),
+    });
+    s
+}
+
+fn readings(s: &mut DeviceSnapshot) -> &mut OppoReadings {
+    s.oppo.as_mut().unwrap()
+}
+
+fn page_of(s: &DeviceSnapshot) -> OppoPage {
+    page(s, &Writes::new(), &now()).expect("the device has the page")
+}
+
+fn groups(p: &OppoPage) -> &Groups {
+    match p {
+        OppoPage::Groups(g) => g,
+        OppoPage::Reading(_) | OppoPage::Lines { .. } => panic!("groups expected, got {p:?}"),
+    }
+}
+
+/// A row with the value the earbuds reported and no line (`val`).
+fn value(title: &'static str, value: &str) -> Control {
+    Control::ReadOnly {
+        title,
+        line: None,
+        value: value.to_owned(),
+    }
+}
+
+/// The footnote of the mock's branch, for `model` without its brand and `brand`'s word.
+fn note(model: &str, brand: &str) -> String {
+    // derived-doc: design/mock/index.html `pageOppoMore` (readOnly "unconfirmed"), approved 2026-12-17.
+    format!(
+        "These settings are not confirmed on the {model} yet, so Device Center only shows them. Change them in the {brand} app."
+    )
+}
+
+// `oppo-unconf`: a model with the Nord Buds 4's settings has each value as a row, no control
+// (no strip, chip, slider or switch), and the footnote that says why.
+#[test]
+fn an_unconfirmed_model_has_values_only_and_its_own_footnote() {
+    let s = of(BUDS_ACE3);
+    let p = page_of(&s);
+    let g = groups(&p);
+    // its first noise mode in the row's order (derived-private: PN-OPPO-168)
+    let noise = model(BUDS_ACE3).noise.first().map(|n| n.mode).unwrap();
+    assert!(matches!(&g.noise, Some(Noise::Value(_))), "{:?}", g.noise);
+    assert_eq!(
+        g.noise,
+        Some(Noise::Value(noise_label(noise).unwrap().to_owned()))
+    );
+    for c in g.sound.iter().chain(&g.controls) {
+        assert!(
+            matches!(c, Control::ReadOnly { line: None, .. }),
+            "a control on an unconfirmed model: {c:?}"
+        );
+    }
+    assert_eq!(g.note, note("Buds Ace 3", "OnePlus"));
+}
+
+// The brand words of the four brands: "OPPO" and "DIZO" are new in G125; "OnePlus" and "Realme"
+// are the mock's. `{model}` is the model's name without the brand.
+#[test]
+fn the_footnote_names_the_model_and_its_brand() {
+    for (id, model, brand) in [
+        (BUDS_ACE3, "Buds Ace 3", "OnePlus"),
+        (ENCO_AIR3, "Enco Air3", "OPPO"),
+        (WIRELESS6_ANC, "Buds Wireless 6 ANC", "Realme"),
+        (GOPODS, "GoPods", "DIZO"),
+    ] {
+        let p = page_of(&of(id));
+        assert_eq!(groups(&p).note, note(model, brand), "{model}");
+    }
+}
+
+// The Enco Air3 has no noise control: no "Noise control" group, and only the rows its row lists
+// (derived-private: PN-OPPO-190), in the mock's groups and order. Today it had no page at all.
+#[test]
+fn only_the_settings_the_model_has_are_rows() {
+    let s = of(ENCO_AIR3);
+    assert!(has_page(&s));
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(g.noise, None);
+    assert_eq!(
+        g.sound,
+        [value("EQ preset", "Vocal"), value("Spatial audio", "Off")]
+    );
+    assert_eq!(
+        g.controls,
+        [value("Game mode", "Off"), value("Dual connection", "On")]
+    );
+    assert_eq!(g.note, note("Enco Air3", "OPPO"));
+}
+
+// A model with no data shows its battery (the hero, not this view) and the footnote, and no
+// setting row.
+#[test]
+fn a_model_with_no_data_has_the_footnote_and_no_row() {
+    let s = of(GOPODS);
+    assert!(model(GOPODS).has_no_data());
+    assert!(has_page(&s));
+    let p = page_of(&s);
+    assert_eq!(
+        *groups(&p),
+        Groups {
+            noise: None,
+            sound: Vec::new(),
+            controls: Vec::new(),
+            note: note("GoPods", "DIZO"),
+        }
+    );
+}
+
+// A setting dc-api does not read (its presets not ported yet) is no row, never a dash or a guess.
+#[test]
+fn a_setting_that_is_not_read_is_no_row() {
+    let mut s = of(ENCO_FREE4);
+    readings(&mut s).eq_preset = not_on("this model's equalizer presets are not ported yet");
+    readings(&mut s).noise_control = live(NoiseMode::Adaptive);
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(g.noise, Some(Noise::Value("Adaptive".to_owned())));
+    assert!(
+        g.sound.iter().all(|c| !matches!(
+            c,
+            Control::ReadOnly {
+                title: "EQ preset",
+                ..
+            }
+        )),
+        "{:?}",
+        g.sound
+    );
+}
+
+// A setting of the row that did not answer is its row with the reason and a dash (rule A1), as on
+// the Buds Wireless 3's page; the others keep their values.
+#[test]
+fn a_setting_that_did_not_answer_is_a_dash() {
+    let mut s = of(ENCO_AIR3);
+    readings(&mut s).game_mode = Reading::Error(ReadError::NoReply);
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(
+        g.controls,
+        [
+            Control::Dash {
+                title: "Game mode",
+                line: format!("{NAME} did not answer."),
+            },
+            value("Dual connection", "On"),
+        ]
+    );
+}
+
+// Not connected (`!live`): the rows of the settings the model has, each "Not connected" and a
+// dash, and the mock's footnote; a model with no data has no row.
+#[test]
+fn not_connected_has_only_the_models_rows() {
+    let rows_of = |id: u32| {
+        let mut s = of(id);
+        s.link = LinkState::NotConnected { last_seen: None };
+        s.oppo = Some(not_connected(model(id)));
+        match page_of(&s) {
+            OppoPage::Lines { rows, note } => {
+                assert_eq!(note, Some(OFF_NOTE));
+                rows.into_iter().map(|(t, _)| t).collect::<Vec<_>>()
+            }
+            p @ (OppoPage::Reading(_) | OppoPage::Groups(_)) => panic!("lines expected, got {p:?}"),
+        }
+    };
+    assert_eq!(
+        rows_of(ENCO_AIR3),
+        ["EQ preset", "Spatial audio", "Dual connection", "Game mode"]
+    );
+    assert_eq!(rows_of(GOPODS), Vec::<&str>::new());
+}
+
+/// The readings dc-api keeps while nothing is connected: `NotConnected`, except those the model
+/// lacks.
+fn not_connected(m: &OppoModel) -> OppoReadings {
+    let why = if m.has_no_data() {
+        "no data for this model yet".to_owned()
+    } else {
+        format!("not on {}", m.name)
+    };
+    let gate = |has: bool| -> Reading<WriteState<bool>> {
+        if has {
+            Reading::Error(ReadError::NotConnected)
+        } else {
+            not_on(&why)
+        }
+    };
+    OppoReadings {
+        noise_control: if m.noise.is_empty() {
+            not_on(&why)
+        } else {
+            Reading::Error(ReadError::NotConnected)
+        },
+        eq_preset: if m.eq_presets.is_empty() {
+            not_on(&why)
+        } else {
+            Reading::Error(ReadError::NotConnected)
+        },
+        bass_level: not_on(&why),
+        in_ear_detection: gate(m.has(Feature::InEarDetection)),
+        game_mode: gate(m.has(Feature::GameMode)),
+        dual_connection: gate(m.has(Feature::DualConnection)),
+        wind_noise: gate(m.has(Feature::WindNoise)),
+        vocal_enhancement: gate(m.has(Feature::VocalEnhancement)),
+        spatial_audio: gate(m.has(Feature::SpatialAudio)),
+        high_res: gate(m.has(Feature::HighRes)),
+        dynamic_bass: gate(m.has(Feature::DynamicBass)),
+        auto_answer: gate(m.has(Feature::AutoAnswer)),
+        product_id: Some(m.product_id),
+    }
+}
+
+// A levelled noise mode is worded as the strip words it, with no control.
+#[test]
+fn a_levelled_noise_mode_is_its_words() {
+    let mut s = of(BUDS_ACE3);
+    readings(&mut s).noise_control = live(NoiseMode::NoiseCancelling {
+        level: Some(AncLevel::High),
+    });
+    readings(&mut s).eq_preset = live(OppoEqPreset::Balanced);
+    let p = page_of(&s);
+    assert_eq!(
+        groups(&p).noise,
+        Some(Noise::Value("Noise cancelling, high".to_owned()))
+    );
+}

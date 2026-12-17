@@ -65,12 +65,15 @@ pub fn show(
                 None
             }
             OppoPage::Lines { rows, note } => {
-                group_title(ui, SETTINGS_GROUP, pal);
-                group(ui, pal, |ui| {
-                    for (title, line) in rows {
-                        row(ui, svgs, &spec(title, Some(line.as_str()), Some(DASH)), pal);
-                    }
-                });
+                // A model with no data has no row (G125).
+                if !rows.is_empty() {
+                    group_title(ui, SETTINGS_GROUP, pal);
+                    group(ui, pal, |ui| {
+                        for (title, line) in rows {
+                            row(ui, svgs, &spec(title, Some(line.as_str()), Some(DASH)), pal);
+                        }
+                    });
+                }
                 if let Some(note) = note {
                     footnote_of(ui, note, pal);
                 }
@@ -84,10 +87,12 @@ pub fn show(
 
 /// `oppo-reading`: the strip and each row's value are skeletons; changes are off.
 fn reading(ui: &mut Ui, skeleton: &Skeleton, svgs: &mut Svgs, pal: &Palette) {
-    group_title(ui, NOISE_GROUP, pal);
-    group(ui, pal, |ui| {
-        modes_loading(ui, skeleton.segments, false, pal);
-    });
+    if skeleton.segments > 0 {
+        group_title(ui, NOISE_GROUP, pal);
+        group(ui, pal, |ui| {
+            modes_loading(ui, skeleton.segments, false, pal);
+        });
+    }
     for (title, rows) in [
         (SOUND_GROUP, &skeleton.sound),
         (CONTROLS_GROUP, &skeleton.controls),
@@ -123,26 +128,29 @@ fn groups_of(
     #[cfg(feature = "test-seams")]
     crate::testing::clear_mode_status(ui.ctx());
     let mut write = None;
-    group_title(ui, NOISE_GROUP, pal);
-    group(ui, pal, |ui| match &groups.noise {
-        Noise::Strip(strip) => write = noise(ui, device, strip, tone, svgs, pal),
-        Noise::Dash(line) => {
-            row(
-                ui,
-                svgs,
-                &spec(NOISE_GROUP, Some(line.as_str()), Some(DASH)),
-                pal,
-            );
-        }
-        Noise::Value(value) => {
-            row(
-                ui,
-                svgs,
-                &spec(NOISE_GROUP, None, Some(value.as_str())),
-                pal,
-            );
-        }
-    });
+    // A model no owner has confirmed whose noise control is not read has no such group (G125).
+    if let Some(noise_control) = &groups.noise {
+        group_title(ui, NOISE_GROUP, pal);
+        group(ui, pal, |ui| match noise_control {
+            Noise::Strip(strip) => write = noise(ui, device, strip, tone, svgs, pal),
+            Noise::Dash(line) => {
+                row(
+                    ui,
+                    svgs,
+                    &spec(NOISE_GROUP, Some(line.as_str()), Some(DASH)),
+                    pal,
+                );
+            }
+            Noise::Value(value) => {
+                row(
+                    ui,
+                    svgs,
+                    &spec(NOISE_GROUP, None, Some(value.as_str())),
+                    pal,
+                );
+            }
+        });
+    }
     for (title, controls) in [
         (SOUND_GROUP, &groups.sound),
         (CONTROLS_GROUP, &groups.controls),

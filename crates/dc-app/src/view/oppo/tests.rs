@@ -220,8 +220,9 @@ fn groups(p: &OppoPage) -> &Groups {
 
 fn strip(g: &Groups) -> &NoiseStrip {
     match &g.noise {
-        Noise::Strip(s) => s,
-        Noise::Dash(line) | Noise::Value(line) => panic!("a strip expected, got {line}"),
+        Some(Noise::Strip(s)) => s,
+        Some(Noise::Dash(line) | Noise::Value(line)) => panic!("a strip expected, got {line}"),
+        None => panic!("a strip expected, got no noise control"),
     }
 }
 
@@ -860,7 +861,7 @@ fn the_buds_wireless_3_page_has_values_only() {
     readings(&mut s).noise_control = live(NoiseMode::NoiseCancelling { level: None });
     let p = page_of(&s);
     let g = groups(&p);
-    assert_eq!(g.noise, Noise::Value("Noise cancelling".to_owned()));
+    assert_eq!(g.noise, Some(Noise::Value("Noise cancelling".to_owned())));
     let value = |title: &'static str, value: &str| Control::ReadOnly {
         title,
         line: None,
