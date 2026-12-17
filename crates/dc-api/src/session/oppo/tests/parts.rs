@@ -70,6 +70,25 @@ async fn a_two_part_reply_shows_no_case() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// A part the reply names at level 0 (`00`) is a part, and its level is "not reported", never 0%
+// (deviceUtils.js:66 `isInvalid`, the rule every OPPO-family battery follows; rule A1): left 80
+// (`50`), right `00`.
+#[tokio::test(start_paused = true)]
+async fn a_part_at_level_zero_is_shown_as_not_reported() {
+    let script = Script::bullets_z3(&[0x00, 2, 1, 0x50, 2, 0x00]);
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.parts, &[Part::Left, Part::Right]);
+    assert_eq!(parts_read(&s), [Part::Left, Part::Right]);
+    assert_eq!(*part_battery(&s, Part::Left), level(80, snapshot_at(90)));
+    assert_eq!(
+        *part_battery(&s, Part::Right),
+        Reading::Error(ReadError::NotReported)
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // Three entries: the parts are left, right and case, as the reply carries them.
 #[tokio::test(start_paused = true)]
 async fn a_three_part_reply_shows_both_buds_and_the_case() {

@@ -354,7 +354,7 @@ impl Script {
 
     /// A product id that is not in the table: the exchange ends after the version.
     pub(super) fn unlisted() -> Self {
-        Self::head("OPPO, OnePlus or Realme earbuds", [0x56, 0x34, 0x12])
+        Self::head("OPPO, OnePlus, Realme or DIZO earbuds", [0x56, 0x34, 0x12])
     }
 
     /// The step of `command`, to change.

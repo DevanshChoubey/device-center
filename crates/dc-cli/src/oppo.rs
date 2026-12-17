@@ -45,7 +45,8 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
-    /// Dual connection on or off (read only where no owner confirmation names it: says why).
+    /// Dual connection on or off; changing it can disconnect your other device (read only where no
+    /// owner confirmation names it: says why).
     DualConnection {
         /// On or off.
         state: OnOff,

@@ -57,7 +57,7 @@ use dc_protocol::oppo::models::{Feature, HEARING_PROFILE_QUERY, OppoModel, model
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
-use tracing::{Instrument as _, debug, info, info_span};
+use tracing::{Instrument as _, debug, info, info_span, warn};
 
 mod probe;
 mod values;
@@ -636,7 +636,8 @@ impl Session {
         match time_answer(seq, seconds) {
             Ok(bytes) => {
                 if self.tx.try_send(bytes).is_err() {
-                    debug!("time request not answered: the link is busy or closed");
+                    // Some earbuds drop the link when this goes unanswered, so it is a warning.
+                    warn!("time request not answered: the link is busy or closed");
                 }
             }
             Err(error) => debug!(%error, "time request not answered"),

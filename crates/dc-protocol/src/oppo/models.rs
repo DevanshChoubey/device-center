@@ -33,7 +33,7 @@ pub use unconfirmed::{
 };
 
 /// What an OPPO-family device that has not told us its model is called (plan call 1).
-pub const FAMILY_LABEL: &str = "OPPO, OnePlus or Realme earbuds";
+pub const FAMILY_LABEL: &str = "OPPO, OnePlus, Realme or DIZO earbuds";
 
 /// An ANC strength.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

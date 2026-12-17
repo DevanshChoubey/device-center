@@ -804,8 +804,16 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
         );
         for on in [true, false] {
             let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
-            // Without a link (the app's page) it stays read only, with its old reason.
+            // Without a link (the app's page) it stays read only, and the reason says that `dcx`
+            // changes it once the link's capabilities settle it (Task 9: the old reason said it was
+            // not known at all).
             assert!(write_off(m, &sw).is_some(), "{}", m.name);
+            assert!(
+                write_off(m, &sw)
+                    .is_some_and(|r| r.starts_with("game mode is changed only from dcx")),
+                "{}",
+                m.name
+            );
             assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
             assert_eq!(
                 write_off_on_link(m, &sw, Some(&caps(&[7]))),
@@ -863,6 +871,11 @@ fn spatial_audio_follows_the_bitmap_read_on_the_link() {
         );
         let sw = Request::SetFeatureSwitch(Feature::SpatialAudio, true);
         assert!(write_off(m, &sw).is_some(), "{}", m.name);
+        assert!(
+            write_off(m, &sw).is_some_and(|r| r.starts_with("3D audio is changed only from dcx")),
+            "{}",
+            m.name
+        );
         assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
         assert_eq!(
             write_off_on_link(m, &sw, Some(&caps(&[7, 43]))),

@@ -63,7 +63,7 @@ fn no_model_means_every_reading_errors() {
     assert_eq!(s.battery.len(), 0);
     assert_eq!(
         reason(&s.listening),
-        Some("not available on OPPO, OnePlus or Realme earbuds")
+        Some("not available on OPPO, OnePlus, Realme or DIZO earbuds")
     );
 }
 

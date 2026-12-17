@@ -634,7 +634,7 @@ pub static BY_LINK: &[ByLink] = &[
             0x05_0812,
         ],
         feature: Feature::GameMode,
-        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+        reason: "game mode is changed only from dcx, once the earbuds' capabilities read on the connection settle which switch turns it; without them this app only reads it",
     },
     // Dual connection `11` on the rows of `DUAL_WRITES` (Task 8): changed by `dcx` on a link whose
     // bitmap lists switch changes (bit 7), the early branch of `write_off_on_link`. With no link at
@@ -656,6 +656,6 @@ pub static BY_LINK: &[ByLink] = &[
             0x06_D810, 0x06_C410,
         ],
         feature: Feature::SpatialAudio,
-        reason: "which way these earbuds switch 3D audio is not known for sure yet, so this app only reads it",
+        reason: "3D audio is changed only from dcx, once the earbuds' capabilities read on the connection settle which way they switch it; without them this app only reads it",
     },
 ];
