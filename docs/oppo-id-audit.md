@@ -421,6 +421,24 @@ Task 8 (2026-12-17). Both earbuds play a tone until it is stopped.
   Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and
   never again, and there is no reading: the earbuds report no ringing state.
 
+## High-res audio and 3D audio
+
+Task 8 (2026-12-17). The earbuds decide whether high-res audio `18` and 3D audio `1B` may be on together; this app
+never turns one off to turn the other on.
+
+- **Read back together.** A write of `1B` (where it is written: section "Changed only where the link's bitmap settles
+  it", and the rows that always write it) reads every switch of the model back with `010D` and its switch list, so
+  `18` is shown as the earbuds report it after the change, whether they turned it off or kept it on. The session tests
+  cover both, and a refusal (`spatial_on_shows_high_res_as_the_earbuds_report_it`,
+  `spatial_and_high_res_both_on_are_shown_as_reported`, `a_refused_spatial_write_leaves_high_res_as_read`).
+- **`18` stays read only.** An accepted `18` write restarts the link, and the earbuds come back about 4 s later; only
+  the realme Buds T500 Pro keep the link up; a model with a codec list refuses `18 01` with status `02` unless the
+  phone plays LDAC or LHDC, so a computer is refused (PN-OPPO-423). No public source says what confirms it across the
+  restart, so it is not sent (section "Read but not changed").
+- **Disputed: who keeps them apart.** The private notes say the maker's app writes the exclusion itself (`1B 01` then
+  `18 00`, or `1B 00` then `18 01`) while realme's app never writes one with the other (PN-OPPO-422). This app follows
+  realme's: one switch per write, and the read-back shows what the earbuds did.
+
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 
 BudsLink has neither model. Their rows come from private protocol notes (owner-held), read 2026-12-12:

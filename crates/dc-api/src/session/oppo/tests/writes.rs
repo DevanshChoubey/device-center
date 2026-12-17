@@ -292,6 +292,86 @@ async fn spatial_sends_the_switch_alone() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+/// The Air 7's feature GET with these switches as given and the rest on.
+fn air7_switches(given: &[(u8, u8)]) -> (Vec<u8>, Vec<u8>) {
+    let pairs: Vec<(u8, u8)> = AIR7_IDS
+        .iter()
+        .map(|id| {
+            let on = given.iter().find(|(g, _)| g == id).map_or(1, |(_, v)| *v);
+            (*id, on)
+        })
+        .collect();
+    (feature_request(&AIR7_IDS), feature_reply(&pairs))
+}
+
+/// An Air 7 whose init reports 3D audio `1B` off and high-res `18` on; then `0403 [1b 01]` at
+/// 1000, acknowledged with `ack`, and, if acknowledged with 0, the switch read answered with
+/// `back`.
+fn spatial_on_then(ack: u8, back: &[(u8, u8)]) -> Script {
+    let mut script = Script::air7();
+    let (_, reply) = air7_switches(&[(0x06, 0), (0x1b, 0)]);
+    script.reply(0x010D, &reply);
+    let script = script.push_step(set_step(0x0403, &[0x1b, 1], &[ack], Some(1000)));
+    if ack != 0 {
+        return script;
+    }
+    let (request, reply) = air7_switches(back);
+    script.push_step(step(0x010D, &request, &reply))
+}
+
+// Task 8: high-res `18` and 3D audio `1B` may exclude each other, and the earbuds decide that, not
+// this app. A write of `1B` reads every switch of the model back (`010D` with the model's list), so
+// `18` is shown as the earbuds report it after the change: here they turned it off. The answer is
+// synthetic; that some earbuds turn one off when the other goes on is derived-private: PN-OPPO-422.
+#[tokio::test(start_paused = true)]
+async fn spatial_on_shows_high_res_as_the_earbuds_report_it() {
+    let script = spatial_on_then(0, &[(0x06, 0), (0x1b, 1), (0x18, 0)]);
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1030)));
+    assert_eq!(oppo(&s).high_res, confirmed(false, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Earbuds that keep both on are shown with both on: this app does not turn either off itself.
+#[tokio::test(start_paused = true)]
+async fn spatial_and_high_res_both_on_are_shown_as_reported() {
+    let script = spatial_on_then(0, &[(0x06, 0), (0x1b, 1), (0x18, 1)]);
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1030)));
+    assert_eq!(oppo(&s).high_res, confirmed(true, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Earbuds that refuse `1B` with status `02` (the status codec-list models refuse `18 01` with,
+// derived-private: PN-OPPO-423; for `1B` the frame is synthetic): a refusal, nothing read back or
+// sent again, and high-res keeps the value of the init.
+#[tokio::test(start_paused = true)]
+async fn a_refused_spatial_write_leaves_high_res_as_read() {
+    let script = spatial_on_then(2, &[]);
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
+    assert!(
+        matches!(&outcome, Err(ApiError::Refused { reason }) if *reason == "the earbuds refused the change"),
+        "{outcome:?}"
+    );
+    assert!(
+        matches!(
+            &oppo(&s).high_res,
+            Reading::Value {
+                value: WriteState::Confirmed(true),
+                ..
+            }
+        ),
+        "{:?}",
+        oppo(&s).high_res
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 #[tokio::test(start_paused = true)]
 async fn eq_preset_write_confirms() {
     let script = Script::air7()
