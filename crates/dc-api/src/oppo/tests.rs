@@ -213,3 +213,24 @@ fn the_model_comes_from_the_product_id_the_snapshot_keeps() {
     s.oppo.as_mut().unwrap().product_id = None;
     assert!(model_of(&s).is_some_and(|m| std::ptr::eq(m, air7)));
 }
+
+// A snapshot that names the Buds Wireless 3 with no product id (one made before the id was kept)
+// cannot say which of the two rows it is: no model, no battery parts and no recognised model, never
+// BudsLink's row by guess. Every snapshot this app makes for a known model carries the id.
+#[test]
+fn a_shared_name_without_a_product_id_names_no_model() {
+    let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Wireless 3");
+    assert!(model_of(&s).is_none());
+    oppo_unreadable(&mut s, &ReadError::NotConnected);
+    assert!(model_of(&s).is_none());
+    assert_eq!(s.oppo.as_ref().unwrap().product_id, None);
+    assert_eq!(s.parts, &[] as &[Part]);
+    // the id a session leaves behind keeps the row through a lost link
+    s.oppo = Some(OppoReadings::for_model(
+        Some(budslink_wireless3()),
+        &ReadError::NotReadYet,
+    ));
+    oppo_unreadable(&mut s, &ReadError::LinkDropped);
+    assert_eq!(s.oppo.as_ref().unwrap().product_id, Some(0x20_0005));
+    assert_eq!(s.parts, &[Part::Single]);
+}
