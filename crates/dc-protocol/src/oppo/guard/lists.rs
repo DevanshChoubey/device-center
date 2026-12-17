@@ -5,7 +5,7 @@
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{Answered, Feature, NeverSent, Off, Sent, Switch};
+use super::{Answered, Feature, InitSent, NeverSent, Off, Sent, Switch};
 use crate::wire::Source;
 
 /// A row of the command or switch tables in the protocol notes of `QuickBuds`.
@@ -142,6 +142,59 @@ pub static SWITCHES: &[Switch] = &[
         Feature::DynamicBass,
         "DYNAMIC_BASS",
         second!("BassWave", 0x1D, "862"),
+    ),
+];
+
+const fn init(
+    command: u16,
+    what: &'static str,
+    source: &'static str,
+    second: Option<Source>,
+) -> InitSent {
+    InitSent {
+        command,
+        what,
+        source,
+        second,
+    }
+}
+
+/// The requests of the paced session's init (the Nord rows) that [`SENT`] does not have, or not
+/// with this payload (`super::super::init`).
+pub static INIT_SENT: &[InitSent] = &[
+    init(
+        0x0200,
+        "which event codes the earbuds offer (no payload)",
+        "derived-private: PN-OPPO-411",
+        None,
+    ),
+    init(
+        0x0201,
+        "subscribe to one of battery, wearing, noise control",
+        "derived-private: PN-OPPO-411",
+        None,
+    ),
+    init(
+        0x0205,
+        "subscribe to the offered ones of battery, wearing, noise control, count first",
+        "derived-private: PN-OPPO-411",
+        Some(Source::Command {
+            name: "22 | `0205`",
+            id: 0x0205,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/oneplus/CAPABILITIES.md#L29",
+            date: "2026-12-17",
+        }),
+    ),
+    init(
+        0x012F,
+        "a batch of reads this app sends one by one, in one frame",
+        "derived-private: PN-OPPO-412",
+        Some(Source::Command {
+            name: "56 | `012F`",
+            id: 0x012F,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/oneplus/CAPABILITIES.md#L63",
+            date: "2026-12-17",
+        }),
     ),
 ];
 

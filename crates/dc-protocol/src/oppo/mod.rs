@@ -8,6 +8,7 @@
 pub mod answer;
 pub mod frame;
 pub mod guard;
+pub mod init;
 mod json;
 pub mod messages;
 pub mod models;

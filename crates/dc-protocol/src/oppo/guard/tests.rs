@@ -314,3 +314,85 @@ fn an_answer_with_another_payload_is_refused() {
         Err(Refusal::NotListed(0x8106))
     );
 }
+
+// The init requests of the paced session: their own path and list.
+#[test]
+fn init_requests_have_their_own_list() {
+    let listed: Vec<u16> = INIT_SENT.iter().map(|s| s.command).collect();
+    assert_eq!(listed, [0x0200, 0x0201, 0x0205, 0x012F]);
+    for s in INIT_SENT {
+        assert!(s.source.starts_with("derived-private: PN-OPPO-"));
+        if let Some(second) = s.second {
+            assert!(second.agrees_id(s.command), "{:#06x}", s.command);
+        }
+    }
+    // 0x0200, 0x0201 and 0x012F stay out of the plain request path
+    for command in [0x0200, 0x0201, 0x012F] {
+        assert_eq!(encode(command, 1, &[]), Err(Refusal::NotListed(command)));
+    }
+}
+
+#[test]
+fn the_init_path_lets_out_its_requests_and_the_plain_ones() {
+    for (command, payload) in [
+        (0x0200, &[][..]),
+        (0x0201, &[0x01]),
+        (0x0201, &[0x03]),
+        (0x0205, &[0x01, 0x02]),
+        (0x0205, &[0x02, 0x01, 0x03]),
+        (0x0205, &[0x03, 0x01, 0x02, 0x03]),
+        // the plain requests pass too
+        (0x0100, &[]),
+        (0x0106, &[]),
+        (0x010C, &[0x01, 0x01]),
+        // a batch of three reads
+        (
+            0x012F,
+            &[
+                0x03, 0x06, 0x01, 0x00, 0x00, 0x0C, 0x01, 0x02, 0x00, 0x01, 0x01, 0x0F, 0x01, 0x00,
+                0x00,
+            ],
+        ),
+    ] {
+        assert!(
+            encode_init(command, 1, payload).is_ok(),
+            "{command:#06x} {payload:?}"
+        );
+    }
+}
+
+#[test]
+fn the_init_path_refuses_anything_else() {
+    for (command, payload) in [
+        (0x0200, &[0x00][..]),
+        (0x0201, &[0x04]),
+        (0x0201, &[0xF1]),
+        (0x0201, &[]),
+        (0x0205, &[0x00]),
+        (0x0205, &[0x01, 0xF1]),
+        (0x0205, &[0x02, 0x02, 0x01]),
+        (0x0205, &[0x02, 0x01, 0x01]),
+        (0x0205, &[0x03, 0x01, 0x02]),
+        (0x0205, &[0x04, 0x01, 0x02, 0x03, 0x04]),
+        // a batch: count wrong, a write inside, a read with a payload we do not send, a nested
+        // batch, a cut item, bytes left over
+        (0x012F, &[0x02, 0x06, 0x01, 0x00, 0x00]),
+        (0x012F, &[0x01, 0x06, 0x04, 0x01, 0x00, 0x00]),
+        (0x012F, &[0x01, 0x0C, 0x01, 0x02, 0x00, 0x02, 0x01]),
+        (0x012F, &[0x01, 0x2F, 0x01, 0x00, 0x00]),
+        (0x012F, &[0x01, 0x06, 0x01, 0x01, 0x00]),
+        (0x012F, &[0x01, 0x06, 0x01, 0x00, 0x00, 0x00]),
+        (0x012F, &[0x01, 0x07, 0x01, 0x00, 0x00]),
+    ] {
+        assert!(
+            encode_init(command, 1, payload).is_err(),
+            "{command:#06x} {payload:?}"
+        );
+    }
+    // the denylist still wins, and a command on no list is refused
+    assert_eq!(
+        encode_init(0x0400, 1, &[0x01]),
+        Err(Refusal::NeverSent("Find my earbuds"))
+    );
+    assert_eq!(encode_init(0x0130, 1, &[]), Err(Refusal::NotListed(0x0130)));
+}

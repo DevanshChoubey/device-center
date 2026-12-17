@@ -5,10 +5,12 @@
 //! The OPPO-family wire guard: which requests this app may send, and which it must never send.
 //!
 //! [`encode`] is the only way a session builds a request to send. It refuses a command that is not
-//! on [`SENT`], and one whose payload is not a payload this app builds for it. [`encode_answer`] is
-//! the only way it builds an answer to a request of the earbuds: only the answers on [`ANSWERED`],
-//! with the payloads listed there. [`write_off`] says which changes are not made on a model. All
-//! three fail closed.
+//! on [`SENT`], and one whose payload is not a payload this app builds for it. [`encode_init`] adds
+//! the init requests of the paced session ([`INIT_SENT`]): the event codes, the subscription to a
+//! part of battery, wearing and noise control, and a batch of reads [`encode`] lets out.
+//! [`encode_answer`] is the only way it builds an answer to a request of the earbuds: only the
+//! answers on [`ANSWERED`], with the payloads listed there. [`write_off`] says which changes are
+//! not made on a model. All of them fail closed.
 
 use thiserror::Error;
 
@@ -19,7 +21,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{ANSWERED, NEVER_SENT, OFF, SENT, SWITCHES};
+pub use lists::{ANSWERED, INIT_SENT, NEVER_SENT, OFF, SENT, SWITCHES};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,20 @@ pub struct Switch {
     pub budslink: &'static str,
     /// The second source that gives the same number.
     pub second: Source,
+}
+
+/// A request of the paced session's init that [`SENT`] does not have (`super::init`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InitSent {
+    /// The command.
+    pub command: u16,
+    /// What it asks.
+    pub what: &'static str,
+    /// Where the command and its payload come from: a `derived-private` key.
+    pub source: &'static str,
+    /// A second source that gives the same id, if one was found. `None` is "one source": the owner
+    /// allowed these without one (ruling of 2026-12-17; `docs/oppo-id-audit.md`).
+    pub second: Option<Source>,
 }
 
 /// An answer to a request the earbuds send on their own (`super::answer`).
@@ -139,6 +155,68 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
     } else {
         Err(Refusal::Payload(command))
     }
+}
+
+/// The frame of a request of the paced session's init: one [`encode`] lets out, or one on
+/// [`INIT_SENT`] with the payload listed there.
+///
+/// # Errors
+/// [`Refusal`] for anything else.
+pub fn encode_init(command: u16, seq: u8, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
+    check_init(command, payload)?;
+    frame::assemble(command, seq, payload).map_err(|_| Refusal::Payload(command))
+}
+
+/// The events the paced session may subscribe to: battery, wearing, noise control.
+const EVENTS: [u8; 3] = [0x01, 0x02, 0x03];
+
+fn check_init(command: u16, payload: &[u8]) -> Result<(), Refusal> {
+    if let Some(never) = NEVER_SENT
+        .iter()
+        .find(|n| (n.first..=n.last).contains(&command))
+    {
+        return Err(Refusal::NeverSent(never.name));
+    }
+    if !INIT_SENT.iter().any(|s| s.command == command) {
+        return check(command, payload);
+    }
+    let known = match (command, payload) {
+        (0x0200, []) => true,
+        (0x0201, [code]) => EVENTS.contains(code),
+        (0x0205, [count, codes @ ..]) => {
+            usize::from(*count) == codes.len()
+                && !codes.is_empty()
+                && codes.iter().all(|c| EVENTS.contains(c))
+                && codes.windows(2).all(|w| matches!(w, [a, b] if a < b))
+        }
+        (0x012F, [count, reads @ ..]) => batch_reads(reads) == Some(usize::from(*count)),
+        _ => false,
+    };
+    if known {
+        Ok(())
+    } else {
+        Err(Refusal::Payload(command))
+    }
+}
+
+/// The number of reads in a batch payload, if each is a read (`0x01xx`) [`check`] lets out and
+/// nothing is left over.
+fn batch_reads(mut rest: &[u8]) -> Option<usize> {
+    let mut n = 0usize;
+    while !rest.is_empty() {
+        let [c0, c1, l0, l1, tail @ ..] = rest else {
+            return None;
+        };
+        let command = u16::from_le_bytes([*c0, *c1]);
+        let len = usize::from(u16::from_le_bytes([*l0, *l1]));
+        let payload = tail.get(..len)?;
+        if command >> 8 != 0x01 || check(command, payload).is_err() {
+            return None;
+        }
+        rest = tail.get(len..)?;
+        n = n.checked_add(1)?;
+    }
+    Some(n)
 }
 
 /// The frame of an answer to a request of the earbuds, if it is one on [`ANSWERED`].
