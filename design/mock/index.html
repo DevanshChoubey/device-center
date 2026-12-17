@@ -1809,7 +1809,9 @@ const OP_MODELS = {
   air7: { model: "Realme Buds Air 7", brand: "Realme", eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
     sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES], ["op.vocal", "Vocal enhancement"]],
     controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["op.game", "Game mode", "Less audio delay, for games"], ["op.wind", "Wind noise reduction"], ["op.answer", "Auto answer"], ["ro", "Dual connection", "On", RO_DUAL]] },
-  w3: { model: "Realme Buds Wireless 3", brand: "Realme", readOnly: true }
+  w3: { model: "Realme Buds Wireless 3", brand: "Realme", readOnly: true },
+  /* Proposed 2026-12-17 (G125): a model no owner has confirmed yet. Its values are read; nothing is changed. */
+  unconf: { model: "OPPO Enco Air3", brand: "OPPO", readOnly: "unconfirmed" }
 };
 const OP_MORE_DEF = { "op.dyn": "on", "op.game": "off", "op.vocal": "off", "op.wind": "on", "op.answer": "off", "op.bass": "2" };
 const opBassWords = v => Number(v) > 0 ? `+${v}` : `${v}`;
@@ -1824,6 +1826,12 @@ function pageOppoMore(d0, m) {
   const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   if (!live) return `${hero(d)}${linkBanner(d)}${fgrp("Settings", ["Noise control", "EQ preset", "Bass level"].map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
+  if (m.readOnly === "unconfirmed") {
+    const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`), short = m.model.replace(`${m.brand} `, "");
+    return `${hero(d)}${linkBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling")])}
+      ${fgrp("Sound", [val("EQ preset", "Balanced")])}
+      ${fgrp("Controls", [val("Game mode", "Off")], `These settings are not confirmed on the ${short} yet, so Device Center only shows them. Change them in the ${m.brand} app.`)}${tail}`;
+  }
   if (m.readOnly) {
     const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`);
     return `${hero(d)}${linkBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling")])}
@@ -2041,7 +2049,8 @@ const SCENES = {
     "oppo-buds4-bass-wait": ["Buds 4: bass level waiting", { ...OP, f: { "op.model": "buds4", "op.bass": "2>4" } }],
     "oppo-buds4-nodyn": ["Buds 4: bass level needs dynamic bass", { ...OP, f: { "op.model": "buds4", "op.dyn": "off" } }],
     "oppo-air7": ["Realme Buds Air 7: presets and switches", { ...OP, f: { "op.model": "air7", "op.nc": "nc-high", "op.eq": "Deep bass" } }],
-    "oppo-w3": ["Realme Buds Wireless 3: read only", { ...OP, f: { "op.model": "w3" } }] },
+    "oppo-w3": ["Realme Buds Wireless 3: read only", { ...OP, f: { "op.model": "w3" } }],
+    "oppo-unconf": ["OPPO Enco Air3: not confirmed yet, read only (proposed)", { ...OP, f: { "op.model": "unconf" } }] },
   "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
     .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-out-left", ["Left earbud out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "left" } }]], ["ear-out-both", ["Both earbuds out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "both" } }]], ["ear-idle", ["Earbud out, nothing playing", { ...G, sub: "f-ear", f: { ear: "idle" } }]], ["ear-toast-left", ["Notification: left earbud", { view: "home", f: { toast: "pausedleft" } }]], ["ear-toast-both", ["Notification: both earbuds", { view: "home", f: { toast: "pausedboth" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
   "Shortcuts and command line": { "keys": ["None set", SET], "keys-wait": ["Desktop is asking", { ...SET, f: { keys: "wait" } }], "keys-set": ["Set", { ...SET, f: { keys: "set" } }], "keys-refused": ["Desktop refused", { ...SET, f: { keys: "refused" } }], "keys-own": ["Windows and macOS: set one", { ...SET, f: { keys: "own" } }], "keys-record": ["Windows and macOS: press the keys", { ...SET, f: { keys: "record" } }], "keys-used": ["Keys already in use", { ...SET, f: { keys: "used" } }], "keys-os": ["Not offered by this desktop", { ...SET, f: { keys: "os" } }],

@@ -561,6 +561,22 @@ Drawn and built together in one pull request; the new rows and copy below were a
 States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adaptive`, `oppo-buds4-bass-wait`, `oppo-buds4-nodyn`,
 `oppo-air7`, `oppo-w3`; the other states are the Nord Buds 4's.
 
+## OnePlus, OPPO, Realme and DIZO: models not confirmed yet (proposed 2026-12-17, G125, not approved)
+
+Most OPPO-family models are recognised from the maker's model data, but no owner has confirmed on real earbuds that a
+change works (`docs/oppo-id-audit.md`, the unconfirmed tier). dc-api reads their values and refuses every change with
+"not confirmed on this model yet", before any byte is sent. Today the app reuses the Buds Wireless 3 page, whose footnote
+gives the wrong reason ("nothing shows how they confirm a change").
+- **Proposed:** the same values-only page (each value as a row, no control), with its own footnote: "These settings are
+  not confirmed on the {model} yet, so Device Center only shows them. Change them in the {brand} app." `{model}` is the
+  name without the brand ("Enco Air3"); `{brand}` is OnePlus, OPPO, Realme or DIZO.
+- Only the rows the model reports are shown. A model with no data beyond its battery shows the battery and the footnote,
+  and no setting row.
+- **New copy in this proposal:** the footnote, and the brand words "OPPO" and "DIZO" (the mock has only "OnePlus" and
+  "Realme").
+
+State (`#scene=`): `oppo-unconf` (OPPO Enco Air3).
+
 **Left open for the owner.**
 - The tray popover and Home card show no listening-mode buttons for this device yet (as for Walk Buds). Whether the tray should
   offer Off / Transparency / Noise Cancelling for it is a separate decision.
