@@ -187,7 +187,7 @@ other row keeps the lockstep session above.
 | Batch | with bitmap bit 56, the reads go out in one `012F`; each answer in the `812F` replies counts with the batch's sequence number | PN-OPPO-412 |
 | Bitmap | `8100` = `00` then bytes, least significant bit first; before it arrives, everything is listed | PN-OPPO-410 |
 | Sequence numbers | the init's switch read `00`, its battery read `F0`, everything else the counter `01`-`BF` | PN-OPPO-405 |
-| Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read is answered or given up | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
+| Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read and the product id is answered or given up (the acknowledgements of `0100`, `0200` and the subscription are not waited for); an id outside the table reads nothing; a refresh leaves out what the bitmap does not list | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
 | Battery | read again every 5 minutes after the init | PN-OPPO-407 |
 | Silent link | no byte from the earbuds 8 s after the link opened ends the link (`Lost`, readings `NoReply`, a warning in the log); the supervisor reconnects on its back-off | PN-OPPO-408 |
 | Transport | RFCOMM `079A` only, on every platform; never plain SPP `1101` | PN-OPPO-409 |

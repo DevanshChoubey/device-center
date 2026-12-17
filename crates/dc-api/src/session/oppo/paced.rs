@@ -61,6 +61,10 @@ pub(super) struct Outstanding {
     target: Option<Target>,
     /// It went out in a batch.
     batch: bool,
+    /// The init waits for it: a read with readings, or the product id. The acknowledgements of the
+    /// handshake, event codes and subscription are not waited for (two models of the family never
+    /// acknowledge the subscription).
+    settles: bool,
     /// When it is given up.
     deadline: Instant,
 }
@@ -85,6 +89,12 @@ impl Session {
     /// Whether the bitmap lists `command`; before it arrives, every command is listed.
     fn allows(&self, command: u16) -> bool {
         self.bitmap.as_ref().is_none_or(|b| b.allows(command))
+    }
+
+    /// Whether `request` may go out after the init: on the paced session only what the bitmap
+    /// lists.
+    pub(super) fn listed(&self, request: &Request) -> bool {
+        self.rules != SessionRules::Paced || self.allows(request.command())
     }
 
     /// The paced init.
@@ -155,7 +165,14 @@ impl Session {
     /// it goes alone. A read the bitmap does not list is left out and its readings are
     /// `NotReported`.
     fn paced_reads(&mut self) -> Vec<(Request, Option<u8>)> {
-        let Some(model) = self.model.or(self.expected) else {
+        // The name or an earlier link only stands in until the product id answers; an id outside
+        // the table reads nothing, as in lockstep.
+        let model = match self.identity {
+            Identity::Unknown => self.model.or(self.expected),
+            Identity::Known => self.model,
+            Identity::NotInTable => None,
+        };
+        let Some(model) = model else {
             return Vec::new();
         };
         let mut wanted: Vec<(Request, Option<u8>)> = Vec::new();
@@ -202,8 +219,9 @@ impl Session {
             }
         };
         // The product id has the init's own "no reply" at the end.
+        let settles = target_of_request(&request).is_some();
         let target = target_of_request(&request).filter(|t| *t != Target::Everything);
-        self.wait_for(request.reply_command(), seq, target, false);
+        self.wait_for(request.reply_command(), seq, target, false, settles);
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
     }
 
@@ -218,7 +236,7 @@ impl Session {
                 return Ok(());
             }
         };
-        self.wait_for(reply, seq, None, false);
+        self.wait_for(reply, seq, None, false, false);
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
     }
 
@@ -235,7 +253,13 @@ impl Session {
             }
         };
         for read in &reads {
-            self.wait_for(read.reply_command(), seq, target_of_request(read), true);
+            self.wait_for(
+                read.reply_command(),
+                seq,
+                target_of_request(read),
+                true,
+                true,
+            );
         }
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
     }
@@ -246,23 +270,37 @@ impl Session {
         self.seq
     }
 
-    fn wait_for(&mut self, command: u16, seq: u8, target: Option<Target>, batch: bool) {
+    fn wait_for(
+        &mut self,
+        command: u16,
+        seq: u8,
+        target: Option<Target>,
+        batch: bool,
+        settles: bool,
+    ) {
         let now = Instant::now();
         self.reads.push(Outstanding {
             command,
             seq,
             target,
             batch,
+            settles,
             deadline: now.checked_add(REPLY_WAIT).unwrap_or(now),
         });
     }
 
-    /// Waits until every read of the init is answered or given up.
+    /// Waits until every read of the init is answered or given up; an acknowledgement still
+    /// missing then is not waited for any more.
     async fn settle_reads(&mut self) -> Result<(), Stop> {
-        while let Some(first) = self.reads.iter().map(|r| r.deadline).min() {
-            self.pump_until(first, |s| s.reads.is_empty()).await?;
+        let settled = |s: &Self| s.reads.iter().all(|r| !r.settles);
+        while !settled(self) {
+            let Some(first) = self.reads.iter().map(|r| r.deadline).min() else {
+                break;
+            };
+            self.pump_until(first, settled).await?;
             self.expire_reads();
         }
+        self.reads.clear();
         Ok(())
     }
 

@@ -74,7 +74,7 @@ struct Buds {
     offered: Option<Vec<u8>>,
     /// The reply payload of each read, by request command.
     reads: Vec<(u16, Vec<u8>)>,
-    /// Reads never answered (alone or in a batch).
+    /// Requests never answered (alone or, for a read, in a batch).
     unanswered: Vec<u16>,
     /// A batch is answered in two frames, the second 20 ms after the first.
     split: bool,
@@ -122,7 +122,11 @@ impl Buds {
 
     /// The frames to send back for `w`, each with its delay.
     fn respond(&mut self, w: &Written) -> Vec<(u64, Vec<u8>)> {
-        if self.mute || w.at < self.deaf_until || w.command & 0x8000 != 0 {
+        if self.mute
+            || w.at < self.deaf_until
+            || w.command & 0x8000 != 0
+            || self.unanswered.contains(&w.command)
+        {
             return Vec::new();
         }
         let reply = |payload: Vec<u8>| vec![(10, raw(w.command | 0x8000, w.seq, &payload))];
@@ -615,6 +619,77 @@ async fn the_product_id_wins_over_the_name() {
     let s = h.snapshot();
     assert_eq!(s.model, Some("Buds Air 7"));
     assert_eq!(brand_of(&s), Some(Brand::Realme));
+    // the reads are the Air 7's: its nine switches, noise, battery, version, EQ
+    let air7_ids = [0x04, 0x06, 0x11, 0x1a, 0x09, 0x1b, 0x18, 0x1d, 0x08];
+    let mut batch = vec![0x05];
+    batch.extend(item(0x010D, &feature_request(&air7_ids)));
+    batch.extend(item(0x010C, &[0x01, 0x01]));
+    batch.extend(item(0x0106, &[]));
+    batch.extend(item(0x0105, &[]));
+    batch.extend(item(0x010F, &[]));
+    assert_eq!(h.requests()[4], w(1100, 0x012F, 0x05, &batch));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_id_outside_the_table_reads_nothing_whatever_the_name() {
+    let mut buds = Buds::nord4(&BITMAP_BATCH);
+    buds.product = [0x56, 0x34, 0x12];
+    let h = paced(buds, NORD4, None);
+    h.at(7000).await;
+    // the head only: no read goes out for a model the earbuds did not name
+    assert_eq!(h.requests(), head());
+    let s = h.snapshot();
+    assert_eq!(s.model, Some(FAMILY_LABEL));
+    let o = s.oppo.as_ref().unwrap();
+    assert!(
+        matches!(&o.noise_control, Reading::Unsupported { reason } if reason.contains("0x123456")),
+        "{:?}",
+        o.noise_control
+    );
+    assert!(matches!(o.eq_preset, Reading::Unsupported { .. }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn missing_acknowledgements_do_not_hold_up_the_init() {
+    // no bitmap, no event codes, no subscription ack: once the reads are answered, the session
+    // is free, and a write goes out at once
+    let mut buds = Buds::nord4(&BITMAP_BATCH);
+    buds.bitmap = None;
+    buds.offered = None;
+    buds.unanswered = vec![0x0205];
+    buds.after_write = Some((0x010C, vec![0x00, 1, 1, 0x00, 0x01]));
+    let h = paced(buds, NORD4, None);
+    h.at(1200).await;
+    let (tx, rx) = oneshot::channel();
+    h.commands
+        .send(SessionCommand::Set(
+            Setting::Oppo(OppoSetting::NoiseControl(NoiseMode::Transparency)),
+            tx,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.requests()[5], w(1200, 0x0404, 0x06, &[0x01, 0x01, 0x04]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refresh_leaves_out_what_the_bitmap_does_not_list() {
+    // bit 8 (0x010C) and bit 0 (0x0105) cleared, no batch
+    let mut bitmap = BITMAP_ALONE;
+    bitmap[2] &= !0x01;
+    bitmap[1] &= !0x01;
+    let h = paced(Buds::nord4(&bitmap), NORD4, None);
+    h.at(7000).await;
+    let before = h.requests().len();
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    h.at(8000).await;
+    let refresh: Vec<u16> = h
+        .requests()
+        .into_iter()
+        .skip(before)
+        .map(|w| w.command)
+        .collect();
+    assert_eq!(refresh, [0x0106, 0x010D, 0x010F]);
 }
 
 #[tokio::test(start_paused = true)]

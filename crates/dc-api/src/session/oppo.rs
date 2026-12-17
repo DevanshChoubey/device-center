@@ -287,19 +287,23 @@ impl Session {
         let Some(model) = self.model else {
             return Ok(());
         };
-        self.ask(Request::Battery, REPLY_WAIT).await?;
+        let mut reads = vec![Request::Battery];
         if !model.noise.is_empty() {
-            self.ask(Request::NoiseControl, REPLY_WAIT).await?;
+            reads.push(Request::NoiseControl);
         }
         if !model.features.is_empty() {
-            self.ask(Request::FeatureSwitches(model.features), REPLY_WAIT)
-                .await?;
+            reads.push(Request::FeatureSwitches(model.features));
         }
         if !model.eq_presets.is_empty() {
-            self.ask(Request::EqPreset, REPLY_WAIT).await?;
+            reads.push(Request::EqPreset);
         }
         if model.bass_level {
-            self.ask(Request::BassLevel, REPLY_WAIT).await?;
+            reads.push(Request::BassLevel);
+        }
+        // The paced session leaves out what the earbuds' bitmap does not list.
+        reads.retain(|r| self.listed(r));
+        for request in reads {
+            self.ask(request, REPLY_WAIT).await?;
         }
         Ok(())
     }
@@ -342,7 +346,9 @@ impl Session {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh if !self.initialised => self.init().await,
             SessionCommand::Refresh => {
-                self.ask(Request::Version, REPLY_WAIT).await?;
+                if self.listed(&Request::Version) {
+                    self.ask(Request::Version, REPLY_WAIT).await?;
+                }
                 self.read_all().await
             }
             SessionCommand::Close => Err(Stop::Closed),
