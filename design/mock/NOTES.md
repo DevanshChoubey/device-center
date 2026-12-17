@@ -561,7 +561,7 @@ Drawn and built together in one pull request; the new rows and copy below were a
 States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adaptive`, `oppo-buds4-bass-wait`, `oppo-buds4-nodyn`,
 `oppo-air7`, `oppo-w3`; the other states are the Nord Buds 4's.
 
-## OnePlus, OPPO, Realme and DIZO: models not confirmed yet (proposed 2026-12-17, G125, not approved)
+## OnePlus, OPPO, Realme and DIZO: models not confirmed yet (proposed 2026-12-17, G125, approved by the owner 2026-12-17, "Approve as drawn")
 
 Most OPPO-family models are recognised from the maker's model data, but no owner has confirmed on real earbuds that a
 change works (`docs/oppo-id-audit.md`, the unconfirmed tier). dc-api reads their values and refuses every change with
