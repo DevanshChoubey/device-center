@@ -10,11 +10,14 @@ use dc_protocol::oppo::gestures::{
     Gesture, GestureAction, GestureEntry, Side, TableValue, value_in,
 };
 use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
-use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, OppoEqPreset, OppoModel};
+use dc_protocol::oppo::models::{
+    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoEqPreset, OppoModel,
+};
 
 use crate::DeviceSnapshot;
 use crate::oppo::{
-    GESTURES_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
+    CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, GESTURES_NOT_LISTED, OppoReadings,
+    fill_sony_fields, oppo_unreadable, parts, parts_carried,
 };
 use crate::session::reading::{observe, time_out, update};
 
@@ -27,7 +30,7 @@ pub(super) enum Target {
     Battery,
     /// The noise control mode.
     Noise,
-    /// Every feature switch of the model.
+    /// Every feature switch of the model's row (not the hearing profile, read on its own).
     Features,
     /// One feature switch.
     Feature(Feature),
@@ -37,6 +40,8 @@ pub(super) enum Target {
     Bass,
     /// Every gesture.
     Gestures,
+    /// The custom equalizer presets.
+    CustomEq,
     /// Every OPPO reading (the model is not known).
     Everything,
 }
@@ -47,7 +52,11 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         Request::Version => Some(Target::Firmware),
         Request::Battery => Some(Target::Battery),
         Request::NoiseControl => Some(Target::Noise),
+        Request::FeatureSwitches(features) if *features == HEARING_PROFILE_QUERY.as_slice() => {
+            Some(Target::Feature(Feature::HearingProfile))
+        }
         Request::FeatureSwitches(_) => Some(Target::Features),
+        Request::CustomEqList => Some(Target::CustomEq),
         Request::EqPreset => Some(Target::Eq),
         Request::BassLevel => Some(Target::Bass),
         Request::Gestures => Some(Target::Gestures),
@@ -96,6 +105,7 @@ const fn status_what(target: Target) -> &'static str {
         Target::Eq => "equalizer status",
         Target::Bass => "bass level status",
         Target::Gestures => "gesture table status",
+        Target::CustomEq => "custom equalizer status",
         Target::Everything => "product id status",
     }
 }
@@ -140,6 +150,13 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
         for feature in Feature::ALL {
             restart_write(o.switch_mut(feature), now);
         }
+        // An earlier link's bitmap said nothing about this one's.
+        if matches!(&o.custom_eq, Reading::Unsupported { reason }
+            if reason == CUSTOM_EQ_NOT_LISTED || reason == CUSTOM_EQ_CAPS_NOT_READ)
+        {
+            o.custom_eq = Reading::Error(ReadError::NotReadYet);
+        }
+        restart_plain(&mut o.custom_eq, now);
         o.gestures.each_mut(|_, _, reading| {
             // An earlier link's bitmap said nothing about this one's.
             if matches!(reading, Reading::Unsupported { reason } if reason == GESTURES_NOT_LISTED) {
@@ -255,8 +272,11 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
         }
         Target::Features => {
             if let Some(o) = s.oppo.as_mut() {
+                // The hearing profile has its own read.
                 for feature in Feature::ALL {
-                    v.write(o.switch_mut(feature));
+                    if feature != Feature::HearingProfile {
+                        v.write(o.switch_mut(feature));
+                    }
                 }
             }
         }
@@ -280,6 +300,11 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 visit_gestures(o, v);
             }
         }
+        Target::CustomEq => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.plain(&mut o.custom_eq);
+            }
+        }
         Target::Everything => {
             if let Some(o) = s.oppo.as_mut() {
                 v.write(&mut o.noise_control);
@@ -288,6 +313,7 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 for feature in Feature::ALL {
                     v.write(o.switch_mut(feature));
                 }
+                v.plain(&mut o.custom_eq);
                 visit_gestures(o, v);
             }
         }
@@ -406,6 +432,16 @@ pub(super) fn apply(
                 apply_gestures(o, model, entries, freshness, reply);
             }
         }
+        Message::CustomEq(presets) => {
+            if let Some(o) = s.oppo.as_mut()
+                && model.has_custom_eq()
+            {
+                o.custom_eq = Reading::Value {
+                    value: presets.clone(),
+                    freshness,
+                };
+            }
+        }
         // Nothing to show: the answer to a request of ours is matched by the session, and the
         // product id is handled when it arrives.
         Message::Version { .. }
@@ -498,6 +534,37 @@ fn apply_gestures(
                 TableValue::Missing => {}
             }
         }
+    }
+}
+
+/// The answer to the read of one switch alone (the hearing profile's own `0x010D`): what it carries
+/// is applied as a push would be, and the switch is "not reported" when the answer lacks it. The
+/// row's other switches are not touched.
+pub(super) fn apply_one_switch(
+    s: &mut DeviceSnapshot,
+    model: Option<&'static OppoModel>,
+    feature: Feature,
+    message: &Message,
+    freshness: Freshness,
+) {
+    apply(s, model, message, freshness, false);
+    if let Message::FeatureSwitches(pairs) = message
+        && !pairs.iter().any(|(id, _)| *id == feature.id())
+        && let Some(o) = s.oppo.as_mut()
+    {
+        put(o.switch_mut(feature), &ReadError::NotReported);
+    }
+}
+
+/// The custom equalizer is not read on this link, for `reason` ([`CUSTOM_EQ_NOT_LISTED`] or
+/// [`CUSTOM_EQ_CAPS_NOT_READ`]); a model without it stays as it is.
+pub(super) fn custom_eq_not_read(s: &mut DeviceSnapshot, reason: &str) {
+    if let Some(o) = s.oppo.as_mut()
+        && !matches!(o.custom_eq, Reading::Unsupported { .. })
+    {
+        o.custom_eq = Reading::Unsupported {
+            reason: reason.to_owned(),
+        };
     }
 }
 

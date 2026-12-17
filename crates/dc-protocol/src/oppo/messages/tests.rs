@@ -746,3 +746,32 @@ fn a_gesture_table_reply() {
         })
     );
 }
+
+// derived-private: PN-OPPO-368 (`0x0122` → `8122 00 <count> <presets>`), with a one-preset list of
+// PN-OPPO-376 written out by hand: id 4, "C", not selected, `FA 06`, one band 62 Hz at +3.
+#[test]
+fn custom_eq_list_reply() {
+    assert_eq!(Request::CustomEqList.command(), 0x0122);
+    assert_eq!(Request::CustomEqList.reply_command(), 0x8122);
+    assert_eq!(Request::CustomEqList.payload(), Vec::<u8>::new());
+    let one = [
+        0x00, 0x01, 0x00, 0xFA, 0x06, 0x04, 0x01, b'C', 0x01, 0x3E, 0x00, 0x03,
+    ];
+    let Ok(Message::CustomEq(list)) = msg(0x8122, &one) else {
+        panic!("no list");
+    };
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].id, list[0].name.as_str()), (4, "C"));
+    assert_eq!((list[0].bands[0].hz, list[0].bands[0].gain), (62, 3));
+    assert_eq!(
+        msg(0x8122, &[0x01]),
+        Err(MessageError::Status {
+            command: 0x8122,
+            status: 0x01
+        })
+    );
+    assert_eq!(
+        msg(0x8122, &[]),
+        Err(MessageError::TooShort { command: 0x8122 })
+    );
+}

@@ -49,11 +49,11 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
-use dc_protocol::oppo::bitmap::{Capabilities, GESTURES};
+use dc_protocol::oppo::bitmap::{CUSTOM_EQ, Capabilities, GESTURES};
 use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, TIME_REQUEST, decode, time_answer};
-use dc_protocol::oppo::models::{OppoModel, model_by_product_id};
+use dc_protocol::oppo::models::{Feature, HEARING_PROFILE_QUERY, OppoModel, model_by_product_id};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -64,14 +64,14 @@ mod values;
 mod write;
 
 use self::values::{
-    Target, apply, fail, gestures_not_listed, identify, no_reply, read_error, restart, stale,
-    target_of_push, target_of_request, unrecognised,
+    Target, apply, apply_one_switch, custom_eq_not_read, fail, gestures_not_listed, identify,
+    no_reply, read_error, restart, stale, target_of_push, target_of_request, unrecognised,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::oppo::model_of;
+use crate::oppo::{CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, model_of};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Silence};
 
 /// How long to wait for the acknowledgement of the event registration: the Air 7 and Air 7 Pro never
@@ -293,6 +293,26 @@ impl Session {
             } else {
                 self.ask(Request::Gestures, REPLY_WAIT).await?;
             }
+        }
+        if model.has_custom_eq() {
+            // Read only where this link's bitmap lists it (bit 34), as the source does
+            // (derived-private: PN-OPPO-369); no bitmap, no read.
+            // A handshake answer with no byte for bit 34 says nothing about it: no bitmap.
+            match self.caps.as_ref().filter(|caps| caps.covers(CUSTOM_EQ)) {
+                Some(caps) if caps.has_bit(CUSTOM_EQ) => {
+                    self.ask(Request::CustomEqList, REPLY_WAIT).await?;
+                }
+                Some(_) => self
+                    .state
+                    .send_modify(|s| custom_eq_not_read(s, CUSTOM_EQ_NOT_LISTED)),
+                None => self
+                    .state
+                    .send_modify(|s| custom_eq_not_read(s, CUSTOM_EQ_CAPS_NOT_READ)),
+            }
+        }
+        if model.has(Feature::HearingProfile) {
+            self.ask(Request::FeatureSwitches(&HEARING_PROFILE_QUERY), REPLY_WAIT)
+                .await?;
         }
         Ok(())
     }
@@ -555,8 +575,15 @@ impl Session {
                     self.table = (!entries.is_empty()).then(|| entries.clone());
                 }
                 let freshness = Freshness::Snapshot { read_at: now };
-                self.state
-                    .send_modify(|s| apply(s, model, &message, freshness, true));
+                match target {
+                    // The read of one switch alone: the row's other switches are not in it.
+                    Some(Target::Feature(feature)) => self.state.send_modify(|s| {
+                        apply_one_switch(s, model, feature, &message, freshness);
+                    }),
+                    _ => self
+                        .state
+                        .send_modify(|s| apply(s, model, &message, freshness, true)),
+                }
             }
             Err(error) => {
                 debug!(%error, "reply did not decode");

@@ -265,7 +265,8 @@ async fn refusals_send_nothing() {
     );
     let mut no_bit3 = AIR7_PRO_BITMAP;
     no_bit3[1] &= !0x08;
-    let mut script = Script::air7();
+    // The table is not read on this link; the custom equalizer list (bit 34) is.
+    let mut script = without_gesture_read(Script::air7());
     script.reply(0x0100, &no_bit3);
     let (outcome, _) = write(&script, LEFT_DOUBLE_PLAY).await;
     assert_eq!(
@@ -389,7 +390,11 @@ async fn earbuds_that_ignore_the_gesture_read_still_publish_the_rest() {
 
 /// `script` without its gesture read.
 fn without_gesture_read(mut script: Script) -> Script {
+    let before = script.steps.len();
     script.steps.retain(|s| s.command != 0x0108);
+    // The init's end moves up with it.
+    let removed = before.saturating_sub(script.steps.len());
+    script.custom_at = script.custom_at.map(|at| at.saturating_sub(removed));
     script.numbered()
 }
 
@@ -405,7 +410,7 @@ async fn no_gesture_read_where_the_bitmap_lacks_bit_3() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0122].contains(&s.command))
         .cloned()
         .collect();
     for (i, mut s) in again.into_iter().enumerate() {

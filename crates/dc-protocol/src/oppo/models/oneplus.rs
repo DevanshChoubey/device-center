@@ -7,6 +7,7 @@
 //! Left out on every row: the hearing profile (`0B`), gestures, the hold's noise cycle, custom EQ,
 //! codecs, the dual connection device list, find my earbuds, and the ids `0C`, `0F`, `13`, `16`,
 //! `1C`, `1E`, `27`, `28`, `32`, `37`, `3A` and `3B`, which this family's code does not handle.
+//! The rows with the hearing profile and custom EQ are listed apart (`super::sound`).
 //! Presets other than Balanced (modes 11 and 17), Clear Vocals (3, 14, 32) and Bass (12) have no
 //! preset of ours (PN-OPPO-95) and read as `Unknown`.
 

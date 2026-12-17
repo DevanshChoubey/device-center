@@ -369,8 +369,8 @@ async fn oppo_readings() {
         &r,
         "battery_left battery_right battery_case firmware noise_control equalizer bass_level \
          dynamic_bass vocal_enhancement wind_noise_reduction spatial_audio high_res_audio \
-         game_mode in_ear_detection dual_connection auto_answer \
-         gesture_left_single_tap gesture_left_double_tap gesture_left_triple_tap \
+         game_mode in_ear_detection dual_connection auto_answer hearing_profile \
+         custom_equalizer gesture_left_single_tap gesture_left_double_tap gesture_left_triple_tap \
          gesture_left_long_press gesture_right_single_tap gesture_right_double_tap \
          gesture_right_triple_tap gesture_right_long_press",
     );
@@ -390,6 +390,15 @@ async fn oppo_readings() {
     );
     // The Air 7 has no single tap (derived-private: PN-OPPO-301).
     assert_eq!(r["gesture_left_single_tap"]["state"], json!("unsupported"));
+    // The Air 7's hearing profile is not ported (no `0B` in its entry, PN-OPPO-373); its handshake
+    // answer carries no bitmap, so
+    // its custom curves (BudsLink RealmeBudsAir7.js:17) are not read, and the reason says so.
+    assert_eq!(r["hearing_profile"]["state"], json!("unsupported"));
+    assert_eq!(r["custom_equalizer"]["state"], json!("unsupported"));
+    assert_eq!(
+        r["custom_equalizer"]["reason"],
+        json!(dc_api::oppo::CUSTOM_EQ_CAPS_NOT_READ)
+    );
 }
 
 // derived-doc: the values are those of the fixture header.

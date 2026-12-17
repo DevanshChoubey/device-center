@@ -20,12 +20,14 @@ mod enco;
 mod not_ported;
 mod oneplus;
 mod realme;
+mod sound;
 mod unconfirmed;
 
 pub use added::ADDED_MODELS;
 pub use enco::ENCO_MODELS;
 pub use oneplus::ONEPLUS_MODELS;
 pub use realme::REALME_MODELS;
+pub use sound::{CUSTOM_EQ_MODELS, HEARING_PROFILE_MODELS, HEARING_PROFILE_QUERY};
 pub use unconfirmed::{
     DIZO_UNCONFIRMED, ONEPLUS_UNCONFIRMED, OPPO_UNCONFIRMED, REALME_UNCONFIRMED, unconfirmed_models,
 };
@@ -103,11 +105,15 @@ pub enum Feature {
     DynamicBass,
     /// Auto answer (`08`).
     AutoAnswer,
+    /// The hearing profile on or off (`0B`; derived-private: PN-OPPO-372): the earbuds apply the
+    /// hearing record they hold. Not in a row's [`OppoModel::features`]: the rows that have it are
+    /// their own list ([`OppoModel::has`]), and it is read with its own `0x010D` request.
+    HearingProfile,
 }
 
 impl Feature {
     /// Every feature, in upstream's `FEATURE_CONFIG_MAP` order.
-    pub const ALL: [Feature; 9] = [
+    pub const ALL: [Feature; 10] = [
         Feature::InEarDetection,
         Feature::GameMode,
         Feature::DualConnection,
@@ -117,6 +123,7 @@ impl Feature {
         Feature::HighRes,
         Feature::DynamicBass,
         Feature::AutoAnswer,
+        Feature::HearingProfile,
     ];
 
     /// The id byte on the wire.
@@ -127,6 +134,7 @@ impl Feature {
             Feature::GameMode => 0x06,
             Feature::AutoAnswer => 0x08,
             Feature::VocalEnhancement => 0x09,
+            Feature::HearingProfile => 0x0B,
             Feature::DualConnection => 0x11,
             Feature::HighRes => 0x18,
             Feature::WindNoise => 0x1A,
@@ -154,6 +162,7 @@ impl Feature {
             Feature::HighRes => "high-res audio",
             Feature::DynamicBass => "dynamic bass",
             Feature::AutoAnswer => "auto answer",
+            Feature::HearingProfile => "hearing profile",
         }
     }
 }
@@ -210,7 +219,8 @@ pub struct OppoModel {
     pub noise_report: NoiseReport,
     /// The EQ presets and their ids.
     pub eq_presets: &'static [(OppoEqPreset, u8)],
-    /// The feature switches, in `FEATURE_CONFIG_MAP` order.
+    /// The feature switches, in `FEATURE_CONFIG_MAP` order; never the hearing profile, which
+    /// [`OppoModel::has`] takes from its own list.
     pub features: &'static [Feature],
     /// The model has the bass level control (`dynamicBassOpo`).
     pub bass_level: bool,
@@ -256,10 +266,22 @@ impl OppoModel {
         format!("{brand} {}", self.name)
     }
 
-    /// Whether the model has this feature switch.
+    /// Whether the model has this feature switch: one of [`Self::features`], or the hearing
+    /// profile where the row is on its list ([`Self::has_hearing_profile`]).
     #[must_use]
     pub fn has(&self, feature: Feature) -> bool {
-        self.features.contains(&feature)
+        match feature {
+            Feature::HearingProfile => self.has_hearing_profile(),
+            Feature::InEarDetection
+            | Feature::GameMode
+            | Feature::DualConnection
+            | Feature::WindNoise
+            | Feature::VocalEnhancement
+            | Feature::SpatialAudio
+            | Feature::HighRes
+            | Feature::DynamicBass
+            | Feature::AutoAnswer => self.features.contains(&feature),
+        }
     }
 
     /// The noise mode a reported event byte string means, if the table has it.
@@ -554,7 +576,8 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
 /// Left out on both, as not handled by this family's code or not shown by the source: game mode
 /// (`06` or `28` by the bitmap), the bass level, hearing profile (`0B`), game sound (`27`), Swift
 /// Pair (`37`), log collection (`1E`), gestures, the ANC hold cycle, custom EQ, codecs, the dual
-/// connection device list and find my earbuds (owner ruling 3).
+/// connection device list and find my earbuds (owner ruling 3). The hearing profile and custom EQ
+/// are listed apart (`sound`).
 pub const NORD4_MODELS: [OppoModel; 2] = [
     // derived-private: PN-OPPO-26; PN-OPPO-34, confirmed by its owner on Android and Windows.
     OppoModel {

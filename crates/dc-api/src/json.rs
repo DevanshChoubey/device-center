@@ -298,6 +298,10 @@ values! {
         "off": v.off, "ambient": v.ambient, "noise_cancelling": v.anc,
     });
     NoiseCycle: |v| json!({ "left": v.left.json(), "right": v.right.json() });
+    crate::oppo::CustomPreset: |v| json!({
+        "id": v.id, "name": v.name, "selected": v.selected, "min": v.min, "max": v.max,
+        "bands": v.bands.iter().map(|b| json!({ "hz": b.hz, "gain": b.gain })).collect::<Vec<_>>(),
+    });
     TouchHold: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     crate::TouchFunctions: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     AmbientCustom: |v| json!({
@@ -561,6 +565,8 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     r.setting("in_ear_detection", &o.in_ear_detection);
     r.setting("dual_connection", &o.dual_connection);
     r.setting("auto_answer", &o.auto_answer);
+    r.setting("hearing_profile", &o.hearing_profile);
+    r.value("custom_equalizer", &o.custom_eq);
     for (side, gesture, reading) in o.gestures.all() {
         let side = match side {
             crate::oppo::Side::Left => "left",
@@ -708,6 +714,32 @@ mod tests {
         assert_eq!(
             crate::oppo::GestureAction::Unknown(0x0D).json(),
             json!({ "unknown": 13 })
+        );
+    }
+
+    // A custom preset as the earbuds reported it (the Custom1 list of derived-private: PN-OPPO-376,
+    // first two bands): gains in the earbuds' own steps, with the preset's range (docs/json.md,
+    // `custom_equalizer`).
+    #[test]
+    fn a_custom_preset_is_its_reported_fields() {
+        use crate::oppo::{CustomBand, CustomPreset};
+        let preset = CustomPreset {
+            id: 4,
+            name: "Custom1".to_owned(),
+            selected: true,
+            min: -6,
+            max: 6,
+            bands: vec![
+                CustomBand { hz: 62, gain: -6 },
+                CustomBand { hz: 250, gain: 0 },
+            ],
+        };
+        assert_eq!(
+            vec![preset].json(),
+            json!([{
+                "id": 4, "name": "Custom1", "selected": true, "min": -6, "max": 6,
+                "bands": [{ "hz": 62, "gain": -6 }, { "hz": 250, "gain": 0 }],
+            }])
         );
     }
 }

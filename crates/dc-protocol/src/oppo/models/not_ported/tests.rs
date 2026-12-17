@@ -65,6 +65,20 @@ const BASS_LEVEL: [(u32, &str); 22] = [
     (0x06_EC10, "PN-OPPO-70: OPPO Enco X4"),
 ];
 
+// derived-private: each owner line names the hearing profile, and the entry's `statusQuery` does
+// not ask `0B` (PN-OPPO-373), the only way this app reads it (PN-OPPO-372). BudsLink's Buds Wireless 3
+// row (`200005`, deviceConfigs/RealmeBudsWireless3.js, c7d169b) has the same name and no `0B`.
+const HEARING: [(u32, &str); 5] = [
+    (0x06_4812, "PN-OPPO-252: realme Buds Air 7"),
+    (0x06_5452, "PN-OPPO-135: realme Buds T200"),
+    (0x06_6452, "PN-OPPO-141: realme Buds T500 Pro"),
+    (0x05_0812, "PN-OPPO-148: realme Buds Wireless 3"),
+    (
+        0x20_0005,
+        "PN-OPPO-148: realme Buds Wireless 3, BudsLink's row",
+    ),
+];
+
 fn listed(list: &[(u32, &str)], id: u32) -> bool {
     list.iter().any(|(i, _)| *i == id)
 }
@@ -78,6 +92,7 @@ fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
         .chain(&AUTO_ANSWER)
         .chain(&WIND_NOISE)
         .chain(&BASS_LEVEL)
+        .chain(&HEARING)
     {
         assert!(model_by_product_id(*id).is_some(), "{key}");
     }
@@ -102,13 +117,26 @@ fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
             m.name
         );
         assert_eq!(
+            m.switch_not_ported(Feature::HearingProfile),
+            listed(&HEARING, id),
+            "{}",
+            m.name
+        );
+        assert_eq!(
             m.bass_level_not_ported(),
             listed(&BASS_LEVEL, id),
             "{}",
             m.name
         );
         for f in Feature::ALL {
-            if ![Feature::GameMode, Feature::AutoAnswer, Feature::WindNoise].contains(&f) {
+            if ![
+                Feature::GameMode,
+                Feature::AutoAnswer,
+                Feature::WindNoise,
+                Feature::HearingProfile,
+            ]
+            .contains(&f)
+            {
                 assert!(!m.switch_not_ported(f), "{} {f:?}", m.name);
             }
             assert!(!(m.switch_not_ported(f) && m.has(f)), "{} {f:?}", m.name);

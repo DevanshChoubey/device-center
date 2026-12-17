@@ -414,7 +414,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Soundcore { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Bose(change) => change.setting(),
         Change::FastPair { change } => change.setting(),
-        Change::Oppo { change } => Ok(change.setting()),
+        Change::Oppo { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Cambridge { change } => Ok(change.setting()),
         Change::Xiaomi { change } => Ok(change.setting()),
         Change::Sennheiser { change } => Ok(change.setting()),

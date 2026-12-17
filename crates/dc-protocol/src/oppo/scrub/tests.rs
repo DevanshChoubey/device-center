@@ -45,6 +45,12 @@ const MULTI_MASKED: &str =
 // Custom EQ (0x8506): the payload becomes zeros.
 const CUSTOM_EQ: &str = "aa 0c 00 00 06 85 04 05 00 01 02 03 04 05";
 const CUSTOM_EQ_MASKED: &str = "aa 0c 00 00 06 85 04 05 00 00 00 00 00 00";
+// The custom EQ list reply (0x8122) that the session reads: its preset names are the user's own
+// ("Min" here), so the payload becomes zeros. The layout is derived-private: PN-OPPO-368; computed
+// by hand (independent script).
+const CUSTOM_EQ_LIST: &str = "aa 15 00 00 22 81 05 0e 00 00 01 01 fa 06 04 03 4d 69 6e 01 3e 00 02";
+const CUSTOM_EQ_LIST_MASKED: &str =
+    "aa 15 00 00 22 81 05 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
 // An unknown command (0x8999).
 const UNKNOWN: &str = "aa 0a 00 00 99 89 04 03 00 07 08 09";
 const UNKNOWN_MASKED: &str = "aa 0a 00 00 99 89 04 03 00 00 00 00";
@@ -90,6 +96,13 @@ fn masks_unknown_commands() {
 fn masks_custom_eq_0506() {
     let out = scrub(CUSTOM_EQ);
     assert_eq!(out.bytes, hex(CUSTOM_EQ_MASKED));
+    assert_eq!((out.masked, out.unmasked), (1, 0));
+}
+
+#[test]
+fn masks_the_custom_eq_list_reply_8122() {
+    let out = scrub(CUSTOM_EQ_LIST);
+    assert_eq!(out.bytes, hex(CUSTOM_EQ_LIST_MASKED));
     assert_eq!((out.masked, out.unmasked), (1, 0));
 }
 

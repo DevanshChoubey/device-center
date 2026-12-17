@@ -1,11 +1,13 @@
 //! `dcx set <device> oppo …` subcommands for OPPO-family earbuds, and how
 //! they become dc-api settings. None of these settings is sensitive, so none asks for a
-//! confirmation (rule B3 lists the sensitive actions; owner ruling 3 removed find-my-phone).
+//! confirmation (rule B3 lists the sensitive actions; owner ruling 3 removed find-my-phone). The
+//! hearing profile only turns on or off the record the earbuds already hold; no hearing test is run.
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::oppo::{
-    AncLevel, Feature, Gesture, GestureAction, NoiseMode, OppoEqPreset, OppoSetting, Side,
+    AncLevel, CustomCurve, Feature, Gesture, GestureAction, MAX_CUSTOM_BANDS, NoiseMode,
+    OppoEqPreset, OppoSetting, Side,
 };
 
 use crate::args::OnOff;
@@ -77,6 +79,22 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
+    /// The hearing profile on or off: whether the earbuds apply the hearing record they already
+    /// hold. No hearing test is run.
+    HearingProfile {
+        /// On or off.
+        state: OnOff,
+    },
+    /// A custom equalizer preset's gains, one per band in the order `dcx status` lists them, in
+    /// the earbuds' own steps. Read only on every model for now: the device API says why, after
+    /// checking the preset, the band count and the range the earbuds reported.
+    EqCustom {
+        /// The preset's id, as `dcx status` shows it.
+        preset: u8,
+        /// The gains, one per band.
+        #[arg(allow_negative_numbers = true, required = true, num_args = 1..=MAX_CUSTOM_BANDS)]
+        gains: Vec<i8>,
+    },
     /// What one gesture of one bud does. Only an action the model offers for that gesture is
     /// sent; `dcx status` shows what each gesture does now.
     Gesture {
@@ -91,11 +109,14 @@ pub(crate) enum OppoChange {
 
 impl OppoChange {
     /// The dc-api setting this subcommand asks for.
-    pub(crate) fn setting(&self) -> Setting {
+    ///
+    /// # Errors
+    /// A custom curve with no gain or more than [`MAX_CUSTOM_BANDS`].
+    pub(crate) fn setting(&self) -> Result<Setting, String> {
         let switch = |feature: Feature, state: OnOff| {
             Setting::Oppo(OppoSetting::Switch(feature, state.is_on()))
         };
-        match self {
+        Ok(match self {
             Self::NoiseControl { mode } => Setting::Oppo(OppoSetting::NoiseControl(mode.mode())),
             Self::EqPreset { preset } => Setting::Oppo(OppoSetting::EqPreset(preset.preset())),
             Self::BassLevel { level } => Setting::Oppo(OppoSetting::BassLevel(*level)),
@@ -108,6 +129,12 @@ impl OppoChange {
             Self::HighRes { state } => switch(Feature::HighRes, *state),
             Self::DynamicBass { state } => switch(Feature::DynamicBass, *state),
             Self::AutoAnswer { state } => switch(Feature::AutoAnswer, *state),
+            Self::HearingProfile { state } => switch(Feature::HearingProfile, *state),
+            Self::EqCustom { preset, gains } => {
+                let curve = CustomCurve::new(*preset, gains)
+                    .ok_or_else(|| format!("a custom curve has 1 to {MAX_CUSTOM_BANDS} gains"))?;
+                Setting::Oppo(OppoSetting::CustomEq(curve))
+            }
             Self::Gesture {
                 side,
                 gesture,
@@ -117,7 +144,7 @@ impl OppoChange {
                 gesture.gesture(),
                 action.action(),
             )),
-        }
+        })
     }
 }
 

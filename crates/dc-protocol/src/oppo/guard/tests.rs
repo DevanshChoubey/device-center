@@ -29,16 +29,18 @@ fn every_sent_id_has_a_second_source_that_agrees() {
 }
 
 // Typed out, so a change to the lists cannot move with the test. The gesture read and write
-// (`0x0108`, `0x0401`) joined in their own change (rule H4); `docs/oppo-id-audit.md` names their
+// (`0x0108`, `0x0401`) joined in their own change (rule H4). The custom equalizer list (`0x0122`, read
+// only: `0x0418` stays never sent) joined with the hearing profile switch, whose new `Feature` forces
+// an arm in every crate, so that change also carries their reads; `docs/oppo-id-audit.md` names the
 // sources.
 #[test]
-fn only_sixteen_commands_pass_and_never_one_of_the_denylist() {
+fn only_seventeen_commands_pass_and_never_one_of_the_denylist() {
     let sent: Vec<u16> = SENT.iter().map(|s| s.command).collect();
     assert_eq!(
         sent,
         [
-            0x0100, 0x0103, 0x0105, 0x0106, 0x0108, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x0401,
-            0x0403, 0x0404, 0x0406, 0x041B, 0x8500
+            0x0100, 0x0103, 0x0105, 0x0106, 0x0108, 0x010C, 0x010D, 0x010F, 0x0122, 0x0124, 0x0205,
+            0x0401, 0x0403, 0x0404, 0x0406, 0x041B, 0x8500
         ]
     );
     let payloads: [&[u8]; 6] = [&[], &[0], &[1], &[1, 1], &[1, 1, 1], &[3, 1, 2, 3]];
@@ -122,7 +124,11 @@ fn what_cannot_be_confirmed_is_read_only() {
         assert_eq!(off(&Request::SetEqPreset(0)), all, "{}", m.name);
         assert_eq!(off(&Request::SetNoiseControl(&[1])), all, "{}", m.name);
         for f in Feature::ALL {
-            let read_only = all || matches!(f, Feature::HighRes | Feature::DualConnection);
+            // The hearing profile: only the Buds Air 7 Pro's owner line names it among these
+            // (derived-private: PN-OPPO-253; the Buds 4's names no feature, PN-OPPO-257).
+            let hearing = f == Feature::HearingProfile && m.product_id != 0x06_4C12;
+            let read_only =
+                all || hearing || matches!(f, Feature::HighRes | Feature::DualConnection);
             assert_eq!(
                 off(&Request::SetFeatureSwitch(f, true)),
                 read_only,
@@ -1044,4 +1050,124 @@ fn a_gesture_change_needs_bit_3_on_the_link() {
         write_off_on_link(buds4, &write, Some(&caps(&[3]))),
         Some(GESTURES_NOT_NAMED)
     );
+}
+
+// The hearing profile switch and the custom equalizer list, typed out from the frame layout
+// (`AA <7 + len> 00 00 <cmd LE> <seq> <len LE> <payload>`, PN-OPPO-28) with seq 1: switch `0B` on
+// (`0x0403 0B 01`, derived-private: PN-OPPO-372; rbc L79 gives `0B` as 11), its read (`0x010D 01 0B`,
+// PN-OPPO-30), and the list read (`0x0122`, no payload, PN-OPPO-368; rbc L41).
+#[test]
+fn the_hearing_switch_and_the_custom_list_pass_with_their_bytes() {
+    let on = Request::SetFeatureSwitch(Feature::HearingProfile, true);
+    assert_eq!(
+        on.encode(1).unwrap(),
+        [
+            0xAA, 0x09, 0x00, 0x00, 0x03, 0x04, 0x01, 0x02, 0x00, 0x0B, 0x01
+        ]
+    );
+    let read = Request::FeatureSwitches(&crate::oppo::models::HEARING_PROFILE_QUERY);
+    assert_eq!(
+        read.encode(1).unwrap(),
+        [
+            0xAA, 0x09, 0x00, 0x00, 0x0D, 0x01, 0x01, 0x02, 0x00, 0x01, 0x0B
+        ]
+    );
+    assert_eq!(
+        Request::CustomEqList.encode(1).unwrap(),
+        [0xAA, 0x07, 0x00, 0x00, 0x22, 0x01, 0x01, 0x00, 0x00]
+    );
+    // The list read takes no payload; the custom write stays never sent, whatever its payload
+    // (create, save and select, delete: PN-OPPO-368).
+    assert_eq!(refusal(0x0122, &[1]), Some(Refusal::Payload(0x0122)));
+    for action in [0x01, 0x02, 0x03] {
+        assert!(matches!(
+            refusal(0x0418, &[action, 0xFA, 0x06, 0x04, 0x00, 0x00]),
+            Some(Refusal::NeverSent(_))
+        ));
+    }
+    // The hearing test, its tones and the stored hearing data stay never sent (PN-OPPO-372).
+    for command in [0x040D, 0x040E, 0x0411, 0x0415] {
+        assert!(matches!(
+            refusal(command, &[0x02, 0x01]),
+            Some(Refusal::NeverSent(_))
+        ));
+    }
+}
+
+/// The confirmed rows with the switch whose owner line names the hearing profile (derived-private:
+/// `OnePlus` Buds 3 PN-OPPO-6, Buds Pro 3 PN-OPPO-7, Nord Buds 3 Pro PN-OPPO-8, Nord Buds 3 PN-OPPO-9,
+/// Buds Pro 4 PN-OPPO-74, Nord Buds 4 PN-OPPO-255, Nord Buds 4 Pro PN-OPPO-256; OPPO Enco Air3 Pro
+/// PN-OPPO-84, Air5 PN-OPPO-85, Free2 PN-OPPO-91, Free3 PN-OPPO-92, X4 PN-OPPO-93, X PN-OPPO-94;
+/// realme Buds Air6 Pro PN-OPPO-129, Air7 Pro PN-OPPO-253, Air8 Pro PN-OPPO-130).
+const HEARING_NAMED: [u32; 16] = [
+    0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_7814, 0x06_7014, 0x06_6814, 0x06_5C10,
+    0x06_D810, 0x06_2010, 0x06_6010, 0x06_EC10, 0x06_1410, 0x06_3012, 0x06_4C12, 0x06_6C12,
+];
+
+// The Tiers ruling for the hearing profile: written only on a confirmed row whose owner line names
+// it; another confirmed row with the switch reads it (the Buds 4's line names no feature,
+// PN-OPPO-257; the Buds Pro 2, Buds Pro 2R and Buds Air 5 Pro's do not name it, PN-OPPO-10,
+// PN-OPPO-75, PN-OPPO-127), and an unconfirmed row reads it too.
+#[test]
+fn the_hearing_profile_is_written_only_where_an_owner_line_names_it() {
+    let mut written = Vec::new();
+    for m in crate::oppo::models::all_models() {
+        for on in [true, false] {
+            let r = Request::SetFeatureSwitch(Feature::HearingProfile, on);
+            let off = write_off(m, &r);
+            if !m.has(Feature::HearingProfile) {
+                continue;
+            }
+            if m.is_unconfirmed() {
+                assert_eq!(off, Some(NOT_CONFIRMED), "{}", m.name);
+            } else if HEARING_NAMED.contains(&m.product_id) {
+                assert_eq!(off, None, "{}", m.name);
+                if on {
+                    written.push(m.product_id);
+                }
+            } else {
+                assert_eq!(off, Some(HEARING_NOT_NAMED), "{}", m.name);
+            }
+        }
+    }
+    written.sort_unstable();
+    let mut named = HEARING_NAMED.to_vec();
+    named.sort_unstable();
+    // Every named row has the switch: none is lost to a row without it.
+    assert_eq!(written, named);
+    for id in [0x06_5414, 0x06_2014, 0x06_3414, 0x06_1C12] {
+        let m = by_id(id);
+        let r = Request::SetFeatureSwitch(Feature::HearingProfile, true);
+        assert_eq!(write_off(m, &r), Some(HEARING_NOT_NAMED), "{}", m.name);
+    }
+}
+
+// The source sends no command whose bit is clear (derived-private: PN-OPPO-369); the switch change
+// `0x0403` is bit 7 (PN-OPPO-247; Sony-Sound-Studio oneplus.rs :424; rbc L109). No bitmap on the link:
+// refused, as for gestures.
+#[test]
+fn the_hearing_profile_needs_switch_changes_in_the_bitmap() {
+    let buds3 = by_id(0x06_3C14);
+    let on = Request::SetFeatureSwitch(Feature::HearingProfile, true);
+    assert_eq!(write_off_on_link(buds3, &on, None), Some(CAPS_NOT_READ));
+    let status_only = crate::oppo::bitmap::Capabilities::from_reply(&[0x00]).unwrap();
+    // A status alone carries no bitmap: as if none were read.
+    assert_eq!(
+        write_off_on_link(buds3, &on, Some(&status_only)),
+        Some(CAPS_NOT_READ)
+    );
+    assert_eq!(
+        write_off_on_link(buds3, &on, Some(&caps(&[3, 8, 10]))),
+        Some(NO_SWITCH_SET)
+    );
+    assert_eq!(write_off_on_link(buds3, &on, Some(&caps(&[7]))), None);
+    // A row whose line does not name it stays read only whatever the bitmap says.
+    let buds4 = by_id(0x06_5414);
+    assert_eq!(
+        write_off_on_link(buds4, &on, Some(&caps(&[7]))),
+        Some(HEARING_NOT_NAMED)
+    );
+    // The other switches of the row keep their own gates (in-ear detection: none).
+    let in_ear = Request::SetFeatureSwitch(Feature::InEarDetection, true);
+    assert_eq!(write_off_on_link(buds3, &in_ear, None), None);
 }

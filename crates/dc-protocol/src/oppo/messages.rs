@@ -20,6 +20,7 @@
 
 use thiserror::Error;
 
+use super::custom_eq::{self, CustomPreset};
 use super::frame::Frame;
 use super::gestures::{Gesture, GestureEntry, Side};
 use super::guard::{self, Refusal};
@@ -53,6 +54,8 @@ pub enum Request {
     BassLevel,
     /// `0x0108`: the gesture table (derived-private: PN-OPPO-248).
     Gestures,
+    /// `0x0122`: the custom equalizer presets (derived-private: PN-OPPO-368).
+    CustomEqList,
     /// `0x0404 [01 01, set bytes…]`.
     SetNoiseControl(&'static [u8]),
     /// `0x0403 [id, on]`.
@@ -88,6 +91,7 @@ impl Request {
             Request::NoiseControl => 0x010C,
             Request::FeatureSwitches(_) => 0x010D,
             Request::EqPreset => 0x010F,
+            Request::CustomEqList => 0x0122,
             Request::BassLevel => 0x0124,
             Request::RegisterNotification => 0x0205,
             Request::SetGesture { .. } => 0x0401,
@@ -114,7 +118,8 @@ impl Request {
             | Request::Battery
             | Request::EqPreset
             | Request::BassLevel
-            | Request::Gestures => Vec::new(),
+            | Request::Gestures
+            | Request::CustomEqList => Vec::new(),
             Request::RegisterNotification => {
                 let mut p = vec![u8::try_from(BROADCAST_EVENTS.len()).unwrap_or(0)];
                 p.extend_from_slice(&BROADCAST_EVENTS);
@@ -239,6 +244,8 @@ pub enum Message {
     GameMode(bool),
     /// The gesture table (`0x8108`), in the earbuds' order (PN-OPPO-248).
     Gestures(Vec<GestureEntry>),
+    /// The custom equalizer presets (`0x8122`), in the earbuds' order (PN-OPPO-368).
+    CustomEq(Vec<CustomPreset>),
     /// The response to a SET (`0x84xx`): a status, 0 when the earbuds took it. Upstream does not read
     /// it.
     WriteAck {
@@ -342,6 +349,9 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
         },
         0x8124 | 0x0508 => bass(command, payload),
         0x8108 => gestures(command, after_status(command, payload)?),
+        0x8122 => {
+            custom_eq::presets(command, after_status(command, payload)?).map(Message::CustomEq)
+        }
         0x0204 => event(command, payload),
         _ if command & 0xFF00 == 0x8400 => Ok(Message::WriteAck {
             command: command & 0x7FFF,

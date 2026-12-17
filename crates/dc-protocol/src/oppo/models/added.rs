@@ -6,6 +6,7 @@
 //! Only what [`OppoModel`] already expresses is kept. Left out on every row: the hearing profile
 //! (`0B`), gestures, the hold's noise cycle, custom EQ, codecs, the dual connection device list and
 //! find my earbuds; and the ids `0C`, `0F`, `13` and `1C`, which this family's code does not handle.
+//! The rows with the hearing profile and custom EQ are listed apart (`super::sound`).
 
 use dc_core::Brand;
 

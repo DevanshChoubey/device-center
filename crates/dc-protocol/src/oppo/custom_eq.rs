@@ -1,0 +1,122 @@
+// Facts (the layout of the custom equalizer list) from a private source, cited by key as
+// `derived-private: PN-OPPO-368`; no code copied. The same layout is in
+// utkarshhxd/realme-buds-control `buds/protocol.py:254-282` (`parse_eq_list`, MIT, e095201) and
+// Omega-Destroyer/PairFree `docs/oneplus/PROTOCOL.md:141-142` (GPL-3.0, 46e760b), read 2026-12-17,
+// and in BudsLink (https://github.com/maniacx/BudsLink) opoBuds/opoBudsSocket.js
+// `_parseCustomEqInfoResponse` :642-654 and `_parseCustomEqInfo` :656-703, commit c7d169b, which
+// also trims trailing NUL bytes from a name; this app keeps them as the earbuds sent them.
+
+//! OPPO-family custom equalizer curves: the presets the earbuds keep, as their list (`0x8122`)
+//! reports them.
+//!
+//! The list is a zero status, a count, then per preset `<selected> <min> <max> <id> <name length>
+//! <name> <band count>` and per band `<frequency, u16 little-endian> <gain>`; min, max and gain are
+//! signed (PN-OPPO-368). The gains are in the earbuds' own steps between the preset's min and max:
+//! the sources call them dB, and one warns that a step may not be one dB (`docs/oppo-id-audit.md`),
+//! so this app shows the steps and the range the earbuds report, nothing converted.
+//!
+//! A curve is device state: what the list read on the link says, never a default. This app only
+//! reads it; no change is sent (`docs/oppo-id-audit.md`, "Custom equalizer").
+
+use super::messages::MessageError;
+
+/// One band of a custom curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct CustomBand {
+    /// The band's frequency, in Hz.
+    pub hz: u16,
+    /// The band's gain, in the earbuds' steps.
+    pub gain: i8,
+}
+
+/// One custom preset the earbuds keep.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct CustomPreset {
+    /// The preset's id: the equalizer id the earbuds report while it is selected.
+    pub id: u8,
+    /// The preset's name, as the earbuds hold it (bytes that are not UTF-8 show as `�`).
+    pub name: String,
+    /// The earbuds say this preset is the one selected.
+    pub selected: bool,
+    /// The lowest gain a band may have.
+    pub min: i8,
+    /// The highest gain a band may have.
+    pub max: i8,
+    /// The bands, in the earbuds' order.
+    pub bands: Vec<CustomBand>,
+}
+
+const fn signed(byte: u8) -> i8 {
+    i8::from_ne_bytes([byte])
+}
+
+/// The presets of a `0x8122` payload after its zero status. Bytes after the last preset are not
+/// read, as for the other lists.
+///
+/// # Errors
+/// [`MessageError::TooShort`] when the list is cut short; [`MessageError::Invalid`] for a selected
+/// flag other than 0 or 1, a range whose min is above its max, or a gain outside its preset's range.
+pub(crate) fn presets(command: u16, bytes: &[u8]) -> Result<Vec<CustomPreset>, MessageError> {
+    let short = MessageError::TooShort { command };
+    let [count, after_count @ ..] = bytes else {
+        return Err(short);
+    };
+    let mut rest: &[u8] = after_count;
+    let mut list = Vec::with_capacity(usize::from(*count));
+    for _ in 0..*count {
+        let &[selected, min, max, id, name_len, ref after @ ..] = rest else {
+            return Err(short);
+        };
+        let (name, after) = after.split_at_checked(usize::from(name_len)).ok_or(short)?;
+        let [band_count, after @ ..] = after else {
+            return Err(short);
+        };
+        let (bands, after) = after
+            .split_at_checked(usize::from(*band_count).saturating_mul(3))
+            .ok_or(short)?;
+        rest = after;
+        let (min, max) = (signed(min), signed(max));
+        let invalid = |what, raw: u32| MessageError::Invalid { command, what, raw };
+        let selected = match selected {
+            0x00 => false,
+            0x01 => true,
+            raw => return Err(invalid("custom equalizer selected flag", u32::from(raw))),
+        };
+        if min > max {
+            return Err(invalid(
+                "custom equalizer range",
+                u32::from(u16::from_be_bytes([
+                    min.to_ne_bytes()[0],
+                    max.to_ne_bytes()[0],
+                ])),
+            ));
+        }
+        let bands: Vec<CustomBand> = bands
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|[lo, hi, gain]| CustomBand {
+                hz: u16::from_le_bytes([*lo, *hi]),
+                gain: signed(*gain),
+            })
+            .collect();
+        if let Some(band) = bands.iter().find(|b| b.gain < min || b.gain > max) {
+            return Err(invalid(
+                "custom equalizer gain",
+                u32::from(band.gain.to_ne_bytes()[0]),
+            ));
+        }
+        list.push(CustomPreset {
+            id,
+            name: String::from_utf8_lossy(name).into_owned(),
+            selected,
+            min,
+            max,
+            bands,
+        });
+    }
+    Ok(list)
+}
+
+#[cfg(test)]
+mod tests;

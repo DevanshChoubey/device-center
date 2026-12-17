@@ -653,9 +653,11 @@ mod tests {
         };
         assert_eq!(
             change.setting(),
-            Setting::Oppo(OppoSetting::NoiseControl(NoiseMode::NoiseCancelling {
-                level: Some(AncLevel::High)
-            }))
+            Ok(Setting::Oppo(OppoSetting::NoiseControl(
+                NoiseMode::NoiseCancelling {
+                    level: Some(AncLevel::High)
+                }
+            )))
         );
     }
 
@@ -669,7 +671,10 @@ mod tests {
         else {
             panic!("{cli:?}");
         };
-        assert_eq!(change.setting(), Setting::Oppo(OppoSetting::BassLevel(-3)));
+        assert_eq!(
+            change.setting(),
+            Ok(Setting::Oppo(OppoSetting::BassLevel(-3)))
+        );
         // user input outside -5..=5 is refused before anything is sent
         assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-level", "6"]).is_err());
         assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-level", "-6"]).is_err());
@@ -698,11 +703,11 @@ mod tests {
         };
         assert_eq!(
             change.setting(),
-            Setting::Oppo(OppoSetting::Gesture(
+            Ok(Setting::Oppo(OppoSetting::Gesture(
                 Side::Right,
                 Gesture::LongPress,
                 GestureAction::NoiseControlCycle
-            ))
+            )))
         );
         // a word for a function this app has no name for is refused before anything is sent
         assert!(
@@ -755,7 +760,55 @@ mod tests {
         };
         assert_eq!(
             change.setting(),
-            Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::DeepBass))
+            Ok(Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::DeepBass)))
         );
+    }
+
+    fn oppo_change(args: &[&str]) -> Result<Setting, String> {
+        let cli = Cli::try_parse_from(args).map_err(|e| e.to_string())?;
+        let Command::Set {
+            change: Change::Oppo { change },
+            ..
+        } = cli.command
+        else {
+            return Err(format!("{cli:?}"));
+        };
+        change.setting()
+    }
+
+    #[test]
+    fn parses_oppo_hearing_profile_and_custom_curve() {
+        use dc_api::oppo::{CustomCurve, Feature};
+        assert_eq!(
+            oppo_change(&["dc", "set", "x", "oppo", "hearing-profile", "off"]),
+            Ok(Setting::Oppo(OppoSetting::Switch(
+                Feature::HearingProfile,
+                false
+            )))
+        );
+        let curve = CustomCurve::new(4, &[-6, 0, 2, 0, 0, 6]).unwrap();
+        assert_eq!(
+            oppo_change(&[
+                "dc",
+                "set",
+                "x",
+                "oppo",
+                "eq-custom",
+                "4",
+                "-6",
+                "0",
+                "2",
+                "0",
+                "0",
+                "6"
+            ]),
+            Ok(Setting::Oppo(OppoSetting::CustomEq(curve)))
+        );
+        // No gain, or more than ten, is refused before anything is sent.
+        assert!(oppo_change(&["dc", "set", "x", "oppo", "eq-custom", "4"]).is_err());
+        let eleven = ["0"; 11];
+        let mut args = vec!["dc", "set", "x", "oppo", "eq-custom", "4"];
+        args.extend(eleven);
+        assert!(oppo_change(&args).is_err());
     }
 }

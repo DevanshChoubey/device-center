@@ -221,7 +221,8 @@ fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
         | Feature::WindNoise
         | Feature::VocalEnhancement
         | Feature::SpatialAudio
-        | Feature::AutoAnswer => None,
+        | Feature::AutoAnswer
+        | Feature::HearingProfile => None,
     }
 }
 

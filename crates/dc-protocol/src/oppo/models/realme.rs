@@ -14,6 +14,7 @@
 //! Left out on every row: the hearing profile (`0B`), personalised noise control (`0C`), gestures,
 //! custom EQ, the bass bands, virtual bass (`36`), codecs, the dual connection device list, find my
 //! earbuds, and auto answer and volume enhancer, which the buds do not report (PN-OPPO-145).
+//! The rows with the hearing profile and custom EQ are listed apart (`super::sound`).
 
 use dc_core::Brand;
 

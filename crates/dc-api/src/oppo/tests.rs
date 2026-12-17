@@ -423,3 +423,22 @@ fn gestures_read_as_the_model_has_them() {
             .all(|(_, _, r)| *r == Reading::Error(why.clone()))
     );
 }
+
+// A snapshot saved before the hearing profile and the custom equalizer were read has neither key:
+// it loads with both "not read yet", never a value.
+#[test]
+fn a_snapshot_without_the_new_readings_loads_them_as_not_read_yet() {
+    let model = dc_protocol::oppo::models::model_by_product_id(0x06_5014).unwrap();
+    let readings = OppoReadings::for_model(Some(model), &ReadError::NotConnected);
+    let mut saved = serde_json::to_value(&readings).unwrap();
+    let map = saved.as_object_mut().unwrap();
+    assert!(map.remove("hearing_profile").is_some());
+    assert!(map.remove("custom_eq").is_some());
+    let loaded: OppoReadings = serde_json::from_value(saved).unwrap();
+    assert_eq!(
+        loaded.hearing_profile,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    assert_eq!(loaded.custom_eq, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(loaded.noise_control, readings.noise_control);
+}

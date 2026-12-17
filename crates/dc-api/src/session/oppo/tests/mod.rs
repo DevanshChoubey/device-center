@@ -39,6 +39,7 @@ mod nord3;
 mod parts;
 mod reads;
 mod realme;
+mod sound;
 mod unconfirmed;
 mod writes;
 
@@ -133,6 +134,9 @@ pub(super) struct Script {
     /// The device answers with its own sequence numbers and control byte `04` (`own_seq`); from
     /// the product id on, the session takes those replies.
     own_seq: bool,
+    /// Where the custom equalizer read goes, once the init's end is known: after the gestures,
+    /// before the hearing profile.
+    pub(super) custom_at: Option<usize>,
 }
 
 fn step(command: u16, payload: &[u8], reply: &[u8]) -> Step {
@@ -194,6 +198,18 @@ pub(super) const BUDS4_TABLE: [[u8; 4]; 18] = [
     [0x02, 0x06, 0x06, 0x00],
 ];
 
+/// A custom equalizer list, synthetic in the layout of derived-private: PN-OPPO-368: status `00`,
+/// one preset, not selected, `FA 06`, id 4, "C", two bands (62 Hz -6, 16000 Hz +6).
+pub(super) const CUSTOM_LIST: [u8; 15] = [
+    0x00, 0x01, 0x00, 0xFA, 0x06, 0x04, 0x01, b'C', 0x02, 0x3E, 0x00, 0xFA, 0x80, 0x3E, 0x06,
+];
+
+/// The hearing profile's own read: one switch, `0B` (derived-private: PN-OPPO-372; `0x010D`
+/// payload `<count> <ids>`, PN-OPPO-30).
+pub(super) const HEARING_QUERY: [u8; 2] = [0x01, 0x0B];
+/// Its answer, synthetic: status `00`, one pair, `0B` off.
+pub(super) const HEARING_OFF: [u8; 4] = [0x00, 0x01, 0x0B, 0x00];
+
 fn feature_reply(pairs: &[(u8, u8)]) -> Vec<u8> {
     let mut out = vec![0x00, u8::try_from(pairs.len()).unwrap()];
     for (id, value) in pairs {
@@ -226,18 +242,23 @@ impl Script {
             model,
             pid: u32::from(pid[0]) | u32::from(pid[1]) << 8 | u32::from(pid[2]) << 16,
             own_seq: false,
+            custom_at: None,
         }
         .numbered()
     }
 
     fn numbered(mut self) -> Self {
+        self.renumber();
+        self
+    }
+
+    fn renumber(&mut self) {
         let own = self.own_seq;
         for (i, s) in self.steps.iter_mut().enumerate() {
             s.seq = u8::try_from(i.saturating_add(1)).unwrap();
             // the device's own counter, never one of ours
             s.reply_seq = if own { s.seq | 0x80 } else { s.seq };
         }
-        self
     }
 
     /// The same exchange from earbuds that answer with their own sequence number and control byte
@@ -252,15 +273,22 @@ impl Script {
         self.numbered()
     }
 
-    /// The end of the init of a model with gestures: the gesture table read (`0108`, no payload),
-    /// answered with `table`. Nothing for a model without them.
+    /// The end of the init: for a model with gestures, the gesture table read (`0108`, no payload),
+    /// answered with `table`; then, for a model with the hearing profile, its own switch read
+    /// (`010D 01 0B`), answered off ([`HEARING_OFF`]). The custom equalizer list is read only where
+    /// the handshake's bitmap lists it, which no script's does unless a test adds it.
     pub(super) fn with_gestures_of(self, table: &[[u8; 4]]) -> Self {
-        let has = dc_protocol::oppo::models::model_by_product_id(self.pid)
-            .is_some_and(|m| m.gestures().is_some());
-        if has {
+        let model = dc_protocol::oppo::models::model_by_product_id(self.pid);
+        let mut script = if model.is_some_and(|m| m.gestures().is_some()) {
             self.push_step(step(0x0108, &[], &gesture_reply(table)))
         } else {
             self
+        };
+        script.custom_at = Some(script.steps.len());
+        if model.is_some_and(|m| m.has(dc_protocol::oppo::models::Feature::HearingProfile)) {
+            script.push_step(step(0x010D, &HEARING_QUERY, &HEARING_OFF))
+        } else {
+            script
         }
     }
 
@@ -327,8 +355,31 @@ impl Script {
             .unwrap()
     }
 
+    /// The reply to `command`. A handshake answer whose bitmap lists custom equalizer curves (bit
+    /// 34) on a model that has them adds their read at the init's end, answered with
+    /// [`CUSTOM_LIST`]; one that does not removes it.
     pub(super) fn reply(&mut self, command: u16, reply: &[u8]) {
         self.step_mut(command).reply = Some(reply.to_vec());
+        if command == 0x0100 {
+            self.place_custom_read(reply);
+        }
+    }
+
+    fn place_custom_read(&mut self, handshake: &[u8]) {
+        let has = dc_protocol::oppo::models::model_by_product_id(self.pid)
+            .is_some_and(dc_protocol::oppo::models::OppoModel::has_custom_eq);
+        // Bit 34: byte 4 after the status, bit 2 (derived-private: PN-OPPO-369).
+        let listed = handshake.get(5).is_some_and(|b| b & 0x04 != 0);
+        let Some(at) = self.custom_at else {
+            return;
+        };
+        let there = self.steps.get(at).is_some_and(|s| s.command == 0x0122);
+        if has && listed && !there {
+            self.steps.insert(at, step(0x0122, &[], &CUSTOM_LIST));
+        } else if !(has && listed) && there {
+            self.steps.remove(at);
+        }
+        self.renumber();
     }
 
     pub(super) fn no_reply(&mut self, command: u16) {
@@ -487,6 +538,8 @@ impl Harness {
                         && !pending(&o.bass_level)
                         && !pending(&o.game_mode)
                         && o.gestures.all().all(|(_, _, r)| !pending(r))
+                        && !pending(&o.custom_eq)
+                        && !pending(&o.hearing_profile)
                 })
                 && s.battery.iter().all(|p| !pending(&p.reading))
         })

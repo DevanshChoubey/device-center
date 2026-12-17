@@ -21,7 +21,9 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{BY_LINK, FUNCTIONS, GESTURE_WRITES, NEVER_SENT, OFF, SENT, SWITCHES};
+pub use lists::{
+    BY_LINK, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES, NEVER_SENT, OFF, SENT, SWITCHES,
+};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,7 +145,7 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
         return Err(Refusal::NotListed(command));
     }
     let known = match (command, payload) {
-        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0124, [])
+        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0122 | 0x0124, [])
         | (0x010C, [0x01, 0x01])
         | (0x0205, [0x03, 0x01, 0x02, 0x03])
         // The answer to the earbuds' time request: a zero status and four bytes of time.
@@ -208,6 +210,11 @@ pub const CAPS_NOT_READ: &str =
 pub const GESTURES_NOT_NAMED: &str =
     "no owner confirmation names gestures on these earbuds, so this app only reads them";
 
+/// Why the hearing profile is not changed on a confirmed model that is not on [`HEARING_WRITES`]:
+/// its owner's confirmation does not name it.
+pub const HEARING_NOT_NAMED: &str =
+    "no owner confirmation names the hearing profile on these earbuds, so this app only reads it";
+
 /// Why no gesture is changed where the bitmap does not list gesture changes (`0x0401`, bit 3).
 pub const NO_GESTURE_SET: &str =
     "the earbuds do not list gesture changes in their capabilities, so this app only reads them";
@@ -231,9 +238,10 @@ pub const PHONE_3D: &str = "these earbuds leave 3D audio to the phone, so this a
 
 /// Why `request` is not sent to `model`, if it changes something and is not: [`NOT_CONFIRMED`] on
 /// an unconfirmed model, else [`GESTURES_NOT_NAMED`] for a gesture of a model not on
-/// [`GESTURE_WRITES`], else the reason of the first [`OFF`] row that covers it, else that of a
-/// [`BY_LINK`] row (no link is at hand here). A gesture's bitmap gate needs a link: only
-/// [`write_off_on_link`] has it.
+/// [`GESTURE_WRITES`], else [`HEARING_NOT_NAMED`] for the hearing profile of a model not on
+/// [`HEARING_WRITES`], else the reason of the first [`OFF`] row that covers it, else that of a
+/// [`BY_LINK`] row (no link is at hand here). The bitmap gate of a gesture or the hearing profile
+/// needs a link: only [`write_off_on_link`] has it.
 #[must_use]
 pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
     off_in(OFF, model, request).or_else(|| by_link(model, request).map(|row| row.reason))
@@ -243,7 +251,10 @@ pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
 /// [`BY_LINK`] row's switch answers differently: it is changed where the bitmap settles it, and
 /// refused with [`CAPS_NOT_READ`], [`NO_SWITCH_SET`], [`CAPS_DISPUTED`], [`SPATIAL_BY_TYPE`] or
 /// [`PHONE_3D`] where it does not. A gesture is changed only where the bitmap lists gesture changes
-/// (bit 3), else refused with [`CAPS_NOT_READ`] or [`NO_GESTURE_SET`].
+/// (bit 3), else refused with [`CAPS_NOT_READ`] or [`NO_GESTURE_SET`]. The hearing profile is
+/// changed only where it lists switch changes (bit 7: the source sends no command whose bit is
+/// clear, derived-private: PN-OPPO-369), else refused with [`CAPS_NOT_READ`] (no bitmap, or none
+/// that reaches bit 7) or [`NO_SWITCH_SET`].
 #[must_use]
 pub fn write_off_on_link(
     model: &OppoModel,
@@ -257,6 +268,14 @@ pub fn write_off_on_link(
         return match link {
             None => Some(CAPS_NOT_READ),
             Some(caps) if !caps.has_bit(GESTURES) => Some(NO_GESTURE_SET),
+            Some(_) => None,
+        };
+    }
+    if let Request::SetFeatureSwitch(Feature::HearingProfile, _) = request {
+        // A handshake answer with no byte for bit 7 says nothing about it: no bitmap.
+        return match link.filter(|caps| caps.covers(SWITCH_SET)) {
+            None => Some(CAPS_NOT_READ),
+            Some(caps) if !caps.has_bit(SWITCH_SET) => Some(NO_SWITCH_SET),
             Some(_) => None,
         };
     }
@@ -288,7 +307,8 @@ pub fn write_off_on_link(
         | Feature::VocalEnhancement
         | Feature::HighRes
         | Feature::DynamicBass
-        | Feature::AutoAnswer => Some(row.reason),
+        | Feature::AutoAnswer
+        | Feature::HearingProfile => Some(row.reason),
     }
 }
 
@@ -319,13 +339,19 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         | Request::FeatureSwitches(_)
         | Request::EqPreset
         | Request::BassLevel
-        | Request::Gestures => return None,
+        | Request::Gestures
+        | Request::CustomEqList => return None,
     };
     if model.is_unconfirmed() {
         return Some(NOT_CONFIRMED);
     }
     if target == Some(Target::Gestures) && !GESTURE_WRITES.contains(&model.product_id) {
         return Some(GESTURES_NOT_NAMED);
+    }
+    if target == Some(Target::Switch(Feature::HearingProfile))
+        && !HEARING_WRITES.contains(&model.product_id)
+    {
+        return Some(HEARING_NOT_NAMED);
     }
     offs.iter()
         .find(|o| {

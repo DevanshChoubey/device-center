@@ -96,6 +96,14 @@ pub static SENT: &[Sent] = &[
         rbc!("CMD_GET_FEATURE", 0x010D, "38"),
     ),
     sent(0x010F, "EQ", rbc!("CMD_GET_EQ_PRESET", 0x010F, "39")),
+    // The custom equalizer list, read with no payload (BudsLink `getCustomEqInfo`,
+    // opoBudsSocket.js:706-708; derived-private: PN-OPPO-368). Also PairFree
+    // `data/oneplus/commands.json:30` (`CUSTOM_EQ`, 290).
+    sent(
+        0x0122,
+        "GET_ALL_EQ_INFO",
+        rbc!("CMD_GET_EQ_LIST", 0x0122, "41"),
+    ),
     sent(
         0x0124,
         "GET_BASS_ENGINE",
@@ -177,6 +185,13 @@ pub static SWITCHES: &[Switch] = &[
         "DYNAMIC_BASS",
         rbc!("FEATURES 29: Dynamic bass engine", 0x1D, "85"),
     ),
+    // The hearing profile. BudsLink does not change it; first source derived-private: PN-OPPO-372.
+    // Also PairFree `docs/oneplus/PROTOCOL.md:201` (`0403` `11, 1`, the enhancement switch).
+    switch(
+        Feature::HearingProfile,
+        "PN-OPPO-372",
+        rbc!("FEATURES 11: Hearing enhancement", 0x0B, "79"),
+    ),
 ];
 
 const fn function(function: u8, second: Source) -> Function {
@@ -234,6 +249,23 @@ pub static GESTURE_WRITES: &[u32] = &[
     0x06_6452,
 ];
 
+/// The confirmed models whose hearing profile is changed: those whose owner line names it and whose
+/// row has the switch ([`OppoModel::has_hearing_profile`](super::OppoModel::has_hearing_profile)).
+/// Not the Buds 4 (its line names no feature, PN-OPPO-257), nor the realme Buds Air7, T200, T500 Pro and
+/// Buds Wireless 3, whose lines name it but whose entries do not ask `0B` (PN-OPPO-252, PN-OPPO-135,
+/// PN-OPPO-141, PN-OPPO-148, PN-OPPO-373; the T500 Pro lists none, PN-OPPO-372).
+pub static HEARING_WRITES: &[u32] = &[
+    // OnePlus: Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Pro 4, Nord Buds 4, Nord Buds 4
+    // Pro (derived-private: PN-OPPO-6, PN-OPPO-7, PN-OPPO-8, PN-OPPO-9, PN-OPPO-74, PN-OPPO-255,
+    // PN-OPPO-256).
+    0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_7814, 0x06_7014, 0x06_6814,
+    // OPPO: Enco Air3 Pro, Air5, Free2, Free3, X4, X (PN-OPPO-84, PN-OPPO-85, PN-OPPO-91 to
+    // PN-OPPO-94).
+    0x06_5C10, 0x06_D810, 0x06_2010, 0x06_6010, 0x06_EC10, 0x06_1410,
+    // realme: Buds Air6 Pro, Air7 Pro, Air8 Pro (PN-OPPO-129, PN-OPPO-253, PN-OPPO-130).
+    0x06_3012, 0x06_4C12, 0x06_6C12,
+];
+
 /// What must never be sent.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(
@@ -287,6 +319,8 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "Golden Sound ear-scan data",
         "changes stored hearing data",
     ),
+    // No owner line names custom curves (derived-private: PN-OPPO-374), and saving one also selects
+    // it, which one source denies (docs/oppo-id-audit.md, "Custom equalizer").
     never(
         0x0418,
         0x0418,

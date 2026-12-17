@@ -17,6 +17,7 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::guard::write_off;
 use dc_protocol::oppo::messages::Request;
 
+pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
 pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
@@ -57,6 +58,15 @@ pub struct OppoReadings {
     pub dynamic_bass: Reading<WriteState<bool>>,
     /// Auto answer on or off.
     pub auto_answer: Reading<WriteState<bool>>,
+    /// The hearing profile on or off: whether the earbuds apply the hearing record they hold.
+    /// Missing in a snapshot saved before it was read: then "not read yet".
+    #[serde(default = "not_read_yet")]
+    pub hearing_profile: Reading<WriteState<bool>>,
+    /// The custom equalizer presets the earbuds keep, as their list read on the link says. Read
+    /// only: no change of a curve is sent. Missing in a snapshot saved before it was read: then
+    /// "not read yet".
+    #[serde(default = "not_read_yet")]
+    pub custom_eq: Reading<Vec<CustomPreset>>,
     /// What each gesture of each bud does, as the gesture table read on this link says. Missing
     /// in a snapshot saved before gestures were read: then every gesture is "not read yet".
     #[serde(default)]
@@ -82,6 +92,76 @@ pub enum OppoSetting {
     Switch(Feature, bool),
     /// Make one bud's gesture do an action the model offers for it.
     Gesture(Side, Gesture, GestureAction),
+    /// Give a custom equalizer preset the earbuds reported these gains. Always refused before any
+    /// byte is sent ([`CUSTOM_EQ_NOT_NAMED`]): no owner confirmation names custom curves. A preset
+    /// that is not in the list read on the link, a band count other than the preset's or a gain
+    /// outside its range is refused as such first.
+    CustomEq(CustomCurve),
+}
+
+/// The most bands a custom curve has (the ten-band models, derived-private: PN-OPPO-371).
+pub const MAX_CUSTOM_BANDS: usize = 10;
+
+/// The gains asked for one custom equalizer preset, band by band in the earbuds' order, in the
+/// earbuds' own steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CustomCurve {
+    preset: u8,
+    gains: [i8; MAX_CUSTOM_BANDS],
+    bands: u8,
+}
+
+impl CustomCurve {
+    /// The curve of preset `preset` with `gains`, one per band; `None` for no band or more than
+    /// [`MAX_CUSTOM_BANDS`].
+    #[must_use]
+    pub fn new(preset: u8, gains: &[i8]) -> Option<Self> {
+        let bands = u8::try_from(gains.len()).ok()?;
+        if gains.is_empty() || gains.len() > MAX_CUSTOM_BANDS {
+            return None;
+        }
+        let mut all = [0; MAX_CUSTOM_BANDS];
+        for (slot, gain) in all.iter_mut().zip(gains) {
+            *slot = *gain;
+        }
+        Some(Self {
+            preset,
+            gains: all,
+            bands,
+        })
+    }
+
+    /// The preset's id.
+    #[must_use]
+    pub const fn preset(&self) -> u8 {
+        self.preset
+    }
+
+    /// The gains, one per band.
+    #[must_use]
+    pub fn gains(&self) -> &[i8] {
+        self.gains.get(..usize::from(self.bands)).unwrap_or(&[])
+    }
+}
+
+/// Why a custom equalizer curve is never changed: no owner's confirmation names custom curves (the
+/// confirmations name the equalizer, and their test only selects presets), and saving a curve also
+/// selects it, which one source denies (`docs/oppo-id-audit.md`, "Custom equalizer").
+pub const CUSTOM_EQ_NOT_NAMED: &str = "no owner confirmation names custom equalizer curves on these earbuds, so this app only reads them";
+
+/// Why the custom equalizer is not read on a link whose command bitmap does not list it (bit 34).
+/// The next link reads it again where its bitmap allows.
+pub const CUSTOM_EQ_NOT_LISTED: &str =
+    "the earbuds do not list custom equalizer curves in their capabilities, so they are not read";
+
+/// Why the custom equalizer is not read on a link where no command bitmap says anything of it (no
+/// answer, another status, or too few bytes): the source reads it only where the bitmap lists it,
+/// so nothing is asked without one.
+pub const CUSTOM_EQ_CAPS_NOT_READ: &str =
+    "the earbuds' capabilities are not read yet, so custom equalizer curves are not read";
+
+fn not_read_yet<T>() -> Reading<T> {
+    Reading::Error(ReadError::NotReadYet)
 }
 
 /// The gestures of one bud.
@@ -323,8 +403,11 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
             return gesture_request(model, side, gesture, action, 0b10)
                 .is_some_and(|r| write_off(model, &r).is_none() && r.encode(0).is_ok());
         }
-        // A bass level or a switch the model does not have.
-        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) => return false,
+        // A bass level or a switch the model does not have, and a custom curve: none is ever
+        // written (`CUSTOM_EQ_NOT_NAMED`).
+        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) | OppoSetting::CustomEq(_) => {
+            return false;
+        }
     };
     write_off(model, &request).is_none()
 }
@@ -475,6 +558,8 @@ impl OppoReadings {
             high_res: switch(Feature::HighRes),
             dynamic_bass: switch(Feature::DynamicBass),
             auto_answer: switch(Feature::AutoAnswer),
+            hearing_profile: switch(Feature::HearingProfile),
+            custom_eq: gate_by(model, why, OppoModel::has_custom_eq),
             gestures: OppoGestures::each(|_, gesture| match model {
                 None => error(why),
                 Some(m) => match gesture_gap(m, gesture) {
@@ -506,6 +591,8 @@ impl OppoReadings {
             high_res: Reading::Unsupported { reason: no() },
             dynamic_bass: Reading::Unsupported { reason: no() },
             auto_answer: Reading::Unsupported { reason: no() },
+            hearing_profile: Reading::Unsupported { reason: no() },
+            custom_eq: Reading::Unsupported { reason: no() },
             gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
         }
@@ -524,6 +611,7 @@ impl OppoReadings {
             Feature::HighRes => &self.high_res,
             Feature::DynamicBass => &self.dynamic_bass,
             Feature::AutoAnswer => &self.auto_answer,
+            Feature::HearingProfile => &self.hearing_profile,
         }
     }
 
@@ -539,6 +627,7 @@ impl OppoReadings {
             Feature::HighRes => &mut self.high_res,
             Feature::DynamicBass => &mut self.dynamic_bass,
             Feature::AutoAnswer => &mut self.auto_answer,
+            Feature::HearingProfile => &mut self.hearing_profile,
         }
     }
 
@@ -551,6 +640,8 @@ impl OppoReadings {
         for feature in Feature::ALL {
             stale(self.switch_mut(feature), since, end_writes);
         }
+        let curves = std::mem::replace(&mut self.custom_eq, Reading::Error(ReadError::LinkDropped));
+        self.custom_eq = curves.make_stale(since);
         self.gestures
             .each_mut(|_, _, reading| stale(reading, since, end_writes));
     }

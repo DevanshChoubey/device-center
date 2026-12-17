@@ -1694,24 +1694,124 @@ fn dc_status_shows_oppo_gestures() {
 /// to play/pause at 1 s (`0401 01 01 01 02 01`, PN-OPPO-248), acknowledged, and the table read back
 /// with it (synthetic values).
 fn air7_gesture_set(read_back_left_double: &str) -> String {
+    format!(
+        "{}1000 out aa 0c 00 00 01 04 0b 05 00 01 01 01 02 01\n\
+         1010 in aa 08 00 00 01 84 0b 01 00 00\n\
+         1020 out aa 07 00 00 08 01 0c 00 00\n\
+         1030 in aa 29 00 00 08 81 0c 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
+         01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08\n",
+        air7_with_bitmap()
+    )
+}
+
+/// The Air 7 fixture with the realme Buds Air7 Pro's captured handshake answer (hakimifr/realme-buds
+/// tests/test_real_capture.py:17-19, b8122f9), used for its bits 3 (gesture changes) and 34 (custom
+/// curves). With bit 34 the custom equalizer list is read after the gestures (`0122`, no payload,
+/// seq `0a`; derived-private: PN-OPPO-368, BudsLink opoBudsSocket.js:706-708, the Air 7's
+/// `customEqSupport` at RealmeBudsAir7.js:17). Its answer is synthetic in the layout of PN-OPPO-368:
+/// one preset, id 4, "C", not selected, `FA 06`, 62 Hz -6 and 16000 Hz +6.
+fn air7_with_bitmap() -> String {
     let handshake = "10 in aa 10 00 00 00 81 01 09 00 00 bf 4f 5a e6 65 dc 40 04";
-    let init: String = OPPO_AIR7
+    let custom = "180 out aa 07 00 00 22 01 0a 00 00\n\
+                  190 in aa 16 00 00 22 81 0a 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n";
+    OPPO_AIR7
         .lines()
         .map(|l| {
             if l.starts_with("10 in ") {
                 format!("{handshake}\n")
+            } else if l.starts_with("170 in ") {
+                format!("{l}\n{custom}")
             } else {
                 format!("{l}\n")
             }
         })
-        .collect();
-    format!(
-        "{init}1000 out aa 0c 00 00 01 04 0a 05 00 01 01 01 02 01\n\
-         1010 in aa 08 00 00 01 84 0a 01 00 00\n\
-         1020 out aa 07 00 00 08 01 0b 00 00\n\
-         1030 in aa 29 00 00 08 81 0b 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
-         01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08\n"
-    )
+        .collect()
+}
+
+// The custom equalizer list as the earbuds reported it: a count line and one line per preset, in
+// the earbuds' own steps with their range. The Air 7's hearing profile is not ported yet
+// (PN-OPPO-252, PN-OPPO-373).
+#[test]
+fn dc_status_shows_the_custom_equalizer_list() {
+    let env = Env::new();
+    let fixture = env.fixture("custom.txt", &air7_with_bitmap());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let line = |label: &str| {
+        text.lines()
+            .find(|l| l.trim_start().starts_with(label))
+            .unwrap_or_else(|| panic!("no {label} in {text}"))
+            .to_owned()
+    };
+    assert!(line("Custom EQ ").contains("1 custom preset"), "{text}");
+    assert!(
+        line("Custom EQ 4").contains("\"C\", steps -6 to 6: 62 Hz -6, 16000 Hz +6"),
+        "{text}"
+    );
+    assert!(
+        line("Hearing profile").contains("—  not ported yet"),
+        "{text}"
+    );
+}
+
+// A custom curve is refused before anything is sent, with the reason: no owner confirmation names
+// custom curves. The fixture has no SET for it.
+#[test]
+fn dc_set_oppo_eq_custom_is_refused_and_sends_nothing() {
+    let env = Env::new();
+    let fixture = env.fixture("custom.txt", &air7_with_bitmap());
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "eq-custom",
+        "4",
+        "-6",
+        "6",
+    ]);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("only reads them"), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
+    // A gain outside the range the earbuds reported is named as such.
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "eq-custom",
+        "4",
+        "-7",
+        "6",
+    ]);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("custom equalizer gain"), "{text}");
+}
+
+// The Air 7's owner line names a hearing profile (PN-OPPO-252) but its entry does not ask `0B`
+// (PN-OPPO-373): not ported yet, refused before anything is sent.
+#[test]
+fn dc_set_oppo_hearing_profile_is_refused_where_the_model_lacks_it() {
+    let env = Env::new();
+    let fixture = env.fixture("custom.txt", &air7_with_bitmap());
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "hearing-profile",
+        "on",
+    ]);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("not ported yet"), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
 }
 
 #[test]

@@ -317,9 +317,13 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         high_res,
         dynamic_bass,
         auto_answer,
+        hearing_profile,
+        custom_eq,
         gestures,
         product_id: _,
     } = r;
+    one(hearing_profile, reason);
+    one(custom_eq, reason);
     one(noise_control, reason);
     one(eq_preset, reason);
     one(bass_level, reason);

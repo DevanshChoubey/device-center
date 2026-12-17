@@ -17,6 +17,10 @@
 pub const GESTURES: u16 = 3;
 /// Bit 7: feature switch changes and reads (`0x0403`, `0x010D`).
 pub const SWITCH_SET: u16 = 7;
+/// Bit 34: custom equalizer curves, read and changed (`0x0122`, `0x0418`; derived-private:
+/// PN-OPPO-369). Also Omega-Destroyer/PairFree `docs/oneplus/PROTOCOL.md:117` (46e760b) and
+/// utkarshhxd/realme-buds-control `buds/protocol.py:115` (e095201).
+pub const CUSTOM_EQ: u16 = 34;
 /// Bit 38: the bass level (`0x0124`, `0x041B`).
 pub const BASS_LEVEL: u16 = 38;
 /// Bit 43: the earbuds make the 3D effect themselves (`0xEF03`, `0x041E`).

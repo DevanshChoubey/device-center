@@ -326,6 +326,8 @@ fn oppo_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&o.high_res)
         || waiting(&o.dynamic_bass)
         || waiting(&o.auto_answer)
+        || waiting(&o.hearing_profile)
+        || waiting(&o.custom_eq)
         || o.gestures.all().any(|(_, _, r)| waiting(r)))
 }
 
@@ -353,6 +355,7 @@ fn oppo_pending(s: &DeviceSnapshot) -> bool {
             || pending(&o.high_res)
             || pending(&o.dynamic_bass)
             || pending(&o.auto_answer)
+            || pending(&o.hearing_profile)
             || o.gestures.all().any(|(_, _, r)| pending(r))
     })
 }
@@ -518,6 +521,8 @@ mod tests {
             high_res: no(),
             dynamic_bass: no(),
             auto_answer: no(),
+            hearing_profile: no(),
+            custom_eq: no(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| {
                 read(WriteState::Confirmed(dc_api::oppo::GestureAction::None))
             }),

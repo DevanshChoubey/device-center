@@ -31,13 +31,16 @@ use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
 use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{FAMILY_LABEL, OppoModel};
+use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Identity, Session, Stop};
-use crate::oppo::{GestureGap, OppoReadings, OppoSetting, gesture_gap, gesture_request};
+use crate::oppo::{
+    CUSTOM_EQ_NOT_NAMED, CustomCurve, GestureGap, OppoReadings, OppoSetting, gesture_gap,
+    gesture_request,
+};
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -73,6 +76,7 @@ const NOISE_CONTROL: &str = "noise control";
 const EQUALIZER: &str = "equalizer";
 const BASS_LEVEL: &str = "bass level";
 const DYNAMIC_BASS: &str = "dynamic bass";
+const CUSTOM_EQ: &str = "custom equalizer";
 
 /// Why the hold of a model whose hold cycles noise control is not changed: which modes it cycles is
 /// another command, not sent.
@@ -165,6 +169,8 @@ fn allowed(
 /// - [`ApiError::StateUnknown`] when the reading (or dynamic bass, for the bass level) is stale
 ///   or has no value, or no gesture table read on this link names the gesture's buttons.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
+///
+/// A custom equalizer curve is always refused ([`custom_eq_refusal`]).
 pub(crate) fn request_for(
     setting: OppoSetting,
     model: &'static OppoModel,
@@ -247,6 +253,56 @@ pub(crate) fn request_for(
         OppoSetting::Gesture(side, gesture, action) => {
             gesture_for(model, current, link, table, (side, gesture, action))
         }
+        OppoSetting::CustomEq(curve) => Err(custom_eq_refusal(model, current, curve)),
+    }
+}
+
+/// Why a custom equalizer curve is not written, checked in this order: the model has no custom
+/// curves ([`ApiError::FeatureNotOnModel`]); no list was read on this link
+/// ([`ApiError::StateUnknown`]); the preset is not in the list, or the curve's band count is not
+/// the preset's, or a gain is outside the range the preset reported ([`ApiError::InvalidValue`]);
+/// else [`CUSTOM_EQ_NOT_NAMED`], as no curve is ever written. Nothing is sent.
+fn custom_eq_refusal(
+    model: &'static OppoModel,
+    current: &OppoReadings,
+    curve: CustomCurve,
+) -> ApiError {
+    if !model.has_custom_eq() {
+        return ApiError::FeatureNotOnModel {
+            feature: CUSTOM_EQ,
+            model: model.name,
+        };
+    }
+    let presets = match &current.custom_eq {
+        Reading::Value {
+            value,
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+        } => value,
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
+            return ApiError::StateUnknown { feature: CUSTOM_EQ };
+        }
+    };
+    let Some(preset) = presets.iter().find(|p| p.id == curve.preset()) else {
+        return ApiError::InvalidValue {
+            what: "custom equalizer preset",
+        };
+    };
+    if preset.bands.len() != curve.gains().len() {
+        return ApiError::InvalidValue {
+            what: "custom equalizer band count",
+        };
+    }
+    if curve
+        .gains()
+        .iter()
+        .any(|gain| !(preset.min..=preset.max).contains(gain))
+    {
+        return ApiError::InvalidValue {
+            what: "custom equalizer gain",
+        };
+    }
+    ApiError::NotSupported {
+        reason: CUSTOM_EQ_NOT_NAMED,
     }
 }
 
@@ -312,7 +368,8 @@ const fn refusal(setting: OppoSetting, status: u8) -> &'static str {
         | OppoSetting::EqPreset(_)
         | OppoSetting::BassLevel(_)
         | OppoSetting::Switch(..)
-        | OppoSetting::Gesture(..) => REFUSED,
+        | OppoSetting::Gesture(..)
+        | OppoSetting::CustomEq(_) => REFUSED,
     }
 }
 
@@ -322,8 +379,12 @@ fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Request {
         OppoSetting::NoiseControl(_) => Request::NoiseControl,
         OppoSetting::EqPreset(_) => Request::EqPreset,
         OppoSetting::BassLevel(_) => Request::BassLevel,
+        OppoSetting::Switch(Feature::HearingProfile, _) => {
+            Request::FeatureSwitches(&HEARING_PROFILE_QUERY)
+        }
         OppoSetting::Switch(..) => Request::FeatureSwitches(model.features),
         OppoSetting::Gesture(..) => Request::Gestures,
+        OppoSetting::CustomEq(_) => Request::CustomEqList,
     }
 }
 
@@ -394,6 +455,28 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
     }
 }
 
+/// The slot of a custom curve, which is never written ([`request_for`] refuses it first): it never
+/// starts, so nothing waits on it.
+struct NeverWritten;
+
+impl Slot for NeverWritten {
+    fn start(&mut self, _now: Timestamp) -> Result<(), ApiError> {
+        Err(ApiError::NotSupported {
+            reason: CUSTOM_EQ_NOT_NAMED,
+        })
+    }
+
+    fn is_pending(&self) -> bool {
+        false
+    }
+
+    fn is_confirmed(&self) -> bool {
+        false
+    }
+
+    fn end(&mut self, _reported: bool) {}
+}
+
 /// The reading `setting` writes.
 fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
     fn target<'a, T: Clone + PartialEq + 'a>(
@@ -415,6 +498,7 @@ fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
         OppoSetting::Gesture(side, gesture, action) => {
             target(o.gestures.get_mut(side, gesture), action, gesture.name())
         }
+        OppoSetting::CustomEq(_) => Box::new(NeverWritten),
     }
 }
 

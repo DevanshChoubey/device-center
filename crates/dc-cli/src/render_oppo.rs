@@ -1,7 +1,9 @@
 //! What `dcx` prints for OPPO-family readings: every value with its freshness, or a dash and the
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
-use dc_api::oppo::{AncLevel, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting, Side};
+use dc_api::oppo::{
+    AncLevel, CustomPreset, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting, Side,
+};
 use dc_core::{Freshness, Reading, WriteState};
 
 use crate::render::{reading, switch, write_state};
@@ -33,7 +35,25 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
         setting("High-res audio", switch_line(&o.high_res)),
         setting("Dynamic bass", switch_line(&o.dynamic_bass)),
         setting("Auto answer", switch_line(&o.auto_answer)),
+        setting("Hearing profile", switch_line(&o.hearing_profile)),
+        setting(
+            "Custom EQ",
+            reading(&o.custom_eq, |presets| custom_count(presets.len())),
+        ),
     ];
+    // One line per preset the earbuds reported, with the list's freshness.
+    if let Reading::Value { value, freshness } = &o.custom_eq {
+        for preset in value {
+            lines.push((
+                format!("Custom EQ {}", preset.id),
+                format!(
+                    "{}  {}",
+                    custom_preset(preset),
+                    crate::render::freshness(*freshness)
+                ),
+            ));
+        }
+    }
     for (side, gesture, r) in o.gestures.all() {
         let side = match side {
             Side::Left => "Left",
@@ -60,7 +80,43 @@ pub(crate) fn confirmed_value(
         OppoSetting::Gesture(side, gesture, _) => {
             confirmed(o.gestures.get(side, gesture), |v| v.name())
         }
+        // Never written: what the list says now.
+        OppoSetting::CustomEq(curve) => match &o.custom_eq {
+            Reading::Value { value, freshness } => value
+                .iter()
+                .find(|p| p.id == curve.preset())
+                .map(|p| (custom_preset(p), *freshness))
+                .ok_or_else(|| format!("no custom preset {}", curve.preset())),
+            Reading::Unsupported { reason } => Err(reason.clone()),
+            Reading::Error(_) => Err(reading(&o.custom_eq, |_| String::new())),
+        },
     }
+}
+
+fn custom_count(n: usize) -> String {
+    match n {
+        0 => "no custom preset".to_owned(),
+        1 => "1 custom preset".to_owned(),
+        n => format!("{n} custom presets"),
+    }
+}
+
+/// A custom preset as the earbuds reported it: name, whether it is selected, the range of a gain in
+/// the earbuds' own steps (not decibels: no source says one step is one decibel), and each band.
+fn custom_preset(p: &CustomPreset) -> String {
+    let bands: Vec<String> = p
+        .bands
+        .iter()
+        .map(|b| format!("{} Hz {:+}", b.hz, b.gain))
+        .collect();
+    let selected = if p.selected { ", selected" } else { "" };
+    format!(
+        "\"{}\"{selected}, steps {} to {}: {}",
+        p.name,
+        p.min,
+        p.max,
+        bands.join(", ")
+    )
 }
 
 fn noise_mode(m: NoiseMode) -> String {
@@ -119,6 +175,8 @@ mod tests {
             high_res: e(),
             dynamic_bass: e(),
             auto_answer: e(),
+            hearing_profile: e(),
+            custom_eq: e(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
         }
@@ -150,6 +208,8 @@ mod tests {
                 "High-res audio",
                 "Dynamic bass",
                 "Auto answer",
+                "Hearing profile",
+                "Custom EQ",
                 "Left single tap",
                 "Left double tap",
                 "Left triple tap",
@@ -163,6 +223,75 @@ mod tests {
         assert!(lines[0].1.starts_with("adaptive"), "{:?}", lines[0]);
         // an unread value is a dash and a reason, never a default
         assert!(lines[1].1.starts_with("—  "), "{:?}", lines[1]);
+    }
+
+    // The Custom1 list of derived-private: PN-OPPO-376 (one preset, id 4, `FA 06`, six bands), and
+    // a hearing profile reported off.
+    #[test]
+    fn custom_eq_and_hearing_lines_show_what_the_earbuds_reported() {
+        use dc_api::oppo::{CustomBand, CustomCurve};
+        let at = Freshness::Snapshot {
+            read_at: dc_core::Timestamp::from_millis(1),
+        };
+        let mut o = all_not_connected();
+        let band = |hz, gain| CustomBand { hz, gain };
+        o.custom_eq = Reading::Value {
+            value: vec![CustomPreset {
+                id: 4,
+                name: "Custom1".to_owned(),
+                selected: false,
+                min: -6,
+                max: 6,
+                bands: vec![
+                    band(62, -6),
+                    band(250, 0),
+                    band(1000, 2),
+                    band(4000, 0),
+                    band(8000, 0),
+                    band(16000, 6),
+                ],
+            }],
+            freshness: at,
+        };
+        o.hearing_profile = Reading::Value {
+            value: WriteState::Confirmed(false),
+            freshness: at,
+        };
+        let lines = lines(&o);
+        let line = |label: &str| lines.iter().find(|(l, _)| l == label).unwrap().1.clone();
+        assert!(line("Hearing profile").starts_with("Off  "), "{lines:?}");
+        assert!(
+            line("Custom EQ").starts_with("1 custom preset  "),
+            "{lines:?}"
+        );
+        assert!(
+            line("Custom EQ 4").starts_with(
+                "\"Custom1\", steps -6 to 6: 62 Hz -6, 250 Hz +0, 1000 Hz +2, 4000 Hz +0, \
+                 8000 Hz +0, 16000 Hz +6  read "
+            ),
+            "{lines:?}"
+        );
+        // `dcx set` of a curve shows the list as it is: nothing was written.
+        let curve = CustomCurve::new(4, &[0; 6]).unwrap();
+        let got = confirmed_value(&o, OppoSetting::CustomEq(curve));
+        assert!(
+            matches!(got, Ok((ref v, _)) if v.starts_with("\"Custom1\"")),
+            "{got:?}"
+        );
+        // Not read: a dash and the reason, never an empty list.
+        o.custom_eq = unsupported();
+        assert_eq!(
+            lines_of(&o, "Custom EQ"),
+            ["—  not in the model table".to_owned()]
+        );
+    }
+
+    fn lines_of(o: &OppoReadings, prefix: &str) -> Vec<String> {
+        lines(o)
+            .into_iter()
+            .filter(|(l, _)| l.starts_with(prefix))
+            .map(|(_, t)| t)
+            .collect()
     }
 
     // derived-private: PN-OPPO-249 (`11` is game mode; `04` has no known name outside the OnePlus
@@ -308,6 +437,8 @@ mod tests {
             high_res: unsupported(),
             dynamic_bass: unsupported(),
             auto_answer: unsupported(),
+            hearing_profile: unsupported(),
+            custom_eq: unsupported(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,
         });
