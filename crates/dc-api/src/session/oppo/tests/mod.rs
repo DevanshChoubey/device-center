@@ -34,6 +34,7 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 mod answers;
 mod confirm;
 mod nord;
+mod paced;
 mod reads;
 mod writes;
 
