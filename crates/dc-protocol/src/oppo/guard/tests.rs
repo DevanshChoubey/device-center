@@ -27,13 +27,13 @@ fn every_sent_id_has_a_second_source_that_agrees() {
 
 // Typed out, so a change to the lists cannot move with the test.
 #[test]
-fn only_thirteen_commands_pass_and_never_one_of_the_denylist() {
+fn only_fourteen_commands_pass_and_never_one_of_the_denylist() {
     let sent: Vec<u16> = SENT.iter().map(|s| s.command).collect();
     assert_eq!(
         sent,
         [
             0x0100, 0x0103, 0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x0403, 0x0404,
-            0x0406, 0x041B
+            0x0406, 0x041B, 0x8500
         ]
     );
     let payloads: [&[u8]; 6] = [&[], &[0], &[1], &[1, 1], &[1, 1, 1], &[3, 1, 2, 3]];
@@ -41,7 +41,7 @@ fn only_thirteen_commands_pass_and_never_one_of_the_denylist() {
         let passes = payloads.iter().any(|p| refusal(command, p).is_none());
         assert_eq!(
             passes,
-            sent.contains(&command) && ![0x0403, 0x041B].contains(&command)
+            sent.contains(&command) && ![0x0403, 0x041B, 0x8500].contains(&command)
         );
     }
     // ring, find, forget a paired device, delete an equalizer, spatial audio source, firmware
@@ -679,4 +679,23 @@ fn unconfirmed_rows_add_no_noise_payload() {
             assert!(confirmed.contains(&n.set), "{} {:?}", m.name, n.mode);
         }
     }
+}
+
+// The answer to the earbuds' time request (`0x8500`) is sent only with its captured shape: a zero
+// status and four bytes of time (hakimifr/realme-buds tests/test_real_capture.py:20, b8122f9;
+// derived-private: PN-OPPO-21). Its first source is the private notes: BudsLink never answers it.
+#[test]
+fn the_time_answer_passes_only_with_its_shape() {
+    assert!(refusal(0x8500, &[0x00, 0xBE, 0x6D, 0xEF, 0x6A]).is_none());
+    for payload in [
+        &[][..],
+        &[0x00],
+        &[0x00, 1, 2, 3],
+        &[0x01, 1, 2, 3, 4],
+        &[0x00, 1, 2, 3, 4, 5],
+    ] {
+        assert_eq!(refusal(0x8500, payload), Some(Refusal::Payload(0x8500)));
+    }
+    let answer = SENT.iter().find(|s| s.command == 0x8500).unwrap();
+    assert_eq!(answer.budslink, "PN-OPPO-21");
 }

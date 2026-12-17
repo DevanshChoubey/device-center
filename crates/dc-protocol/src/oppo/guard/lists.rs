@@ -1,7 +1,8 @@
 // derived-upstream (the BudsLink names): opoBudsConfig.js `Cmd` :19-101 and `FeatureId` :118-129, commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources are derived-doc: utkarshhxd/realme-buds-control
 // buds/protocol.py at e095201 and Omega-Destroyer/PairFree docs/oneplus/PROTOCOL.md and
-// data/oneplus/commands.json at 46e760b, read 2026-12-17 (facts only). The denylist is
+// data/oneplus/commands.json at 46e760b, and hakimifr/realme-buds tests/test_real_capture.py at
+// b8122f9 (a captured answer to the time request), read 2026-12-17 (facts only). The denylist is
 // derived-private: PN-OPPO-43. See docs/oppo-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -106,6 +107,18 @@ pub static SENT: &[Sent] = &[
         0x041B,
         "SET_BASS_ENGINE",
         rbc!("CMD_SET_BASS_ENGINE", 0x041B, "49"),
+    ),
+    // The answer to the earbuds' time request. BudsLink never sends it; first source
+    // derived-private: PN-OPPO-21. Second: a captured answer (Buds Air7 Pro, 2026-11-07).
+    sent(
+        0x8500,
+        "PN-OPPO-21",
+        Source::Command {
+            name: "OUR_TIME_ANSWER (captured)",
+            id: 0x8500,
+            url: "https://github.com/hakimifr/realme-buds/blob/b8122f9f32c717f2739778e74b9f0138812c3e71/tests/test_real_capture.py#L20",
+            date: "2026-12-17",
+        },
     ),
 ];
 

@@ -12,7 +12,10 @@
 //!
 //! Our deviations (rule A5 and friends), not upstream:
 //! - A reply is awaited for 5 s (upstream: 500 ms). Real earbuds took up to 3.6 s.
-//! - The earbuds' own requests, such as the time (`0x0500`), are not answered; upstream does not either.
+//! - The earbuds' time request (`0x0500`) is answered, at once and only when they send it, with the
+//!   session's clock in Unix seconds and the request's sequence number; upstream does not answer it.
+//!   Some firmwares reset the link without the answer (docs/oppo-id-audit.md). Their other
+//!   requests are not answered.
 //! - One request is in flight at a time. Frames waiting on the link are handled BEFORE the next
 //!   request goes out, so nothing that arrived earlier can be taken for its reply.
 //! - A reply counts only when its command and sequence number are those of the request in
@@ -39,7 +42,7 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
 use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
-use dc_protocol::oppo::messages::{Message, Request, decode};
+use dc_protocol::oppo::messages::{Message, Request, TIME_REQUEST, decode, time_answer};
 use dc_protocol::oppo::models::{OppoModel, model_by_product_id};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -527,8 +530,31 @@ impl Session {
         }
     }
 
+    /// The earbuds asked for the time: the answer goes out at once, with their sequence number. It is
+    /// not a request of ours, so nothing waits for a reply and the request in flight is untouched.
+    /// A clock outside what four bytes of Unix seconds hold gets no answer: no time is made up.
+    fn answer_time(&self, seq: u8) {
+        let seconds = self.clock.now().as_millis().div_euclid(1000);
+        let Ok(seconds) = u32::try_from(seconds) else {
+            debug!("time request not answered: the clock does not fit");
+            return;
+        };
+        match time_answer(seq, seconds) {
+            Ok(bytes) => {
+                if self.tx.try_send(bytes).is_err() {
+                    debug!("time request not answered: the link is busy or closed");
+                }
+            }
+            Err(error) => debug!(%error, "time request not answered"),
+        }
+    }
+
     /// A push: the earbuds report a value on their own.
     fn push(&mut self, frame: &Frame) {
+        if frame.command == TIME_REQUEST {
+            self.answer_time(frame.seq);
+            return;
+        }
         let now = self.clock.now();
         let model = self.model;
         match decode(frame) {

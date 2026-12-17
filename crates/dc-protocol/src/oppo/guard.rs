@@ -115,7 +115,9 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
     let known = match (command, payload) {
         (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x010F | 0x0124, [])
         | (0x010C, [0x01, 0x01])
-        | (0x0205, [0x03, 0x01, 0x02, 0x03]) => true,
+        | (0x0205, [0x03, 0x01, 0x02, 0x03])
+        // The answer to the earbuds' time request: a zero status and four bytes of time.
+        | (0x8500, [0x00, _, _, _, _]) => true,
         (0x010D, [count, ids @ ..]) => {
             usize::from(*count) == ids.len() && ids.iter().all(|id| Feature::from_id(*id).is_some())
         }

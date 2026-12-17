@@ -681,3 +681,49 @@ async fn noise_reply_with_an_unknown_action_is_invalid_value() {
         })
     );
 }
+
+/// The Air 7 exchange with the earbuds' time request arriving in the chunk of the handshake reply,
+/// as captured from a realme Buds Air7 Pro (hakimifr/realme-buds tests/test_real_capture.py:17-18,
+/// b8122f9: request `0x0500`, seq `1B`, payload `AC 01 00 00`), and the answer the session must
+/// write before its next request.
+fn air7_with_time_request(answer: &[u8]) -> String {
+    let reply = hex_of(&raw(0x8100, 1, &[0x00]));
+    let request = hex_of(&raw(0x0500, 0x1B, &[0xAC, 0x01, 0x00, 0x00]));
+    let mut out = String::new();
+    for line in Script::air7().text().lines() {
+        if line.ends_with(&format!("in {reply}")) {
+            let t = line.split(' ').next().unwrap();
+            let _ = writeln!(out, "{line} {request}");
+            let _ = writeln!(out, "{t} out {}", hex_of(answer));
+        } else {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    out
+}
+
+// The earbuds' time request is answered on this link, before the model is known: the answer
+// echoes the request's sequence number and carries a zero status and the time in Unix seconds,
+// little-endian (the captured answer `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`,
+// test_real_capture.py:20; derived-private: PN-OPPO-21). The time is the session's clock: this
+// test's clock starts at 0 ms, so 10 ms in, it is 0 s. Lockstep: no other frame goes out, and the
+// rest of the init is unchanged.
+#[tokio::test(start_paused = true)]
+async fn the_time_request_is_answered_with_the_clock() {
+    let answer = raw(0x8500, 0x1B, &[0x00, 0x00, 0x00, 0x00, 0x00]);
+    let mut h = start(&air7_with_time_request(&answer), None).await;
+    let s = h.init_done().await;
+    h.at(2000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert_eq!(s.model, Some("Buds Air 7"));
+}
+
+// Never unprompted: the plain Air 7 exchange has no time request, and nothing beyond its requests
+// goes out (the same lockstep check, kept here beside the answered case).
+#[tokio::test(start_paused = true)]
+async fn no_time_answer_goes_out_unasked() {
+    let mut h = start(&Script::air7().text(), None).await;
+    h.init_done().await;
+    h.at(2000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

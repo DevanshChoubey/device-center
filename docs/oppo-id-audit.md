@@ -4,7 +4,7 @@ Every command the OPPO-family port sends, checked against a second source: the n
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs` (`SENT`, `SWITCHES`, `NEVER_SENT`,
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
-**Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches, every
+**Result.** Fourteen commands are sent (thirteen requests and the answer to the earbuds' time request) and seven switches changed, all with a second source. Two switches, every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
 realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
@@ -45,6 +45,7 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `0404` | Change noise control | rbc L46 `CMD_SET_ANC` | `01 01`, then the bytes of a mode in the model table |
 | `0406` | Select an equalizer preset | rbc L47 `CMD_SET_EQ_PRESET` | 0 to 3 |
 | `041B` | Change the bass level | rbc L49 `CMD_SET_BASS_ENGINE` | `FB 05`, then -5 to 5 |
+| `8500` | Answer the earbuds' time request (`0500`) | hakimifr/realme-buds `tests/test_real_capture.py` L20, the answer captured from a Buds Air 7 Pro on 2026-11-07. First source: the private notes (PN-OPPO-21); BudsLink does not send it | `00`, then the time in Unix seconds, 4 bytes little-endian; the request's sequence number |
 
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
 `08` (L77), vocal enhancement `09` (L78), wind noise reduction `1A` (26, L83), spatial audio `1B` (27, L84) and
@@ -139,10 +140,15 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, the private protocol notes for something else (PN-OPPO-36) | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 
-Like BudsLink, the app does not answer the earbuds' own time request (`0500`). The only model seen to drop the
-connection over that is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3 to 5 s after connecting when no answer
-comes). Its row is now in the table, so until the app answers `0500` it is expected to connect and then drop. hakimifr's notes, from a Buds Air 7 Pro, say it
-must be answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
+Unlike BudsLink, the app answers the earbuds' own time request (`0500`) since 2026-12-17: at once, only when the
+earbuds send it on the link, whether or not the model is known yet, with `00` and the session's clock in Unix seconds
+(4 bytes, little-endian), under command `8500` and the request's sequence number. The shape is the answer captured
+from a Buds Air 7 Pro (hakimifr/realme-buds `tests/test_real_capture.py` L17-20, `--trace status` on 2026-11-07:
+request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00`, answer `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`, whose time is
+that day; the earbuds then answered the product id). A clock that does not fit 4 bytes gets no answer. The model seen
+to drop the connection without it is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3 to 5 s after connecting
+when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be answered or some firmwares drop the
+connection. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
 got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
 Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
 
@@ -334,7 +340,7 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
   is read only on every model anyway.
 - **Batteries:** left, right and case on all 13. The Air3i's owner says the case level shows 0 (PN-OPPO-83); a level
   of 0 is shown as not reported, not 0%.
-- **No `0500` answer** is known to be needed by any of these 13 (only the Nord Buds 3 Pro is reported to drop).
+- **The `0500` answer** is not known to be needed by any of these 13 (only the Nord Buds 3 Pro is reported to drop); it is sent to every model that asks.
 - **Left out on all 13:** as on the OnePlus rows.
 
 ## realme rows (derived-private)

@@ -632,3 +632,20 @@ fn nord_noise_reports_decode_to_modes() {
         })
     );
 }
+
+// observed by a third party: a realme Buds Air7 Pro asked for the time and the host answered, in
+// hakimifr/realme-buds tests/test_real_capture.py:17-20 (b8122f9), captured 2026-11-07 with
+// `--trace status`: the request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00`, the answer
+// `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A` (time 0x6AEF6DBE, 2026-11-07 18:28:14 UTC). The
+// answer echoes the request's sequence number. derived-private: PN-OPPO-21 (`00 <Unix seconds u32
+// LE>`).
+#[test]
+fn the_time_answer_is_the_captured_frame() {
+    assert_eq!(TIME_REQUEST, 0x0500);
+    assert_eq!(
+        time_answer(0x1B, 0x6AEF_6DBE).unwrap(),
+        [
+            0xAA, 0x0C, 0x00, 0x00, 0x00, 0x85, 0x1B, 0x05, 0x00, 0x00, 0xBE, 0x6D, 0xEF, 0x6A
+        ]
+    );
+}
