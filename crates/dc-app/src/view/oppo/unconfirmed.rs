@@ -6,8 +6,10 @@
 //!
 //! The tier is the model row's (`OppoModel::is_unconfirmed`, through `dc_api::oppo::model`).
 
-use dc_api::oppo::OppoModel;
+use dc_api::oppo::{OppoEqPreset, OppoModel};
 use dc_core::Reading;
+
+use super::{Control, Ctx, EQ_ROW, eq_label, unknown_preset_line};
 
 /// `r`, unless the model is unconfirmed and dc-api does not read the setting (`Unsupported`: not
 /// on the model, not ported yet, or no data for the model): only the rows the model reports are
@@ -27,6 +29,35 @@ pub(super) fn note(model: &OppoModel, brand: &str) -> String {
         "These settings are not confirmed on the {} yet, so Device Center only shows them. Change them in the {brand} app.",
         model.name
     )
+}
+
+/// The EQ preset row of the preset `shown`: its name, or a dash with why for a preset the page
+/// has no name for. A preset the model does not list has the mock's sentence
+/// (`oppo-eq-unknown`); a raw id is never the value.
+pub(super) fn eq_row(ctx: &Ctx<'_>, shown: OppoEqPreset) -> Control {
+    let line = match (shown, eq_label(shown)) {
+        (_, Some(label)) => {
+            return Control::ReadOnly {
+                title: EQ_ROW,
+                line: None,
+                value: label.to_owned(),
+            };
+        }
+        (OppoEqPreset::Unknown(id), None) => unknown_preset_line(id, ctx.brand),
+        // A named preset the page has no words for: what `ST_LINE` says of a value it cannot read.
+        (
+            OppoEqPreset::Balanced
+            | OppoEqPreset::DeepBass
+            | OppoEqPreset::Vocal
+            | OppoEqPreset::ClearBass
+            | OppoEqPreset::Bass,
+            None,
+        ) => format!("{} sent a value Device Center could not read.", ctx.name),
+    };
+    Control::Dash {
+        title: EQ_ROW,
+        line,
+    }
 }
 
 #[cfg(test)]

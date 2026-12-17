@@ -19,7 +19,7 @@ use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
-    model_by_product_id,
+    model_by_product_id, unconfirmed_models,
 };
 
 use crate::DeviceSnapshot;

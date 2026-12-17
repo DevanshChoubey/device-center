@@ -737,12 +737,14 @@ fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, note: String) -> Groups {
     });
     let mut sound: Vec<Control> = drawn
         .eq
-        .map(|eq| {
-            value_or_dash(
+        .map(|eq| match eq.value() {
+            // Never a raw preset id on the page of a model no owner has confirmed (G125).
+            Some(v) if ctx.model.is_unconfirmed() => unconfirmed::eq_row(ctx, *v.shown()),
+            Some(_) | None => value_or_dash(
                 EQ_ROW,
                 eq.value().map(|v| preset_words(*v.shown())),
                 no_value_line(s, eq),
-            )
+            ),
         })
         .into_iter()
         .collect();
@@ -1025,6 +1027,13 @@ fn levels(
     Levels { chips, enabled }
 }
 
+/// The line of a preset the model does not list (`oppo-eq-unknown`).
+fn unknown_preset_line(id: u8, brand: &str) -> String {
+    format!(
+        "The earbuds use preset {id}, which is not in this model's list (a custom EQ set in the {brand} app). No option is selected."
+    )
+}
+
 /// "Still on Balanced" words of a preset; a preset the model does not list by its id.
 fn preset_words(p: OppoEqPreset) -> String {
     match (eq_label(p), p) {
@@ -1069,9 +1078,7 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         })
         .collect();
     let unknown = match shown {
-        OppoEqPreset::Unknown(id) => Some(format!(
-            "The earbuds use preset {id}, which is not in this model's list (a custom EQ set in the {brand} app). No option is selected."
-        )),
+        OppoEqPreset::Unknown(id) => Some(unknown_preset_line(id, brand)),
         OppoEqPreset::Balanced
         | OppoEqPreset::DeepBass
         | OppoEqPreset::Vocal

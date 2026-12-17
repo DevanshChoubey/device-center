@@ -7,10 +7,12 @@
 
 use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, model_by_product_id,
+    unconfirmed_models,
 };
 use dc_api::{DeviceSnapshot, SettingsSupport};
 use dc_core::{DeviceClass, DeviceId, Freshness, LinkState, ReadError, Reading, WriteState};
 
+use crate::view::device::brand_label;
 use crate::view::fixtures::{at, live_at, now};
 use crate::view::oppo::{
     Control, EQ_SKELETON, Groups, Noise, OppoPage, SWITCH_SKELETON, Skeleton, has_page, page,
@@ -55,7 +57,11 @@ fn model(id: u32) -> &'static OppoModel {
 /// setting of its row (its first noise mode, its first preset, every switch off but dual
 /// connection), and every other setting `Unsupported` as dc-api words it.
 fn of(id: u32) -> DeviceSnapshot {
-    let m = model(id);
+    of_row(model(id))
+}
+
+/// As [`of`], for the row `m`.
+fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
     assert!(m.is_unconfirmed(), "{} is confirmed", m.name);
     let why = if m.has_no_data() {
         "no data for this model yet".to_owned()
@@ -374,4 +380,88 @@ fn stale_values_keep_the_footnote() {
     let g = groups(&p);
     assert_eq!(g.note, note("Enco Air3", "OPPO"));
     assert!(g.controls.contains(&value("Game mode", "Off")));
+}
+
+// One literal footnote per brand, as the mock words it (derived-doc: design/mock/index.html
+// `pageOppoMore`, readOnly "unconfirmed", approved 2026-12-17).
+#[test]
+fn the_footnote_of_each_brand_is_the_mocks() {
+    for (id, want) in [
+        (
+            BUDS_ACE3,
+            "These settings are not confirmed on the Buds Ace 3 yet, so Device Center only shows them. Change them in the OnePlus app.",
+        ),
+        (
+            ENCO_AIR3,
+            "These settings are not confirmed on the Enco Air3 yet, so Device Center only shows them. Change them in the OPPO app.",
+        ),
+        (
+            WIRELESS6_ANC,
+            "These settings are not confirmed on the Buds Wireless 6 ANC yet, so Device Center only shows them. Change them in the Realme app.",
+        ),
+        (
+            GOPODS,
+            "These settings are not confirmed on the GoPods yet, so Device Center only shows them. Change them in the DIZO app.",
+        ),
+    ] {
+        let p = page_of(&of(id));
+        assert_eq!(groups(&p).note, want);
+    }
+}
+
+// Every unconfirmed row: its brand is one of the four, its name does not start with its brand
+// word (any case), and its page's footnote is the mock's sentence with the name less the brand.
+#[test]
+fn every_unconfirmed_row_has_the_footnote() {
+    let mut rows = 0;
+    for m in unconfirmed_models() {
+        rows += 1;
+        let brand = brand_label(m.brand);
+        assert!(
+            ["OPPO", "OnePlus", "Realme", "DIZO"].contains(&brand),
+            "{} has brand {brand}",
+            m.name
+        );
+        let prefix = [brand, " "].concat().to_lowercase();
+        assert!(
+            !m.name.to_lowercase().starts_with(&prefix),
+            "{} starts with its brand",
+            m.name
+        );
+        let short = m
+            .name
+            .strip_prefix([brand, " "].concat().as_str())
+            .unwrap_or(m.name);
+        let want = [
+            "These settings are not confirmed on the ",
+            short,
+            " yet, so Device Center only shows them. Change them in the ",
+            brand,
+            " app.",
+        ]
+        .concat();
+        let s = of_row(m);
+        assert!(has_page(&s), "{}", m.name);
+        assert_eq!(groups(&page_of(&s)).note, want, "{}", m.name);
+    }
+    // derived-private: the unconfirmed tier has 83 rows (task brief, PN-OPPO-151 and the rows of
+    // dc-protocol's unconfirmed table)
+    assert_eq!(rows, 83);
+}
+
+// A preset the model does not list (`oppo-eq-unknown`): never a raw id as the value. The row has a
+// dash and the mock's sentence for that case.
+#[test]
+fn an_unlisted_preset_is_a_dash_with_the_mocks_sentence() {
+    let mut s = of(ENCO_AIR3);
+    readings(&mut s).eq_preset = live(OppoEqPreset::Unknown(5));
+    let p = page_of(&s);
+    assert_eq!(
+        groups(&p).sound.first(),
+        Some(&Control::Dash {
+            title: "EQ preset",
+            // derived-doc: design/mock/index.html `pageOppo` eqUnknown, NOTES.md `oppo-eq-unknown`
+            line: "The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OPPO app). No option is selected.".to_owned(),
+        })
+    );
 }
