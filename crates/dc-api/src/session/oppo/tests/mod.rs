@@ -31,6 +31,7 @@ use crate::session::sony_v1::SessionEnd;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod answers;
 mod confirm;
 mod nord;
 mod reads;
@@ -121,6 +122,9 @@ pub(super) struct Script {
     pub(super) steps: Vec<Step>,
     /// Frames the device pushes: time, bytes.
     pub(super) pushes: Vec<(u64, Vec<u8>)>,
+    /// Lines placed by hand: time, direction (0 out, 1 in), bytes. An `out` here is a frame the
+    /// session must send at that point of the exchange (an answer to the earbuds' own request).
+    pub(super) extra: Vec<(u64, u8, Vec<u8>)>,
     model: &'static str,
 }
 
@@ -165,6 +169,7 @@ impl Script {
                 step(0x0105, &[], &version),
             ],
             pushes: Vec::new(),
+            extra: Vec::new(),
             model,
         }
         .numbered()
@@ -279,6 +284,7 @@ impl Script {
         for (at, bytes) in &self.pushes {
             lines.push((*at, 1, bytes.clone()));
         }
+        lines.extend(self.extra.iter().cloned());
         lines.sort_by_key(|(t, dir, _)| (*t, *dir));
         let mut text = format!(
             "# provenance: derived-upstream\n# model: {}\n# address: 02:00:00:00:00:01\n# name: Studio Cans\n",

@@ -231,3 +231,86 @@ fn nord_writes_that_are_off() {
         .is_none()
     );
 }
+
+// The answers to the earbuds' own requests: their own path and list, one source each.
+#[test]
+fn answers_have_their_own_list_and_say_one_source() {
+    let listed: Vec<Option<u16>> = ANSWERED.iter().map(|a| a.command).collect();
+    assert_eq!(
+        listed,
+        [
+            Some(0x8500),
+            Some(0x850C),
+            Some(0x851C),
+            Some(0x851D),
+            Some(0x8204),
+            None
+        ]
+    );
+    for a in ANSWERED {
+        assert!(a.source.starts_with("derived-private: PN-OPPO-"));
+        assert!(a.second.is_none() && !a.what.is_empty());
+    }
+    // none of them is a request this app sends
+    for a in ANSWERED.iter().filter_map(|a| a.command) {
+        assert!(encode(a, 1, &[0x00]).is_err());
+    }
+}
+
+#[test]
+fn only_the_listed_answers_pass() {
+    let payloads: [&[u8]; 8] = [
+        &[0x00, 1, 2, 3, 4],
+        &[0x00, 0x01, 0x00],
+        &[0x00, 0x00, 0x00],
+        &[0x01],
+        &[0x00, 0xF2],
+        &[0x00, 0xF4],
+        &[0x01, 0xF4],
+        b"\x00\xf4{}",
+    ];
+    for command in 0..=u16::MAX {
+        let passes = payloads
+            .iter()
+            .any(|p| encode_answer(command, 1, p).is_ok());
+        let group = (command & 0x7FFF) >> 8;
+        let expected = command & 0x8000 != 0
+            && ([0x8500, 0x850C, 0x851C, 0x851D, 0x8204].contains(&command)
+                || ![0x01, 0x02, 0x03, 0x04, 0x05, 0x0F].contains(&group));
+        assert_eq!(passes, expected, "{command:#06x}");
+    }
+}
+
+#[test]
+fn an_answer_with_another_payload_is_refused() {
+    for (command, payload) in [
+        (0x8500, &[0x00, 1, 2, 3][..]),
+        (0x8500, &[0x01, 1, 2, 3, 4]),
+        (0x850C, &[0x00, 0x00, 0x00]),
+        (0x851C, &[0x00, 0x01, 0x00]),
+        (0x851D, &[0x00]),
+        (0x8204, &[0x00, 0xF3]),
+        (0x8204, &[0x01, 0xF2]),
+        (0x8204, b"\x00\xf4{\"cmd\":5}"),
+        (0x8204, b"\x00\xf4[1]"),
+        (0x8204, b"\x00\xf4{\"cmd\":\"x\""),
+        (0x8601, &[0x00]),
+        (0x8601, &[0x01, 0x00]),
+    ] {
+        assert_eq!(
+            encode_answer(command, 1, payload),
+            Err(Refusal::Payload(command)),
+            "{command:#06x} {payload:?}"
+        );
+    }
+    assert!(encode_answer(0x8204, 1, b"\x00\xf4{\"cmd\":\"log\"}").is_ok());
+    // a request, and a reply in a known group that is not on the list
+    assert_eq!(
+        encode_answer(0x0500, 1, &[0x00, 1, 2, 3, 4]),
+        Err(Refusal::NotListed(0x0500))
+    );
+    assert_eq!(
+        encode_answer(0x8106, 1, &[0x01]),
+        Err(Refusal::NotListed(0x8106))
+    );
+}

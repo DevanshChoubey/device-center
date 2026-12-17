@@ -93,11 +93,33 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, QuickBuds for something else | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 
-Like BudsLink, the app does not answer the earbuds' own time request (`0500`). The only model seen to drop the
-connection over that is the Nord Buds 3 Pro, which is not supported. hakimifr's notes, from a Buds Air 7 Pro, say it
-must be answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
-got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
-Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
+Unlike BudsLink, the app answers the earbuds' own requests (section "Answers" below). Buds Air 7 and Air 7 Pro do not
+answer `0205`, and the Air 7 Pro does not answer `0124`.
+
+## Answers
+
+Since 0.1.15 the app answers the requests the earbuds send on their own, on every model, at once and with the
+request's sequence number and bit 15 set on its command (`oppo/answer.rs`, `oppo/guard.rs` `encode_answer`, list
+`ANSWERED`). It answers nothing else, and never sends an answer unasked. The source is `derived-private: PN-OPPO-400`
+(the table), PN-OPPO-401 (what gets no answer), PN-OPPO-402 (why: a firmware that gets no time answer stops answering
+queries and resets the link) and PN-OPPO-403 (the `F4` rules).
+
+| From the earbuds | Answer | Second source |
+| :--- | :--- | :--- |
+| `0500` time | `00`, then the Unix time in seconds, u32 LE | One source |
+| `050C` app list | `00 01 00` | One source |
+| `051C` app capabilities | `00 00 00` | One source |
+| `051D` phone spatial mode | `01` | One source |
+| `0204 F2` connected devices | `00 F2` | One source |
+| `0204 F4` diagnostic JSON | `00 F4 {"cmd":"<its cmd>"}`; `00 F4 {}` for JSON with no top-level `cmd` string; `00 F4` when empty; `01 F4` when not JSON | One source |
+| A command outside groups `01`-`05` and `0F` | `01` | One source |
+
+"One source": the owner ruled on 2026-12-17 that these answers may go out without a second source (rule H2 relaxed
+for this hotfix). hakimifr/realme-buds (`b8122f9`, `realmebuds/protocol.py` :250-283) gives the same ids and payloads
+(its `F4` answer differs: `01 F4` when empty or when there is no `cmd`), but its `NOTICE.md` names the same source as
+its protocol knowledge, so it does not count as a second one. No other client in the second-source set answers them.
+BudsLink answers none. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85) got no answer on four connections
+and still answered reads.
 
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 

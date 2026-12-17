@@ -5,7 +5,7 @@
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{Feature, NeverSent, Off, Sent, Switch};
+use super::{Answered, Feature, NeverSent, Off, Sent, Switch};
 use crate::wire::Source;
 
 /// A row of the command or switch tables in the protocol notes of `QuickBuds`.
@@ -142,6 +142,36 @@ pub static SWITCHES: &[Switch] = &[
         Feature::DynamicBass,
         "DYNAMIC_BASS",
         second!("BassWave", 0x1D, "862"),
+    ),
+];
+
+const fn answered(command: Option<u16>, what: &'static str) -> Answered {
+    Answered {
+        command,
+        what,
+        source: "derived-private: PN-OPPO-400",
+        second: None,
+    }
+}
+
+/// Every answer we give to a request of the earbuds (`super::super::answer`). One source each: the
+/// clients in our second-source set that answer them take the table from the same source
+/// (`docs/oppo-id-audit.md`).
+pub static ANSWERED: &[Answered] = &[
+    answered(Some(0x8500), "the time"),
+    answered(
+        Some(0x850C),
+        "whether the app in front is on a list the earbuds hold",
+    ),
+    answered(Some(0x851C), "the app's capabilities"),
+    answered(Some(0x851D), "the phone's spatial audio mode"),
+    answered(
+        Some(0x8204),
+        "the connected-devices push (F2) and the diagnostic push (F4)",
+    ),
+    answered(
+        None,
+        "a command outside groups 01-05 and 0F (answered: unknown request)",
     ),
 ];
 

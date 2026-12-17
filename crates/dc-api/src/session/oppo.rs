@@ -12,7 +12,9 @@
 //!
 //! Our deviations (rule A5 and friends), not upstream:
 //! - A reply is awaited for 5 s (upstream: 500 ms). Real earbuds took up to 3.6 s.
-//! - The earbuds' own requests, such as the time (`0x0500`), are not answered; upstream does not either.
+//! - The earbuds' own requests, such as the time (`0x0500`), are answered at once with their sequence
+//!   number, on every model (derived-private: PN-OPPO-400 to PN-OPPO-402; upstream answers none). A
+//!   firmware that waits for the time answer stops answering queries without it.
 //! - One request is in flight at a time. Frames waiting on the link are handled BEFORE the next
 //!   request goes out, so nothing that arrived earlier can be taken for its reply.
 //! - A reply counts only when its command and sequence number are those of the request in
@@ -36,6 +38,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
+use dc_protocol::oppo::answer::answer;
 use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
 use dc_protocol::oppo::messages::{Message, Request, decode};
 use dc_protocol::oppo::models::{OppoModel, model_by_product_id};
@@ -463,6 +466,7 @@ impl Session {
 
     fn handle_frame(&mut self, frame: &Frame) {
         if frame.command & 0x8000 == 0 {
+            self.answer(frame);
             self.push(frame);
             return;
         }
@@ -503,6 +507,26 @@ impl Session {
                     self.state.send_modify(|s| fail(s, target, &why));
                 }
             }
+        }
+    }
+
+    /// A request of the earbuds gets its answer at once, ahead of any request of ours that follows
+    /// (derived-private: PN-OPPO-400, PN-OPPO-402). Only a frame the earbuds sent is answered.
+    fn answer(&mut self, frame: &Frame) {
+        let unix = u32::try_from(self.clock.now().as_millis().div_euclid(1000)).unwrap_or(0);
+        let Some(answer) = answer(frame, unix) else {
+            return;
+        };
+        match answer.encode() {
+            // The channel is bounded and the link task drains it; a full one drops this answer.
+            Ok(bytes) => match self.tx.try_send(bytes) {
+                Ok(()) => debug!(
+                    command = answer.command,
+                    "answered a request of the earbuds"
+                ),
+                Err(error) => debug!(command = answer.command, %error, "answer not sent"),
+            },
+            Err(error) => debug!(%error, "answer not sent"),
         }
     }
 
