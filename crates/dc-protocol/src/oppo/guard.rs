@@ -145,7 +145,9 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
         return Err(Refusal::NotListed(command));
     }
     let known = match (command, payload) {
-        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0122 | 0x0124, [])
+        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0112 | 0x0122 | 0x0124, [])
+        // Find my earbuds: start or stop, both buds; nothing else (no side byte exists).
+        | (0x0400, [0x00 | 0x01])
         | (0x010C, [0x01, 0x01])
         | (0x0205, [0x03, 0x01, 0x02, 0x03])
         // The answer to the earbuds' time request: a zero status and four bytes of time.

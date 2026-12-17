@@ -4,9 +4,9 @@ Every command the OPPO-family port sends, checked against a second source: the n
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs` (`SENT`, `SWITCHES`, `NEVER_SENT`,
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
-**Result.** Seventeen commands are sent (sixteen requests and the answer to the earbuds' time request), eight switches changed and eight gesture functions written, all with a second source. The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). Two switches, every
+**Result.** Nineteen commands are sent (eighteen requests and the answer to the earbuds' time request), nine switches changed and eight gesture functions written, all with a second source. The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). Two switches, every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
-realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Seventeen commands or ranges are never sent, and anything
+realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -40,8 +40,10 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `010C` | Read noise control | rbc L37 `CMD_ANC_STATE` | `01 01` |
 | `010D` | Read switches | rbc L38 `CMD_GET_FEATURE` | a count, then the switches of the model |
 | `010F` | Read the equalizer | rbc L39 `CMD_GET_EQ_PRESET` | none |
+| `0112` | Read the dual connection device list | PairFree `data/oneplus/commands.json` L36 `MULTI_CONNECT` (274); its layout PairFree `docs/oneplus/CATALOG_MAPPING.md` L49; rbc L113 (bit 29). BudsLink `GET_MULTI_CONNECT_INFO` (opoBudsConfig.js L81), first source with PN-OPPO-415. Off the denylist since Task 8: the scrubber masks every name and address in it, and no address is kept (section "Dual connection") | none |
 | `0122` | Read the custom equalizer presets | rbc L41 `CMD_GET_EQ_LIST`; PairFree `data/oneplus/commands.json` L30 `CUSTOM_EQ` (290). BudsLink `GET_ALL_EQ_INFO` (opoBudsConfig.js L44), first source with PN-OPPO-368 | none (section "Custom equalizer") |
 | `0124` | Read the bass level | rbc L42 `CMD_BASS_ENGINE` | none |
+| `0400` | Find my earbuds: start or stop | PairFree `data/oneplus/commands.json` L35 `FIND` (1024) and `docs/oneplus/PROTOCOL.md` L122 ("one boolean byte"); rbc L108 (bit 5). BudsLink `FIND_BUDS` (opoBudsConfig.js L55, `setFindBuds` opoBudsSocket.js L987-994), first source with PN-OPPO-420. Off the denylist since Task 8: sent only after a confirmation (rule A4; section "Find my earbuds") | `01` start or `00` stop, both buds; no side byte exists |
 | `0205` | Subscribe | PairFree `data/oneplus/commands.json` L46 `SET_EVENTS` (517) | `03 01 02 03` |
 | `0401` | Change a gesture | PairFree `data/oneplus/commands.json` L29 `SET_KEYS` (1025) | a count, then that many entries `<bud> <button> <gesture> <function>` that set one gesture of one bud (section "Gestures") |
 | `0403` | Change a switch | rbc L45 `CMD_SET_FEATURE` | the switch, then 0 or 1 |
@@ -51,7 +53,8 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `8500` | Answer the earbuds' time request (`0500`) | hakimifr/realme-buds `tests/test_real_capture.py` L20, the answer captured from a Buds Air 7 Pro on 2026-11-07. First source: the private notes (PN-OPPO-246); BudsLink does not send it | `00`, then the time in Unix seconds, 4 bytes little-endian; the request's sequence number |
 
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
-`08` (L77), vocal enhancement `09` (L78), the hearing profile `0B` (11, L79, "Hearing enhancement"; also PairFree
+`08` (L77), vocal enhancement `09` (L78), dual connection `11` (17, L80, "Dual device connect"; also PairFree
+`docs/oneplus/CATALOG_MAPPING.md` L43; BudsLink `DUAL_DEVICE`, since Task 8), the hearing profile `0B` (11, L79, "Hearing enhancement"; also PairFree
 `docs/oneplus/PROTOCOL.md` L201, "`0403` | `11, 1` the enhancement switch"; first source PN-OPPO-372, BudsLink has no
 `0B`), wind noise reduction `1A` (26, L83), spatial audio `1B` (27, L84) and dynamic bass `1D` (29, L85). The hearing
 profile is read with its own `010D 01 0B`, after the gestures (section "Hearing profile").
@@ -834,8 +837,8 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 | Command | Why |
 | :--- | :--- |
 | `0107`, `0300` to `03FF` | firmware update |
-| `0112`, `0117`, `0125` | return addresses and names of other devices, identifiers, an account key |
-| `0400` | rings the earbuds, which can hurt someone wearing them |
+| `0117`, `0125` | return identifiers, an account key |
+| `0413` | the phone's state, which the maker's app sends after the dual connection switch: only the private notes give its bytes (PN-OPPO-419), and their own code calls it "meaning unknown"; PairFree `docs/oneplus/CAPABILITIES.md` L34 names the command (bit 27), not its bytes. BudsLink switches dual connection without it |
 | `0405` | plays test sounds |
 | `040B`, `0429` | disconnect or unpair devices |
 | `040D`, `040E`, `0411`, `0412`, `0415` | scan the ears or change stored hearing data |

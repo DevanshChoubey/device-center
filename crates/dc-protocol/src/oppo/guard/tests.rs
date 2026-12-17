@@ -32,15 +32,18 @@ fn every_sent_id_has_a_second_source_that_agrees() {
 // (`0x0108`, `0x0401`) joined in their own change (rule H4). The custom equalizer list (`0x0122`, read
 // only: `0x0418` stays never sent) joined with the hearing profile switch, whose new `Feature` forces
 // an arm in every crate, so that change also carries their reads; `docs/oppo-id-audit.md` names the
-// sources.
+// sources. The dual connection list (`0x0112`) and find my earbuds (`0x0400`) left the denylist and
+// joined in their own change (Task 8, rule H4): the scrubber masks the list's names and addresses,
+// and find is sent only after a confirmation (rule A4). The phone-state frame the maker's app sends
+// after the dual connection switch (`0x0413`) has one source for its payload, so it is never sent.
 #[test]
-fn only_seventeen_commands_pass_and_never_one_of_the_denylist() {
+fn only_nineteen_commands_pass_and_never_one_of_the_denylist() {
     let sent: Vec<u16> = SENT.iter().map(|s| s.command).collect();
     assert_eq!(
         sent,
         [
-            0x0100, 0x0103, 0x0105, 0x0106, 0x0108, 0x010C, 0x010D, 0x010F, 0x0122, 0x0124, 0x0205,
-            0x0401, 0x0403, 0x0404, 0x0406, 0x041B, 0x8500
+            0x0100, 0x0103, 0x0105, 0x0106, 0x0108, 0x010C, 0x010D, 0x010F, 0x0112, 0x0122, 0x0124,
+            0x0205, 0x0400, 0x0401, 0x0403, 0x0404, 0x0406, 0x041B, 0x8500
         ]
     );
     let payloads: [&[u8]; 6] = [&[], &[0], &[1], &[1, 1], &[1, 1, 1], &[3, 1, 2, 3]];
@@ -51,8 +54,9 @@ fn only_seventeen_commands_pass_and_never_one_of_the_denylist() {
             sent.contains(&command) && ![0x0401, 0x0403, 0x041B, 0x8500].contains(&command)
         );
     }
-    // ring, find, forget a paired device, delete an equalizer, spatial audio source, firmware
-    for command in [0x0400, 0x040B, 0x0418, 0x041E, 0x0302, 0x0112] {
+    // forget a paired device, delete an equalizer, spatial audio source, firmware, the phone state
+    // after the dual connection switch, unpair through the device manager
+    for command in [0x040B, 0x0418, 0x041E, 0x0302, 0x0413, 0x0429] {
         assert!(matches!(
             refusal(command, &[1]),
             Some(Refusal::NeverSent(_))
@@ -60,14 +64,38 @@ fn only_seventeen_commands_pass_and_never_one_of_the_denylist() {
     }
 }
 
+// Find my earbuds goes out as `01` (start) or `00` (stop) alone: no side byte, as the private notes
+// (derived-private: PN-OPPO-420), Omega-Destroyer/PairFree `docs/oneplus/PROTOCOL.md:122` ("one
+// boolean byte", 46e760b) and BudsLink `setFindBuds` (opoBudsSocket.js:987-994) send it. The dual
+// connection list goes out with no payload (PN-OPPO-415; BudsLink `_getMultiConnectInfo` :996-998).
+#[test]
+fn find_and_the_dual_connection_list_pass_only_with_their_bytes() {
+    assert!(refusal(0x0400, &[0x01]).is_none());
+    assert!(refusal(0x0400, &[0x00]).is_none());
+    assert!(refusal(0x0112, &[]).is_none());
+    for (command, payload) in [
+        (0x0400, &[][..]),
+        (0x0400, &[0x02]),
+        (0x0400, &[0x01, 0x01]),
+        (0x0400, &[0x01, 0x02]),
+        (0x0112, &[0x00]),
+        (0x0112, &[0x02, 0x01]),
+    ] {
+        assert_eq!(refusal(command, payload), Some(Refusal::Payload(command)));
+    }
+}
+
 #[test]
 fn a_known_command_with_another_payload_is_refused() {
     for (command, payload) in [
-        // find my phone, power saving (restarts the earbuds), high-res audio, dual connection
+        // find my phone, power saving (restarts the earbuds), high-res audio (an accepted write
+        // restarts the link, derived-private: PN-OPPO-423); dual connection `11` passes since Task 8
+        // (its writes are still refused where `OFF` says so), but not with a value other than 0 or 1
         (0x0403, &[0x26, 1][..]),
         (0x0403, &[0x17, 1]),
         (0x0403, &[0x18, 1]),
-        (0x0403, &[0x11, 0]),
+        (0x0403, &[0x18, 0]),
+        (0x0403, &[0x11, 2]),
         (0x0403, &[0x06, 2]),
         // the press-and-hold list, and a mode no model has
         (0x0404, &[2, 1, 3]),
@@ -171,10 +199,13 @@ fn nord_requests_pass_with_their_bytes() {
         for (_, preset) in m.eq_presets {
             assert!(Request::SetEqPreset(*preset).encode(1).is_ok());
         }
-        // A switch that is read only on every model (`OFF`) is not on `SWITCHES` either.
+        // A switch that is read only on every model (`OFF`) is not on `SWITCHES` either: high-res
+        // audio. Dual connection joined `SWITCHES` in Task 8 (rule H4, second source
+        // realme-buds-control `buds/protocol.py:80`); `OFF` and the tiers still say where it is
+        // written.
         for f in m.features {
             let on = Request::SetFeatureSwitch(*f, true);
-            let everywhere_off = matches!(f, Feature::HighRes | Feature::DualConnection);
+            let everywhere_off = matches!(f, Feature::HighRes);
             assert_eq!(on.encode(1).is_ok(), !everywhere_off, "{f:?}");
         }
     }

@@ -96,6 +96,15 @@ pub static SENT: &[Sent] = &[
         rbc!("CMD_GET_FEATURE", 0x010D, "38"),
     ),
     sent(0x010F, "EQ", rbc!("CMD_GET_EQ_PRESET", 0x010F, "39")),
+    // The dual connection device list, read with no payload (BudsLink `GET_MULTI_CONNECT_INFO`,
+    // opoBudsConfig.js:81, `_getMultiConnectInfo` opoBudsSocket.js:996-998; derived-private:
+    // PN-OPPO-415). Its names and addresses are masked by the scrubber (`oppo/scrub.rs`) and no
+    // address is kept (`oppo/hosts.rs`). Also realme-buds-control `buds/protocol.py:113` (bit 29).
+    sent(
+        0x0112,
+        "GET_MULTI_CONNECT_INFO",
+        pairfree!("MULTI_CONNECT", 0x0112, "data/oneplus/commands.json", "36"),
+    ),
     // The custom equalizer list, read with no payload (BudsLink `getCustomEqInfo`,
     // opoBudsSocket.js:706-708; derived-private: PN-OPPO-368). Also PairFree
     // `data/oneplus/commands.json:30` (`CUSTOM_EQ`, 290).
@@ -113,6 +122,15 @@ pub static SENT: &[Sent] = &[
         0x0205,
         "REGISTER_NOTIFICATION",
         pairfree!("SET_EVENTS", 0x0205, "data/oneplus/commands.json", "46"),
+    ),
+    // Find my earbuds: `01` start, `00` stop, both buds, no side byte (BudsLink `FIND_BUDS`,
+    // opoBudsConfig.js:55, `setFindBuds` opoBudsSocket.js:987-994; derived-private: PN-OPPO-420).
+    // Sent only after a confirmation (rule A4). Also PairFree `docs/oneplus/PROTOCOL.md:122` ("one
+    // boolean byte") and realme-buds-control `buds/protocol.py:108` (bit 5).
+    sent(
+        0x0400,
+        "FIND_BUDS",
+        pairfree!("FIND", 0x0400, "data/oneplus/commands.json", "35"),
     ),
     // The gesture write (BudsLink `SET_KEY_FUNCTION`, opoBudsConfig.js:58): one gesture of one
     // bud (derived-private: PN-OPPO-248).
@@ -169,6 +187,13 @@ pub static SWITCHES: &[Switch] = &[
         Feature::VocalEnhancement,
         "VOLUME_ENHANCER",
         rbc!("FEATURES 9: Vocal enhance", 0x09, "78"),
+    ),
+    // Dual connection (BudsLink `DUAL_DEVICE`, opoBudsConfig.js:123). Also PairFree
+    // `docs/oneplus/CATALOG_MAPPING.md:43` ("17 dual connection") and :49.
+    switch(
+        Feature::DualConnection,
+        "DUAL_DEVICE",
+        rbc!("FEATURES 17: Dual device connect", 0x11, "80"),
     ),
     switch(
         Feature::WindNoise,
@@ -275,12 +300,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "belongs to firmware upgrade",
     ),
     never(
-        0x0112,
-        0x0112,
-        "Dual connection device list",
-        "returns addresses and names of the other paired devices",
-    ),
-    never(
         0x0117,
         0x0117,
         "Earphone identity",
@@ -288,12 +307,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     ),
     never(0x0125, 0x0125, "Account key", "returns an account key"),
     never(0x0300, 0x03FF, "Firmware upgrade", "replaces the firmware"),
-    never(
-        0x0400,
-        0x0400,
-        "Find my earbuds",
-        "rings the earbuds, which can hurt someone wearing them",
-    ),
     never(0x0405, 0x0405, "Fit test", "plays test sounds"),
     never(
         0x040B,
@@ -321,6 +334,16 @@ pub static NEVER_SENT: &[NeverSent] = &[
     ),
     // No owner line names custom curves (derived-private: PN-OPPO-374), and saving one also selects
     // it, which one source denies (docs/oppo-id-audit.md, "Custom equalizer").
+    // The phone's state, which the maker's app sends after the dual connection switch: only the
+    // private notes give its payload (derived-private: PN-OPPO-419; PairFree
+    // `docs/oneplus/CAPABILITIES.md:34` names the command, not its bytes), whose own code calls it
+    // "meaning unknown". BudsLink switches dual connection without it.
+    never(
+        0x0413,
+        0x0413,
+        "Phone state",
+        "only one source gives its bytes",
+    ),
     never(
         0x0418,
         0x0418,
