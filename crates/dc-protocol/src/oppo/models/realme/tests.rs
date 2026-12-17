@@ -400,3 +400,30 @@ fn only_the_t100_t110_and_t01_answer_with_their_own_seq() {
     assert_eq!(own, vec![T01, T100, T110]);
     assert!(model(0x06_1412).replies_with_own_seq());
 }
+
+// derived-private: the Buds Wireless 3 `050812` is a realme neckband whose entry has no `oneButton`
+// (PN-OPPO-147, PN-OPPO-100), so no private source gives its battery shape; its parts come from the
+// battery reply (PN-OPPO-241). BudsLink's `200005` row of the same name keeps its one battery
+// (derived-upstream: deviceConfigs/RealmeBudsWireless3.js `batteryLR: false`, c7d169b).
+#[test]
+fn the_wireless3_050812_takes_its_parts_from_the_reply() {
+    assert!(model(WIRELESS3).parts_from_reply());
+    assert!(!model(WIRELESS3_BUDSLINK).parts_from_reply());
+}
+
+// Every confirmed neckband (a `05xxxx` id, the family's neckband class, or "Wireless" in a realme
+// name) that its row draws as two buds and a case takes its parts from the reply instead: no source
+// gives such a row's shape (PN-OPPO-100). A confirmed row that is no neckband never does.
+#[test]
+fn every_confirmed_neckband_drawn_with_a_case_takes_its_parts_from_the_reply() {
+    for m in all_models().filter(|m| !m.is_unconfirmed()) {
+        let neckband =
+            m.product_id >> 16 == 0x05 || (m.brand == Brand::Realme && m.name.contains("Wireless"));
+        assert_eq!(
+            m.parts_from_reply(),
+            neckband && m.left_right_case,
+            "{}",
+            m.name
+        );
+    }
+}

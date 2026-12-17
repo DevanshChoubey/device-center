@@ -182,13 +182,14 @@ pub enum NoiseReport {
 
 /// The rows whose battery parts come from the battery reply ([`OppoModel::parts_from_reply`]),
 /// neckbands whose entries lack `oneButton` (derived-private: PN-OPPO-100): the confirmed `OnePlus`
-/// Bullets Wireless Z2 ANC and Z3 (PN-OPPO-54, PN-OPPO-55), and the unconfirmed `OnePlus` Bullets
+/// Bullets Wireless Z2 ANC and Z3 (PN-OPPO-54, PN-OPPO-55) and realme Buds Wireless 3 `050812`
+/// (PN-OPPO-147), and the unconfirmed `OnePlus` Bullets
 /// Wireless Z2, OPPO Enco Quiet, M31, M32 and M33, realme Buds Wireless 2S, 2, 2 Neo and Pro, and
 /// DIZO Wireless (PN-OPPO-156, PN-OPPO-172 to PN-OPPO-175, PN-OPPO-217, PN-OPPO-234 to
 /// PN-OPPO-236, PN-OPPO-238).
-const PARTS_FROM_REPLY: [u32; 12] = [
-    0x05_0C14, 0x05_1014, 0x05_0414, 0x05_0010, 0x05_0410, 0x05_0810, 0x05_0C10, 0x05_0412,
-    0xC1_E2B1, 0xC7_0A6D, 0xE3_009F, 0xC7_0A6E,
+const PARTS_FROM_REPLY: [u32; 13] = [
+    0x05_0C14, 0x05_1014, 0x05_0812, 0x05_0414, 0x05_0010, 0x05_0410, 0x05_0810, 0x05_0C10,
+    0x05_0412, 0xC1_E2B1, 0xC7_0A6D, 0xE3_009F, 0xC7_0A6E,
 ];
 
 /// One OPPO-family model.

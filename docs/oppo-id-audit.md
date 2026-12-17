@@ -370,7 +370,8 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
 - **Wear detection.** The T200's and the Buds Wireless 3's lines name it, but their entries have no `04`.
 - **Wind noise reduction on the Buds Wireless 3 `050812`** is left out: below firmware `1.1.0.100` the earbuds
   answer `1A=0` for any id (PN-OPPO-149), and the app does not gate a switch on the firmware.
-- **Batteries:** left, right and case on all 19: no entry has `oneButton` (PN-OPPO-100).
+- **Batteries:** left, right and case on 18: no entry has `oneButton` (PN-OPPO-100). The Buds Wireless 3 `050812`,
+  a neckband, takes its parts from the reply (below).
 - **Two ids.** The T100 is `060020` and `061412` (PN-OPPO-146); both find the one row.
 - **Own sequence numbers.** The T100 and T110 answer with their own sequence number, and the T01 is marked the same
   way (PN-OPPO-144, PN-OPPO-150). `OppoModel::replies_with_own_seq` names these three, and the session pairs their
@@ -382,7 +383,8 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
   exist to copy.
 - **Two Buds Wireless 3 rows.** The private notes' entry is `050812` (PN-OPPO-147); BudsLink's row is `200005`, which
   the notes do not list. They differ in switches, bass level and batteries, so each is its own row, and BudsLink's
-  row stays as it was (read only, one battery). A name two rows share finds neither (`model_by_label` returns
+  row stays as it was (read only, one battery). `050812` is a neckband without `oneButton`, so its battery parts come
+  from the reply (`OppoModel::parts_from_reply`, PN-OPPO-241), as on the Bullets rows. A name two rows share finds neither (`model_by_label` returns
   nothing); the snapshot keeps the row's product id (`OppoReadings::product_id`), and the model is found by it.
 - **Left out: the Cobble Speaker (`49074B`).** It is a speaker, and no source shows what its battery reports: its
   entry has no `oneButton`, which elsewhere means two buds and a case, and that would be false for a speaker. The
