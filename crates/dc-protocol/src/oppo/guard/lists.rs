@@ -369,14 +369,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "Golden Sound restore, personalised ANC test",
         "changes stored hearing data",
     ),
-    never(
-        0x0415,
-        0x0415,
-        "Golden Sound ear-scan data",
-        "changes stored hearing data",
-    ),
-    // No owner line names custom curves (derived-private: PN-OPPO-374), and saving one also selects
-    // it, which one source denies (docs/oppo-id-audit.md, "Custom equalizer").
     // The phone's state, which the maker's app sends after the dual connection switch: only the
     // private notes give its payload (derived-private: PN-OPPO-419; PairFree
     // `docs/oneplus/CAPABILITIES.md:34` names the command, not its bytes), whose own code calls it
@@ -387,6 +379,14 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "Phone state",
         "only one source gives its bytes",
     ),
+    never(
+        0x0415,
+        0x0415,
+        "Golden Sound ear-scan data",
+        "changes stored hearing data",
+    ),
+    // No owner line names custom curves (derived-private: PN-OPPO-374), and saving one also selects
+    // it, which one source denies (docs/oppo-id-audit.md, "Custom equalizer").
     never(
         0x0418,
         0x0418,

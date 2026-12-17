@@ -96,8 +96,6 @@ pub(crate) enum OppoChange {
         #[arg(allow_negative_numbers = true, required = true, num_args = 1..=MAX_CUSTOM_BANDS)]
         gains: Vec<i8>,
     },
-    /// What one gesture of one bud does. Only an action the model offers for that gesture is
-    /// sent; `dcx status` shows what each gesture does now.
     /// Find my earbuds: both earbuds play a tone (start, after a confirmation) or stop.
     Find {
         /// Start or stop.
@@ -106,6 +104,8 @@ pub(crate) enum OppoChange {
         #[arg(long, value_enum, default_value_t = PartArg::Both)]
         part: PartArg,
     },
+    /// What one gesture of one bud does. Only an action the model offers for that gesture is
+    /// sent; `dcx status` shows what each gesture does now.
     Gesture {
         /// The bud.
         side: SideArg,
@@ -350,6 +350,33 @@ impl ActionArg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Each subcommand's help is its own: find is not described as a gesture, and gesture keeps its
+    // text (the wording is this file's doc comments).
+    #[test]
+    fn find_and_gesture_have_their_own_help() {
+        use clap::CommandFactory as _;
+        let cli = crate::args::Cli::command();
+        let oppo = cli
+            .find_subcommand("set")
+            .and_then(|s| s.find_subcommand("oppo"))
+            .unwrap();
+        let about = |name: &str| {
+            oppo.find_subcommand(name)
+                .and_then(|c| c.get_about())
+                .map_or_else(String::new, ToString::to_string)
+        };
+        assert!(
+            about("find").starts_with("Find my earbuds"),
+            "{}",
+            about("find")
+        );
+        assert!(
+            about("gesture").starts_with("What one gesture"),
+            "{}",
+            about("gesture")
+        );
+    }
 
     #[test]
     fn noise_words_map_to_modes() {

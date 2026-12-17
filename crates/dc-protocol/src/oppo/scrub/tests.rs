@@ -112,6 +112,22 @@ fn keeps_battery_reply() {
     }
 }
 
+// Find my earbuds (Task 8): the start `0400 01` and a refused acknowledgement `8400 02` carry no
+// personal data and must replay as they were, never as a stop or a success (rule A1). Frames by
+// hand from PN-OPPO-420's layout (`0400`, one byte; ack status first); the statuses are synthetic.
+const FIND_START: &str = "aa 08 00 00 00 04 0c 01 00 01";
+const FIND_REFUSED: &str = "aa 08 00 00 00 84 0c 01 00 02";
+const FIND_ACK: &str = "aa 08 00 00 00 84 0c 01 00 00";
+
+#[test]
+fn find_frames_replay_as_they_were() {
+    for frame in [FIND_START, FIND_REFUSED, FIND_ACK] {
+        let out = scrub(frame);
+        assert_eq!(out.bytes, hex(frame), "{frame}");
+        assert_eq!((out.masked, out.unmasked), (0, 0), "{frame}");
+    }
+}
+
 #[test]
 fn masks_multi_connect_payload() {
     let out = scrub(MULTI);
