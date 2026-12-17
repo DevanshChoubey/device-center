@@ -24,6 +24,10 @@ on 2026-12-05. Only names, numbers and single captured frames were taken, no cod
 | OP22007/Sony-Sound-Studio | `c089ec8` | MIT | Bass level of the Buds 4. Since 2026-12-17, the reading order of the command bitmap and its bits 38, 47 and 49 (`src-tauri/src/oneplus.rs` L221-224, L259, L422, L1195) |
 | Logs in BudsLink issues 85, 94, 95 and 112, and the logs of PN-OPPO-24 | | | What real earbuds answer. In the BudsLink logs, BudsLink sent the requests |
 
+A candidate extra second source for `041B`, `0403`, `0404` and `0406`: Sony-Sound-Studio's `src-tauri/src/oneplus.rs`
+(`c089ec8`) also writes these commands. It is noted only: it is not read line by line yet, and nothing here cites it
+for them.
+
 ## Sent
 
 "Second source" is the file and line that gives the number, read 2026-12-17 (`oppo/guard/lists.rs` has the links):
@@ -123,7 +127,9 @@ Since 2026-12-17 (controller rulings of that day), three switches of some confir
 whose command bitmap was read (section "Command bitmap") and settles which way the earbuds take them
 (`BY_LINK` in `oppo/guard/lists.rs`, `guard::write_off_on_link`). The session keeps that link's bitmap and checks it
 before any byte; `dcx set` gets the reason. The app's page has no link state, so it keeps showing these switches read
-only, with the same wording as before (no interface or mock change).
+only, with the same wording as before (no interface or mock change). The reason the guard gives where no link is at
+hand (`guard::write_off`) says that `dcx` changes game mode and 3D audio once the link's capabilities settle them (Task
+9; it used to say the switch was not known at all). Neither `dcx` nor the app shows that string today.
 
 | Switch | Rows | Changed when the link's bitmap has | Refused, before any byte, with |
 | :--- | :--- | :--- | :--- |
@@ -197,6 +203,9 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Equalizer, Buds T01 | Its owner confirmation does not name it, and Balanced is its only preset with a name of ours (PN-OPPO-114, PN-OPPO-132) |
 | Noise control and 3D audio `1B`, Buds T500 | Its owner confirmation names neither (PN-OPPO-140) |
 
+`Target::Every` (the Buds Wireless 3 `200005` row of `OFF`) covers noise control too: since noise control has its own
+target (Task 2), a noise control change to these earbuds is refused like every other change.
+
 ## Where the app differs from BudsLink
 
 | Finding | What the app does |
@@ -217,7 +226,8 @@ request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00`, answer `AA 0C 00 00 00 85 1B 0
 that day; the shape also in PN-OPPO-246). A clock that does not fit 4 bytes gets no answer. The model seen
 to drop the connection without it is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3 to 5 s after connecting
 when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be answered or some firmwares drop the
-connection. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
+connection. That the earbuds take the answer is not separately captured: the only evidence is that the captured
+session sent it and stayed connected. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
 got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
 Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
 
@@ -265,9 +275,11 @@ that the model does not offer is still shown, as reported.
   ANC list only rows this app does not show.
 - **Old track bytes.** On the OnePlus Buds and Buds Z previous and next are `04` and `05` (PN-OPPO-249); both are
   unconfirmed, so this is only how their table reads.
-- **Switch device** (`0D`) is read and never written: BudsLink writes `0A` for it, and `0A` is the slide's switch track
-  (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27-29). Voice assistant is written as `03`, as captured (PN-OPPO-249)
-  and in the maker's table; BudsLink's `04` is a different function on Buds 4 (PN-OPPO-249).
+- **Voice assistant and switch device are read only** (section "Sent", "Disputed bytes"). Voice assistant reads as
+  `03` and is never written: the sources disagree on its byte (`03` as captured, PN-OPPO-249, and in the maker's
+  table; BudsLink writes `04`, a different function on Buds 4). A reported `0D` shows as an unnamed function, not as
+  switch device: the maker's table gives 13, another source marks `0D` a guess, and BudsLink writes `0A`, which is
+  the slide's switch track (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27-29).
 
 ### What confirms a change
 
@@ -278,7 +290,7 @@ read of `0108` shows what took (PN-OPPO-248). Nothing is written again. A table 
 session reads the table last in its init and on refresh, on every model with gestures (ours, not upstream's), except
 where the bitmap read on this link has bit 3 clear: there it is not asked for, and the gestures say the earbuds do not
 list them (fix round 1). A handshake answer with no bitmap byte for bit 3 is no answer about it, so the table is still
-read (pending the reviewer's word: the ruling names only "no bitmap"). The write gate is stricter on purpose: there the
+read. The write gate is stricter on purpose: there the
 same answer is bit 3 clear (`NO_GESTURE_SET`), so such a link reads its gestures and changes none; a model that ignores the read shows "no reply" on its gestures and the rest is published as usual. The write takes its
 buttons from that read, so with no table on the link (none read, a reply with no entry, or one that did not decode)
 no gesture is written.
@@ -355,9 +367,10 @@ switch query stays as it was (PN-OPPO-30, PN-OPPO-375). The hearing test and the
   (`NOT_CONFIRMED`), the Buds 4 (its line names no feature, PN-OPPO-257, as for gestures), and the rows whose line does
   not name it (`HEARING_NOT_NAMED`: OnePlus Buds Pro 2, Buds Pro 2R, OPPO Enco Air5 Pro, realme Buds Air 5 Pro;
 PN-OPPO-10, PN-OPPO-75, PN-OPPO-86, PN-OPPO-127, whose "feature switches" are read only for its other switches too).
-- **Disputed rows.** The realme Buds Air 7, T200, T500 Pro and Buds Wireless 3 owner lines name a hearing profile
-  (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148), but their entries do not ask `0B`, and the private notes say the
-  T500 Pro has none (PN-OPPO-372). This app has no other way to read it, so these rows read "not ported yet", neither
+- **Named but not read.** The realme Buds Air 7, T200, T500 Pro and Buds Wireless 3 owner lines name a hearing
+  profile (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148), but their entries do not ask `0B`, so nothing says how
+  their earbuds report it. For the T500 Pro the private notes go further: realme's app lists no hearing profile for
+  it, and its earbuds do not answer the hearing test's tones (PN-OPPO-372). This app has no other way to read it, so these rows read "not ported yet", neither
   a value nor "not on" (`oppo/models/not_ported.rs`). BudsLink's Buds Wireless 3 row `200005` has no `0B` and no
   owner line of its own, so it reads "not on".
 - **What confirms a change.** Its own read after the write showing the asked value, as for every switch (section "What
@@ -703,6 +716,10 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
 - **Left out: the Cobble Speaker (`49074B`).** It is a speaker, and no source shows what its battery reports: its
   entry has no `oneButton`, which elsewhere means two buds and a case, and that would be false for a speaker. The
   session also names every model of this family as earbuds. Controller ruling, 2026-12-17.
+- **Buds Air 8 `066812` keeps BudsLink's row.** The private notes' entry for it also lists voice boost (`voiceBoost`,
+  `09`) and `bassBands` 3 (dynamic sound, `1D`), which BudsLink's row does not have (PN-OPPO-424). The row shipped as
+  BudsLink's, so the two switches are not read on it (controller ruling, Task 4b); a model may have switches its row
+  leaves out.
 - **Left out on all 19:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
   bass bands, virtual bass (`36`), codecs, and auto answer and volume enhancer, which the buds do not report
   (PN-OPPO-145). The dual connection device list and find my earbuds came with Task 8 (sections "Dual connection"
@@ -755,7 +772,10 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   | DIZO Wireless | `C70A6E` | PN-OPPO-238 |
 
   Neckband here means a `05xxxx` id (the family's neckband class: every confirmed `05xxxx` row is one) or "Wireless"
-  in a realme or DIZO name. The table test checks that rule against the typed entries.
+  in a realme or DIZO name. The table test checks that rule against the typed entries. That rule lives only in the
+  test: the session takes parts from the reply on the 13 ids of `PARTS_FROM_REPLY` (`oppo/models.rs`) and on no
+  other row. A one-battery row shows the first part a reply names as its battery, so a reply with only the case would
+  show the case's level as "Battery"; no row of the table is known to send one.
 - **No own sequence numbers.** No entry here has `seqless` (PN-OPPO-144).
 - **No data.** A row with nothing to read but the battery (`OppoModel::has_no_data`: no switch, noise mode or preset
   of ours, no unported equalizer) reads the battery only and asks for nothing else. Every setting reads "no data for

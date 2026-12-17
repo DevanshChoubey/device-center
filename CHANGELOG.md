@@ -3,6 +3,44 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Many more OPPO, OnePlus and Realme earbuds are recognised, and DIZO earbuds too: every model is
+  listed in `docs/devices.md`. A model is either confirmed (an owner reported its settings
+  working) or not. On a confirmed model `dcx` changes the settings that report names, and reads
+  the rest; a model that is not confirmed is read and never changed, and the app shows its values
+  with a note saying so. Not checked on a real device.
+- `dcx` reads and changes more settings on the confirmed models, each only where the model's owner
+  names it and the earbuds list the command in the capabilities they report when they connect:
+  game mode and 3D audio on more models, the gestures of each earbud (voice assistant is read
+  only), the hearing profile switch, and dual connection. It also reads the custom equalizer
+  presets the earbuds keep (never changed) and the devices the earbuds hold for dual connection.
+  Changing dual connection can disconnect your other device; the app's page still shows it read
+  only.
+- `dcx set <device> oppo find start` makes both earbuds play a tone, after it names the device,
+  model and effect and you confirm; `find stop` stops it. One earbud cannot ring alone: the
+  earbuds have no such command.
+- After 3D audio is changed, high-res audio is read back and shown as the earbuds report it.
+  High-res audio itself stays read only: an accepted change restarts the connection, so nothing
+  could confirm it.
+- The earbuds' own time request is answered. Some models dropped the connection a few seconds
+  after connecting without it.
+
+### Changed
+
+- An OPPO-family device whose model is not known yet is called "OPPO, OnePlus, Realme or DIZO
+  earbuds".
+- The Realme Buds T100, T110 and T01 are read about 5.5 s after they connect: their first replies
+  do not carry the request's number, so they wait until the model is known.
+
+### Fixed
+
+- `dcx record`: a recorded gesture change, its answer and the gesture table were zeroed, so a
+  replay read the wrong gestures and a refused change as a success. They are now kept as sent;
+  they hold no address or name.
+
 ## 0.1.14
 
 ### Added

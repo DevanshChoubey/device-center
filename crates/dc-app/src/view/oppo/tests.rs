@@ -891,3 +891,49 @@ fn the_buds_wireless_3_page_has_values_only() {
     assert_eq!(g.controls, [value("Game mode", "Off")]);
     assert_eq!(g.note, W3_NOTE);
 }
+
+/// The rows of `docs/devices.md` for the family's brands: brand, model cell, and the last cell.
+fn devices_md_rows() -> Vec<(Brand, &'static str, &'static str)> {
+    const DEVICES: &str = include_str!("../../../../../docs/devices.md");
+    DEVICES
+        .lines()
+        .filter_map(|l| {
+            let cells: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
+            let brand = match *cells.get(1)? {
+                "OnePlus" => Brand::OnePlus,
+                "OPPO" => Brand::Oppo,
+                "Realme" => Brand::Realme,
+                "DIZO" => Brand::Dizo,
+                _ => return None,
+            };
+            Some((brand, *cells.get(2)?, *cells.last()?))
+        })
+        .collect()
+}
+
+// Each row of `docs/devices.md` says where the model's settings are as this page draws them: a
+// confirmed model the page covers has them in the app (G105, or read only there when it changes
+// none), any other confirmed model points at `dcx`, and every unconfirmed model has its values
+// page (G125). Which rows change something is checked in dc-api (`tests/oppo_docs.rs`).
+#[test]
+fn devices_md_says_which_models_have_their_settings_in_the_app() {
+    let rows = devices_md_rows();
+    assert_ne!(rows.len(), 0);
+    for (brand, cell, note) in rows {
+        // A model cell gives the product id (`` (`200005`) ``) where two rows share the name.
+        let model = match cell.split_once(" (`") {
+            Some((_, id)) => model_by_product_id(
+                u32::from_str_radix(id.trim_end_matches("`)"), 16).expect("a hex id"),
+            ),
+            None => model_by_label(brand, cell),
+        }
+        .unwrap_or_else(|| panic!("{cell} is not in the table"));
+        assert_eq!(model.brand, brand, "{cell}");
+        let in_app = note.contains("settings in the app (G105)")
+            || note.contains("the app and `dcx` read its");
+        let not_in_app = note.ends_with("not in the app");
+        assert_ne!(in_app, not_in_app, "{cell}: {note}");
+        let drawn = model.is_unconfirmed() || page_covers(model, brand_label(model.brand));
+        assert_eq!(in_app, drawn, "{cell}: {note}");
+    }
+}

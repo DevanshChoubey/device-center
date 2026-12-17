@@ -1,7 +1,7 @@
 # Brands
 
 This file lists every brand device-center supports or plans to support, with its status and
-roadmap. It is as of 2026-12-05.
+roadmap. It is as of 2026-12-17.
 
 How it relates to [devices.md](devices.md):
 
@@ -41,8 +41,9 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Bose | Supported (Untested) | BudsLink `boseBuds/` at `c7d169b` | RFCOMM (serial UUID) | M6 (5th) | 7 models, [devices.md](devices.md). **Settings in `dcx`:** QuietComfort Ultra Earbuds, QuietComfort 35, QuietComfort 35 II. **Battery, firmware and what else they report, no settings:** QuietComfort Earbuds II, QuietComfort Ultra Earbuds (2nd Gen), QuietComfort Ultra Headphones and (2nd Gen). Ids and layouts: [bose-id-audit.md](bose-id-audit.md). Nothing is tested on Bose hardware |
 | Google Fast Pair (cross-brand) | Supported (Untested) | BudsLink `gfps/` at `c7d169b` | RFCOMM (Fast Pair message stream UUID) | M6 (rest); plan `2026-11-30-brand-gfps` | No model list; matched by service UUID. Any device advertising the Fast Pair message stream that no brand module claims: battery, noise control, firmware and model ID in `dcx`, as far as the device reports them; the app lists battery and link only. Several devices report no noise control, and only Pixel Buds were seen answering it: [gfps-id-audit.md](gfps-id-audit.md). Not tested on hardware. Pixel Buds are excluded (they get their own module) |
 | Google Pixel Buds | Supported (Untested) | BudsLink `googleBuds/` at `c7d169b` | RFCOMM (Maestro service UUID) | M6 (rest) | One entry, Pixel Buds, matched by the Maestro UUID; settings in `dcx` only. Listed in the app with battery. Captures exist for the Pro and the Pro 2 only (`pixel-id-audit.md`) |
-| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/`; private protocol notes (owner-held) for the Nord Buds 4 and 4 Pro | RFCOMM (vendor service UUID) | M6 (rest) | 3 OnePlus models: Buds 4 (BudsLink), Nord Buds 4 and Nord Buds 4 Pro (private protocol notes: noise control, equalizer preset, in-ear detection, spatial audio and dynamic bass change; dual connection, high-res audio on the Pro and dynamic bass on the Nord Buds 4 are read only; no game mode or bass level). No OPPO model yet. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
-| Realme | Supported (Untested) | upstream `opoBuds/` | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 5 models: Buds Air 7, Air 7 Pro, Air 8, Wireless 3 (read only), Wireless 5 ANC. Settings in `dcx` only, [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
+| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` (the OnePlus Buds 4); private protocol notes (owner-held) for the others | RFCOMM (vendor service UUID) | M6 (rest) | 90 models: OnePlus 32 (18 confirmed, 14 unconfirmed), OPPO 58 (13 confirmed, 45 unconfirmed). **Confirmed** (an owner reported the model's settings working): `dcx` changes the settings that report names, some only where the earbuds list the command in the capabilities they report on the connection; the rest are read. Read only although confirmed: OPPO Enco Buds. **Unconfirmed**: recognised and read, never changed. The app has the settings page of some confirmed models (G105) and a values-only page for every unconfirmed one (G125); the others point at `dcx`. Per model: [devices.md](devices.md); per setting: [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
+| Realme | Supported (Untested) | upstream `opoBuds/`; private protocol notes (owner-held) for the others | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 45 models: 24 confirmed, 21 unconfirmed, as for OPPO and OnePlus. Read only although confirmed: Buds Wireless 3 (`200005`), Buds Air 3 Neo, Buds T200 Lite. Per model: [devices.md](devices.md); per setting: [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
+| DIZO | Supported (Untested) | private protocol notes (owner-held) | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 3 models, none confirmed: their entries carry no settings, so the app and `dcx` read the battery only. Per model: [devices.md](devices.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models: battery and firmware; six read settings; the Redmi Buds 6 Play changes its equalizer preset, low latency and gestures, in `dcx` only, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
 | Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | 6 of 8 models: battery; the Momentum 4 Wireless reads noise cancelling, adaptive and anti-wind and changes the first two, in `dcx` only, [sennheiser-id-audit.md](sennheiser-id-audit.md); HDB 630 and Momentum Wireless 5 have one source and are left out; not tested on hardware |
 | Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read, and changed in `dcx` only) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
@@ -165,15 +166,20 @@ Three pairs of files differ only in letter case (`NothingEara`/`NothingEarA`,
 </details>
 
 <details>
-<summary>OPPO, OnePlus and Realme (<code>opoBuds/</code>, 6; private protocol notes, 2)</summary>
+<summary>OPPO, OnePlus, Realme and DIZO (<code>opoBuds/</code>, 6; private protocol notes, 132)</summary>
 
-- OnePlus Buds 4
-- OnePlus Nord Buds 4, OnePlus Nord Buds 4 Pro (from private protocol notes, owner-held)
-- Realme Buds Air 7, Realme Buds Air 7 Pro, Realme Buds Air 8
-- Realme Buds Wireless 3, Realme Buds Wireless 5 ANC
+- OnePlus, confirmed (18): Buds 4, Nord Buds 4 Pro, Nord Buds 4, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Buds Pro 4, Buds Pro 2R, Buds Z2, BulletsWireless Z2 ANC, Bullets Wireless Z3, Nord Buds 2, Nord Buds 2r, Nord Buds 3r
+- OnePlus, unconfirmed (14): Bullets Wireless Z2, Buds, Buds Z, Buds Pro, Nord Buds, Buds N, Nord Buds CE, Buds Pro 2（轻享版）, Buds V, Buds Ace 2, Open Buds, Buds 3V, Buds Ace 3, Flow Buds
+- OPPO, confirmed (13): Enco Air2 Pro, Enco Air3i, Enco Air3 Pro, Enco Air5, Enco Air5 Pro, Enco Buds, Enco Buds2, Enco Buds2 Pro, Enco Buds3 Pro, Enco Free2, Enco Free3, Enco X4, Enco X
+- OPPO, unconfirmed (45): Enco Quiet, Enco M31, Enco M32, Enco M33, Enco Free, O-Free, Enco W31, Enco W51, Enco W11, Enco Air, Enco Play, Enco Air Lite, Enco W31 Lite, Enco R, Enco Air2, Enco X2, Enco Free2i, Enco Air2i, Enco Air3, Enco R Pro, Enco R2, Enco X3i, Enco Air2（新声版）, Enco X3, Enco Air3s, Enco Air4 Pro, Enco R3, Enco Air 3i, Enco Free4, Enco Air4, Enco Air4i, Enco R3 Pro, Enco Buds3 Pro+, Enco Buds3, Enco R4, Enco Air4（新声版）, Enco R5, Enco Clip, Enco X3s, Enco Free4（丹拿版）, Enco Air5s, Enco Clip2, Enco Air5s（星光版）, Enco Air4s, Enco Buds3s
+- Realme, confirmed (24): Buds Air 7, Buds Air 7 Pro, Buds Air 8, Buds Wireless 3 (`200005`), Buds Wireless 5 ANC, Buds Air 3 Neo, Buds Air 3S, Buds Air 5, Buds Air 5 Pro, Buds Air6, Buds Air6 Pro, Buds Air8 Pro, Buds Clip, Buds T01, Buds T100, Buds T110, Buds T200, Buds T200x, Buds T200 Lite, Buds T300, Buds T310, Buds T500, Buds T500 Pro, Buds Wireless 3 (`050812`)
+- Realme, unconfirmed (21): Buds Wireless 2S, Buds Wireless 3 Neo, Buds Wireless 6 Neo, Buds Wireless 6, Buds Wireless 6 ANC, Buds Air 3, Buds Q2s, Buds N1 Pro, Buds N1, TechLife Buds, Buds T500 Pro Harry Potter Edition, TechLife Buds T500 Pro, Buds Air 2 Neo, Buds Air, Buds Q2, Buds Air Pro, Buds Air 2, Buds Wireless 2, Buds Wireless 2 Neo, Buds Wireless Pro, Buds Air Neo
+- DIZO, unconfirmed (3): Wireless, GoPods D, GoPods
 
-Upstream has no OPPO-named model. The family name `opoBuds` and the README disclaimer name OPPO.
-The private protocol notes list 143 entries of the family; only these two are taken so far.
+From `opoBuds/`: OnePlus Buds 4, and Realme Buds Air 7, Buds Air 7 Pro, Buds Air 8, Buds Wireless 3
+(`200005`) and Buds Wireless 5 ANC. Upstream has no OPPO-named model; the family name `opoBuds` and
+the README disclaimer name OPPO. The others come from the private protocol notes (owner-held), which
+also list speakers: they are left out, as no source gives their battery parts.
 
 </details>
 
