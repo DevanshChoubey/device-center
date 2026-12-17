@@ -389,3 +389,14 @@ fn the_two_wireless3_ids_are_two_rows_and_the_name_finds_neither() {
         2
     );
 }
+
+// derived-private: PN-OPPO-144 (`seqless` on the T100's two ids, the T110 and the T01), PN-OPPO-150.
+#[test]
+fn only_the_t100_t110_and_t01_answer_with_their_own_seq() {
+    let own: Vec<u32> = all_models()
+        .filter(|m| m.replies_with_own_seq())
+        .map(|m| m.product_id)
+        .collect();
+    assert_eq!(own, vec![T01, T100, T110]);
+    assert!(model(0x06_1412).replies_with_own_seq());
+}

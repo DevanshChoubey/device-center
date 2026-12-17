@@ -466,8 +466,11 @@ impl Session {
             self.push(frame);
             return;
         }
+        let own_seq = self.replies_with_own_seq(frame);
         let target = match self.awaiting.as_mut() {
-            Some(a) if !a.answered && a.command == frame.command && a.seq == frame.seq => {
+            Some(a)
+                if !a.answered && a.command == frame.command && (a.seq == frame.seq || own_seq) =>
+            {
                 a.answered = true;
                 a.target
             }
@@ -482,6 +485,22 @@ impl Session {
             }
         };
         self.reply(frame, target);
+    }
+
+    /// The earbuds answer with their own sequence number (the realme Buds T100, T110 and T01), so
+    /// `frame` is paired with the request in flight by its command alone: the model says so, or,
+    /// before it is known, the product id in `frame` names such a model. Every other model's reply
+    /// must carry the request's number (derived-private: PN-OPPO-144, PN-OPPO-150; a public client
+    /// pairs by command: realme-buds-control, MIT, e0952011a13e, buds/device.py:190).
+    fn replies_with_own_seq(&self, frame: &Frame) -> bool {
+        match self.model {
+            Some(model) => model.replies_with_own_seq(),
+            None => matches!(
+                decode(frame),
+                Ok(Message::ProductId { id })
+                    if model_by_product_id(id).is_some_and(OppoModel::replies_with_own_seq)
+            ),
+        }
     }
 
     /// The reply to the request in flight.

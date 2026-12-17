@@ -203,3 +203,145 @@ async fn wireless3_050812_is_its_own_row_and_takes_a_write() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// The realme Buds T100, T110 and T01 answer with their own sequence number, not ours, and send `04` in
+// the control byte (derived-private: PN-OPPO-144, PN-OPPO-150: a capture-backed note; no byte of a
+// capture is in the notes, so the frames are laid out from that description). Pairing a reply by its
+// command alone is what a public client does for every model (realme-buds-control, MIT,
+// e0952011a13e, buds/device.py:190); this app does it only for these three models.
+impl Script {
+    /// A Buds T110 (`062812`, reply `00 12 28 06`): battery, then the switch `06` (game mode off).
+    fn t110() -> Self {
+        Self::head("Realme Buds T110", [0x12, 0x28, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x06]),
+                &feature_reply(&[(0x06, 0)]),
+            ))
+            .with_own_seq()
+    }
+
+    /// A Buds T100 by its second id (`061412`, reply `00 12 14 06`): switches `06 09`.
+    fn t100_second_id() -> Self {
+        Self::head("Realme Buds T100", [0x12, 0x14, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x06, 0x09]),
+                &feature_reply(&[(0x06, 1), (0x09, 0)]),
+            ))
+            .with_own_seq()
+    }
+
+    /// A Buds T01 (`064412`, reply `00 12 44 06`): switch `06`, then the preset (id 1, Balanced).
+    fn t01() -> Self {
+        Self::head("Realme Buds T01", [0x12, 0x44, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x06]),
+                &feature_reply(&[(0x06, 0)]),
+            ))
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_own_seq()
+    }
+}
+
+/// The handshake and register replies carry the earbuds' number before any model is known, so the
+/// session waits them out (5 s and 0.5 s): the product id goes out at 5.5 s.
+const NAMED_AT: i64 = 5500;
+
+#[test]
+fn own_seq_replies_carry_another_number_and_control_04() {
+    // product id request seq 3; the reply carries 83 and control 04
+    let text = Script::t110().text();
+    assert!(text.contains("out aa 07 00 00 03 01 03 00 00\n"));
+    assert!(text.contains("in aa 0b 04 00 03 81 83 04 00 00 12 28 06"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn t110_answering_with_its_own_seq_is_recognised_and_read() {
+    let mut h = start(&Script::t110().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds T110"));
+    assert_eq!(
+        *part_battery(&s, Part::Left),
+        Reading::Value {
+            value: battery(80, false),
+            freshness: snapshot_at(NAMED_AT + 50)
+        }
+    );
+    assert_eq!(
+        oppo(&s).game_mode,
+        confirmed(false, snapshot_at(NAMED_AT + 70))
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn t100_second_id_answering_with_its_own_seq_is_read() {
+    let mut h = start(&Script::t100_second_id().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds T100"));
+    let o = oppo(&s);
+    assert_eq!(o.game_mode, confirmed(true, snapshot_at(NAMED_AT + 70)));
+    assert_eq!(
+        o.vocal_enhancement,
+        confirmed(false, snapshot_at(NAMED_AT + 70))
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn t01_answering_with_its_own_seq_reads_its_preset() {
+    let mut h = start(&Script::t01().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds T01"));
+    assert_eq!(
+        oppo(&s).eq_preset,
+        confirmed(OppoEqPreset::Balanced, snapshot_at(NAMED_AT + 90))
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The rule is the three models': a realme row that echoes our number (the T300) still drops a
+// battery reply that carries another.
+#[tokio::test(start_paused = true)]
+async fn a_model_that_echoes_our_seq_still_drops_a_reply_with_another() {
+    let mut script = Script::t300();
+    script.step_mut(0x0106).reply_seq = 0x86;
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds T300"));
+    for part in &s.battery {
+        assert_eq!(part.reading, Reading::Error(ReadError::NoReply));
+    }
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Before the model is known only a product id that names one of the three is taken with another
+// number: a T300's product id reply with another number is dropped, and the model stays unknown.
+#[tokio::test(start_paused = true)]
+async fn a_product_id_of_a_model_that_echoes_is_not_taken_with_another_number() {
+    let mut again = step(0x0103, &[], &[]);
+    again.reply = None;
+    again.at = Some(5060);
+    let mut script = Script::head("Realme Buds T300", [0x12, 0x24, 0x06]).push_step(again);
+    script.step_mut(0x0103).reply_seq = 0x83;
+    let mut h = start(&script.text(), None).await;
+    let s = h
+        .until("no reply", |s| {
+            s.oppo
+                .as_ref()
+                .is_some_and(|o| o.noise_control == Reading::Error(ReadError::NoReply))
+        })
+        .await;
+    assert_eq!(s.model, Some(dc_protocol::oppo::models::FAMILY_LABEL));
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

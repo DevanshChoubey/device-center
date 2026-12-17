@@ -65,6 +65,10 @@ const NOISE_LEVELS_NO_AUTO: [NoiseBytes; 5] = [
 /// Balanced (mode 11) at 1; modes 105 and 106 have no name (Buds T01; PN-OPPO-114, PN-OPPO-142).
 const PRESETS_T01: [(OppoEqPreset, u8); 1] = [(OppoEqPreset::Balanced, 0x01)];
 
+/// The rows whose earbuds answer with their own sequence number: Buds T100 (both ids map to
+/// `060020`), T110 and T01 (PN-OPPO-144: `seqless`; PN-OPPO-150).
+pub(super) const OWN_SEQ: [u32; 3] = [0x06_0020, 0x06_2812, 0x06_4412];
+
 /// A row whose only difference from `row` is its product id would break the lookup by name, so a
 /// second id of a model maps to its row (PN-OPPO-146): (second id, the row's id).
 const SECOND_IDS: [(u32, u32); 1] = [(0x06_1412, 0x06_0020)];

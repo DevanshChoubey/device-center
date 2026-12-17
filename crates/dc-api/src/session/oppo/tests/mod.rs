@@ -125,6 +125,9 @@ pub(super) struct Script {
     /// Frames the device pushes: time, bytes.
     pub(super) pushes: Vec<(u64, Vec<u8>)>,
     model: &'static str,
+    /// The device answers with its own sequence numbers and control byte `04` (`own_seq`); from
+    /// the product id on, the session takes those replies.
+    own_seq: bool,
 }
 
 fn step(command: u16, payload: &[u8], reply: &[u8]) -> Step {
@@ -169,16 +172,26 @@ impl Script {
             ],
             pushes: Vec::new(),
             model,
+            own_seq: false,
         }
         .numbered()
     }
 
     fn numbered(mut self) -> Self {
+        let own = self.own_seq;
         for (i, s) in self.steps.iter_mut().enumerate() {
             s.seq = u8::try_from(i.saturating_add(1)).unwrap();
-            s.reply_seq = s.seq;
+            // the device's own counter, never one of ours
+            s.reply_seq = if own { s.seq | 0x80 } else { s.seq };
         }
         self
+    }
+
+    /// The same exchange from earbuds that answer with their own sequence number and control byte
+    /// `04` (derived-private: PN-OPPO-144, PN-OPPO-150).
+    pub(super) fn with_own_seq(mut self) -> Self {
+        self.own_seq = true;
+        self.numbered()
     }
 
     fn push_step(mut self, s: Step) -> Self {
@@ -253,7 +266,10 @@ impl Script {
     pub(super) fn text(&self) -> String {
         let mut lines: Vec<(u64, u8, Vec<u8>)> = Vec::new();
         let mut t = 0u64;
+        // Before the product id names the model, a reply with another number is not taken.
+        let mut named = false;
         for s in &self.steps {
+            named = named || s.command == 0x0103;
             if let Some(at) = s.at {
                 t = at;
             }
@@ -265,13 +281,14 @@ impl Script {
             } else {
                 WAIT
             };
-            let counts = s.delay < wait && s.reply_seq == s.seq;
+            let own = self.own_seq && named;
+            let counts = s.delay < wait && (s.reply_seq == s.seq || own);
             if let Some(reply) = &s.reply {
-                lines.push((
-                    t.saturating_add(s.delay),
-                    1,
-                    raw(s.command | 0x8000, s.reply_seq, reply),
-                ));
+                let mut frame = raw(s.command | 0x8000, s.reply_seq, reply);
+                if self.own_seq {
+                    frame[2] = 0x04;
+                }
+                lines.push((t.saturating_add(s.delay), 1, frame));
             }
             t = t.saturating_add(if s.reply.is_some() && counts {
                 s.delay.saturating_add(10)

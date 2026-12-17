@@ -199,6 +199,14 @@ pub struct OppoModel {
 }
 
 impl OppoModel {
+    /// The earbuds answer with their own sequence number, not the request's (the realme Buds T100,
+    /// T110 and T01; derived-private: PN-OPPO-144, PN-OPPO-150). A session pairs their reply with the
+    /// one request in flight by its command.
+    #[must_use]
+    pub fn replies_with_own_seq(&self) -> bool {
+        realme::OWN_SEQ.contains(&self.product_id)
+    }
+
     /// The model's name with its brand, as upstream writes it.
     #[must_use]
     pub fn label(&self) -> String {

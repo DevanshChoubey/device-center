@@ -368,9 +368,13 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
 - **Batteries:** left, right and case on all 19: no entry has `oneButton` (PN-OPPO-100).
 - **Two ids.** The T100 is `060020` and `061412` (PN-OPPO-146); both find the one row.
 - **Own sequence numbers.** The T100 and T110 answer with their own sequence number, and the T01 is marked the same
-  way (PN-OPPO-144). The session takes a reply only when its sequence number is the request's, so these three are
-  probably never recognised: their product id reply is dropped. Their rows are kept as data; nothing is written to
-  them, and the session is not changed here.
+  way (PN-OPPO-144, PN-OPPO-150). `OppoModel::replies_with_own_seq` names these three, and the session pairs their
+  replies with the one request in flight by command; before the model is known, it does so only for a product id
+  reply that names one of them. Every other model's reply must still carry the request's number. A public client
+  pairs every reply by command (realme-buds-control, MIT, `e0952011a13e`, `buds/device.py:190`). The handshake and
+  register replies come before the model is known, so the session waits them out: these earbuds are read about 5.5 s
+  later than others. The test frames follow the notes' description (own number, `04` in byte 2); no captured bytes
+  exist to copy.
 - **Two Buds Wireless 3 rows.** The private notes' entry is `050812` (PN-OPPO-147); BudsLink's row is `200005`, which
   the notes do not list. They differ in switches, bass level and batteries, so each is its own row, and BudsLink's
   row stays as it was (read only, one battery). A name two rows share finds neither (`model_by_label` returns
