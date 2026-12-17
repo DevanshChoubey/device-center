@@ -78,16 +78,41 @@ pub enum OppoSetting {
 }
 
 const WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
+const LEFT_RIGHT: [Part; 2] = [Part::Left, Part::Right];
+const LEFT_CASE: [Part; 2] = [Part::Left, Part::Case];
+const RIGHT_CASE: [Part; 2] = [Part::Right, Part::Case];
 const SINGLE: [Part; 1] = [Part::Single];
 const NONE: [Part; 0] = [];
 
 /// The battery parts of a model: both earbuds and the case, or one battery; none while the model
-/// is not known.
+/// is not known. A model whose parts come from its battery reply starts as one battery, a reading
+/// with no value until the reply names its parts ([`parts_carried`]).
 pub(crate) fn parts(model: Option<&OppoModel>) -> &'static [Part] {
     match model {
         None => &NONE,
+        Some(m) if m.parts_from_reply() => &SINGLE,
         Some(m) if m.left_right_case => &WITH_CASE,
         Some(_) => &SINGLE,
+    }
+}
+
+/// The parts of a model whose parts come from its battery reply, once a battery list has named
+/// `carried` (left, right, case): the named parts shown so far and those carried, in left, right,
+/// case order. While at most one part has been named it stays one battery. The parts only grow: a
+/// part a later list leaves out stays, and reads as that list says.
+pub(crate) fn parts_carried(shown: &[Part], carried: [bool; 3]) -> &'static [Part] {
+    let [left, right, case] = carried;
+    let has = |part: Part, now: bool| now || shown.contains(&part);
+    match (
+        has(Part::Left, left),
+        has(Part::Right, right),
+        has(Part::Case, case),
+    ) {
+        (true, true, true) => &WITH_CASE,
+        (true, true, false) => &LEFT_RIGHT,
+        (true, false, true) => &LEFT_CASE,
+        (false, true, true) => &RIGHT_CASE,
+        (true | false, false, false) | (false, true, false) | (false, false, true) => &SINGLE,
     }
 }
 

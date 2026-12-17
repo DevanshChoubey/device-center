@@ -179,6 +179,11 @@ pub enum NoiseReport {
     Value,
 }
 
+/// The rows whose battery parts come from the battery reply ([`OppoModel::parts_from_reply`]):
+/// the `OnePlus` Bullets Wireless Z2 ANC and Z3 (derived-private: PN-OPPO-54, PN-OPPO-55,
+/// PN-OPPO-100).
+const PARTS_FROM_REPLY: [u32; 2] = [0x05_0C14, 0x05_1014];
+
 /// One OPPO-family model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OppoModel {
@@ -188,7 +193,8 @@ pub struct OppoModel {
     pub name: &'static str,
     /// The maker.
     pub brand: Brand,
-    /// Left and right buds and a case (`batteryLR`, `batteryCase`); false is one battery.
+    /// Left and right buds and a case (`batteryLR`, `batteryCase`); false is one battery. Not used
+    /// where [`OppoModel::parts_from_reply`] holds: there the reply gives the parts.
     pub left_right_case: bool,
     /// The noise modes, with their bytes.
     pub noise: &'static [NoiseBytes],
@@ -209,6 +215,14 @@ impl OppoModel {
     #[must_use]
     pub fn replies_with_own_seq(&self) -> bool {
         realme::OWN_SEQ.contains(&self.product_id)
+    }
+
+    /// No source gives the model's battery parts, so they come from what its battery reply
+    /// carries (derived-private: PN-OPPO-241), not from [`Self::left_right_case`]: the neckbands
+    /// whose entries lack `oneButton`, the one mark of a neckband's single battery (PN-OPPO-100).
+    #[must_use]
+    pub fn parts_from_reply(&self) -> bool {
+        PARTS_FROM_REPLY.contains(&self.product_id)
     }
 
     /// The model's name with its brand, as upstream writes it.

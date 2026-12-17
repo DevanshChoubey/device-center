@@ -35,6 +35,7 @@ mod confirm;
 mod enco;
 mod nord;
 mod nord3;
+mod parts;
 mod reads;
 mod realme;
 mod unconfirmed;

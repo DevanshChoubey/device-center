@@ -28,6 +28,8 @@
 //! - Link start turns what failed on an earlier link ("not reported", "no reply", an invalid
 //!   value) back into "not read yet", and every earlier value stale.
 //! - A battery level of 0 is `NotReported`, above 100 `InvalidValue`; never a battery of 0%.
+//! - A model no source gives a battery shape for (`OppoModel::parts_from_reply`) shows the parts its
+//!   battery reply or push names: one battery until two or more are named, then those, growing only.
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
 

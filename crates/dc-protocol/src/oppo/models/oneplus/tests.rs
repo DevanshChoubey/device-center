@@ -285,3 +285,21 @@ fn nord_buds_3r_row() {
     );
     assert_eq!(ids(m), vec![0x11, 0x06, 0x1b]);
 }
+
+// derived-private: the Bullets Wireless Z2 ANC and Z3 are neckbands (product ids `05xxxx`) and
+// neither entry has `oneButton`, the only mark of a neckband's one battery (PN-OPPO-54,
+// PN-OPPO-55, PN-OPPO-100); no source gives what their battery reply carries. Their parts come from
+// the reply (`00 <count> <part> <raw>...`, part 1 left, 2 right, 3 case; PN-OPPO-241). Every other
+// confirmed `OnePlus` row keeps its two buds and case.
+#[test]
+fn the_bullets_take_their_battery_parts_from_the_reply() {
+    for id in [BULLETS_Z2_ANC, BULLETS_Z3] {
+        assert!(model(id).parts_from_reply(), "{id:#08x}");
+    }
+    for m in ONEPLUS_MODELS
+        .iter()
+        .filter(|m| ![BULLETS_Z2_ANC, BULLETS_Z3].contains(&m.product_id))
+    {
+        assert!(!m.parts_from_reply(), "{}", m.name);
+    }
+}

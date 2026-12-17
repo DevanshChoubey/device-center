@@ -258,9 +258,14 @@ Buds Pro 2R.
   Buds Pro 4 has `spatialModes`, so it takes `0x0422` (PN-OPPO-98).
 - **Wear detection.** The Nord Buds 2's owner line names it, but its entry has no `04` (PN-OPPO-56), so the row has
   none.
-- **Batteries:** left, right and case on all ten. The two Bullets models are neckbands, but the source marks a
-  neckband by `oneButton` alone and neither entry has it (PN-OPPO-100); a reply with one entry leaves the other parts
-  not reported.
+- **Batteries:** left, right and case on eight. The two Bullets models are neckbands, and the source marks a
+  neckband's one battery by `oneButton` alone, which neither entry has (PN-OPPO-100), so no source gives their shape.
+  Their parts come from the battery reply (`OppoModel::parts_from_reply`; reply layout PN-OPPO-241): one battery
+  until a reply or push names two or more parts, then exactly the parts named (left, right, case order), growing,
+  never shrinking; a part a later reply leaves out reads "not reported". Before any reply the battery is one reading
+  with no value ("not read yet", "no reply"), never a level and never 0%. Every other row keeps its row's parts: a
+  closed case leaves the case and the bud in it out of the reply (PN-OPPO-242), so a reply with fewer parts never
+  reshapes a two-buds-and-case row.
 - **Left out on all ten:** as on the five above, and the ids `16`, `1E`, `27`, `28`, `32`, `37`, `3A`, `3B`.
 
 ## OPPO rows (derived-private)

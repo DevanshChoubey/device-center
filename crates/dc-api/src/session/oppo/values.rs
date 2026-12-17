@@ -10,7 +10,7 @@ use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
 use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, OppoEqPreset, OppoModel};
 
 use crate::DeviceSnapshot;
-use crate::oppo::{OppoReadings, fill_sony_fields, oppo_unreadable, parts};
+use crate::oppo::{OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried};
 use crate::session::reading::{observe, time_out, update};
 
 /// The readings a request, or a push, is about.
@@ -336,7 +336,7 @@ pub(super) fn apply(
         return;
     };
     match message {
-        Message::Battery(entries) => apply_battery(s, entries, freshness, reply),
+        Message::Battery(entries) => apply_battery(s, model, entries, freshness, reply),
         Message::NoiseControl { event } => {
             if let Some(o) = s.oppo.as_mut() {
                 match model.mode_of_event(event) {
@@ -436,12 +436,44 @@ const fn component_of(part: Part) -> Option<u8> {
     }
 }
 
+/// A model whose parts come from its battery reply takes the parts `entries` carry
+/// ([`parts_carried`]); a part new to the snapshot starts "not read yet" and the list then fills
+/// it. Every other model keeps its row's parts.
+fn reshape(s: &mut DeviceSnapshot, model: &OppoModel, entries: &[BatteryEntry]) {
+    if !model.parts_from_reply() {
+        return;
+    }
+    let carried = [Part::Left, Part::Right, Part::Case].map(|part| {
+        entries
+            .iter()
+            .any(|e| Some(e.component) == component_of(part))
+    });
+    let parts = parts_carried(s.parts, carried);
+    if parts == s.parts {
+        return;
+    }
+    let old = std::mem::take(&mut s.battery);
+    s.parts = parts;
+    s.battery = parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: old
+                .iter()
+                .find(|p| p.part == *part)
+                .map_or(Reading::Error(ReadError::NotReadYet), |p| p.reading.clone()),
+        })
+        .collect();
+}
+
 fn apply_battery(
     s: &mut DeviceSnapshot,
+    model: &OppoModel,
     entries: &[BatteryEntry],
     freshness: Freshness,
     reply: bool,
 ) {
+    reshape(s, model, entries);
     for part in &mut s.battery {
         let entry = match component_of(part.part) {
             Some(component) => entries.iter().find(|e| e.component == component),

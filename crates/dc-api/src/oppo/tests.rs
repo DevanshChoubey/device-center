@@ -98,6 +98,60 @@ fn a_case_model_has_left_right_and_case() {
     assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
 }
 
+// derived-private: the Bullets Wireless Z3 entry has no `oneButton` (PN-OPPO-55, PN-OPPO-100), so
+// its parts come from its battery reply. With no session there is no reply: the parts a link
+// learned are not kept, and the battery is one reading with no value, never three parts.
+#[test]
+fn a_model_whose_parts_come_from_the_reply_has_one_battery_without_a_session() {
+    let mut s = snapshot(Some(dc_core::Brand::OnePlus), "Bullets Wireless Z3");
+    s.parts = &[Part::Left, Part::Right];
+    oppo_unreadable(&mut s, &ReadError::NotConnected);
+    assert_eq!(s.parts, &[Part::Single]);
+    assert_eq!(
+        s.battery,
+        vec![PartReading {
+            part: Part::Single,
+            reading: Reading::Error(ReadError::NotConnected),
+        }]
+    );
+}
+
+// The parts a battery list leaves: they only grow, in left, right, case order, and stay one
+// battery while at most one part has been named.
+#[test]
+fn the_parts_carried_only_grow() {
+    let none = [false; 3];
+    assert_eq!(
+        parts_carried(&[Part::Single], [true, false, false]),
+        &[Part::Single]
+    );
+    assert_eq!(
+        parts_carried(&[Part::Single], [false, false, true]),
+        &[Part::Single]
+    );
+    assert_eq!(parts_carried(&[Part::Single], none), &[Part::Single]);
+    assert_eq!(
+        parts_carried(&[Part::Single], [true, true, false]),
+        &[Part::Left, Part::Right]
+    );
+    assert_eq!(
+        parts_carried(&[Part::Single], [true, false, true]),
+        &[Part::Left, Part::Case]
+    );
+    assert_eq!(
+        parts_carried(&[Part::Single], [false, true, true]),
+        &[Part::Right, Part::Case]
+    );
+    assert_eq!(
+        parts_carried(&[Part::Left, Part::Right], [true, false, false]),
+        &[Part::Left, Part::Right]
+    );
+    assert_eq!(
+        parts_carried(&[Part::Left, Part::Right], [false, false, true]),
+        &[Part::Left, Part::Right, Part::Case]
+    );
+}
+
 #[test]
 fn make_stale_visits_oppo() {
     let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Air 7");
