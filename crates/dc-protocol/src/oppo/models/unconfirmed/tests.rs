@@ -11,6 +11,7 @@ use super::unconfirmed_models;
 use dc_core::Brand;
 
 mod oneplus;
+mod oppo;
 
 /// One entry of the source's model list, as the source writes it.
 pub(super) struct Entry {

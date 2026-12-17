@@ -441,6 +441,68 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 - **Buds Pro:** `eqKind` null, so no preset row though the entry lists presets (PN-OPPO-96).
 - **Buds Ace 2:** preset ids 3 to 5. **Open Buds:** Bass at 3 comes from the firmware list with no `minFirmware`.
 
+### OPPO
+
+| Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Enco Quiet | `050010` | PN-OPPO-172 | (none) | (none) | (none) | L, R, case |
+| Enco M31 | `050410` | PN-OPPO-173 | (none) | (none) | (none) | L, R, case |
+| Enco M32 | `050810` | PN-OPPO-174 | (none) | (none) | (none) | L, R, case |
+| Enco M33 | `050C10` | PN-OPPO-175 | flat (NC, Off, Transparency) | Vocal 3 | `1D` | L, R, case |
+| Enco Free | `060410` | PN-OPPO-176 | (none) | (none) | (none) | L, R, case |
+| O-Free | `060412` | PN-OPPO-177 | (none) | (none) | (none) | L, R, case |
+| Enco W31 | `060810` | PN-OPPO-178 | (none) | (none) | (none) | L, R, case |
+| Enco W51 | `060C10` | PN-OPPO-179 | (none) | (none) | `04` | L, R, case |
+| Enco W11 | `061010` | PN-OPPO-180 | (none) | (none) | (none) | L, R, case |
+| Enco Air | `061810` | PN-OPPO-181 | (none) | (none) | (none) | L, R, case |
+| Enco Play | `061C10` | PN-OPPO-182 | (none) | (none) | `09` | L, R, case |
+| Enco Air Lite | `062810` | PN-OPPO-183 | (none) | (none) | (none) | L, R, case |
+| Enco W31 Lite | `062C10` | PN-OPPO-184 | (none) | (none) | (none) | L, R, case |
+| Enco R | `063010` | PN-OPPO-185 | (none) | Vocal 2 | (none) | L, R, case |
+| Enco Air2 | `063410` | PN-OPPO-186 | (none) | Vocal 2 | (none) | L, R, case |
+| Enco X2 | `063C10` | PN-OPPO-187 | Nord Buds 4 tree | not ported yet | `04`, `11`, `06` | L, R, case |
+| Enco Free2i | `064010` | PN-OPPO-188 | flat (NC, Off, Transparency) | Vocal 2 | `04`, `11`, `06` | L, R, case |
+| Enco Air2i | `064410` | PN-OPPO-189 | (none) | Vocal 2 | `06` | L, R, case |
+| Enco Air3 | `064C10` | PN-OPPO-190 | (none) | Vocal 2 | `11`, `06`, `1B` | L, R, case |
+| Enco R Pro | `065010` | PN-OPPO-191 | flat (NC, Off, Transparency) | Vocal 2 | `04`, `06` | L, R, case |
+| Enco R2 | `065810` | PN-OPPO-192 | (none) | Vocal 2 | `11`, `06`, `1B` | L, R, case |
+| Enco X3i | `066810` | PN-OPPO-193 | Nord Buds 4 tree | Vocal 2 | `04`, `11`, `18`, `06`, `1B`, `1D` | L, R, case |
+| Enco Air2（新声版） | `066C10` | PN-OPPO-194 | (none) | Vocal 2 | `06`, `1B` | L, R, case |
+| Enco X3 | `067410` | PN-OPPO-195 | Nord Buds 4 tree | not ported yet | `04`, `11`, `18`, `1B` | L, R, case |
+| Enco Air3s | `067810` | PN-OPPO-196 | (none) | Vocal 2 | `11`, `06`, `1B` | L, R, case |
+| Enco Air4 Pro | `067C10` | PN-OPPO-197 | Nord Buds 4 tree | Vocal 2 | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco R3 | `068410` | PN-OPPO-198 | (none) | Vocal 2 | `06`, `1B` | L, R, case |
+| Enco Air 3i | `068810` | PN-OPPO-199 | (none) | Vocal 2 | `06` | L, R, case |
+| Enco Free4 | `068C10` | PN-OPPO-200 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco Air4 | `069010` | PN-OPPO-201 | flat (NC, Off, Transparency) | Vocal 2 | `11`, `06`, `1B` | L, R, case |
+| Enco Air4i | `069850` | PN-OPPO-202 | (none) | Vocal 1 | `11`, `1B` | L, R, case |
+| Enco R3 Pro | `069C10` | PN-OPPO-203 | Nord Buds 4 tree | Vocal 2 | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco Buds3 Pro+ | `06A010` | PN-OPPO-204 | flat (NC, Off, Transparency) | Vocal 2 | `11`, `06`, `1B` | L, R, case |
+| Enco Buds3 | `06A450` | PN-OPPO-205 | (none) | Vocal 1 | `11`, `06`, `1B` | L, R, case |
+| Enco R4 | `06AC50` | PN-OPPO-206 | (none) | Vocal 1 | `11`, `1B` | L, R, case |
+| Enco Air4（新声版） | `06B050` | PN-OPPO-207 | (none) | Vocal 1 | `11`, `06`, `1B` | L, R, case |
+| Enco R5 | `06B450` | PN-OPPO-208 | (none) | Vocal 1 | `11`, `06`, `1B` | L, R, case |
+| Enco Clip | `06B810` | PN-OPPO-209 | (none) | Bass 3 | `04`, `11`, `06`, `1B` | L, R, case |
+| Enco X3s | `06BC10` | PN-OPPO-210 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco Free4（丹拿版） | `06C010` | PN-OPPO-211 | Nord Buds 4 tree and Adaptive | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco Air5s | `06C810` | PN-OPPO-212 | Nord Buds 4 tree without Medium | not ported yet | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
+| Enco Clip2 | `06E010` | PN-OPPO-213 | (none) | not ported yet | `04`, `11`, `18`, `06`, `1B` | L, R, case |
+| Enco Air5s（星光版） | `06E810` | PN-OPPO-214 | Nord Buds 4 tree without Medium | not ported yet | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
+| Enco Air4s | `06F010` | PN-OPPO-215 | flat (NC, Off, Transparency) | Vocal 2 | `11`, `06`, `1B` | L, R, case |
+| Enco Buds3s | `06F450` | PN-OPPO-216 | (none) | not ported yet | `11`, `06`, `1B` | L, R, case |
+
+- **Enco Air 3i (`068810`)** is in the model list but in neither list of the notes' model page (PN-OPPO-151); it has
+  no owner line, so it is unconfirmed. Its name differs from the confirmed Enco Air3i (`067010`) by a space.
+- **Game mode** is left out of the Enco Air Lite, R and Air2 (state in byte 3, PN-OPPO-102) and of the game-sound
+  entries (Enco X3, Air4i, R4, Air5s, Air5s（星光版）).
+- **Enco X2:** `hiRes`, so `18` is a codec row, not a switch, and is left out (PN-OPPO-101). Its transparency with
+  voice (mode 6) is left out, as on the Enco X3 and the Free2i and R Pro (PN-OPPO-97).
+- **Adaptive.** The Enco Free4, X3s and Free4（丹拿版） list Adaptive (mode 10) at slot 11 with no report children,
+  so it is read as its own bit (`00 08`, PN-OPPO-97, PN-OPPO-13), as on the Buds 4. Where Adaptive has children
+  (Buds Pro 4, Enco X4) it stays out.
+- **Not ported.** Nine rows list presets none of which is ours; their equalizer reads "not ported yet".
+  **Enco Clip:** Bass at 3 from the firmware list with no `minFirmware` (PN-OPPO-152).
+
 ## Never sent
 
 | Command | Why |

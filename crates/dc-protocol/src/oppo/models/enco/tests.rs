@@ -253,7 +253,11 @@ fn x_row() {
 
 // derived-private: PN-OPPO-61 to PN-OPPO-63, PN-OPPO-69 to PN-OPPO-71 (each has an `eqKind` and
 // `eqPresets`), PN-OPPO-95 (none of their names is a preset of ours). The Enco Buds entry has
-// neither key (PN-OPPO-64, PN-OPPO-96): it has no equalizer, so it is not on the list.
+// neither key (PN-OPPO-64, PN-OPPO-96): it has no equalizer, so it is not on the list. The
+// unconfirmed OPPO rows after them: PN-OPPO-187 (Enco X2), PN-OPPO-195 (X3), PN-OPPO-200 (Free4),
+// PN-OPPO-210 (X3s), PN-OPPO-211 (Free4（丹拿版）), PN-OPPO-212 (Air5s), PN-OPPO-213 (Clip2),
+// PN-OPPO-214 (Air5s（星光版）), PN-OPPO-216 (Buds3s): each lists presets, none of ours (PN-OPPO-95;
+// the firmware-gated ones left out, PN-OPPO-152).
 #[test]
 fn six_rows_have_an_equalizer_whose_presets_are_not_ported() {
     let unported: Vec<&str> = super::super::all_models()
@@ -268,7 +272,16 @@ fn six_rows_have_an_equalizer_whose_presets_are_not_ported() {
             "Enco Air5 Pro",
             "Enco Free3",
             "Enco X4",
-            "Enco X"
+            "Enco X",
+            "Enco X2",
+            "Enco X3",
+            "Enco Free4",
+            "Enco X3s",
+            "Enco Free4（丹拿版）",
+            "Enco Air5s",
+            "Enco Clip2",
+            "Enco Air5s（星光版）",
+            "Enco Buds3s"
         ]
     );
     for m in super::super::all_models().filter(|m| m.eq_not_ported()) {

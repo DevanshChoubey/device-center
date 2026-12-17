@@ -25,11 +25,13 @@
 
 use dc_core::Brand;
 
-use super::{AncLevel, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel};
+use super::{AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel};
 
 mod oneplus;
+mod oppo;
 
 pub use oneplus::ONEPLUS_UNCONFIRMED;
+pub use oppo::OPPO_UNCONFIRMED;
 
 /// The `OnePlus` Buds Pro tree (PN-OPPO-159): Off slot 0, Transparency slot 1, Light (our Low)
 /// slot 2, Deep (our High) slot 3, Smart (our Auto) slot 4, no parent and no report children, so a
@@ -105,6 +107,22 @@ const NOISE_NORD4_NO_MID: [NoiseBytes; 5] = [
     },
 ];
 
+/// The Nord Buds 4 tree with Adaptive (mode 10) at slot 11 with no report children, so a report is
+/// its own bit (OPPO Enco Free4, X3s and Free4（丹拿版）; PN-OPPO-200, PN-OPPO-97, PN-OPPO-13).
+const NOISE_NORD4_ADAPTIVE: [NoiseBytes; 7] = [
+    NOISE_NORD4[0],
+    NOISE_NORD4[1],
+    NOISE_NORD4[2],
+    NOISE_NORD4[3],
+    NOISE_NORD4[4],
+    NOISE_NORD4[5],
+    NoiseBytes {
+        mode: NoiseMode::Adaptive,
+        set: &[0x00, 0x08],
+        event: &[0x00, 0x08],
+    },
+];
+
 /// An unconfirmed row: compared by value, as every row of the private notes, and no bass level.
 const fn row(
     product_id: u32,
@@ -134,12 +152,17 @@ pub(super) const SECOND_IDS: [(u32, u32); 2] = [(0x06_8414, 0x06_0414), (0x06_88
 
 /// Every unconfirmed row.
 pub fn unconfirmed_models() -> impl Iterator<Item = &'static OppoModel> {
-    ONEPLUS_UNCONFIRMED.iter()
+    ONEPLUS_UNCONFIRMED.iter().chain(OPPO_UNCONFIRMED.iter())
 }
 
 /// The unconfirmed rows that have an equalizer whose presets have no name of ours yet: their rows
-/// list no preset.
-const EQ_NOT_PORTED: [u32; 0] = [];
+/// list no preset. OPPO Enco X2, X3, Free4, X3s, Free4（丹拿版）, Air5s, Clip2, Air5s（星光版）
+/// and Buds3s (PN-OPPO-187, PN-OPPO-195, PN-OPPO-200, PN-OPPO-210 to PN-OPPO-214, PN-OPPO-216;
+/// PN-OPPO-95, PN-OPPO-152).
+const EQ_NOT_PORTED: [u32; 9] = [
+    0x06_3C10, 0x06_7410, 0x06_8C10, 0x06_BC10, 0x06_C010, 0x06_C810, 0x06_E010, 0x06_E810,
+    0x06_F450,
+];
 
 /// Whether the unconfirmed row with this id has an equalizer that is not ported yet.
 pub(super) fn eq_not_ported(id: u32) -> bool {
