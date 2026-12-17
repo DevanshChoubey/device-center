@@ -155,18 +155,16 @@ async fn the_custom_list_is_read_only_where_the_bitmap_lists_it() {
 }
 
 // A row without the switch is not asked it; a model without custom curves is not asked the list,
-// and says so (the realme Buds Wireless 3: neither, PN-OPPO-371, PN-OPPO-373). Its owner line names a
-// hearing profile (PN-OPPO-148), so that reads "not ported yet", not "not on".
+// and says so (BudsLink's Buds Wireless 3 row `200005`: neither, no `0B` and no `customEqSupport` in
+// deviceConfigs/RealmeBudsWireless3.js, c7d169b; no entry of the private notes has that id).
 #[tokio::test(start_paused = true)]
 async fn a_row_without_them_is_not_asked() {
     let mut h = start(WIRELESS3, None).await;
     let s = h.init_done().await;
-    assert_eq!(
-        oppo(&s).hearing_profile,
-        Reading::Unsupported {
-            reason: crate::oppo::NOT_PORTED.to_owned()
-        }
-    );
+    assert!(matches!(
+        &oppo(&s).hearing_profile,
+        Reading::Unsupported { reason } if reason == "not on Buds Wireless 3"
+    ));
     assert!(matches!(
         &oppo(&s).custom_eq,
         Reading::Unsupported { reason } if reason.starts_with("not on ")

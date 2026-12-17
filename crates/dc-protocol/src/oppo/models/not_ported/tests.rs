@@ -66,17 +66,12 @@ const BASS_LEVEL: [(u32, &str); 22] = [
 ];
 
 // derived-private: each owner line names the hearing profile, and the entry's `statusQuery` does
-// not ask `0B` (PN-OPPO-373), the only way this app reads it (PN-OPPO-372). BudsLink's Buds Wireless 3
-// row (`200005`, deviceConfigs/RealmeBudsWireless3.js, c7d169b) has the same name and no `0B`.
-const HEARING: [(u32, &str); 5] = [
+// not ask `0B` (PN-OPPO-373), the only way this app reads it (PN-OPPO-372).
+const HEARING: [(u32, &str); 4] = [
     (0x06_4812, "PN-OPPO-252: realme Buds Air 7"),
     (0x06_5452, "PN-OPPO-135: realme Buds T200"),
     (0x06_6452, "PN-OPPO-141: realme Buds T500 Pro"),
     (0x05_0812, "PN-OPPO-148: realme Buds Wireless 3"),
-    (
-        0x20_0005,
-        "PN-OPPO-148: realme Buds Wireless 3, BudsLink's row",
-    ),
 ];
 
 fn listed(list: &[(u32, &str)], id: u32) -> bool {

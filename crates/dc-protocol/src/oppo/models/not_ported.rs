@@ -21,10 +21,9 @@ use super::{Feature, OppoModel, unconfirmed};
 ///   firmware (PN-OPPO-147, PN-OPPO-149).
 /// - The hearing profile, which the owner line names but whose entry does not ask `0B`, the only
 ///   way this app reads it (PN-OPPO-372, PN-OPPO-373): realme Buds Air 7, T200, T500 Pro, Buds
-///   Wireless 3 (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148), and BudsLink's Buds Wireless 3
-///   row `200005`, the same name. The two sources disagree on the row, so it reads neither "not on"
-///   nor a value (`docs/oppo-id-audit.md`, "Hearing profile").
-const SWITCHES: [(u32, Feature); 22] = [
+///   Wireless 3 (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148). The two sources disagree on the
+///   row, so it reads neither "not on" nor a value (`docs/oppo-id-audit.md`, "Hearing profile").
+const SWITCHES: [(u32, Feature); 21] = [
     (0x06_3C14, Feature::GameMode),
     (0x06_4014, Feature::GameMode),
     (0x06_6814, Feature::GameMode),
@@ -46,7 +45,6 @@ const SWITCHES: [(u32, Feature); 22] = [
     (0x06_5452, Feature::HearingProfile),
     (0x06_6452, Feature::HearingProfile),
     (0x05_0812, Feature::HearingProfile),
-    (0x20_0005, Feature::HearingProfile),
 ];
 
 /// The confirmed rows whose entry has `bassEngine`, the bass level's only source (PN-OPPO-244),

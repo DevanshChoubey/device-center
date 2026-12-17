@@ -308,10 +308,10 @@ UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app 
   (-6 to +6) in every frame seen; the notes also name `FB 05` (-5 to +5) for a preset (PN-OPPO-368, PN-OPPO-376). Gains are shown in the earbuds' own steps with the
   preset's range, never as dB: PairFree warns a byte may not be one dB (`docs/oneplus/PROTOCOL.md` L143); rbc
   found +-6 by probing (L96-99).
-- **Never changed.** `0418` stays never sent. Its shape has several sources (`<action> <min> <max> <id> <name length>
-  <name> <band count> <bands>`: PN-OPPO-368, BudsLink `setCustomEq` opoBudsSocket.js L710-733 with actions add `01`,
-  modify `02`, delete `03`, request `05` at opoBudsConfig.js L103-108, rbc L48), but no owner confirmation names custom
-  curves: the keys are `battery anc dual eq find game gestures golden hires spatial wear wind`, and the model test's
+- **Never changed.** `0418` stays never sent. Two encoders give its shape (`<action> <min> <max> <id> <name length>
+  <name> <band count> <bands>`): the private notes (PN-OPPO-368) and BudsLink's `setCustomEq` (opoBudsSocket.js
+  L710-733, actions add `01`, modify `02`, delete `03`, request `05` at opoBudsConfig.js L103-108); rbc L48 names the
+  command only. But no owner confirmation names custom curves: the keys are `battery anc dual eq find game gestures golden hires spatial wear wind`, and the model test's
   equalizer step only selects built-in presets (PN-OPPO-374). And the sources disagree on whether a save also
   selects the preset: the private notes' source and rbc (`write_eq`, "Store an EQ profile and make it active") say it
   does, PairFree says "Preset selection is a separate operation" (`docs/oneplus/PROTOCOL.md` L144). A curve asked for
@@ -340,8 +340,9 @@ switch query stays as it was (PN-OPPO-30, PN-OPPO-375). The hearing test and the
 PN-OPPO-10, PN-OPPO-75, PN-OPPO-86, PN-OPPO-127, whose "feature switches" are read only for its other switches too).
 - **Disputed rows.** The realme Buds Air 7, T200, T500 Pro and Buds Wireless 3 owner lines name a hearing profile
   (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148), but their entries do not ask `0B`, and the private notes say the
-  T500 Pro has none (PN-OPPO-372). This app has no other way to read it, so these rows, and BudsLink's Buds Wireless 3
-  row `200005`, read "not ported yet", neither a value nor "not on" (`oppo/models/not_ported.rs`).
+  T500 Pro has none (PN-OPPO-372). This app has no other way to read it, so these rows read "not ported yet", neither
+  a value nor "not on" (`oppo/models/not_ported.rs`). BudsLink's Buds Wireless 3 row `200005` has no `0B` and no
+  owner line of its own, so it reads "not on".
 - **What confirms a change.** Its own read after the write showing the asked value, as for every switch (section "What
   confirms a write"); the private notes' source re-reads the switches after a hearing profile write too (PN-OPPO-375).
 

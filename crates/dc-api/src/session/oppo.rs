@@ -575,14 +575,14 @@ impl Session {
                     self.table = (!entries.is_empty()).then(|| entries.clone());
                 }
                 let freshness = Freshness::Snapshot { read_at: now };
-                match target {
-                    // The read of one switch alone: the row's other switches are not in it.
-                    Some(Target::Feature(feature)) => self.state.send_modify(|s| {
+                // The read of one switch alone: the row's other switches are not in it.
+                if let Some(Target::Feature(feature)) = target {
+                    self.state.send_modify(|s| {
                         apply_one_switch(s, model, feature, &message, freshness);
-                    }),
-                    _ => self
-                        .state
-                        .send_modify(|s| apply(s, model, &message, freshness, true)),
+                    });
+                } else {
+                    self.state
+                        .send_modify(|s| apply(s, model, &message, freshness, true));
                 }
             }
             Err(error) => {
