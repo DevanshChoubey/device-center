@@ -28,7 +28,7 @@ use super::{
 
 /// The realme levels without Smart: Off slot 0, Transparency slot 1, Light (our Low) slot 2, Deep
 /// (our High) slot 3, Medium slot 4 (Buds T310; PN-OPPO-121, PN-OPPO-12, PN-OPPO-13).
-const NOISE_LEVELS_NO_AUTO: [NoiseBytes; 5] = [
+pub(super) const NOISE_LEVELS_NO_AUTO: [NoiseBytes; 5] = [
     NoiseBytes {
         mode: NoiseMode::Off,
         set: &[0x01],

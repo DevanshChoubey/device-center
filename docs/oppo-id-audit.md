@@ -503,6 +503,44 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 - **Not ported.** Nine rows list presets none of which is ours; their equalizer reads "not ported yet".
   **Enco Clip:** Bass at 3 from the firmware list with no `minFirmware` (PN-OPPO-152).
 
+### realme
+
+| Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Buds Wireless 2S | `050412` | PN-OPPO-217 | (none) | (none) | (none) | L, R, case |
+| Buds Wireless 3 Neo | `050C12` | PN-OPPO-218 | (none) | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `11` | one |
+| Buds Wireless 6 Neo | `051812` | PN-OPPO-219 | (none) | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `11`, `1B`, `1D` | one |
+| Buds Wireless 6 | `051C52` | PN-OPPO-220 | (none) | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `11`, `1B`, `1D` | one |
+| Buds Wireless 6 ANC | `052052` | PN-OPPO-221 | realme levels | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `09`, `11`, `1B`, `1A`, `1D` | one |
+| Buds Air 3 | `060812` | PN-OPPO-222 | (none) | (none) | (none) | L, R, case |
+| Buds Q2s | `060C12` | PN-OPPO-223 | (none) | (none) | (none) | L, R, case |
+| Buds N1 Pro | `063812` | PN-OPPO-224 | realme levels | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `04`, `06`, `09`, `18`, `1A` | L, R, case |
+| Buds N1 | `064012` | PN-OPPO-225 | realme levels without Smart | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `09`, `11`, `1B`, `1A`, `1D` | L, R, case |
+| TechLife Buds | `066012` | PN-OPPO-226 | (none) | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `11`, `1B` | L, R, case |
+| Buds T500 Pro Harry Potter Edition | `067452` | PN-OPPO-227 | realme levels | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `04`, `06`, `09`, `11`, `18`, `1B`, `1A`, `1D` | L, R, case |
+| TechLife Buds T500 Pro | `067852` | PN-OPPO-228 | realme levels | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `04`, `06`, `09`, `11`, `18`, `1B`, `1A`, `1D` | L, R, case |
+| Buds Air 2 Neo | `1B5374` | PN-OPPO-229 | (none) | (none) | (none) | L, R, case |
+| Buds Air | `3D59CF` | PN-OPPO-230 | (none) | (none) | (none) | L, R, case |
+| Buds Q2 | `693878` | PN-OPPO-231 | (none) | (none) | (none) | L, R, case |
+| Buds Air Pro | `200006` | PN-OPPO-232 | Off, Transparency, NC | (none) | `04`, `06` | L, R, case |
+| Buds Air 2 | `BA5D56` | PN-OPPO-233 | (none) | (none) | (none) | L, R, case |
+| Buds Wireless 2 | `C1E2B1` | PN-OPPO-234 | (none) | (none) | (none) | L, R, case |
+| Buds Wireless 2 Neo | `C70A6D` | PN-OPPO-235 | (none) | (none) | (none) | L, R, case |
+| Buds Wireless Pro | `E3009F` | PN-OPPO-236 | (none) | (none) | (none) | L, R, case |
+| Buds Air Neo | `F85450` | PN-OPPO-237 | (none) | (none) | (none) | L, R, case |
+
+- **One battery** on the Buds Wireless 3 Neo, Wireless 6 Neo, Wireless 6 and Wireless 6 ANC (`oneButton`,
+  PN-OPPO-100). The other neckbands (Wireless 2, 2S, 2 Neo, Pro) have no `oneButton`, so they read left, right and
+  case, as the source draws them.
+- **Buds Air Pro (`200006`):** game mode is `06` by its `gameId` (PN-OPPO-154). The notes say its in-ear detection
+  write got no answer in a capture; nothing is written here anyway.
+- **Product ids outside the `05xxxx`/`06xxxx` range** (Buds Air, Air 2, Air 2 Neo, Air Neo, Q2, Wireless 2, 2 Neo,
+  Pro, Air Pro): the rows follow the notes; whether these earbuds answer this family's product id request at all is
+  not shown by any source here.
+- **Left out: the speakers** (Cobble `49074B`, Brick `A5FD66`, Pocket `C70A75`, PN-OPPO-153). No source gives a
+  speaker's battery shape, and the session names every model of this family as earbuds (controller rulings,
+  2026-12-17).
+
 ## Never sent
 
 | Command | Why |

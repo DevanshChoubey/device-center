@@ -12,6 +12,7 @@ use dc_core::Brand;
 
 mod oneplus;
 mod oppo;
+mod realme;
 
 /// One entry of the source's model list, as the source writes it.
 pub(super) struct Entry {

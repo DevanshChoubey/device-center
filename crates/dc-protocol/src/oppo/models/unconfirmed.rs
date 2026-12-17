@@ -29,9 +29,11 @@ use super::{AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPre
 
 mod oneplus;
 mod oppo;
+mod realme;
 
 pub use oneplus::ONEPLUS_UNCONFIRMED;
 pub use oppo::OPPO_UNCONFIRMED;
+pub use realme::REALME_UNCONFIRMED;
 
 /// The `OnePlus` Buds Pro tree (PN-OPPO-159): Off slot 0, Transparency slot 1, Light (our Low)
 /// slot 2, Deep (our High) slot 3, Smart (our Auto) slot 4, no parent and no report children, so a
@@ -152,7 +154,10 @@ pub(super) const SECOND_IDS: [(u32, u32); 2] = [(0x06_8414, 0x06_0414), (0x06_88
 
 /// Every unconfirmed row.
 pub fn unconfirmed_models() -> impl Iterator<Item = &'static OppoModel> {
-    ONEPLUS_UNCONFIRMED.iter().chain(OPPO_UNCONFIRMED.iter())
+    ONEPLUS_UNCONFIRMED
+        .iter()
+        .chain(OPPO_UNCONFIRMED.iter())
+        .chain(REALME_UNCONFIRMED.iter())
 }
 
 /// The unconfirmed rows that have an equalizer whose presets have no name of ours yet: their rows

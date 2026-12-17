@@ -192,3 +192,66 @@ async fn an_unconfirmed_oppo_model_is_recognised_read_and_never_written() {
         assert_eq!(h.transport.mismatches(), Vec::<String>::new());
     }
 }
+
+/// The switch ids of the realme Buds Wireless 6 ANC: `statusQuery`, then `1A` (`windMode`) and `1D`
+/// (`bassBands` 3); `09` is already in the list.
+const W6_ANC_IDS: [u8; 6] = [0x06, 0x09, 0x11, 0x1B, 0x1A, 0x1D];
+
+impl Script {
+    /// A realme Buds Wireless 6 ANC (`052052`, reply `00 52 20 05`; PN-OPPO-221): a neckband with
+    /// `oneButton` (one battery), the realme levels tree reporting Medium (slot 4, `10`), preset id 3
+    /// (Clear Bass, mode 104), wind noise reduction on and the other switches off.
+    fn wireless6_anc() -> Self {
+        let pairs = [
+            (0x06, 0),
+            (0x09, 0),
+            (0x11, 0),
+            (0x1B, 0),
+            (0x1A, 1),
+            (0x1D, 0),
+        ];
+        Self::head("Realme Buds Wireless 6 ANC", [0x52, 0x20, 0x05])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x10]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&W6_ANC_IDS),
+                &feature_reply(&pairs),
+            ))
+            .push_step(step(0x010F, &[], &[0x00, 0x03]))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_realme_model_is_recognised_read_and_never_written() {
+    let mut h = start(&Script::wireless6_anc().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds Wireless 6 ANC"));
+    assert_eq!(brand_of(&s), Some(Brand::Realme));
+    let parts: Vec<Part> = s.battery.iter().map(|p| p.part).collect();
+    assert_eq!(parts, [Part::Single]);
+    let o = oppo(&s);
+    let mid = NoiseMode::NoiseCancelling {
+        level: Some(AncLevel::Mid),
+    };
+    assert_eq!(o.noise_control, confirmed(mid, snapshot_at(110)));
+    assert_eq!(o.wind_noise, confirmed(true, snapshot_at(130)));
+    assert_eq!(
+        o.eq_preset,
+        confirmed(OppoEqPreset::ClearBass, snapshot_at(150))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    for setting in [
+        OppoSetting::NoiseControl(NoiseMode::Transparency),
+        OppoSetting::EqPreset(OppoEqPreset::Balanced),
+        OppoSetting::Switch(Feature::WindNoise, false),
+        OppoSetting::BassLevel(1),
+    ] {
+        let (h, outcome) = write(&Script::wireless6_anc(), setting).await;
+        assert!(not_confirmed(&outcome), "{setting:?}: {outcome:?}");
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
