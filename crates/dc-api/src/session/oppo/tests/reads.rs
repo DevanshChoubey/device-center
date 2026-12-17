@@ -705,7 +705,7 @@ fn air7_with_time_request(answer: &[u8]) -> String {
 // The earbuds' time request is answered on this link, before the model is known: the answer
 // echoes the request's sequence number and carries a zero status and the time in Unix seconds,
 // little-endian (the captured answer `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`,
-// test_real_capture.py:20; derived-private: PN-OPPO-21). The time is the session's clock: this
+// test_real_capture.py:20; derived-private: PN-OPPO-246). The time is the session's clock: this
 // test's clock starts at 0 ms, so 10 ms in, it is 0 s. Lockstep: no other frame goes out, and the
 // rest of the init is unchanged.
 #[tokio::test(start_paused = true)]
@@ -726,4 +726,31 @@ async fn no_time_answer_goes_out_unasked() {
     h.init_done().await;
     h.at(2000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A time request while the session is idle is answered too, with the clock at that moment: 2500 ms
+// into this test's clock is 2 s, `02 00 00 00` (shape: test_real_capture.py:20; derived-private:
+// PN-OPPO-246). The Nord Buds 3 Pro sends its request with payload `00 00 00 00` (PN-OPPO-21).
+#[tokio::test(start_paused = true)]
+async fn an_idle_time_request_is_answered_with_the_clock_then() {
+    let mut script = Script::air7();
+    let request = raw(0x0500, 0x40, &[0x00, 0x00, 0x00, 0x00]);
+    script.pushes.push((2500, request.clone()));
+    let answer = raw(0x8500, 0x40, &[0x00, 0x02, 0x00, 0x00, 0x00]);
+    let pushed = format!("in {}", hex_of(&request));
+    let mut text = String::new();
+    for line in script.text().lines() {
+        let _ = writeln!(text, "{line}");
+        if line.ends_with(&pushed) {
+            let _ = writeln!(text, "2500 out {}", hex_of(&answer));
+        }
+    }
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(4000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert!(matches!(
+        h.state.borrow().link,
+        dc_core::LinkState::Connected { .. }
+    ));
 }

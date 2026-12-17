@@ -111,10 +111,11 @@ pub static SENT: &[Sent] = &[
         rbc!("CMD_SET_BASS_ENGINE", 0x041B, "49"),
     ),
     // The answer to the earbuds' time request. BudsLink never sends it; first source
-    // derived-private: PN-OPPO-21. Second: a captured answer (Buds Air7 Pro, 2026-11-07).
+    // derived-private: PN-OPPO-246 (the answer) and PN-OPPO-21 (why). Second: a captured answer
+    // (Buds Air7 Pro, 2026-11-07).
     sent(
         0x8500,
-        "PN-OPPO-21",
+        "PN-OPPO-246",
         Source::Command {
             name: "OUR_TIME_ANSWER (captured)",
             id: 0x8500,

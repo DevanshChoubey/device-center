@@ -683,7 +683,7 @@ fn unconfirmed_rows_add_no_noise_payload() {
 
 // The answer to the earbuds' time request (`0x8500`) is sent only with its captured shape: a zero
 // status and four bytes of time (hakimifr/realme-buds tests/test_real_capture.py:20, b8122f9;
-// derived-private: PN-OPPO-21). Its first source is the private notes: BudsLink never answers it.
+// derived-private: PN-OPPO-246). Its first source is the private notes: BudsLink never answers it.
 #[test]
 fn the_time_answer_passes_only_with_its_shape() {
     assert!(refusal(0x8500, &[0x00, 0xBE, 0x6D, 0xEF, 0x6A]).is_none());
@@ -697,7 +697,7 @@ fn the_time_answer_passes_only_with_its_shape() {
         assert_eq!(refusal(0x8500, payload), Some(Refusal::Payload(0x8500)));
     }
     let answer = SENT.iter().find(|s| s.command == 0x8500).unwrap();
-    assert_eq!(answer.budslink, "PN-OPPO-21");
+    assert_eq!(answer.budslink, "PN-OPPO-246");
 }
 
 /// A bitmap answer with exactly `bits` set, nine bytes long as the captured ones.
@@ -747,9 +747,9 @@ const SPATIAL_BY_LINK: [u32; 10] = [
 
 // Controller ruling, 2026-12-17: game mode is written only with the bitmap read on this link, and
 // only where both readings of the disputed bit agree that `0423` is absent: bit 49 (the private
-// notes, PN-OPPO-245; Sony-Sound-Studio oneplus.rs :1195) and bit 41 (Sony-Sound-Studio
+// notes, PN-OPPO-245; Sony-Sound-Studio oneplus.rs :1195) and bit 41 (`EF01` in PN-OPPO-247; Sony-Sound-Studio
 // docs/research/oneplus-heymelody.md :116) both clear. Then the source's id is `06` (PN-OPPO-18).
-// Bit 7 (`0403`, the switch change itself) must be set: PN-OPPO-245; Sony-Sound-Studio oneplus.rs
+// Bit 7 (`0403`, the switch change itself) must be set: PN-OPPO-247; Sony-Sound-Studio oneplus.rs
 // :422-425 and its notes :110 ("Capability bit 7 advertises SET `0403`").
 #[test]
 fn game_mode_follows_the_bitmap_read_on_the_link() {

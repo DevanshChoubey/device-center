@@ -61,8 +61,8 @@ fn the_bits_are_the_sources_numbers() {
     );
 }
 
-// Bit 7 (`0403`): PN-OPPO-245; Sony-Sound-Studio oneplus.rs :422-425 (`capability(support, 7)` for
-// the switch path) and docs/research/oneplus-heymelody.md :110. Bit 41: `EF01` in PN-OPPO-245,
+// Bit 7 (`0403`): PN-OPPO-247; Sony-Sound-Studio oneplus.rs :422-425 (`capability(support, 7)` for
+// the switch path) and docs/research/oneplus-heymelody.md :110. Bit 41: `EF01` in PN-OPPO-247,
 // `0423` in Sony-Sound-Studio's notes :116, so it is named disputed.
 #[test]
 fn the_switch_bit_and_the_disputed_bit() {

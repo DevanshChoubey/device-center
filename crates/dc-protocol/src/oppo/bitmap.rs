@@ -1,5 +1,5 @@
 // Facts (the layout of the `0x8100` reply and the bit numbers) from a private source, cited by key as
-// `derived-private: PN-OPPO-245`; no code copied. Public second source for the reading order and
+// `derived-private: PN-OPPO-245`, PN-OPPO-247; no code copied. Public second source for the reading order and
 // bits 7, 38, 47 and 49: OP22007/Sony-Sound-Studio src-tauri/src/oneplus.rs (MIT), commit c089ec8,
 // :221-224 (`capability`), :259, :422-425, :1195, read 2026-12-17. The reading order also matches
 // hakimifr/realme-buds realmebuds/parsing.py:204-211 (GPL-3.0), commit b8122f9.
@@ -19,7 +19,7 @@ pub const BASS_LEVEL: u16 = 38;
 pub const BUDS_RENDER_3D: u16 = 43;
 /// Bit 47: 3D audio by type (`0x0422`, `0x012A`) in place of switch `1B`.
 pub const SPATIAL_TYPE: u16 = 47;
-/// Bit 41: `0xEF01` in the private notes (PN-OPPO-245), but `0x0423` in Sony-Sound-Studio's notes
+/// Bit 41: `0xEF01` in the private notes (PN-OPPO-247), but `0x0423` in Sony-Sound-Studio's notes
 /// (`docs/research/oneplus-heymelody.md:116`, c089ec8). Disputed: game mode is changed only where it
 /// is clear too.
 pub const GAME_SOUND_DISPUTED: u16 = 41;

@@ -45,7 +45,7 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `0404` | Change noise control | rbc L46 `CMD_SET_ANC` | `01 01`, then the bytes of a mode in the model table |
 | `0406` | Select an equalizer preset | rbc L47 `CMD_SET_EQ_PRESET` | 0 to 3 |
 | `041B` | Change the bass level | rbc L49 `CMD_SET_BASS_ENGINE` | `FB 05`, then -5 to 5 |
-| `8500` | Answer the earbuds' time request (`0500`) | hakimifr/realme-buds `tests/test_real_capture.py` L20, the answer captured from a Buds Air 7 Pro on 2026-11-07. First source: the private notes (PN-OPPO-21); BudsLink does not send it | `00`, then the time in Unix seconds, 4 bytes little-endian; the request's sequence number |
+| `8500` | Answer the earbuds' time request (`0500`) | hakimifr/realme-buds `tests/test_real_capture.py` L20, the answer captured from a Buds Air 7 Pro on 2026-11-07. First source: the private notes (PN-OPPO-246); BudsLink does not send it | `00`, then the time in Unix seconds, 4 bytes little-endian; the request's sequence number |
 
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
 `08` (L77), vocal enhancement `09` (L78), wind noise reduction `1A` (26, L83), spatial audio `1B` (27, L84) and
@@ -74,16 +74,18 @@ old messages, that answer late and that send updates nobody asked for.
 ## Command bitmap
 
 The answer to the handshake (`0100`, already sent) is a zero status, then a bitmap read least significant bit first:
-bit `n` is bit `n % 8` of byte `n / 8`, and a bit past the end is off (PN-OPPO-245). `oppo/bitmap.rs` decodes it; no
+bit `n` is bit `n % 8` of byte `n / 8`, and a bit past the end is off (PN-OPPO-245, PN-OPPO-247). `oppo/bitmap.rs` decodes it; no
 command is added. Its bits are device state: they hold for the link they were read on, and a link where the answer did
 not come, or came with another status, has no bitmap. Nothing is assumed in its place (the private notes' source
 assumes every command until the answer comes).
 
 | Bit | Commands | Sources |
 | :--- | :--- | :--- |
+| 7 | `0403` (switch changes) | PN-OPPO-247; Sony-Sound-Studio `oneplus.rs` L424, its notes L110 |
 | 38 | `0124`, `041B` (bass level) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L259 |
 | 43 | `EF03`, `041E` (the earbuds make the 3D effect) | PN-OPPO-245 only |
 | 47 | `0422`, `012A` (3D audio by type) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L422 |
+| 41 | `EF01` in the private notes (PN-OPPO-247); `0423` in Sony-Sound-Studio's notes (L116). Disputed | |
 | 49 | `0423`, `012B` (game sound) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L1195 and L1909. The same project's notes (`docs/research/oneplus-heymelody.md` L116) and a test name (`oneplus.rs` L3689) put `0423` at bit 41 instead |
 
 Tests check the decoder against two captured answers: Buds Air 7 Pro (hakimifr/realme-buds
@@ -174,7 +176,7 @@ earbuds send it on the link, whether or not the model is known yet, with `00` an
 (4 bytes, little-endian), under command `8500` and the request's sequence number. The shape is the answer captured
 from a Buds Air 7 Pro (hakimifr/realme-buds `tests/test_real_capture.py` L17-20, `--trace status` on 2026-11-07:
 request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00`, answer `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`, whose time is
-that day; the earbuds then answered the product id). A clock that does not fit 4 bytes gets no answer. The model seen
+that day; the shape also in PN-OPPO-246). A clock that does not fit 4 bytes gets no answer. The model seen
 to drop the connection without it is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3 to 5 s after connecting
 when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be answered or some firmwares drop the
 connection. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)

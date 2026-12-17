@@ -135,7 +135,8 @@ pub const TIME_REQUEST: u16 = 0x0500;
 
 /// The answer to the earbuds' time request whose sequence number is `seq`: a zero status, then
 /// `unix_seconds` little-endian, under the request's command with bit `0x8000` set (the captured
-/// answer in hakimifr/realme-buds `tests/test_real_capture.py:20`, b8122f9).
+/// answer in hakimifr/realme-buds `tests/test_real_capture.py:20`, b8122f9; derived-private:
+/// PN-OPPO-246).
 ///
 /// # Errors
 /// [`Refusal`] when the wire guard does not let it out.

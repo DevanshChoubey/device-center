@@ -140,7 +140,7 @@ fn refused_with(outcome: &Result<WriteOutcome, ApiError>, want: &str) -> bool {
 }
 
 // Controller ruling, 2026-12-17: game mode `06` is written when the bitmap read on this link has
-// bit 7 (`0403`) and neither bit 41 nor bit 49 (derived-private: PN-OPPO-18, PN-OPPO-245;
+// bit 7 (`0403`) and neither bit 41 nor bit 49 (derived-private: PN-OPPO-18, PN-OPPO-245, PN-OPPO-247;
 // Sony-Sound-Studio oneplus.rs :1195, docs/research/oneplus-heymelody.md :116). SET `0403 [06 00]`
 // (realme-buds-control protocol.py L45, L76), then the switch read gives the new value.
 #[tokio::test(start_paused = true)]
