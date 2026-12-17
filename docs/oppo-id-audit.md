@@ -432,7 +432,9 @@ Task 8 (2026-12-17). Both earbuds play a tone until it is stopped.
   the session, and so does the control channel, which hands writes to `set`; only `DeviceManager::find_earbuds` with
   a `Confirmation` naming the device and `FIND_EFFECT` sends it. `dcx set <device> oppo find start` names Device,
   Model, Part ("Both earbuds") and Effect and asks; without a terminal it refuses before the device manager starts.
-  Stopping it asks nothing.
+  The start needs `dcx`'s own device manager: while Device Center runs, `dcx` does not hand the start to it and says
+  "Close Device Center and try again.", sending nothing. Stopping it asks nothing and also works through the running
+  app.
 - **What confirms it.** The earbuds' acknowledgement `8400` with status `00` (PN-OPPO-420, a capture): confirmed.
   Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and
   never again, and there is no reading: the earbuds report no ringing state. So `dcx` says the earbuds acknowledged

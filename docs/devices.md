@@ -294,16 +294,26 @@ model by model, and why it is changed or only read:
   list are in `dcx` only.
 - **Dual connection.** The app shows it read only. `dcx` switches it where the model's owner names
   it; switching it can disconnect your other device.
-- **Find my earbuds** rings both earbuds: the command has no way to ring one. `dcx` names the
-  device, model and effect and asks before it starts; stopping asks nothing.
+- **Find my earbuds** asks both earbuds to play a tone: the command has no way to ring one. `dcx`
+  names the device, model and effect and asks before it starts; stopping asks nothing. The earbuds
+  only acknowledge the start and report no ringing state, so `dcx` says they acknowledged it, not
+  that they ring. Starting it needs `dcx`'s own connection: while Device Center runs, `dcx set …
+  oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it works
+  either way.
 - **High-res audio** is read only on every model: an accepted change restarts the connection, so
   nothing on that connection could confirm it. After a 3D audio change it is read back and shown
   as the earbuds report it.
 - **Realme Buds T100, T110 and T01** answer with their own sequence numbers. Their first replies
   come before the model is known, so they are read about 5.5 s after they connect; until then
   their values say "not read yet".
-- **Neckbands.** A neckband whose battery parts no source gives shows the parts its battery reply
+- **Neckbands.** The Neckband class in these tables is inferred from the battery layout (one
+  battery, or parts taken from the battery reply); no source names the class. The app and `dcx`
+  list every model of this family as earbuds. Two rows released in 0.1.14 as Earbuds are Neckband
+  here, with nothing else about them changed: the Realme Buds Wireless 3 (`200005`) and Buds
+  Wireless 5 ANC. A neckband whose battery parts no source gives shows the parts its battery reply
   names.
+- **Nord Buds 4** dynamic bass is read only: only the maker's app data lists it, and its owner's
+  report does not name it.
 - **Two product ids, one row.** The OnePlus Buds, the OnePlus Buds Z and the Realme Buds T100 each
   report one of two product ids; both find the same row.
 - **Realme Buds Wireless 3** is two models with the same name (`200005`, from BudsLink, and `050812`),
