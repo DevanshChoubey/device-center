@@ -19,11 +19,13 @@ mod added;
 mod enco;
 mod oneplus;
 mod realme;
+mod unconfirmed;
 
 pub use added::ADDED_MODELS;
 pub use enco::ENCO_MODELS;
 pub use oneplus::ONEPLUS_MODELS;
 pub use realme::REALME_MODELS;
+pub use unconfirmed::{ONEPLUS_UNCONFIRMED, unconfirmed_models};
 
 /// What an OPPO-family device that has not told us its model is called (plan call 1).
 pub const FAMILY_LABEL: &str = "OPPO, OnePlus or Realme earbuds";
@@ -562,7 +564,8 @@ pub const NORD4_MODELS: [OppoModel; 2] = [
 ];
 
 /// Every model: BudsLink's, then the two Nord Buds 4 rows, then [`ADDED_MODELS`],
-/// [`ONEPLUS_MODELS`], [`ENCO_MODELS`] and [`REALME_MODELS`].
+/// [`ONEPLUS_MODELS`], [`ENCO_MODELS`], [`REALME_MODELS`] and the unconfirmed rows
+/// ([`unconfirmed_models`]).
 pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
     OPPO_MODELS
         .iter()
@@ -571,12 +574,17 @@ pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
         .chain(ONEPLUS_MODELS.iter())
         .chain(ENCO_MODELS.iter())
         .chain(REALME_MODELS.iter())
+        .chain(unconfirmed_models())
 }
 
 /// The model with this product id. A model's second id finds the model's row.
 #[must_use]
 pub fn model_by_product_id(id: u32) -> Option<&'static OppoModel> {
     let id = realme::row_id(id);
+    let id = unconfirmed::SECOND_IDS
+        .iter()
+        .find(|(second, _)| *second == id)
+        .map_or(id, |(_, row)| *row);
     all_models().find(|m| m.product_id == id)
 }
 

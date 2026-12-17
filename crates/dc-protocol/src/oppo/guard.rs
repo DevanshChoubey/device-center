@@ -133,7 +133,13 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
     }
 }
 
-/// Why `request` is not sent to `model`, if it changes something and is not.
+/// Why no change is sent to a model no owner has confirmed ([`OppoModel::is_unconfirmed`]): it
+/// is read, never written.
+pub const NOT_CONFIRMED: &str =
+    "changes are not confirmed on this model yet, so this app only reads its settings";
+
+/// Why `request` is not sent to `model`, if it changes something and is not: [`NOT_CONFIRMED`] on
+/// an unconfirmed model, else the reason of the first [`OFF`] row that covers it.
 #[must_use]
 pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
     off_in(OFF, model, request)
@@ -156,6 +162,9 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         | Request::EqPreset
         | Request::BassLevel => return None,
     };
+    if model.is_unconfirmed() {
+        return Some(NOT_CONFIRMED);
+    }
     offs.iter()
         .find(|o| {
             (o.models.is_empty() || o.models.contains(&model.product_id))

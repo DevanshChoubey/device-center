@@ -5,8 +5,8 @@ Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
 **Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches, every
-setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the added OnePlus, OPPO and
-realme rows (sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
+setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
+realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -385,6 +385,61 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
 - **Left out on all 19:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
   bass bands, virtual bass (`36`), codecs, the dual connection device list, find my earbuds, and auto answer and
   volume enhancer, which the buds do not report (PN-OPPO-145).
+
+## Unconfirmed rows (derived-private)
+
+Every model the private notes list that no owner has confirmed (PN-OPPO-151), by the same method and mapping as the
+confirmed rows. Facts cited by key, one per entry of the source's list (keys in the owner's private notes, outside the
+repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/` (one table per brand), and
+`unconfirmed/tests/` types out each entry in the source's own terms and checks the row against it.
+
+- **Read, never changed.** `OppoModel::is_unconfirmed` is true for exactly these rows. The guard turns every change
+  of such a model off (`write_off` gives `NOT_CONFIRMED`, before any `OFF` row), and `dc-api` refuses a write with
+  "changes are not confirmed on this model yet, so this app only reads its settings" before it looks at the setting,
+  so a setting the row lacks is refused with the same words and no byte goes out. Upgrading a model to confirmed is
+  moving its row to a confirmed table, with an owner line. No command, switch or payload rule is added: every SET
+  byte string of these rows is already a confirmed row's.
+- **Reads.** Battery, noise control, switches and equalizer, as far as the entry's data goes; only reads already on
+  `SENT`. The bass level is not read on any row.
+- **Switches.** The entry's switch list, then `1A`, `09`, `1D` from its flags (PN-OPPO-143), only the ids we handle.
+  `06` is left out where the entry has game sound (PN-OPPO-18) or the product id puts the game-mode state in byte 3
+  (PN-OPPO-102); `18` is left out where the entry has `hiRes`, whose row picks a codec (PN-OPPO-101). An entry with no
+  list has no switch.
+- **Noise control.** A mode's slot is its SET bit; a report child's slot is its report bit, else the mode's own
+  (PN-OPPO-12, PN-OPPO-13). Transparency with voice (mode 6) is left out (PN-OPPO-97).
+- **Equalizer.** Balanced (11, 17), Clear Vocals (3, 14, 32), Bass (12) and realme Link's four (101 to 104) map
+  (PN-OPPO-95, PN-OPPO-142). A preset with a `minFirmware` is left out; one in the firmware lists without it is
+  always there (PN-OPPO-152). An entry with presets none of which maps reads "this model's equalizer presets are not
+  ported yet"; `eqKind` null has no preset row (PN-OPPO-96).
+- **Batteries.** One where the entry has `oneButton`, else left, right and case (PN-OPPO-100), also for the neckbands
+  whose entries lack it (as for the confirmed Bullets rows).
+- **No own sequence numbers.** No entry here has `seqless` (PN-OPPO-144).
+- **No data.** A row whose entry has no switch list, noise or preset data reads the battery only; its settings read
+  "not on" the model, which rests on missing data.
+
+### OnePlus
+
+| Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Bullets Wireless Z2 | `050414` | PN-OPPO-156 | (none) | (none) | (none) | L, R, case |
+| Buds | `060414`, `068414` | PN-OPPO-157, PN-OPPO-170 | (none) | (none) | (none) | L, R, case |
+| Buds Z | `060814`, `068814` | PN-OPPO-158, PN-OPPO-171 | (none) | (none) | (none) | L, R, case |
+| Buds Pro | `060C14` | PN-OPPO-159 | Off, Transparency, Light, Deep, Smart | (none) | `04`, `11` | L, R, case |
+| Nord Buds | `061414` | PN-OPPO-160 | (none) | Balanced 0, Bass 1, Vocal 2 | `06` | L, R, case |
+| Buds N | `061814` | PN-OPPO-161 | (none) | Balanced 0, Bass 1, Vocal 2 | `06` | L, R, case |
+| Nord Buds CE | `061C14` | PN-OPPO-162 | (none) | Balanced 0, Bass 1, Vocal 2 | `06` | L, R, case |
+| Buds Pro 2（轻享版） | `063014` | PN-OPPO-163 | Nord Buds 4 tree | Balanced 0, Bass 1, Vocal 2 | `04`, `11`, `18`, `06`, `1D` | L, R, case |
+| Buds V | `064814` | PN-OPPO-164 | (none) | Balanced 0, Bass 2 | `06` | L, R, case |
+| Buds Ace 2 | `064C14` | PN-OPPO-165 | flat (NC, Off, Transparency) | Balanced 3, Vocal 4, Bass 5 | `11`, `06`, `1B`, `1D` | L, R, case |
+| Open Buds | `065C14` | PN-OPPO-166 | (none) | Bass 3 | (none) | L, R, case |
+| Buds 3V | `066054` | PN-OPPO-167 | (none) | Balanced 0, Bass 1, Vocal 2 | `11`, `1B` | L, R, case |
+| Buds Ace 3 | `066414` | PN-OPPO-168 | Nord Buds 4 tree | Balanced 0, Bass 1, Vocal 2 | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
+| Flow Buds | `067414` | PN-OPPO-169 | Nord Buds 4 tree without Medium | Balanced 0, Bass 1, Vocal 2 | `04`, `11`, `18`, `1B`, `1D` | L, R, case |
+
+- **Two ids.** The Buds and the Buds Z each have two entries with the same data (PN-OPPO-146); the second id finds the
+  first's row.
+- **Buds Pro:** `eqKind` null, so no preset row though the entry lists presets (PN-OPPO-96).
+- **Buds Ace 2:** preset ids 3 to 5. **Open Buds:** Bass at 3 comes from the firmware list with no `minFirmware`.
 
 ## Never sent
 

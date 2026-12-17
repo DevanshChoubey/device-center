@@ -234,3 +234,15 @@ fn a_shared_name_without_a_product_id_names_no_model() {
     assert_eq!(s.oppo.as_ref().unwrap().product_id, Some(0x20_0005));
     assert_eq!(s.parts, &[Part::Single]);
 }
+
+// derived-private: PN-OPPO-151 (no owner confirmed the `OnePlus` Buds Ace 3, PN-OPPO-168): the app
+// draws its settings as values only, and no change of it is offered.
+#[test]
+fn an_unconfirmed_model_only_reads() {
+    let ace3 = dc_protocol::oppo::models::model_by_product_id(0x06_6414).unwrap();
+    assert!(reads_only(ace3));
+    assert!(!changes(ace3, OppoSetting::EqPreset(OppoEqPreset::Bass)));
+    assert!(!changes_switch(ace3, Feature::InEarDetection));
+    let off = OppoSetting::NoiseControl(NoiseMode::Off);
+    assert!(!changes(ace3, off));
+}

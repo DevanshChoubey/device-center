@@ -228,6 +228,7 @@ impl OppoModel {
     #[must_use]
     pub fn eq_not_ported(&self) -> bool {
         EQ_NOT_PORTED.contains(&self.product_id)
+            || super::unconfirmed::eq_not_ported(self.product_id)
     }
 }
 

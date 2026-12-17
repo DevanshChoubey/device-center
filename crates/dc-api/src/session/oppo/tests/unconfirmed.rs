@@ -1,0 +1,143 @@
+//! Models no owner has confirmed (derived-private: PN-OPPO-151): recognised and read, and every
+//! change refused with "not confirmed on this model yet" before a byte goes out.
+//!
+//! derived-private: PN-OPPO-11 (product id `00 <id LE>`), PN-OPPO-12 (a SET is the slot's bit),
+//! PN-OPPO-13 (a report is the report child's bit), PN-OPPO-16 (the preset id is the `0x0406` id),
+//! PN-OPPO-22 (the switch read); each model's entry is cited where its script is. The replies are
+//! laid out by hand from those; no byte was copied from our encoder.
+
+use dc_protocol::oppo::guard::NOT_CONFIRMED;
+use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
+
+use super::*;
+use crate::oppo::OppoSetting;
+
+fn oppo(s: &DeviceSnapshot) -> &crate::oppo::OppoReadings {
+    s.oppo.as_ref().unwrap()
+}
+
+async fn write(script: &Script, setting: OppoSetting) -> (Harness, Result<WriteOutcome, ApiError>) {
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let outcome = h.set(Setting::Oppo(setting)).await.await.unwrap();
+    (h, outcome)
+}
+
+/// The refusal of an unconfirmed model: the guard's reason, never "not on".
+fn not_confirmed(outcome: &Result<WriteOutcome, ApiError>) -> bool {
+    matches!(outcome, Err(ApiError::NotSupported { reason }) if *reason == NOT_CONFIRMED)
+}
+
+/// The switch ids of the Buds Ace 3, in `statusQuery` order (`06` is left out: game sound).
+const ACE3_IDS: [u8; 5] = [0x04, 0x11, 0x18, 0x1B, 0x1D];
+
+impl Script {
+    /// A `OnePlus` Buds Ace 3 (`066414`, reply `00 14 64 06`; PN-OPPO-168): the Nord Buds 4 tree
+    /// reporting Transparency (report child slot 8, `00 01`), preset id 1 (Bass, mode 12), wear
+    /// detection on and the other switches off.
+    fn buds_ace3() -> Self {
+        let pairs = [(0x04, 1), (0x11, 0), (0x18, 0), (0x1B, 0), (0x1D, 0)];
+        Self::head("OnePlus Buds Ace 3", [0x14, 0x64, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x00, 0x01]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&ACE3_IDS),
+                &feature_reply(&pairs),
+            ))
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+    }
+
+    /// A `OnePlus` Bullets Wireless Z2 (`050414`, reply `00 14 04 05`; PN-OPPO-156): no
+    /// `statusQuery`, no noise or preset data, so only the battery is read.
+    fn bullets_z2() -> Self {
+        Self::head("OnePlus Bullets Wireless Z2", [0x14, 0x04, 0x05]).push_step(step(
+            0x0106,
+            &[],
+            &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
+        ))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_oneplus_model_is_recognised_and_read() {
+    let mut h = start(&Script::buds_ace3().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds Ace 3"));
+    assert_eq!(brand_of(&s), Some(Brand::OnePlus));
+    assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+    let o = oppo(&s);
+    assert_eq!(o.product_id, Some(0x06_6414));
+    assert_eq!(
+        o.noise_control,
+        confirmed(NoiseMode::Transparency, snapshot_at(110))
+    );
+    assert_eq!(o.in_ear_detection, confirmed(true, snapshot_at(130)));
+    assert_eq!(o.spatial_audio, confirmed(false, snapshot_at(130)));
+    assert_eq!(o.eq_preset, confirmed(OppoEqPreset::Bass, snapshot_at(150)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Every kind of change the row's data allows is refused, and no SET goes out (the script has none,
+// so one would be a mismatch).
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_oneplus_model_takes_no_change() {
+    let high = NoiseMode::NoiseCancelling {
+        level: Some(AncLevel::High),
+    };
+    for setting in [
+        OppoSetting::NoiseControl(high),
+        OppoSetting::EqPreset(OppoEqPreset::Balanced),
+        OppoSetting::Switch(Feature::InEarDetection, false),
+        OppoSetting::Switch(Feature::SpatialAudio, true),
+    ] {
+        let (h, outcome) = write(&Script::buds_ace3(), setting).await;
+        assert!(not_confirmed(&outcome), "{setting:?}: {outcome:?}");
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// A row with no setting data: the battery is read, and a change is refused as not confirmed, not as
+// missing from the model.
+#[tokio::test(start_paused = true)]
+async fn a_bare_unconfirmed_model_reads_its_battery_and_takes_no_change() {
+    let mut h = start(&Script::bullets_z2().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Bullets Wireless Z2"));
+    assert!(matches!(
+        &oppo(&s).noise_control,
+        Reading::Unsupported { reason } if reason == "not on Bullets Wireless Z2"
+    ));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    let off = OppoSetting::NoiseControl(NoiseMode::Off);
+    let (h, outcome) = write(&Script::bullets_z2(), off).await;
+    assert!(not_confirmed(&outcome), "{outcome:?}");
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The `OnePlus` Buds' second id (`068414`, reply `00 14 84 06`; PN-OPPO-170, PN-OPPO-146) is the
+// Buds' row.
+#[tokio::test(start_paused = true)]
+async fn the_second_id_of_the_oneplus_buds_is_the_buds() {
+    let script = Script::head("OnePlus Buds", [0x14, 0x84, 0x06]).push_step(step(
+        0x0106,
+        &[],
+        &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
+    ));
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds"));
+    assert_eq!(brand_of(&s), Some(Brand::OnePlus));
+    assert_eq!(
+        crate::oppo::model(&s).map(|m| m.product_id),
+        Some(0x06_0414)
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

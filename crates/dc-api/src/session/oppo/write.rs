@@ -27,7 +27,7 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::guard::write_off;
+use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off};
 use dc_protocol::oppo::messages::Request;
 use dc_protocol::oppo::models::{FAMILY_LABEL, OppoModel};
 use tokio::sync::oneshot;
@@ -135,6 +135,8 @@ fn allowed(model: &OppoModel, request: &Request) -> Result<(), ApiError> {
 /// and nothing is changed.
 ///
 /// # Errors
+/// - [`ApiError::NotSupported`] with [`NOT_CONFIRMED`], first, on a model no owner has confirmed:
+///   nothing is sent to it, whatever the setting.
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a noise mode or EQ preset the model's table does not list,
 ///   or a bass level outside -5 to 5.
@@ -148,6 +150,11 @@ pub(crate) fn request_for(
     model: &'static OppoModel,
     current: &OppoReadings,
 ) -> Result<Request, ApiError> {
+    if model.is_unconfirmed() {
+        return Err(ApiError::NotSupported {
+            reason: NOT_CONFIRMED,
+        });
+    }
     let not_on_model = |feature: &'static str| ApiError::FeatureNotOnModel {
         feature,
         model: model.name,

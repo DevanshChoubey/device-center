@@ -623,3 +623,60 @@ fn realme_writes_that_are_off() {
         ]
     );
 }
+
+/// Every change a row's data allows: each noise mode, each preset, the bass level and each switch
+/// both ways.
+fn every_change(m: &OppoModel) -> Vec<Request> {
+    let mut all: Vec<Request> = m
+        .noise
+        .iter()
+        .map(|n| Request::SetNoiseControl(n.set))
+        .collect();
+    all.extend(m.eq_presets.iter().map(|(_, id)| Request::SetEqPreset(*id)));
+    all.push(Request::SetBassLevel(0));
+    for f in m.features {
+        all.push(Request::SetFeatureSwitch(*f, true));
+        all.push(Request::SetFeatureSwitch(*f, false));
+    }
+    all
+}
+
+// The Tiers ruling (derived-private: PN-OPPO-151): no owner confirmed these models, so every change is
+// off with "not confirmed on this model yet", whatever an `OFF` row says, and every read still goes.
+#[test]
+fn an_unconfirmed_model_takes_no_change() {
+    let unconfirmed: Vec<&OppoModel> = crate::oppo::models::unconfirmed_models().collect();
+    assert_ne!(unconfirmed.len(), 0);
+    for m in unconfirmed {
+        for r in every_change(m) {
+            assert_eq!(write_off(m, &r), Some(NOT_CONFIRMED), "{} {r:?}", m.name);
+        }
+        for r in [
+            Request::Battery,
+            Request::NoiseControl,
+            Request::EqPreset,
+            Request::FeatureSwitches(m.features),
+        ] {
+            assert_eq!(write_off(m, &r), None, "{} {r:?}", m.name);
+        }
+    }
+    assert!(NOT_CONFIRMED.contains("not confirmed on this model yet"));
+    // A confirmed row keeps its own reasons: the Buds 4's noise control is written.
+    let buds4 = crate::oppo::models::model_by_product_id(0x06_5414).unwrap();
+    assert_eq!(write_off(buds4, &Request::SetNoiseControl(&[0x04])), None);
+}
+
+// The `0x0404` payload rule takes every row's SET bytes; an unconfirmed row must not widen it. Each of
+// its SET bytes is already a confirmed row's.
+#[test]
+fn unconfirmed_rows_add_no_noise_payload() {
+    let confirmed: Vec<&[u8]> = crate::oppo::models::all_models()
+        .filter(|m| !m.is_unconfirmed())
+        .flat_map(|m| m.noise.iter().map(|n| n.set))
+        .collect();
+    for m in crate::oppo::models::unconfirmed_models() {
+        for n in m.noise {
+            assert!(confirmed.contains(&n.set), "{} {:?}", m.name, n.mode);
+        }
+    }
+}
