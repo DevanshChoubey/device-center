@@ -27,7 +27,8 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off};
+use dc_protocol::oppo::bitmap::Capabilities;
+use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
 use dc_protocol::oppo::models::{FAMILY_LABEL, OppoModel};
 use tokio::sync::oneshot;
@@ -120,9 +121,13 @@ fn dynamic_bass_on(current: &OppoReadings) -> Result<(), ApiError> {
     }
 }
 
-/// Checks that `request` may be sent to `model`.
-fn allowed(model: &OppoModel, request: &Request) -> Result<(), ApiError> {
-    if let Some(reason) = write_off(model, request) {
+/// Checks that `request` may be sent to `model` on a link whose command bitmap is `link`.
+fn allowed(
+    model: &OppoModel,
+    request: &Request,
+    link: Option<&Capabilities>,
+) -> Result<(), ApiError> {
+    if let Some(reason) = write_off_on_link(model, request, link) {
         return Err(ApiError::NotSupported { reason });
     }
     match request.encode(0) {
@@ -131,7 +136,8 @@ fn allowed(model: &OppoModel, request: &Request) -> Result<(), ApiError> {
     }
 }
 
-/// Checks `setting` against the model and the readings and builds the SET request. Nothing is sent
+/// Checks `setting` against the model, the readings and the command bitmap read on this link
+/// (`link`) and builds the SET request. Nothing is sent
 /// and nothing is changed.
 ///
 /// # Errors
@@ -150,6 +156,7 @@ pub(crate) fn request_for(
     setting: OppoSetting,
     model: &'static OppoModel,
     current: &OppoReadings,
+    link: Option<&Capabilities>,
 ) -> Result<Request, ApiError> {
     if model.is_unconfirmed() {
         return Err(ApiError::NotSupported {
@@ -169,7 +176,7 @@ pub(crate) fn request_for(
                 what: "noise control mode",
             })?;
             let request = Request::SetNoiseControl(bytes.set);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(&current.noise_control, NOISE_CONTROL)?;
             Ok(request)
         }
@@ -186,7 +193,7 @@ pub(crate) fn request_for(
                 what: "equalizer preset",
             })?;
             let request = Request::SetEqPreset(id);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(&current.eq_preset, EQUALIZER)?;
             Ok(request)
         }
@@ -204,7 +211,7 @@ pub(crate) fn request_for(
                 return Err(ApiError::InvalidValue { what: BASS_LEVEL });
             }
             let request = Request::SetBassLevel(level);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(&current.bass_level, BASS_LEVEL)?;
             dynamic_bass_on(current)?;
             Ok(request)
@@ -219,7 +226,7 @@ pub(crate) fn request_for(
                 return Err(not_on_model(feature.name()));
             }
             let request = Request::SetFeatureSwitch(feature, on);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(current.switch(feature), feature.name())?;
             Ok(request)
         }
@@ -451,7 +458,7 @@ impl Session {
             let Some(o) = s.oppo.as_mut() else {
                 return false;
             };
-            result = request_for(setting, model, o).and_then(|request| {
+            result = request_for(setting, model, o, self.caps.as_ref()).and_then(|request| {
                 slot(o, setting).start(now)?;
                 Ok((model, request))
             });

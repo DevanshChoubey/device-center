@@ -33,6 +33,9 @@
 //! - A battery level of 0 is `NotReported`, above 100 `InvalidValue`; never a battery of 0%.
 //! - A model no source gives a battery shape for (`OppoModel::parts_from_reply`) shows the parts its
 //!   battery reply or push names: one battery until two or more are named, then those, growing only.
+//! - The command bitmap of the handshake answer is kept for this link only. Game mode and 3D audio
+//!   on the rows it settles are changed only when it came and allows it; else they are refused
+//!   before any byte (`guard::write_off_on_link`).
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
 
@@ -41,6 +44,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
+use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
 use dc_protocol::oppo::messages::{Message, Request, TIME_REQUEST, decode, time_answer};
 use dc_protocol::oppo::models::{OppoModel, model_by_product_id};
@@ -156,6 +160,9 @@ struct Session {
     probed: bool,
     /// The earbuds answered the product id at least once on this link.
     initialised: bool,
+    /// The command bitmap of the handshake answer on this link; `None` until it came with a zero
+    /// status. Only this link's gates read it (`guard::write_off_on_link`).
+    caps: Option<Capabilities>,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]).
     deferred: VecDeque<Held>,
@@ -189,6 +196,7 @@ impl Session {
             watchdog,
             probed: false,
             initialised: false,
+            caps: None,
             deferred: VecDeque::new(),
             refresh_due: false,
         }
@@ -213,6 +221,7 @@ impl Session {
     /// Link up: what an earlier link left is stale, and what failed then is "not read yet".
     fn start(&mut self) {
         let now = self.clock.now();
+        self.caps = None;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.silence = Silence::Answering;
@@ -512,6 +521,9 @@ impl Session {
     fn reply(&mut self, frame: &Frame, target: Option<Target>) {
         let now = self.clock.now();
         let model = self.model;
+        if frame.command == Request::Handshake.reply_command() {
+            self.caps = Capabilities::from_reply(&frame.payload);
+        }
         match decode(frame) {
             Ok(Message::ProductId { id }) => self.product_id(id),
             Ok(Message::WriteAck { status, .. }) => self.refused = status.filter(|s| *s != 0),

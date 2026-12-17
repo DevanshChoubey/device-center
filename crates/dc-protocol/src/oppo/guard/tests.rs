@@ -699,3 +699,184 @@ fn the_time_answer_passes_only_with_its_shape() {
     let answer = SENT.iter().find(|s| s.command == 0x8500).unwrap();
     assert_eq!(answer.budslink, "PN-OPPO-21");
 }
+
+/// A bitmap answer with exactly `bits` set, nine bytes long as the captured ones.
+fn caps(bits: &[u16]) -> crate::oppo::bitmap::Capabilities {
+    let mut payload = vec![0u8; 10];
+    for bit in bits {
+        payload[usize::from(bit / 8) + 1] |= 1 << (bit % 8);
+    }
+    crate::oppo::bitmap::Capabilities::from_reply(&payload).unwrap()
+}
+
+fn by_id(id: u32) -> &'static OppoModel {
+    crate::oppo::models::model_by_product_id(id).unwrap()
+}
+
+/// The confirmed rows whose owner line names low latency (derived-private: PN-OPPO-8, PN-OPPO-9,
+/// PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92,
+/// PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148) and whose game
+/// mode `06` was read only because the bitmap picks `06` or `28` (PN-OPPO-18, PN-OPPO-245).
+/// `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds
+/// 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01,
+/// T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`.
+const GAME_BY_LINK: [u32; 25] = [
+    0x06_4414, 0x06_5014, 0x06_2814, 0x06_E410, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7010,
+    0x06_5C10, 0x06_4810, 0x06_6010, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_4412,
+    0x06_0020, 0x06_2812, 0x06_5452, 0x06_5852, 0x06_2412, 0x06_3C12, 0x06_7052, 0x06_6452,
+    0x05_0812,
+];
+
+/// Game mode stays read only whatever the bitmap says: the owner line does not name low latency
+/// (Enco Air2 Pro PN-OPPO-82, Buds2 Pro PN-OPPO-89, realme Buds Air 3S PN-OPPO-125, Air 5 Pro
+/// PN-OPPO-127, Clip PN-OPPO-131, T200 Lite PN-OPPO-137), or says it does not work (Buds Pro 2
+/// PN-OPPO-10, Buds Pro 2R PN-OPPO-75, Enco Free2 PN-OPPO-91).
+const GAME_NEVER: [u32; 9] = [
+    0x06_3810, 0x06_8010, 0x06_1012, 0x06_1C12, 0x06_5C12, 0x06_5052, 0x06_2014, 0x06_3414,
+    0x06_2010,
+];
+
+/// The confirmed rows whose owner line names 3D audio and whose `1B` was read only because the
+/// bitmap picks `1B` or `0422` (PN-OPPO-103): Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip,
+/// Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro (PN-OPPO-6, PN-OPPO-8,
+/// PN-OPPO-9, PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86).
+const SPATIAL_BY_LINK: [u32; 10] = [
+    0x06_3C14, 0x06_4414, 0x06_5014, 0x06_E410, 0x05_1014, 0x06_5854, 0x06_7010, 0x06_5C10,
+    0x06_D810, 0x06_C410,
+];
+
+// Controller ruling, 2026-12-17: game mode is written only with the bitmap read on this link, and
+// only where both readings of the disputed bit agree that `0423` is absent: bit 49 (the private
+// notes, PN-OPPO-245; Sony-Sound-Studio oneplus.rs :1195) and bit 41 (Sony-Sound-Studio
+// docs/research/oneplus-heymelody.md :116) both clear. Then the source's id is `06` (PN-OPPO-18).
+// Bit 7 (`0403`, the switch change itself) must be set: PN-OPPO-245; Sony-Sound-Studio oneplus.rs
+// :422-425 and its notes :110 ("Capability bit 7 advertises SET `0403`").
+#[test]
+fn game_mode_follows_the_bitmap_read_on_the_link() {
+    for id in GAME_BY_LINK {
+        let m = by_id(id);
+        assert!(
+            m.has(Feature::GameMode) && !m.is_unconfirmed(),
+            "{}",
+            m.name
+        );
+        for on in [true, false] {
+            let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
+            // Without a link (the app's page) it stays read only, with its old reason.
+            assert!(write_off(m, &sw).is_some(), "{}", m.name);
+            assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
+            assert_eq!(
+                write_off_on_link(m, &sw, Some(&caps(&[7]))),
+                None,
+                "{}",
+                m.name
+            );
+            assert_eq!(write_off_on_link(m, &sw, Some(&caps(&[7, 38, 43]))), None);
+            // Bit 7 (`0403`) clear: the earbuds do not list switch changes at all.
+            assert_eq!(
+                write_off_on_link(m, &sw, Some(&caps(&[]))),
+                Some(NO_SWITCH_SET)
+            );
+            for set in [&[7, 41][..], &[7, 49], &[7, 41, 49]] {
+                assert_eq!(
+                    write_off_on_link(m, &sw, Some(&caps(set))),
+                    Some(CAPS_DISPUTED),
+                    "{} {set:?}",
+                    m.name
+                );
+            }
+        }
+    }
+    for id in GAME_NEVER {
+        let m = by_id(id);
+        let sw = Request::SetFeatureSwitch(Feature::GameMode, true);
+        assert!(m.has(Feature::GameMode), "{}", m.name);
+        assert!(
+            write_off_on_link(m, &sw, Some(&caps(&[7]))).is_some(),
+            "{}",
+            m.name
+        );
+    }
+    // The rest of the row is not opened by the bitmap: the Nord Buds 3 Pro's equalizer stays off.
+    let nord3pro = by_id(0x06_4414);
+    assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_some());
+    assert!(
+        CAPS_NOT_READ.contains("capabilities are not read yet")
+            && CAPS_DISPUTED.contains("capability bit is disputed")
+            && NO_SWITCH_SET.contains("do not list")
+    );
+}
+
+// 3D audio `1B` is written only with the bitmap read on this link: bit 7 set (`0403`), bit 47 clear (`0422`/`012A`
+// absent: PN-OPPO-245; Sony-Sound-Studio oneplus.rs :422) and bit 43 set (`EF03`: the earbuds make
+// the effect; without it the source leaves 3D audio to the phone, PN-OPPO-103).
+#[test]
+fn spatial_audio_follows_the_bitmap_read_on_the_link() {
+    for id in SPATIAL_BY_LINK {
+        let m = by_id(id);
+        assert!(
+            m.has(Feature::SpatialAudio) && !m.is_unconfirmed(),
+            "{}",
+            m.name
+        );
+        let sw = Request::SetFeatureSwitch(Feature::SpatialAudio, true);
+        assert!(write_off(m, &sw).is_some(), "{}", m.name);
+        assert_eq!(write_off_on_link(m, &sw, None), Some(CAPS_NOT_READ));
+        assert_eq!(
+            write_off_on_link(m, &sw, Some(&caps(&[7, 43]))),
+            None,
+            "{}",
+            m.name
+        );
+        assert_eq!(
+            write_off_on_link(m, &sw, Some(&caps(&[7, 43, 47]))),
+            Some(SPATIAL_BY_TYPE)
+        );
+        assert_eq!(write_off_on_link(m, &sw, Some(&caps(&[7]))), Some(PHONE_3D));
+        assert_eq!(
+            write_off_on_link(m, &sw, Some(&caps(&[7, 47]))),
+            Some(SPATIAL_BY_TYPE)
+        );
+        assert_eq!(
+            write_off_on_link(m, &sw, Some(&caps(&[43]))),
+            Some(NO_SWITCH_SET)
+        );
+    }
+}
+
+// A row the bitmap does not gate answers as without a link, whatever the bitmap; an unconfirmed
+// row takes no change at all.
+#[test]
+fn the_bitmap_opens_nothing_else() {
+    let open = [caps(&[]), caps(&[7, 43]), caps(&[7, 41, 43, 47, 49])];
+    for m in crate::oppo::models::all_models() {
+        for r in every_change(m) {
+            let gated = matches!(
+                r,
+                Request::SetFeatureSwitch(Feature::GameMode, _)
+                    if GAME_BY_LINK.contains(&m.product_id)
+            ) || matches!(
+                r,
+                Request::SetFeatureSwitch(Feature::SpatialAudio, _)
+                    if SPATIAL_BY_LINK.contains(&m.product_id)
+            );
+            if gated {
+                continue;
+            }
+            for c in &open {
+                assert_eq!(
+                    write_off_on_link(m, &r, Some(c)),
+                    write_off(m, &r),
+                    "{} {r:?}",
+                    m.name
+                );
+            }
+            assert_eq!(
+                write_off_on_link(m, &r, None),
+                write_off(m, &r),
+                "{} {r:?}",
+                m.name
+            );
+        }
+    }
+}

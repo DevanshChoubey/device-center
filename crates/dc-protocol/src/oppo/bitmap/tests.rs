@@ -60,3 +60,14 @@ fn the_bits_are_the_sources_numbers() {
         (38, 43, 47, 49)
     );
 }
+
+// Bit 7 (`0403`): PN-OPPO-245; Sony-Sound-Studio oneplus.rs :422-425 (`capability(support, 7)` for
+// the switch path) and docs/research/oneplus-heymelody.md :110. Bit 41: `EF01` in PN-OPPO-245,
+// `0423` in Sony-Sound-Studio's notes :116, so it is named disputed.
+#[test]
+fn the_switch_bit_and_the_disputed_bit() {
+    assert_eq!((SWITCH_SET, GAME_SOUND_DISPUTED), (7, 41));
+    // the Buds 4 capture (PN-OPPO-104) sets both
+    let buds4 = Capabilities::from_reply(&BUDS4).unwrap();
+    assert!(buds4.has_bit(SWITCH_SET) && buds4.has_bit(GAME_SOUND_DISPUTED));
+}

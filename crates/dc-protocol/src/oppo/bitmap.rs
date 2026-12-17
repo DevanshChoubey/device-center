@@ -1,7 +1,7 @@
 // Facts (the layout of the `0x8100` reply and the bit numbers) from a private source, cited by key as
 // `derived-private: PN-OPPO-245`; no code copied. Public second source for the reading order and
-// bits 38, 47 and 49: OP22007/Sony-Sound-Studio src-tauri/src/oneplus.rs (MIT), commit c089ec8,
-// :221-224 (`capability`), :259, :422, :1195, read 2026-12-17. The reading order also matches
+// bits 7, 38, 47 and 49: OP22007/Sony-Sound-Studio src-tauri/src/oneplus.rs (MIT), commit c089ec8,
+// :221-224 (`capability`), :259, :422-425, :1195, read 2026-12-17. The reading order also matches
 // hakimifr/realme-buds realmebuds/parsing.py:204-211 (GPL-3.0), commit b8122f9.
 
 //! The command bitmap: what the earbuds say they accept, in the reply to the handshake (`0x0100`).
@@ -11,12 +11,18 @@
 //! (PN-OPPO-245). The bitmap is device state: it is valid for the link it was read on only, and a
 //! link where it was not read has none ([`Capabilities::from_reply`] gives `None`), never a guess.
 
+/// Bit 7: feature switch changes and reads (`0x0403`, `0x010D`).
+pub const SWITCH_SET: u16 = 7;
 /// Bit 38: the bass level (`0x0124`, `0x041B`).
 pub const BASS_LEVEL: u16 = 38;
 /// Bit 43: the earbuds make the 3D effect themselves (`0xEF03`, `0x041E`).
 pub const BUDS_RENDER_3D: u16 = 43;
 /// Bit 47: 3D audio by type (`0x0422`, `0x012A`) in place of switch `1B`.
 pub const SPATIAL_TYPE: u16 = 47;
+/// Bit 41: `0xEF01` in the private notes (PN-OPPO-245), but `0x0423` in Sony-Sound-Studio's notes
+/// (`docs/research/oneplus-heymelody.md:116`, c089ec8). Disputed: game mode is changed only where it
+/// is clear too.
+pub const GAME_SOUND_DISPUTED: u16 = 41;
 /// Bit 49: game sound (`0x0423`, `0x012B`); where it is set, the source turns game mode with `28`.
 pub const GAME_SOUND: u16 = 49;
 

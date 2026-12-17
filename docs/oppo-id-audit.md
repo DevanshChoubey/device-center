@@ -6,7 +6,7 @@ Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs
 
 **Result.** Fourteen commands are sent (thirteen requests and the answer to the earbuds' time request) and seven switches changed, all with a second source. Two switches, every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
-realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
+realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -89,6 +89,37 @@ assumes every command until the answer comes).
 Tests check the decoder against two captured answers: Buds Air 7 Pro (hakimifr/realme-buds
 `tests/test_real_capture.py` L17-19, with the bits its own test names) and Buds 4 (PN-OPPO-104).
 
+## Changed only where the link's bitmap settles it
+
+Since 2026-12-17 (controller rulings of that day), two switches of some confirmed rows are changed only on a link
+whose command bitmap was read (section "Command bitmap") and settles which way the earbuds take them
+(`BY_LINK` in `oppo/guard/lists.rs`, `guard::write_off_on_link`). The session keeps that link's bitmap and checks it
+before any byte; `dcx set` gets the reason. The app's page has no link state, so it keeps showing these switches read
+only, with the same wording as before (no interface or mock change).
+
+| Switch | Rows | Changed when the link's bitmap has | Refused, before any byte, with |
+| :--- | :--- | :--- | :--- |
+| Game mode `06` | `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01, T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`. Each owner line names low latency (PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148; the T01's works on Windows, not on Android) | bit 7 (`0403`), and neither bit 49 nor bit 41 | "the earbuds' capabilities are not read yet" (no bitmap); "the earbuds do not list switch changes" (bit 7 clear); "the earbuds' capability bit is disputed" (bit 41 or 49 set) |
+| 3D audio `1B` | Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro. Each owner line names 3D audio (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9, PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86) | bit 7 and bit 43 (`EF03`), not bit 47 (`0422`/`012A`) | as above for no bitmap and bit 7; "switch 3D audio another way" (bit 47); "leave 3D audio to the phone" (bit 43 clear) |
+
+- **Game mode.** The private notes' source writes `06` unless the bitmap has `0x0423`, then the main switch `28`
+  (PN-OPPO-18, PN-OPPO-245). Which bit means `0x0423` is disputed: bit 49 in the private notes and in
+  Sony-Sound-Studio's code (`oneplus.rs` L1195, L1909), bit 41 in Sony-Sound-Studio's notes
+  (`docs/research/oneplus-heymelody.md` L116) and a test name (`oneplus.rs` L3689); the private notes call bit 41
+  `EF01`. So `06` goes out only where both bits are clear: `0x0423` is absent under either reading. The Buds 4's
+  captured bitmap has bit 41 set, so earbuds like it keep game mode read only. Sony-Sound-Studio's model list also
+  gives `06` for the `OnePlus` rows (`src-tauri/src/oneplus_models.json`, `"game_feature": 6`). `28` is never sent.
+- **3D audio.** The source sends 3D audio by type (`0422`) where the bitmap has `012A` (bit 47; Sony-Sound-Studio
+  `oneplus.rs` L422 agrees) and, on a `OnePlus` or OPPO model without `EF03` (bit 43), leaves it to the phone
+  (PN-OPPO-103). `0422` is not sent. The Nord Buds 3 Pro's entry carries a known issue, `spatial_silent`
+  (PN-OPPO-3): the switch is taken on the wire but no 3D effect may be heard. The Nord Buds 4 and 4 Pro keep writing
+  `1B` without the bitmap, as shipped (controller ruling).
+- **Left as before.** Rows whose owner line does not name the switch or says it fails (table above). The rows with
+  game sound or the byte-3 push keep game mode "not ported yet" (`oppo/models/not_ported.rs`).
+- **Bass level.** No confirmed owner line names the bass level, BassWave or bass boost, so no row's bass level is
+  changed; it stays "not ported yet" where the entry lists it. The command already has a second source (rbc L49), and
+  Sony-Sound-Studio `oneplus.rs` L24 names `0x041b` too.
+
 ## Silence check
 
 After 60 s without a message the app reads the switches once more (`010D`), and shows the earbuds as not responding if
@@ -106,21 +137,19 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data lists it (`bassEngine`, PN-OPPO-27); the owner's test does not name it and no firmware note covers it |
 | Dynamic bass `1D`, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3, Nord Buds 3 Pro | No owner confirmation names bass boost (PN-OPPO-6 to PN-OPPO-10) |
 | Equalizer, Nord Buds 3 and Nord Buds 3 Pro | Their preset ids are 3 to 5 (PN-OPPO-3, PN-OPPO-4); the guard sends `0406` ids 0 to 3 only |
-| Game mode `06`, Nord Buds 3 and Nord Buds 3 Pro | Whether these earbuds use `06` or `28` is inferred, not sourced (PN-OPPO-18) |
 | Equalizer, in-ear detection `04` and game mode `06`, Buds Pro 2 | Its owner confirmation names only noise control among its settings, and says low latency does not work yet (PN-OPPO-10) |
 | Dynamic bass `1D`, Buds Ace, Buds Pro 4, Buds Pro 2R, BulletsWireless Z2 ANC, Bullets Wireless Z3, Nord Buds 2 | No owner confirmation names bass boost (PN-OPPO-72 to PN-OPPO-81) |
-| Game mode `06`, Buds Ace, Buds Clip, Buds Pro 2R, Nord Buds 2, Nord Buds 2r, Nord Buds 3r | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18); the Buds Pro 2R's owner also says low latency does not work yet (PN-OPPO-75) |
+| Game mode `06`, Buds Pro 2R | Its owner says low latency does not work yet (PN-OPPO-75) |
 | Noise control and in-ear detection `04`, Buds Pro 2R | Its owner confirmation names neither (PN-OPPO-75) |
 | Equalizer, Buds Ace | Its owner confirmation names noise control and low latency only (PN-OPPO-72) |
-| Game mode `06`, Enco Air2 Pro, Air3i, Air3 Pro, Buds2, Buds2 Pro, Free2, Free3 | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18); the Enco Free2's owner also says the source app shows it off (PN-OPPO-91) |
+| Game mode `06`, Enco Air2 Pro, Buds2 Pro, Free2 | The Air2 Pro's and Buds2 Pro's owner lines do not name low latency (PN-OPPO-82, PN-OPPO-89); the Free2's owner says the source app shows it off (PN-OPPO-91) |
 | Dynamic bass `1D`, Enco Air5 Pro and Enco X4 | No owner confirmation names bass boost (PN-OPPO-86, PN-OPPO-93) |
 | 3D audio `1B`, Enco X4 | Spatial types (`spatialModes`, PN-OPPO-70): it may go through `0x0422` (PN-OPPO-98) |
 | 3D audio `1B`, Enco Free3 | Its owner confirmation does not name 3D audio (PN-OPPO-92) |
 | In-ear detection `04`, Enco Air5 Pro | Its owner confirmation does not name wear detection (PN-OPPO-86) |
 | Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95). A change to Clear Vocals moves the earbuds off a preset this app cannot name, and no other preset can be picked here to move them back, so the change could not be undone in this app. Local design, accepted by the controller on 2026-12-17 |
-| 3D audio `1B`, Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro | On a OnePlus or OPPO model the source sends 3D audio as `0x0422` where the `0x0100` bitmap has `0x012A`, else as switch `1B` (PN-OPPO-103); the app does not read the bitmap, so which one these earbuds take is not known. Controller ruling, 2026-12-17; a later task may turn it back on once the bitmap is read |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
-| Game mode `06`, the later realme rows (Buds Air 3S, Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, Clip, T01, T100, T110, T200, T200x, T200 Lite, T300, T310, T500, T500 Pro, Wireless 3 `050812`) | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18) |
+| Game mode `06`, realme Buds Air 3S, Air 5 Pro, Clip, T200 Lite | Their owner lines do not name low latency (PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137) |
 | Voice boost `09`, Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T100, T310, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141) |
 | Dynamic sound `1D`, Buds Air8 Pro, Clip, T200, T310, T500, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141; `1D` is realme's dynamic sound, PN-OPPO-143) |
 | Wind noise reduction `1A`, Buds Air 5, Air 5 Pro, Air8 Pro | Their owner confirmations do not name it (PN-OPPO-126, PN-OPPO-127, PN-OPPO-130) |
@@ -236,7 +265,7 @@ passes the guard. One guard change: an `OFF` row can now name the equalizer alon
 - **Game mode `06`** is in the rows without game sound (Buds Pro 2, Nord Buds 3, Nord Buds 3 Pro), read only. That
   it is `06` and not `28` on those rows is an inference from the missing game-sound flag; the bitmap that decides is
   not read (PN-OPPO-18), so no second source backs a write. It is left out of the Buds 3 and Buds Pro 3, which have
-  game sound.
+  game sound. Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **3D audio** on the Buds Pro 3 (and the Buds Pro 2) goes through `0x0422` (PN-OPPO-19, PN-OPPO-20); neither lists
   `1B`. The app does not send `0x0422`, so 3D audio is left out on both.
 - **Batteries:** left, right and case on all five.
@@ -276,10 +305,10 @@ Buds Pro 2R.
   Clip's firmware-gated slot 1 read as an unknown preset (PN-OPPO-95). Every id written is 0 to 3. The Buds Z2 has
   `eqKind` null, so the source shows no built-in presets (PN-OPPO-96); its row lists none.
 - **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18). It is left out of the
-  Buds Pro 4 (game sound). The Buds Z2's owner names low latency, but its entry has no `06`, so the row has none.
+  Buds Pro 4 (game sound). The Buds Z2's owner names low latency, but its entry has no `06`, so the row has none. Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **3D audio `1B`** is read only on all of these rows. The Buds Clip, Bullets Wireless Z3 and Nord Buds 3r have no
   `spatialModes`, but the source still picks `0x0422` or `1B` by a bitmap the app does not read (PN-OPPO-103). The
-  Buds Pro 4 has `spatialModes`, so it takes `0x0422` (PN-OPPO-98).
+  Buds Pro 4 has `spatialModes`, so it takes `0x0422` (PN-OPPO-98). Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **Wear detection.** The Nord Buds 2's owner line names it, but its entry has no `04` (PN-OPPO-56), so the row has
   none.
 - **Batteries:** left, right and case on eight. The two Bullets models are neckbands, and the source marks a
@@ -331,11 +360,11 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
   ruling, 2026-12-17). Presets of ours for the other names are a later task.
 - **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18); left out of the Air5,
   Air5 Pro, Buds3 Pro and X4 (game sound). It is also left out of the Enco Buds: on that product id the game-mode push
-  has the state in byte 3 (PN-OPPO-102), and the push decoder reads byte 1, so a push would show a wrong value.
+  has the state in byte 3 (PN-OPPO-102), and the push decoder reads byte 1, so a push would show a wrong value. Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **3D audio `1B`** is read only on every row that has it: on the Air3i, Air3 Pro, Air5 and Air5 Pro the source picks
   `0x0422` or `1B` by a bitmap the app does not read (PN-OPPO-103); the X4 has `spatialModes` and the Free3's owner
   does not name it. The Buds3 Pro's entry hides `1B` on
-  purpose: it reports `1B` but no 3D audio is heard (PN-OPPO-99), so the row has none.
+  purpose: it reports `1B` but no 3D audio is heard (PN-OPPO-99), so the row has none. Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **High-quality audio.** The Air3 Pro and Free3 pick a codec on that row instead of switch `18` (PN-OPPO-101); `18`
   is read only on every model anyway.
 - **Batteries:** left, right and case on all 13. The Air3i's owner says the case level shows 0 (PN-OPPO-83); a level

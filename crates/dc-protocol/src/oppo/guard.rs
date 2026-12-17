@@ -10,6 +10,9 @@
 
 use thiserror::Error;
 
+use super::bitmap::{
+    BUDS_RENDER_3D, Capabilities, GAME_SOUND, GAME_SOUND_DISPUTED, SPATIAL_TYPE, SWITCH_SET,
+};
 use super::frame;
 use super::messages::Request;
 use super::models::{Feature, OppoModel, all_models};
@@ -17,7 +20,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, OFF, SENT, SWITCHES};
+pub use lists::{BY_LINK, NEVER_SENT, OFF, SENT, SWITCHES};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +66,18 @@ pub struct Off {
     /// What is not changed.
     pub what: Target,
     /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// A switch that is read only on some models unless the command bitmap read on the link settles
+/// it ([`write_off_on_link`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByLink {
+    /// The product ids.
+    pub models: &'static [u32],
+    /// The switch.
+    pub feature: Feature,
+    /// The reason shown where no link is at hand (the app's page): the switch is read only.
     pub reason: &'static str,
 }
 
@@ -141,11 +156,90 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
 pub const NOT_CONFIRMED: &str =
     "changes are not confirmed on this model yet, so this app only reads its settings";
 
+/// Why a switch of a [`BY_LINK`] row is not changed on a link where the command bitmap was not
+/// read.
+pub const CAPS_NOT_READ: &str =
+    "the earbuds' capabilities are not read yet, so this app only reads it";
+
+/// Why game mode is not changed where a bit whose meaning the sources dispute is set (bit 41 or 49,
+/// [`super::bitmap`]): the earbuds may turn it with another switch.
+pub const CAPS_DISPUTED: &str =
+    "the earbuds' capability bit is disputed, so this app only reads it";
+
+/// Why a switch of a [`BY_LINK`] row is not changed where the bitmap does not list switch changes
+/// (`0x0403`, bit 7).
+pub const NO_SWITCH_SET: &str =
+    "the earbuds do not list switch changes in their capabilities, so this app only reads it";
+
+/// Why 3D audio is not changed where the bitmap lists 3D audio by type (`0x0422`, not sent).
+pub const SPATIAL_BY_TYPE: &str =
+    "these earbuds switch 3D audio another way than this app does, so it only reads it";
+
+/// Why 3D audio is not changed where the bitmap says the earbuds do not make the effect.
+pub const PHONE_3D: &str = "these earbuds leave 3D audio to the phone, so this app only reads it";
+
 /// Why `request` is not sent to `model`, if it changes something and is not: [`NOT_CONFIRMED`] on
-/// an unconfirmed model, else the reason of the first [`OFF`] row that covers it.
+/// an unconfirmed model, else the reason of the first [`OFF`] row that covers it, else that of a
+/// [`BY_LINK`] row (no link is at hand here).
 #[must_use]
 pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
-    off_in(OFF, model, request)
+    off_in(OFF, model, request).or_else(|| by_link(model, request).map(|row| row.reason))
+}
+
+/// [`write_off`] on a link where `link` is the command bitmap read on it (`None`: not read). Only
+/// a [`BY_LINK`] row's switch answers differently: it is changed where the bitmap settles it, and
+/// refused with [`CAPS_NOT_READ`], [`NO_SWITCH_SET`], [`CAPS_DISPUTED`], [`SPATIAL_BY_TYPE`] or
+/// [`PHONE_3D`] where it
+/// does not.
+#[must_use]
+pub fn write_off_on_link(
+    model: &OppoModel,
+    request: &Request,
+    link: Option<&Capabilities>,
+) -> Option<&'static str> {
+    if let Some(reason) = off_in(OFF, model, request) {
+        return Some(reason);
+    }
+    let row = by_link(model, request)?;
+    let Some(caps) = link else {
+        return Some(CAPS_NOT_READ);
+    };
+    if !caps.has_bit(SWITCH_SET) {
+        return Some(NO_SWITCH_SET);
+    }
+    match row.feature {
+        // `06` is the source's id where `0x0423` is absent; both readings of the bit must agree.
+        Feature::GameMode => {
+            (caps.has_bit(GAME_SOUND) || caps.has_bit(GAME_SOUND_DISPUTED)).then_some(CAPS_DISPUTED)
+        }
+        Feature::SpatialAudio => {
+            if caps.has_bit(SPATIAL_TYPE) {
+                Some(SPATIAL_BY_TYPE)
+            } else if caps.has_bit(BUDS_RENDER_3D) {
+                None
+            } else {
+                Some(PHONE_3D)
+            }
+        }
+        // No other switch is settled by the bitmap.
+        Feature::InEarDetection
+        | Feature::DualConnection
+        | Feature::WindNoise
+        | Feature::VocalEnhancement
+        | Feature::HighRes
+        | Feature::DynamicBass
+        | Feature::AutoAnswer => Some(row.reason),
+    }
+}
+
+/// The [`BY_LINK`] row of the switch `request` changes on `model`, if any.
+fn by_link(model: &OppoModel, request: &Request) -> Option<&'static ByLink> {
+    let Request::SetFeatureSwitch(feature, _) = request else {
+        return None;
+    };
+    BY_LINK
+        .iter()
+        .find(|row| row.feature == *feature && row.models.contains(&model.product_id))
 }
 
 /// [`write_off`] over the rows `offs`.

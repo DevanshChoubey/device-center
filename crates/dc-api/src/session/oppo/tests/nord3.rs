@@ -119,3 +119,107 @@ async fn nord3_equalizer_bass_boost_and_game_mode_are_not_written() {
         assert_eq!(h.transport.mismatches(), Vec::<String>::new());
     }
 }
+
+/// The handshake answer of a realme Buds Air7 Pro, captured (hakimifr/realme-buds
+/// tests/test_real_capture.py:17-19, b8122f9): bit 7 set, bits 41 and 49 clear, bit 47 set.
+const AIR7_PRO_BITMAP: [u8; 9] = [0x00, 0xBF, 0x4F, 0x5A, 0xE6, 0x65, 0xDC, 0x40, 0x04];
+/// The handshake answer of a `OnePlus` Buds 4, captured (derived-private: PN-OPPO-104): bits 7, 41
+/// and 43 set, bits 47 and 49 clear.
+const BUDS4_BITMAP: [u8; 9] = [0x00, 0xFF, 0x77, 0x5A, 0xEA, 0x67, 0x0E, 0x20, 0x07];
+
+/// The Nord Buds 3 exchange with `bitmap` as the handshake answer. The bitmaps are other models'
+/// captures, used for the bits they carry; no Nord Buds 3 bitmap is published.
+fn nord3_with(bitmap: &[u8]) -> Script {
+    let mut script = Script::nord3();
+    script.reply(0x0100, bitmap);
+    script
+}
+
+fn refused_with(outcome: &Result<WriteOutcome, ApiError>, want: &str) -> bool {
+    matches!(outcome, Err(ApiError::NotSupported { reason }) if *reason == want)
+}
+
+// Controller ruling, 2026-12-17: game mode `06` is written when the bitmap read on this link has
+// bit 7 (`0403`) and neither bit 41 nor bit 49 (derived-private: PN-OPPO-18, PN-OPPO-245;
+// Sony-Sound-Studio oneplus.rs :1195, docs/research/oneplus-heymelody.md :116). SET `0403 [06 00]`
+// (realme-buds-control protocol.py L45, L76), then the switch read gives the new value.
+#[tokio::test(start_paused = true)]
+async fn nord3_game_mode_is_written_where_the_bitmap_settles_it() {
+    let off: Vec<(u8, u8)> = NORD3_IDS
+        .iter()
+        .map(|id| (*id, u8::from(*id != 0x06)))
+        .collect();
+    let script = nord3_with(&AIR7_PRO_BITMAP)
+        .push_step(set_at(0x0403, &[0x06, 0x00], &[0], 1000))
+        .push_step(step(
+            0x010D,
+            &feature_request(&NORD3_IDS),
+            &feature_reply(&off),
+        ));
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::GameMode, false)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).game_mode, confirmed(false, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Bit 41 set (the Buds 4's capture), bit 49 set, or both: the bit is disputed, so nothing goes out.
+// No bitmap (the handshake answered with another status): not read, nothing goes out.
+#[tokio::test(start_paused = true)]
+async fn nord3_game_mode_is_refused_where_the_bitmap_does_not_settle_it() {
+    let mut bit49 = AIR7_PRO_BITMAP;
+    bit49[7] |= 0x02;
+    let mut both = BUDS4_BITMAP;
+    both[7] |= 0x02;
+    let cases: [(&[u8], &str); 4] = [
+        (&BUDS4_BITMAP, dc_protocol::oppo::guard::CAPS_DISPUTED),
+        (&bit49, dc_protocol::oppo::guard::CAPS_DISPUTED),
+        (&both, dc_protocol::oppo::guard::CAPS_DISPUTED),
+        (&[0x01], dc_protocol::oppo::guard::CAPS_NOT_READ),
+    ];
+    for (bitmap, reason) in cases {
+        let (h, outcome, _) = write(
+            &nord3_with(bitmap),
+            OppoSetting::Switch(Feature::GameMode, false),
+        )
+        .await;
+        assert!(refused_with(&outcome, reason), "{outcome:?}");
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// 3D audio `1B` is written where the bitmap has bit 7 and bit 43 and lacks bit 47 (the Buds 4's
+// capture; derived-private: PN-OPPO-103, PN-OPPO-245; Sony-Sound-Studio oneplus.rs :422), and
+// refused where it has bit 47 (the Air7 Pro's capture: 3D audio by type, `0422`, not sent).
+#[tokio::test(start_paused = true)]
+async fn nord3_spatial_audio_follows_the_bitmap() {
+    let off: Vec<(u8, u8)> = NORD3_IDS
+        .iter()
+        .map(|id| (*id, u8::from(*id != 0x1b)))
+        .collect();
+    let script = nord3_with(&BUDS4_BITMAP)
+        .push_step(set_at(0x0403, &[0x1b, 0x00], &[0], 1000))
+        .push_step(step(
+            0x010D,
+            &feature_request(&NORD3_IDS),
+            &feature_reply(&off),
+        ));
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, false)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(false, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    let (h, outcome, _) = write(
+        &nord3_with(&AIR7_PRO_BITMAP),
+        OppoSetting::Switch(Feature::SpatialAudio, false),
+    )
+    .await;
+    assert!(
+        refused_with(&outcome, dc_protocol::oppo::guard::SPATIAL_BY_TYPE),
+        "{outcome:?}"
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

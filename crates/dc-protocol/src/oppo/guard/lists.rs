@@ -2,13 +2,15 @@
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources are derived-doc: utkarshhxd/realme-buds-control
 // buds/protocol.py at e095201 and Omega-Destroyer/PairFree docs/oneplus/PROTOCOL.md and
 // data/oneplus/commands.json at 46e760b, and hakimifr/realme-buds tests/test_real_capture.py at
-// b8122f9 (a captured answer to the time request), read 2026-12-17 (facts only). The denylist is
+// b8122f9 (a captured answer to the time request), and OP22007/Sony-Sound-Studio
+// src-tauri/src/oneplus_models.json at c089ec8 (`BY_LINK` game mode ids), read 2026-12-17 (facts
+// only). The denylist is
 // derived-private: PN-OPPO-43. See docs/oppo-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{Feature, NeverSent, Off, Sent, Switch, Target};
+use super::{ByLink, Feature, NeverSent, Off, Sent, Switch, Target};
 use crate::wire::Source;
 
 /// A row of the command or switch tables in realme-buds-control's `buds/protocol.py`.
@@ -271,13 +273,6 @@ pub static OFF: &[Off] = &[
         what: Target::Equalizer,
         reason: "these earbuds number their presets 3 to 5, and this app does not send preset numbers above 3 yet, so it only reads the preset",
     },
-    // derived-private: PN-OPPO-3, PN-OPPO-4, PN-OPPO-18: game mode is `06` on these two only by
-    // inference (no game-sound flag); the bitmap that picks `06` or `28` is not read.
-    Off {
-        models: &[0x06_4414, 0x06_5014],
-        what: Target::Switch(Feature::GameMode),
-        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
-    },
     // PN-OPPO-10: the Buds Pro 2's owner line names noise control alone among its settings, and
     // says low latency does not work yet.
     Off {
@@ -320,14 +315,6 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::GameMode),
         reason: "game mode is reported not to work on the Buds Pro 2R yet, so this app only reads it",
     },
-    // derived-private: PN-OPPO-18: game mode is `06` or `28` by a bitmap this app does not read;
-    // these entries have no game-sound flag, so `06` is only inferred (PN-OPPO-49, PN-OPPO-50,
-    // PN-OPPO-56, PN-OPPO-57, PN-OPPO-58).
-    Off {
-        models: &[0x06_2814, 0x06_E410, 0x06_2414, 0x06_2C14, 0x06_5854],
-        what: Target::Switch(Feature::GameMode),
-        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
-    },
     // derived-private: PN-OPPO-72: the Buds Ace's owner line names noise control and low latency
     // only.
     Off {
@@ -342,13 +329,11 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::SpatialAudio),
         reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
     },
-    // derived-private: PN-OPPO-18, PN-OPPO-91: game mode is `06` or `28` by a bitmap this app does
-    // not read; these entries have no game-sound flag, so `06` is only inferred. The Enco Free2's
-    // owner also says the app shows it off.
+    // derived-private: PN-OPPO-82, PN-OPPO-89, PN-OPPO-91: the Enco Air2 Pro's and Buds2 Pro's owner
+    // lines do not name low latency, and the Enco Free2's owner says the app shows it off. (Game mode
+    // of the other OPPO rows is in `BY_LINK`.)
     Off {
-        models: &[
-            0x06_3810, 0x06_7010, 0x06_5C10, 0x06_4810, 0x06_8010, 0x06_2010, 0x06_6010,
-        ],
+        models: &[0x06_3810, 0x06_8010, 0x06_2010],
         what: Target::Switch(Feature::GameMode),
         reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
     },
@@ -385,28 +370,11 @@ pub static OFF: &[Off] = &[
         what: Target::Equalizer,
         reason: "this app knows only one of these earbuds' presets, so it only reads the preset",
     },
-    // derived-private: PN-OPPO-103: on a OnePlus or OPPO model the source sends 3D audio as `0x0422`
-    // where the bitmap has `0x012A`, else as switch `1B`; this app does not read the bitmap. Only the
-    // Buds 4 (captured bitmap, PN-OPPO-104) and the realme `spatialToggle` rows (PN-OPPO-105) are
-    // settled on `1B`. The Buds Pro 4, Enco X4 and Enco Free3 have their own rows above. The Nord
-    // Buds 4 and 4 Pro are not on this row yet: their app page has no read-only wording for 3D audio
-    // in the mock, so that change waits for a ruling.
+    // derived-private: PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137: the owner lines of the
+    // Buds Air 3S, Air 5 Pro, Clip and T200 Lite do not name low latency. (Game mode of the other
+    // realme rows is in `BY_LINK`.)
     Off {
-        models: &[
-            0x06_3C14, 0x06_4414, 0x06_5014, 0x06_E410, 0x05_1014, 0x06_5854, 0x06_7010, 0x06_5C10,
-            0x06_D810, 0x06_C410,
-        ],
-        what: Target::Switch(Feature::SpatialAudio),
-        reason: "which way these earbuds switch 3D audio is not known for sure yet, so this app only reads it",
-    },
-    // derived-private: PN-OPPO-18: game mode is `06` or `28` by a bitmap this app does not read
-    // (PN-OPPO-106 to PN-OPPO-123, PN-OPPO-147: none of these realme entries has a `gameId`).
-    Off {
-        models: &[
-            0x06_1012, 0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_4412,
-            0x06_0020, 0x06_2812, 0x06_5452, 0x06_5852, 0x06_5052, 0x06_2412, 0x06_3C12, 0x06_7052,
-            0x06_6452, 0x05_0812,
-        ],
+        models: &[0x06_1012, 0x06_1C12, 0x06_5C12, 0x06_5052],
         what: Target::Switch(Feature::GameMode),
         reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
     },
@@ -480,5 +448,40 @@ pub static OFF: &[Off] = &[
         models: &[],
         what: Target::Switch(Feature::DualConnection),
         reason: "changing dual connection can disconnect your other device; use the maker's app",
+    },
+];
+
+/// The switches that are read only unless the command bitmap read on the link settles them
+/// ([`super::write_off_on_link`]); `reason` is shown where no link is at hand (the app's page).
+pub static BY_LINK: &[ByLink] = &[
+    // Game mode `06` on the confirmed rows whose owner line names low latency (derived-private:
+    // PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84,
+    // PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141,
+    // PN-OPPO-148). The source writes `06` unless the bitmap has `0x0423`, then `28` (PN-OPPO-18,
+    // PN-OPPO-245). The `OnePlus` rows' `06` is also Sony-Sound-Studio's (`oneplus_models.json`,
+    // c089ec8: `"game_feature": 6` at :1285, :1328, :1044, :310, :1375, :1529, :1505).
+    ByLink {
+        models: &[
+            0x06_4414, 0x06_5014, 0x06_2814, 0x06_E410, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7010,
+            0x06_5C10, 0x06_4810, 0x06_6010, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_4412,
+            0x06_0020, 0x06_2812, 0x06_5452, 0x06_5852, 0x06_2412, 0x06_3C12, 0x06_7052, 0x06_6452,
+            0x05_0812,
+        ],
+        feature: Feature::GameMode,
+        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+    },
+    // 3D audio `1B` on the confirmed rows whose owner line names it (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9,
+    // PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86): on a OnePlus or OPPO model the
+    // source sends 3D audio as `0x0422` where the bitmap has `0x012A`, and leaves it to the phone
+    // where the bitmap lacks `0xEF03`; else switch `1B` (PN-OPPO-103). The Buds Pro 4, Enco X4 and
+    // Enco Free3 have their own `OFF` rows. The Nord Buds 4 and 4 Pro keep writing `1B` as shipped
+    // (controller ruling).
+    ByLink {
+        models: &[
+            0x06_3C14, 0x06_4414, 0x06_5014, 0x06_E410, 0x05_1014, 0x06_5854, 0x06_7010, 0x06_5C10,
+            0x06_D810, 0x06_C410,
+        ],
+        feature: Feature::SpatialAudio,
+        reason: "which way these earbuds switch 3D audio is not known for sure yet, so this app only reads it",
     },
 ];
