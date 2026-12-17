@@ -734,6 +734,39 @@ mod tests {
         assert!(text.contains("Studio Cans (WH-1000XM4)"), "{text}");
     }
 
+    // An OPPO-family change has no gate of its own here: `setting` passes it on as given, and the
+    // session's refusal of a model no owner has confirmed (the reason as `dc_protocol`'s
+    // `guard::NOT_CONFIRMED` words it) reaches the user whole, before any byte is sent.
+    #[test]
+    fn an_unconfirmed_oppo_model_refuses_as_not_confirmed() {
+        use dc_api::oppo::{NoiseMode, OppoSetting};
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("Enco Free4"),
+            None,
+        );
+        s.brand = Some(dc_core::Brand::Oppo);
+        let off = OppoSetting::NoiseControl(NoiseMode::Off);
+        let change = crate::oppo::OppoChange::NoiseControl {
+            mode: crate::oppo::NoiseArg::Off,
+        };
+        assert_eq!(
+            setting(&s, &Change::Oppo { change }).ok(),
+            Some(Setting::Oppo(off))
+        );
+        let reason =
+            "changes are not confirmed on this model yet, so this app only reads its settings";
+        let text = api_error(&s, &ApiError::NotSupported { reason });
+        assert_eq!(
+            text,
+            format!(
+                "device-center cannot change {}: {reason}.",
+                render::device(&s)
+            )
+        );
+    }
+
     // The reconnect check: a silent device keeps its link, so `dcx set` must not say its value
     // is "from an earlier connection" (M3 of the review): it was heard on this one.
     #[test]
