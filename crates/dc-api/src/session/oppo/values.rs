@@ -16,8 +16,8 @@ use dc_protocol::oppo::models::{
 
 use crate::DeviceSnapshot;
 use crate::oppo::{
-    CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, GESTURES_NOT_LISTED, OppoReadings,
-    fill_sony_fields, oppo_unreadable, parts, parts_carried,
+    CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, GESTURES_NOT_LISTED, HOSTS_CAPS_NOT_READ,
+    HOSTS_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
 };
 use crate::session::reading::{observe, time_out, update};
 
@@ -42,6 +42,8 @@ pub(super) enum Target {
     Gestures,
     /// The custom equalizer presets.
     CustomEq,
+    /// The dual connection device list.
+    Hosts,
     /// Every OPPO reading (the model is not known).
     Everything,
 }
@@ -57,6 +59,7 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         }
         Request::FeatureSwitches(_) => Some(Target::Features),
         Request::CustomEqList => Some(Target::CustomEq),
+        Request::Hosts => Some(Target::Hosts),
         Request::EqPreset => Some(Target::Eq),
         Request::BassLevel => Some(Target::Bass),
         Request::Gestures => Some(Target::Gestures),
@@ -80,6 +83,7 @@ pub(super) fn target_of_push(frame: &Frame) -> Option<Target> {
         (0x0204, Some(0x01)) => Some(Target::Battery),
         (0x0204, Some(0x03)) => Some(Target::Noise),
         (0x0204, Some(0x05)) => Some(Target::Feature(Feature::GameMode)),
+        (0x0204, Some(0x06)) => Some(Target::Hosts),
         _ => None,
     }
 }
@@ -106,6 +110,7 @@ const fn status_what(target: Target) -> &'static str {
         Target::Bass => "bass level status",
         Target::Gestures => "gesture table status",
         Target::CustomEq => "custom equalizer status",
+        Target::Hosts => "dual connection list status",
         Target::Everything => "product id status",
     }
 }
@@ -157,6 +162,13 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
             o.custom_eq = Reading::Error(ReadError::NotReadYet);
         }
         restart_plain(&mut o.custom_eq, now);
+        // The same for the dual connection list (bit 29).
+        if matches!(&o.hosts, Reading::Unsupported { reason }
+            if reason == HOSTS_NOT_LISTED || reason == HOSTS_CAPS_NOT_READ)
+        {
+            o.hosts = Reading::Error(ReadError::NotReadYet);
+        }
+        restart_plain(&mut o.hosts, now);
         o.gestures.each_mut(|_, _, reading| {
             // An earlier link's bitmap said nothing about this one's.
             if matches!(reading, Reading::Unsupported { reason } if reason == GESTURES_NOT_LISTED) {
@@ -305,6 +317,11 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 v.plain(&mut o.custom_eq);
             }
         }
+        Target::Hosts => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.plain(&mut o.hosts);
+            }
+        }
         Target::Everything => {
             if let Some(o) = s.oppo.as_mut() {
                 v.write(&mut o.noise_control);
@@ -314,6 +331,7 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                     v.write(o.switch_mut(feature));
                 }
                 v.plain(&mut o.custom_eq);
+                v.plain(&mut o.hosts);
                 visit_gestures(o, v);
             }
         }
@@ -442,11 +460,20 @@ pub(super) fn apply(
                 };
             }
         }
+        // The list as the earbuds report it, read or pushed; no address is in it.
+        Message::Hosts(hosts) => {
+            if let Some(o) = s.oppo.as_mut()
+                && model.has(Feature::DualConnection)
+            {
+                o.hosts = Reading::Value {
+                    value: hosts.clone(),
+                    freshness,
+                };
+            }
+        }
         // Nothing to show: the answer to a request of ours is matched by the session, and the
-        // product id is handled when it arrives. The dual connection list is not read yet
-        // (`0x0112` is never sent), and a push of it is not shown.
-        Message::Hosts(_)
-        | Message::Version { .. }
+        // product id is handled when it arrives.
+        Message::Version { .. }
         | Message::HandshakeAck
         | Message::NotificationAck
         | Message::ProductId { .. }
@@ -565,6 +592,18 @@ pub(super) fn custom_eq_not_read(s: &mut DeviceSnapshot, reason: &str) {
         && !matches!(o.custom_eq, Reading::Unsupported { .. })
     {
         o.custom_eq = Reading::Unsupported {
+            reason: reason.to_owned(),
+        };
+    }
+}
+
+/// The dual connection list is not read on this link, for `reason` ([`HOSTS_NOT_LISTED`] or
+/// [`HOSTS_CAPS_NOT_READ`]); a model without it stays as it is.
+pub(super) fn hosts_not_read(s: &mut DeviceSnapshot, reason: &str) {
+    if let Some(o) = s.oppo.as_mut()
+        && !matches!(o.hosts, Reading::Unsupported { .. })
+    {
+        o.hosts = Reading::Unsupported {
             reason: reason.to_owned(),
         };
     }

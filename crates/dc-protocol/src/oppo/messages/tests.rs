@@ -784,6 +784,10 @@ fn custom_eq_list_reply() {
 // 02:00:00:00:00:21 reversed, len 04, state 02, flags 01, name "A".
 #[test]
 fn dual_connection_list_reply_and_push() {
+    assert_eq!(Request::Hosts.command(), 0x0112);
+    assert_eq!(Request::Hosts.reply_command(), 0x8112);
+    assert_eq!(Request::Hosts.payload(), Vec::<u8>::new());
+    assert!(Request::Hosts.encode(1).is_ok());
     let entry = [
         0x21, 0x00, 0x00, 0x00, 0x00, 0x02, 0x04, 0x02, 0x01, 0x01, b'A',
     ];

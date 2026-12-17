@@ -57,6 +57,8 @@ pub enum Request {
     Gestures,
     /// `0x0122`: the custom equalizer presets (derived-private: PN-OPPO-368).
     CustomEqList,
+    /// `0x0112`: the dual connection device list (derived-private: PN-OPPO-415).
+    Hosts,
     /// `0x0404 [01 01, set bytes…]`.
     SetNoiseControl(&'static [u8]),
     /// `0x0403 [id, on]`.
@@ -91,6 +93,7 @@ impl Request {
             Request::Gestures => 0x0108,
             Request::NoiseControl => 0x010C,
             Request::FeatureSwitches(_) => 0x010D,
+            Request::Hosts => 0x0112,
             Request::EqPreset => 0x010F,
             Request::CustomEqList => 0x0122,
             Request::BassLevel => 0x0124,
@@ -120,7 +123,8 @@ impl Request {
             | Request::EqPreset
             | Request::BassLevel
             | Request::Gestures
-            | Request::CustomEqList => Vec::new(),
+            | Request::CustomEqList
+            | Request::Hosts => Vec::new(),
             Request::RegisterNotification => {
                 let mut p = vec![u8::try_from(BROADCAST_EVENTS.len()).unwrap_or(0)];
                 p.extend_from_slice(&BROADCAST_EVENTS);

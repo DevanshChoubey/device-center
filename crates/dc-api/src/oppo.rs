@@ -19,6 +19,7 @@ use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
 pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
+pub use dc_protocol::oppo::hosts::{Host, HostState};
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
     model_by_product_id, unconfirmed_models,
@@ -67,6 +68,11 @@ pub struct OppoReadings {
     /// "not read yet".
     #[serde(default = "not_read_yet")]
     pub custom_eq: Reading<Vec<CustomPreset>>,
+    /// The devices the earbuds list for dual connection, in their order, as the list read on the
+    /// link or their last push says. No address is kept. Read only. Missing in a snapshot saved
+    /// before it was read: then "not read yet".
+    #[serde(default = "not_read_yet")]
+    pub hosts: Reading<Vec<Host>>,
     /// What each gesture of each bud does, as the gesture table read on this link says. Missing
     /// in a snapshot saved before gestures were read: then every gesture is "not read yet".
     #[serde(default)]
@@ -159,6 +165,15 @@ pub const CUSTOM_EQ_NOT_LISTED: &str =
 /// so nothing is asked without one.
 pub const CUSTOM_EQ_CAPS_NOT_READ: &str =
     "the earbuds' capabilities are not read yet, so custom equalizer curves are not read";
+
+/// Why the dual connection device list is not read on a link whose command bitmap does not list it
+/// (bit 29). The next link reads it again where its bitmap allows.
+pub const HOSTS_NOT_LISTED: &str = "the earbuds do not list their dual connection devices in their capabilities, so they are not read";
+
+/// Why the dual connection device list is not read on a link where no command bitmap says anything
+/// of it: the source reads it only where the bitmap lists it, so nothing is asked without one.
+pub const HOSTS_CAPS_NOT_READ: &str =
+    "the earbuds' capabilities are not read yet, so their dual connection devices are not read";
 
 fn not_read_yet<T>() -> Reading<T> {
     Reading::Error(ReadError::NotReadYet)
@@ -560,6 +575,7 @@ impl OppoReadings {
             auto_answer: switch(Feature::AutoAnswer),
             hearing_profile: switch(Feature::HearingProfile),
             custom_eq: gate_by(model, why, OppoModel::has_custom_eq),
+            hosts: gate_by(model, why, |m| m.has(Feature::DualConnection)),
             gestures: OppoGestures::each(|_, gesture| match model {
                 None => error(why),
                 Some(m) => match gesture_gap(m, gesture) {
@@ -593,6 +609,7 @@ impl OppoReadings {
             auto_answer: Reading::Unsupported { reason: no() },
             hearing_profile: Reading::Unsupported { reason: no() },
             custom_eq: Reading::Unsupported { reason: no() },
+            hosts: Reading::Unsupported { reason: no() },
             gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
         }
@@ -642,6 +659,8 @@ impl OppoReadings {
         }
         let curves = std::mem::replace(&mut self.custom_eq, Reading::Error(ReadError::LinkDropped));
         self.custom_eq = curves.make_stale(since);
+        let hosts = std::mem::replace(&mut self.hosts, Reading::Error(ReadError::LinkDropped));
+        self.hosts = hosts.make_stale(since);
         self.gestures
             .each_mut(|_, _, reading| stale(reading, since, end_writes));
     }

@@ -17,6 +17,11 @@
 pub const GESTURES: u16 = 3;
 /// Bit 7: feature switch changes and reads (`0x0403`, `0x010D`).
 pub const SWITCH_SET: u16 = 7;
+/// Bit 29: the dual connection device list and unpairing a device (`0x0112`, `0x040B`;
+/// derived-private: PN-OPPO-418). Also utkarshhxd/realme-buds-control `buds/protocol.py:113`
+/// (e095201) and Omega-Destroyer/PairFree `docs/oneplus/CAPABILITIES.md:36` (46e760b). Only the
+/// list is sent; `0x040B` never is.
+pub const DUAL_HOSTS: u16 = 29;
 /// Bit 34: custom equalizer curves, read and changed (`0x0122`, `0x0418`; derived-private:
 /// PN-OPPO-369). Also Omega-Destroyer/PairFree `docs/oneplus/PROTOCOL.md:117` (46e760b) and
 /// utkarshhxd/realme-buds-control `buds/protocol.py:115` (e095201).

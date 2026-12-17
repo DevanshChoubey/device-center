@@ -328,6 +328,7 @@ fn oppo_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&o.auto_answer)
         || waiting(&o.hearing_profile)
         || waiting(&o.custom_eq)
+        || waiting(&o.hosts)
         || o.gestures.all().any(|(_, _, r)| waiting(r)))
 }
 
@@ -523,6 +524,7 @@ mod tests {
             auto_answer: no(),
             hearing_profile: no(),
             custom_eq: no(),
+            hosts: no(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| {
                 read(WriteState::Confirmed(dc_api::oppo::GestureAction::None))
             }),
@@ -541,6 +543,10 @@ mod tests {
         let mut unread = s.clone();
         unread.oppo.as_mut().unwrap().gestures.left.long_press =
             Reading::Error(ReadError::NotReadYet);
+        assert!(!oppo_settled(&unread));
+        // The dual connection list too (Task 8).
+        let mut unread = s.clone();
+        unread.oppo.as_mut().unwrap().hosts = Reading::Error(ReadError::NotReadYet);
         assert!(!oppo_settled(&unread));
         let mut writing = s;
         let o = writing.oppo.as_mut().unwrap();

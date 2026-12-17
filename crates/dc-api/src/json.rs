@@ -302,6 +302,15 @@ values! {
         "id": v.id, "name": v.name, "selected": v.selected, "min": v.min, "max": v.max,
         "bands": v.bands.iter().map(|b| json!({ "hz": b.hz, "gain": b.gain })).collect::<Vec<_>>(),
     });
+    crate::oppo::Host: |v| json!({
+        "name": v.name, "state": v.state.json(), "this_device": v.this_device,
+        "main_audio": v.main_audio, "playing": v.playing,
+    });
+    crate::oppo::HostState: |v| match v {
+        crate::oppo::HostState::Connected => json!("connected"),
+        crate::oppo::HostState::NotConnected => json!("not-connected"),
+        crate::oppo::HostState::Unknown(raw) => json!({ "unknown": raw }),
+    };
     TouchHold: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     crate::TouchFunctions: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     AmbientCustom: |v| json!({
@@ -567,6 +576,7 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     r.setting("auto_answer", &o.auto_answer);
     r.setting("hearing_profile", &o.hearing_profile);
     r.value("custom_equalizer", &o.custom_eq);
+    r.value("dual_connection_devices", &o.hosts);
     for (side, gesture, reading) in o.gestures.all() {
         let side = match side {
             crate::oppo::Side::Left => "left",
@@ -715,6 +725,40 @@ mod tests {
             crate::oppo::GestureAction::Unknown(0x0D).json(),
             json!({ "unknown": 13 })
         );
+    }
+
+    // A device of the dual connection list as the earbuds reported it (layout derived-private:
+    // PN-OPPO-415 to PN-OPPO-417; synthetic names): no address; a state the sources disagree on is
+    // the raw byte (docs/json.md, `dual_connection_devices`).
+    #[test]
+    fn a_dual_connection_device_is_its_reported_fields() {
+        use crate::oppo::{Host, HostState};
+        let hosts = vec![
+            Host {
+                name: "Desk Laptop".to_owned(),
+                state: HostState::Connected,
+                this_device: true,
+                main_audio: false,
+                playing: true,
+            },
+            Host {
+                name: "Pocket Phone".to_owned(),
+                state: HostState::Unknown(1),
+                this_device: false,
+                main_audio: true,
+                playing: false,
+            },
+        ];
+        assert_eq!(
+            hosts.json(),
+            json!([
+                { "name": "Desk Laptop", "state": "connected", "this_device": true,
+                  "main_audio": false, "playing": true },
+                { "name": "Pocket Phone", "state": { "unknown": 1 }, "this_device": false,
+                  "main_audio": true, "playing": false },
+            ])
+        );
+        assert_eq!(HostState::NotConnected.json(), json!("not-connected"));
     }
 
     // A custom preset as the earbuds reported it (the Custom1 list of derived-private: PN-OPPO-376,

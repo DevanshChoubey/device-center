@@ -34,6 +34,7 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 mod confirm;
 mod enco;
 mod gestures;
+mod hosts;
 mod nord;
 mod nord3;
 mod parts;
@@ -204,6 +205,14 @@ pub(super) const CUSTOM_LIST: [u8; 15] = [
     0x00, 0x01, 0x00, 0xFA, 0x06, 0x04, 0x01, b'C', 0x02, 0x3E, 0x00, 0xFA, 0x80, 0x3E, 0x06,
 ];
 
+/// A dual connection device list, synthetic in the layout of derived-private: PN-OPPO-415: status
+/// `00`, one device, address 02:00:00:00:00:21 (written reversed), `len` 0e, state 02
+/// (connected), flags 01 (this device), "Desk Laptop".
+pub(super) const HOSTS_LIST: [u8; 23] = [
+    0x00, 0x01, 0x21, 0x00, 0x00, 0x00, 0x00, 0x02, 0x0E, 0x02, 0x01, 0x0B, b'D', b'e', b's', b'k',
+    b' ', b'L', b'a', b'p', b't', b'o', b'p',
+];
+
 /// The hearing profile's own read: one switch, `0B` (derived-private: PN-OPPO-372; `0x010D`
 /// payload `<count> <ids>`, PN-OPPO-30).
 pub(super) const HEARING_QUERY: [u8; 2] = [0x01, 0x0B];
@@ -357,12 +366,42 @@ impl Script {
 
     /// The reply to `command`. A handshake answer whose bitmap lists custom equalizer curves (bit
     /// 34) on a model that has them adds their read at the init's end, answered with
-    /// [`CUSTOM_LIST`]; one that does not removes it.
+    /// [`CUSTOM_LIST`]; one that does not removes it. The same for the dual connection list (bit
+    /// 29, a model with switch `11`), read last, answered with [`HOSTS_LIST`].
     pub(super) fn reply(&mut self, command: u16, reply: &[u8]) {
         self.step_mut(command).reply = Some(reply.to_vec());
         if command == 0x0100 {
             self.place_custom_read(reply);
+            self.place_hosts_read(reply);
         }
+    }
+
+    fn place_hosts_read(&mut self, handshake: &[u8]) {
+        let has = dc_protocol::oppo::models::model_by_product_id(self.pid)
+            .is_some_and(|m| m.has(dc_protocol::oppo::models::Feature::DualConnection));
+        // Bit 29: byte 3 after the status, bit 5 (derived-private: PN-OPPO-418).
+        let listed = handshake.get(4).is_some_and(|b| b & 0x20 != 0);
+        let Some(mut at) = self.custom_at else {
+            return;
+        };
+        // After the custom list and the hearing profile, where they are read.
+        if self.steps.get(at).is_some_and(|s| s.command == 0x0122) {
+            at = at.saturating_add(1);
+        }
+        if self
+            .steps
+            .get(at)
+            .is_some_and(|s| s.command == 0x010D && s.payload == HEARING_QUERY)
+        {
+            at = at.saturating_add(1);
+        }
+        let there = self.steps.get(at).is_some_and(|s| s.command == 0x0112);
+        if has && listed && !there {
+            self.steps.insert(at, step(0x0112, &[], &HOSTS_LIST));
+        } else if !(has && listed) && there {
+            self.steps.remove(at);
+        }
+        self.renumber();
     }
 
     fn place_custom_read(&mut self, handshake: &[u8]) {
@@ -540,6 +579,7 @@ impl Harness {
                         && o.gestures.all().all(|(_, _, r)| !pending(r))
                         && !pending(&o.custom_eq)
                         && !pending(&o.hearing_profile)
+                        && !pending(&o.hosts)
                 })
                 && s.battery.iter().all(|p| !pending(&p.reading))
         })

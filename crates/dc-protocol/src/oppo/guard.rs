@@ -342,7 +342,8 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         | Request::EqPreset
         | Request::BassLevel
         | Request::Gestures
-        | Request::CustomEqList => return None,
+        | Request::CustomEqList
+        | Request::Hosts => return None,
     };
     if model.is_unconfirmed() {
         return Some(NOT_CONFIRMED);

@@ -103,6 +103,7 @@ fn trail() -> DeviceSnapshot {
         // the hearing profile and custom curves are not on this page (no screen for them yet)
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         // gestures are not on this page (no gesture screen yet)
         gestures: dc_api::oppo::OppoGestures::default(),
         // found by its name, as a snapshot saved before the product id was kept
@@ -184,6 +185,7 @@ fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         // the hearing profile and custom curves are not on this page (no screen for them yet)
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         // gestures are not on this page (no gesture screen yet)
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(model.product_id),

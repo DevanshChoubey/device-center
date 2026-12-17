@@ -370,7 +370,7 @@ async fn oppo_readings() {
         "battery_left battery_right battery_case firmware noise_control equalizer bass_level \
          dynamic_bass vocal_enhancement wind_noise_reduction spatial_audio high_res_audio \
          game_mode in_ear_detection dual_connection auto_answer hearing_profile \
-         custom_equalizer gesture_left_single_tap gesture_left_double_tap gesture_left_triple_tap \
+         custom_equalizer dual_connection_devices gesture_left_single_tap gesture_left_double_tap gesture_left_triple_tap \
          gesture_left_long_press gesture_right_single_tap gesture_right_double_tap \
          gesture_right_triple_tap gesture_right_long_press",
     );

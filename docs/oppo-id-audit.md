@@ -352,6 +352,30 @@ PN-OPPO-10, PN-OPPO-75, PN-OPPO-86, PN-OPPO-127, whose "feature switches" are re
 - **What confirms a change.** Its own read after the write showing the asked value, as for every switch (section "What
   confirms a write"); the private notes' source re-reads the switches after a hearing profile write too (PN-OPPO-375).
 
+## Dual connection
+
+Task 8 (2026-12-17). Switch `11` turns dual connection on or off; the earbuds also list the devices they hold for
+it.
+
+- **The device list.** Read with `0112` and no payload (in "Sent"; PN-OPPO-415; BudsLink `_getMultiConnectInfo`,
+  opoBudsSocket.js L996-998), last in the init, and only where the link's bitmap sets bit 29 (PN-OPPO-418; rbc L113
+  `29: [0x0112, 0x040B]`; PairFree `docs/oneplus/CAPABILITIES.md` L36), on rows with switch `11`; with no bitmap it
+  says the capabilities were not read, with bit 29 clear that the earbuds do not list it, and the next link asks again.
+  The answer is a zero status, a count, then per device `<address, 6 bytes reversed> <len> <state> <flags> <name
+  length> <name>`, where `len` is 3 plus the name length (PN-OPPO-415; BudsLink `_parseMultiConnectInfo` L1000-1065;
+  PairFree `docs/oneplus/CATALOG_MAPPING.md` L49). The push `0204` with event code `06` carries the same list after the
+  code. `oppo/hosts.rs` decodes it exactly (a `len` that is not its name's, or bytes after the last device, make it
+  invalid) and never keeps the address.
+- **State and flags.** State `02` is connected and `00` listed but not connected (PN-OPPO-416; PairFree L49). `01` is
+  disputed: BudsLink counts it as connected (`isConnected`, L1046), PairFree calls it connecting; only PairFree names
+  `04` (disconnecting). Both are kept as the raw byte. Flag bit 0 is the device asking (this computer), bit 1 the
+  main audio device, bit 2 playing (PN-OPPO-417; BudsLink L1043-1045; PairFree L49 names bit 0).
+- **Recordings.** The scrubber keeps the list's structure and masks each address (the placeholder
+  `02:00:00:00:00:01`) and each name (`*`), in the reply and the push; a list the decoder does not take becomes `ff`
+  after its status or code, never a list of no device. `dcx` prints a name with its control characters replaced (rule
+  D5); `dcx --json` writes `dual_connection_devices` (`docs/json.md`).
+- **Never sent.** `040B` (unpair a device, bit 29) and `0429` stay never sent: this app does not change the list.
+
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 
 BudsLink has neither model. Their rows come from private protocol notes (owner-held), read 2026-12-12:

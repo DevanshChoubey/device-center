@@ -1695,10 +1695,10 @@ fn dc_status_shows_oppo_gestures() {
 /// with it (synthetic values).
 fn air7_gesture_set(read_back_left_double: &str) -> String {
     format!(
-        "{}1000 out aa 0c 00 00 01 04 0b 05 00 01 01 01 02 01\n\
-         1010 in aa 08 00 00 01 84 0b 01 00 00\n\
-         1020 out aa 07 00 00 08 01 0c 00 00\n\
-         1030 in aa 29 00 00 08 81 0c 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
+        "{}1000 out aa 0c 00 00 01 04 0c 05 00 01 01 01 02 01\n\
+         1010 in aa 08 00 00 01 84 0c 01 00 00\n\
+         1020 out aa 07 00 00 08 01 0d 00 00\n\
+         1030 in aa 29 00 00 08 81 0d 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
          01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08\n",
         air7_with_bitmap()
     )
@@ -1709,11 +1709,17 @@ fn air7_gesture_set(read_back_left_double: &str) -> String {
 /// curves). With bit 34 the custom equalizer list is read after the gestures (`0122`, no payload,
 /// seq `0a`; derived-private: PN-OPPO-368, BudsLink opoBudsSocket.js:706-708, the Air 7's
 /// `customEqSupport` at RealmeBudsAir7.js:17). Its answer is synthetic in the layout of PN-OPPO-368:
-/// one preset, id 4, "C", not selected, `FA 06`, 62 Hz -6 and 16000 Hz +6.
+/// one preset, id 4, "C", not selected, `FA 06`, 62 Hz -6 and 16000 Hz +6. With bit 29 the dual
+/// connection list is read last (`0112`, no payload, seq `0b`; derived-private: PN-OPPO-415,
+/// PN-OPPO-418). Its answer is synthetic in the layout of PN-OPPO-415: one device,
+/// 02:00:00:00:00:21 written reversed, connected, this computer, "Desk Laptop".
 fn air7_with_bitmap() -> String {
     let handshake = "10 in aa 10 00 00 00 81 01 09 00 00 bf 4f 5a e6 65 dc 40 04";
     let custom = "180 out aa 07 00 00 22 01 0a 00 00\n\
-                  190 in aa 16 00 00 22 81 0a 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n";
+                  190 in aa 16 00 00 22 81 0a 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n\
+                  200 out aa 07 00 00 12 01 0b 00 00\n\
+                  210 in aa 1e 00 00 12 81 0b 17 00 00 01 21 00 00 00 00 02 0e 02 01 0b 44 65 73 6b \
+                  20 4c 61 70 74 6f 70\n";
     OPPO_AIR7
         .lines()
         .map(|l| {
@@ -1726,6 +1732,27 @@ fn air7_with_bitmap() -> String {
             }
         })
         .collect()
+}
+
+// The dual connection list as the earbuds reported it (the synthetic answer of
+// `air7_with_bitmap`): a count line and one line per device, with no address.
+#[test]
+fn dc_status_shows_the_dual_connection_devices() {
+    let env = Env::new();
+    let fixture = env.fixture("hosts.txt", &air7_with_bitmap());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        galaxy_line(&text, "Dual connection devices").starts_with("1 device  "),
+        "{text}"
+    );
+    assert!(
+        galaxy_line(&text, "Dual connection device 1")
+            .starts_with("\"Desk Laptop\", connected, this computer  "),
+        "{text}"
+    );
+    assert!(!text.contains("02:00:00:00:00:21"), "{text}");
 }
 
 // The custom equalizer list as the earbuds reported it: a count line and one line per preset, in

@@ -2,7 +2,8 @@
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
 use dc_api::oppo::{
-    AncLevel, CustomPreset, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting, Side,
+    AncLevel, CustomPreset, Host, HostState, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting,
+    Side,
 };
 use dc_core::{Freshness, Reading, WriteState};
 
@@ -54,6 +55,23 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
             ));
         }
     }
+    lines.push(setting(
+        "Dual connection devices",
+        reading(&o.hosts, |hosts| host_count(hosts.len())),
+    ));
+    // One line per device the earbuds listed, in their order, with the list's freshness.
+    if let Reading::Value { value, freshness } = &o.hosts {
+        for (n, host) in (1_usize..).zip(value) {
+            lines.push((
+                format!("Dual connection device {n}"),
+                format!(
+                    "{}  {}",
+                    host_line(host),
+                    crate::render::freshness(*freshness)
+                ),
+            ));
+        }
+    }
     for (side, gesture, r) in o.gestures.all() {
         let side = match side {
             Side::Left => "Left",
@@ -91,6 +109,35 @@ pub(crate) fn confirmed_value(
             Reading::Error(_) => Err(reading(&o.custom_eq, |_| String::new())),
         },
     }
+}
+
+fn host_count(n: usize) -> String {
+    match n {
+        0 => "no device".to_owned(),
+        1 => "1 device".to_owned(),
+        n => format!("{n} devices"),
+    }
+}
+
+/// A device of the dual connection list as the earbuds reported it: its name (the device's text,
+/// rule D5), its state, and the flags that are set.
+fn host_line(h: &Host) -> String {
+    let state = match h.state {
+        HostState::Connected => "connected".to_owned(),
+        HostState::NotConnected => "not connected".to_owned(),
+        HostState::Unknown(raw) => format!("state {raw:#04x}"),
+    };
+    let mut parts = vec![format!("\"{}\"", printable(&h.name)), state];
+    if h.this_device {
+        parts.push("this computer".to_owned());
+    }
+    if h.main_audio {
+        parts.push("main audio".to_owned());
+    }
+    if h.playing {
+        parts.push("playing".to_owned());
+    }
+    parts.join(", ")
 }
 
 fn custom_count(n: usize) -> String {
@@ -178,6 +225,7 @@ mod tests {
             auto_answer: e(),
             hearing_profile: e(),
             custom_eq: e(),
+            hosts: e(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
         }
@@ -211,6 +259,7 @@ mod tests {
                 "Auto answer",
                 "Hearing profile",
                 "Custom EQ",
+                "Dual connection devices",
                 "Left single tap",
                 "Left double tap",
                 "Left triple tap",
@@ -317,6 +366,62 @@ mod tests {
             panic!("no value");
         };
         assert!(!v.chars().any(char::is_control), "{v:?}");
+    }
+
+    // The dual connection list as the earbuds report it (layout derived-private: PN-OPPO-415 to
+    // PN-OPPO-417; synthetic names): a count, then one line per device with its state and flags.
+    // A name is the device's text (rule D5): an escape or a line break never reaches the terminal.
+    #[test]
+    fn dual_connection_devices_are_shown_as_reported() {
+        use dc_api::oppo::{Host, HostState};
+        let host = |name: &str, state, this_device, main_audio, playing| Host {
+            name: name.to_owned(),
+            state,
+            this_device,
+            main_audio,
+            playing,
+        };
+        let mut o = all_not_connected();
+        o.hosts = Reading::Value {
+            value: vec![
+                host("Desk Laptop", HostState::Connected, true, true, true),
+                host(
+                    "Pocket\u{1b}[31m\nPhone",
+                    HostState::NotConnected,
+                    false,
+                    false,
+                    false,
+                ),
+                host("Studio Cans", HostState::Unknown(0x01), false, false, false),
+            ],
+            freshness: Freshness::Snapshot {
+                read_at: dc_core::Timestamp::from_millis(1),
+            },
+        };
+        let shown = lines_of(&o, "Dual connection device");
+        assert_eq!(shown.len(), 4, "{shown:?}");
+        assert!(shown[0].starts_with("3 devices  read "), "{shown:?}");
+        assert!(
+            shown[1].starts_with(
+                "\"Desk Laptop\", connected, this computer, main audio, playing  read "
+            ),
+            "{shown:?}"
+        );
+        assert!(
+            shown[2].starts_with("\"Pocket\u{fffd}[31m\u{fffd}Phone\", not connected  read "),
+            "{shown:?}"
+        );
+        assert!(
+            shown[3].starts_with("\"Studio Cans\", state 0x01  read "),
+            "{shown:?}"
+        );
+        assert!(!shown.iter().any(|l| l.chars().any(char::is_control)));
+        // Not read: a dash and the reason, never an empty list.
+        o.hosts = unsupported();
+        assert_eq!(
+            lines_of(&o, "Dual connection device"),
+            ["—  not in the model table".to_owned()]
+        );
     }
 
     fn lines_of(o: &OppoReadings, prefix: &str) -> Vec<String> {
@@ -472,6 +577,7 @@ mod tests {
             auto_answer: unsupported(),
             hearing_profile: unsupported(),
             custom_eq: unsupported(),
+            hosts: unsupported(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,
         });
