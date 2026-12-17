@@ -541,6 +541,18 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   speaker's battery shape, and the session names every model of this family as earbuds (controller rulings,
   2026-12-17).
 
+### DIZO
+
+| Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Wireless | `C70A6E` | PN-OPPO-238 | (none) | (none) | (none) | L, R, case |
+| GoPods D | `C70A6F` | PN-OPPO-239 | (none) | (none) | (none) | L, R, case |
+| GoPods | `C70A70` | PN-OPPO-240 | (none) | (none) | (none) | L, R, case |
+
+- **Brand `Dizo`** (`dc-core`), labelled "DIZO": the names start with that word (PN-OPPO-155), though the notes' model
+  page lists them under realme (PN-OPPO-151). Battery only. The DIZO Wireless is a neckband without `oneButton`, so it
+  reads left, right and case, as the source draws it.
+
 ## Never sent
 
 | Command | Why |

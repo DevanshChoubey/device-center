@@ -27,10 +27,12 @@ use dc_core::Brand;
 
 use super::{AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel};
 
+mod dizo;
 mod oneplus;
 mod oppo;
 mod realme;
 
+pub use dizo::DIZO_UNCONFIRMED;
 pub use oneplus::ONEPLUS_UNCONFIRMED;
 pub use oppo::OPPO_UNCONFIRMED;
 pub use realme::REALME_UNCONFIRMED;
@@ -158,6 +160,7 @@ pub fn unconfirmed_models() -> impl Iterator<Item = &'static OppoModel> {
         .iter()
         .chain(OPPO_UNCONFIRMED.iter())
         .chain(REALME_UNCONFIRMED.iter())
+        .chain(DIZO_UNCONFIRMED.iter())
 }
 
 /// The unconfirmed rows that have an equalizer whose presets have no name of ours yet: their rows

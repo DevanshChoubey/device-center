@@ -26,7 +26,7 @@ pub use enco::ENCO_MODELS;
 pub use oneplus::ONEPLUS_MODELS;
 pub use realme::REALME_MODELS;
 pub use unconfirmed::{
-    ONEPLUS_UNCONFIRMED, OPPO_UNCONFIRMED, REALME_UNCONFIRMED, unconfirmed_models,
+    DIZO_UNCONFIRMED, ONEPLUS_UNCONFIRMED, OPPO_UNCONFIRMED, REALME_UNCONFIRMED, unconfirmed_models,
 };
 
 /// What an OPPO-family device that has not told us its model is called (plan call 1).

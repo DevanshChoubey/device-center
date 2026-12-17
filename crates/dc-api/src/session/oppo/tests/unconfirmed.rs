@@ -255,3 +255,36 @@ async fn an_unconfirmed_realme_model_is_recognised_read_and_never_written() {
         assert_eq!(h.transport.mismatches(), Vec::<String>::new());
     }
 }
+
+impl Script {
+    /// A DIZO `GoPods` (`C70A70`, reply `00 70 0A C7`; PN-OPPO-240): no setting data, so only the
+    /// battery is read.
+    fn dizo_gopods() -> Self {
+        Self::head("DIZO GoPods", [0x70, 0x0A, 0xC7]).push_step(step(
+            0x0106,
+            &[],
+            &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
+        ))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_dizo_model_is_recognised_read_and_never_written() {
+    let mut h = start(&Script::dizo_gopods().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("GoPods"));
+    assert_eq!(brand_of(&s), Some(Brand::Dizo));
+    assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+    assert!(matches!(
+        &oppo(&s).eq_preset,
+        Reading::Unsupported { reason } if reason == "not on GoPods"
+    ));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    let vocal = OppoSetting::EqPreset(OppoEqPreset::Vocal);
+    let (h, outcome) = write(&Script::dizo_gopods(), vocal).await;
+    assert!(not_confirmed(&outcome), "{outcome:?}");
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

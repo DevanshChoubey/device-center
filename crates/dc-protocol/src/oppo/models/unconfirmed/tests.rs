@@ -10,6 +10,7 @@ use super::super::{
 use super::unconfirmed_models;
 use dc_core::Brand;
 
+mod dizo;
 mod oneplus;
 mod oppo;
 mod realme;
@@ -50,6 +51,7 @@ impl Entry {
             "OnePlus" => Brand::OnePlus,
             "OPPO" => Brand::Oppo,
             "realme" => Brand::Realme,
+            "DIZO" => Brand::Dizo,
             other => panic!("brand word {other}"),
         };
         (brand, rest)
@@ -264,5 +266,23 @@ fn only_the_unconfirmed_rows_are_unconfirmed() {
 fn no_unconfirmed_row_has_auto_answer() {
     for m in unconfirmed_models() {
         assert!(!m.has(Feature::AutoAnswer), "{}", m.name);
+    }
+}
+
+// derived-private: PN-OPPO-151: the notes' page lists 14 `OnePlus`, 44 OPPO and 26 realme models as
+// not confirmed (DIZO under realme); the model list also has the Enco Air 3i, which neither list
+// names. Less the realme Brick and Pocket speakers (PN-OPPO-153): 14 + 45 + 21 + 3 = 83 rows, for
+// 85 ids (the `OnePlus` Buds and Buds Z have two, PN-OPPO-146).
+#[test]
+fn every_unconfirmed_model_has_one_row() {
+    let per_brand = |b| unconfirmed_models().filter(|m| m.brand == b).count();
+    assert_eq!(per_brand(Brand::OnePlus), 14);
+    assert_eq!(per_brand(Brand::Oppo), 45);
+    assert_eq!(per_brand(Brand::Realme), 21);
+    assert_eq!(per_brand(Brand::Dizo), 3);
+    assert_eq!(unconfirmed_models().count(), 83);
+    let second = [0x06_8414, 0x06_8814];
+    for id in second {
+        assert!(model_by_product_id(id).is_some_and(|m| m.product_id != id));
     }
 }
