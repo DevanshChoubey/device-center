@@ -444,6 +444,13 @@ pub static OFF: &[Off] = &[
         what: Target::NoiseControl,
         reason: "nothing shows noise control working on the Buds T500, so this app only reads it",
     },
+    // derived-private: PN-OPPO-137: the Buds T200 Lite's owner line names no feature by name ("every
+    // feature except find my earbuds"), so it does not name the equalizer.
+    Off {
+        models: &[0x06_5052],
+        what: Target::Equalizer,
+        reason: "nothing shows the equalizer working on the Buds T200 Lite, so this app only reads it",
+    },
     // derived-private: PN-OPPO-114, PN-OPPO-132: Balanced is the Buds T01's only preset of ours, and
     // its line does not name the equalizer.
     Off {

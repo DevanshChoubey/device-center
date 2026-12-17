@@ -575,8 +575,9 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 // app does not read, PN-OPPO-18); voice boost `09` and dynamic sound `1D` (no line names them);
 // wind noise reduction on the Buds Air 5, Air 5 Pro and Air8 Pro, 3D audio on the Air 5 Pro and
 // T500, and wear detection on the Air 5 Pro (not named); noise control on the T500 (not named);
-// the equalizer of the Air 5 Pro and Air8 Pro (not named) and of the T01 (not named, and Balanced is
-// its only preset of ours); high-res audio and dual connection on every model. The Air 5 Pro's line
+// the equalizer of the Air 5 Pro and Air8 Pro (not named), of the T200 Lite (its line names no
+// feature: "every feature except find my earbuds", PN-OPPO-137) and of the T01 (not named, and
+// Balanced is its only preset of ours); high-res audio and dual connection on every model. The Air 5 Pro's line
 // names noise control and says the switches are read back, so noise control is its only write.
 #[test]
 fn realme_writes_that_are_off() {
@@ -596,7 +597,7 @@ fn realme_writes_that_are_off() {
         (0x06_2812, false, false, &[]),
         (0x06_5452, true, true, &[Spatial]),
         (0x06_5852, true, true, &[]),
-        (0x06_5052, false, true, &[]),
+        (0x06_5052, false, false, &[]),
         (0x06_2412, true, true, &[Spatial]),
         (0x06_3C12, true, true, &[Spatial, Wind]),
         (0x06_7052, false, true, &[]),

@@ -107,6 +107,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Wind noise reduction `1A`, Buds Air 5, Air 5 Pro, Air8 Pro | Their owner confirmations do not name it (PN-OPPO-126, PN-OPPO-127, PN-OPPO-130) |
 | Equalizer, in-ear detection `04` and 3D audio `1B`, Buds Air 5 Pro | Its owner confirmation names noise control and says the switches are read back (PN-OPPO-127) |
 | Equalizer, Buds Air8 Pro | Its owner confirmation does not name it (PN-OPPO-130) |
+| Equalizer, Buds T200 Lite | Its owner confirmation names no feature by name ("every feature except find my earbuds", PN-OPPO-137) |
 | Equalizer, Buds T01 | Its owner confirmation does not name it, and Balanced is its only preset with a name of ours (PN-OPPO-114, PN-OPPO-132) |
 | Noise control and 3D audio `1B`, Buds T500 | Its owner confirmation names neither (PN-OPPO-140) |
 
@@ -336,7 +337,7 @@ PN-OPPO-142 to PN-OPPO-146; keys in the owner's private notes, outside the repo)
 | Buds T110 | `062812` | PN-OPPO-116, owner line PN-OPPO-134 | (none) | `06` |
 | Buds T200 | `065452` | PN-OPPO-117, owner line PN-OPPO-135 | noise control, equalizer, `1B` | `06`, `11`, `18`, `1D` |
 | Buds T200x | `065852` | PN-OPPO-118, owner line PN-OPPO-136 | noise control, equalizer | `06`, `11` |
-| Buds T200 Lite | `065052` | PN-OPPO-119, owner line PN-OPPO-137 | equalizer | `06`, `11` |
+| Buds T200 Lite | `065052` | PN-OPPO-119, owner line PN-OPPO-137 | (none) | equalizer, `06`, `11` |
 | Buds T300 | `062412` | PN-OPPO-120, owner line PN-OPPO-138 | noise control, equalizer, `1B` | `06` |
 | Buds T310 | `063C12` | PN-OPPO-121, owner line PN-OPPO-139 | noise control, equalizer, `1A`, `1B` | `06`, `09`, `11`, `1D` |
 | Buds T500 | `067052` | PN-OPPO-122, owner line PN-OPPO-140 | equalizer | noise control, `06`, `11`, `1B`, `1D` |
@@ -345,7 +346,8 @@ PN-OPPO-142 to PN-OPPO-146; keys in the owner's private notes, outside the repo)
 - **Owner lines.** The Air 3 Neo's line names the battery only (its model data's own list names more; the line
   wins). The Air 5 Pro's line names noise control and says the switches are read back, so noise control is its only
   change. The T200 Lite's line says "every feature the app offers except find my earbuds"; it is read as the model
-  data's list (battery, low latency, equalizer, dual connection, gestures), so the equalizer is its only change.
+  data's list (battery, low latency, equalizer, dual connection, gestures). A write needs a line that names the
+  feature, so its equalizer is read only (controller ruling, 2026-12-17).
 - **Switches.** The entry's switch list, then the ids its flags add: `1A` for wind noise reduction, `09` for voice
   boost, `1D` for dynamic sound (PN-OPPO-143); only the ids we handle. The Air 3 Neo has no list (the source then asks a
   default list and lets the reply decide), so its row lists no switch.
