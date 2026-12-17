@@ -369,7 +369,8 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
   PN-OPPO-103) and the owner line names 3D audio.
 - **Wear detection.** The T200's and the Buds Wireless 3's lines name it, but their entries have no `04`.
 - **Wind noise reduction on the Buds Wireless 3 `050812`** is left out: below firmware `1.1.0.100` the earbuds
-  answer `1A=0` for any id (PN-OPPO-149), and the app does not gate a switch on the firmware.
+  answer `1A=0` for any id (PN-OPPO-149), and the app does not gate a switch on the firmware. It reads "not ported
+  yet" (Task 4b ruling).
 - **Batteries:** left, right and case on 18: no entry has `oneButton` (PN-OPPO-100). The Buds Wireless 3 `050812`,
   a neckband, takes its parts from the reply (below).
 - **Two ids.** The T100 is `060020` and `061412` (PN-OPPO-146); both find the one row.
@@ -461,7 +462,8 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 - **Not ported yet, confirmed rows** (`oppo/models/not_ported.rs`, same ruling): game mode `06` with game sound
   (`OnePlus` Buds 3, Buds Pro 3, Nord Buds 4 Pro, Nord Buds 4, Buds Pro 4; OPPO Enco Buds3 Pro, Air5 Pro, Air5, X4) or
   the byte-3 push (Enco Buds); auto answer with `autoAnswer` (realme Buds Air 5 Pro, Air 5, Air6 Pro, Air6, T500 Pro,
-  Air8 Pro); the bass level with `bassEngine` (22 rows, listed in the file with their keys). Their readings say "not
+  Air8 Pro); wind noise reduction on the Buds Wireless 3 `050812` (firmware-gated, PN-OPPO-149); the bass level with
+  `bassEngine` (22 rows, listed in the file with their keys). Their readings say "not
   ported yet" and a change is refused with that reason before any byte, in place of "not on" the model. The Enco Air3
   Pro and Free3 still read `18` as a switch (`hiRes`; parked), so they are not on this list.
 - **Known wording gap (app).** Where the app draws the values of an unconfirmed model, its footnote says the app only

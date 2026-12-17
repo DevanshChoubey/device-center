@@ -16,7 +16,10 @@ use super::{Feature, OppoModel, unconfirmed};
 /// - Auto answer with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145): realme
 ///   Buds Air 5 Pro, Air 5, Air6 Pro, Air6, T500 Pro, Air8 Pro (PN-OPPO-109, PN-OPPO-108,
 ///   PN-OPPO-111, PN-OPPO-110, PN-OPPO-123, PN-OPPO-112).
-const SWITCHES: [(u32, Feature); 16] = [
+/// - Wind noise reduction `1A` with `windMode` on the realme Buds Wireless 3 `050812`: below firmware
+///   `1.1.0.100` the earbuds answer `1A=0` for any id, and this app does not gate a switch on the
+///   firmware (PN-OPPO-147, PN-OPPO-149).
+const SWITCHES: [(u32, Feature); 17] = [
     (0x06_3C14, Feature::GameMode),
     (0x06_4014, Feature::GameMode),
     (0x06_6814, Feature::GameMode),
@@ -33,6 +36,7 @@ const SWITCHES: [(u32, Feature); 16] = [
     (0x06_3412, Feature::AutoAnswer),
     (0x06_6452, Feature::AutoAnswer),
     (0x06_6C12, Feature::AutoAnswer),
+    (0x05_0812, Feature::WindNoise),
 ];
 
 /// The confirmed rows whose entry has `bassEngine`, the bass level's only source (PN-OPPO-244),

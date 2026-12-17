@@ -30,6 +30,14 @@ const AUTO_ANSWER: [(u32, &str); 6] = [
     (0x06_6C12, "PN-OPPO-112: realme Buds Air8 Pro"),
 ];
 
+// derived-private: the entry has `windMode`, but below firmware `1.1.0.100` the earbuds answer `1A=0`
+// for any id (PN-OPPO-149); this app does not gate a switch on the firmware, so the row leaves wind
+// noise reduction out on purpose.
+const WIND_NOISE: [(u32, &str); 1] = [(
+    0x05_0812,
+    "PN-OPPO-147, PN-OPPO-149: realme Buds Wireless 3",
+)];
+
 // derived-private: each entry has `bassEngine`, the bass level's only source (`0x041B`,
 // PN-OPPO-244); no owner line or firmware note covers it, so the rows leave it out.
 const BASS_LEVEL: [(u32, &str); 22] = [
@@ -65,7 +73,12 @@ fn listed(list: &[(u32, &str)], id: u32) -> bool {
 // row keeps "not on" for what it lacks, and no row is both "has" and "not ported".
 #[test]
 fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
-    for (id, key) in GAME_MODE.iter().chain(&AUTO_ANSWER).chain(&BASS_LEVEL) {
+    for (id, key) in GAME_MODE
+        .iter()
+        .chain(&AUTO_ANSWER)
+        .chain(&WIND_NOISE)
+        .chain(&BASS_LEVEL)
+    {
         assert!(model_by_product_id(*id).is_some(), "{key}");
     }
     for m in all_models().filter(|m| !m.is_unconfirmed()) {
@@ -83,13 +96,19 @@ fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
             m.name
         );
         assert_eq!(
+            m.switch_not_ported(Feature::WindNoise),
+            listed(&WIND_NOISE, id),
+            "{}",
+            m.name
+        );
+        assert_eq!(
             m.bass_level_not_ported(),
             listed(&BASS_LEVEL, id),
             "{}",
             m.name
         );
         for f in Feature::ALL {
-            if ![Feature::GameMode, Feature::AutoAnswer].contains(&f) {
+            if ![Feature::GameMode, Feature::AutoAnswer, Feature::WindNoise].contains(&f) {
                 assert!(!m.switch_not_ported(f), "{} {f:?}", m.name);
             }
             assert!(!(m.switch_not_ported(f) && m.has(f)), "{} {f:?}", m.name);
