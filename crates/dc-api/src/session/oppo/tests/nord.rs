@@ -107,9 +107,13 @@ async fn nord4_reads() {
     assert_eq!(o.spatial_audio, confirmed(true, snapshot_at(130)));
     assert_eq!(o.dynamic_bass, confirmed(true, snapshot_at(130)));
     assert_eq!(o.dual_connection, confirmed(true, snapshot_at(130)));
-    assert!(unsupported(&o.game_mode, "not on Nord Buds 4"));
+    // Game mode (`06` with game sound) and the bass level (`bassEngine`) are in the entry
+    // (derived-private: PN-OPPO-27, PN-OPPO-39, PN-OPPO-244) and left out on purpose, so they are not
+    // ported yet, not missing (Task 4b ruling; was "not on Nord Buds 4"). High-res `18` is not in
+    // the entry's `statusQuery`: it stays "not on".
+    assert!(unsupported(&o.game_mode, "not ported yet"));
     assert!(unsupported(&o.high_res, "not on Nord Buds 4"));
-    assert!(unsupported(&o.bass_level, "not on Nord Buds 4"));
+    assert!(unsupported(&o.bass_level, "not ported yet"));
     // the push at 900: Smart (bit 7) in two bytes
     let s = h
         .until("the noise push", |s| {
@@ -149,7 +153,9 @@ async fn nord4_pro_reads() {
     // preset id 1 is Bass on the Pro (derived-private: PN-OPPO-26 {mode 12, slot 1})
     assert_eq!(o.eq_preset, confirmed(OppoEqPreset::Bass, snapshot_at(150)));
     assert_eq!(o.high_res, confirmed(false, snapshot_at(130)));
-    assert!(unsupported(&o.game_mode, "not on Nord Buds 4 Pro"));
+    // `06` with game sound is in the entry (derived-private: PN-OPPO-26, PN-OPPO-39), left out on
+    // purpose: not ported yet (Task 4b ruling; was "not on Nord Buds 4 Pro").
+    assert!(unsupported(&o.game_mode, "not ported yet"));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -211,11 +217,12 @@ async fn nord4_game_mode_and_bass_switch_are_not_written() {
         OppoSetting::Switch(Feature::GameMode, true),
     )
     .await;
+    // Game mode is in the entry and left out on purpose (derived-private: PN-OPPO-27,
+    // PN-OPPO-39): refused as not ported yet (Task 4b ruling; was `FeatureNotOnModel`).
     assert_eq!(
         outcome,
-        Err(ApiError::FeatureNotOnModel {
-            feature: "game mode",
-            model: "Nord Buds 4"
+        Err(ApiError::NotSupported {
+            reason: "not ported yet"
         })
     );
     h.at(3000).await;

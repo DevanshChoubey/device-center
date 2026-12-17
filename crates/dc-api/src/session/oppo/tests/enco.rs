@@ -168,9 +168,12 @@ async fn enco_buds_reads_the_battery_and_writes_nothing() {
         &o.eq_preset,
         Reading::Unsupported { reason } if reason == "not on Enco Buds"
     ));
+    // The entry lists game mode `06`, whose push has its state in byte 3 here; left out on purpose
+    // (derived-private: PN-OPPO-64, PN-OPPO-102): not ported yet (Task 4b ruling; was "not on Enco
+    // Buds").
     assert!(matches!(
         &o.game_mode,
-        Reading::Unsupported { reason } if reason == "not on Enco Buds"
+        Reading::Unsupported { reason } if reason == "not ported yet"
     ));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

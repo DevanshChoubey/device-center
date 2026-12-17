@@ -140,7 +140,8 @@ fn allowed(model: &OppoModel, request: &Request) -> Result<(), ApiError> {
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a noise mode or EQ preset the model's table does not list,
 ///   or a bass level outside -5 to 5.
-/// - [`ApiError::NotSupported`] when the change is not made on this model, the bass level is asked for while dynamic bass is off, or
+/// - [`ApiError::NotSupported`] when the change is not made on this model, the setting is not
+///   ported yet, the bass level is asked for while dynamic bass is off, or
 ///   the model does not report the setting.
 /// - [`ApiError::StateUnknown`] when the reading (or dynamic bass, for the bass level) is stale
 ///   or has no value.
@@ -190,6 +191,11 @@ pub(crate) fn request_for(
             Ok(request)
         }
         OppoSetting::BassLevel(level) => {
+            if model.bass_level_not_ported() {
+                return Err(ApiError::NotSupported {
+                    reason: crate::oppo::NOT_PORTED,
+                });
+            }
             if !model.bass_level {
                 return Err(not_on_model(BASS_LEVEL));
             }
@@ -204,6 +210,11 @@ pub(crate) fn request_for(
             Ok(request)
         }
         OppoSetting::Switch(feature, on) => {
+            if model.switch_not_ported(feature) {
+                return Err(ApiError::NotSupported {
+                    reason: crate::oppo::NOT_PORTED,
+                });
+            }
             if !model.has(feature) {
                 return Err(not_on_model(feature.name()));
             }

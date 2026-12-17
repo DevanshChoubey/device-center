@@ -219,6 +219,16 @@ const BASS_LEVEL_NOT_PORTED: [u32; 10] = [
     0x05_0C12, 0x06_3812,
 ];
 
+/// Whether the unconfirmed row with this id lists `feature` and leaves it out on purpose.
+pub(super) fn switch_not_ported(id: u32, feature: Feature) -> bool {
+    SWITCHES_NOT_PORTED.contains(&(id, feature))
+}
+
+/// Whether the unconfirmed row with this id lists the bass level and leaves it out on purpose.
+pub(super) fn bass_level_not_ported(id: u32) -> bool {
+    BASS_LEVEL_NOT_PORTED.contains(&id)
+}
+
 /// Whether the unconfirmed row with this id has an equalizer that is not ported yet.
 pub(super) fn eq_not_ported(id: u32) -> bool {
     EQ_NOT_PORTED.contains(&id)
@@ -236,20 +246,6 @@ impl OppoModel {
             && self.features.is_empty()
             && !self.bass_level
             && !eq_not_ported(self.product_id)
-    }
-
-    /// Whether the source lists `feature` for this model but this app leaves it out on purpose, so
-    /// it reads "not ported yet" rather than "not on" the model.
-    #[must_use]
-    pub fn switch_not_ported(&self, feature: Feature) -> bool {
-        !self.has(feature) && SWITCHES_NOT_PORTED.contains(&(self.product_id, feature))
-    }
-
-    /// Whether the source lists the bass level for this model but this app leaves it out on
-    /// purpose, so it reads "not ported yet" rather than "not on" the model.
-    #[must_use]
-    pub fn bass_level_not_ported(&self) -> bool {
-        !self.bass_level && BASS_LEVEL_NOT_PORTED.contains(&self.product_id)
     }
 
     /// No owner has confirmed this model (PN-OPPO-151): it is read, and no change is sent to it.

@@ -17,6 +17,7 @@ use dc_core::Brand;
 
 mod added;
 mod enco;
+mod not_ported;
 mod oneplus;
 mod realme;
 mod unconfirmed;

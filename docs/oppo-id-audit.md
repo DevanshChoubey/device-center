@@ -456,6 +456,12 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   3, Flow Buds, Enco M33, X3i, Air5s, Air5s（星光版）, Buds Wireless 3 Neo, N1 Pro; PN-OPPO-244). A setting the entry
   does not list keeps "not on"; a row with no data keeps "no data for this model yet" for the rest (the Enco Air
   Lite's game mode reads "not ported yet"). The table test derives both lists from the typed entries.
+- **Not ported yet, confirmed rows** (`oppo/models/not_ported.rs`, same ruling): game mode `06` with game sound
+  (`OnePlus` Buds 3, Buds Pro 3, Nord Buds 4 Pro, Nord Buds 4, Buds Pro 4; OPPO Enco Buds3 Pro, Air5 Pro, Air5, X4) or
+  the byte-3 push (Enco Buds); auto answer with `autoAnswer` (realme Buds Air 5 Pro, Air 5, Air6 Pro, Air6, T500 Pro,
+  Air8 Pro); the bass level with `bassEngine` (22 rows, listed in the file with their keys). Their readings say "not
+  ported yet" and a change is refused with that reason before any byte, in place of "not on" the model. The Enco Air3
+  Pro and Free3 still read `18` as a switch (`hiRes`; parked), so they are not on this list.
 - **Known wording gap (app).** Where the app draws the values of an unconfirmed model, its footnote says the app only
   reads them because "nothing shows how they confirm a change", the Buds Wireless 3's reason. For an unconfirmed
   model the reason is that no owner has confirmed changes. The wording is the owner's mock decision, so it is not
