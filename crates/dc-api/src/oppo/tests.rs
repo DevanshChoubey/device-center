@@ -331,3 +331,78 @@ fn an_unconfirmed_model_only_reads() {
     let off = OppoSetting::NoiseControl(NoiseMode::Off);
     assert!(!changes(ace3, off));
 }
+
+// derived-private: PN-OPPO-301 (realme Buds Air 7: double 581, triple 8825, per-bud hold 8833),
+// PN-OPPO-252 (its owner names gestures); PN-OPPO-257 (Buds 4: names none); PN-OPPO-168 and the
+// unconfirmed list (Buds Ace 3); PN-OPPO-274 (realme Buds Air 5: triple 12 921); PN-OPPO-249 and
+// docs/oppo-id-audit.md "Gestures" (switch device is never written).
+#[test]
+fn a_gesture_is_changed_only_to_what_the_model_offers() {
+    let air7 = model_by_product_id(0x06_4812).unwrap();
+    let left_double = |a| OppoSetting::Gesture(Side::Left, Gesture::DoubleTap, a);
+    // 581 = 512 + 64 + 4 + 1
+    assert_eq!(
+        offered(air7, Gesture::DoubleTap),
+        [
+            GestureAction::None,
+            GestureAction::PlayPause,
+            GestureAction::NextTrack,
+            GestureAction::VoiceAssistant,
+        ]
+    );
+    for action in offered(air7, Gesture::DoubleTap) {
+        assert!(changes(air7, left_double(action)), "{action:?}");
+    }
+    assert!(!changes(air7, left_double(GestureAction::VolumeUp)));
+    assert!(!changes(air7, left_double(GestureAction::Unknown(0x04))));
+    assert!(!changes_gesture(air7, Side::Left, Gesture::SingleTap));
+    assert!(changes_gesture(air7, Side::Right, Gesture::LongPress));
+    // The realme Buds Air 5's triple tap offers switch device (12 921 has 4096); this app reads it
+    // and never writes it.
+    let air5 = model_by_product_id(0x06_2012).unwrap();
+    let left_triple = |a| OppoSetting::Gesture(Side::Left, Gesture::TripleTap, a);
+    assert!(offered(air5, Gesture::TripleTap).contains(&GestureAction::SwitchDevice));
+    assert!(!changes(air5, left_triple(GestureAction::SwitchDevice)));
+    assert!(changes(air5, left_triple(GestureAction::GameMode)));
+    let buds4 = model_by_product_id(0x06_5414).unwrap();
+    assert!(!changes_gesture(buds4, Side::Left, Gesture::DoubleTap));
+    let ace3 = model_by_product_id(0x06_6414).unwrap();
+    assert!(!changes_gesture(ace3, Side::Left, Gesture::DoubleTap));
+    // Gestures do not make a model writable on the app's page.
+    assert!(reads_only(ace3));
+}
+
+// derived-private: PN-OPPO-251 (`oneButton` neckbands, `bothHold` rows) and PN-OPPO-248 (the Buds
+// Air Pro's table); PN-OPPO-280 (Buds T110: no single tap, hold for both buds).
+#[test]
+fn gestures_read_as_the_model_has_them() {
+    let why = ReadError::NotConnected;
+    let readings = |id| OppoReadings::for_model(model_by_product_id(id), &why).gestures;
+    let not_ported = Reading::Unsupported {
+        reason: NOT_PORTED.to_owned(),
+    };
+    let t110 = readings(0x06_2812);
+    assert_eq!(
+        t110.get(Side::Left, Gesture::DoubleTap),
+        &Reading::Error(why.clone())
+    );
+    assert_eq!(t110.get(Side::Left, Gesture::LongPress), &not_ported);
+    assert_eq!(
+        t110.get(Side::Right, Gesture::SingleTap),
+        &Reading::Unsupported {
+            reason: "not on Buds T110".to_owned()
+        }
+    );
+    for id in [0x05_1412, 0x20_0006] {
+        assert!(
+            readings(id).all().all(|(_, _, r)| *r == not_ported),
+            "{id:06x}"
+        );
+    }
+    // No model yet: every gesture is the reason.
+    let none = OppoReadings::for_model(None, &why).gestures;
+    assert!(
+        none.all()
+            .all(|(_, _, r)| *r == Reading::Error(why.clone()))
+    );
+}

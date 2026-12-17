@@ -464,7 +464,7 @@ async fn refresh_reads_again() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for (i, mut s) in again.into_iter().enumerate() {

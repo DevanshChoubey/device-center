@@ -239,6 +239,12 @@ words! {
         Next: "next-track", NoiseControl: "noise-control", VoiceAssistant: "voice-assistant",
         PlayPause: "play-pause", NoAction: "none",
     } Unknown;
+    crate::oppo::GestureAction {
+        None: "none", PlayPause: "play-pause", VoiceAssistant: "voice-assistant",
+        PreviousTrack: "previous-track", NextTrack: "next-track",
+        NoiseControlCycle: "noise-control-cycle", VolumeUp: "volume-up", VolumeDown: "volume-down",
+        SwitchDevice: "switch-device", GameMode: "game-mode",
+    } Unknown;
     RefreshRate { RealTime: "real-time", Seconds10: "10-s", Minute1: "1-min" } Unknown;
     AnrMode { Off: "off", Low: "low", High: "high" } Unknown;
     SpatialMode { Off: "off", Still: "still", Motion: "motion" } Unknown;
@@ -555,6 +561,19 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     r.setting("in_ear_detection", &o.in_ear_detection);
     r.setting("dual_connection", &o.dual_connection);
     r.setting("auto_answer", &o.auto_answer);
+    for (side, gesture, reading) in o.gestures.all() {
+        let side = match side {
+            crate::oppo::Side::Left => "left",
+            crate::oppo::Side::Right => "right",
+        };
+        let gesture = match gesture {
+            crate::oppo::Gesture::SingleTap => "single_tap",
+            crate::oppo::Gesture::DoubleTap => "double_tap",
+            crate::oppo::Gesture::TripleTap => "triple_tap",
+            crate::oppo::Gesture::LongPress => "long_press",
+        };
+        r.setting(format!("gesture_{side}_{gesture}"), reading);
+    }
 }
 
 fn cambridge(r: &mut Readings, c: &CambridgeReadings) {

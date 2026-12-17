@@ -36,6 +36,10 @@
 //! - The command bitmap of the handshake answer is kept for this link only. Game mode and 3D audio
 //!   on the rows it settles are changed only when it came and allows it; else they are refused
 //!   before any byte (`guard::write_off_on_link`).
+//! - The gesture table is read last (`0x0108`, no payload) on every model with gestures; upstream
+//!   does not read it (derived-private: PN-OPPO-248). It is kept for this link only: a gesture
+//!   write takes its buttons from it, and a reply with no entry, or one that does not decode, is no
+//!   table, so no gesture is written. The read goes out whatever the bitmap's bit 3 says.
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
 
@@ -46,6 +50,7 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState};
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
+use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, TIME_REQUEST, decode, time_answer};
 use dc_protocol::oppo::models::{OppoModel, model_by_product_id};
 use dc_transport::Link;
@@ -163,6 +168,9 @@ struct Session {
     /// The command bitmap of the handshake answer on this link; `None` until it came with a zero
     /// status. Only this link's gates read it (`guard::write_off_on_link`).
     caps: Option<Capabilities>,
+    /// The gesture table the earbuds last reported on this link; `None` until a reply with
+    /// entries came. A gesture write takes its buttons from it, and nothing else does.
+    table: Option<Vec<GestureEntry>>,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]).
     deferred: VecDeque<Held>,
@@ -197,6 +205,7 @@ impl Session {
             probed: false,
             initialised: false,
             caps: None,
+            table: None,
             deferred: VecDeque::new(),
             refresh_due: false,
         }
@@ -222,6 +231,7 @@ impl Session {
     fn start(&mut self) {
         let now = self.clock.now();
         self.caps = None;
+        self.table = None;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.silence = Silence::Answering;
@@ -271,6 +281,9 @@ impl Session {
         }
         if model.bass_level {
             self.ask(Request::BassLevel, REPLY_WAIT).await?;
+        }
+        if model.gestures().is_some() {
+            self.ask(Request::Gestures, REPLY_WAIT).await?;
         }
         Ok(())
     }
@@ -528,12 +541,20 @@ impl Session {
             Ok(Message::ProductId { id }) => self.product_id(id),
             Ok(Message::WriteAck { status, .. }) => self.refused = status.filter(|s| *s != 0),
             Ok(message) => {
+                if let Message::Gestures(entries) = &message {
+                    // A reply with no entry is no table: nothing is written from it.
+                    self.table = (!entries.is_empty()).then(|| entries.clone());
+                }
                 let freshness = Freshness::Snapshot { read_at: now };
                 self.state
                     .send_modify(|s| apply(s, model, &message, freshness, true));
             }
             Err(error) => {
                 debug!(%error, "reply did not decode");
+                if target == Some(Target::Gestures) {
+                    // A table that did not decode is no table: no write takes buttons from it.
+                    self.table = None;
+                }
                 if let Some(target) = target {
                     let why = read_error(target, &error);
                     self.state.send_modify(|s| fail(s, target, &why));

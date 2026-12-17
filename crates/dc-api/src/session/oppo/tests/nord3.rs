@@ -33,6 +33,7 @@ impl Script {
                 &feature_reply(&pairs),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x03]))
+            .with_gestures()
     }
 }
 
@@ -122,10 +123,10 @@ async fn nord3_equalizer_bass_boost_and_game_mode_are_not_written() {
 
 /// The handshake answer of a realme Buds Air7 Pro, captured (hakimifr/realme-buds
 /// tests/test_real_capture.py:17-19, b8122f9): bit 7 set, bits 41 and 49 clear, bit 47 set.
-const AIR7_PRO_BITMAP: [u8; 9] = [0x00, 0xBF, 0x4F, 0x5A, 0xE6, 0x65, 0xDC, 0x40, 0x04];
+pub(super) const AIR7_PRO_BITMAP: [u8; 9] = [0x00, 0xBF, 0x4F, 0x5A, 0xE6, 0x65, 0xDC, 0x40, 0x04];
 /// The handshake answer of a `OnePlus` Buds 4, captured (derived-private: PN-OPPO-104): bits 7, 41
 /// and 43 set, bits 47 and 49 clear.
-const BUDS4_BITMAP: [u8; 9] = [0x00, 0xFF, 0x77, 0x5A, 0xEA, 0x67, 0x0E, 0x20, 0x07];
+pub(super) const BUDS4_BITMAP: [u8; 9] = [0x00, 0xFF, 0x77, 0x5A, 0xEA, 0x67, 0x0E, 0x20, 0x07];
 
 /// The Nord Buds 3 exchange with `bitmap` as the handshake answer. The bitmaps are other models'
 /// captures, used for the bits they carry; no Nord Buds 3 bitmap is published.

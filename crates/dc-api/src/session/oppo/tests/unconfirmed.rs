@@ -54,7 +54,7 @@ impl Script {
     /// A `OnePlus` Buds Ace 3 (`066414`, reply `00 14 64 06`; PN-OPPO-168): the Nord Buds 4 tree
     /// reporting Transparency (report child slot 8, `00 01`), preset id 1 (Bass, mode 12), wear
     /// detection on and the other switches off.
-    fn buds_ace3() -> Self {
+    pub(super) fn buds_ace3() -> Self {
         let pairs = [(0x04, 1), (0x11, 0), (0x18, 0), (0x1B, 0), (0x1D, 0)];
         Self::head("OnePlus Buds Ace 3", [0x14, 0x64, 0x06])
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
@@ -65,16 +65,15 @@ impl Script {
                 &feature_reply(&pairs),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures()
     }
 
     /// An OPPO Enco W11 (`061010`, reply `00 10 10 06`; PN-OPPO-180): no `statusQuery`, no noise
     /// or preset data, so only the battery is read.
     fn enco_w11() -> Self {
-        Self::head("OPPO Enco W11", [0x10, 0x10, 0x06]).push_step(step(
-            0x0106,
-            &[],
-            &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
-        ))
+        Self::head("OPPO Enco W11", [0x10, 0x10, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .with_gestures()
     }
 }
 
@@ -141,11 +140,9 @@ async fn a_bare_unconfirmed_model_reads_its_battery_and_takes_no_change() {
 // Buds' row.
 #[tokio::test(start_paused = true)]
 async fn the_second_id_of_the_oneplus_buds_is_the_buds() {
-    let script = Script::head("OnePlus Buds", [0x14, 0x84, 0x06]).push_step(step(
-        0x0106,
-        &[],
-        &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
-    ));
+    let script = Script::head("OnePlus Buds", [0x14, 0x84, 0x06])
+        .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+        .with_gestures();
     let mut h = start(&script.text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.model, Some("Buds"));
@@ -176,6 +173,7 @@ impl Script {
                 &feature_request(&FREE4_IDS),
                 &feature_reply(&pairs),
             ))
+            .with_gestures()
     }
 }
 
@@ -236,6 +234,7 @@ impl Script {
                 &feature_reply(&pairs),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x03]))
+            .with_gestures()
     }
 }
 
@@ -277,11 +276,9 @@ impl Script {
     /// A DIZO `GoPods` (`C70A70`, reply `00 70 0A C7`; PN-OPPO-240): no setting data, so only the
     /// battery is read.
     fn dizo_gopods() -> Self {
-        Self::head("DIZO GoPods", [0x70, 0x0A, 0xC7]).push_step(step(
-            0x0106,
-            &[],
-            &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
-        ))
+        Self::head("DIZO GoPods", [0x70, 0x0A, 0xC7])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .with_gestures()
     }
 }
 
@@ -307,11 +304,9 @@ async fn an_unconfirmed_dizo_model_is_recognised_read_and_never_written() {
 // battery is read and every setting reads "no data for this model yet".
 #[tokio::test(start_paused = true)]
 async fn an_unconfirmed_realme_model_with_no_data_reads_no_data() {
-    let script = Script::head("realme Buds Air 3", [0x12, 0x08, 0x06]).push_step(step(
-        0x0106,
-        &[],
-        &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
-    ));
+    let script = Script::head("realme Buds Air 3", [0x12, 0x08, 0x06])
+        .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+        .with_gestures();
     let mut h = start(&script.text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.model, Some("Buds Air 3"));
@@ -336,6 +331,7 @@ impl Script {
                 &feature_reply(&[(0x1D, 0)]),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x03]))
+            .with_gestures()
     }
 }
 

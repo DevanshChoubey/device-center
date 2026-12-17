@@ -317,6 +317,7 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         high_res,
         dynamic_bass,
         auto_answer,
+        gestures,
         product_id: _,
     } = r;
     one(noise_control, reason);
@@ -331,6 +332,7 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
     one(high_res, reason);
     one(dynamic_bass, reason);
     one(auto_answer, reason);
+    gestures.each_mut(|_, _, reading| one(reading, reason));
 }
 
 fn cambridge_readings(r: &mut CambridgeReadings, reason: &str) {

@@ -33,6 +33,7 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod confirm;
 mod enco;
+mod gestures;
 mod nord;
 mod nord3;
 mod parts;
@@ -127,6 +128,8 @@ pub(super) struct Script {
     /// Frames the device pushes: time, bytes.
     pub(super) pushes: Vec<(u64, Vec<u8>)>,
     model: &'static str,
+    /// The product id the script's earbuds name.
+    pid: u32,
     /// The device answers with its own sequence numbers and control byte `04` (`own_seq`); from
     /// the product id on, the session takes those replies.
     own_seq: bool,
@@ -143,6 +146,53 @@ fn step(command: u16, payload: &[u8], reply: &[u8]) -> Step {
         at: None,
     }
 }
+
+/// A gesture table reply: status `00`, the count, the entries (derived-private: PN-OPPO-248).
+pub(super) fn gesture_reply(entries: &[[u8; 4]]) -> Vec<u8> {
+    let mut out = vec![0x00, u8::try_from(entries.len()).unwrap()];
+    for entry in entries {
+        out.extend(entry);
+    }
+    out
+}
+
+/// The table the scripts' earbuds report unless a test says otherwise: the layout of PN-OPPO-248,
+/// synthetic functions. Each bud, button `01`: single tap play/pause, double tap next, triple tap
+/// previous, hold the noise cycle.
+pub(super) const SYNTHETIC_TABLE: [[u8; 4]; 8] = [
+    [0x01, 0x01, 0x01, 0x01],
+    [0x01, 0x01, 0x02, 0x06],
+    [0x01, 0x01, 0x03, 0x05],
+    [0x01, 0x01, 0x04, 0x08],
+    [0x02, 0x01, 0x01, 0x01],
+    [0x02, 0x01, 0x02, 0x06],
+    [0x02, 0x01, 0x03, 0x05],
+    [0x02, 0x01, 0x04, 0x08],
+];
+
+/// The Buds 4's table as captured (derived-private: PN-OPPO-248): left `01:00 02:11 03:00 04:08
+/// 06:00 05:07`, left on-call `02:00 03:00 06:00`, right `01:00 02:00 03:00 04:08 06:00 05:07`,
+/// right on-call `02:00 03:00 06:00`.
+pub(super) const BUDS4_TABLE: [[u8; 4]; 18] = [
+    [0x01, 0x01, 0x01, 0x00],
+    [0x01, 0x01, 0x02, 0x11],
+    [0x01, 0x01, 0x03, 0x00],
+    [0x01, 0x01, 0x04, 0x08],
+    [0x01, 0x01, 0x06, 0x00],
+    [0x01, 0x01, 0x05, 0x07],
+    [0x01, 0x06, 0x02, 0x00],
+    [0x01, 0x06, 0x03, 0x00],
+    [0x01, 0x06, 0x06, 0x00],
+    [0x02, 0x01, 0x01, 0x00],
+    [0x02, 0x01, 0x02, 0x00],
+    [0x02, 0x01, 0x03, 0x00],
+    [0x02, 0x01, 0x04, 0x08],
+    [0x02, 0x01, 0x06, 0x00],
+    [0x02, 0x01, 0x05, 0x07],
+    [0x02, 0x06, 0x02, 0x00],
+    [0x02, 0x06, 0x03, 0x00],
+    [0x02, 0x06, 0x06, 0x00],
+];
 
 fn feature_reply(pairs: &[(u8, u8)]) -> Vec<u8> {
     let mut out = vec![0x00, u8::try_from(pairs.len()).unwrap()];
@@ -174,6 +224,7 @@ impl Script {
             ],
             pushes: Vec::new(),
             model,
+            pid: u32::from(pid[0]) | u32::from(pid[1]) << 8 | u32::from(pid[2]) << 16,
             own_seq: false,
         }
         .numbered()
@@ -201,6 +252,23 @@ impl Script {
         self.numbered()
     }
 
+    /// The end of the init of a model with gestures: the gesture table read (`0108`, no payload),
+    /// answered with `table`. Nothing for a model without them.
+    pub(super) fn with_gestures_of(self, table: &[[u8; 4]]) -> Self {
+        let has = dc_protocol::oppo::models::model_by_product_id(self.pid)
+            .is_some_and(|m| m.gestures().is_some());
+        if has {
+            self.push_step(step(0x0108, &[], &gesture_reply(table)))
+        } else {
+            self
+        }
+    }
+
+    /// [`Self::with_gestures_of`] the synthetic table.
+    pub(super) fn with_gestures(self) -> Self {
+        self.with_gestures_of(&SYNTHETIC_TABLE)
+    }
+
     /// The Realme Buds Air 7 of the Air 7 fixture.
     pub(super) fn air7() -> Self {
         let ids = [0x04, 0x06, 0x11, 0x1a, 0x09, 0x1b, 0x18, 0x1d, 0x08];
@@ -209,7 +277,8 @@ impl Script {
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x48, 2, 0xC1, 3, 0x28]))
             .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
             .push_step(step(0x010D, &feature_request(&ids), &feature_reply(&pairs)))
-            .push_step(step(0x010F, &[], &[0x00, 0x01]));
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures();
         script.pushes.push((900, raw(0x0204, 0, &[1, 1, 1, 0x47])));
         script
     }
@@ -223,6 +292,7 @@ impl Script {
             .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
             .push_step(step(0x010D, &feature_request(&ids), &feature_reply(&pairs)))
             .push_step(step(0x010F, &[], &[0x00, 0x00]))
+            .with_gestures()
     }
 
     /// The `OnePlus` Buds 4 of the Buds 4 fixture.
@@ -237,7 +307,8 @@ impl Script {
             .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x10, 0x00]))
             .push_step(step(0x010D, &feature_request(&ids), &feature_reply(&pairs)))
             .push_step(step(0x010F, &[], &[0x00, 0x02]))
-            .push_step(step(0x0124, &[], &[0x00, 0xfb, 0x05, 0x02]));
+            .push_step(step(0x0124, &[], &[0x00, 0xfb, 0x05, 0x02]))
+            .with_gestures_of(&BUDS4_TABLE);
         script.reply(0x0105, &version);
         script.pushes.push((900, raw(0x0204, 0, &[3, 1, 1, 0, 1])));
         script
@@ -415,6 +486,7 @@ impl Harness {
                         && !pending(&o.eq_preset)
                         && !pending(&o.bass_level)
                         && !pending(&o.game_mode)
+                        && o.gestures.all().all(|(_, _, r)| !pending(r))
                 })
                 && s.battery.iter().all(|p| !pending(&p.reading))
         })
@@ -511,5 +583,8 @@ fn air7_fixture_requests_are_the_upstream_frames() {
     assert_eq!(outs[4], "aa 07 00 00 06 01 05 00 00");
     assert_eq!(outs[5], "aa 09 00 00 0c 01 06 02 00 01 01");
     assert_eq!(outs[7], "aa 07 00 00 0f 01 08 00 00");
-    assert_eq!(outs.len(), 8);
+    // Ours, not upstream: the gesture table read with no payload (derived-private: PN-OPPO-248),
+    // `aa 07 00 00 08 01 09 00 00` (command 0108, sequence 9).
+    assert_eq!(outs[8], "aa 07 00 00 08 01 09 00 00");
+    assert_eq!(outs.len(), 9);
 }

@@ -241,6 +241,16 @@ that the model does not offer is still shown, as reported.
   (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27-29). Voice assistant is written as `03`, as captured (PN-OPPO-249)
   and in the maker's table; BudsLink's `04` is a different function on Buds 4 (PN-OPPO-249).
 
+### What confirms a change
+
+Only a gesture table read on the link after the write that shows the asked-for function in every entry of that gesture
+(`0108`, asked once at once and again a second after each answer with another value, for 5 s). The acknowledgement
+(`8401 00`) never does: the Buds 4 acknowledge a function they do not support with `00` and store none, and only a
+read of `0108` shows what took (PN-OPPO-248). Nothing is written again. A table nobody asked for is dropped. The
+session reads the table last in its init, on every model with gestures (ours, not upstream's); the write takes its
+buttons from that read, so with no table on the link (none read, a reply with no entry, or one that did not decode)
+no gesture is written.
+
 ### Who may change them
 
 A gesture is changed only on a confirmed model whose owner names gestures (`guard::GESTURE_WRITES`, 41 models), and

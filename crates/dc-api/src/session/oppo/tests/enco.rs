@@ -29,6 +29,7 @@ impl Script {
             .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x02]))
             .push_step(free2_switches(1))
             .push_step(step(0x010F, &[], &[0x00, 0x02]))
+            .with_gestures()
     }
 }
 
@@ -143,11 +144,9 @@ impl Script {
     /// switch, so the session asks for the battery only (derived-private: PN-OPPO-64; game mode is
     /// left out, PN-OPPO-102).
     fn enco_buds() -> Self {
-        Self::head("OPPO Enco Buds", [0x10, 0x24, 0x06]).push_step(step(
-            0x0106,
-            &[],
-            &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
-        ))
+        Self::head("OPPO Enco Buds", [0x10, 0x24, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .with_gestures()
     }
 }
 
@@ -220,6 +219,7 @@ impl Script {
                 &feature_request(&[0x04, 0x18]),
                 &feature_reply(&[(0x04, 1), (0x18, 1)]),
             ))
+            .with_gestures()
     }
 }
 

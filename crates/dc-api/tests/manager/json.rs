@@ -369,7 +369,10 @@ async fn oppo_readings() {
         &r,
         "battery_left battery_right battery_case firmware noise_control equalizer bass_level \
          dynamic_bass vocal_enhancement wind_noise_reduction spatial_audio high_res_audio \
-         game_mode in_ear_detection dual_connection auto_answer",
+         game_mode in_ear_detection dual_connection auto_answer \
+         gesture_left_single_tap gesture_left_double_tap gesture_left_triple_tap \
+         gesture_left_long_press gesture_right_single_tap gesture_right_double_tap \
+         gesture_right_triple_tap gesture_right_long_press",
     );
     assert_values(
         &r,
@@ -379,8 +382,14 @@ async fn oppo_readings() {
             "battery_right": { "percent": 65, "charging": true },
             "firmware": "1.2.3.4", "noise_control": "noise-cancelling-high",
             "equalizer": "deep-bass", "game_mode": false,
+            // the fixture's synthetic gesture table: double tap next, triple tap previous, hold
+            // the noise cycle
+            "gesture_left_double_tap": "next-track", "gesture_right_triple_tap": "previous-track",
+            "gesture_right_long_press": "noise-control-cycle",
         }),
     );
+    // The Air 7 has no single tap (derived-private: PN-OPPO-301).
+    assert_eq!(r["gesture_left_single_tap"]["state"], json!("unsupported"));
 }
 
 // derived-doc: the values are those of the fixture header.

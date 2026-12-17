@@ -17,6 +17,7 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::guard::write_off;
 use dc_protocol::oppo::messages::Request;
 
+pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
     model_by_product_id, unconfirmed_models,
@@ -56,6 +57,10 @@ pub struct OppoReadings {
     pub dynamic_bass: Reading<WriteState<bool>>,
     /// Auto answer on or off.
     pub auto_answer: Reading<WriteState<bool>>,
+    /// What each gesture of each bud does, as the gesture table read on this link says. Missing
+    /// in a snapshot saved before gestures were read: then every gesture is "not read yet".
+    #[serde(default)]
+    pub gestures: OppoGestures,
     /// The product id of the model's row, once the earbuds have named their model: two models can
     /// share a name, so the model is found by this id. `None` while the model is not known, and in a
     /// snapshot saved before the id was kept.
@@ -75,6 +80,163 @@ pub enum OppoSetting {
     BassLevel(i8),
     /// Turn an on/off feature on or off.
     Switch(Feature, bool),
+    /// Make one bud's gesture do an action the model offers for it.
+    Gesture(Side, Gesture, GestureAction),
+}
+
+/// The gestures of one bud.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BudGestures {
+    /// One tap.
+    pub single_tap: Reading<WriteState<GestureAction>>,
+    /// Two taps.
+    pub double_tap: Reading<WriteState<GestureAction>>,
+    /// Three taps.
+    pub triple_tap: Reading<WriteState<GestureAction>>,
+    /// Touch and hold.
+    pub long_press: Reading<WriteState<GestureAction>>,
+}
+
+/// The gestures of both buds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OppoGestures {
+    /// The left bud.
+    pub left: BudGestures,
+    /// The right bud.
+    pub right: BudGestures,
+}
+
+impl Default for OppoGestures {
+    /// Every gesture "not read yet": nothing has been read, and nothing stands in for it.
+    fn default() -> Self {
+        Self::each(|_, _| Reading::Error(ReadError::NotReadYet))
+    }
+}
+
+impl OppoGestures {
+    /// Every gesture of both buds from `make`, called left bud first, in [`Gesture::ALL`] order.
+    pub fn each(mut make: impl FnMut(Side, Gesture) -> Reading<WriteState<GestureAction>>) -> Self {
+        let mut bud = |side| BudGestures {
+            single_tap: make(side, Gesture::SingleTap),
+            double_tap: make(side, Gesture::DoubleTap),
+            triple_tap: make(side, Gesture::TripleTap),
+            long_press: make(side, Gesture::LongPress),
+        };
+        Self {
+            left: bud(Side::Left),
+            right: bud(Side::Right),
+        }
+    }
+
+    /// The reading of `side`'s `gesture`.
+    #[must_use]
+    pub fn get(&self, side: Side, gesture: Gesture) -> &Reading<WriteState<GestureAction>> {
+        let bud = match side {
+            Side::Left => &self.left,
+            Side::Right => &self.right,
+        };
+        match gesture {
+            Gesture::SingleTap => &bud.single_tap,
+            Gesture::DoubleTap => &bud.double_tap,
+            Gesture::TripleTap => &bud.triple_tap,
+            Gesture::LongPress => &bud.long_press,
+        }
+    }
+
+    /// Every reading with its bud and gesture, left bud first, in [`Gesture::ALL`] order.
+    pub fn all(
+        &self,
+    ) -> impl Iterator<Item = (Side, Gesture, &Reading<WriteState<GestureAction>>)> {
+        Side::ALL.into_iter().flat_map(move |side| {
+            Gesture::ALL
+                .into_iter()
+                .map(move |gesture| (side, gesture, self.get(side, gesture)))
+        })
+    }
+
+    /// The reading of `side`'s `gesture`, mutably.
+    pub(crate) fn get_mut(
+        &mut self,
+        side: Side,
+        gesture: Gesture,
+    ) -> &mut Reading<WriteState<GestureAction>> {
+        let bud = match side {
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
+        };
+        match gesture {
+            Gesture::SingleTap => &mut bud.single_tap,
+            Gesture::DoubleTap => &mut bud.double_tap,
+            Gesture::TripleTap => &mut bud.triple_tap,
+            Gesture::LongPress => &mut bud.long_press,
+        }
+    }
+
+    /// Every reading, mutably, with its bud and gesture.
+    pub(crate) fn each_mut(
+        &mut self,
+        mut each: impl FnMut(Side, Gesture, &mut Reading<WriteState<GestureAction>>),
+    ) {
+        for side in Side::ALL {
+            for gesture in Gesture::ALL {
+                each(side, gesture, self.get_mut(side, gesture));
+            }
+        }
+    }
+}
+
+/// Whether a model has a gesture of ours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GestureGap {
+    /// The model has it.
+    Has,
+    /// The model has no such gesture.
+    NotOnModel,
+    /// The source lists it and this app leaves it out on purpose: a neckband's one button, the Buds
+    /// Air Pro's table, a hold for both buds at once ([`NOT_PORTED`]).
+    NotPorted,
+}
+
+/// Whether `model` has `gesture`.
+pub(crate) fn gesture_gap(model: &OppoModel, gesture: Gesture) -> GestureGap {
+    if model.gestures_not_ported() {
+        return GestureGap::NotPorted;
+    }
+    let Some(row) = model.gestures() else {
+        return GestureGap::NotOnModel;
+    };
+    if row.has(gesture) {
+        return GestureGap::Has;
+    }
+    match (gesture, row.hold) {
+        (Gesture::LongPress, Hold::BothBuds) => GestureGap::NotPorted,
+        (
+            Gesture::SingleTap | Gesture::DoubleTap | Gesture::TripleTap | Gesture::LongPress,
+            Hold::None | Hold::Options(_) | Hold::NoiseCycle | Hold::PerBud(_) | Hold::BothBuds,
+        ) => GestureGap::NotOnModel,
+    }
+}
+
+/// The request that would change `side`'s `gesture` to `action` on `model`, with the buttons of a
+/// table yet to be read (one button: the guard's checks do not depend on which); `None` where the
+/// model does not offer it.
+pub(crate) fn gesture_request(
+    model: &OppoModel,
+    side: Side,
+    gesture: Gesture,
+    action: GestureAction,
+    buttons: u8,
+) -> Option<Request> {
+    let row = model.gestures()?;
+    if model.gestures_not_ported() || !row.offered(gesture).contains(&action) {
+        return None;
+    }
+    Some(Request::SetGesture {
+        side,
+        gesture,
+        buttons,
+        function: action.byte(model.old_track_bytes()),
+    })
 }
 
 const WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
@@ -156,10 +318,16 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
         OppoSetting::Switch(feature, on) if model.has(feature) => {
             Request::SetFeatureSwitch(feature, on)
         }
+        OppoSetting::Gesture(side, gesture, action) => {
+            match gesture_request(model, side, gesture, action, 0b10) {
+                Some(request) => request,
+                None => return false,
+            }
+        }
         // A bass level or a switch the model does not have.
         OppoSetting::BassLevel(_) | OppoSetting::Switch(..) => return false,
     };
-    write_off(model, &request).is_none()
+    write_off(model, &request).is_none() && request.encode(0).is_ok()
 }
 
 /// Whether this app changes `feature` on `model`, either way. `false` for a switch it only reads.
@@ -169,8 +337,28 @@ pub fn changes_switch(model: &OppoModel, feature: Feature) -> bool {
         && changes(model, OppoSetting::Switch(feature, false))
 }
 
-/// Whether this app only reads every setting of `model` (the Buds Wireless 3): no change of any
-/// kind is sent to it.
+/// Whether this app changes `side`'s `gesture` on `model` to any action. `false` where it only reads
+/// it (the bitmap read on a link can still refuse it there).
+#[must_use]
+pub fn changes_gesture(model: &OppoModel, side: Side, gesture: Gesture) -> bool {
+    offered(model, gesture)
+        .iter()
+        .any(|a| changes(model, OppoSetting::Gesture(side, gesture, *a)))
+}
+
+/// The actions `model` offers for `gesture`, in the source's order; none where it has no such
+/// gesture or its gestures are not ported.
+#[must_use]
+pub fn offered(model: &OppoModel, gesture: Gesture) -> Vec<GestureAction> {
+    match model.gestures() {
+        Some(row) if !model.gestures_not_ported() => row.offered(gesture),
+        Some(_) | None => Vec::new(),
+    }
+}
+
+/// Whether this app only reads every setting of `model` the app's page shows (the Buds Wireless 3):
+/// no change of any of them is sent to it. Gestures are not counted: the page does not show them
+/// ([`changes_gesture`] says whether they are changed).
 #[must_use]
 pub fn reads_only(model: &OppoModel) -> bool {
     let noise = model
@@ -283,6 +471,16 @@ impl OppoReadings {
             high_res: switch(Feature::HighRes),
             dynamic_bass: switch(Feature::DynamicBass),
             auto_answer: switch(Feature::AutoAnswer),
+            gestures: OppoGestures::each(|_, gesture| match model {
+                None => error(why),
+                Some(m) => match gesture_gap(m, gesture) {
+                    GestureGap::Has => error(why),
+                    GestureGap::NotOnModel => unsupported(m),
+                    GestureGap::NotPorted => Reading::Unsupported {
+                        reason: NOT_PORTED.to_owned(),
+                    },
+                },
+            }),
             product_id: model.map(|m| m.product_id),
         }
     }
@@ -304,6 +502,7 @@ impl OppoReadings {
             high_res: Reading::Unsupported { reason: no() },
             dynamic_bass: Reading::Unsupported { reason: no() },
             auto_answer: Reading::Unsupported { reason: no() },
+            gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
         }
     }
@@ -348,6 +547,8 @@ impl OppoReadings {
         for feature in Feature::ALL {
             stale(self.switch_mut(feature), since, end_writes);
         }
+        self.gestures
+            .each_mut(|_, _, reading| stale(reading, since, end_writes));
     }
 }
 

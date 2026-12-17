@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::bitmap::Capabilities;
+use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
 use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
 use dc_protocol::oppo::models::{FAMILY_LABEL, OppoModel};
@@ -36,7 +37,7 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Identity, Session, Stop};
-use crate::oppo::{OppoReadings, OppoSetting};
+use crate::oppo::{GestureGap, OppoReadings, OppoSetting, gesture_gap, gesture_request};
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -72,6 +73,14 @@ const NOISE_CONTROL: &str = "noise control";
 const EQUALIZER: &str = "equalizer";
 const BASS_LEVEL: &str = "bass level";
 const DYNAMIC_BASS: &str = "dynamic bass";
+
+/// Why the hold of a model whose hold cycles noise control is not changed: which modes it cycles is
+/// another command, not sent.
+const HOLD_CYCLES: &str =
+    "this hold cycles noise control; which modes it cycles is not ported yet, so it is only read";
+/// Why a gesture is not changed while the gesture table has not been read on this link: the write
+/// takes its buttons from it.
+const NO_TABLE: &str = "gestures";
 
 /// The range the bass level is written in (`setBassLevel` always sends -5 and 5, :633-634).
 const BASS_RANGE: std::ops::RangeInclusive<i8> = -5..=5;
@@ -136,27 +145,28 @@ fn allowed(
     }
 }
 
-/// Checks `setting` against the model, the readings and the command bitmap read on this link
-/// (`link`) and builds the SET request. Nothing is sent
-/// and nothing is changed.
+/// Checks `setting` against the model, the readings, the command bitmap read on this link (`link`)
+/// and the gesture table read on it (`table`), and builds the SET request. Nothing is sent and
+/// nothing is changed.
 ///
 /// # Errors
 /// - [`ApiError::NotSupported`] with [`NOT_CONFIRMED`], first, on a model no owner has confirmed:
 ///   nothing is sent to it, whatever the setting.
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a noise mode or EQ preset the model's table does not list,
-///   or a bass level outside -5 to 5.
+///   a bass level outside -5 to 5, or a gesture action the model does not offer for that gesture.
 /// - [`ApiError::NotSupported`] when the change is not made on this model, the setting is not
 ///   ported yet, the bass level is asked for while dynamic bass is off, or
 ///   the model does not report the setting.
 /// - [`ApiError::StateUnknown`] when the reading (or dynamic bass, for the bass level) is stale
-///   or has no value.
+///   or has no value, or no gesture table read on this link names the gesture's buttons.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
 pub(crate) fn request_for(
     setting: OppoSetting,
     model: &'static OppoModel,
     current: &OppoReadings,
     link: Option<&Capabilities>,
+    table: Option<&[GestureEntry]>,
 ) -> Result<Request, ApiError> {
     if model.is_unconfirmed() {
         return Err(ApiError::NotSupported {
@@ -230,7 +240,58 @@ pub(crate) fn request_for(
             usable(current.switch(feature), feature.name())?;
             Ok(request)
         }
+        OppoSetting::Gesture(side, gesture, action) => {
+            gesture_for(model, current, link, table, (side, gesture, action))
+        }
     }
+}
+
+/// [`request_for`] of a gesture: the gesture and the action must be the model's, the change must
+/// pass the guard on this link, the reading must be a value, and the table read on this link must
+/// name the gesture's buttons, in that order.
+fn gesture_for(
+    model: &'static OppoModel,
+    current: &OppoReadings,
+    link: Option<&Capabilities>,
+    table: Option<&[GestureEntry]>,
+    (side, gesture, action): (Side, Gesture, GestureAction),
+) -> Result<Request, ApiError> {
+    match gesture_gap(model, gesture) {
+        GestureGap::Has => {}
+        GestureGap::NotOnModel => {
+            return Err(ApiError::FeatureNotOnModel {
+                feature: gesture.name(),
+                model: model.name,
+            });
+        }
+        GestureGap::NotPorted => {
+            return Err(ApiError::NotSupported {
+                reason: crate::oppo::NOT_PORTED,
+            });
+        }
+    }
+    if gesture == Gesture::LongPress
+        && model
+            .gestures()
+            .is_some_and(|row| row.hold == Hold::NoiseCycle)
+    {
+        return Err(ApiError::NotSupported {
+            reason: HOLD_CYCLES,
+        });
+    }
+    // An action the model's list does not offer is refused before anything of the link is looked at.
+    let not_offered = ApiError::InvalidValue {
+        what: "gesture action",
+    };
+    let probe = gesture_request(model, side, gesture, action, 0b10).ok_or(not_offered.clone())?;
+    allowed(model, &probe, link)?;
+    usable(current.gestures.get(side, gesture), gesture.name())?;
+    let buttons = table
+        .and_then(|t| buttons_of(t, side, gesture))
+        .ok_or(ApiError::StateUnknown { feature: NO_TABLE })?;
+    let request = gesture_request(model, side, gesture, action, buttons).ok_or(not_offered)?;
+    allowed(model, &request, link)?;
+    Ok(request)
 }
 
 /// Why the earbuds refused a change, by the status of their answer.
@@ -241,7 +302,8 @@ const fn refusal(setting: OppoSetting, status: u8) -> &'static str {
         OppoSetting::NoiseControl(_)
         | OppoSetting::EqPreset(_)
         | OppoSetting::BassLevel(_)
-        | OppoSetting::Switch(..) => REFUSED,
+        | OppoSetting::Switch(..)
+        | OppoSetting::Gesture(..) => REFUSED,
     }
 }
 
@@ -252,6 +314,7 @@ fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Request {
         OppoSetting::EqPreset(_) => Request::EqPreset,
         OppoSetting::BassLevel(_) => Request::BassLevel,
         OppoSetting::Switch(..) => Request::FeatureSwitches(model.features),
+        OppoSetting::Gesture(..) => Request::Gestures,
     }
 }
 
@@ -340,6 +403,9 @@ fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
         OppoSetting::EqPreset(preset) => target(&mut o.eq_preset, preset, EQUALIZER),
         OppoSetting::BassLevel(level) => target(&mut o.bass_level, level, BASS_LEVEL),
         OppoSetting::Switch(feature, on) => target(o.switch_mut(feature), on, feature.name()),
+        OppoSetting::Gesture(side, gesture, action) => {
+            target(o.gestures.get_mut(side, gesture), action, gesture.name())
+        }
     }
 }
 
@@ -458,10 +524,12 @@ impl Session {
             let Some(o) = s.oppo.as_mut() else {
                 return false;
             };
-            result = request_for(setting, model, o, self.caps.as_ref()).and_then(|request| {
-                slot(o, setting).start(now)?;
-                Ok((model, request))
-            });
+            let table = self.table.as_deref();
+            result =
+                request_for(setting, model, o, self.caps.as_ref(), table).and_then(|request| {
+                    slot(o, setting).start(now)?;
+                    Ok((model, request))
+                });
             result.is_ok()
         });
         debug!(ok = result.is_ok(), "write requested");

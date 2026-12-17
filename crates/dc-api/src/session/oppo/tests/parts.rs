@@ -27,6 +27,7 @@ impl Script {
                 &feature_reply(&[(0x1B, 0), (0x1D, 0)]),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x00]))
+            .with_gestures()
     }
 }
 
@@ -209,7 +210,8 @@ async fn the_wireless3_050812_shows_the_one_battery_its_reply_carries() {
             &feature_request(&[0x06, 0x11, 0x1B]),
             &feature_reply(&[(0x06, 0), (0x11, 0), (0x1B, 0)]),
         ))
-        .push_step(step(0x010F, &[], &[0x00, 0x00]));
+        .push_step(step(0x010F, &[], &[0x00, 0x00]))
+        .with_gestures();
     let mut h = start(&script.text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.parts, &[Part::Single]);

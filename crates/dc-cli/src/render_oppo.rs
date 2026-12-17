@@ -48,6 +48,9 @@ pub(crate) fn confirmed_value(
         OppoSetting::EqPreset(_) => confirmed(&o.eq_preset, |v| eq_preset(*v)),
         OppoSetting::BassLevel(_) => confirmed(&o.bass_level, ToString::to_string),
         OppoSetting::Switch(feature, _) => confirmed(o.switch(feature), |v| switch(*v)),
+        OppoSetting::Gesture(side, gesture, _) => {
+            confirmed(o.gestures.get(side, gesture), |v| v.name())
+        }
     }
 }
 
@@ -107,6 +110,7 @@ mod tests {
             high_res: e(),
             dynamic_bass: e(),
             auto_answer: e(),
+            gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
         }
     }
@@ -253,6 +257,7 @@ mod tests {
             high_res: unsupported(),
             dynamic_bass: unsupported(),
             auto_answer: unsupported(),
+            gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,
         });
         assert!(crate::select::settled(&s));

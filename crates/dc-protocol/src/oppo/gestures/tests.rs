@@ -430,7 +430,7 @@ fn function_bytes_both_ways() {
         GestureAction::Unknown(0x06)
     );
     let buds = model_by_product_id(0x06_0414).unwrap();
-    assert!(buds.old_track_bytes() && model_by_product_id(0x06_8414).unwrap().old_track_bytes());
+    assert!(buds.old_track_bytes() && model_by_product_id(0x06_0814).unwrap().old_track_bytes());
 }
 
 fn entries(bytes: &[u8]) -> Vec<GestureEntry> {

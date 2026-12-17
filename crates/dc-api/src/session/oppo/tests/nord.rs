@@ -38,7 +38,8 @@ impl Script {
                 &feature_request(&NORD4_IDS),
                 &feature_reply(&pairs),
             ))
-            .push_step(step(0x010F, &[], &[0x00, 0x01]));
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures();
         script
             .pushes
             .push((900, raw(0x0204, 0, &[3, 1, 1, 0x80, 0x00])));
@@ -58,6 +59,7 @@ impl Script {
                 &feature_reply(&pairs),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures()
     }
 }
 

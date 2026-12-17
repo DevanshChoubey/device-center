@@ -32,6 +32,7 @@ impl Script {
             .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
             .push_step(t300_switches(1))
             .push_step(step(0x010F, &[], &[0x00, 0x02]))
+            .with_gestures()
     }
 }
 
@@ -169,6 +170,7 @@ impl Script {
                 &feature_reply(&pairs),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x00]))
+            .with_gestures()
     }
 }
 
@@ -220,6 +222,7 @@ impl Script {
                 &feature_reply(&[(0x06, 0)]),
             ))
             .with_own_seq()
+            .with_gestures()
     }
 
     /// A Buds T100 by its second id (`061412`, reply `00 12 14 06`): switches `06 09`.
@@ -232,6 +235,7 @@ impl Script {
                 &feature_reply(&[(0x06, 1), (0x09, 0)]),
             ))
             .with_own_seq()
+            .with_gestures()
     }
 
     /// A Buds T01 (`064412`, reply `00 12 44 06`): switch `06`, then the preset (id 1, Balanced).
@@ -245,6 +249,7 @@ impl Script {
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x01]))
             .with_own_seq()
+            .with_gestures()
     }
 }
 
@@ -331,7 +336,9 @@ async fn a_product_id_of_a_model_that_echoes_is_not_taken_with_another_number() 
     let mut again = step(0x0103, &[], &[]);
     again.reply = None;
     again.at = Some(5060);
-    let mut script = Script::head("Realme Buds T300", [0x12, 0x24, 0x06]).push_step(again);
+    let mut script = Script::head("Realme Buds T300", [0x12, 0x24, 0x06])
+        .push_step(again)
+        .with_gestures();
     script.step_mut(0x0103).reply_seq = 0x83;
     let mut h = start(&script.text(), None).await;
     let s = h

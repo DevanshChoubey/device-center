@@ -94,11 +94,12 @@ async fn air7_transparency_confirms_on_read_back() {
     let script = Script::air7()
         .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
         .push_step(noise_get(Some(&[0, 1, 1, 2])));
-    // derived-upstream: opoBudsSocket.js noise setter :761-856; SET payload [01 01 02] with seq 9
+    // derived-upstream: opoBudsSocket.js noise setter :761-856; SET payload [01 01 02] with seq 10
+    // (the init's ninth request is our gesture table read, derived-private: PN-OPPO-248)
     assert!(
         script
             .text()
-            .contains("out aa 0a 00 00 04 04 09 03 00 01 01 02")
+            .contains("out aa 0a 00 00 04 04 0a 03 00 01 01 02")
     );
     let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
@@ -506,7 +507,7 @@ async fn late_reply_does_not_confirm_a_later_write() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for (i, mut s) in again.into_iter().enumerate() {
@@ -660,7 +661,7 @@ async fn a_refresh_asked_during_a_write_runs_after_it() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for mut s in again {

@@ -105,6 +105,8 @@ fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
         high_res: switch(Feature::HighRes),
         dynamic_bass: switch(Feature::DynamicBass),
         auto_answer: switch(Feature::AutoAnswer),
+        // gestures are not on this page (no gesture screen yet)
+        gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(m.product_id),
     });
     s
@@ -317,6 +319,8 @@ fn not_connected(m: &OppoModel) -> OppoReadings {
         high_res: gate(m.has(Feature::HighRes)),
         dynamic_bass: gate(m.has(Feature::DynamicBass)),
         auto_answer: gate(m.has(Feature::AutoAnswer)),
+        // gestures are not on this page (no gesture screen yet)
+        gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(m.product_id),
     }
 }

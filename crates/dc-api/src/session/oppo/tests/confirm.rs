@@ -157,7 +157,8 @@ fn quiet() -> Script {
 
 #[tokio::test(start_paused = true)]
 async fn earbuds_that_never_answered_a_probe_stay_connected() {
-    let script = quiet().push_step(unanswered(60_150));
+    // The init's last frame is the gesture table reply at 170, so the probe goes out at 60 170.
+    let script = quiet().push_step(unanswered(60_170));
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
     h.at(300_000).await;
@@ -169,8 +170,8 @@ async fn earbuds_that_never_answered_a_probe_stay_connected() {
 #[tokio::test(start_paused = true)]
 async fn earbuds_that_answered_one_probe_and_ignore_the_next_are_not_responding() {
     let mut script = quiet()
-        .push_step(at(switches(0), 60_150))
-        .push_step(unanswered(120_160));
+        .push_step(at(switches(0), 60_170))
+        .push_step(unanswered(120_180));
     script
         .pushes
         .push((200_000, raw(0x0204, 1, &[1, 1, 1, 0x47])));
@@ -179,7 +180,7 @@ async fn earbuds_that_answered_one_probe_and_ignore_the_next_are_not_responding(
     h.at(125_000).await;
     assert_eq!(h.state.borrow().silence, Silence::Answering);
     h.at(126_000).await;
-    let last_frame = ms(60_160);
+    let last_frame = ms(60_180);
     assert_eq!(h.state.borrow().silence, Silence::Silent { last_frame });
     h.at(200_100).await;
     assert_eq!(h.state.borrow().silence, Silence::Answering);

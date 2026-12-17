@@ -6,6 +6,9 @@ use dc_core::{
     WriteState,
 };
 use dc_protocol::oppo::frame::Frame;
+use dc_protocol::oppo::gestures::{
+    Gesture, GestureAction, GestureEntry, Side, TableValue, value_in,
+};
 use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
 use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, OppoEqPreset, OppoModel};
 
@@ -30,6 +33,8 @@ pub(super) enum Target {
     Eq,
     /// The bass level.
     Bass,
+    /// Every gesture.
+    Gestures,
     /// Every OPPO reading (the model is not known).
     Everything,
 }
@@ -43,6 +48,7 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         Request::FeatureSwitches(_) => Some(Target::Features),
         Request::EqPreset => Some(Target::Eq),
         Request::BassLevel => Some(Target::Bass),
+        Request::Gestures => Some(Target::Gestures),
         Request::ProductId => Some(Target::Everything),
         Request::Handshake
         | Request::RegisterNotification
@@ -50,7 +56,6 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         | Request::SetFeatureSwitch(..)
         | Request::SetEqPreset(_)
         | Request::SetBassLevel(_)
-        | Request::Gestures
         | Request::SetGesture { .. } => None,
     }
 }
@@ -88,6 +93,7 @@ const fn status_what(target: Target) -> &'static str {
         Target::Features | Target::Feature(_) => "feature switch status",
         Target::Eq => "equalizer status",
         Target::Bass => "bass level status",
+        Target::Gestures => "gesture table status",
         Target::Everything => "product id status",
     }
 }
@@ -132,6 +138,8 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
         for feature in Feature::ALL {
             restart_write(o.switch_mut(feature), now);
         }
+        o.gestures
+            .each_mut(|_, _, reading| restart_write(reading, now));
     }
 }
 
@@ -260,6 +268,11 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 v.write(&mut o.bass_level);
             }
         }
+        Target::Gestures => {
+            if let Some(o) = s.oppo.as_mut() {
+                visit_gestures(o, v);
+            }
+        }
         Target::Everything => {
             if let Some(o) = s.oppo.as_mut() {
                 v.write(&mut o.noise_control);
@@ -268,7 +281,16 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 for feature in Feature::ALL {
                     v.write(o.switch_mut(feature));
                 }
+                visit_gestures(o, v);
             }
+        }
+    }
+}
+
+fn visit_gestures(o: &mut OppoReadings, v: &mut impl Visit) {
+    for side in Side::ALL {
+        for gesture in Gesture::ALL {
+            v.write(o.gestures.get_mut(side, gesture));
         }
     }
 }
@@ -372,6 +394,11 @@ pub(super) fn apply(
             }
         }
         Message::GameMode(on) => flag(s, model, Feature::GameMode, *on, freshness),
+        Message::Gestures(entries) => {
+            if let Some(o) = s.oppo.as_mut() {
+                apply_gestures(o, model, entries, freshness, reply);
+            }
+        }
         // Nothing to show: the answer to a request of ours is matched by the session, and the
         // product id is handled when it arrives.
         Message::Version { .. }
@@ -379,7 +406,6 @@ pub(super) fn apply(
         | Message::NotificationAck
         | Message::ProductId { .. }
         | Message::WriteAck { .. }
-        | Message::Gestures(_)
         | Message::Unknown { .. } => {}
     }
 }
@@ -424,6 +450,45 @@ fn apply_features(
         for feature in model.features {
             if !pairs.iter().any(|(id, _)| *id == feature.id()) {
                 put(o.switch_mut(*feature), &ReadError::NotReported);
+            }
+        }
+    }
+}
+
+/// The gesture table: each gesture of each bud the model has is what its entries say. A gesture the
+/// table has no entry for is not reported; entries of one gesture that disagree are no value.
+fn apply_gestures(
+    o: &mut OppoReadings,
+    model: &OppoModel,
+    entries: &[GestureEntry],
+    freshness: Freshness,
+    reply: bool,
+) {
+    let old_track = model.old_track_bytes();
+    for side in Side::ALL {
+        for gesture in Gesture::ALL {
+            let reading = o.gestures.get_mut(side, gesture);
+            match value_in(entries, side, gesture) {
+                TableValue::One(byte) => {
+                    seen(
+                        reading,
+                        GestureAction::from_byte(byte, old_track),
+                        freshness,
+                    );
+                }
+                TableValue::Disagree => {
+                    let bytes: Vec<u8> = entries
+                        .iter()
+                        // the on-call group's button (`06`) is not the gesture's
+                        .filter(|e| {
+                            e.dev == side.dev() && e.act == gesture.act() && e.button != 0x06
+                        })
+                        .map(|e| e.function)
+                        .collect();
+                    invalid(reading, "gesture (its buttons disagree)", raw_of(&bytes));
+                }
+                TableValue::Missing if reply => put(reading, &ReadError::NotReported),
+                TableValue::Missing => {}
             }
         }
     }

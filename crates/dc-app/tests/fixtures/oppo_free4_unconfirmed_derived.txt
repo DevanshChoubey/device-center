@@ -5,6 +5,7 @@
 # name: Studio Cans
 # derived-from: crates/dc-app/tests/fixtures/oppo_air7_init_derived.txt (handshake, subscribe, version) and the Enco Free4 script of crates/dc-api/src/session/oppo/tests/unconfirmed.rs (product id, battery, noise, switches), laid out by hand
 # note: levels, firmware and settings are synthetic inputs (L80 R75 case 60, firmware 1.2.3.4, Adaptive, game mode on and the other switches off); no equalizer read (its presets are not ported)
+# gestures: the gesture table read (0108, no payload) at the end of the init is ours, not upstream; its reply has the layout of derived-private: PN-OPPO-248 and synthetic functions
 0 out aa 07 00 00 00 01 01 00 00
 10 in aa 08 00 00 00 81 01 01 00 00
 20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
@@ -19,3 +20,5 @@
 110 in aa 0c 00 00 0c 81 06 05 00 00 01 01 00 08
 120 out aa 0d 00 00 0d 01 07 06 00 05 04 11 18 06 1b
 130 in aa 13 00 00 0d 81 07 0c 00 00 05 04 00 11 00 18 00 06 01 1b 00
+140 out aa 07 00 00 08 01 08 00 00
+150 in aa 29 00 00 08 81 08 22 00 00 08 01 01 01 01 01 01 02 06 01 01 03 05 01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08

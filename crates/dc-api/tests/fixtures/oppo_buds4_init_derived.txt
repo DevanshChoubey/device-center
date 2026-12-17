@@ -4,6 +4,7 @@
 # address: 02:00:00:00:00:01
 # name: Studio Cans
 # note: levels, firmware and settings are synthetic inputs (L80 R75 case 60, firmware 2.0.1.9, noise event 10 00 = noise cancelling high, EQ bass, bass level 2 of -5..5, game mode on, dual connection off, others on); push seq 00 and reply payload status 00 are synthetic; then a noise push to transparency (00 01)
+# gestures: the gesture table read (0108, no payload) at the end of the init is ours, not upstream; its reply has the layout of derived-private: PN-OPPO-248 and the captured Buds 4 table's (PN-OPPO-248) functions
 0 out aa 07 00 00 00 01 01 00 00
 10 in aa 08 00 00 00 81 01 01 00 00
 20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
@@ -22,4 +23,6 @@
 150 in aa 09 00 00 0f 81 08 02 00 00 02
 160 out aa 07 00 00 24 01 09 00 00
 170 in aa 0b 00 00 24 81 09 04 00 00 fb 05 02
+180 out aa 07 00 00 08 01 0a 00 00
+190 in aa 51 00 00 08 81 0a 4a 00 00 12 01 01 01 00 01 01 02 11 01 01 03 00 01 01 04 08 01 01 06 00 01 01 05 07 01 06 02 00 01 06 03 00 01 06 06 00 02 01 01 00 02 01 02 00 02 01 03 00 02 01 04 08 02 01 06 00 02 01 05 07 02 06 02 00 02 06 03 00 02 06 06 00
 900 in aa 0c 00 00 04 02 00 05 00 03 01 01 00 01
