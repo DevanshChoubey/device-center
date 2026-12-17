@@ -250,3 +250,28 @@ fn x_row() {
     assert_eq!(m.eq_presets, []);
     assert_eq!(ids(m), vec![0x04, 0x18]);
 }
+
+// derived-private: PN-OPPO-61 to PN-OPPO-63, PN-OPPO-69 to PN-OPPO-71 (each has an `eqKind` and
+// `eqPresets`), PN-OPPO-95 (none of their names is a preset of ours). The Enco Buds entry has
+// neither key (PN-OPPO-64, PN-OPPO-96): it has no equalizer, so it is not on the list.
+#[test]
+fn six_rows_have_an_equalizer_whose_presets_are_not_ported() {
+    let unported: Vec<&str> = super::super::all_models()
+        .filter(|m| m.eq_not_ported())
+        .map(|m| m.name)
+        .collect();
+    assert_eq!(
+        unported,
+        [
+            "Enco Air3 Pro",
+            "Enco Air5",
+            "Enco Air5 Pro",
+            "Enco Free3",
+            "Enco X4",
+            "Enco X"
+        ]
+    );
+    for m in super::super::all_models().filter(|m| m.eq_not_ported()) {
+        assert_eq!(m.eq_presets, [], "{}", m.name);
+    }
+}

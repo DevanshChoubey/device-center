@@ -215,5 +215,21 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
     },
 ];
 
+/// The rows that have an equalizer whose presets have no name of ours yet (derived-private:
+/// PN-OPPO-61 to PN-OPPO-63, PN-OPPO-69 to PN-OPPO-71, PN-OPPO-95): Enco Air3 Pro, Air5, Air5 Pro,
+/// Free3, X4 and X. Their rows list no preset, so the equalizer is not read.
+const EQ_NOT_PORTED: [u32; 6] = [
+    0x06_5C10, 0x06_D810, 0x06_C410, 0x06_6010, 0x06_EC10, 0x06_1410,
+];
+
+impl OppoModel {
+    /// Whether the model has an equalizer whose presets this app cannot name yet. Such a model
+    /// lists no preset, but the equalizer must not be called missing (rule A1).
+    #[must_use]
+    pub fn eq_not_ported(&self) -> bool {
+        EQ_NOT_PORTED.contains(&self.product_id)
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -160,6 +160,21 @@ fn unsupported<T>(model: &OppoModel) -> Reading<T> {
     }
 }
 
+/// Why the equalizer of a model whose presets have no name of ours yet is neither read nor
+/// changed. It is not called missing: the model has one (rule A1).
+pub(crate) const EQ_NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
+
+/// The equalizer reading of a model: `error`, `Unsupported` as not ported where the model has an
+/// equalizer with no preset of ours, or as not on the model.
+fn eq_gated<T>(model: Option<&OppoModel>, why: &ReadError) -> Reading<T> {
+    match model {
+        Some(m) if m.eq_not_ported() => Reading::Unsupported {
+            reason: EQ_NOT_PORTED.to_owned(),
+        },
+        _ => gate_by(model, why, |m| !m.eq_presets.is_empty()),
+    }
+}
+
 /// `error`, unless the model lacks the thing.
 fn gated<T>(has: bool, model: &OppoModel, why: &ReadError) -> Reading<T> {
     if has { error(why) } else { unsupported(model) }
@@ -190,7 +205,7 @@ impl OppoReadings {
         let switch = |f: Feature| gate_by(model, why, |m| m.has(f));
         Self {
             noise_control: gate_by(model, why, |m| !m.noise.is_empty()),
-            eq_preset: gate_by(model, why, |m| !m.eq_presets.is_empty()),
+            eq_preset: eq_gated(model, why),
             bass_level: gate_by(model, why, |m| m.bass_level),
             in_ear_detection: switch(Feature::InEarDetection),
             game_mode: switch(Feature::GameMode),

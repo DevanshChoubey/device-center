@@ -166,6 +166,11 @@ pub(crate) fn request_for(
             Ok(request)
         }
         OppoSetting::EqPreset(preset) => {
+            if model.eq_not_ported() {
+                return Err(ApiError::NotSupported {
+                    reason: crate::oppo::EQ_NOT_PORTED,
+                });
+            }
             if model.eq_presets.is_empty() {
                 return Err(not_on_model(EQUALIZER));
             }

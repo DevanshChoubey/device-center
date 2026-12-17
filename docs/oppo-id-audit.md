@@ -288,8 +288,9 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
   Bass 2. The Air2 Pro, Air3i, Buds2 and Free2 map only Clear Vocals (mode 3, id 2) and the Buds3 Pro only Clear
   Vocals (mode 32, id 1); their equalizer is read only, so a change cannot leave the earbuds on a preset the app
   cannot select back. The Air3 Pro, Air5, Air5 Pro, Free3, X4 and X map none: their rows list no preset, so the
-  equalizer is not read and shows as not on the model, although each has one. That needs presets of ours for the
-  other names (a later task).
+  equalizer is not read. It is never shown as not on the model, since each has one: it reads as not supported, "this
+  model's equalizer presets are not ported yet", and `dcx set` refuses a preset with the same words (controller
+  ruling, 2026-12-17). Presets of ours for the other names are a later task.
 - **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18); left out of the Air5,
   Air5 Pro, Buds3 Pro and X4 (game sound). It is also left out of the Enco Buds: on that product id the game-mode push
   has the state in byte 3 (PN-OPPO-102), and the push decoder reads byte 1, so a push would show a wrong value.

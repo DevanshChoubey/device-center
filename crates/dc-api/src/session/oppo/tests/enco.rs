@@ -190,3 +190,76 @@ async fn enco_buds_reads_the_battery_and_writes_nothing() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+/// The six OPPO rows that have an equalizer but no preset of ours (derived-private: PN-OPPO-61 to
+/// PN-OPPO-63, PN-OPPO-69, PN-OPPO-70, PN-OPPO-71, PN-OPPO-95).
+const EQ_NOT_PORTED: [&str; 6] = [
+    "Enco Air3 Pro",
+    "Enco Air5",
+    "Enco Air5 Pro",
+    "Enco Free3",
+    "Enco X4",
+    "Enco X",
+];
+
+/// The reason the equalizer of those rows reads and is refused with.
+const NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
+
+impl Script {
+    /// An Enco X (`061410`, reply `00 10 14 06`): the light/deep noise tree reporting Off (`01`),
+    /// in-ear detection and high-quality audio on; no equalizer read (derived-private: PN-OPPO-71).
+    fn enco_x() -> Self {
+        Self::head("OPPO Enco X", [0x10, 0x14, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x01]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x04, 0x18]),
+                &feature_reply(&[(0x04, 1), (0x18, 1)]),
+            ))
+    }
+}
+
+// Controller ruling (2026-12-17): an equalizer the model has never reads "not on <model>". These
+// rows read it as unsupported because its presets are not ported yet, and `dcx set` refuses with
+// the same words before any byte goes out.
+#[test]
+fn an_unported_equalizer_is_not_said_to_be_missing() {
+    for name in EQ_NOT_PORTED {
+        let model = dc_protocol::oppo::models::all_models()
+            .find(|m| m.name == name)
+            .unwrap();
+        let o = crate::oppo::OppoReadings::for_model(Some(model), &ReadError::NotConnected);
+        assert!(
+            matches!(&o.eq_preset, Reading::Unsupported { reason } if reason == NOT_PORTED),
+            "{name}: {:?}",
+            o.eq_preset
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn enco_x_equalizer_reads_not_ported_and_is_refused() {
+    let mut h = start(&Script::enco_x().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Enco X"));
+    assert!(matches!(
+        &oppo(&s).eq_preset,
+        Reading::Unsupported { reason } if reason == NOT_PORTED
+    ));
+    assert_eq!(
+        oppo(&s).noise_control,
+        confirmed(NoiseMode::Off, snapshot_at(110))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    let (h, outcome, _) = write(
+        &Script::enco_x(),
+        OppoSetting::EqPreset(OppoEqPreset::Balanced),
+    )
+    .await;
+    assert_eq!(outcome, Err(ApiError::NotSupported { reason: NOT_PORTED }));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
