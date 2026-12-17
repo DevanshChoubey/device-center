@@ -974,3 +974,75 @@ fn a_gesture_write_passes_only_for_one_gesture_of_one_bud() {
         );
     }
 }
+
+fn set_gesture(function: u8) -> Request {
+    Request::SetGesture {
+        side: crate::oppo::gestures::Side::Left,
+        gesture: crate::oppo::gestures::Gesture::DoubleTap,
+        buttons: 0b10,
+        function,
+    }
+}
+
+// Rule G125 and the owner lines: gestures are changed only on a confirmed model whose owner names
+// them. Typed out from docs/MODELS.md (derived-private: PN-OPPO-6, PN-OPPO-7, PN-OPPO-8,
+// PN-OPPO-9, PN-OPPO-73 to PN-OPPO-76, PN-OPPO-79 to PN-OPPO-86, PN-OPPO-88 to PN-OPPO-92,
+// PN-OPPO-94, PN-OPPO-125, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-132, PN-OPPO-134 to PN-OPPO-136,
+// PN-OPPO-138 to PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256).
+#[test]
+fn gestures_are_changed_only_where_an_owner_names_them() {
+    let named: [u32; 41] = [
+        0x06_1012, 0x06_1014, 0x06_1410, 0x06_2010, 0x06_2012, 0x06_2412, 0x06_2414, 0x06_2812,
+        0x06_2C14, 0x06_3012, 0x06_3412, 0x06_3414, 0x06_3810, 0x06_3C12, 0x06_3C14, 0x06_4014,
+        0x06_4412, 0x06_4414, 0x06_4810, 0x06_4812, 0x06_4C12, 0x06_5014, 0x06_5452, 0x06_5852,
+        0x06_5854, 0x06_5C10, 0x06_5C12, 0x06_6010, 0x06_6452, 0x06_6812, 0x06_6814, 0x06_6C12,
+        0x06_7010, 0x06_7014, 0x06_7052, 0x06_7814, 0x06_8010, 0x06_A850, 0x06_C410, 0x06_D810,
+        0x06_E410,
+    ];
+    let mut writes = GESTURE_WRITES.to_vec();
+    writes.sort_unstable();
+    assert_eq!(writes, named);
+    let read = Request::Gestures;
+    for m in crate::oppo::models::all_models() {
+        assert_eq!(write_off(m, &read), None, "{:06x}", m.product_id);
+        let reason = write_off(m, &set_gesture(0x06));
+        if m.is_unconfirmed() {
+            assert_eq!(reason, Some(NOT_CONFIRMED));
+        } else if named.contains(&m.product_id) {
+            assert_eq!(reason, None, "{:06x}", m.product_id);
+            assert!(m.gestures().is_some(), "{:06x}", m.product_id);
+        } else {
+            assert_eq!(reason, Some(GESTURES_NOT_NAMED), "{:06x}", m.product_id);
+        }
+    }
+    // The Buds 4 (PN-OPPO-257), the Enco X4 (PN-OPPO-93) and the Buds T200 Lite (PN-OPPO-137).
+    for id in [0x06_5414, 0x06_EC10, 0x06_5052] {
+        let m = crate::oppo::models::model_by_product_id(id).unwrap();
+        assert_eq!(write_off(m, &set_gesture(0x06)), Some(GESTURES_NOT_NAMED));
+    }
+}
+
+// derived-private: PN-OPPO-248 (bit 3 lists `0x0108`, `0x0401`, `0x0416`); also PairFree
+// `docs/oneplus/CAPABILITIES.md:10` at 46e760b.
+#[test]
+fn a_gesture_change_needs_bit_3_on_the_link() {
+    let air7pro = crate::oppo::models::model_by_product_id(0x06_4C12).unwrap();
+    let write = set_gesture(0x06);
+    assert_eq!(
+        write_off_on_link(air7pro, &write, None),
+        Some(CAPS_NOT_READ)
+    );
+    assert_eq!(
+        write_off_on_link(air7pro, &write, Some(&caps(&[7]))),
+        Some(NO_GESTURE_SET)
+    );
+    assert_eq!(write_off_on_link(air7pro, &write, Some(&caps(&[3]))), None);
+    // The read is not gated: a model with a gesture row reads it on any link.
+    assert_eq!(write_off_on_link(air7pro, &Request::Gestures, None), None);
+    // The owner gate comes first.
+    let buds4 = crate::oppo::models::model_by_product_id(0x06_5414).unwrap();
+    assert_eq!(
+        write_off_on_link(buds4, &write, Some(&caps(&[3]))),
+        Some(GESTURES_NOT_NAMED)
+    );
+}

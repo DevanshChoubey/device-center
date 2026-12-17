@@ -11,7 +11,8 @@
 use thiserror::Error;
 
 use super::bitmap::{
-    BUDS_RENDER_3D, Capabilities, GAME_SOUND, GAME_SOUND_DISPUTED, SPATIAL_TYPE, SWITCH_SET,
+    BUDS_RENDER_3D, Capabilities, GAME_SOUND, GAME_SOUND_DISPUTED, GESTURES, SPATIAL_TYPE,
+    SWITCH_SET,
 };
 use super::frame;
 use super::messages::Request;
@@ -20,7 +21,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{BY_LINK, FUNCTIONS, NEVER_SENT, OFF, SENT, SWITCHES};
+pub use lists::{BY_LINK, FUNCTIONS, GESTURE_WRITES, NEVER_SENT, OFF, SENT, SWITCHES};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +105,8 @@ pub enum Target {
     Equalizer,
     /// The noise control mode.
     NoiseControl,
+    /// Every gesture.
+    Gestures,
 }
 
 /// Why the guard refused a request.
@@ -200,6 +203,15 @@ pub const NOT_CONFIRMED: &str =
 pub const CAPS_NOT_READ: &str =
     "the earbuds' capabilities are not read yet, so this app only reads it";
 
+/// Why no gesture is changed on a confirmed model that is not on [`GESTURE_WRITES`]: its owner's
+/// confirmation does not name gestures.
+pub const GESTURES_NOT_NAMED: &str =
+    "no owner confirmation names gestures on these earbuds, so this app only reads them";
+
+/// Why no gesture is changed where the bitmap does not list gesture changes (`0x0401`, bit 3).
+pub const NO_GESTURE_SET: &str =
+    "the earbuds do not list gesture changes in their capabilities, so this app only reads them";
+
 /// Why game mode is not changed where a bit whose meaning the sources dispute is set (bit 41 or 49,
 /// [`super::bitmap`]): the earbuds may turn it with another switch.
 pub const CAPS_DISPUTED: &str =
@@ -218,18 +230,20 @@ pub const SPATIAL_BY_TYPE: &str =
 pub const PHONE_3D: &str = "these earbuds leave 3D audio to the phone, so this app only reads it";
 
 /// Why `request` is not sent to `model`, if it changes something and is not: [`NOT_CONFIRMED`] on
-/// an unconfirmed model, else the reason of the first [`OFF`] row that covers it, else that of a
-/// [`BY_LINK`] row (no link is at hand here).
+/// an unconfirmed model, else [`GESTURES_NOT_NAMED`] for a gesture of a model not on
+/// [`GESTURE_WRITES`], else the reason of the first [`OFF`] row that covers it, else that of a
+/// [`BY_LINK`] row (no link is at hand here). A gesture's bitmap gate needs a link: only
+/// [`write_off_on_link`] has it.
 #[must_use]
 pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
     off_in(OFF, model, request).or_else(|| by_link(model, request).map(|row| row.reason))
 }
 
-/// [`write_off`] on a link where `link` is the command bitmap read on it (`None`: not read). Only
-/// a [`BY_LINK`] row's switch answers differently: it is changed where the bitmap settles it, and
+/// [`write_off`] on a link where `link` is the command bitmap read on it (`None`: not read). A
+/// [`BY_LINK`] row's switch answers differently: it is changed where the bitmap settles it, and
 /// refused with [`CAPS_NOT_READ`], [`NO_SWITCH_SET`], [`CAPS_DISPUTED`], [`SPATIAL_BY_TYPE`] or
-/// [`PHONE_3D`] where it
-/// does not.
+/// [`PHONE_3D`] where it does not. A gesture is changed only where the bitmap lists gesture changes
+/// (bit 3), else refused with [`CAPS_NOT_READ`] or [`NO_GESTURE_SET`].
 #[must_use]
 pub fn write_off_on_link(
     model: &OppoModel,
@@ -238,6 +252,13 @@ pub fn write_off_on_link(
 ) -> Option<&'static str> {
     if let Some(reason) = off_in(OFF, model, request) {
         return Some(reason);
+    }
+    if let Request::SetGesture { .. } = request {
+        return match link {
+            None => Some(CAPS_NOT_READ),
+            Some(caps) if !caps.has_bit(GESTURES) => Some(NO_GESTURE_SET),
+            Some(_) => None,
+        };
     }
     let row = by_link(model, request)?;
     let Some(caps) = link else {
@@ -288,6 +309,7 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         Request::SetEqPreset(_) => Some(Target::Equalizer),
         Request::SetNoiseControl(_) => Some(Target::NoiseControl),
         Request::SetBassLevel(_) => None,
+        Request::SetGesture { .. } => Some(Target::Gestures),
         Request::Handshake
         | Request::RegisterNotification
         | Request::ProductId
@@ -296,10 +318,14 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         | Request::NoiseControl
         | Request::FeatureSwitches(_)
         | Request::EqPreset
-        | Request::BassLevel => return None,
+        | Request::BassLevel
+        | Request::Gestures => return None,
     };
     if model.is_unconfirmed() {
         return Some(NOT_CONFIRMED);
+    }
+    if target == Some(Target::Gestures) && !GESTURE_WRITES.contains(&model.product_id) {
+        return Some(GESTURES_NOT_NAMED);
     }
     offs.iter()
         .find(|o| {

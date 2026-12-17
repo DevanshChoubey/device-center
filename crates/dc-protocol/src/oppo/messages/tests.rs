@@ -1,6 +1,7 @@
 //! Tests for the OPPO message codec.
 
 use super::*;
+use crate::oppo::gestures::{Gesture, GestureEntry, Side};
 use crate::oppo::models::{OPPO_MODELS, model_by_product_id};
 use proptest::prelude::*;
 
@@ -647,5 +648,101 @@ fn the_time_answer_is_the_captured_frame() {
         [
             0xAA, 0x0C, 0x00, 0x00, 0x00, 0x85, 0x1B, 0x05, 0x00, 0x00, 0xBE, 0x6D, 0xEF, 0x6A
         ]
+    );
+}
+
+// derived-private: PN-OPPO-248: the gesture table is read with `0x0108` and no payload.
+#[test]
+fn the_gesture_read_has_no_payload() {
+    assert_eq!(Request::Gestures.command(), 0x0108);
+    assert_eq!(Request::Gestures.reply_command(), 0x8108);
+    assert_eq!(Request::Gestures.payload(), Vec::<u8>::new());
+    assert!(Request::Gestures.encode(1).is_ok());
+}
+
+// observed by a third party: the frame HeyMelody 117.6.6 sent to set the left double tap to next
+// track, `aa0c000001041105000101010206` (Omega-Destroyer/PairFree
+// `data/oneplus/emulator_vectors.json:114-117`, 46e760b): command `0x0401`, sequence `0x11`.
+#[test]
+fn a_gesture_write_is_the_makers_frame() {
+    let left_double_next = Request::SetGesture {
+        side: Side::Left,
+        gesture: Gesture::DoubleTap,
+        buttons: 0b10,
+        function: 0x06,
+    };
+    assert_eq!(left_double_next.command(), 0x0401);
+    assert_eq!(
+        left_double_next.encode(0x11).unwrap(),
+        [
+            0xaa, 0x0c, 0x00, 0x00, 0x01, 0x04, 0x11, 0x05, 0x00, 0x01, 0x01, 0x01, 0x02, 0x06
+        ]
+    );
+    // Local design: one entry per button of the gesture, in button order.
+    let right_double_on_two = Request::SetGesture {
+        side: Side::Right,
+        gesture: Gesture::DoubleTap,
+        buttons: 0b1100,
+        function: 0x05,
+    };
+    assert_eq!(
+        right_double_on_two.payload(),
+        [0x02, 0x02, 0x02, 0x02, 0x05, 0x02, 0x03, 0x02, 0x05]
+    );
+}
+
+// derived-private: PN-OPPO-248: the realme Buds Air Pro's captured reply `00 05` and five entries
+// `02 01 02 05`, `01 01 03 06`, `02 01 03 06`, `01 01 04 08`, `02 01 04 08`.
+#[test]
+fn a_gesture_table_reply() {
+    let reply = [
+        0x00, 0x05, 0x02, 0x01, 0x02, 0x05, 0x01, 0x01, 0x03, 0x06, 0x02, 0x01, 0x03, 0x06, 0x01,
+        0x01, 0x04, 0x08, 0x02, 0x01, 0x04, 0x08,
+    ];
+    let entry = |dev, button, act, function| GestureEntry {
+        dev,
+        button,
+        act,
+        function,
+    };
+    assert_eq!(
+        msg(0x8108, &reply),
+        Ok(Message::Gestures(vec![
+            entry(2, 1, 2, 5),
+            entry(1, 1, 3, 6),
+            entry(2, 1, 3, 6),
+            entry(1, 1, 4, 8),
+            entry(2, 1, 4, 8),
+        ]))
+    );
+    // The same earbuds answer an empty read with `00 00` (PN-OPPO-248): no entry.
+    assert_eq!(
+        msg(0x8108, &[0x00, 0x00]),
+        Ok(Message::Gestures(Vec::new()))
+    );
+    // Local design (as for the battery): fewer entries than the count is too short; a non-zero
+    // status is the earbuds' refusal.
+    assert_eq!(
+        msg(0x8108, &reply[..21]),
+        Err(MessageError::TooShort { command: 0x8108 })
+    );
+    assert_eq!(
+        msg(0x8108, &[0x00]),
+        Err(MessageError::TooShort { command: 0x8108 })
+    );
+    assert_eq!(
+        msg(0x8108, &[0x02, 0x00]),
+        Err(MessageError::Status {
+            command: 0x8108,
+            status: 0x02
+        })
+    );
+    // The answer to a gesture write is an acknowledgement (PN-OPPO-248: `0x8401 00`).
+    assert_eq!(
+        msg(0x8401, &[0x00]),
+        Ok(Message::WriteAck {
+            command: 0x0401,
+            status: Some(0x00)
+        })
     );
 }

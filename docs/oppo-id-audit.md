@@ -220,6 +220,42 @@ numbers).
   (PN-OPPO-248). A model that takes gestures only through it ignores a `0401` without an answer, so the read-back
   shows the old function and the write is "not confirmed".
 
+### Which models, and which functions
+
+Each model's gestures are data (`oppo/gestures/table.rs`, 104 rows, PN-OPPO-258 to PN-OPPO-361): the options mask of its
+single, double and triple tap and its hold, from the private notes' model list (PN-OPPO-250, PN-OPPO-251). A gesture
+offers only the functions of its mask; the app refuses any other before a byte is sent. A function the earbuds report
+that the model does not offer is still shown, as reported.
+
+- **Hold.** A hold with options is a choice like a tap's. A hold that cycles noise control (`08`) is shown and never
+  changed: which modes it cycles is another command (`0404 02 …`), not sent. A per-bud hold (the model's hold mask) is a
+  choice of none, the noise cycle, voice assistant or game mode, written for one bud. A hold for both buds at once
+  (`04 01 04 <fn>`; Buds Air 3S, T01, T110, T200 Lite, T200x) is not one of ours: the T200x's per-bud hold is.
+- **Not ported.** The neckbands with one button (Buds Wireless 3 Neo, 5 ANC, 6 Neo, 6, 6 ANC: written as the left bud),
+  the realme Buds Air Pro (`200006`: its table answers only a read with a payload of its own, and leaves out a gesture set
+  to none; PN-OPPO-248), the on-call group, the slide and the long hold. The Enco M33 and the `OnePlus` `BulletsWireless` Z2
+  ANC list only rows this app does not show.
+- **Old track bytes.** On the OnePlus Buds and Buds Z previous and next are `04` and `05` (PN-OPPO-249); both are
+  unconfirmed, so this is only how their table reads.
+- **Switch device** (`0D`) is read and never written: BudsLink writes `0A` for it, and `0A` is the slide's switch track
+  (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27-29). Voice assistant is written as `03`, as captured (PN-OPPO-249)
+  and in the maker's table; BudsLink's `04` is a different function on Buds 4 (PN-OPPO-249).
+
+### Who may change them
+
+A gesture is changed only on a confirmed model whose owner names gestures (`guard::GESTURE_WRITES`, 41 models), and
+only where the bitmap read on the link sets bit 3 (`NO_GESTURE_SET`, else `CAPS_NOT_READ`). Every other model only
+reads them:
+
+| Model | Why it only reads |
+|---|---|
+| Unconfirmed rows | No owner confirmed the model (`NOT_CONFIRMED`) |
+| OnePlus Buds 4 `065414` | Its line says every feature was tested and names none (PN-OPPO-257); the T200 Lite ruling (PN-OPPO-137) |
+| realme Buds T200 Lite `065052` | Its line names no feature (PN-OPPO-137); its hold is the both-buds one |
+| OPPO Enco X4 `06EC10` | Its owner says gestures do not work yet (PN-OPPO-93) |
+| Other confirmed rows | Their lines do not name gestures (`GESTURES_NOT_NAMED`): OnePlus Buds Ace, Buds Pro 2, Bullets Wireless Z2 ANC and Z3, OPPO Enco Buds, realme Buds Air 3 Neo, Air 5 Pro, T100, Wireless 3 |
+| realme Buds Wireless 5 ANC `051412` | One button: not ported |
+
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 
 BudsLink has neither model. Their rows come from private protocol notes (owner-held), read 2026-12-12:

@@ -209,6 +209,30 @@ pub static FUNCTIONS: &[Function] = &[
     function(0x11, maker_fn!("game mode 17", 0x11, "29")),
 ];
 
+/// The confirmed models whose gestures are changed: those whose owner line names gestures. Not the
+/// Buds 4 (its line says every feature was tested and names none, PN-OPPO-257), the Enco X4 (its owner
+/// says gestures do not work yet, PN-OPPO-93), the Buds T200 Lite (its line names no feature,
+/// PN-OPPO-137) or the Buds Wireless 5 ANC (one button: not ported, PN-OPPO-251).
+pub static GESTURE_WRITES: &[u32] = &[
+    // OnePlus: Buds Z2, Buds Clip, Buds Pro 4, Buds Pro 2R, Buds 3, Buds Pro 3, Nord Buds 2, 2r, 3, 3
+    // Pro, 3r, 4, 4 Pro (derived-private: PN-OPPO-76, PN-OPPO-73, PN-OPPO-74, PN-OPPO-75,
+    // PN-OPPO-6, PN-OPPO-7, PN-OPPO-79, PN-OPPO-80, PN-OPPO-9, PN-OPPO-8, PN-OPPO-81, PN-OPPO-255,
+    // PN-OPPO-256).
+    0x06_1014, 0x06_E410, 0x06_7814, 0x06_3414, 0x06_3C14, 0x06_4014, 0x06_2414, 0x06_2C14,
+    0x06_5014, 0x06_4414, 0x06_5854, 0x06_7014, 0x06_6814,
+    // OPPO: Enco Air2 Pro, Air3i, Air3 Pro, Air5, Air5 Pro, Buds2, Buds2 Pro, Buds3 Pro, Free2,
+    // Free3, X (PN-OPPO-82 to PN-OPPO-86, PN-OPPO-88 to PN-OPPO-92, PN-OPPO-94).
+    0x06_3810, 0x06_7010, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_4810, 0x06_8010, 0x06_A850,
+    0x06_2010, 0x06_6010, 0x06_1410,
+    // realme: Buds Air 3S, Air 5, Air6, Air6 Pro, Air7, Air7 Pro, Air8, Air8 Pro, Clip, T01, T110,
+    // T200, T200x, T300, T310, T500, T500 Pro (PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129,
+    // PN-OPPO-252, PN-OPPO-253, PN-OPPO-254, PN-OPPO-130, PN-OPPO-131, PN-OPPO-132, PN-OPPO-134 to
+    // PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141).
+    0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_4812, 0x06_4C12, 0x06_6812, 0x06_6C12,
+    0x06_5C12, 0x06_4412, 0x06_2812, 0x06_5452, 0x06_5852, 0x06_2412, 0x06_3C12, 0x06_7052,
+    0x06_6452,
+];
+
 /// What must never be sent.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(

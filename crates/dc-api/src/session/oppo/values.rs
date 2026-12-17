@@ -49,7 +49,9 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         | Request::SetNoiseControl(_)
         | Request::SetFeatureSwitch(..)
         | Request::SetEqPreset(_)
-        | Request::SetBassLevel(_) => None,
+        | Request::SetBassLevel(_)
+        | Request::Gestures
+        | Request::SetGesture { .. } => None,
     }
 }
 
@@ -377,6 +379,7 @@ pub(super) fn apply(
         | Message::NotificationAck
         | Message::ProductId { .. }
         | Message::WriteAck { .. }
+        | Message::Gestures(_)
         | Message::Unknown { .. } => {}
     }
 }

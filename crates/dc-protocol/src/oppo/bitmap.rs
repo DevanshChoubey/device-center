@@ -11,6 +11,10 @@
 //! (PN-OPPO-245). The bitmap is device state: it is valid for the link it was read on only, and a
 //! link where it was not read has none ([`Capabilities::from_reply`] gives `None`), never a guess.
 
+/// Bit 3: the gesture table, read and changed (`0x0108`, `0x0401`; PN-OPPO-248). Also
+/// Omega-Destroyer/PairFree `docs/oneplus/CAPABILITIES.md:10` (46e760b) and utkarshhxd/realme-buds-control
+/// `buds/protocol.py:108` (e095201).
+pub const GESTURES: u16 = 3;
 /// Bit 7: feature switch changes and reads (`0x0403`, `0x010D`).
 pub const SWITCH_SET: u16 = 7;
 /// Bit 38: the bass level (`0x0124`, `0x041B`).
