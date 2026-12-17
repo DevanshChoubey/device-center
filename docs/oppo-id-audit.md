@@ -5,8 +5,8 @@ Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
 **Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches, every
-setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the added OnePlus and OPPO
-rows (sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
+setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the added OnePlus, OPPO and
+realme rows (sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -101,6 +101,14 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95). A change to Clear Vocals moves the earbuds off a preset this app cannot name, and no other preset can be picked here to move them back, so the change could not be undone in this app. Local design, accepted by the controller on 2026-12-17 |
 | 3D audio `1B`, Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro | On a OnePlus or OPPO model the source sends 3D audio as `0x0422` where the `0x0100` bitmap has `0x012A`, else as switch `1B` (PN-OPPO-103); the app does not read the bitmap, so which one these earbuds take is not known. Controller ruling, 2026-12-17; a later task may turn it back on once the bitmap is read |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
+| Game mode `06`, the later realme rows (Buds Air 3S, Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, Clip, T01, T100, T110, T200, T200x, T200 Lite, T300, T310, T500, T500 Pro) | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18) |
+| Voice boost `09`, Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T100, T310, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141) |
+| Dynamic sound `1D`, Buds Air8 Pro, Clip, T200, T310, T500, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141; `1D` is realme's dynamic sound, PN-OPPO-143) |
+| Wind noise reduction `1A`, Buds Air 5, Air 5 Pro, Air8 Pro | Their owner confirmations do not name it (PN-OPPO-126, PN-OPPO-127, PN-OPPO-130) |
+| Equalizer, in-ear detection `04` and 3D audio `1B`, Buds Air 5 Pro | Its owner confirmation names noise control and says the switches are read back (PN-OPPO-127) |
+| Equalizer, Buds Air8 Pro | Its owner confirmation does not name it (PN-OPPO-130) |
+| Equalizer, Buds T01 | Its owner confirmation does not name it, and Balanced is its only preset with a name of ours (PN-OPPO-114, PN-OPPO-132) |
+| Noise control and 3D audio `1B`, Buds T500 | Its owner confirmation names neither (PN-OPPO-140) |
 
 ## Where the app differs from BudsLink
 
@@ -304,6 +312,67 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
   of 0 is shown as not reported, not 0%.
 - **No `0500` answer** is known to be needed by any of these 13 (only the Nord Buds 3 Pro is reported to drop).
 - **Left out on all 13:** as on the OnePlus rows.
+
+## realme rows (derived-private)
+
+The confirmed realme models whose ids were not in the table, brand `Realme`, by the same method and mapping. Facts
+cited by key (PN-OPPO-106 to PN-OPPO-123 for the model data, PN-OPPO-124 to PN-OPPO-141 for the owner lines,
+PN-OPPO-142 to PN-OPPO-146; keys in the owner's private notes, outside the repo). Read 2026-12-17. Rows in
+`crates/dc-protocol/src/oppo/models/realme.rs` (`REALME_MODELS`), tests beside them; one session test
+(`session/oppo/tests/realme.rs`, Buds T300). No command, switch or payload rule is added.
+
+| Model | Id | Facts used | Changes | Reads only |
+| :--- | :--- | :--- | :--- | :--- |
+| Buds Air 3 Neo | `061812` | PN-OPPO-106, owner line PN-OPPO-124 | (none) | (none); battery only |
+| Buds Air 3S | `061012` | PN-OPPO-107, owner line PN-OPPO-125 | equalizer | `06` |
+| Buds Air 5 | `062012` | PN-OPPO-108, owner line PN-OPPO-126 | noise control, equalizer, `04` | `06`, `09`, `1A` |
+| Buds Air 5 Pro | `061C12` | PN-OPPO-109, owner line PN-OPPO-127 | noise control | equalizer, `04`, `06`, `09`, `11`, `18`, `1A`, `1B` |
+| Buds Air6 | `063412` | PN-OPPO-110, owner line PN-OPPO-128 | noise control, equalizer, `04`, `1A` | `06`, `09`, `18` |
+| Buds Air6 Pro | `063012` | PN-OPPO-111, owner line PN-OPPO-129 | noise control, equalizer, `04`, `1A`, `1B` | `06`, `09`, `11`, `18` |
+| Buds Air8 Pro | `066C12` | PN-OPPO-112, owner line PN-OPPO-130 | noise control, `04`, `1B` | equalizer, `06`, `09`, `11`, `18`, `1A`, `1D` |
+| Buds Clip | `065C12` | PN-OPPO-113, owner line PN-OPPO-131 | equalizer, `1B` | `06`, `11`, `1D` |
+| Buds T01 | `064412` | PN-OPPO-114, owner line PN-OPPO-132 | (none) | equalizer, `06` |
+| Buds T100 | `060020`, `061412` | PN-OPPO-115, owner line PN-OPPO-133 | (none) | `06`, `09` |
+| Buds T110 | `062812` | PN-OPPO-116, owner line PN-OPPO-134 | (none) | `06` |
+| Buds T200 | `065452` | PN-OPPO-117, owner line PN-OPPO-135 | noise control, equalizer, `1B` | `06`, `11`, `18`, `1D` |
+| Buds T200x | `065852` | PN-OPPO-118, owner line PN-OPPO-136 | noise control, equalizer | `06`, `11` |
+| Buds T200 Lite | `065052` | PN-OPPO-119, owner line PN-OPPO-137 | equalizer | `06`, `11` |
+| Buds T300 | `062412` | PN-OPPO-120, owner line PN-OPPO-138 | noise control, equalizer, `1B` | `06` |
+| Buds T310 | `063C12` | PN-OPPO-121, owner line PN-OPPO-139 | noise control, equalizer, `1A`, `1B` | `06`, `09`, `11`, `1D` |
+| Buds T500 | `067052` | PN-OPPO-122, owner line PN-OPPO-140 | equalizer | noise control, `06`, `11`, `1B`, `1D` |
+| Buds T500 Pro | `066452` | PN-OPPO-123, owner line PN-OPPO-141 | noise control, equalizer, `04`, `1A`, `1B` | `06`, `09`, `11`, `18`, `1D` |
+
+- **Owner lines.** The Air 3 Neo's line names the battery only (its model data's own list names more; the line
+  wins). The Air 5 Pro's line names noise control and says the switches are read back, so noise control is its only
+  change. The T200 Lite's line says "every feature the app offers except find my earbuds"; it is read as the model
+  data's list (battery, low latency, equalizer, dual connection, gestures), so the equalizer is its only change.
+- **Switches.** The entry's switch list, then the ids its flags add: `1A` for wind noise reduction, `09` for voice
+  boost, `1D` for dynamic sound (PN-OPPO-143); only the ids we handle. The Air 3 Neo has no list (the source then asks a
+  default list and lets the reply decide), so its row lists no switch.
+- **Noise control.** The levels tree (Off `01`, Transparency `02`, Light `04`, Deep `08`, Medium `10`, Smart `20`)
+  is the bits of BudsLink's Air 7 rows; the T310 has it without Smart. The T200, T200x, T300 and T500 have Off `01`,
+  Transparency `02` and noise cancelling `08` with no levels, the bits of BudsLink's Buds Wireless 3. A report is the
+  mode's own bit (PN-OPPO-13).
+- **Equalizer.** realme Link's four presets are modes 101 to 104 at ids 0 to 3. On the four realme rows BudsLink also
+  has, the private notes list the same ids, which BudsLink names Balanced, Deep Bass, Vocal and Clear Bass
+  (PN-OPPO-142); the new rows use that table. This maps by mode number and slot, not by preset name. The T01 has
+  other presets: only Balanced (mode 11, id 1) has a name of ours.
+- **3D audio `1B`** is changed only where the entry has `spatialToggle` (the source uses `1B` whatever the bitmap,
+  PN-OPPO-103) and the owner line names 3D audio.
+- **Wear detection.** The T200's line names it, but its entry has no `04`.
+- **Batteries:** left, right and case on all 18: no entry has `oneButton` (PN-OPPO-100).
+- **Two ids.** The T100 is `060020` and `061412` (PN-OPPO-146); both find the one row.
+- **Own sequence numbers.** The T100 and T110 answer with their own sequence number, and the T01 is marked the same
+  way (PN-OPPO-144). The session takes a reply only when its sequence number is the request's, so these three are
+  probably never recognised: their product id reply is dropped. Their rows are kept as data; nothing is written to
+  them, and the session is not changed here.
+- **Not added.** The Buds Wireless 3's entry has the id `050812`; the table's Buds Wireless 3 is `200005` (BudsLink),
+  which the private notes do not list. A second row of the same name would be found by name as the first. It waits
+  for a ruling. The Cobble Speaker (`49074B`) is a speaker; the session names every model of this family as earbuds,
+  so it waits for a ruling too.
+- **Left out on all 18:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
+  bass bands, virtual bass (`36`), codecs, the dual connection device list, find my earbuds, and auto answer and
+  volume enhancer, which the buds do not report (PN-OPPO-145).
 
 ## Never sent
 

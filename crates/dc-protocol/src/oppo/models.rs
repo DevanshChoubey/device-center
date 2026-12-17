@@ -18,10 +18,12 @@ use dc_core::Brand;
 mod added;
 mod enco;
 mod oneplus;
+mod realme;
 
 pub use added::ADDED_MODELS;
 pub use enco::ENCO_MODELS;
 pub use oneplus::ONEPLUS_MODELS;
+pub use realme::REALME_MODELS;
 
 /// What an OPPO-family device that has not told us its model is called (plan call 1).
 pub const FAMILY_LABEL: &str = "OPPO, OnePlus or Realme earbuds";
@@ -552,7 +554,7 @@ pub const NORD4_MODELS: [OppoModel; 2] = [
 ];
 
 /// Every model: BudsLink's, then the two Nord Buds 4 rows, then [`ADDED_MODELS`],
-/// [`ONEPLUS_MODELS`] and [`ENCO_MODELS`].
+/// [`ONEPLUS_MODELS`], [`ENCO_MODELS`] and [`REALME_MODELS`].
 pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
     OPPO_MODELS
         .iter()
@@ -560,11 +562,13 @@ pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
         .chain(ADDED_MODELS.iter())
         .chain(ONEPLUS_MODELS.iter())
         .chain(ENCO_MODELS.iter())
+        .chain(REALME_MODELS.iter())
 }
 
-/// The model with this product id.
+/// The model with this product id. A model's second id finds the model's row.
 #[must_use]
 pub fn model_by_product_id(id: u32) -> Option<&'static OppoModel> {
+    let id = realme::row_id(id);
     all_models().find(|m| m.product_id == id)
 }
 
@@ -661,6 +665,40 @@ mod tests {
             let m = model(id);
             assert_eq!((m.brand, m.name), (brand, name));
         }
+    }
+
+    // The fifth list, the realme rows (split from `product_ids_match_upstream` for length).
+    #[test]
+    fn realme_product_ids_match_upstream() {
+        // derived-private: PN-OPPO-106 to PN-OPPO-123: `id` and `name` of each entry, the brand
+        // word `realme` dropped; the T100's second id (PN-OPPO-115) maps to the same row.
+        let realme = [
+            (0x06_1812, Brand::Realme, "Buds Air 3 Neo"),
+            (0x06_1012, Brand::Realme, "Buds Air 3S"),
+            (0x06_2012, Brand::Realme, "Buds Air 5"),
+            (0x06_1C12, Brand::Realme, "Buds Air 5 Pro"),
+            (0x06_3412, Brand::Realme, "Buds Air6"),
+            (0x06_3012, Brand::Realme, "Buds Air6 Pro"),
+            (0x06_6C12, Brand::Realme, "Buds Air8 Pro"),
+            (0x06_5C12, Brand::Realme, "Buds Clip"),
+            (0x06_4412, Brand::Realme, "Buds T01"),
+            (0x06_0020, Brand::Realme, "Buds T100"),
+            (0x06_2812, Brand::Realme, "Buds T110"),
+            (0x06_5452, Brand::Realme, "Buds T200"),
+            (0x06_5852, Brand::Realme, "Buds T200x"),
+            (0x06_5052, Brand::Realme, "Buds T200 Lite"),
+            (0x06_2412, Brand::Realme, "Buds T300"),
+            (0x06_3C12, Brand::Realme, "Buds T310"),
+            (0x06_7052, Brand::Realme, "Buds T500"),
+            (0x06_6452, Brand::Realme, "Buds T500 Pro"),
+        ];
+        assert_eq!(REALME_MODELS.len(), realme.len());
+        for (id, brand, name) in realme {
+            let m = model(id);
+            assert_eq!((m.brand, m.name), (brand, name));
+        }
+        let t100 = model(0x06_1412);
+        assert_eq!((t100.brand, t100.name), (Brand::Realme, "Buds T100"));
     }
 
     // derived-upstream: opoBudsConfig.js FEATURE_CONFIG_MAP (:132-143) order and FeatureId

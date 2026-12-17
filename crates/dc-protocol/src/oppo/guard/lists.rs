@@ -386,6 +386,71 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::SpatialAudio),
         reason: "which way these earbuds switch 3D audio is not known for sure yet, so this app only reads it",
     },
+    // derived-private: PN-OPPO-18: game mode is `06` or `28` by a bitmap this app does not read
+    // (PN-OPPO-106 to PN-OPPO-123: none of these realme entries has a `gameId`).
+    Off {
+        models: &[
+            0x06_1012, 0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_4412,
+            0x06_0020, 0x06_2812, 0x06_5452, 0x06_5852, 0x06_5052, 0x06_2412, 0x06_3C12, 0x06_7052,
+            0x06_6452,
+        ],
+        what: Target::Switch(Feature::GameMode),
+        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-124 to PN-OPPO-141: no realme owner line names voice boost (`09`).
+    Off {
+        models: &[
+            0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_0020, 0x06_3C12, 0x06_6452,
+        ],
+        what: Target::Switch(Feature::VocalEnhancement),
+        reason: "only the maker's model data lists voice boost on these earbuds, and nothing shows it working, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-143 (`1D` is realme's dynamic sound); no owner line names it.
+    Off {
+        models: &[
+            0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_3C12, 0x06_7052, 0x06_6452,
+        ],
+        what: Target::Switch(Feature::DynamicBass),
+        reason: "only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-126, PN-OPPO-127, PN-OPPO-130: these lines do not name wind noise
+    // reduction.
+    Off {
+        models: &[0x06_2012, 0x06_1C12, 0x06_6C12],
+        what: Target::Switch(Feature::WindNoise),
+        reason: "nothing shows wind noise reduction working on these earbuds, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-127: the Buds Air 5 Pro's owner line names noise control, and says
+    // only that the switches are read back.
+    Off {
+        models: &[0x06_1C12],
+        what: Target::Switch(Feature::InEarDetection),
+        reason: "nothing shows in-ear detection working on the Buds Air 5 Pro, so this app only reads it",
+    },
+    Off {
+        models: &[0x06_1C12, 0x06_6C12],
+        what: Target::Equalizer,
+        reason: "nothing shows the equalizer working on these earbuds, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-127, PN-OPPO-140: these lines do not name 3D audio.
+    Off {
+        models: &[0x06_1C12, 0x06_7052],
+        what: Target::Switch(Feature::SpatialAudio),
+        reason: "nothing shows 3D audio working on these earbuds, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-140: the Buds T500's owner line does not name noise control.
+    Off {
+        models: &[0x06_7052],
+        what: Target::NoiseControl,
+        reason: "nothing shows noise control working on the Buds T500, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-114, PN-OPPO-132: Balanced is the Buds T01's only preset of ours, and
+    // its line does not name the equalizer.
+    Off {
+        models: &[0x06_4412],
+        what: Target::Equalizer,
+        reason: "this app knows only one of these earbuds' presets, so it only reads the preset",
+    },
     Off {
         models: &[],
         what: Target::Switch(Feature::HighRes),

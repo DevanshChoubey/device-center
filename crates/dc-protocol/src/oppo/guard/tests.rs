@@ -516,6 +516,15 @@ fn enco_writes_that_are_off() {
     );
 }
 
+/// The later realme rows with `spatialToggle` whose owner line names 3D audio: Buds Air6 Pro, Air8
+/// Pro, Clip, T200, T300, T310 and T500 Pro (derived-private: PN-OPPO-111 to PN-OPPO-113,
+/// PN-OPPO-117, PN-OPPO-120, PN-OPPO-121, PN-OPPO-123; owner lines PN-OPPO-129 to PN-OPPO-131,
+/// PN-OPPO-135, PN-OPPO-138, PN-OPPO-139, PN-OPPO-141). The Buds Air 5 Pro and T500 also have
+/// `spatialToggle`, but their lines do not name 3D audio (PN-OPPO-127, PN-OPPO-140).
+const REALME_SPATIAL_NAMED: [u32; 7] = [
+    0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12, 0x06_6452,
+];
+
 // Controller ruling (2026-12-17): on a OnePlus or OPPO model the source picks 3D audio by the bitmap
 // this app does not read: `0x0422` where the bitmap has `0x012A` (or the model has head tracking),
 // else switch `1B` (derived-private: PN-OPPO-103). So `1B` is read only on every such row, as game
@@ -538,8 +547,9 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
         if !m.has(Feature::SpatialAudio) {
             continue;
         }
-        let settled =
-            [0x06_4812, 0x06_4C12, 0x06_6812, 0x05_1412, 0x06_5414].contains(&m.product_id);
+        let settled = [0x06_4812, 0x06_4C12, 0x06_6812, 0x05_1412, 0x06_5414]
+            .contains(&m.product_id)
+            || REALME_SPATIAL_NAMED.contains(&m.product_id);
         // The Nord Buds 4 and 4 Pro wait for a ruling: their app page has no read-only wording for
         // 3D audio in the mock.
         if [0x06_6814, 0x06_7014].contains(&m.product_id) {
@@ -557,4 +567,56 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
     // Reading it is not turned off.
     let buds3 = crate::oppo::models::model_by_product_id(0x06_3C14).unwrap();
     assert!(write_off(buds3, &Request::FeatureSwitches(buds3.features)).is_none());
+}
+
+// The Tiers ruling for the later realme rows: a write is on only where the owner line names it
+// (derived-private: PN-OPPO-124 to PN-OPPO-141) and the command or switch is already on `SENT` /
+// `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a bitmap this
+// app does not read, PN-OPPO-18); voice boost `09` and dynamic sound `1D` (no line names them);
+// wind noise reduction on the Buds Air 5, Air 5 Pro and Air8 Pro, 3D audio on the Air 5 Pro and
+// T500, and wear detection on the Air 5 Pro (not named); noise control on the T500 (not named);
+// the equalizer of the Air 5 Pro and Air8 Pro (not named) and of the T01 (not named, and Balanced is
+// its only preset of ours); high-res audio and dual connection on every model. The Air 5 Pro's line
+// names noise control and says the switches are read back, so noise control is its only write.
+#[test]
+fn realme_writes_that_are_off() {
+    use Feature::{InEarDetection as Wear, SpatialAudio as Spatial, WindNoise as Wind};
+    assert_writes(&[
+        (0x06_1812, false, false, &[]),
+        (0x06_1012, false, true, &[]),
+        (0x06_2012, true, true, &[Wear]),
+        (0x06_1C12, true, false, &[]),
+        (0x06_3412, true, true, &[Wear, Wind]),
+        (0x06_3012, true, true, &[Spatial, Wear, Wind]),
+        (0x06_6C12, true, false, &[Wear, Spatial]),
+        (0x06_5C12, false, true, &[Spatial]),
+        (0x06_4412, false, false, &[]),
+        (0x06_0020, false, false, &[]),
+        (0x06_1412, false, false, &[]),
+        (0x06_2812, false, false, &[]),
+        (0x06_5452, true, true, &[Spatial]),
+        (0x06_5852, true, true, &[]),
+        (0x06_5052, false, true, &[]),
+        (0x06_2412, true, true, &[Spatial]),
+        (0x06_3C12, true, true, &[Spatial, Wind]),
+        (0x06_7052, false, true, &[]),
+        (0x06_6452, true, true, &[Wear, Spatial, Wind]),
+    ]);
+    // The new rows add no command, switch or payload rule: the T310's Medium is slot 4 -> 0404
+    // [01 01 10] (PN-OPPO-121, PN-OPPO-12), and wind noise reduction on is 0403 [1A 01]
+    // (PN-OPPO-143, PN-OPPO-22).
+    assert_eq!(
+        Request::SetNoiseControl(&[0x10]).encode(1).unwrap(),
+        [
+            0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x01, 0x03, 0x00, 0x01, 0x01, 0x10
+        ]
+    );
+    assert_eq!(
+        Request::SetFeatureSwitch(Feature::WindNoise, true)
+            .encode(1)
+            .unwrap(),
+        [
+            0xaa, 0x09, 0x00, 0x00, 0x03, 0x04, 0x01, 0x02, 0x00, 0x1a, 0x01
+        ]
+    );
 }
