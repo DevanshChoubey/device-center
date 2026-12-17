@@ -159,13 +159,15 @@ fn air5_pro_row() {
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x1b, 0x1d]);
 }
 
-// derived-private: PN-OPPO-64 (`statusQuery` "05 06"; no `ancModes`, no `eqPresets`).
+// derived-private: PN-OPPO-64 (`statusQuery` "05 06"; no `ancModes`, no `eqPresets`). Game mode
+// `06` is left out: on this product id the game-mode push has the state in byte 3 (PN-OPPO-102),
+// and this app's push decoder reads byte 1, so a push would be shown as a wrong value.
 #[test]
 fn buds_row() {
     let m = model(BUDS);
     assert_eq!(m.noise, []);
     assert_eq!(m.eq_presets, []);
-    assert_eq!(ids(m), vec![0x06]);
+    assert_eq!(ids(m), Vec::<u8>::new());
 }
 
 // derived-private: PN-OPPO-65 (`statusQuery` "05 06"; `eqKind` 2, `eqPresets` 1/0, 2/1, 3/2),

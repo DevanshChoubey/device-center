@@ -137,3 +137,56 @@ async fn free2_equalizer_and_game_mode_are_not_written() {
         assert_eq!(h.transport.mismatches(), Vec::<String>::new());
     }
 }
+
+impl Script {
+    /// An Enco Buds (`062410`, reply `00 10 24 06`): no noise control, no preset of ours and no
+    /// switch, so the session asks for the battery only (derived-private: PN-OPPO-64; game mode is
+    /// left out, PN-OPPO-102).
+    fn enco_buds() -> Self {
+        Self::head("OPPO Enco Buds", [0x10, 0x24, 0x06]).push_step(step(
+            0x0106,
+            &[],
+            &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
+        ))
+    }
+}
+
+// A row with nothing to set: the read settles on the battery alone (no 0x010C, 0x010D or 0x010F
+// goes out), the settings show as not on the model, and a write is refused before any byte.
+#[tokio::test(start_paused = true)]
+async fn enco_buds_reads_the_battery_and_writes_nothing() {
+    let mut h = start(&Script::enco_buds().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Enco Buds"));
+    assert_eq!(brand_of(&s), Some(Brand::Oppo));
+    let o = oppo(&s);
+    assert!(matches!(
+        &o.noise_control,
+        Reading::Unsupported { reason } if reason == "not on Enco Buds"
+    ));
+    assert!(matches!(
+        &o.eq_preset,
+        Reading::Unsupported { reason } if reason == "not on Enco Buds"
+    ));
+    assert!(matches!(
+        &o.game_mode,
+        Reading::Unsupported { reason } if reason == "not on Enco Buds"
+    ));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    let (h, outcome, _) = write(
+        &Script::enco_buds(),
+        OppoSetting::Switch(Feature::GameMode, true),
+    )
+    .await;
+    assert!(
+        matches!(
+            &outcome,
+            Err(ApiError::NotSupported { .. } | ApiError::FeatureNotOnModel { .. })
+        ),
+        "{outcome:?}"
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

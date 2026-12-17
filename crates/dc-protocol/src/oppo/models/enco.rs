@@ -104,7 +104,8 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         ],
         bass_level: false,
     },
-    // PN-OPPO-64; owner line PN-OPPO-87.
+    // PN-OPPO-64; owner line PN-OPPO-87. Game mode `06` is left out: this model's game-mode push
+    // has the state in byte 3, which this app's push decoder does not read (PN-OPPO-102).
     OppoModel {
         product_id: 0x06_2410,
         name: "Enco Buds",
@@ -113,7 +114,7 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise: &[],
         noise_report: NoiseReport::Value,
         eq_presets: &[],
-        features: &[GameMode],
+        features: &[],
         bass_level: false,
     },
     // PN-OPPO-65; owner line PN-OPPO-88.

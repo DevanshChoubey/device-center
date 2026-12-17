@@ -334,7 +334,7 @@ pub static OFF: &[Off] = &[
     // owner also says the app shows it off.
     Off {
         models: &[
-            0x06_3810, 0x06_7010, 0x06_5C10, 0x06_2410, 0x06_4810, 0x06_8010, 0x06_2010, 0x06_6010,
+            0x06_3810, 0x06_7010, 0x06_5C10, 0x06_4810, 0x06_8010, 0x06_2010, 0x06_6010,
         ],
         what: Target::Switch(Feature::GameMode),
         reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
