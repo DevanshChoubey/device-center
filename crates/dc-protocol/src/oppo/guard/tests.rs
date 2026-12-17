@@ -395,7 +395,7 @@ fn added_writes_that_are_off() {
     for id in [BUDS_PRO_2, NORD_BUDS_3_PRO, NORD_BUDS_3] {
         assert!(off(id, &Request::SetEqPreset(3)), "{id:#x}");
     }
-    // Wear detection, 3D audio and low latency, as named.
+    // Wear detection as named; 3D audio is read only (spatial_audio_is_read_only_where_the_bitmap_picks_it).
     for id in [BUDS_3, BUDS_PRO_3, NORD_BUDS_3_PRO] {
         assert!(!off(id, &sw(Feature::InEarDetection)), "{id:#x}");
     }
