@@ -28,7 +28,7 @@ use dc_core::{Brand, Clock, DeviceClass, DeviceId, Timestamp};
 use tokio::runtime::Handle;
 use tokio::time::{Instant, sleep};
 
-use super::{NEEDS_TERMINAL, confirm, run_start_with, start_of};
+use super::{NEEDS_TERMINAL, confirm, outcome_line, run_start_with, start_of};
 use crate::args::Cli;
 use crate::pair::{Interrupt, Terminal};
 use clap::Parser as _;
@@ -277,4 +277,27 @@ async fn a_yes_sends_the_start_once() {
     let after = sent(&records);
     assert_eq!(after.len(), before.len() + 1, "{after:?}");
     assert_eq!(after.last().unwrap(), "aa 08 00 00 00 04 0c 01 00 01");
+}
+
+// The earbuds report no ringing state (derived-private: PN-OPPO-420: the reply is `8400 00` and
+// nothing more), and the realme Buds T200 Lite and T200x acknowledge the start and play no tone. So
+// an acknowledgement says only that: never that they ring (rule A1). The exit codes stay: 0 for an
+// acknowledgement, 3 for none.
+#[test]
+fn an_acknowledged_start_never_says_the_earbuds_ring() {
+    let (line, code) = outcome_line(WriteOutcome::Confirmed, "a1b2c3");
+    assert_eq!(
+        line,
+        "The earbuds acknowledged the start. They report no ringing state, so this cannot show \
+         whether they ring. Stop it with `dcx set a1b2c3 oppo find stop`."
+    );
+    assert_eq!(code, 0);
+    assert!(!line.contains("playing"), "{line}");
+    let (line, code) = outcome_line(WriteOutcome::NotConfirmed, "a1b2c3");
+    assert_eq!(
+        line,
+        "Not confirmed: the earbuds did not acknowledge it, so they may or may not be ringing. It \
+         is not sent again."
+    );
+    assert_eq!(code, crate::NOT_CONFIRMED);
 }

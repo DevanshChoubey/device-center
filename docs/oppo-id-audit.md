@@ -433,7 +433,8 @@ Task 8 (2026-12-17). Both earbuds play a tone until it is stopped.
   Stopping it asks nothing.
 - **What confirms it.** The earbuds' acknowledgement `8400` with status `00` (PN-OPPO-420, a capture): confirmed.
   Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and
-  never again, and there is no reading: the earbuds report no ringing state.
+  never again, and there is no reading: the earbuds report no ringing state. So `dcx` says the earbuds acknowledged
+  the start and that this cannot show whether they ring; it never says they play the tone.
 
 ## High-res audio and 3D audio
 

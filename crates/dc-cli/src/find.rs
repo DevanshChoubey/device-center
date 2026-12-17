@@ -90,22 +90,32 @@ pub(crate) fn start(app: &App, query: &str) -> Result<u8, Failure> {
         return Ok(DECLINED);
     };
     match crate::wait_for_write(app, &s, &ticket)? {
-        Ok(WriteOutcome::Confirmed) => {
-            crate::say(&format!(
-                "Confirmed: both earbuds are playing the tone. Stop it with `dcx set {} oppo find \
-                 stop`.",
-                s.id.short()
-            ))?;
-            Ok(0)
-        }
-        Ok(WriteOutcome::NotConfirmed) => {
-            crate::say(
-                "Not confirmed: the earbuds did not acknowledge it, so they may or may not be \
-                 ringing. It is not sent again.",
-            )?;
-            Ok(NOT_CONFIRMED)
+        Ok(outcome) => {
+            let (line, code) = outcome_line(outcome, &s.id.short());
+            crate::say(&line)?;
+            Ok(code)
         }
         Err(e) => Err(Failure::new(1, crate::api_error(&s, &e))),
+    }
+}
+
+/// What `dcx` says once the start is answered, and its exit code. The earbuds report no ringing
+/// state, so an acknowledgement is all that is known: never that they ring (rule A1).
+fn outcome_line(outcome: WriteOutcome, short_id: &str) -> (String, u8) {
+    match outcome {
+        WriteOutcome::Confirmed => (
+            format!(
+                "The earbuds acknowledged the start. They report no ringing state, so this cannot \
+                 show whether they ring. Stop it with `dcx set {short_id} oppo find stop`."
+            ),
+            0,
+        ),
+        WriteOutcome::NotConfirmed => (
+            "Not confirmed: the earbuds did not acknowledge it, so they may or may not be ringing. \
+             It is not sent again."
+                .to_owned(),
+            NOT_CONFIRMED,
+        ),
     }
 }
 
