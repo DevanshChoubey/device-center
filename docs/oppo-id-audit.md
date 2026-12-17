@@ -5,8 +5,8 @@ Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
 **Result.** Thirteen commands are sent and seven switches changed, all with a second source. Two switches, every
-setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the five added OnePlus rows
-(section below) are read but not changed. Seventeen commands or ranges are never sent, and anything
+setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, and parts of the added OnePlus rows
+(sections below) are read but not changed. Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
 
 ## Sources
@@ -89,6 +89,11 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Equalizer, Nord Buds 3 and Nord Buds 3 Pro | Their preset ids are 3 to 5 (PN-OPPO-3, PN-OPPO-4); the guard sends `0406` ids 0 to 3 only |
 | Game mode `06`, Nord Buds 3 and Nord Buds 3 Pro | Whether these earbuds use `06` or `28` is inferred, not sourced (PN-OPPO-18) |
 | Equalizer, in-ear detection `04` and game mode `06`, Buds Pro 2 | Its owner confirmation names only noise control among its settings, and says low latency does not work yet (PN-OPPO-10) |
+| Dynamic bass `1D`, Buds Ace, Buds Pro 4, Buds Pro 2R, BulletsWireless Z2 ANC, Bullets Wireless Z3, Nord Buds 2 | No owner confirmation names bass boost (PN-OPPO-72 to PN-OPPO-81) |
+| Game mode `06`, Buds Ace, Buds Clip, Buds Pro 2R, Nord Buds 2, Nord Buds 2r, Nord Buds 3r | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18); the Buds Pro 2R's owner also says low latency does not work yet (PN-OPPO-75) |
+| Noise control and in-ear detection `04`, Buds Pro 2R | Its owner confirmation names neither (PN-OPPO-75) |
+| Equalizer, Buds Ace | Its owner confirmation names noise control and low latency only (PN-OPPO-72) |
+| 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
 
 ## Where the app differs from BudsLink
 
@@ -194,6 +199,47 @@ passes the guard. One guard change: an `OFF` row can now name the equalizer alon
 - **Left out on all five:** hearing profile `0B`, personalised noise cancelling `0C`, zen mode `0F`, sound record `13`,
   smart volume `1C`, gestures, the hold's noise cycle, the level Smart chose, custom EQ, the bass level, codecs, the
   dual connection device list, find my earbuds.
+
+## More OnePlus rows (derived-private)
+
+The ten other confirmed OnePlus models that no table had, by the same method and mapping as the section above. Facts
+cited by key (PN-OPPO-49 to PN-OPPO-58 for the model data, PN-OPPO-72 to PN-OPPO-81 for the owner lines; the keys
+are listed in the owner's private notes, outside the repo). Read 2026-12-17. Rows in
+`crates/dc-protocol/src/oppo/models/oneplus.rs` (`ONEPLUS_MODELS`), tests beside them. No command, switch or payload
+rule is added. One guard change: an `OFF` row can now name noise control alone (`Target::NoiseControl`), for the
+Buds Pro 2R.
+
+| Model | Id | Facts used | Changes | Reads only |
+| :--- | :--- | :--- | :--- | :--- |
+| Buds Ace | `062814` | PN-OPPO-49, owner line PN-OPPO-72 | noise control | equalizer, `06`, `1D` |
+| Buds Clip | `06E410` | PN-OPPO-50, owner line PN-OPPO-73 | equalizer, `04`, `1B` | `06`, `11`, `18` |
+| Buds Pro 4 | `067814` | PN-OPPO-51, owner line PN-OPPO-74 | noise control, equalizer, `04` | `11`, `18`, `1B`, `1D` |
+| Buds Pro 2R | `063414` | PN-OPPO-52, owner line PN-OPPO-75 | equalizer | noise control, `04`, `06`, `11`, `18`, `1D` |
+| Buds Z2 | `061014` | PN-OPPO-53, owner line PN-OPPO-76 | noise control, `04` | (none) |
+| BulletsWireless Z2 ANC | `050C14` | PN-OPPO-54, owner line PN-OPPO-77 | noise control, equalizer | `1D` |
+| Bullets Wireless Z3 | `051014` | PN-OPPO-55, owner line PN-OPPO-78 | equalizer, `1B` | `1D` |
+| Nord Buds 2 | `062414` | PN-OPPO-56, owner line PN-OPPO-79 | noise control, equalizer | `06`, `1D` |
+| Nord Buds 2r | `062C14` | PN-OPPO-57, owner line PN-OPPO-80 | equalizer | `06` |
+| Nord Buds 3r | `065854` | PN-OPPO-58, owner line PN-OPPO-81 | equalizer, `1B` | `06`, `11` |
+
+- **Noise control.** The Buds Pro 4 and Buds Pro 2R have the Nord Buds 4 tree. The Buds Ace, BulletsWireless Z2 ANC
+  and Nord Buds 2 have the Nord Buds 3's flat tree. The Buds Z2 has a flat tree of levels: Off `01`, Transparency
+  `02`, Light (our low) `04`, Deep (our high) `08`, each reported as its own bit (PN-OPPO-53, PN-OPPO-97,
+  PN-OPPO-13). The Buds Clip, Bullets Wireless Z3, Nord Buds 2r and 3r have no noise control. The Buds Pro 4's
+  Adaptive mode is left out: its report children are modes 11 to 13, which no mode of ours names (PN-OPPO-97).
+- **Equalizer.** Balanced, Clear Vocals (`Vocal`) and Bass map as before; Bold (13), mode 30, mode 34 and the Buds
+  Clip's firmware-gated slot 1 read as an unknown preset (PN-OPPO-95). Every id written is 0 to 3. The Buds Z2 has
+  `eqKind` null, so the source shows no built-in presets (PN-OPPO-96); its row lists none.
+- **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18). It is left out of the
+  Buds Pro 4 (game sound). The Buds Z2's owner names low latency, but its entry has no `06`, so the row has none.
+- **3D audio `1B`** is written on the Buds Clip, Bullets Wireless Z3 and Nord Buds 3r (no `spatialModes`). The Buds
+  Pro 4 has `spatialModes`, so it may take `0x0422` instead (PN-OPPO-98); read only there.
+- **Wear detection.** The Nord Buds 2's owner line names it, but its entry has no `04` (PN-OPPO-56), so the row has
+  none.
+- **Batteries:** left, right and case on all ten. The two Bullets models are neckbands, but the source marks a
+  neckband by `oneButton` alone and neither entry has it (PN-OPPO-100); a reply with one entry leaves the other parts
+  not reported.
+- **Left out on all ten:** as on the five above, and the ids `16`, `1E`, `27`, `28`, `32`, `37`, `3A`, `3B`.
 
 ## Never sent
 

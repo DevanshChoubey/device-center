@@ -17,7 +17,7 @@ use super::{NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoM
 /// Nord Buds 3: a flat tree, noise reduction slot 0, Off slot 1, Transparency slot 2, no levels and
 /// no report children, so a report is the mode's own bit (PN-OPPO-4, PN-OPPO-13). Buds 4's Off bit
 /// turns noise cancelling on here (PN-OPPO-14).
-const NOISE_FLAT: [NoiseBytes; 3] = [
+pub(super) const NOISE_FLAT: [NoiseBytes; 3] = [
     NoiseBytes {
         mode: NoiseMode::NoiseCancelling { level: None },
         set: &[0x01],

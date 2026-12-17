@@ -282,6 +282,53 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::GameMode),
         reason: "game mode is reported not to work on the Buds Pro 2 yet, so this app only reads it",
     },
+    // derived-private: PN-OPPO-72 to PN-OPPO-81 (no owner line names bass boost).
+    Off {
+        models: &[
+            0x06_2814, 0x06_7814, 0x06_3414, 0x05_0C14, 0x05_1014, 0x06_2414,
+        ],
+        what: Target::Switch(Feature::DynamicBass),
+        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-75: the Buds Pro 2R's owner line names neither noise control nor
+    // wear detection, and says low latency does not work yet.
+    Off {
+        models: &[0x06_3414],
+        what: Target::NoiseControl,
+        reason: "nothing shows noise control working on the Buds Pro 2R, so this app only reads it",
+    },
+    Off {
+        models: &[0x06_3414],
+        what: Target::Switch(Feature::InEarDetection),
+        reason: "nothing shows in-ear detection working on the Buds Pro 2R, so this app only reads it",
+    },
+    Off {
+        models: &[0x06_3414],
+        what: Target::Switch(Feature::GameMode),
+        reason: "game mode is reported not to work on the Buds Pro 2R yet, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-18: game mode is `06` or `28` by a bitmap this app does not read;
+    // these entries have no game-sound flag, so `06` is only inferred (PN-OPPO-49, PN-OPPO-50,
+    // PN-OPPO-56, PN-OPPO-57, PN-OPPO-58).
+    Off {
+        models: &[0x06_2814, 0x06_E410, 0x06_2414, 0x06_2C14, 0x06_5854],
+        what: Target::Switch(Feature::GameMode),
+        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-72: the Buds Ace's owner line names noise control and low latency
+    // only.
+    Off {
+        models: &[0x06_2814],
+        what: Target::Equalizer,
+        reason: "nothing shows the equalizer working on the Buds Ace, so this app only reads it",
+    },
+    // derived-private: PN-OPPO-51 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
+    // on this model, which this app does not send.
+    Off {
+        models: &[0x06_7814],
+        what: Target::Switch(Feature::SpatialAudio),
+        reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
+    },
     Off {
         models: &[],
         what: Target::Switch(Feature::HighRes),

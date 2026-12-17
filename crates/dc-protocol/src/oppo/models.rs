@@ -16,8 +16,10 @@
 use dc_core::Brand;
 
 mod added;
+mod oneplus;
 
 pub use added::ADDED_MODELS;
+pub use oneplus::ONEPLUS_MODELS;
 
 /// What an OPPO-family device that has not told us its model is called (plan call 1).
 pub const FAMILY_LABEL: &str = "OPPO, OnePlus or Realme earbuds";
@@ -547,12 +549,13 @@ pub const NORD4_MODELS: [OppoModel; 2] = [
     },
 ];
 
-/// Every model: BudsLink's, then the two Nord Buds 4 rows, then [`ADDED_MODELS`].
+/// Every model: BudsLink's, then the two Nord Buds 4 rows, then [`ADDED_MODELS`] and [`ONEPLUS_MODELS`].
 pub fn all_models() -> impl Iterator<Item = &'static OppoModel> {
     OPPO_MODELS
         .iter()
         .chain(NORD4_MODELS.iter())
         .chain(ADDED_MODELS.iter())
+        .chain(ONEPLUS_MODELS.iter())
 }
 
 /// The model with this product id.
@@ -611,6 +614,24 @@ mod tests {
         ];
         assert_eq!(ADDED_MODELS.len(), added.len());
         for (id, brand, name) in added {
+            let m = model(id);
+            assert_eq!((m.brand, m.name), (brand, name));
+        }
+        // derived-private: PN-OPPO-49 to PN-OPPO-58: `id` and `name` of each entry.
+        let oneplus = [
+            (0x06_2814, Brand::OnePlus, "Buds Ace"),
+            (0x06_E410, Brand::OnePlus, "Buds Clip"),
+            (0x06_7814, Brand::OnePlus, "Buds Pro 4"),
+            (0x06_3414, Brand::OnePlus, "Buds Pro 2R"),
+            (0x06_1014, Brand::OnePlus, "Buds Z2"),
+            (0x05_0C14, Brand::OnePlus, "BulletsWireless Z2 ANC"),
+            (0x05_1014, Brand::OnePlus, "Bullets Wireless Z3"),
+            (0x06_2414, Brand::OnePlus, "Nord Buds 2"),
+            (0x06_2C14, Brand::OnePlus, "Nord Buds 2r"),
+            (0x06_5854, Brand::OnePlus, "Nord Buds 3r"),
+        ];
+        assert_eq!(ONEPLUS_MODELS.len(), oneplus.len());
+        for (id, brand, name) in oneplus {
             let m = model(id);
             assert_eq!((m.brand, m.name), (brand, name));
         }

@@ -412,3 +412,71 @@ fn added_writes_that_are_off() {
     let nord4_pro = crate::oppo::models::model_by_product_id(0x06_6814).unwrap();
     assert!(write_off(nord4_pro, &sw(Feature::DynamicBass)).is_none());
 }
+
+/// For each model: may noise control be written, may the equalizer, and which switches.
+type Writes = (u32, bool, bool, &'static [Feature]);
+
+/// Checks every write a row can make against `want`, and that its reads and writes encode.
+#[track_caller]
+fn assert_writes(want: &[Writes]) {
+    for (id, noise, eq, switches) in want {
+        let m = crate::oppo::models::model_by_product_id(*id).unwrap();
+        assert!(Request::FeatureSwitches(m.features).encode(1).is_ok());
+        for n in m.noise {
+            assert!(Request::SetNoiseControl(n.set).encode(1).is_ok(), "{n:?}");
+            let off = write_off(m, &Request::SetNoiseControl(n.set)).is_some();
+            assert_eq!(off, !noise, "{} noise", m.name);
+        }
+        for (_, preset) in m.eq_presets {
+            let r = Request::SetEqPreset(*preset);
+            assert_eq!(write_off(m, &r).is_some(), !eq, "{} eq {preset}", m.name);
+            // What is written also passes the encoder.
+            assert!(!eq || r.encode(1).is_ok(), "{} eq {preset}", m.name);
+        }
+        for f in m.features {
+            let r = Request::SetFeatureSwitch(*f, true);
+            let writable = switches.contains(f);
+            assert_eq!(write_off(m, &r).is_none(), writable, "{} {f:?}", m.name);
+            assert!(!writable || r.encode(1).is_ok(), "{} {f:?}", m.name);
+        }
+        // Nothing is written that the row does not have.
+        assert!(switches.iter().all(|f| m.has(*f)), "{}", m.name);
+    }
+}
+
+// The Tiers ruling for the remaining confirmed OnePlus rows: a write is on only where the owner
+// line names it (derived-private: PN-OPPO-72 to PN-OPPO-81) and the command or switch is already on
+// `SENT` / `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a
+// bitmap this app does not read, PN-OPPO-18); bass boost `1D` (no line names it); 3D audio on the
+// Buds Pro 4 (`spatialModes`, so it may go through `0x0422`, PN-OPPO-51, PN-OPPO-98); the Buds Pro
+// 2R's noise control and wear detection (its line names neither); the equalizer of the Buds Ace
+// (not named); high-res audio and dual connection on every model.
+#[test]
+fn oneplus_writes_that_are_off() {
+    use Feature::{InEarDetection as Wear, SpatialAudio as Spatial};
+    assert_writes(&[
+        (0x06_2814, true, false, &[]),
+        (0x06_E410, false, true, &[Wear, Spatial]),
+        (0x06_7814, true, true, &[Wear]),
+        (0x06_3414, false, true, &[]),
+        (0x06_1014, true, false, &[Wear]),
+        (0x05_0C14, true, true, &[]),
+        (0x05_1014, false, true, &[Spatial]),
+        (0x06_2414, true, true, &[]),
+        (0x06_2C14, false, true, &[]),
+        (0x06_5854, false, true, &[Spatial]),
+    ]);
+    // The new rows add no command, switch or payload rule: Buds Z2 Deep is slot 3 -> 0404 [01 01
+    // 08] (PN-OPPO-12, PN-OPPO-53), and the Bullets Z2 ANC's Vocal is 0406 [03] (PN-OPPO-16).
+    let frame = |r: Request| r.encode(1).unwrap();
+    assert_eq!(
+        frame(Request::SetNoiseControl(&[0x08])),
+        [
+            0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x01, 0x03, 0x00, 0x01, 0x01, 0x08
+        ]
+    );
+    assert_eq!(
+        frame(Request::SetEqPreset(0x03)),
+        [0xaa, 0x08, 0x00, 0x00, 0x06, 0x04, 0x01, 0x01, 0x00, 0x03]
+    );
+}
