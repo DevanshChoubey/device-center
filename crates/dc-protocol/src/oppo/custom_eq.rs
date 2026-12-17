@@ -18,6 +18,8 @@
 //! A curve is device state: what the list read on the link says, never a default. This app only
 //! reads it; no change is sent (`docs/oppo-id-audit.md`, "Custom equalizer").
 
+use std::fmt;
+
 use super::messages::MessageError;
 
 /// One band of a custom curve.
@@ -29,8 +31,8 @@ pub struct CustomBand {
     pub gain: i8,
 }
 
-/// One custom preset the earbuds keep.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+/// One custom preset the earbuds keep. Its name is the user's own words, so `Debug` prints none.
+#[derive(Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CustomPreset {
     /// The preset's id: the equalizer id the earbuds report while it is selected.
     pub id: u8,
@@ -44,6 +46,20 @@ pub struct CustomPreset {
     pub max: i8,
     /// The bands, in the earbuds' order.
     pub bands: Vec<CustomBand>,
+}
+
+/// No name: it is personal data, as a host's name is (rule D7).
+impl fmt::Debug for CustomPreset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CustomPreset")
+            .field("id", &self.id)
+            .field("name", &"<redacted>")
+            .field("selected", &self.selected)
+            .field("min", &self.min)
+            .field("max", &self.max)
+            .field("bands", &self.bands)
+            .finish()
+    }
 }
 
 const fn signed(byte: u8) -> i8 {

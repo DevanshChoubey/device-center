@@ -165,3 +165,17 @@ fn bytes_after_the_last_preset_are_invalid() {
         })
     );
 }
+
+// A preset's name is the user's own words, personal data as a host's name is (rule D7): `Debug`
+// prints no name, as `Host`'s does, and every other field as it is.
+#[test]
+fn debug_prints_no_preset_name() {
+    let shown = format!("{:?}", custom1());
+    assert!(!shown.contains("Custom1"), "{shown}");
+    assert!(shown.contains("name: \"<redacted>\""), "{shown}");
+    for field in ["id: 4", "selected: true", "min: -6", "max: 6", "hz: 16000"] {
+        assert!(shown.contains(field), "{field} in {shown}");
+    }
+    let pretty = format!("{:#?}", custom1());
+    assert!(!pretty.contains("Custom1"), "{pretty}");
+}
