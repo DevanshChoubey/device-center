@@ -17,7 +17,7 @@ fn oppo(s: &DeviceSnapshot) -> &crate::oppo::OppoReadings {
 }
 
 /// The ids we ask for, in `statusQuery` order.
-const NORD3_IDS: [u8; 4] = [0x11, 0x06, 0x1b, 0x1d];
+pub(super) const NORD3_IDS: [u8; 4] = [0x11, 0x06, 0x1b, 0x1d];
 
 impl Script {
     /// A Nord Buds 3 (`065014`, reply `00 14 50 06`): Off (bit 1, `02`), preset id 3 (Balanced),

@@ -189,3 +189,109 @@ async fn a_pushed_list_is_shown_live() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+fn set_at(command: u16, payload: &[u8], ack: &[u8], at: u64) -> Step {
+    let mut s = step(command, payload, ack);
+    s.at = Some(at);
+    s
+}
+
+async fn write(
+    script: &Script,
+    setting: crate::oppo::OppoSetting,
+) -> (Harness, Result<WriteOutcome, ApiError>, DeviceSnapshot) {
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let outcome = h.set(Setting::Oppo(setting)).await.await.unwrap();
+    let s = h.state.borrow().clone();
+    (h, outcome, s)
+}
+
+// Dual connection off on the Nord Buds 3, whose owner line names it (derived-private: PN-OPPO-9),
+// on a link whose bitmap lists switch changes (bit 7) and the list (bit 29): `0403 [11 00]` once
+// (realme-buds-control protocol.py L45, L80), the switch read gives the new value, then the list
+// is read again, since the earbuds may have dropped a device. The list's answer is synthetic.
+#[tokio::test(start_paused = true)]
+async fn dual_connection_is_switched_and_the_list_read_again() {
+    use super::nord3::NORD3_IDS;
+    use dc_protocol::oppo::models::Feature;
+    let off: Vec<(u8, u8)> = NORD3_IDS
+        .iter()
+        .map(|id| (*id, u8::from(*id != 0x11)))
+        .collect();
+    // After the switch: "Desk Laptop" only, not connected.
+    let mut after = HOSTS_LIST;
+    after[9] = 0x00;
+    let script = nord3_with(&AIR7_PRO_BITMAP)
+        .push_step(set_at(0x0403, &[0x11, 0x00], &[0], 1000))
+        .push_step(step(
+            0x010D,
+            &feature_request(&NORD3_IDS),
+            &feature_reply(&off),
+        ))
+        .push_step(step(0x0112, &[], &after));
+    let (h, outcome, _) = write(
+        &script,
+        crate::oppo::OppoSetting::Switch(Feature::DualConnection, false),
+    )
+    .await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        oppo(&s).dual_connection,
+        confirmed(false, snapshot_at(1030))
+    );
+    let mut want = desk_laptop();
+    want[0].state = HostState::NotConnected;
+    let mut h = h;
+    let s = h
+        .until("the list read again", |s| {
+            matches!(&oppo(s).hosts, Reading::Value { value, .. }
+                if value.first().is_some_and(|d| d.state == HostState::NotConnected))
+        })
+        .await;
+    assert_eq!(
+        oppo(&s).hosts,
+        Reading::Value {
+            value: want,
+            freshness: snapshot_at(1050)
+        }
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Where the switch may not be changed, nothing is sent: a bitmap without switch changes (bit 7
+// clear), no bitmap, and a row whose owner line does not name it (the Buds 4, PN-OPPO-257). The
+// earbuds' refusal (status `01`, captured for switches) is not retried and
+// the list is not read again.
+#[tokio::test(start_paused = true)]
+async fn dual_connection_is_refused_before_any_byte_where_it_may_not_change() {
+    use dc_protocol::oppo::guard::{CAPS_NOT_READ, DUAL_NOT_NAMED, NO_SWITCH_SET};
+    use dc_protocol::oppo::models::Feature;
+    let off = crate::oppo::OppoSetting::Switch(Feature::DualConnection, false);
+    let mut no_bit7 = AIR7_PRO_BITMAP;
+    no_bit7[1] &= !0x80;
+    for (script, reason) in [
+        (nord3_with(&no_bit7), NO_SWITCH_SET),
+        (Script::nord3(), CAPS_NOT_READ),
+        (Script::buds4(), DUAL_NOT_NAMED),
+    ] {
+        let (h, outcome, _) = write(&script, off).await;
+        assert!(
+            matches!(&outcome, Err(ApiError::NotSupported { reason: r }) if *r == reason),
+            "{outcome:?}"
+        );
+        h.at(9000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+    let script = nord3_with(&AIR7_PRO_BITMAP).push_step(set_at(0x0403, &[0x11, 0x00], &[1], 1000));
+    let (h, outcome, _) = write(&script, off).await;
+    assert!(
+        matches!(&outcome, Err(ApiError::Refused { reason }) if reason.contains("do not have")),
+        "{outcome:?}"
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

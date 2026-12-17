@@ -291,6 +291,25 @@ pub static HEARING_WRITES: &[u32] = &[
     0x06_3012, 0x06_4C12, 0x06_6C12,
 ];
 
+/// The confirmed rows whose owner line names dual connection, and only those, change switch `11`
+/// (the Tiers ruling, Task 8; owner ruling 3 of 2026-11-30: an ordinary setting, with no prompt).
+/// The bitmap read on the link must also list switch changes (bit 7; [`super::write_off_on_link`]).
+pub static DUAL_WRITES: &[u32] = &[
+    // OnePlus: Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Buds Pro 4, Nord Buds 3r,
+    // Nord Buds 4, Nord Buds 4 Pro (derived-private: PN-OPPO-6 to PN-OPPO-9, PN-OPPO-73,
+    // PN-OPPO-74, PN-OPPO-81, PN-OPPO-255, PN-OPPO-256).
+    0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_E410, 0x06_7814, 0x06_5854, 0x06_7014,
+    0x06_6814,
+    // OPPO: Enco Air3 Pro, Air5, Air5 Pro, Buds3 Pro, Free2, X4 (PN-OPPO-84 to PN-OPPO-86,
+    // PN-OPPO-90, PN-OPPO-91, PN-OPPO-93).
+    0x06_5C10, 0x06_D810, 0x06_C410, 0x06_A850, 0x06_2010, 0x06_EC10,
+    // realme: Buds Air6 Pro, Air8 Pro, T200, T200x, T310, T500 Pro, Wireless 3 `050812`, Air 7,
+    // Air 7 Pro, Air 8 (PN-OPPO-129, PN-OPPO-130, PN-OPPO-135, PN-OPPO-136, PN-OPPO-139,
+    // PN-OPPO-141, PN-OPPO-148, PN-OPPO-252 to PN-OPPO-254).
+    0x06_3012, 0x06_6C12, 0x06_5452, 0x06_5852, 0x06_3C12, 0x06_6452, 0x05_0812, 0x06_4812,
+    0x06_4C12, 0x06_6812,
+];
+
 /// What must never be sent.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(
@@ -572,11 +591,6 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::HighRes),
         reason: "changing high-res audio drops the connection or is refused by the earbuds; use the maker's app",
     },
-    Off {
-        models: &[],
-        what: Target::Switch(Feature::DualConnection),
-        reason: "changing dual connection can disconnect your other device; use the maker's app",
-    },
 ];
 
 /// The switches that are read only unless the command bitmap read on the link settles them
@@ -597,6 +611,14 @@ pub static BY_LINK: &[ByLink] = &[
         ],
         feature: Feature::GameMode,
         reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+    },
+    // Dual connection `11` on the rows of `DUAL_WRITES` (Task 8): changed by `dcx` on a link whose
+    // bitmap lists switch changes (bit 7), the early branch of `write_off_on_link`. With no link at
+    // hand (the app's page) it stays read only, with the reason the app shows.
+    ByLink {
+        models: DUAL_WRITES,
+        feature: Feature::DualConnection,
+        reason: "changing dual connection can disconnect your other device; use the maker's app",
     },
     // 3D audio `1B` on the confirmed rows whose owner line names it (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9,
     // PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86): on a OnePlus or OPPO model the

@@ -1841,6 +1841,41 @@ fn dc_set_oppo_hearing_profile_is_refused_where_the_model_lacks_it() {
     assert!(!text.contains("Confirmed"), "{text}");
 }
 
+// Dual connection off on the Air 7, whose owner line names it (derived-private: PN-OPPO-252), on a
+// link whose bitmap lists switch changes (bit 7 of the Air7 Pro's capture): `0403 [11 00]` at 1 s
+// (realme-buds-control protocol.py L45, L80), acknowledged, the switch read gives `11` off, then the
+// dual connection list is read again. The answers are synthetic.
+#[test]
+fn dc_set_oppo_dual_connection_is_confirmed_by_the_switch_read() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "dual.txt",
+        &format!(
+            "{}1000 out aa 09 00 00 03 04 0c 02 00 11 00\n\
+             1010 in aa 08 00 00 03 84 0c 01 00 00\n\
+             1020 out aa 11 00 00 0d 01 0d 0a 00 09 04 06 11 1a 09 1b 18 1d 08\n\
+             1030 in aa 1b 00 00 0d 81 0d 14 00 00 09 04 01 06 00 11 00 1a 01 09 01 1b 01 18 01 1d 01 \
+             08 01\n\
+             1040 out aa 07 00 00 12 01 0e 00 00\n\
+             1050 in aa 1e 00 00 12 81 0e 17 00 00 01 21 00 00 00 00 02 0e 00 01 0b 44 65 73 6b 20 4c \
+             61 70 74 6f 70\n",
+            air7_with_bitmap()
+        ),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "dual-connection",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
 #[test]
 fn dc_set_oppo_gesture_is_confirmed_by_the_table() {
     let env = Env::new();

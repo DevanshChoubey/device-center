@@ -893,10 +893,16 @@ fn the_bitmap_opens_nothing_else() {
     let open = [caps(&[]), caps(&[7, 43]), caps(&[7, 41, 43, 47, 49])];
     for m in crate::oppo::models::all_models() {
         for r in every_change(m) {
+            // Dual connection (Task 8) needs bit 7, as the hearing profile does: see
+            // `dual_connection_needs_switch_changes_in_the_bitmap`.
             let gated = matches!(
                 r,
                 Request::SetFeatureSwitch(Feature::GameMode, _)
                     if GAME_BY_LINK.contains(&m.product_id)
+            ) || matches!(
+                r,
+                Request::SetFeatureSwitch(Feature::DualConnection, _)
+                    if DUAL_WRITES.contains(&m.product_id)
             ) || matches!(
                 r,
                 Request::SetFeatureSwitch(Feature::SpatialAudio, _)
@@ -1201,4 +1207,114 @@ fn the_hearing_profile_needs_switch_changes_in_the_bitmap() {
     // The other switches of the row keep their own gates (in-ear detection: none).
     let in_ear = Request::SetFeatureSwitch(Feature::InEarDetection, true);
     assert_eq!(write_off_on_link(buds3, &in_ear, None), None);
+}
+
+/// The confirmed rows with switch `11` whose owner line names dual connection (derived-private:
+/// `OnePlus` Buds 3 PN-OPPO-6, Buds Pro 3 PN-OPPO-7, Nord Buds 3 Pro PN-OPPO-8, Nord Buds 3
+/// PN-OPPO-9, Buds Clip PN-OPPO-73, Buds Pro 4 PN-OPPO-74, Nord Buds 3r PN-OPPO-81, Nord Buds 4
+/// PN-OPPO-255, Nord Buds 4 Pro PN-OPPO-256; OPPO Enco Air3 Pro PN-OPPO-84, Air5 PN-OPPO-85, Air5 Pro
+/// PN-OPPO-86, Buds3 Pro PN-OPPO-90, Free2 PN-OPPO-91, X4 PN-OPPO-93; realme Buds Air6 Pro
+/// PN-OPPO-129, Air8 Pro PN-OPPO-130, T200 PN-OPPO-135, T200x PN-OPPO-136, T310 PN-OPPO-139, T500 Pro
+/// PN-OPPO-141, Wireless 3 `050812` PN-OPPO-148, Air 7 PN-OPPO-252, Air 7 Pro PN-OPPO-253, Air 8
+/// PN-OPPO-254). The Air6's line names it too (PN-OPPO-128), but its row has no switch `11`.
+const DUAL_NAMED: [u32; 25] = [
+    0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_E410, 0x06_7814, 0x06_5854, 0x06_7014,
+    0x06_6814, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_A850, 0x06_2010, 0x06_EC10, 0x06_3012,
+    0x06_6C12, 0x06_5452, 0x06_5852, 0x06_3C12, 0x06_6452, 0x05_0812, 0x06_4812, 0x06_4C12,
+    0x06_6812,
+];
+
+// The Tiers ruling for dual connection (Task 8): written only on a confirmed row whose owner line
+// names it, on a link whose bitmap lists switch changes; another confirmed row with the switch reads
+// it (the Buds 4's line names no feature, PN-OPPO-257; the Buds Pro 2, Buds Pro 2R, Enco Free3,
+// Buds Air 5 Pro, Clip, T200 Lite and T500 lines do not name it, PN-OPPO-10, PN-OPPO-75,
+// PN-OPPO-92, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137, PN-OPPO-140), and an unconfirmed row reads it
+// too. Owner ruling 3 (2026-11-30): an ordinary setting, with no prompt. With no link at hand (the
+// app's page) it stays read only on every model: the named rows are a `BY_LINK` row, so the app's
+// read-only line does not move.
+#[test]
+fn dual_connection_is_written_only_where_an_owner_line_names_it() {
+    let mut written = Vec::new();
+    let link = caps(&[7]);
+    for m in crate::oppo::models::all_models() {
+        if !m.has(Feature::DualConnection) {
+            continue;
+        }
+        for on in [true, false] {
+            let r = Request::SetFeatureSwitch(Feature::DualConnection, on);
+            assert!(write_off(m, &r).is_some(), "{}", m.name);
+            let off = write_off_on_link(m, &r, Some(&link));
+            if m.is_unconfirmed() {
+                assert_eq!(off, Some(NOT_CONFIRMED), "{}", m.name);
+            } else if DUAL_NAMED.contains(&m.product_id) {
+                assert_eq!(off, None, "{}", m.name);
+                if on {
+                    written.push(m.product_id);
+                }
+            } else {
+                assert_eq!(off, Some(DUAL_NOT_NAMED), "{}", m.name);
+            }
+        }
+    }
+    written.sort_unstable();
+    let mut named = DUAL_NAMED.to_vec();
+    named.sort_unstable();
+    // Every named row has the switch: none is lost to a row without it.
+    assert_eq!(written, named);
+    for id in [
+        0x06_5414, 0x06_2014, 0x06_6010, 0x06_1C12, 0x06_5052, 0x06_7052,
+    ] {
+        let m = by_id(id);
+        let r = Request::SetFeatureSwitch(Feature::DualConnection, true);
+        assert_eq!(
+            write_off_on_link(m, &r, Some(&link)),
+            Some(DUAL_NOT_NAMED),
+            "{}",
+            m.name
+        );
+    }
+}
+
+// Like the hearing profile, the switch change `0x0403` needs bit 7 in the bitmap read on the link
+// (derived-private: PN-OPPO-369; rbc L109): no bitmap, or one that does not list it, refuses.
+#[test]
+fn dual_connection_needs_switch_changes_in_the_bitmap() {
+    let buds3 = by_id(0x06_3C14);
+    for on in [true, false] {
+        let r = Request::SetFeatureSwitch(Feature::DualConnection, on);
+        assert_eq!(write_off_on_link(buds3, &r, None), Some(CAPS_NOT_READ));
+        let status_only = crate::oppo::bitmap::Capabilities::from_reply(&[0x00]).unwrap();
+        assert_eq!(
+            write_off_on_link(buds3, &r, Some(&status_only)),
+            Some(CAPS_NOT_READ)
+        );
+        assert_eq!(
+            write_off_on_link(buds3, &r, Some(&caps(&[3, 29]))),
+            Some(NO_SWITCH_SET)
+        );
+        assert_eq!(write_off_on_link(buds3, &r, Some(&caps(&[7]))), None);
+        // `0403 11 <00|01>` (rbc L45, L80).
+        assert_eq!(
+            r.encode(1).unwrap(),
+            [
+                0xaa,
+                0x09,
+                0x00,
+                0x00,
+                0x03,
+                0x04,
+                0x01,
+                0x02,
+                0x00,
+                0x11,
+                u8::from(on)
+            ]
+        );
+    }
+    let buds4 = by_id(0x06_5414);
+    let on = Request::SetFeatureSwitch(Feature::DualConnection, true);
+    assert_eq!(
+        write_off_on_link(buds4, &on, Some(&caps(&[7]))),
+        Some(DUAL_NOT_NAMED)
+    );
 }

@@ -118,7 +118,7 @@ Tests check the decoder against two captured answers: Buds Air 7 Pro (hakimifr/r
 
 ## Changed only where the link's bitmap settles it
 
-Since 2026-12-17 (controller rulings of that day), two switches of some confirmed rows are changed only on a link
+Since 2026-12-17 (controller rulings of that day), three switches of some confirmed rows are changed only on a link
 whose command bitmap was read (section "Command bitmap") and settles which way the earbuds take them
 (`BY_LINK` in `oppo/guard/lists.rs`, `guard::write_off_on_link`). The session keeps that link's bitmap and checks it
 before any byte; `dcx set` gets the reason. The app's page has no link state, so it keeps showing these switches read
@@ -127,6 +127,7 @@ only, with the same wording as before (no interface or mock change).
 | Switch | Rows | Changed when the link's bitmap has | Refused, before any byte, with |
 | :--- | :--- | :--- | :--- |
 | Game mode `06` | `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01, T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`. Each owner line names low latency (PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148; the T01's works on Windows, not on Android) | bit 7 (`0403`), and neither bit 49 nor bit 41 | "the earbuds' capabilities are not read yet" (no bitmap); "the earbuds do not list switch changes" (bit 7 clear); "the earbuds' capability bit is disputed" (bit 41 or 49 set) |
+| Dual connection `11` (Task 8) | `OnePlus` Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Buds Pro 4, Nord Buds 3r, Nord Buds 4, Nord Buds 4 Pro; OPPO Enco Air3 Pro, Air5, Air5 Pro, Buds3 Pro, Free2, X4; realme Buds Air6 Pro, Air8 Pro, T200, T200x, T310, T500 Pro, Wireless 3 `050812`, Air 7, Air 7 Pro, Air 8 (`DUAL_WRITES`). Each owner line names dual connection (PN-OPPO-6 to PN-OPPO-9, PN-OPPO-73, PN-OPPO-74, PN-OPPO-81, PN-OPPO-255, PN-OPPO-256, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-90, PN-OPPO-91, PN-OPPO-93, PN-OPPO-129, PN-OPPO-130, PN-OPPO-135, PN-OPPO-136, PN-OPPO-139, PN-OPPO-141, PN-OPPO-148, PN-OPPO-252 to PN-OPPO-254) | bit 7 | as above for no bitmap and bit 7; "no owner confirmation names dual connection" on every other confirmed row with the switch |
 | 3D audio `1B` | Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro. Each owner line names 3D audio (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9, PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86) | bit 7 and bit 43 (`EF03`), not bit 47 (`0422`/`012A`) | as above for no bitmap and bit 7; "switch 3D audio another way" (bit 47); "leave 3D audio to the phone" (bit 43 clear) |
 
 - **Game mode.** The private notes' source writes `06` unless the bitmap has `0x0423`, then the main switch `28`
@@ -141,6 +142,15 @@ only, with the same wording as before (no interface or mock change).
   (PN-OPPO-103). `0422` is not sent. The Nord Buds 3 Pro's entry carries a known issue, `spatial_silent`
   (PN-OPPO-3): the switch is taken on the wire but no 3D effect may be heard. The Nord Buds 4 and 4 Pro keep writing
   `1B` without the bitmap, as shipped (controller ruling).
+- **Dual connection.** Owner ruling 3 (2026-11-30) makes it an ordinary setting, with no prompt. `0403 11 <00|01>`
+  goes out once (rbc L45, L80; PairFree `docs/oneplus/CATALOG_MAPPING.md` L43; BudsLink `DUAL_DEVICE`); the switch read
+  confirms it, and where the link reads the device list (bit 29) the list is read again after the answer. The maker's
+  app also sends the phone state `0413` after the switch (PN-OPPO-419); only the private notes give its bytes, so it
+  is never sent, and BudsLink switches without it. Not named, so read only: Buds 4 (PN-OPPO-257), Buds Pro 2, Buds
+  Pro 2R, Enco Free3, realme Buds Air 5 Pro, Clip, T200 Lite ("every feature except find my earbuds" names none by
+  name), T500 (PN-OPPO-10, PN-OPPO-75, PN-OPPO-92, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137, PN-OPPO-140). The Air6's
+  line names it (PN-OPPO-128), but its row has no switch `11`. The app's page keeps its read-only line: only `dcx`
+  changes it.
 - **Left as before.** Rows whose owner line does not name the switch or says it fails (table above). The rows with
   game sound or the byte-3 push keep game mode "not ported yet" (`oppo/models/not_ported.rs`).
 - **Bass level.** No confirmed owner line names the bass level, BassWave or bass boost, so no row's bass level is
@@ -160,7 +170,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | :--- | :--- |
 | Every setting of the Buds Wireless 3 | Nothing shows how they confirm a change, and they report switches they do not have |
 | High-res audio `18`, every model | Changing it drops the connection of the Buds Air 7, and the Buds 4 refuse it from a computer |
-| Dual connection `11`, every model | It can disconnect the other device, and only acknowledgements were seen |
+| Dual connection `11`, every model, on the app's page; in `dcx`, every model not in section "Changed only where the link's bitmap settles it" | It can disconnect the other device. Since Task 8 `dcx` changes it on the rows whose owner line names it, where the link's bitmap lists switch changes; the switch read confirms it |
 | Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data lists it (`bassEngine`, PN-OPPO-27); the owner's test does not name it and no firmware note covers it |
 | Dynamic bass `1D`, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3, Nord Buds 3 Pro | No owner confirmation names bass boost (PN-OPPO-6 to PN-OPPO-10) |
 | Equalizer, Nord Buds 3 and Nord Buds 3 Pro | Their preset ids are 3 to 5 (PN-OPPO-3, PN-OPPO-4); the guard sends `0406` ids 0 to 3 only |
@@ -374,7 +384,10 @@ it.
   `02:00:00:00:00:01`) and each name (`*`), in the reply and the push; a list the decoder does not take becomes `ff`
   after its status or code, never a list of no device. `dcx` prints a name with its control characters replaced (rule
   D5); `dcx --json` writes `dual_connection_devices` (`docs/json.md`).
-- **Never sent.** `040B` (unpair a device, bit 29) and `0429` stay never sent: this app does not change the list.
+- **The switch.** Changed by `dcx` on the rows whose owner line names it (section "Changed only where the link's
+  bitmap settles it"); the list is read again after the change.
+- **Never sent.** `040B` (unpair a device, bit 29), `0429` and the phone state `0413` stay never sent: this app does
+  not change the list.
 
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 

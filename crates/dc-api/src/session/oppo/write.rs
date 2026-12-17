@@ -27,7 +27,7 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::bitmap::Capabilities;
+use dc_protocol::oppo::bitmap::{Capabilities, DUAL_HOSTS};
 use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
 use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
@@ -42,7 +42,7 @@ use crate::oppo::{
     gesture_request,
 };
 use crate::session::reading::{time_out, update};
-use crate::{ApiError, Setting, WriteOutcome};
+use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
 /// How long the device has to report the new value (the window Galaxy uses; owner ruling 5).
 pub(super) const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
@@ -557,6 +557,13 @@ impl Session {
             self.pump_until(again.min(due), Self::settled).await?;
         }
         self.conclude(reported, None);
+        // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
+        // read again where this link reads it (bit 29), after the write is answered.
+        if let OppoSetting::Switch(Feature::DualConnection, _) = setting
+            && self.caps.as_ref().is_some_and(|c| c.has_bit(DUAL_HOSTS))
+        {
+            self.ask(Request::Hosts, REPLY_WAIT).await?;
+        }
         Ok(())
     }
 

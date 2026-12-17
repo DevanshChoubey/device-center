@@ -22,7 +22,8 @@ use crate::wire::Source;
 mod lists;
 
 pub use lists::{
-    BY_LINK, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES, NEVER_SENT, OFF, SENT, SWITCHES,
+    BY_LINK, DUAL_WRITES, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES, NEVER_SENT, OFF, SENT,
+    SWITCHES,
 };
 
 /// A command we send.
@@ -217,6 +218,11 @@ pub const GESTURES_NOT_NAMED: &str =
 pub const HEARING_NOT_NAMED: &str =
     "no owner confirmation names the hearing profile on these earbuds, so this app only reads it";
 
+/// Why dual connection is not changed on a confirmed model that is not on [`DUAL_WRITES`]: no owner
+/// confirmation names it.
+pub const DUAL_NOT_NAMED: &str =
+    "no owner confirmation names dual connection on these earbuds, so this app only reads it";
+
 /// Why no gesture is changed where the bitmap does not list gesture changes (`0x0401`, bit 3).
 pub const NO_GESTURE_SET: &str =
     "the earbuds do not list gesture changes in their capabilities, so this app only reads them";
@@ -241,9 +247,10 @@ pub const PHONE_3D: &str = "these earbuds leave 3D audio to the phone, so this a
 /// Why `request` is not sent to `model`, if it changes something and is not: [`NOT_CONFIRMED`] on
 /// an unconfirmed model, else [`GESTURES_NOT_NAMED`] for a gesture of a model not on
 /// [`GESTURE_WRITES`], else [`HEARING_NOT_NAMED`] for the hearing profile of a model not on
-/// [`HEARING_WRITES`], else the reason of the first [`OFF`] row that covers it, else that of a
-/// [`BY_LINK`] row (no link is at hand here). The bitmap gate of a gesture or the hearing profile
-/// needs a link: only [`write_off_on_link`] has it.
+/// [`HEARING_WRITES`], else [`DUAL_NOT_NAMED`] for dual connection on a model not on
+/// [`DUAL_WRITES`], else the reason of the first [`OFF`] row that covers it, else that of a
+/// [`BY_LINK`] row (no link is at hand here). The bitmap gate of a gesture, the hearing profile or
+/// dual connection needs a link: only [`write_off_on_link`] has it.
 #[must_use]
 pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
     off_in(OFF, model, request).or_else(|| by_link(model, request).map(|row| row.reason))
@@ -256,7 +263,7 @@ pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
 /// (bit 3), else refused with [`CAPS_NOT_READ`] or [`NO_GESTURE_SET`]. The hearing profile is
 /// changed only where it lists switch changes (bit 7: the source sends no command whose bit is
 /// clear, derived-private: PN-OPPO-369), else refused with [`CAPS_NOT_READ`] (no bitmap, or none
-/// that reaches bit 7) or [`NO_SWITCH_SET`].
+/// that reaches bit 7) or [`NO_SWITCH_SET`]; dual connection too.
 #[must_use]
 pub fn write_off_on_link(
     model: &OppoModel,
@@ -273,7 +280,8 @@ pub fn write_off_on_link(
             Some(_) => None,
         };
     }
-    if let Request::SetFeatureSwitch(Feature::HearingProfile, _) = request {
+    if let Request::SetFeatureSwitch(Feature::HearingProfile | Feature::DualConnection, _) = request
+    {
         // A handshake answer with no byte for bit 7 says nothing about it: no bitmap.
         return match link.filter(|caps| caps.covers(SWITCH_SET)) {
             None => Some(CAPS_NOT_READ),
@@ -355,6 +363,11 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         && !HEARING_WRITES.contains(&model.product_id)
     {
         return Some(HEARING_NOT_NAMED);
+    }
+    if target == Some(Target::Switch(Feature::DualConnection))
+        && !DUAL_WRITES.contains(&model.product_id)
+    {
+        return Some(DUAL_NOT_NAMED);
     }
     offs.iter()
         .find(|o| {
