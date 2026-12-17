@@ -270,7 +270,8 @@ pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
 /// [`write_off`] on a link where `link` is the command bitmap read on it (`None`: not read). A
 /// [`BY_LINK`] row's switch answers differently: it is changed where the bitmap settles it, and
 /// refused with [`CAPS_NOT_READ`], [`NO_SWITCH_SET`], [`CAPS_DISPUTED`], [`SPATIAL_BY_TYPE`] or
-/// [`PHONE_3D`] where it does not. A gesture is changed only where the bitmap lists gesture changes
+/// [`PHONE_3D`] where it does not; game mode also with [`CAPS_NOT_READ`] where the bitmap has no
+/// byte for bit 41 or 49. A gesture is changed only where the bitmap lists gesture changes
 /// (bit 3), else refused with [`CAPS_NOT_READ`] or [`NO_GESTURE_SET`]. The hearing profile is
 /// changed only where it lists switch changes (bit 7: the source sends no command whose bit is
 /// clear, derived-private: PN-OPPO-369), else refused with [`CAPS_NOT_READ`] (no bitmap, or none
@@ -316,9 +317,15 @@ pub fn write_off_on_link(
         return Some(NO_SWITCH_SET);
     }
     match row.feature {
-        // `06` is the source's id where `0x0423` is absent; both readings of the bit must agree.
+        // `06` is the source's id where `0x0423` is absent; both readings of the bit must agree. An
+        // answer with no byte for either bit says nothing about it: not read, never clear.
         Feature::GameMode => {
-            (caps.has_bit(GAME_SOUND) || caps.has_bit(GAME_SOUND_DISPUTED)).then_some(CAPS_DISPUTED)
+            if !caps.covers(GAME_SOUND) || !caps.covers(GAME_SOUND_DISPUTED) {
+                Some(CAPS_NOT_READ)
+            } else {
+                (caps.has_bit(GAME_SOUND) || caps.has_bit(GAME_SOUND_DISPUTED))
+                    .then_some(CAPS_DISPUTED)
+            }
         }
         Feature::SpatialAudio => {
             if caps.has_bit(SPATIAL_TYPE) {

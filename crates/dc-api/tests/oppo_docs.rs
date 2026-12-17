@@ -54,9 +54,11 @@ fn cell(m: &OppoModel) -> String {
 
 /// A link that settles every gate the guard has: switch changes (bit 7), gestures (3), find my
 /// earbuds (5), the device list (29), custom curves (34), the bass level (38) and the earbuds' 3D
-/// effect (43); neither disputed game-sound bit (41, 49) nor 3D audio by type (47).
+/// effect (43); neither disputed game-sound bit (41, 49) nor 3D audio by type (47). Nine bytes, as
+/// the captured answers, so bits 41 and 49 are read clear (a bitmap too short to hold them settles
+/// no game mode).
 fn settled_link() -> Capabilities {
-    let mut reply = [0u8; 7];
+    let mut reply = [0u8; 10];
     for bit in [3usize, 5, 7, 29, 34, 38, 43] {
         reply[1 + bit / 8] |= 1 << (bit % 8);
     }

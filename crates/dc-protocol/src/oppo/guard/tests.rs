@@ -857,6 +857,39 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
     );
 }
 
+// A handshake answer too short to hold bits 41 and 49 says nothing about them: game mode is refused
+// as "not read", never written as if both were clear (fail closed, as find, the hearing profile and
+// dual connection treat a bit the answer has no byte for). `00 80`: status 0, bit 7 set, one byte;
+// six bytes reach bit 41 but not bit 49; seven reach both.
+#[test]
+fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
+    let bitmap = |bytes: usize| {
+        let mut payload = vec![0u8; bytes + 1];
+        payload[1] = 0x80;
+        crate::oppo::bitmap::Capabilities::from_reply(&payload).unwrap()
+    };
+    for id in GAME_BY_LINK {
+        let m = by_id(id);
+        for on in [true, false] {
+            let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
+            for bytes in [1, 5, 6] {
+                assert_eq!(
+                    write_off_on_link(m, &sw, Some(&bitmap(bytes))),
+                    Some(CAPS_NOT_READ),
+                    "{} {bytes} bytes",
+                    m.name
+                );
+            }
+            assert_eq!(
+                write_off_on_link(m, &sw, Some(&bitmap(7))),
+                None,
+                "{}",
+                m.name
+            );
+        }
+    }
+}
+
 // 3D audio `1B` is written only with the bitmap read on this link: bit 7 set (`0403`), bit 47 clear (`0422`/`012A`
 // absent: PN-OPPO-245; Sony-Sound-Studio oneplus.rs :422) and bit 43 set (`EF03`: the earbuds make
 // the effect; without it the source leaves 3D audio to the phone, PN-OPPO-103).
