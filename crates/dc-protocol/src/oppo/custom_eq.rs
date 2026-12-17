@@ -118,5 +118,27 @@ pub(crate) fn presets(command: u16, bytes: &[u8]) -> Result<Vec<CustomPreset>, M
     Ok(list)
 }
 
+/// Where each preset's name lies in a whole `0x8122` payload (its status included), for the
+/// scrubber: `None` unless the status is zero and [`presets`] takes the rest, so a span is never a
+/// guess.
+pub(crate) fn name_spans(command: u16, payload: &[u8]) -> Option<Vec<std::ops::Range<usize>>> {
+    let [0x00, rest @ ..] = payload else {
+        return None;
+    };
+    let count = presets(command, rest).ok()?.len();
+    let mut spans = Vec::with_capacity(count);
+    // Status and count; then per preset five bytes, the name, the band count and three per band.
+    let mut at = 2usize;
+    for _ in 0..count {
+        let name_len = usize::from(*payload.get(at.checked_add(4)?)?);
+        let start = at.checked_add(5)?;
+        let end = start.checked_add(name_len)?;
+        let bands = usize::from(*payload.get(end)?);
+        spans.push(start..end);
+        at = end.checked_add(1)?.checked_add(bands.checked_mul(3)?)?;
+    }
+    Some(spans)
+}
+
 #[cfg(test)]
 mod tests;

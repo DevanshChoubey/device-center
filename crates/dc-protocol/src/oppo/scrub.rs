@@ -18,9 +18,11 @@
 //! - the firmware version reply `0x8105` is rewritten to the selected version part alone (the
 //!   rest of the string is not known to be free of serial numbers), with both length fields
 //!   fixed;
-//! - every other payload (multi-connect, custom EQ, key functions, unknown commands, event codes
-//!   we do not decode) is masked in place: the same length, bytes `00`, the header kept. So is a
-//!   piece of a longer message.
+//! - the custom equalizer list `0x8122` keeps its structure and only its preset names become `*`;
+//!   a list the decoder does not take becomes all `ff`, never a list of no preset;
+//! - every other payload (multi-connect, the custom EQ push, key functions, unknown commands, event
+//!   codes we do not decode) is masked in place: the same length, bytes `00`, the header kept. So is
+//!   a piece of a longer message.
 //!
 //! Frames have no checksum, so a masked frame needs no other change. Bytes outside a decoded frame
 //! (stray bytes, a start byte that is not a frame, a frame whose lengths disagree, a partial frame
@@ -45,6 +47,8 @@ const ACKS: [u16; 4] = [0x8403, 0x8404, 0x8406, 0x841B];
 const PUSHES: [u16; 3] = [0x0503, 0x0504, 0x0508];
 /// The firmware version reply.
 const VERSION_REPLY: u16 = 0x8105;
+/// The custom equalizer list reply: preset names are the user's own.
+const CUSTOM_EQ_LIST: u16 = 0x8122;
 /// The event push; its first payload byte is the event code.
 const EVENT: u16 = 0x0204;
 /// Event codes we decode: battery, noise control, game mode.
@@ -60,6 +64,8 @@ enum Policy {
     Version,
     /// Not known: all zeros.
     Unknown,
+    /// The custom equalizer list: only the names are masked (see [`custom_list`]).
+    CustomEqList,
 }
 
 fn policy(frame: &Frame) -> Policy {
@@ -71,6 +77,8 @@ fn policy(frame: &Frame) -> Policy {
             .is_some_and(|c| EVENT_CODES.contains(c));
     if command == VERSION_REPLY {
         Policy::Version
+    } else if command == CUSTOM_EQ_LIST {
+        Policy::CustomEqList
     } else if KNOWN.contains(&command)
         || ACKS.contains(&command)
         || PUSHES.contains(&command)
@@ -80,6 +88,23 @@ fn policy(frame: &Frame) -> Policy {
     } else {
         Policy::Unknown
     }
+}
+
+/// The custom equalizer list (`0x8122`): the preset names become `*` and everything else stays, so
+/// a replay reads the same presets (rule A1). A payload the decoder does not take as a list becomes
+/// all `ff`: a status that is not zero, so it never replays as a list of no preset. 1 if that
+/// changed anything, else 0.
+fn custom_list(payload: &mut [u8]) -> u32 {
+    let Some(spans) = super::custom_eq::name_spans(CUSTOM_EQ_LIST, payload) else {
+        return fill(payload, 0xFF);
+    };
+    let mut changed = 0;
+    for span in spans {
+        if let Some(name) = payload.get_mut(span) {
+            changed |= fill(name, NAME_MASK);
+        }
+    }
+    changed
 }
 
 /// Sets every byte of `payload` to `with`; 1 if that changed anything, else 0.
@@ -212,6 +237,7 @@ impl OppoScrubber {
         let masked = match policy(frame) {
             Policy::Known => self.mask_patterns(&mut payload),
             Policy::Unknown => fill(&mut payload, 0),
+            Policy::CustomEqList => custom_list(&mut payload),
             Policy::Version => return self.version(head, frame, out),
         };
         out.masked = out.masked.saturating_add(masked);

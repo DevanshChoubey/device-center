@@ -6,7 +6,7 @@ use dc_api::oppo::{
 };
 use dc_core::{Freshness, Reading, WriteState};
 
-use crate::render::{reading, switch, write_state};
+use crate::render::{printable, reading, switch, write_state};
 
 /// The OPPO lines of a status block, as (label, text).
 pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
@@ -110,9 +110,10 @@ fn custom_preset(p: &CustomPreset) -> String {
         .map(|b| format!("{} Hz {:+}", b.hz, b.gain))
         .collect();
     let selected = if p.selected { ", selected" } else { "" };
+    // The name is the device's text (rule D5).
     format!(
         "\"{}\"{selected}, steps {} to {}: {}",
-        p.name,
+        printable(&p.name),
         p.min,
         p.max,
         bands.join(", ")
@@ -284,6 +285,38 @@ mod tests {
             lines_of(&o, "Custom EQ"),
             ["—  not in the model table".to_owned()]
         );
+    }
+
+    // Rule D5: a preset name is the device's text; an escape or a line break in it never reaches the
+    // terminal (synthetic name).
+    #[test]
+    fn a_custom_preset_name_is_printed_without_control_characters() {
+        use dc_api::oppo::{CustomBand, CustomCurve};
+        let mut o = all_not_connected();
+        o.custom_eq = Reading::Value {
+            value: vec![CustomPreset {
+                id: 4,
+                name: "A\u{1b}[31m\nB".to_owned(),
+                selected: false,
+                min: -6,
+                max: 6,
+                bands: vec![CustomBand { hz: 62, gain: 0 }],
+            }],
+            freshness: Freshness::Snapshot {
+                read_at: dc_core::Timestamp::from_millis(1),
+            },
+        };
+        let shown = lines_of(&o, "Custom EQ 4");
+        assert_eq!(shown.len(), 1);
+        assert!(
+            shown[0].starts_with("\"A\u{fffd}[31m\u{fffd}B\""),
+            "{shown:?}"
+        );
+        let curve = CustomCurve::new(4, &[0]).unwrap();
+        let Ok((v, _)) = confirmed_value(&o, OppoSetting::CustomEq(curve)) else {
+            panic!("no value");
+        };
+        assert!(!v.chars().any(char::is_control), "{v:?}");
     }
 
     fn lines_of(o: &OppoReadings, prefix: &str) -> Vec<String> {

@@ -6,6 +6,7 @@
 //! addresses and names are fictional.
 
 use super::*;
+use crate::oppo::messages::Message;
 
 const OWN: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x07];
 
@@ -46,11 +47,18 @@ const MULTI_MASKED: &str =
 const CUSTOM_EQ: &str = "aa 0c 00 00 06 85 04 05 00 01 02 03 04 05";
 const CUSTOM_EQ_MASKED: &str = "aa 0c 00 00 06 85 04 05 00 00 00 00 00 00";
 // The custom EQ list reply (0x8122) that the session reads: its preset names are the user's own
-// ("Min" here), so the payload becomes zeros. The layout is derived-private: PN-OPPO-368; computed
-// by hand (independent script).
+// ("Min" here), so only the name bytes become `*`; the status, count, flag, range, id, lengths,
+// bands and gains stay, so a replay reads the same list (rule A1). The layout is derived-private:
+// PN-OPPO-368; computed by hand (independent script).
 const CUSTOM_EQ_LIST: &str = "aa 15 00 00 22 81 05 0e 00 00 01 01 fa 06 04 03 4d 69 6e 01 3e 00 02";
 const CUSTOM_EQ_LIST_MASKED: &str =
-    "aa 15 00 00 22 81 05 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00";
+    "aa 15 00 00 22 81 05 0e 00 00 01 01 fa 06 04 03 2a 2a 2a 01 3e 00 02";
+// A list that does not decode (count 2, one preset): nothing in it is known to be a name, so the
+// whole payload becomes `ff`, a status that is not 0, never a list of no preset.
+const CUSTOM_EQ_BROKEN: &str =
+    "aa 15 00 00 22 81 05 0e 00 00 02 01 fa 06 04 03 4d 69 6e 01 3e 00 02";
+const CUSTOM_EQ_BROKEN_MASKED: &str =
+    "aa 15 00 00 22 81 05 0e 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff";
 // An unknown command (0x8999).
 const UNKNOWN: &str = "aa 0a 00 00 99 89 04 03 00 07 08 09";
 const UNKNOWN_MASKED: &str = "aa 0a 00 00 99 89 04 03 00 00 00 00";
@@ -100,10 +108,46 @@ fn masks_custom_eq_0506() {
 }
 
 #[test]
-fn masks_the_custom_eq_list_reply_8122() {
+fn masks_only_the_names_of_the_custom_eq_list_reply_8122() {
     let out = scrub(CUSTOM_EQ_LIST);
     assert_eq!(out.bytes, hex(CUSTOM_EQ_LIST_MASKED));
     assert_eq!((out.masked, out.unmasked), (1, 0));
+    // The scrubbed frame decodes as the same list, the name masked.
+    let decode = |bytes: &[u8]| {
+        let frame = decode_frame(bytes).unwrap();
+        crate::oppo::messages::decode(&frame)
+    };
+    let (Ok(Message::CustomEq(before)), Ok(Message::CustomEq(after))) =
+        (decode(&hex(CUSTOM_EQ_LIST)), decode(&out.bytes))
+    else {
+        panic!("not a list");
+    };
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].name, "***");
+    let mut want = before;
+    want[0].name = "***".to_owned();
+    assert_eq!(after, want);
+    // Scrubbing the scrubbed frame changes nothing.
+    assert_eq!(
+        scrub(CUSTOM_EQ_LIST_MASKED).bytes,
+        hex(CUSTOM_EQ_LIST_MASKED)
+    );
+}
+
+#[test]
+fn a_custom_eq_list_that_does_not_decode_never_replays_as_an_empty_list() {
+    let out = scrub(CUSTOM_EQ_BROKEN);
+    assert_eq!(out.bytes, hex(CUSTOM_EQ_BROKEN_MASKED));
+    assert_eq!((out.masked, out.unmasked), (1, 0));
+    let frame = decode_frame(&out.bytes).unwrap();
+    assert!(
+        matches!(
+            crate::oppo::messages::decode(&frame),
+            Err(crate::oppo::messages::MessageError::Status { .. })
+        ),
+        "{:?}",
+        crate::oppo::messages::decode(&frame)
+    );
 }
 
 #[test]

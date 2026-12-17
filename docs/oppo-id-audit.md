@@ -319,6 +319,9 @@ UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app 
   the link, a preset not in the list, another band count or a gain outside the preset's range each say so, and
   otherwise the refusal says no owner confirmation names custom curves.
 - **Not read.** The push `0506` (a preset changed) is not decoded; the scrubber masks it.
+- **Recordings.** The scrubber keeps the list's structure and masks only the preset names (`*`), so a replay reads
+  the same presets; a list the decoder does not take becomes all `ff`, an error status, never a list of no preset.
+  `dcx` prints a name with its control characters replaced (rule D5).
 
 ## Hearing profile
 
