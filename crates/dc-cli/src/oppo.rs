@@ -4,7 +4,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::oppo::{AncLevel, Feature, NoiseMode, OppoEqPreset, OppoSetting};
+use dc_api::oppo::{
+    AncLevel, Feature, Gesture, GestureAction, NoiseMode, OppoEqPreset, OppoSetting, Side,
+};
 
 use crate::args::OnOff;
 
@@ -75,6 +77,16 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
+    /// What one gesture of one bud does. Only an action the model offers for that gesture is
+    /// sent; `dcx status` shows what each gesture does now.
+    Gesture {
+        /// The bud.
+        side: SideArg,
+        /// The gesture.
+        gesture: GestureArg,
+        /// What it does.
+        action: ActionArg,
+    },
 }
 
 impl OppoChange {
@@ -96,6 +108,15 @@ impl OppoChange {
             Self::HighRes { state } => switch(Feature::HighRes, *state),
             Self::DynamicBass { state } => switch(Feature::DynamicBass, *state),
             Self::AutoAnswer { state } => switch(Feature::AutoAnswer, *state),
+            Self::Gesture {
+                side,
+                gesture,
+                action,
+            } => Setting::Oppo(OppoSetting::Gesture(
+                side.side(),
+                gesture.gesture(),
+                action.action(),
+            )),
         }
     }
 }
@@ -161,6 +182,93 @@ impl PresetArg {
             Self::Vocal => OppoEqPreset::Vocal,
             Self::ClearBass => OppoEqPreset::ClearBass,
             Self::Bass => OppoEqPreset::Bass,
+        }
+    }
+}
+
+/// A bud on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum SideArg {
+    /// The left bud.
+    Left,
+    /// The right bud.
+    Right,
+}
+
+impl SideArg {
+    fn side(self) -> Side {
+        match self {
+            Self::Left => Side::Left,
+            Self::Right => Side::Right,
+        }
+    }
+}
+
+/// A gesture on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "kebab-case")]
+pub(crate) enum GestureArg {
+    /// One tap.
+    SingleTap,
+    /// Two taps.
+    DoubleTap,
+    /// Three taps.
+    TripleTap,
+    /// Touch and hold.
+    LongPress,
+}
+
+impl GestureArg {
+    fn gesture(self) -> Gesture {
+        match self {
+            Self::SingleTap => Gesture::SingleTap,
+            Self::DoubleTap => Gesture::DoubleTap,
+            Self::TripleTap => Gesture::TripleTap,
+            Self::LongPress => Gesture::LongPress,
+        }
+    }
+}
+
+/// What a gesture does, on the command line. A function this app has no name for cannot be asked
+/// for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "kebab-case")]
+pub(crate) enum ActionArg {
+    /// Nothing.
+    None,
+    /// Play or pause.
+    PlayPause,
+    /// The phone's voice assistant.
+    VoiceAssistant,
+    /// The previous track.
+    PreviousTrack,
+    /// The next track.
+    NextTrack,
+    /// Cycle noise control (a hold).
+    NoiseControlCycle,
+    /// Volume up.
+    VolumeUp,
+    /// Volume down.
+    VolumeDown,
+    /// Switch to the other connected device (read only: says why).
+    SwitchDevice,
+    /// Game mode on or off.
+    GameMode,
+}
+
+impl ActionArg {
+    fn action(self) -> GestureAction {
+        match self {
+            Self::None => GestureAction::None,
+            Self::PlayPause => GestureAction::PlayPause,
+            Self::VoiceAssistant => GestureAction::VoiceAssistant,
+            Self::PreviousTrack => GestureAction::PreviousTrack,
+            Self::NextTrack => GestureAction::NextTrack,
+            Self::NoiseControlCycle => GestureAction::NoiseControlCycle,
+            Self::VolumeUp => GestureAction::VolumeUp,
+            Self::VolumeDown => GestureAction::VolumeDown,
+            Self::SwitchDevice => GestureAction::SwitchDevice,
+            Self::GameMode => GestureAction::GameMode,
         }
     }
 }

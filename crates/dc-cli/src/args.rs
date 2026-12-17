@@ -676,6 +676,64 @@ mod tests {
     }
 
     #[test]
+    fn parses_oppo_gesture() {
+        use dc_api::oppo::{Gesture, GestureAction, Side};
+        let cli = Cli::try_parse_from([
+            "dc",
+            "set",
+            "studio",
+            "oppo",
+            "gesture",
+            "right",
+            "long-press",
+            "noise-control-cycle",
+        ])
+        .unwrap();
+        let Command::Set {
+            change: Change::Oppo { change },
+            ..
+        } = cli.command
+        else {
+            panic!("{cli:?}");
+        };
+        assert_eq!(
+            change.setting(),
+            Setting::Oppo(OppoSetting::Gesture(
+                Side::Right,
+                Gesture::LongPress,
+                GestureAction::NoiseControlCycle
+            ))
+        );
+        // a word for a function this app has no name for is refused before anything is sent
+        assert!(
+            Cli::try_parse_from([
+                "dc",
+                "set",
+                "x",
+                "oppo",
+                "gesture",
+                "left",
+                "double-tap",
+                "4"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "dc",
+                "set",
+                "x",
+                "oppo",
+                "gesture",
+                "both",
+                "double-tap",
+                "none"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
     fn galaxy_and_oppo_do_not_collide() {
         // the same word under each brand parses to that brand's setting
         let galaxy = Cli::try_parse_from(["dc", "set", "x", "noise-control", "anc"]).unwrap();

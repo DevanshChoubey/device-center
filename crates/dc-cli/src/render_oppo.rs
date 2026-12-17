@@ -1,7 +1,7 @@
 //! What `dcx` prints for OPPO-family readings: every value with its freshness, or a dash and the
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
-use dc_api::oppo::{AncLevel, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting};
+use dc_api::oppo::{AncLevel, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting, Side};
 use dc_core::{Freshness, Reading, WriteState};
 
 use crate::render::{reading, switch, write_state};
@@ -11,7 +11,7 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
     let setting = |label: &str, text: String| (label.to_owned(), text);
     let switch_line =
         |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
-    vec![
+    let mut lines = vec![
         setting(
             "Noise control",
             reading(&o.noise_control, |w| write_state(w, |v| noise_mode(*v))),
@@ -33,7 +33,16 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
         setting("High-res audio", switch_line(&o.high_res)),
         setting("Dynamic bass", switch_line(&o.dynamic_bass)),
         setting("Auto answer", switch_line(&o.auto_answer)),
-    ]
+    ];
+    for (side, gesture, r) in o.gestures.all() {
+        let side = match side {
+            Side::Left => "Left",
+            Side::Right => "Right",
+        };
+        let label = format!("{side} {}", gesture.name());
+        lines.push((label, reading(r, |w| write_state(w, |v| v.name()))));
+    }
+    lines
 }
 
 /// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its
@@ -140,12 +149,54 @@ mod tests {
                 "Spatial audio",
                 "High-res audio",
                 "Dynamic bass",
-                "Auto answer"
+                "Auto answer",
+                "Left single tap",
+                "Left double tap",
+                "Left triple tap",
+                "Left long press",
+                "Right single tap",
+                "Right double tap",
+                "Right triple tap",
+                "Right long press",
             ]
         );
         assert!(lines[0].1.starts_with("adaptive"), "{:?}", lines[0]);
         // an unread value is a dash and a reason, never a default
         assert!(lines[1].1.starts_with("—  "), "{:?}", lines[1]);
+    }
+
+    // derived-private: PN-OPPO-249 (`11` is game mode; `04` has no known name outside the OnePlus
+    // Buds and Buds Z).
+    #[test]
+    fn gesture_lines_show_what_the_earbuds_reported() {
+        use dc_api::oppo::{Gesture, GestureAction, Side};
+        let mut o = all_not_connected();
+        let read = |action| Reading::Value {
+            value: WriteState::Confirmed(action),
+            freshness: Freshness::Snapshot {
+                read_at: dc_core::Timestamp::from_millis(1),
+            },
+        };
+        o.gestures.left.double_tap = read(GestureAction::GameMode);
+        o.gestures.right.long_press = read(GestureAction::Unknown(0x04));
+        o.gestures.right.single_tap = unsupported();
+        let lines = lines(&o);
+        let line = |label: &str| lines.iter().find(|(l, _)| l == label).unwrap().1.clone();
+        assert!(
+            line("Left double tap").starts_with("game mode"),
+            "{lines:?}"
+        );
+        assert!(
+            line("Right long press").starts_with("function 0x04"),
+            "{lines:?}"
+        );
+        assert_eq!(line("Right single tap"), "—  not in the model table");
+        assert!(line("Left single tap").starts_with("—  "), "{lines:?}");
+        let got = confirmed_value(
+            &o,
+            dc_api::oppo::OppoSetting::Gesture(Side::Left, Gesture::DoubleTap, GestureAction::None),
+        );
+        assert!(matches!(got, Ok((ref v, _)) if v == "game mode"), "{got:?}");
     }
 
     #[test]

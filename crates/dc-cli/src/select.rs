@@ -325,7 +325,8 @@ fn oppo_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&o.spatial_audio)
         || waiting(&o.high_res)
         || waiting(&o.dynamic_bass)
-        || waiting(&o.auto_answer))
+        || waiting(&o.auto_answer)
+        || o.gestures.all().any(|(_, _, r)| waiting(r)))
 }
 
 /// Whether a write to an OPPO-family setting waits for the device.
@@ -352,6 +353,7 @@ fn oppo_pending(s: &DeviceSnapshot) -> bool {
             || pending(&o.high_res)
             || pending(&o.dynamic_bass)
             || pending(&o.auto_answer)
+            || o.gestures.all().any(|(_, _, r)| pending(r))
     })
 }
 
@@ -493,6 +495,58 @@ mod tests {
         };
         s.firmware = read("1.0".to_owned());
         s
+    }
+
+    /// An OPPO-family snapshot with every reading read, the gestures included.
+    fn oppo_all_read() -> DeviceSnapshot {
+        fn no<T>() -> Reading<T> {
+            Reading::Unsupported {
+                reason: "x".to_owned(),
+            }
+        }
+        let mut s = all_read(connected(device(1, "Studio Cans")));
+        s.oppo = Some(dc_api::oppo::OppoReadings {
+            noise_control: no(),
+            eq_preset: no(),
+            bass_level: no(),
+            in_ear_detection: no(),
+            game_mode: no(),
+            dual_connection: no(),
+            wind_noise: no(),
+            vocal_enhancement: no(),
+            spatial_audio: no(),
+            high_res: no(),
+            dynamic_bass: no(),
+            auto_answer: no(),
+            gestures: dc_api::oppo::OppoGestures::each(|_, _| {
+                read(WriteState::Confirmed(dc_api::oppo::GestureAction::None))
+            }),
+            product_id: None,
+        });
+        s
+    }
+
+    // The gesture table is the init's last read: status waits for it, and a gesture write counts
+    // as one waiting for the device.
+    #[test]
+    fn an_oppo_device_waits_for_its_gestures() {
+        use dc_api::oppo::GestureAction;
+        let s = oppo_all_read();
+        assert!(oppo_settled(&s) && !oppo_pending(&s));
+        let mut unread = s.clone();
+        unread.oppo.as_mut().unwrap().gestures.left.long_press =
+            Reading::Error(ReadError::NotReadYet);
+        assert!(!oppo_settled(&unread));
+        let mut writing = s;
+        let o = writing.oppo.as_mut().unwrap();
+        let reading = &mut o.gestures.right.double_tap;
+        if let Reading::Value { value, .. } = reading {
+            *value = value
+                .clone()
+                .request(GestureAction::PlayPause, Timestamp::from_millis(2))
+                .unwrap();
+        }
+        assert!(oppo_pending(&writing) && write_pending(&writing));
     }
 
     #[test]

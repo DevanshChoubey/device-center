@@ -449,6 +449,11 @@ fixture.
 - Nord Buds 4 and Nord Buds 4 Pro: does `dcx status` show the noise mode, or "invalid noise control" with a
   raw value? The report width is not in the source; the raw value settles it. Does `dcx set <id> oppo
   eq-preset bass` select Bass (id 2 on the Nord Buds 4, id 1 on the Pro) and confirm?
+- Gestures (a model whose owner names them): does `dcx status` show each bud's taps and hold as the maker's app
+  does, with no "not read yet" left? Does the handshake answer set bit 3? Does `dcx set <id> oppo gesture left
+  double-tap play-pause` confirm within 5 s, and does a double tap on the left bud then play or pause? Set it back
+  the same way. A model that answers the read but ignores the write (another command, `0416`) shows "not
+  confirmed": record it.
 
 ## Hardware checklist: Melomania A100 (Linux)
 

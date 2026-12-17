@@ -1669,6 +1669,95 @@ fn dc_status_on_oppo_air7_fixture() {
     }
 }
 
+// The fixture's synthetic gesture table (layout derived-private: PN-OPPO-248): double tap next,
+// triple tap previous, hold the noise cycle; the Air 7 has no single tap (PN-OPPO-301).
+#[test]
+fn dc_status_shows_oppo_gestures() {
+    let env = Env::new();
+    let fixture = env.fixture("air7.txt", OPPO_AIR7);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Left double tap", "next track"),
+        ("Right triple tap", "previous track"),
+        ("Right long press", "noise control cycle"),
+        ("Left single tap", "—  not on Buds Air 7"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+}
+
+/// The Air 7 exchange with the realme Buds Air7 Pro's captured handshake answer (bit 3 set;
+/// hakimifr/realme-buds tests/test_real_capture.py:17-19, b8122f9), then the left double tap set
+/// to play/pause at 1 s (`0401 01 01 01 02 01`, PN-OPPO-248), acknowledged, and the table read back
+/// with it (synthetic values).
+fn air7_gesture_set(read_back_left_double: &str) -> String {
+    let handshake = "10 in aa 10 00 00 00 81 01 09 00 00 bf 4f 5a e6 65 dc 40 04";
+    let init: String = OPPO_AIR7
+        .lines()
+        .map(|l| {
+            if l.starts_with("10 in ") {
+                format!("{handshake}\n")
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    format!(
+        "{init}1000 out aa 0c 00 00 01 04 0a 05 00 01 01 01 02 01\n\
+         1010 in aa 08 00 00 01 84 0a 01 00 00\n\
+         1020 out aa 07 00 00 08 01 0b 00 00\n\
+         1030 in aa 29 00 00 08 81 0b 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
+         01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08\n"
+    )
+}
+
+#[test]
+fn dc_set_oppo_gesture_is_confirmed_by_the_table() {
+    let env = Env::new();
+    let fixture = env.fixture("gesture.txt", &air7_gesture_set("01"));
+    let set = [
+        "set",
+        "Studio Cans",
+        "oppo",
+        "gesture",
+        "left",
+        "double-tap",
+        "play-pause",
+    ];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+// An action the Air 7's double tap does not offer (581 has no volume, PN-OPPO-301) is refused
+// before anything is sent: the fixture has no SET for it.
+#[test]
+fn dc_set_oppo_gesture_refuses_what_the_model_does_not_offer() {
+    let env = Env::new();
+    let fixture = env.fixture("gesture.txt", &air7_gesture_set("01"));
+    let set = [
+        "set",
+        "Studio Cans",
+        "oppo",
+        "gesture",
+        "left",
+        "double-tap",
+        "volume-up",
+    ];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
+}
+
 /// An OPPO Enco W11 (derived-private: PN-OPPO-180), an unconfirmed model whose row gives nothing to
 /// read: the Air 7 fixture's exchange up to the battery read, with the product id reply `00 10 10
 /// 06` (PN-OPPO-11). Nothing else is asked.
