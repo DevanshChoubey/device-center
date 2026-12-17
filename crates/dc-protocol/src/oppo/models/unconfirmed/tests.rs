@@ -24,7 +24,7 @@ pub(super) struct Entry {
     /// `statusQuery`; empty when the entry has none.
     pub status_query: &'static str,
     /// The flags the mapping reads, by their keys: `windMode`, `voiceBoost`, `gameSoundFx`, `hiRes`,
-    /// `oneButton`, and `bassBands3` for `bassBands` 3.
+    /// `oneButton`, `autoAnswer`, `bassEngine`, and `bassBands3` for `bassBands` 3.
     pub flags: &'static [&'static str],
     /// `ancModes` as `mode@slot`, with the variants in brackets: `5@1(7@7,4@4) 1@0(1@3) 2@2`.
     pub anc: &'static str,
@@ -96,6 +96,25 @@ impl Entry {
             }
         }
         ids
+    }
+
+    /// The switches the entry lists that the mapping leaves out on purpose, so they read "not ported
+    /// yet": game mode `06` in `statusQuery` with game sound (PN-OPPO-18) or the byte-3 push
+    /// (PN-OPPO-102), high-res `18` in `statusQuery` with `hiRes` (PN-OPPO-101), and auto answer
+    /// with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145).
+    fn switches_not_ported(&self) -> Vec<Feature> {
+        let asked = |id: &str| self.status_query.split_whitespace().any(|h| h == id);
+        let mut out = Vec::new();
+        if asked("06") && (self.has("gameSoundFx") || STATE_IN_BYTE_3.contains(&self.id)) {
+            out.push(Feature::GameMode);
+        }
+        if asked("18") && self.has("hiRes") {
+            out.push(Feature::HighRes);
+        }
+        if self.has("autoAnswer") {
+            out.push(Feature::AutoAnswer);
+        }
+        out
     }
 
     /// The noise rows: (mode, SET bytes, report bytes) (PN-OPPO-12, PN-OPPO-13, PN-OPPO-97).
@@ -223,6 +242,19 @@ fn check_row(m: &OppoModel, e: &Entry) {
     assert_eq!(m.eq_not_ported(), not_ported, "{name}");
     assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
     assert!(!m.bass_level, "{name}");
+    // A setting the entry lists and the mapping leaves out reads "not ported yet", never "not on"
+    // the model: the bass level where the entry has `bassEngine` (the bass level's only source,
+    // `0x041B`; PN-OPPO-244), and the switches above.
+    assert_eq!(m.bass_level_not_ported(), e.has("bassEngine"), "{name}");
+    let switches_out = e.switches_not_ported();
+    for f in Feature::ALL {
+        assert_eq!(
+            m.switch_not_ported(f),
+            switches_out.contains(&f),
+            "{name} {f:?}"
+        );
+        assert!(!(m.switch_not_ported(f) && m.has(f)), "{name} {f:?}");
+    }
     assert!(m.is_unconfirmed(), "{name}");
     // Nothing to read but the battery: no switch, noise or preset the source gives maps to ours.
     let nothing =

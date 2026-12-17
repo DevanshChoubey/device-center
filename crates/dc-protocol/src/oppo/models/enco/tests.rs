@@ -259,7 +259,7 @@ fn x_row() {
 // PN-OPPO-214 (Air5s（星光版）), PN-OPPO-216 (Buds3s): each lists presets, none of ours (PN-OPPO-95;
 // the firmware-gated ones left out, PN-OPPO-152).
 #[test]
-fn six_rows_have_an_equalizer_whose_presets_are_not_ported() {
+fn fifteen_rows_have_an_equalizer_whose_presets_are_not_ported() {
     let unported: Vec<&str> = super::super::all_models()
         .filter(|m| m.eq_not_ported())
         .map(|m| m.name)

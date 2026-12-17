@@ -26,7 +26,9 @@
 
 use dc_core::Brand;
 
-use super::{AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel};
+use super::{
+    AncLevel, Feature, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel,
+};
 
 mod dizo;
 mod oneplus;
@@ -173,6 +175,50 @@ const EQ_NOT_PORTED: [u32; 9] = [
     0x06_F450,
 ];
 
+/// The switches an unconfirmed entry lists that its row leaves out on purpose: they read "not
+/// ported yet", never "not on" the model.
+/// - Game mode `06` with game sound, where it may be `28` (PN-OPPO-18): `OnePlus` Buds 3V, Buds
+///   Ace 3, Flow Buds; OPPO Enco X3, Air4i, R4, Air5s, Air5s（星光版）(PN-OPPO-167 to PN-OPPO-169,
+///   PN-OPPO-195, PN-OPPO-202, PN-OPPO-206, PN-OPPO-212, PN-OPPO-214); and where the game-mode push
+///   has its state in byte 3 (PN-OPPO-102): Enco Air Lite, R, Air2 (PN-OPPO-183, PN-OPPO-185,
+///   PN-OPPO-186).
+/// - High-res `18` with `hiRes`, whose row picks a codec (PN-OPPO-101): Enco X2 (PN-OPPO-187).
+/// - Auto answer with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145): realme
+///   Buds Wireless 3 Neo, Wireless 6 Neo, Wireless 6, Wireless 6 ANC, N1 Pro, T500 Pro Harry Potter
+///   Edition, `TechLife` Buds T500 Pro (PN-OPPO-218 to PN-OPPO-221, PN-OPPO-224, PN-OPPO-227,
+///   PN-OPPO-228).
+const SWITCHES_NOT_PORTED: [(u32, Feature); 19] = [
+    (0x06_6054, Feature::GameMode),
+    (0x06_6414, Feature::GameMode),
+    (0x06_7414, Feature::GameMode),
+    (0x06_7410, Feature::GameMode),
+    (0x06_9850, Feature::GameMode),
+    (0x06_AC50, Feature::GameMode),
+    (0x06_C810, Feature::GameMode),
+    (0x06_E810, Feature::GameMode),
+    (0x06_2810, Feature::GameMode),
+    (0x06_3010, Feature::GameMode),
+    (0x06_3410, Feature::GameMode),
+    (0x06_3C10, Feature::HighRes),
+    (0x05_0C12, Feature::AutoAnswer),
+    (0x05_1812, Feature::AutoAnswer),
+    (0x05_1C52, Feature::AutoAnswer),
+    (0x05_2052, Feature::AutoAnswer),
+    (0x06_3812, Feature::AutoAnswer),
+    (0x06_7452, Feature::AutoAnswer),
+    (0x06_7852, Feature::AutoAnswer),
+];
+
+/// The unconfirmed rows whose entry has `bassEngine`, the bass level's only source (`0x041B`,
+/// PN-OPPO-244), which no row reads: it reads "not ported yet". `OnePlus` Buds Pro 2（轻享版）, Buds
+/// Ace 2, Buds Ace 3, Flow Buds; OPPO Enco M33, X3i, Air5s, Air5s（星光版）; realme Buds Wireless 3
+/// Neo, N1 Pro (PN-OPPO-163, PN-OPPO-165, PN-OPPO-168, PN-OPPO-169, PN-OPPO-175, PN-OPPO-193,
+/// PN-OPPO-212, PN-OPPO-214, PN-OPPO-218, PN-OPPO-224).
+const BASS_LEVEL_NOT_PORTED: [u32; 10] = [
+    0x06_3014, 0x06_4C14, 0x06_6414, 0x06_7414, 0x05_0C10, 0x06_6810, 0x06_C810, 0x06_E810,
+    0x05_0C12, 0x06_3812,
+];
+
 /// Whether the unconfirmed row with this id has an equalizer that is not ported yet.
 pub(super) fn eq_not_ported(id: u32) -> bool {
     EQ_NOT_PORTED.contains(&id)
@@ -190,6 +236,20 @@ impl OppoModel {
             && self.features.is_empty()
             && !self.bass_level
             && !eq_not_ported(self.product_id)
+    }
+
+    /// Whether the source lists `feature` for this model but this app leaves it out on purpose, so
+    /// it reads "not ported yet" rather than "not on" the model.
+    #[must_use]
+    pub fn switch_not_ported(&self, feature: Feature) -> bool {
+        !self.has(feature) && SWITCHES_NOT_PORTED.contains(&(self.product_id, feature))
+    }
+
+    /// Whether the source lists the bass level for this model but this app leaves it out on
+    /// purpose, so it reads "not ported yet" rather than "not on" the model.
+    #[must_use]
+    pub fn bass_level_not_ported(&self) -> bool {
+        !self.bass_level && BASS_LEVEL_NOT_PORTED.contains(&self.product_id)
     }
 
     /// No owner has confirmed this model (PN-OPPO-151): it is read, and no change is sent to it.

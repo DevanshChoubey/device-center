@@ -203,6 +203,27 @@ fn unsupported<T>(model: &OppoModel) -> Reading<T> {
     Reading::Unsupported { reason }
 }
 
+/// Why a setting the source lists for a model, and this app leaves out on purpose, is neither read
+/// nor changed ([`OppoModel::switch_not_ported`], [`OppoModel::bass_level_not_ported`]). It is not
+/// called missing: the source says the model has it (rule A1).
+pub(crate) const NOT_PORTED: &str = "not ported yet";
+
+/// `Unsupported` as not ported where `out` says the model's setting is left out on purpose, else
+/// as [`gate_by`].
+fn not_ported_or<T>(
+    model: Option<&OppoModel>,
+    why: &ReadError,
+    out: impl FnOnce(&OppoModel) -> bool,
+    has: impl FnOnce(&OppoModel) -> bool,
+) -> Reading<T> {
+    match model {
+        Some(m) if out(m) => Reading::Unsupported {
+            reason: NOT_PORTED.to_owned(),
+        },
+        _ => gate_by(model, why, has),
+    }
+}
+
 /// Why the equalizer of a model whose presets have no name of ours yet is neither read nor
 /// changed. It is not called missing: the model has one (rule A1).
 pub(crate) const EQ_NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
@@ -242,14 +263,17 @@ fn stale<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end_writes: 
 }
 
 impl OppoReadings {
-    /// Every reading for `why`, except those the model lacks (rule A1); with no model, every
-    /// reading is `why`.
+    /// Every reading for `why`, except those the model lacks or whose setting is not ported yet
+    /// (rule A1); with no model, every reading is `why`.
     pub(crate) fn for_model(model: Option<&OppoModel>, why: &ReadError) -> Self {
-        let switch = |f: Feature| gate_by(model, why, |m| m.has(f));
+        let switch =
+            |f: Feature| not_ported_or(model, why, |m| m.switch_not_ported(f), |m| m.has(f));
         Self {
             noise_control: gate_by(model, why, |m| !m.noise.is_empty()),
             eq_preset: eq_gated(model, why),
-            bass_level: gate_by(model, why, |m| m.bass_level),
+            bass_level: not_ported_or(model, why, OppoModel::bass_level_not_ported, |m| {
+                m.bass_level
+            }),
             in_ear_detection: switch(Feature::InEarDetection),
             game_mode: switch(Feature::GameMode),
             dual_connection: switch(Feature::DualConnection),

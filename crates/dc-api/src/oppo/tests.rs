@@ -152,6 +152,37 @@ fn the_parts_carried_only_grow() {
     );
 }
 
+// derived-private: a setting the source lists for a model and this app leaves out on purpose reads
+// "not ported yet", never "not on" the model: game mode with game sound (Buds Ace 3, PN-OPPO-168,
+// PN-OPPO-18) or the byte-3 push (Enco Air Lite, PN-OPPO-183, PN-OPPO-102), high-res `18` with
+// `hiRes` (Enco X2, PN-OPPO-187, PN-OPPO-101), auto answer with `autoAnswer` (Buds Wireless 6 ANC,
+// PN-OPPO-221, PN-OPPO-145) and the bass level with `bassEngine` (Buds Ace 3, PN-OPPO-244). A
+// setting the entry does not list keeps "not on" (the Buds Ace 3 has no `1A` and no `windMode`),
+// and a row with no data keeps "no data" for the rest.
+#[test]
+fn a_setting_left_out_on_purpose_is_not_ported_yet() {
+    let reasons = |brand, name| {
+        let mut s = snapshot(Some(brand), name);
+        oppo_unreadable(&mut s, &ReadError::NotConnected);
+        s.oppo.unwrap()
+    };
+    let not_ported = Some("not ported yet");
+    let ace3 = reasons(dc_core::Brand::OnePlus, "Buds Ace 3");
+    assert_eq!(reason(&ace3.game_mode), not_ported);
+    assert_eq!(reason(&ace3.bass_level), not_ported);
+    assert_eq!(reason(&ace3.wind_noise), Some("not on Buds Ace 3"));
+    let air_lite = reasons(dc_core::Brand::Oppo, "Enco Air Lite");
+    assert_eq!(reason(&air_lite.game_mode), not_ported);
+    assert_eq!(
+        reason(&air_lite.noise_control),
+        Some("no data for this model yet")
+    );
+    let x2 = reasons(dc_core::Brand::Oppo, "Enco X2");
+    assert_eq!(reason(&x2.high_res), not_ported);
+    let w6 = reasons(dc_core::Brand::Realme, "Buds Wireless 6 ANC");
+    assert_eq!(reason(&w6.auto_answer), not_ported);
+}
+
 #[test]
 fn make_stale_visits_oppo() {
     let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Air 7");
