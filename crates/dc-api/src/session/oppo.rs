@@ -163,6 +163,8 @@ struct Session {
     write: Option<PendingWrite>,
     /// The status the earbuds refused a change with.
     refused: Option<u8>,
+    /// The status byte of the last write acknowledgement, `None` if it carried none.
+    ack_status: Option<u8>,
     /// The silence timer (see [`probe`]).
     watchdog: Watchdog,
     /// The earbuds answered an earlier probe of this link.
@@ -205,6 +207,7 @@ impl Session {
             awaiting: None,
             write: None,
             refused: None,
+            ack_status: None,
             watchdog,
             probed: false,
             initialised: false,
@@ -587,7 +590,10 @@ impl Session {
         }
         match decode(frame) {
             Ok(Message::ProductId { id }) => self.product_id(id),
-            Ok(Message::WriteAck { status, .. }) => self.refused = status.filter(|s| *s != 0),
+            Ok(Message::WriteAck { status, .. }) => {
+                self.ack_status = status;
+                self.refused = status.filter(|s| *s != 0);
+            }
             Ok(message) => {
                 if let Message::Gestures(entries) = &message {
                     // A reply with no entry is no table: nothing is written from it.

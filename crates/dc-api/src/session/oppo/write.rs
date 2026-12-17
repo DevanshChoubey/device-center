@@ -590,9 +590,10 @@ impl Session {
         Ok(())
     }
 
-    /// Find my earbuds: refused before any byte where it may not be sent, else sent once. The
-    /// earbuds' acknowledgement with status 0 confirms it, another status refuses it, and no answer
-    /// leaves it not confirmed. Nothing is sent again and no reading changes.
+    /// Find my earbuds: refused before any byte where it may not be sent, else sent once. Only the
+    /// earbuds' acknowledgement with status 0 confirms it; another status refuses it; no answer, or
+    /// one with no status byte, leaves it not confirmed. Nothing is sent again and no reading
+    /// changes.
     async fn find(
         &mut self,
         action: FindAction,
@@ -607,12 +608,14 @@ impl Session {
             }
         };
         self.refused = None;
+        self.ack_status = None;
         let answered = self.exchange(request, ACK_WAIT).await?;
-        let outcome = match self.refused.take() {
+        self.refused = None;
+        let outcome = match self.ack_status.take().filter(|_| answered) {
+            Some(0) => Ok(WriteOutcome::Confirmed),
             Some(status) => Err(ApiError::Refused {
                 reason: refusal(setting, status),
             }),
-            None if answered => Ok(WriteOutcome::Confirmed),
             None => Ok(WriteOutcome::NotConfirmed),
         };
         debug!(?outcome, "find finished");

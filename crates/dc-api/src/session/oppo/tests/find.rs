@@ -72,6 +72,22 @@ async fn a_refusal_or_no_answer_is_said_and_nothing_is_sent_again() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// Only an explicit status `00` confirms: an acknowledgement with no status byte says nothing, so
+// the start is not confirmed (and not sent again). The empty answer is synthetic.
+#[tokio::test(start_paused = true)]
+async fn an_acknowledgement_without_a_status_does_not_confirm() {
+    let script = nord3_with(&AIR7_PRO_BITMAP).push_step(set_at(0x0400, &[0x01], &[], 1000));
+    assert!(
+        script.text().contains(" in aa 07 00 00 00 84 0d 00 00\n"),
+        "{}",
+        script.text()
+    );
+    let (h, outcome) = find(&script, FindAction::Start).await;
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // Where the earbuds may not be rung, nothing is sent, start or stop: a row whose owner line does not
 // name it (the Buds 4, PN-OPPO-257, with its own captured bitmap), no bitmap, and a bitmap with bit
 // 5 clear.

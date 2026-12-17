@@ -8,7 +8,7 @@
 mod tests;
 
 use dc_api::oppo::{find_refusal, model};
-use dc_api::{Confirmation, DeviceSnapshot, FIND_EFFECT, WriteOutcome};
+use dc_api::{Confirmation, DeviceManager, DeviceSnapshot, FIND_EFFECT, Ticket, WriteOutcome};
 
 use crate::app::App;
 use crate::args::{Change, Command};
@@ -79,12 +79,16 @@ pub(crate) fn start(app: &App, query: &str) -> Result<u8, Failure> {
         .build()
         .map_err(|e| Failure::new(1, format!("Cannot ask for a confirmation: {e}")))?;
     let mut terminal = StdTerminal::default();
-    let asked = runtime.block_on(confirm(&s, &mut terminal, Interrupt::ctrl_c()));
-    let Some(confirmation) = asked else {
+    let sent = runtime.block_on(run_start_with(
+        manager,
+        &s,
+        &mut terminal,
+        Interrupt::ctrl_c(),
+    ));
+    let Some(ticket) = sent else {
         let _ = terminal.write_err("Nothing was sent.\n");
         return Ok(DECLINED);
     };
-    let ticket = manager.find_earbuds(&s.id, confirmation);
     match crate::wait_for_write(app, &s, &ticket)? {
         Ok(WriteOutcome::Confirmed) => {
             crate::say(&format!(
@@ -103,6 +107,18 @@ pub(crate) fn start(app: &App, query: &str) -> Result<u8, Failure> {
         }
         Err(e) => Err(Failure::new(1, crate::api_error(&s, &e))),
     }
+}
+
+/// Asks, and only on a yes hands the start to the device manager with the confirmation: the
+/// ticket of the start, or `None` when nothing was sent.
+pub(crate) async fn run_start_with(
+    m: &DeviceManager,
+    s: &DeviceSnapshot,
+    t: &mut impl Terminal,
+    interrupt: Interrupt<'_>,
+) -> Option<Ticket<WriteOutcome>> {
+    let confirmation = confirm(s, t, interrupt).await?;
+    Some(m.find_earbuds(&s.id, confirmation))
 }
 
 /// The facts the question names (rule A4).

@@ -43,7 +43,7 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `0112` | Read the dual connection device list | PairFree `data/oneplus/commands.json` L36 `MULTI_CONNECT` (274); its layout PairFree `docs/oneplus/CATALOG_MAPPING.md` L49; rbc L113 (bit 29). BudsLink `GET_MULTI_CONNECT_INFO` (opoBudsConfig.js L81), first source with PN-OPPO-415. Off the denylist since Task 8: the scrubber masks every name and address in it, and no address is kept (section "Dual connection") | none |
 | `0122` | Read the custom equalizer presets | rbc L41 `CMD_GET_EQ_LIST`; PairFree `data/oneplus/commands.json` L30 `CUSTOM_EQ` (290). BudsLink `GET_ALL_EQ_INFO` (opoBudsConfig.js L44), first source with PN-OPPO-368 | none (section "Custom equalizer") |
 | `0124` | Read the bass level | rbc L42 `CMD_BASS_ENGINE` | none |
-| `0400` | Find my earbuds: start or stop | PairFree `data/oneplus/commands.json` L35 `FIND` (1024) and `docs/oneplus/PROTOCOL.md` L122 ("one boolean byte"); rbc L108 (bit 5). BudsLink `FIND_BUDS` (opoBudsConfig.js L55, `setFindBuds` opoBudsSocket.js L987-994), first source with PN-OPPO-420. Off the denylist since Task 8: sent only after a confirmation (rule A4; section "Find my earbuds") | `01` start or `00` stop, both buds; no side byte exists |
+| `0400` | Find my earbuds: start or stop | PairFree `data/oneplus/commands.json` L35 `FIND` (1024) and `docs/oneplus/PROTOCOL.md` L122 ("one boolean byte"); rbc L108 (bit 5). BudsLink `FIND_BUDS` (opoBudsConfig.js L55, `setFindBuds` opoBudsSocket.js L987-994), first source with PN-OPPO-420. Off the denylist since Task 8: a start is sent only after a confirmation (rule A4), a stop needs none (section "Find my earbuds") | `01` start or `00` stop, both buds; no side byte exists |
 | `0205` | Subscribe | PairFree `data/oneplus/commands.json` L46 `SET_EVENTS` (517) | `03 01 02 03` |
 | `0401` | Change a gesture | PairFree `data/oneplus/commands.json` L29 `SET_KEYS` (1025) | a count, then that many entries `<bud> <button> <gesture> <function>` that set one gesture of one bud (section "Gestures") |
 | `0403` | Change a switch | rbc L45 `CMD_SET_FEATURE` | the switch, then 0 or 1 |
@@ -491,8 +491,9 @@ Left out on both models, as follow-ups:
 - The bass level (`0x0124`, `0x041B`). Only `bassEngine` `[VENDOR]` lists it; no confirmation or firmware note covers
   it.
 - Hearing profile `0B`, game sound `27`, Swift Pair `37`, log collection `1E`, gestures, the ANC hold cycle, the level
-  Smart chose, custom EQ, codecs, the dual connection device list. Our family code has none of them.
-- Find my earbuds: since Task 8, on both rows (section "Find my earbuds").
+  Smart chose, custom EQ, codecs. Our family code has none of them.
+- The dual connection device list and find my earbuds: since Task 8, as on the other rows (sections "Dual
+  connection" and "Find my earbuds").
 
 ## Added OnePlus rows (derived-private)
 
@@ -528,8 +529,9 @@ passes the guard. One guard change: an `OFF` row can now name the equalizer alon
   `1B`. The app does not send `0x0422`, so 3D audio is left out on both.
 - **Batteries:** left, right and case on all five.
 - **Left out on all five:** hearing profile `0B`, personalised noise cancelling `0C`, zen mode `0F`, sound record `13`,
-  smart volume `1C`, gestures, the hold's noise cycle, the level Smart chose, custom EQ, the bass level, codecs, the
-  dual connection device list, find my earbuds.
+  smart volume `1C`, gestures, the hold's noise cycle, the level Smart chose, custom EQ, the bass level, codecs. The
+  dual connection device list and find my earbuds came with Task 8 (sections "Dual connection" and "Find my
+  earbuds").
 
 ## More OnePlus rows (derived-private)
 
@@ -702,8 +704,9 @@ PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; key
   entry has no `oneButton`, which elsewhere means two buds and a case, and that would be false for a speaker. The
   session also names every model of this family as earbuds. Controller ruling, 2026-12-17.
 - **Left out on all 19:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
-  bass bands, virtual bass (`36`), codecs, the dual connection device list, find my earbuds, and auto answer and
-  volume enhancer, which the buds do not report (PN-OPPO-145).
+  bass bands, virtual bass (`36`), codecs, and auto answer and volume enhancer, which the buds do not report
+  (PN-OPPO-145). The dual connection device list and find my earbuds came with Task 8 (sections "Dual connection"
+  and "Find my earbuds").
 
 ## Unconfirmed rows (derived-private)
 
