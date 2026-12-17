@@ -43,6 +43,16 @@ impl Entry {
         self.flags.contains(&flag)
     }
 
+    /// A neckband whose battery shape no source gives: a `05xxxx` id (the family's neckband class;
+    /// every confirmed `05xxxx` row is one) or "Wireless" in a realme or DIZO name, without
+    /// `oneButton`, the one mark of a neckband's single battery (PN-OPPO-100).
+    fn neckband_without_one_button(&self) -> bool {
+        let neckband = self.id >> 16 == 0x05
+            || ((self.name.starts_with("realme ") || self.name.starts_with("DIZO "))
+                && self.name.contains("Wireless"));
+        neckband && !self.has("oneButton")
+    }
+
     /// The brand word and the rest of the name (PN-OPPO-48, PN-OPPO-155: `OPPO` and `DIZO` are
     /// written in capitals; the realme rows' brand is `Realme`).
     fn brand_and_name(&self) -> (Brand, &'static str) {
@@ -192,6 +202,11 @@ fn check_row(m: &OppoModel, e: &Entry) {
     let (brand, name) = e.brand_and_name();
     assert_eq!((m.product_id, m.brand, m.name), (e.id, brand, name));
     assert_eq!(m.left_right_case, !e.has("oneButton"), "{name}");
+    assert_eq!(
+        m.parts_from_reply(),
+        e.neckband_without_one_button(),
+        "{name}"
+    );
     assert_eq!(ids(m), e.switch_ids(), "{name}");
     let want = e.noise();
     assert_eq!(m.noise.len(), want.len(), "{name}");
@@ -275,17 +290,17 @@ fn no_unconfirmed_row_has_auto_answer() {
 
 // derived-private: PN-OPPO-151: the notes' page lists 14 `OnePlus`, 44 OPPO and 26 realme models as
 // not confirmed (DIZO under realme); the model list also has the Enco Air 3i, which neither list
-// names. Less the realme Brick and Pocket speakers (PN-OPPO-153) and the ten neckbands without a
-// battery shape (below): 13 + 41 + 17 + 2 = 73 rows, for 75 ids (the `OnePlus` Buds and Buds Z
-// have two, PN-OPPO-146).
+// names. Less the realme Brick and Pocket speakers (PN-OPPO-153): 14 + 45 + 21 + 3 = 83 rows, for
+// 85 ids (the `OnePlus` Buds and Buds Z have two, PN-OPPO-146). The ten neckbands without a battery
+// shape are rows again: their parts come from the reply (below).
 #[test]
 fn every_unconfirmed_model_has_one_row() {
     let per_brand = |b| unconfirmed_models().filter(|m| m.brand == b).count();
-    assert_eq!(per_brand(Brand::OnePlus), 13);
-    assert_eq!(per_brand(Brand::Oppo), 41);
-    assert_eq!(per_brand(Brand::Realme), 17);
-    assert_eq!(per_brand(Brand::Dizo), 2);
-    assert_eq!(unconfirmed_models().count(), 73);
+    assert_eq!(per_brand(Brand::OnePlus), 14);
+    assert_eq!(per_brand(Brand::Oppo), 45);
+    assert_eq!(per_brand(Brand::Realme), 21);
+    assert_eq!(per_brand(Brand::Dizo), 3);
+    assert_eq!(unconfirmed_models().count(), 83);
     let second = [0x06_8414, 0x06_8814];
     for id in second {
         assert!(model_by_product_id(id).is_some_and(|m| m.product_id != id));
@@ -294,11 +309,12 @@ fn every_unconfirmed_model_has_one_row() {
 
 // derived-private: the neckbands whose battery shape no source gives (PN-OPPO-156, PN-OPPO-172 to
 // PN-OPPO-175, PN-OPPO-217, PN-OPPO-234 to PN-OPPO-236, PN-OPPO-238). The facts source marks a
-// neckband's one battery only with `oneButton` (PN-OPPO-100), which these lack; drawn as two buds
-// and a case they would show parts they do not have, and the battery parts come from the table,
-// not the reply. So they have no row, as the speakers (controller ruling, 2026-12-17).
+// neckband's one battery only with `oneButton` (PN-OPPO-100), which these lack. They were left out
+// while the battery parts came from the row (controller ruling, Task 4); now the parts come from
+// what the battery reply carries (PN-OPPO-241), so each has its row again and draws only the parts
+// its reply names (Task 4b).
 #[test]
-fn the_neckbands_without_a_battery_shape_have_no_row() {
+fn the_neckbands_without_a_battery_shape_take_their_parts_from_the_reply() {
     let neckbands = [
         0x05_0414, // OnePlus Bullets Wireless Z2
         0x05_0010, // OPPO Enco Quiet
@@ -312,13 +328,20 @@ fn the_neckbands_without_a_battery_shape_have_no_row() {
         0xC7_0A6E, // DIZO Wireless
     ];
     for id in neckbands {
-        assert!(model_by_product_id(id).is_none(), "{id:#08x}");
+        let m = model_by_product_id(id).unwrap_or_else(|| panic!("{id:#08x}"));
+        assert!(m.is_unconfirmed() && m.parts_from_reply(), "{id:#08x}");
     }
+    let from_reply: Vec<u32> = unconfirmed_models()
+        .filter(|m| m.parts_from_reply())
+        .map(|m| m.product_id)
+        .collect();
+    assert_eq!(from_reply.len(), neckbands.len());
 }
 
-// The rows with no data: twelve whose entries carry none, six whose data maps to nothing of ours.
+// The rows with no data: twenty whose entries carry none (eight of them neckbands), seven whose
+// data maps to nothing of ours (the Enco M31's `statusQuery` is `05` alone, PN-OPPO-173).
 #[test]
-fn eighteen_rows_have_no_data() {
+fn twenty_seven_rows_have_no_data() {
     let mut names: Vec<_> = unconfirmed_models()
         .filter(|m| m.has_no_data())
         .map(|m| m.name)
@@ -335,16 +358,25 @@ fn eighteen_rows_have_no_data() {
             "Buds Air Neo",
             "Buds Q2",
             "Buds Q2s",
+            "Buds Wireless 2",
+            "Buds Wireless 2 Neo",
+            "Buds Wireless 2S",
+            "Buds Wireless Pro",
             "Buds Z",
+            "Bullets Wireless Z2",
             "Enco Air",
             "Enco Air Lite",
             "Enco Free",
+            "Enco M31",
+            "Enco M32",
+            "Enco Quiet",
             "Enco W11",
             "Enco W31",
             "Enco W31 Lite",
             "GoPods",
             "GoPods D",
             "O-Free",
+            "Wireless",
         ]
     );
     assert!(

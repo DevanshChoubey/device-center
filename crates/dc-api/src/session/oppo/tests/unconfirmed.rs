@@ -320,3 +320,54 @@ async fn an_unconfirmed_realme_model_with_no_data_reads_no_data() {
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+impl Script {
+    /// An OPPO Enco M33 (`050C10`, reply `00 10 0C 05`; PN-OPPO-175), a neckband without
+    /// `oneButton` whose battery reply carries one entry, part 1 at 30 (`01 01 1E`, the layout of
+    /// PN-OPPO-241 and PN-OPPO-243; no capture of this model). The flat tree reports Off (slot 1,
+    /// `02`), dynamic bass is off and the preset id is 3 (Clear Vocals, mode 3).
+    fn enco_m33() -> Self {
+        Self::head("OPPO Enco M33", [0x10, 0x0C, 0x05])
+            .push_step(step(0x0106, &[], &[0x00, 1, 1, 0x1E]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x02]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x1D]),
+                &feature_reply(&[(0x1D, 0)]),
+            ))
+            .push_step(step(0x010F, &[], &[0x00, 0x03]))
+    }
+}
+
+// A neckband without `oneButton` is a row again: it shows the one battery its reply carries, no
+// buds and no case, and reads its settings; every change is refused as not confirmed.
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
+    let mut h = start(&Script::enco_m33().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Enco M33"));
+    assert_eq!(brand_of(&s), Some(Brand::Oppo));
+    assert_eq!(s.parts, &[Part::Single]);
+    assert_eq!(
+        *part_battery(&s, Part::Single),
+        Reading::Value {
+            value: battery(30, false),
+            freshness: snapshot_at(90),
+        }
+    );
+    let o = oppo(&s);
+    assert_eq!(o.noise_control, confirmed(NoiseMode::Off, snapshot_at(110)));
+    assert_eq!(o.dynamic_bass, confirmed(false, snapshot_at(130)));
+    assert_eq!(
+        o.eq_preset,
+        confirmed(OppoEqPreset::Vocal, snapshot_at(150))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    let off = OppoSetting::NoiseControl(NoiseMode::Transparency);
+    let (h, outcome) = write(&Script::enco_m33(), off).await;
+    assert!(not_confirmed(&outcome), "{outcome:?}");
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

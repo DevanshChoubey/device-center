@@ -20,8 +20,9 @@
 //!   104) map (PN-OPPO-95, PN-OPPO-142); the firmware-gated ones are left out (PN-OPPO-152). An entry
 //!   with presets of which none maps has an equalizer that is not ported yet; `eqKind` null has
 //!   none (PN-OPPO-96).
-//! - Battery: one where the entry has `oneButton`, else two buds and a case (PN-OPPO-100). The bass
-//!   level is not read on any row.
+//! - Battery: one where the entry has `oneButton`, else two buds and a case (PN-OPPO-100), except a
+//!   neckband without `oneButton`, whose parts come from its battery reply
+//!   ([`OppoModel::parts_from_reply`], PN-OPPO-241). The bass level is not read on any row.
 
 use dc_core::Brand;
 

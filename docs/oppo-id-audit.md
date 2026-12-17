@@ -416,11 +416,13 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   (PN-OPPO-95, PN-OPPO-142). A preset with a `minFirmware` is left out; one in the firmware lists without it is
   always there (PN-OPPO-152). An entry with presets none of which maps reads "this model's equalizer presets are not
   ported yet"; `eqKind` null has no preset row (PN-OPPO-96).
-- **Batteries.** One where the entry has `oneButton`, else left, right and case (PN-OPPO-100). The battery parts come
-  from the row, not from the reply (`dc-api` `oppo::parts`), so a row must have the device's real shape.
-- **Left out: neckbands without `oneButton`.** The source marks a neckband's one battery only by `oneButton`; ten
-  neckband entries lack it, so no source gives their battery shape, and drawn as two buds and a case they would show
-  parts they do not have (controller ruling, 2026-12-17). Test `the_neckbands_without_a_battery_shape_have_no_row`:
+- **Batteries.** One where the entry has `oneButton`, else left, right and case (PN-OPPO-100), except the neckbands
+  below.
+- **Neckbands without `oneButton`: parts from the reply.** The source marks a neckband's one battery only by
+  `oneButton`; ten neckband entries lack it, so no source gives their battery shape. Task 4 left them out while the
+  parts came from the row; they are rows again, and their parts come from what the battery reply or push carries
+  (`OppoModel::parts_from_reply`, as on the confirmed Bullets rows above; PN-OPPO-241). Test
+  `the_neckbands_without_a_battery_shape_take_their_parts_from_the_reply`:
 
   | Model | Id | Facts |
   | :--- | :--- | :--- |
@@ -436,15 +438,15 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   | DIZO Wireless | `C70A6E` | PN-OPPO-238 |
 
   Neckband here means a `05xxxx` id (the family's neckband class: every confirmed `05xxxx` row is one) or "Wireless"
-  in a realme or DIZO name. The confirmed Bullets Wireless Z2 ANC and Z3 rows (owner-confirmed battery) are not
-  changed here.
+  in a realme or DIZO name. The table test checks that rule against the typed entries.
 - **No own sequence numbers.** No entry here has `seqless` (PN-OPPO-144).
 - **No data.** A row with nothing to read but the battery (`OppoModel::has_no_data`: no switch, noise mode or preset
   of ours, no unported equalizer) reads the battery only and asks for nothing else. Every setting reads "no data for
   this model yet", in the app's readings and in `dcx`, never "not on" the model: nothing says the model lacks it
-  (controller ruling, 2026-12-17). Eighteen rows: twelve whose entries carry no such data (Enco W11, W31 Lite, O-Free,
-  GoPods, GoPods D, realme Buds Air, Air 2, Air 2 Neo, Air 3, Air Neo, Q2, Q2s) and six whose data maps to nothing of
-  ours (`OnePlus` Buds, Buds Z, Enco Free, W31, Air, Air Lite).
+  (controller ruling, 2026-12-17). Twenty-seven rows: twenty whose entries carry no such data (`OnePlus` Bullets
+  Wireless Z2, Enco Quiet, M32, W11, W31 Lite, O-Free, DIZO Wireless, GoPods, GoPods D, realme Buds Air, Air 2, Air 2
+  Neo, Air 3, Air Neo, Q2, Q2s, Buds Wireless 2, 2S, 2 Neo, Pro) and seven whose data maps to nothing of ours
+  (`OnePlus` Buds, Buds Z, Enco Free, W31, Air, Air Lite, M31).
 - **Known wording gap (app).** Where the app draws the values of an unconfirmed model, its footnote says the app only
   reads them because "nothing shows how they confirm a change", the Buds Wireless 3's reason. For an unconfirmed
   model the reason is that no owner has confirmed changes. The wording is the owner's mock decision, so it is not
@@ -454,6 +456,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 
 | Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Bullets Wireless Z2 | `050414` | PN-OPPO-156 | (none) | (none) | (none) | from the reply |
 | Buds | `060414`, `068414` | PN-OPPO-157, PN-OPPO-170 | (none) | (none) | (none) | L, R, case |
 | Buds Z | `060814`, `068814` | PN-OPPO-158, PN-OPPO-171 | (none) | (none) | (none) | L, R, case |
 | Buds Pro | `060C14` | PN-OPPO-159 | Off, Transparency, Light, Deep, Smart | (none) | `04`, `11` | L, R, case |
@@ -477,6 +480,10 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 
 | Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Enco Quiet | `050010` | PN-OPPO-172 | (none) | (none) | (none) | from the reply |
+| Enco M31 | `050410` | PN-OPPO-173 | (none) | (none) | (none) | from the reply |
+| Enco M32 | `050810` | PN-OPPO-174 | (none) | (none) | (none) | from the reply |
+| Enco M33 | `050C10` | PN-OPPO-175 | flat (NC, Off, Transparency) | Vocal 3 | `1D` | from the reply |
 | Enco Free | `060410` | PN-OPPO-176 | (none) | (none) | (none) | L, R, case |
 | O-Free | `060412` | PN-OPPO-177 | (none) | (none) | (none) | L, R, case |
 | Enco W31 | `060810` | PN-OPPO-178 | (none) | (none) | (none) | L, R, case |
@@ -535,6 +542,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 
 | Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Buds Wireless 2S | `050412` | PN-OPPO-217 | (none) | (none) | (none) | from the reply |
 | Buds Wireless 3 Neo | `050C12` | PN-OPPO-218 | (none) | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `11` | one |
 | Buds Wireless 6 Neo | `051812` | PN-OPPO-219 | (none) | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `11`, `1B`, `1D` | one |
 | Buds Wireless 6 | `051C52` | PN-OPPO-220 | (none) | Balanced 0, DeepBass 1, Vocal 2, ClearBass 3 | `06`, `11`, `1B`, `1D` | one |
@@ -551,28 +559,35 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 | Buds Q2 | `693878` | PN-OPPO-231 | (none) | (none) | (none) | L, R, case |
 | Buds Air Pro | `200006` | PN-OPPO-232 | Off, Transparency, NC | (none) | `04`, `06` | L, R, case |
 | Buds Air 2 | `BA5D56` | PN-OPPO-233 | (none) | (none) | (none) | L, R, case |
+| Buds Wireless 2 | `C1E2B1` | PN-OPPO-234 | (none) | (none) | (none) | from the reply |
+| Buds Wireless 2 Neo | `C70A6D` | PN-OPPO-235 | (none) | (none) | (none) | from the reply |
+| Buds Wireless Pro | `E3009F` | PN-OPPO-236 | (none) | (none) | (none) | from the reply |
 | Buds Air Neo | `F85450` | PN-OPPO-237 | (none) | (none) | (none) | L, R, case |
 
 - **One battery** on the Buds Wireless 3 Neo, Wireless 6 Neo, Wireless 6 and Wireless 6 ANC (`oneButton`,
-  PN-OPPO-100). The other neckbands (Wireless 2, 2S, 2 Neo, Pro) have no `oneButton` and no row (above).
+  PN-OPPO-100). The other neckbands (Wireless 2, 2S, 2 Neo, Pro) have no `oneButton`: their parts come from the
+  battery reply (above).
 - **Buds Air Pro (`200006`):** game mode is `06` by its `gameId` (PN-OPPO-154). The notes say its in-ear detection
   write got no answer in a capture; nothing is written here anyway.
-- **Product ids outside the `05xxxx`/`06xxxx` range** (Buds Air, Air 2, Air 2 Neo, Air Neo, Q2, Air Pro): the rows follow the notes; whether these earbuds answer this family's product id request at all is
+- **Product ids outside the `05xxxx`/`06xxxx` range** (Buds Air, Air 2, Air 2 Neo, Air Neo, Q2, Wireless 2, 2 Neo,
+  Pro, Air Pro): the rows follow the notes; whether these earbuds answer this family's product id request at all is
   not shown by any source here.
 - **Left out: the speakers** (Cobble `49074B`, Brick `A5FD66`, Pocket `C70A75`, PN-OPPO-153). No source gives a
   speaker's battery shape, and the session names every model of this family as earbuds (controller rulings,
-  2026-12-17).
+  2026-12-17). Taking parts from the reply (Task 4b) would make their battery honest, but not their class: they stay
+  out.
 
 ### DIZO
 
 | Model | Ids | Facts | Noise control | Equalizer (preset id) | Switches read | Batteries |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Wireless | `C70A6E` | PN-OPPO-238 | (none) | (none) | (none) | from the reply |
 | GoPods D | `C70A6F` | PN-OPPO-239 | (none) | (none) | (none) | L, R, case |
 | GoPods | `C70A70` | PN-OPPO-240 | (none) | (none) | (none) | L, R, case |
 
 - **Brand `Dizo`** (`dc-core`), labelled "DIZO": the names start with that word (PN-OPPO-155), though the notes' model
-  page lists them under realme (PN-OPPO-151). Battery only. The DIZO Wireless, a neckband without `oneButton`, has no
-  row (above).
+  page lists them under realme (PN-OPPO-151). Battery only. The DIZO Wireless is a neckband without `oneButton`: its
+  parts come from the battery reply (above).
 
 ## Never sent
 

@@ -4,9 +4,18 @@ use super::super::super::model_by_product_id;
 use super::super::REALME_UNCONFIRMED;
 use super::{Entry, check_table};
 
-/// derived-private: one key per entry (PN-OPPO-218 to PN-OPPO-237), in the source's order; the
-/// neckbands PN-OPPO-217 and PN-OPPO-234 to PN-OPPO-236 have no row.
-const SOURCE: [Entry; 17] = [
+/// derived-private: one key per entry (PN-OPPO-217 to PN-OPPO-237), in the source's order.
+const SOURCE: [Entry; 21] = [
+    // PN-OPPO-217
+    Entry {
+        id: 0x05_0412,
+        name: "realme Buds Wireless 2S",
+        status_query: "",
+        flags: &[],
+        anc: "",
+        eq_kind: None,
+        eq: "",
+    },
     // PN-OPPO-218
     Entry {
         id: 0x05_0C12,
@@ -161,6 +170,36 @@ const SOURCE: [Entry; 17] = [
     Entry {
         id: 0xBA_5D56,
         name: "realme Buds Air 2",
+        status_query: "",
+        flags: &[],
+        anc: "",
+        eq_kind: None,
+        eq: "",
+    },
+    // PN-OPPO-234
+    Entry {
+        id: 0xC1_E2B1,
+        name: "realme Buds Wireless 2",
+        status_query: "",
+        flags: &[],
+        anc: "",
+        eq_kind: None,
+        eq: "",
+    },
+    // PN-OPPO-235
+    Entry {
+        id: 0xC7_0A6D,
+        name: "realme Buds Wireless 2 Neo",
+        status_query: "",
+        flags: &[],
+        anc: "",
+        eq_kind: None,
+        eq: "",
+    },
+    // PN-OPPO-236
+    Entry {
+        id: 0xE3_009F,
+        name: "realme Buds Wireless Pro",
         status_query: "",
         flags: &[],
         anc: "",

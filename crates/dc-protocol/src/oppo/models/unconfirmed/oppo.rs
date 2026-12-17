@@ -2,8 +2,8 @@
 // `derived-private: PN-OPPO-<n>`; no code copied.
 
 //! The unconfirmed OPPO models (PN-OPPO-151): rows as data (rule A10), read only. The Enco Quiet,
-//! M31, M32 and M33 (PN-OPPO-172 to PN-OPPO-175), neckbands whose battery shape no source gives,
-//! have no row.
+//! M31, M32 and M33 (PN-OPPO-172 to PN-OPPO-175) are neckbands without `oneButton`: their battery
+//! parts come from their battery reply (`OppoModel::parts_from_reply`).
 
 use dc_core::Brand::Oppo;
 
@@ -15,9 +15,25 @@ use super::super::OppoEqPreset::{Bass, Vocal};
 use super::super::added::NOISE_FLAT;
 use super::{NOISE_NORD4_ADAPTIVE, NOISE_NORD4_NO_MID, OppoModel, row};
 
-/// The models, in the order of the source's list (PN-OPPO-176 to PN-OPPO-216). The Enco Air Lite,
+/// The models, in the order of the source's list (PN-OPPO-172 to PN-OPPO-216). The Enco Air Lite,
 /// R and Air2 have no game mode here: their game-mode push has the state in byte 3 (PN-OPPO-102).
-pub const OPPO_UNCONFIRMED: [OppoModel; 41] = [
+pub const OPPO_UNCONFIRMED: [OppoModel; 45] = [
+    // PN-OPPO-172.
+    row(0x05_0010, Oppo, "Enco Quiet", true, &[], &[], &[]),
+    // PN-OPPO-173.
+    row(0x05_0410, Oppo, "Enco M31", true, &[], &[], &[]),
+    // PN-OPPO-174.
+    row(0x05_0810, Oppo, "Enco M32", true, &[], &[], &[]),
+    // PN-OPPO-175.
+    row(
+        0x05_0C10,
+        Oppo,
+        "Enco M33",
+        true,
+        &NOISE_FLAT,
+        &[(Vocal, 0x03)],
+        &[DynamicBass],
+    ),
     // PN-OPPO-176.
     row(0x06_0410, Oppo, "Enco Free", true, &[], &[], &[]),
     // PN-OPPO-177.

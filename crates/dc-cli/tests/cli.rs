@@ -1724,6 +1724,44 @@ fn an_unconfirmed_model_with_no_data_says_so() {
     assert!(text.contains("not confirmed on this model yet"), "{text}");
 }
 
+/// A realme Buds Wireless 2S (derived-private: PN-OPPO-217), an unconfirmed neckband without
+/// `oneButton` and with no setting data: the Air 7 fixture's exchange up to the battery read, with
+/// the product id reply `00 12 04 05` (PN-OPPO-11) and a battery reply of one entry, part 1 at 30
+/// (`00 01 01 1E`, the layout of PN-OPPO-241 and PN-OPPO-243; no capture of this model).
+fn wireless_2s() -> String {
+    enco_w11()
+        .replace(
+            "50 in aa 0b 00 00 03 81 03 04 00 00 10 10 06",
+            "50 in aa 0b 00 00 03 81 03 04 00 00 12 04 05",
+        )
+        .replace(
+            "90 in aa 0f 00 00 06 81 05 08 00 00 03 01 48 02 c1 03 28",
+            "90 in aa 0b 00 00 06 81 05 04 00 00 01 01 1e",
+        )
+}
+
+// A neckband whose parts come from its reply shows one battery line, never a case, and never
+// "model not recognised" before or after the reply.
+#[test]
+fn a_neckband_shows_the_one_battery_its_reply_carries() {
+    let env = Env::new();
+    let fixture = env.fixture("wireless2s.txt", &wireless_2s());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("Studio Cans (Realme Buds Wireless 2S)"),
+        "{text}"
+    );
+    assert!(galaxy_line(&text, "Battery").starts_with("30%"), "{text}");
+    assert!(!text.contains("case"), "{text}");
+    assert!(!text.contains("not recognised"), "{text}");
+    assert_eq!(
+        galaxy_line(&text, "Noise control"),
+        "—  no data for this model yet"
+    );
+}
+
 // ---- Cambridge Audio Melomania A100 --------------------------------------------------------------
 
 /// A battery message and the mono answer of a real A100 (see the fixture header).

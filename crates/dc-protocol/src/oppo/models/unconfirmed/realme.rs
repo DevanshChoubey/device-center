@@ -2,9 +2,10 @@
 // `derived-private: PN-OPPO-<n>`; no code copied.
 
 //! The unconfirmed realme models (PN-OPPO-151): rows as data (rule A10), read only. The three
-//! realme speakers have no row: no source gives a speaker's battery shape (PN-OPPO-153); nor do
-//! the neckbands without `oneButton` (Buds Wireless 2S, 2, 2 Neo, Pro; PN-OPPO-217, PN-OPPO-234 to
-//! PN-OPPO-236).
+//! realme speakers have no row: no source gives a speaker's battery shape (PN-OPPO-153), and this
+//! family's session names every model earbuds. The neckbands without `oneButton` (Buds Wireless 2S,
+//! 2, 2 Neo, Pro; PN-OPPO-217, PN-OPPO-234 to PN-OPPO-236) take their battery parts from their
+//! battery reply (`OppoModel::parts_from_reply`).
 
 use dc_core::Brand::Realme;
 
@@ -19,7 +20,9 @@ use super::{OppoModel, row};
 /// The models, in the order of the source's list (PN-OPPO-217 to PN-OPPO-237). The Buds Wireless 3
 /// Neo, Wireless 6 Neo, Wireless 6 and Wireless 6 ANC have `oneButton`: one battery
 /// (PN-OPPO-100). The Buds Air Pro's game mode is `06` by its `gameId` (PN-OPPO-154).
-pub const REALME_UNCONFIRMED: [OppoModel; 17] = [
+pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
+    // PN-OPPO-217.
+    row(0x05_0412, Realme, "Buds Wireless 2S", true, &[], &[], &[]),
     // PN-OPPO-218.
     row(
         0x05_0C12,
@@ -170,6 +173,20 @@ pub const REALME_UNCONFIRMED: [OppoModel; 17] = [
     ),
     // PN-OPPO-233.
     row(0xBA_5D56, Realme, "Buds Air 2", true, &[], &[], &[]),
+    // PN-OPPO-234.
+    row(0xC1_E2B1, Realme, "Buds Wireless 2", true, &[], &[], &[]),
+    // PN-OPPO-235.
+    row(
+        0xC7_0A6D,
+        Realme,
+        "Buds Wireless 2 Neo",
+        true,
+        &[],
+        &[],
+        &[],
+    ),
+    // PN-OPPO-236.
+    row(0xE3_009F, Realme, "Buds Wireless Pro", true, &[], &[], &[]),
     // PN-OPPO-237.
     row(0xF8_5450, Realme, "Buds Air Neo", true, &[], &[], &[]),
 ];
