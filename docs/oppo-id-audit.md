@@ -316,7 +316,9 @@ The presets the earbuds keep are read with `0122` and no payload (in "Sent"; PN-
 <min> <max> <id> <name length> <name> <band count>` and per band `<frequency, u16 little-endian> <gain>`; min, max
 and gain are signed (PN-OPPO-368; BudsLink `_parseCustomEqInfo` L656-703; rbc L254-282 `parse_eq_list`; PairFree
 `docs/oneplus/PROTOCOL.md` L141-142). `oppo/custom_eq.rs` decodes it; a flag other than 0 or 1, a min above the max or
-a gain outside the preset's own range is an invalid answer, and a list cut short is too short. Names that are not
+a gain outside the preset's own range is an invalid answer, and a list cut short is too short. The list is decoded
+exactly: a byte after the last preset the count names makes it invalid (no source names one), so the scrubber never
+leaves a byte it cannot place unmasked; it fills such a list with `ff`. Names that are not
 UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app keeps them.
 
 - **Which models.** The rows whose entry has `customEq` (PN-OPPO-371, 43 entries) and BudsLink's Buds Air 7 and Air 7

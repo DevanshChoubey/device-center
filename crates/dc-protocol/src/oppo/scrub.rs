@@ -113,8 +113,9 @@ fn policy(frame: &Frame) -> Policy {
 }
 
 /// The custom equalizer list (`0x8122`): the preset names become `*` and everything else stays, so
-/// a replay reads the same presets (rule A1). A payload the decoder does not take as a list becomes
-/// all `ff`: a status that is not zero, so it never replays as a list of no preset. 1 if that
+/// a replay reads the same presets (rule A1). A payload the decoder does not take as a list (a byte
+/// after the last preset included) becomes all `ff`: a status that is not zero, so it never replays
+/// as a list of no preset. 1 if that
 /// changed anything, else 0.
 fn custom_list(payload: &mut [u8]) -> u32 {
     let Some(spans) = super::custom_eq::name_spans(CUSTOM_EQ_LIST, payload) else {

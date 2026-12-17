@@ -50,12 +50,14 @@ const fn signed(byte: u8) -> i8 {
     i8::from_ne_bytes([byte])
 }
 
-/// The presets of a `0x8122` payload after its zero status. Bytes after the last preset are not
-/// read, as for the other lists.
+/// The presets of a `0x8122` payload after its zero status. The list is exact, as the dual
+/// connection list is: a byte after the last preset the count names is an error, never skipped, so
+/// the scrubber knows where every name lies (rule D7).
 ///
 /// # Errors
 /// [`MessageError::TooShort`] when the list is cut short; [`MessageError::Invalid`] for a selected
-/// flag other than 0 or 1, a range whose min is above its max, or a gain outside its preset's range.
+/// flag other than 0 or 1, a range whose min is above its max, a gain outside its preset's range,
+/// or bytes after the last preset (`raw`: how many).
 pub(crate) fn presets(command: u16, bytes: &[u8]) -> Result<Vec<CustomPreset>, MessageError> {
     let short = MessageError::TooShort { command };
     let [count, after_count @ ..] = bytes else {
@@ -115,12 +117,19 @@ pub(crate) fn presets(command: u16, bytes: &[u8]) -> Result<Vec<CustomPreset>, M
             bands,
         });
     }
+    if !rest.is_empty() {
+        return Err(MessageError::Invalid {
+            command,
+            what: "custom equalizer list length",
+            raw: u32::try_from(rest.len()).unwrap_or(u32::MAX),
+        });
+    }
     Ok(list)
 }
 
 /// Where each preset's name lies in a whole `0x8122` payload (its status included), for the
-/// scrubber: `None` unless the status is zero and [`presets`] takes the rest, so a span is never a
-/// guess.
+/// scrubber: `None` unless the status is zero, [`presets`] takes the rest and the last preset ends
+/// the payload, so a span is never a guess and no byte lies past them.
 pub(crate) fn name_spans(command: u16, payload: &[u8]) -> Option<Vec<std::ops::Range<usize>>> {
     let [0x00, rest @ ..] = payload else {
         return None;
@@ -137,7 +146,7 @@ pub(crate) fn name_spans(command: u16, payload: &[u8]) -> Option<Vec<std::ops::R
         spans.push(start..end);
         at = end.checked_add(1)?.checked_add(bands.checked_mul(3)?)?;
     }
-    Some(spans)
+    (at == payload.len()).then_some(spans)
 }
 
 #[cfg(test)]

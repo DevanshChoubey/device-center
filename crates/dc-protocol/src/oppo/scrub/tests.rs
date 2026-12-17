@@ -89,6 +89,14 @@ const CUSTOM_EQ_BROKEN: &str =
     "aa 15 00 00 22 81 05 0e 00 00 02 01 fa 06 04 03 4d 69 6e 01 3e 00 02";
 const CUSTOM_EQ_BROKEN_MASKED: &str =
     "aa 15 00 00 22 81 05 0e 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff";
+// A list whose count (1) names one preset ("Min") while a second ("Bob", id 5, one band) follows:
+// the second name is past every span the count gives, so the whole payload becomes `ff`, never a
+// name left as it was (rule D7). Laid out by hand from derived-private: PN-OPPO-368 (independent
+// script).
+const CUSTOM_EQ_PAST_COUNT: &str = "aa 21 00 00 22 81 05 1a 00 00 01 01 fa 06 04 03 4d 69 6e 01 3e 00 02 \
+    00 fa 06 05 03 42 6f 62 01 3e 00 02";
+const CUSTOM_EQ_PAST_COUNT_MASKED: &str = "aa 21 00 00 22 81 05 1a 00 ff ff ff ff ff ff ff ff ff ff \
+    ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff";
 // An unknown command (0x8999).
 const UNKNOWN: &str = "aa 0a 00 00 99 89 04 03 00 07 08 09";
 const UNKNOWN_MASKED: &str = "aa 0a 00 00 99 89 04 03 00 00 00 00";
@@ -237,6 +245,19 @@ fn a_custom_eq_list_that_does_not_decode_never_replays_as_an_empty_list() {
         ),
         "{:?}",
         crate::oppo::messages::decode(&frame)
+    );
+}
+
+#[test]
+fn a_custom_eq_list_with_a_preset_past_its_count_keeps_no_name() {
+    let out = scrub(CUSTOM_EQ_PAST_COUNT);
+    assert_eq!(out.bytes, hex(CUSTOM_EQ_PAST_COUNT_MASKED));
+    assert_eq!((out.masked, out.unmasked), (1, 0));
+    assert!(!out.bytes.windows(3).any(|w| w == b"Bob" || w == b"Min"));
+    // Scrubbing the scrubbed frame changes nothing.
+    assert_eq!(
+        scrub(CUSTOM_EQ_PAST_COUNT_MASKED).bytes,
+        hex(CUSTOM_EQ_PAST_COUNT_MASKED)
     );
 }
 

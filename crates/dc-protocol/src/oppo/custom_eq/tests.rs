@@ -137,3 +137,31 @@ fn a_name_that_is_not_utf8_is_kept_with_a_replacement() {
     let got = presets(COMMAND, &list(&[&odd])).unwrap();
     assert_eq!(got[0].name, "\u{FFFD}ustom1");
 }
+
+// Bytes after the last preset the count names are not read as nothing: the list is exact, as the
+// dual connection list is (`hosts.rs`), so the scrubber can say where every name lies (rule D7).
+// The layout (derived-private: PN-OPPO-368) names no byte after the presets.
+#[test]
+fn bytes_after_the_last_preset_are_invalid() {
+    let mut trailing = list(&[&CUSTOM1]);
+    trailing.push(0x00);
+    assert_eq!(
+        presets(COMMAND, &trailing),
+        Err(MessageError::Invalid {
+            command: COMMAND,
+            what: "custom equalizer list length",
+            raw: 1,
+        })
+    );
+    // A count of one with two presets: the second is 31 bytes the count does not name.
+    let mut two = list(&[&CUSTOM1, &CUSTOM1]);
+    two[0] = 1;
+    assert_eq!(
+        presets(COMMAND, &two),
+        Err(MessageError::Invalid {
+            command: COMMAND,
+            what: "custom equalizer list length",
+            raw: 31,
+        })
+    );
+}
