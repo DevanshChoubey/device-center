@@ -192,7 +192,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | 3D audio `1B`, Enco X4 | Spatial types (`spatialModes`, PN-OPPO-70): it may go through `0x0422` (PN-OPPO-98) |
 | 3D audio `1B`, Enco Free3 | Its owner confirmation does not name 3D audio (PN-OPPO-92) |
 | In-ear detection `04`, Enco Air5 Pro | Its owner confirmation does not name wear detection (PN-OPPO-86) |
-| Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95). A change to Clear Vocals moves the earbuds off a preset this app cannot name, and no other preset can be picked here to move them back, so the change could not be undone in this app. Local design, accepted by the controller on 2026-12-17 |
+| Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95). A change to Clear Vocals moves the earbuds off a preset this app cannot name, and no other preset can be picked here to move them back, so the change could not be undone in this app. Local design, since 2026-12-17 |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
 | Game mode `06`, realme Buds Air 3S, Air 5 Pro, Clip, T200 Lite | Their owner lines do not name low latency (PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137) |
 | Voice boost `09`, Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T100, T310, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141) |
@@ -433,8 +433,8 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   a `Confirmation` naming the device and `FIND_EFFECT` sends it. `dcx set <device> oppo find start` names Device,
   Model, Part ("Both earbuds") and Effect and asks; without a terminal it refuses before the device manager starts.
   The start needs `dcx`'s own device manager: while Device Center runs, `dcx` does not hand the start to it and says
-  "Close Device Center and try again.", sending nothing. Stopping it asks nothing and also works through the running
-  app.
+  "Close Device Center and try again.", sending nothing. Stopping it asks nothing; it is an ordinary `dcx set`, which
+  the running app hands to `DeviceManager::set` (`Call::Set`) like any other change.
 - **What confirms it.** The earbuds' acknowledgement `8400` with status `00` (PN-OPPO-420, a capture): confirmed.
   Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and
   never again, and there is no reading: the earbuds report no ringing state. So `dcx` says the earbuds acknowledged
@@ -495,8 +495,8 @@ What `dcx` does with them:
   through the private protocol notes and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
   model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
 - **Spatial audio:** the source sends `0x0422` instead of `1B` when the `0x0100` bitmap has `0x012A`
-  (PN-OPPO-40). We do not read the bitmap. On 2026-12-17 the controller ruled `1B` read only wherever the source picks
-  it by the bitmap (PN-OPPO-103). The Nord Buds 4 and 4 Pro are such models, but they still write `1B`: turning it off
+  (PN-OPPO-40). Since 2026-12-17 `1B` is read only wherever the source picks it by the bitmap and no link's bitmap
+  settles it (PN-OPPO-103; section "Changed only where the link's bitmap settles it"). The Nord Buds 4 and 4 Pro are such models, but they still write `1B`: turning it off
   there drops their approved app page (it has no read-only wording for 3D audio), so they keep writing it as shipped. The Buds
   4's captured bitmap has no `0x012A` (PN-OPPO-104), and realme rows with `spatialToggle` use `1B` whatever the bitmap
   says (PN-OPPO-105). A model without the `1B` switch leaves it out of the

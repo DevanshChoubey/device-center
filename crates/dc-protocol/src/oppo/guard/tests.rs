@@ -568,8 +568,8 @@ const REALME_SPATIAL_NAMED: [u32; 8] = [
     0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12, 0x06_6452, 0x05_0812,
 ];
 
-// With no link at hand (`write_off`), on a OnePlus or OPPO model the source picks 3D audio by a
-// bitmap there is none of: `0x0422` where the bitmap has `0x012A` (or the model has head tracking),
+// With no link at hand (`write_off`), no bitmap is known, and on a OnePlus or OPPO model the source
+// picks 3D audio by the bitmap: `0x0422` where the bitmap has `0x012A` (or the model has head tracking),
 // else switch `1B` (derived-private: PN-OPPO-103). So `1B` is read only on every such row, as game
 // mode is. It stays writable where a source settles `1B` regardless of the bitmap: realme models
 // with `spatialToggle` take `1B` whatever the bitmap says (PN-OPPO-103, PN-OPPO-105), and the Buds 4's
@@ -857,10 +857,11 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
     );
 }
 
-// A handshake answer too short to hold bits 41 and 49 says nothing about them: game mode is refused
-// as "not read", never written as if both were clear (fail closed, as find, the hearing profile and
-// dual connection treat a bit the answer has no byte for). `00 80`: status 0, bit 7 set, one byte;
-// six bytes reach bit 41 but not bit 49; seven reach both.
+// A handshake answer too short to hold bits 41 and 49 (derived-private: PN-OPPO-245, PN-OPPO-247)
+// says nothing about them: game mode is refused as "not read", never written as if both were clear
+// (fail closed, as find, the hearing profile and dual connection treat a bit the answer has no byte
+// for). `00 80`: status 0, bit 7 set, one byte; six bytes reach bit 41 but not bit 49; seven reach
+// both.
 #[test]
 fn game_mode_needs_a_bitmap_that_reaches_both_disputed_bits() {
     let bitmap = |bytes: usize| {

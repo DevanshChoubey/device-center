@@ -19,8 +19,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   presets the earbuds keep (never changed) and the devices the earbuds hold for dual connection.
   Changing dual connection can disconnect your other device; the app's page still shows it read
   only. Not checked on a real device.
-- `dcx set <device> oppo find start` makes both earbuds play a tone, after it names the device,
-  model and effect and you confirm; `find stop` stops it. One earbud cannot ring alone: the
+- `dcx set <device> oppo find start` asks both earbuds to play a tone, after it names the device,
+  model and effect and you confirm; `find stop` stops it. The earbuds only acknowledge it, so
+  `dcx` says so, not that they ring. While Device Center runs, the start is refused. One earbud cannot ring alone: the
   earbuds have no such command. Not checked on a real device.
 - After 3D audio is changed, high-res audio is read back and shown as the earbuds report it.
   High-res audio itself stays read only: an accepted change restarts the connection, so nothing

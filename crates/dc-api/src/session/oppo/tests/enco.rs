@@ -223,8 +223,8 @@ impl Script {
     }
 }
 
-// Since 2026-12-17, only an equalizer the model has never reads "not on <model>". These
-// rows read it as unsupported because its presets are not ported yet, and `dcx set` refuses with
+// Since 2026-12-17, an equalizer the model has is never shown as "not on <model>". These rows
+// read it as unsupported because its presets are not ported yet, and `dcx set` refuses with
 // the same words before any byte goes out.
 #[test]
 fn an_unported_equalizer_is_not_said_to_be_missing() {

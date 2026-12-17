@@ -298,8 +298,8 @@ model by model, and why it is changed or only read:
   names the device, model and effect and asks before it starts; stopping asks nothing. The earbuds
   only acknowledge the start and report no ringing state, so `dcx` says they acknowledged it, not
   that they ring. Starting it needs `dcx`'s own connection: while Device Center runs, `dcx set …
-  oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it works
-  either way.
+  oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it is an
+  ordinary `dcx set`, which the running app takes like any other change.
 - **High-res audio** is read only on every model: an accepted change restarts the connection, so
   nothing on that connection could confirm it. After a 3D audio change it is read back and shown
   as the earbuds report it.

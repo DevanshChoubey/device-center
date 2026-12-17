@@ -280,8 +280,8 @@ async fn a_yes_sends_the_start_once() {
 }
 
 // The earbuds report no ringing state (derived-private: PN-OPPO-420: the reply is `8400 00` and
-// nothing more), and the realme Buds T200 Lite and T200x acknowledge the start and play no tone. So
-// an acknowledgement says only that: never that they ring (rule A1). The exit codes stay: 0 for an
+// nothing more), and the realme Buds T200 Lite and T200x list the command and play no tone. So an
+// acknowledgement says only that: never that they ring (rule A1). The exit codes stay: 0 for an
 // acknowledgement, 3 for none.
 #[test]
 fn an_acknowledged_start_never_says_the_earbuds_ring() {
