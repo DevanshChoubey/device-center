@@ -36,6 +36,7 @@ mod enco;
 mod nord;
 mod nord3;
 mod reads;
+mod realme;
 mod writes;
 
 pub(super) const AIR7: &str = include_str!("../../../../tests/fixtures/oppo_air7_init_derived.txt");
