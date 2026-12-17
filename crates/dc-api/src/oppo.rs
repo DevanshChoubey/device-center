@@ -165,10 +165,17 @@ fn error<T>(why: &ReadError) -> Reading<T> {
     Reading::Error(why.clone())
 }
 
+/// Why a setting of an unconfirmed model whose row gives nothing to read is not read: nothing
+/// says the model lacks it, so it is not called missing (rule A1).
+pub(crate) const NO_DATA: &str = "no data for this model yet";
+
 fn unsupported<T>(model: &OppoModel) -> Reading<T> {
-    Reading::Unsupported {
-        reason: format!("not on {}", model.name),
-    }
+    let reason = if model.has_no_data() {
+        NO_DATA.to_owned()
+    } else {
+        format!("not on {}", model.name)
+    };
+    Reading::Unsupported { reason }
 }
 
 /// Why the equalizer of a model whose presets have no name of ours yet is neither read nor

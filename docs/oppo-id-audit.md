@@ -434,8 +434,16 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   in a realme or DIZO name. The confirmed Bullets Wireless Z2 ANC and Z3 rows (owner-confirmed battery) are not
   changed here.
 - **No own sequence numbers.** No entry here has `seqless` (PN-OPPO-144).
-- **No data.** A row whose entry has no switch list, noise or preset data reads the battery only; its settings read
-  "not on" the model, which rests on missing data.
+- **No data.** A row with nothing to read but the battery (`OppoModel::has_no_data`: no switch, noise mode or preset
+  of ours, no unported equalizer) reads the battery only and asks for nothing else. Every setting reads "no data for
+  this model yet", in the app's readings and in `dcx`, never "not on" the model: nothing says the model lacks it
+  (controller ruling, 2026-12-17). Eighteen rows: twelve whose entries carry no such data (Enco W11, W31 Lite, O-Free,
+  GoPods, GoPods D, realme Buds Air, Air 2, Air 2 Neo, Air 3, Air Neo, Q2, Q2s) and six whose data maps to nothing of
+  ours (`OnePlus` Buds, Buds Z, Enco Free, W31, Air, Air Lite).
+- **Known wording gap (app).** Where the app draws the values of an unconfirmed model, its footnote says the app only
+  reads them because "nothing shows how they confirm a change", the Buds Wireless 3's reason. For an unconfirmed
+  model the reason is that no owner has confirmed changes. The wording is the owner's mock decision, so it is not
+  changed here.
 
 ### OnePlus
 

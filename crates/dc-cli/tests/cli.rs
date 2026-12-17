@@ -1669,6 +1669,61 @@ fn dc_status_on_oppo_air7_fixture() {
     }
 }
 
+/// An OPPO Enco W11 (derived-private: PN-OPPO-180), an unconfirmed model whose row gives nothing to
+/// read: the Air 7 fixture's exchange up to the battery read, with the product id reply `00 10 10
+/// 06` (PN-OPPO-11). Nothing else is asked.
+fn enco_w11() -> String {
+    let id = "50 in aa 0b 00 00 03 81 03 04 00 00 10 10 06\n";
+    OPPO_AIR7
+        .lines()
+        .filter(|l| {
+            l.starts_with('#')
+                || l.split(' ')
+                    .next()
+                    .and_then(|t| t.parse::<u32>().ok())
+                    .is_some_and(|t| t <= 90)
+        })
+        .map(|l| {
+            if l.starts_with("50 in ") {
+                id.to_owned()
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect()
+}
+
+// Every setting of a model with no data reads "no data for this model yet", never "not on" it,
+// and a change is refused as not confirmed.
+#[test]
+fn an_unconfirmed_model_with_no_data_says_so() {
+    let env = Env::new();
+    let fixture = env.fixture("w11.txt", &enco_w11());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("Studio Cans (OPPO Enco W11)"), "{text}");
+    for label in [
+        "Noise control",
+        "EQ preset",
+        "Bass level",
+        "Game mode",
+        "In-ear detection",
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert_eq!(shown, "—  no data for this model yet", "{label}");
+    }
+    assert!(!text.contains("not on"), "{text}");
+
+    let set = ["set", "Studio Cans", "oppo", "game-mode", "on"];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("not confirmed on this model yet"), "{text}");
+}
+
 // ---- Cambridge Audio Melomania A100 --------------------------------------------------------------
 
 /// A battery message and the mono answer of a real A100 (see the fixture header).

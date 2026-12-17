@@ -24,6 +24,24 @@ async fn write(script: &Script, setting: OppoSetting) -> (Harness, Result<WriteO
     (h, outcome)
 }
 
+/// Every setting reading of a model with no data: unknown, never "not on" the model.
+fn reads_no_data(s: &DeviceSnapshot) {
+    fn why<T>(r: &Reading<T>) -> Option<&str> {
+        match r {
+            Reading::Unsupported { reason } => Some(reason),
+            Reading::Value { .. } | Reading::Error(_) => None,
+        }
+    }
+    let o = oppo(s);
+    let no_data = Some("no data for this model yet");
+    assert_eq!(why(&o.noise_control), no_data);
+    assert_eq!(why(&o.eq_preset), no_data);
+    assert_eq!(why(&o.bass_level), no_data);
+    for f in Feature::ALL {
+        assert_eq!(why(o.switch(f)), no_data, "{f:?}");
+    }
+}
+
 /// The refusal of an unconfirmed model: the guard's reason, never "not on".
 fn not_confirmed(outcome: &Result<WriteOutcome, ApiError>) -> bool {
     matches!(outcome, Err(ApiError::NotSupported { reason }) if *reason == NOT_CONFIRMED)
@@ -100,17 +118,15 @@ async fn an_unconfirmed_oneplus_model_takes_no_change() {
     }
 }
 
-// A row with no setting data: the battery is read, and a change is refused as not confirmed, not as
-// missing from the model.
+// A row with no setting data: the battery is read, every setting reads "no data for this model
+// yet" (nothing says the model lacks it), nothing else is asked, and a change is refused as not
+// confirmed, not as missing from the model.
 #[tokio::test(start_paused = true)]
 async fn a_bare_unconfirmed_model_reads_its_battery_and_takes_no_change() {
     let mut h = start(&Script::enco_w11().text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.model, Some("Enco W11"));
-    assert!(matches!(
-        &oppo(&s).noise_control,
-        Reading::Unsupported { reason } if reason == "not on Enco W11"
-    ));
+    reads_no_data(&s);
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
@@ -138,6 +154,7 @@ async fn the_second_id_of_the_oneplus_buds_is_the_buds() {
         crate::oppo::model(&s).map(|m| m.product_id),
         Some(0x06_0414)
     );
+    reads_no_data(&s);
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -275,16 +292,31 @@ async fn an_unconfirmed_dizo_model_is_recognised_read_and_never_written() {
     assert_eq!(s.model, Some("GoPods"));
     assert_eq!(brand_of(&s), Some(Brand::Dizo));
     assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
-    assert!(matches!(
-        &oppo(&s).eq_preset,
-        Reading::Unsupported { reason } if reason == "not on GoPods"
-    ));
+    reads_no_data(&s);
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
     let vocal = OppoSetting::EqPreset(OppoEqPreset::Vocal);
     let (h, outcome) = write(&Script::dizo_gopods(), vocal).await;
     assert!(not_confirmed(&outcome), "{outcome:?}");
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A realme Buds Air 3 (`060812`, reply `00 12 08 06`; PN-OPPO-222): no setting data, so only the
+// battery is read and every setting reads "no data for this model yet".
+#[tokio::test(start_paused = true)]
+async fn an_unconfirmed_realme_model_with_no_data_reads_no_data() {
+    let script = Script::head("realme Buds Air 3", [0x12, 0x08, 0x06]).push_step(step(
+        0x0106,
+        &[],
+        &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
+    ));
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds Air 3"));
+    assert_eq!(brand_of(&s), Some(Brand::Realme));
+    reads_no_data(&s);
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

@@ -204,11 +204,15 @@ fn check_row(m: &OppoModel, e: &Entry) {
     let (presets, not_ported) = e.presets();
     let mut got = m.eq_presets.to_vec();
     got.sort_by_key(|(_, slot)| *slot);
-    assert_eq!(got, presets, "{name}");
+    assert_eq!(got, presets.clone(), "{name}");
     assert_eq!(m.eq_not_ported(), not_ported, "{name}");
     assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
     assert!(!m.bass_level, "{name}");
     assert!(m.is_unconfirmed(), "{name}");
+    // Nothing to read but the battery: no switch, noise or preset the source gives maps to ours.
+    let nothing =
+        e.switch_ids().is_empty() && e.noise().is_empty() && presets.is_empty() && !not_ported;
+    assert_eq!(m.has_no_data(), nothing, "{name}");
     // No entry here has `seqless` (PN-OPPO-144).
     assert!(!m.replies_with_own_seq(), "{name}");
 }
@@ -310,4 +314,42 @@ fn the_neckbands_without_a_battery_shape_have_no_row() {
     for id in neckbands {
         assert!(model_by_product_id(id).is_none(), "{id:#08x}");
     }
+}
+
+// The rows with no data: twelve whose entries carry none, six whose data maps to nothing of ours.
+#[test]
+fn eighteen_rows_have_no_data() {
+    let mut names: Vec<_> = unconfirmed_models()
+        .filter(|m| m.has_no_data())
+        .map(|m| m.name)
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "Buds",
+            "Buds Air",
+            "Buds Air 2",
+            "Buds Air 2 Neo",
+            "Buds Air 3",
+            "Buds Air Neo",
+            "Buds Q2",
+            "Buds Q2s",
+            "Buds Z",
+            "Enco Air",
+            "Enco Air Lite",
+            "Enco Free",
+            "Enco W11",
+            "Enco W31",
+            "Enco W31 Lite",
+            "GoPods",
+            "GoPods D",
+            "O-Free",
+        ]
+    );
+    assert!(
+        all_models()
+            .filter(|m| !m.is_unconfirmed())
+            .all(|m| !m.has_no_data())
+    );
 }
