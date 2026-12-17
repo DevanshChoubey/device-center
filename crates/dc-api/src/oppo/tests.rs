@@ -335,7 +335,7 @@ fn an_unconfirmed_model_only_reads() {
 // derived-private: PN-OPPO-301 (realme Buds Air 7: double 581, triple 8825, per-bud hold 8833),
 // PN-OPPO-252 (its owner names gestures); PN-OPPO-257 (Buds 4: names none); PN-OPPO-168 and the
 // unconfirmed list (Buds Ace 3); PN-OPPO-274 (realme Buds Air 5: triple 12 921); PN-OPPO-249 and
-// docs/oppo-id-audit.md "Gestures" (switch device is never written).
+// docs/oppo-id-audit.md "Gestures" (voice assistant and switch device are never written).
 #[test]
 fn a_gesture_is_changed_only_to_what_the_model_offers() {
     let air7 = model_by_product_id(0x06_4812).unwrap();
@@ -350,19 +350,36 @@ fn a_gesture_is_changed_only_to_what_the_model_offers() {
             GestureAction::VoiceAssistant,
         ]
     );
-    for action in offered(air7, Gesture::DoubleTap) {
+    for action in [
+        GestureAction::None,
+        GestureAction::PlayPause,
+        GestureAction::NextTrack,
+    ] {
         assert!(changes(air7, left_double(action)), "{action:?}");
     }
+    // Fix round 1: voice assistant is offered by the model and never written (BudsLink writes
+    // `04`, the capture and the maker's table `03`: a disputed byte).
+    assert!(!changes(air7, left_double(GestureAction::VoiceAssistant)));
     assert!(!changes(air7, left_double(GestureAction::VolumeUp)));
     assert!(!changes(air7, left_double(GestureAction::Unknown(0x04))));
     assert!(!changes_gesture(air7, Side::Left, Gesture::SingleTap));
     assert!(changes_gesture(air7, Side::Right, Gesture::LongPress));
-    // The realme Buds Air 5's triple tap offers switch device (12 921 has 4096); this app reads it
-    // and never writes it.
+    // The realme Buds Air 5's triple tap lists switch device (12 921 has 4096); its byte is disputed
+    // (fix round 1), so it is not offered: 12 921 = 8192 + 4096 + 512 + 64 + 32 + 16 + 8 + 1.
     let air5 = model_by_product_id(0x06_2012).unwrap();
     let left_triple = |a| OppoSetting::Gesture(Side::Left, Gesture::TripleTap, a);
-    assert!(offered(air5, Gesture::TripleTap).contains(&GestureAction::SwitchDevice));
-    assert!(!changes(air5, left_triple(GestureAction::SwitchDevice)));
+    assert_eq!(
+        offered(air5, Gesture::TripleTap),
+        [
+            GestureAction::None,
+            GestureAction::PreviousTrack,
+            GestureAction::NextTrack,
+            GestureAction::VoiceAssistant,
+            GestureAction::VolumeUp,
+            GestureAction::VolumeDown,
+            GestureAction::GameMode,
+        ]
+    );
     assert!(changes(air5, left_triple(GestureAction::GameMode)));
     let buds4 = model_by_product_id(0x06_5414).unwrap();
     assert!(!changes_gesture(buds4, Side::Left, Gesture::DoubleTap));

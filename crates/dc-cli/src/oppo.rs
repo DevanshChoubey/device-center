@@ -238,7 +238,7 @@ pub(crate) enum ActionArg {
     None,
     /// Play or pause.
     PlayPause,
-    /// The phone's voice assistant.
+    /// The phone's voice assistant (read only: says why).
     VoiceAssistant,
     /// The previous track.
     PreviousTrack,
@@ -250,8 +250,6 @@ pub(crate) enum ActionArg {
     VolumeUp,
     /// Volume down.
     VolumeDown,
-    /// Switch to the other connected device (read only: says why).
-    SwitchDevice,
     /// Game mode on or off.
     GameMode,
 }
@@ -267,7 +265,6 @@ impl ActionArg {
             Self::NoiseControlCycle => GestureAction::NoiseControlCycle,
             Self::VolumeUp => GestureAction::VolumeUp,
             Self::VolumeDown => GestureAction::VolumeDown,
-            Self::SwitchDevice => GestureAction::SwitchDevice,
             Self::GameMode => GestureAction::GameMode,
         }
     }

@@ -78,6 +78,10 @@ const DYNAMIC_BASS: &str = "dynamic bass";
 /// another command, not sent.
 const HOLD_CYCLES: &str =
     "this hold cycles noise control; which modes it cycles is not ported yet, so it is only read";
+/// Why voice assistant is never written: the sources disagree on its byte (`03` in the capture and
+/// the maker's table, `04` in BudsLink), and a disputed byte is never written.
+const VOICE_ASSISTANT_DISPUTED: &str =
+    "the sources disagree on which value sets the voice assistant, so this app only reads it";
 /// Why a gesture is not changed while the gesture table has not been read on this link: the write
 /// takes its buttons from it.
 const NO_TABLE: &str = "gestures";
@@ -284,6 +288,11 @@ fn gesture_for(
         what: "gesture action",
     };
     let probe = gesture_request(model, side, gesture, action, 0b10).ok_or(not_offered.clone())?;
+    if action == GestureAction::VoiceAssistant {
+        return Err(ApiError::NotSupported {
+            reason: VOICE_ASSISTANT_DISPUTED,
+        });
+    }
     allowed(model, &probe, link)?;
     usable(current.gestures.get(side, gesture), gesture.name())?;
     let buttons = table

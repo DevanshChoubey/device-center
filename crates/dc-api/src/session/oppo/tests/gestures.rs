@@ -341,3 +341,113 @@ async fn a_hold_that_cycles_noise_control_is_only_read() {
         }
     ));
 }
+
+// Fix round 1 (controller ruling): voice assistant's byte is disputed (BudsLink `04`; the capture,
+// the maker's table and hakimifr/realme-buds `03`), so it is refused before a byte goes out, with
+// a reason that says so. The Air 7's double tap lists it (581 has bit 1).
+#[tokio::test(start_paused = true)]
+async fn voice_assistant_is_refused_as_disputed() {
+    let va = OppoSetting::Gesture(
+        Side::Left,
+        Gesture::DoubleTap,
+        GestureAction::VoiceAssistant,
+    );
+    let (outcome, _) = write(&air7_bit3(), va).await;
+    assert!(
+        matches!(outcome, Err(ApiError::NotSupported { reason }) if reason.contains("sources disagree")),
+        "{outcome:?}"
+    );
+}
+
+// Fix round 1: a model that ignores the gesture read. The battery and noise control are still
+// published, and every gesture it has reads "no reply".
+#[tokio::test(start_paused = true)]
+async fn earbuds_that_ignore_the_gesture_read_still_publish_the_rest() {
+    let mut script = Script::air7();
+    script.no_reply(0x0108);
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert!(matches!(
+        part_battery(&s, Part::Left),
+        Reading::Value { .. }
+    ));
+    assert!(matches!(oppo(&s).noise_control, Reading::Value { .. }));
+    for side in Side::ALL {
+        for g in [Gesture::DoubleTap, Gesture::TripleTap, Gesture::LongPress] {
+            assert_eq!(
+                gesture(&s, side, g),
+                &Reading::Error(ReadError::NoReply),
+                "{side:?} {g:?}"
+            );
+        }
+    }
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// `script` without its gesture read.
+fn without_gesture_read(mut script: Script) -> Script {
+    script.steps.retain(|s| s.command != 0x0108);
+    script.numbered()
+}
+
+// Fix round 1: where the bitmap read on this link has bit 3 clear, the table is not asked for, at
+// init or refresh; the gestures say why. A handshake answer with no bitmap byte (the scripts' `00`)
+// is no bitmap: the table is still read there (the other tests).
+#[tokio::test(start_paused = true)]
+async fn no_gesture_read_where_the_bitmap_lacks_bit_3() {
+    let mut no_bit3 = AIR7_PRO_BITMAP;
+    no_bit3[1] &= !0x08;
+    let mut script = without_gesture_read(Script::air7());
+    script.reply(0x0100, &no_bit3);
+    let again: Vec<Step> = script
+        .steps
+        .iter()
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .cloned()
+        .collect();
+    for (i, mut s) in again.into_iter().enumerate() {
+        s.at = (i == 0).then_some(1000);
+        script = script.push_step(s);
+    }
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert!(matches!(
+        gesture(&s, Side::Left, Gesture::DoubleTap),
+        Reading::Unsupported { reason } if reason.contains("do not list gestures")
+    ));
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A later link whose bitmap has bit 3 reads the table again: the earlier link's reason does not
+// stay.
+#[tokio::test(start_paused = true)]
+async fn a_later_link_with_bit_3_reads_the_gestures_again() {
+    let mut no_bit3 = AIR7_PRO_BITMAP;
+    no_bit3[1] &= !0x08;
+    let mut first = without_gesture_read(Script::air7());
+    first.reply(0x0100, &no_bit3);
+    let mut h = start(&first.text(), Some(2000)).await;
+    h.init_done().await;
+    let (earlier, _, _) = h.ended().await;
+    let mut h = start_after(earlier, &air7_bit3().text(), None).await;
+    // the earlier snapshot is already "settled", so wait for the table itself
+    let s = h
+        .until("the gesture table", |s| {
+            matches!(
+                gesture(s, Side::Left, Gesture::DoubleTap),
+                Reading::Value {
+                    value: WriteState::Confirmed(_),
+                    freshness: Freshness::Snapshot { .. }
+                }
+            )
+        })
+        .await;
+    assert_eq!(
+        gesture(&s, Side::Left, Gesture::DoubleTap),
+        &confirmed(GestureAction::NextTrack, snapshot_at(170))
+    );
+}

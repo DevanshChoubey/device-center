@@ -13,7 +13,9 @@ use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
 use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, OppoEqPreset, OppoModel};
 
 use crate::DeviceSnapshot;
-use crate::oppo::{OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried};
+use crate::oppo::{
+    GESTURES_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
+};
 use crate::session::reading::{observe, time_out, update};
 
 /// The readings a request, or a push, is about.
@@ -138,8 +140,13 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
         for feature in Feature::ALL {
             restart_write(o.switch_mut(feature), now);
         }
-        o.gestures
-            .each_mut(|_, _, reading| restart_write(reading, now));
+        o.gestures.each_mut(|_, _, reading| {
+            // An earlier link's bitmap said nothing about this one's.
+            if matches!(reading, Reading::Unsupported { reason } if reason == GESTURES_NOT_LISTED) {
+                *reading = Reading::Error(ReadError::NotReadYet);
+            }
+            restart_write(reading, now);
+        });
     }
 }
 
@@ -491,6 +498,20 @@ fn apply_gestures(
                 TableValue::Missing => {}
             }
         }
+    }
+}
+
+/// The bitmap read on this link has bit 3 clear: every gesture the model has says the gestures are
+/// not read (one it lacks stays as it is).
+pub(super) fn gestures_not_listed(s: &mut DeviceSnapshot) {
+    if let Some(o) = s.oppo.as_mut() {
+        o.gestures.each_mut(|_, _, reading| {
+            if !matches!(reading, Reading::Unsupported { .. }) {
+                *reading = Reading::Unsupported {
+                    reason: GESTURES_NOT_LISTED.to_owned(),
+                };
+            }
+        });
     }
 }
 

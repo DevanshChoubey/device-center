@@ -49,6 +49,13 @@ impl Capabilities {
         }
     }
 
+    /// Whether the bitmap has the byte that holds bit `bit`: a reply of the status alone carries no
+    /// bitmap, so it says nothing about any bit.
+    #[must_use]
+    pub fn covers(&self, bit: u16) -> bool {
+        self.bytes.len() > usize::from(bit / 8)
+    }
+
     /// Whether bit `bit` is set; a bit past the end is off.
     #[must_use]
     pub fn has_bit(&self, bit: u16) -> bool {

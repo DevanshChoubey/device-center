@@ -243,7 +243,7 @@ words! {
         None: "none", PlayPause: "play-pause", VoiceAssistant: "voice-assistant",
         PreviousTrack: "previous-track", NextTrack: "next-track",
         NoiseControlCycle: "noise-control-cycle", VolumeUp: "volume-up", VolumeDown: "volume-down",
-        SwitchDevice: "switch-device", GameMode: "game-mode",
+        GameMode: "game-mode",
     } Unknown;
     RefreshRate { RealTime: "real-time", Seconds10: "10-s", Minute1: "1-min" } Unknown;
     AnrMode { Off: "off", Low: "low", High: "high" } Unknown;

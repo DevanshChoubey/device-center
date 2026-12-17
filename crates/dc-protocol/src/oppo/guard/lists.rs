@@ -200,7 +200,8 @@ macro_rules! maker_fn {
 pub static FUNCTIONS: &[Function] = &[
     function(0x00, maker_fn!("none 0", 0x00, "27")),
     function(0x01, maker_fn!("play/pause 1", 0x01, "27")),
-    function(0x03, maker_fn!("voice assistant 3", 0x03, "27")),
+    // Not voice assistant `03`: BudsLink writes `04` for it, and a disputed byte is never written
+    // (controller ruling, fix round 1).
     function(0x05, maker_fn!("previous 5", 0x05, "27")),
     function(0x06, maker_fn!("next 6", 0x06, "28")),
     function(0x08, maker_fn!("noise control switch 8", 0x08, "28")),

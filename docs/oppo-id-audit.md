@@ -54,10 +54,20 @@ Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74
 dynamic bass `1D` (29, L85).
 
 Gesture functions written (`FUNCTIONS`; PairFree `docs/oneplus/CATALOG_MAPPING.md`, the maker's own table, decimal
-there; first source PN-OPPO-249, measured on Buds 4): none `00` (L27), play/pause `01` (L27), voice assistant `03`
-(L27), previous `05` (L27), next `06` (L28), noise control cycle `08` (L28), volume up `0B` (11, L28), volume down
-`0C` (12, L28), game mode `11` (17, L29). Not written: switch device `0D` (BudsLink writes `0A`, below), the slide's
-`07` and `0A`, the older previous and next `04` and `05`, and the call functions `1C` and `1D`.
+there; first source PN-OPPO-249, measured on Buds 4): none `00` (L27), play/pause `01` (L27), previous `05` (L27),
+next `06` (L28), noise control cycle `08` (L28), volume up `0B` (11, L28), volume down `0C` (12, L28), game mode `11`
+(17, L29). Not written: voice assistant (fix round 1: its byte is disputed, below), switch device (the same), the
+slide's `07` and `0A`, the older previous and next `04` and `05`, and the call functions `1C` and `1D`.
+
+Disputed bytes (fix round 1). A byte the sources disagree on is never written:
+
+- **Voice assistant.** Read as `03`; the write is refused before any byte goes out, saying the sources disagree.
+  Three sources give `03`: the private notes' capture on Buds 4, which also says `04` is not an alias (PN-OPPO-249);
+  the maker's table (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27, 46e760b); and hakimifr/realme-buds
+  `docs/PROTOCOL.md` L183 (b8122f9, "family" tier). BudsLink writes `04` (below).
+- **Switch device.** A reported `0D` has no name: it shows as "function 0x0d", like any byte the app does not know,
+  and no menu offers it (the masks' bit 4096 is dropped). The maker's table gives 13 (L29) and hakimifr/realme-buds
+  marks `0D` a guess (`docs/PROTOCOL.md` L186); BudsLink writes `0A`, the switch-track byte.
 
 ## What confirms a write
 
@@ -178,7 +188,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Earbuds took up to 3.6 s to answer | Waits 5 s |
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, the private protocol notes for something else (PN-OPPO-36) | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
-| BudsLink's gesture configs (Buds 4, Air 7, Air 7 Pro, Air 8, Wireless 5 ANC) write voice assistant as `04` and switch device as `0A`, the switch-track byte. The private notes measured `03` for voice assistant on Buds 4 and say `04` is not an alias (PN-OPPO-249); the maker's table gives 3 and 13 (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27, L29) | Writes voice assistant as `03`; never writes switch device. BudsLink's gesture code is not ported: the menus come from the private notes (section "Gestures") |
+| BudsLink's gesture configs (Buds 4, Air 7, Air 7 Pro, Air 8, Wireless 5 ANC) write voice assistant as `04` and switch device as `0A`, the switch-track byte. The private notes measured `03` for voice assistant on Buds 4 and say `04` is not an alias (PN-OPPO-249); the maker's table gives 3 and 13 (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27, L29) | Writes neither: both are read only (section "Gestures", "Disputed bytes"); a reported `0D` shows as an unnamed byte. BudsLink's gesture code is not ported: the menus come from the private notes (section "Gestures") |
 | BudsLink reads the gesture table with `02 01 02` | Reads it with no payload, as the private notes' capture and hakimifr/realme-buds do (section "Gestures") |
 
 Unlike BudsLink, the app answers the earbuds' own time request (`0500`) since 2026-12-17: at once, only when the
@@ -247,7 +257,10 @@ Only a gesture table read on the link after the write that shows the asked-for f
 (`0108`, asked once at once and again a second after each answer with another value, for 5 s). The acknowledgement
 (`8401 00`) never does: the Buds 4 acknowledge a function they do not support with `00` and store none, and only a
 read of `0108` shows what took (PN-OPPO-248). Nothing is written again. A table nobody asked for is dropped. The
-session reads the table last in its init, on every model with gestures (ours, not upstream's); the write takes its
+session reads the table last in its init and on refresh, on every model with gestures (ours, not upstream's), except
+where the bitmap read on this link has bit 3 clear: there it is not asked for, and the gestures say the earbuds do not
+list them (fix round 1). A handshake answer with no bitmap byte for bit 3 is no answer about it, so the table is still
+read; a model that ignores the read shows "no reply" on its gestures and the rest is published as usual. The write takes its
 buttons from that read, so with no table on the link (none read, a reply with no entry, or one that did not decode)
 no gesture is written.
 

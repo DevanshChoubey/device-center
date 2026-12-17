@@ -1758,6 +1758,31 @@ fn dc_set_oppo_gesture_refuses_what_the_model_does_not_offer() {
     assert!(!text.contains("Confirmed"), "{text}");
 }
 
+// Voice assistant is on the Air 7's double tap (581 has bit 1, PN-OPPO-301) and is still refused
+// before anything is sent, with the reason: its byte is disputed (fix round 1; BudsLink writes `04`,
+// the capture and the maker's table `03`, docs/oppo-id-audit.md "Disputed bytes").
+#[test]
+fn dc_set_oppo_gesture_refuses_voice_assistant_as_disputed() {
+    let env = Env::new();
+    let fixture = env.fixture("gesture.txt", &air7_gesture_set("01"));
+    let set = [
+        "set",
+        "Studio Cans",
+        "oppo",
+        "gesture",
+        "left",
+        "double-tap",
+        "voice-assistant",
+    ];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("sources disagree"), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
+}
+
 /// An OPPO Enco W11 (derived-private: PN-OPPO-180), an unconfirmed model whose row gives nothing to
 /// read: the Air 7 fixture's exchange up to the battery read, with the product id reply `00 10 10
 /// 06` (PN-OPPO-11). Nothing else is asked.

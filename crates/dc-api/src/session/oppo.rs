@@ -39,7 +39,8 @@
 //! - The gesture table is read last (`0x0108`, no payload) on every model with gestures; upstream
 //!   does not read it (derived-private: PN-OPPO-248). It is kept for this link only: a gesture
 //!   write takes its buttons from it, and a reply with no entry, or one that does not decode, is no
-//!   table, so no gesture is written. The read goes out whatever the bitmap's bit 3 says.
+//!   table, so no gesture is written. Where this link's bitmap has bit 3 clear the table is not
+//!   asked for and the gestures say so; a handshake answer with no bitmap byte still reads it.
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
 
@@ -48,7 +49,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
-use dc_protocol::oppo::bitmap::Capabilities;
+use dc_protocol::oppo::bitmap::{Capabilities, GESTURES};
 use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, TIME_REQUEST, decode, time_answer};
@@ -63,8 +64,8 @@ mod values;
 mod write;
 
 use self::values::{
-    Target, apply, fail, identify, no_reply, read_error, restart, stale, target_of_push,
-    target_of_request, unrecognised,
+    Target, apply, fail, gestures_not_listed, identify, no_reply, read_error, restart, stale,
+    target_of_push, target_of_request, unrecognised,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -283,7 +284,15 @@ impl Session {
             self.ask(Request::BassLevel, REPLY_WAIT).await?;
         }
         if model.gestures().is_some() {
-            self.ask(Request::Gestures, REPLY_WAIT).await?;
+            let unlisted = self
+                .caps
+                .as_ref()
+                .is_some_and(|c| c.covers(GESTURES) && !c.has_bit(GESTURES));
+            if unlisted {
+                self.state.send_modify(gestures_not_listed);
+            } else {
+                self.ask(Request::Gestures, REPLY_WAIT).await?;
+            }
         }
         Ok(())
     }

@@ -106,17 +106,17 @@ pub enum GestureAction {
     VolumeUp,
     /// Volume down (`0C`).
     VolumeDown,
-    /// Switch to the other connected device (`0D`). Read, never written (`docs/oppo-id-audit.md`).
-    SwitchDevice,
     /// Game mode on or off (`11`).
     GameMode,
     /// A byte this app has no name for.
     Unknown(u8),
 }
 
-/// The functions a byte can name, outside the two models with the older track bytes ([`GestureAction::byte`]
+/// The functions a byte can name, outside the two models with the older track bytes. Not `0D`:
+/// BudsLink gives switch device as `0A`, and hakimifr/realme-buds marks `0D` a guess
+/// (`docs/PROTOCOL.md:186`, b8122f9), so it shows as an unnamed byte ([`GestureAction::byte`]
 /// is the same table, written out as a match).
-const BYTES: [(GestureAction, u8); 10] = [
+const BYTES: [(GestureAction, u8); 9] = [
     (GestureAction::None, 0x00),
     (GestureAction::PlayPause, 0x01),
     (GestureAction::VoiceAssistant, 0x03),
@@ -125,7 +125,6 @@ const BYTES: [(GestureAction, u8); 10] = [
     (GestureAction::NoiseControlCycle, 0x08),
     (GestureAction::VolumeUp, 0x0B),
     (GestureAction::VolumeDown, 0x0C),
-    (GestureAction::SwitchDevice, 0x0D),
     (GestureAction::GameMode, 0x11),
 ];
 
@@ -145,7 +144,6 @@ impl GestureAction {
             GestureAction::NoiseControlCycle => 0x08,
             GestureAction::VolumeUp => 0x0B,
             GestureAction::VolumeDown => 0x0C,
-            GestureAction::SwitchDevice => 0x0D,
             GestureAction::GameMode => 0x11,
             GestureAction::Unknown(raw) => raw,
         }
@@ -184,7 +182,6 @@ impl GestureAction {
             GestureAction::NoiseControlCycle => "noise control cycle".to_owned(),
             GestureAction::VolumeUp => "volume up".to_owned(),
             GestureAction::VolumeDown => "volume down".to_owned(),
-            GestureAction::SwitchDevice => "switch device".to_owned(),
             GestureAction::GameMode => "game mode".to_owned(),
             GestureAction::Unknown(raw) => format!("function {raw:#04x}"),
         }
@@ -226,8 +223,8 @@ pub struct GestureRow {
 
 /// A tap's (or an option hold's) mask bits and their functions, in the source's order
 /// (PN-OPPO-250). The bits of the slide's volume and track functions (1024, 2048) are left out: no
-/// tap offers them.
-const TAP_BITS: [(u32, GestureAction); 9] = [
+/// tap offers them. So is switch device (4096): its byte is disputed (fix round 1).
+const TAP_BITS: [(u32, GestureAction); 8] = [
     (512, GestureAction::None),
     (4, GestureAction::PlayPause),
     (32, GestureAction::PreviousTrack),
@@ -235,7 +232,6 @@ const TAP_BITS: [(u32, GestureAction); 9] = [
     (1, GestureAction::VoiceAssistant),
     (8, GestureAction::VolumeUp),
     (16, GestureAction::VolumeDown),
-    (4096, GestureAction::SwitchDevice),
     (8192, GestureAction::GameMode),
 ];
 

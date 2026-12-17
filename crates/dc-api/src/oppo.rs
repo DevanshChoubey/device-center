@@ -319,7 +319,7 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
             Request::SetFeatureSwitch(feature, on)
         }
         OppoSetting::Gesture(side, gesture, action) => {
-            // The guard also refuses a function byte it does not send (switch device).
+            // The guard also refuses a function byte it does not send (voice assistant).
             return gesture_request(model, side, gesture, action, 0b10)
                 .is_some_and(|r| write_off(model, &r).is_none() && r.encode(0).is_ok());
         }
@@ -389,6 +389,11 @@ fn unsupported<T>(model: &OppoModel) -> Reading<T> {
     };
     Reading::Unsupported { reason }
 }
+
+/// Why the gestures are not read on a link whose bitmap has bit 3 (gestures) clear. The next link
+/// reads them again where its bitmap allows.
+pub(crate) const GESTURES_NOT_LISTED: &str =
+    "the earbuds do not list gestures in their capabilities, so they are not read";
 
 /// Why a setting the source lists for a model, and this app leaves out on purpose, is neither read
 /// nor changed ([`OppoModel::switch_not_ported`], [`OppoModel::bass_level_not_ported`]). It is not

@@ -904,19 +904,18 @@ fn the_gesture_read_passes_only_empty() {
     }
 }
 
-// The function bytes a gesture write may carry, typed out: none `00`, play/pause `01`, voice
-// assistant `03`, previous `05`, next `06`, noise control cycle `08`, volume up `0B`, volume down
-// `0C`, game mode `11` (derived-private: PN-OPPO-249, measured on Buds 4; the maker's own table in
-// Omega-Destroyer/PairFree `docs/oneplus/CATALOG_MAPPING.md:27-29`, 46e760b). Not sent: switch device
-// `0D` (BudsLink gives `0A`), the slide's `07` and `0A`, the older previous and next `04` and `05`
-// (PN-OPPO-249), and the call functions `1C`, `1D`.
+// The function bytes a gesture write may carry, typed out: none `00`, play/pause `01`, previous
+// `05`, next `06`, noise control cycle `08`, volume up `0B`, volume down `0C`, game mode `11`
+// (derived-private: PN-OPPO-249, measured on Buds 4; the maker's own table in
+// Omega-Destroyer/PairFree `docs/oneplus/CATALOG_MAPPING.md:27-29`, 46e760b). Not sent: voice
+// assistant `03`, removed in fix round 1 (controller ruling: a disputed byte is never written;
+// BudsLink writes `04` for it), switch device `0D` (BudsLink gives `0A`), the slide's `07` and `0A`,
+// the older previous and next `04` and `05` (PN-OPPO-249), and the call functions `1C`, `1D`.
 #[test]
-fn only_nine_gesture_functions_are_sent() {
+fn only_eight_gesture_functions_are_sent_voice_assistant_removed() {
     let functions: Vec<u8> = FUNCTIONS.iter().map(|f| f.function).collect();
-    assert_eq!(
-        functions,
-        [0x00, 0x01, 0x03, 0x05, 0x06, 0x08, 0x0B, 0x0C, 0x11]
-    );
+    assert_eq!(functions, [0x00, 0x01, 0x05, 0x06, 0x08, 0x0B, 0x0C, 0x11]);
+    assert!(!functions.contains(&0x03), "voice assistant is disputed");
     for function in 0..=u8::MAX {
         let write = [0x01, 0x01, 0x01, 0x02, function];
         assert_eq!(

@@ -101,7 +101,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass` |
 | `bass_level` | Number, below zero for less bass |
 | `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer` | On or off |
-| `gesture_left_single_tap`, `gesture_left_double_tap`, `gesture_left_triple_tap`, `gesture_left_long_press`, and the same with `right` | What the gesture does: `none`, `play-pause`, `voice-assistant`, `previous-track`, `next-track`, `noise-control-cycle`, `volume-up`, `volume-down`, `switch-device`, `game-mode`, or `{"unknown": n}` |
+| `gesture_left_single_tap`, `gesture_left_double_tap`, `gesture_left_triple_tap`, `gesture_left_long_press`, and the same with `right` | What the gesture does: `none`, `play-pause`, `voice-assistant`, `previous-track`, `next-track`, `noise-control-cycle`, `volume-up`, `volume-down`, `game-mode`, or `{"unknown": n}` (switch device, whose byte is disputed, is `{"unknown": 13}`) |
 
 ### Cambridge Audio
 
