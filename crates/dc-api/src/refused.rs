@@ -317,6 +317,7 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         high_res,
         dynamic_bass,
         auto_answer,
+        product_id: _,
     } = r;
     one(noise_control, reason);
     one(eq_preset, reason);

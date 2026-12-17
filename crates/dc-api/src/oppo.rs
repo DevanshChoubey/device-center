@@ -17,6 +17,7 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::guard::write_off;
 use dc_protocol::oppo::messages::Request;
 
+use dc_protocol::oppo::models::model_by_product_id;
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
 };
@@ -55,6 +56,11 @@ pub struct OppoReadings {
     pub dynamic_bass: Reading<WriteState<bool>>,
     /// Auto answer on or off.
     pub auto_answer: Reading<WriteState<bool>>,
+    /// The product id of the model's row, once the earbuds have named their model: two models can
+    /// share a name, so the model is found by this id. `None` while the model is not known, and in a
+    /// snapshot saved before the id was kept.
+    #[serde(default)]
+    pub product_id: Option<u32>,
 }
 
 /// An OPPO-family setting a front end can ask the device to change. One variant per writable
@@ -90,7 +96,12 @@ pub(crate) fn parts(model: Option<&OppoModel>) -> &'static [Part] {
 pub(crate) fn model_of(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     let brand = s.brand?;
     let name = s.model?;
-    model_by_label(brand, name)
+    match s.oppo.as_ref().and_then(|o| o.product_id) {
+        // The id names the row; a row of another name means the snapshot is not that model.
+        Some(id) => model_by_product_id(id).filter(|m| m.brand == brand && m.name == name),
+        // No id kept: the name, which finds nothing when two rows share it.
+        None => model_by_label(brand, name),
+    }
 }
 
 /// The OPPO-family model of a device, once its earbuds have said which they are; `None` before
@@ -216,6 +227,7 @@ impl OppoReadings {
             high_res: switch(Feature::HighRes),
             dynamic_bass: switch(Feature::DynamicBass),
             auto_answer: switch(Feature::AutoAnswer),
+            product_id: model.map(|m| m.product_id),
         }
     }
 
@@ -236,6 +248,7 @@ impl OppoReadings {
             high_res: Reading::Unsupported { reason: no() },
             dynamic_bass: Reading::Unsupported { reason: no() },
             auto_answer: Reading::Unsupported { reason: no() },
+            product_id: None,
         }
     }
 

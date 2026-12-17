@@ -572,10 +572,23 @@ pub fn model_by_product_id(id: u32) -> Option<&'static OppoModel> {
     all_models().find(|m| m.product_id == id)
 }
 
-/// The model with this brand and name (the snapshot's `brand` and `model`).
+/// The model with this brand and name (the snapshot's `brand` and `model`). `None` when two rows
+/// share them: the name alone cannot tell which model it is, so the caller needs the product id
+/// ([`model_by_product_id`]).
 #[must_use]
 pub fn model_by_label(brand: Brand, name: &str) -> Option<&'static OppoModel> {
-    all_models().find(|m| m.brand == brand && m.name == name)
+    by_label(all_models(), brand, name)
+}
+
+/// The one row of `rows` with this brand and name; `None` for none or more than one.
+fn by_label<'a>(
+    rows: impl Iterator<Item = &'a OppoModel>,
+    brand: Brand,
+    name: &str,
+) -> Option<&'a OppoModel> {
+    let mut found = rows.filter(|m| m.brand == brand && m.name == name);
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
 }
 
 #[cfg(test)]
@@ -845,6 +858,25 @@ mod tests {
             with,
             vec!["Buds Air 7", "Buds Air 7 Pro", "Buds Air 8", "Buds 4"]
         );
+    }
+
+    // Two rows with one brand and name (two models the maker names alike) make the name useless as a
+    // key: the lookup by name refuses it rather than pick one of them.
+    #[test]
+    fn a_name_two_rows_share_finds_neither() {
+        let first = OPPO_MODELS[3];
+        let second = OppoModel {
+            product_id: 0x12_3456,
+            ..first
+        };
+        let rows = [first, second];
+        assert!(by_label(rows.iter(), first.brand, first.name).is_none());
+        let one = [first];
+        assert_eq!(
+            by_label(one.iter(), first.brand, first.name).map(|m| m.product_id),
+            Some(first.product_id)
+        );
+        assert!(by_label(one.iter(), Brand::OnePlus, first.name).is_none());
     }
 
     #[test]

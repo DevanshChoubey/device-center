@@ -100,6 +100,8 @@ fn trail() -> DeviceSnapshot {
         high_res: not_on_model(),
         dynamic_bass: live(false),
         auto_answer: not_on_model(),
+        // found by its name, as a snapshot saved before the product id was kept
+        product_id: None,
     });
     s
 }
@@ -165,6 +167,7 @@ fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         high_res: switch(Feature::HighRes, false),
         dynamic_bass: switch(Feature::DynamicBass, true),
         auto_answer: switch(Feature::AutoAnswer, false),
+        product_id: Some(model.product_id),
     });
     s
 }

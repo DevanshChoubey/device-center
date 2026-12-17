@@ -107,6 +107,7 @@ mod tests {
             high_res: e(),
             dynamic_bass: e(),
             auto_answer: e(),
+            product_id: None,
         }
     }
 
@@ -237,6 +238,7 @@ mod tests {
             high_res: unsupported(),
             dynamic_bass: unsupported(),
             auto_answer: unsupported(),
+            product_id: None,
         });
         assert!(crate::select::settled(&s));
         let lines = crate::render::status_lines(&s);

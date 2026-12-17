@@ -184,3 +184,21 @@ fn the_model_is_named_once_the_earbuds_said_which_they_are() {
     s.brand = None;
     assert_eq!(model(&s), None, "before the product id is read");
 }
+
+// The snapshot keeps the product id of the row the earbuds named, so the model is found by that id
+// and never by a name another row may share. Rows: BudsLink's Air 7 (`064812`) and Buds 4
+// (`065414`), derived-upstream deviceConfigs, c7d169b.
+#[test]
+fn the_model_comes_from_the_product_id_the_snapshot_keeps() {
+    let air7 = dc_protocol::oppo::models::model_by_product_id(0x06_4812).unwrap();
+    let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Air 7");
+    oppo_unreadable(&mut s, &ReadError::NotConnected);
+    assert_eq!(s.oppo.as_ref().unwrap().product_id, Some(0x06_4812));
+    assert!(model_of(&s).is_some_and(|m| std::ptr::eq(m, air7)));
+    // An id whose row has another name is not taken: neither row is guessed.
+    s.oppo.as_mut().unwrap().product_id = Some(0x06_5414);
+    assert!(model_of(&s).is_none());
+    // A snapshot from before the id was kept falls back to the name.
+    s.oppo.as_mut().unwrap().product_id = None;
+    assert!(model_of(&s).is_some_and(|m| std::ptr::eq(m, air7)));
+}
