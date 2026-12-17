@@ -33,7 +33,7 @@ fn every_sent_id_has_a_second_source_that_agrees() {
 // only: `0x0418` stays never sent) joined with the hearing profile switch, whose new `Feature` forces
 // an arm in every crate, so that change also carries their reads; `docs/oppo-id-audit.md` names the
 // sources. The dual connection list (`0x0112`) and find my earbuds (`0x0400`) left the denylist and
-// joined in their own change (Task 8, rule H4): the scrubber masks the list's names and addresses,
+// joined in their own change (rule H4): the scrubber masks the list's names and addresses,
 // and find is sent only after a confirmation (rule A4). The phone-state frame the maker's app sends
 // after the dual connection switch (`0x0413`) has one source for its payload, so it is never sent.
 #[test]
@@ -89,7 +89,7 @@ fn find_and_the_dual_connection_list_pass_only_with_their_bytes() {
 fn a_known_command_with_another_payload_is_refused() {
     for (command, payload) in [
         // find my phone, power saving (restarts the earbuds), high-res audio (an accepted write
-        // restarts the link, derived-private: PN-OPPO-423); dual connection `11` passes since Task 8
+        // restarts the link, derived-private: PN-OPPO-423); dual connection `11` passes
         // (its writes are still refused where `OFF` says so), but not with a value other than 0 or 1
         (0x0403, &[0x26, 1][..]),
         (0x0403, &[0x17, 1]),
@@ -200,7 +200,7 @@ fn nord_requests_pass_with_their_bytes() {
             assert!(Request::SetEqPreset(*preset).encode(1).is_ok());
         }
         // A switch that is read only on every model (`OFF`) is not on `SWITCHES` either: high-res
-        // audio. Dual connection joined `SWITCHES` in Task 8 (rule H4, second source
+        // audio. Dual connection joined `SWITCHES` in its own change (rule H4, second source
         // realme-buds-control `buds/protocol.py:80`); `OFF` and the tiers still say where it is
         // written.
         for f in m.features {
@@ -247,8 +247,8 @@ fn nord_writes_that_are_off() {
     for id in [NORD4, NORD4_PRO] {
         assert!(!off(id, &Request::SetNoiseControl(&[0x01])));
         assert!(!off(id, &Request::SetEqPreset(0)));
-        // 3D audio stays writable here until a ruling on the app page (see
-        // `spatial_audio_is_read_only_where_the_bitmap_picks_it`).
+        // 3D audio stays writable here: their approved app page has no read-only wording for it
+        // (see `spatial_audio_is_read_only_where_the_bitmap_picks_it`).
         for f in [Feature::InEarDetection, Feature::SpatialAudio] {
             assert!(!off(id, &Request::SetFeatureSwitch(f, true)), "{f:?}");
         }
@@ -412,7 +412,7 @@ fn added_requests_pass_with_their_bytes() {
     );
 }
 
-// The Tiers ruling: a confirmed model's writes are only what its owner line names (PN-OPPO-6 to
+// The tier rule (docs/oppo-id-audit.md "Tiers"): a confirmed model's writes are only what its owner line names (PN-OPPO-6 to
 // PN-OPPO-10) and whose command already has a second source. No line names bass boost, so `1D` is
 // read only on all five; the Buds Pro 2's line names noise control alone among settings.
 #[test]
@@ -489,7 +489,7 @@ fn assert_writes(want: &[Writes]) {
     }
 }
 
-// The Tiers ruling for the remaining confirmed OnePlus rows: a write is on only where the owner
+// The tier rule for the remaining confirmed OnePlus rows: a write is on only where the owner
 // line names it (derived-private: PN-OPPO-72 to PN-OPPO-81) and the command or switch is already on
 // `SENT` / `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a
 // bitmap this app does not read, PN-OPPO-18); bass boost `1D` (no line names it); 3D audio on the
@@ -526,7 +526,7 @@ fn oneplus_writes_that_are_off() {
     );
 }
 
-// The Tiers ruling for the confirmed OPPO rows (derived-private: PN-OPPO-82 to PN-OPPO-94). Read
+// The tier rule for the confirmed OPPO rows (derived-private: PN-OPPO-82 to PN-OPPO-94). Read
 // only: game mode `06` on every row (PN-OPPO-18; the Enco Free2's owner also says the app shows it
 // off); bass boost `1D` (no line names it); 3D audio on the Enco X4 (`spatialModes`, PN-OPPO-70,
 // PN-OPPO-98) and the Enco Free3 (its line does not name it); wear detection on the Enco Air5 Pro
@@ -568,18 +568,18 @@ const REALME_SPATIAL_NAMED: [u32; 8] = [
     0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12, 0x06_6452, 0x05_0812,
 ];
 
-// Controller ruling (2026-12-17): on a OnePlus or OPPO model the source picks 3D audio by the bitmap
-// this app does not read: `0x0422` where the bitmap has `0x012A` (or the model has head tracking),
+// With no link at hand (`write_off`), on a OnePlus or OPPO model the source picks 3D audio by a
+// bitmap there is none of: `0x0422` where the bitmap has `0x012A` (or the model has head tracking),
 // else switch `1B` (derived-private: PN-OPPO-103). So `1B` is read only on every such row, as game
 // mode is. It stays writable where a source settles `1B` regardless of the bitmap: realme models
 // with `spatialToggle` take `1B` whatever the bitmap says (PN-OPPO-103, PN-OPPO-105), and the Buds 4's
-// captured bitmap has neither `0x012A` nor `0x0422` (PN-OPPO-104). One Task 1 row and one of the
+// captured bitmap has neither `0x012A` nor `0x0422` (PN-OPPO-104). One of the first rows and one of the
 // later rows are named; the loop covers every row.
 #[test]
 fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
     let sw = Request::SetFeatureSwitch(Feature::SpatialAudio, true);
     let off = |id| write_off(crate::oppo::models::model_by_product_id(id).unwrap(), &sw).is_some();
-    // Buds 3 (Task 1) and Buds Clip (later): read only.
+    // Buds 3 (a first row) and Buds Clip (a later one): read only.
     assert!(off(0x06_3C14));
     assert!(off(0x06_E410));
     // realme `spatialToggle` rows and the Buds 4: writable.
@@ -593,8 +593,8 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
         let settled = [0x06_4812, 0x06_4C12, 0x06_6812, 0x05_1412, 0x06_5414]
             .contains(&m.product_id)
             || REALME_SPATIAL_NAMED.contains(&m.product_id);
-        // The Nord Buds 4 and 4 Pro wait for a ruling: their app page has no read-only wording for
-        // 3D audio in the mock.
+        // The Nord Buds 4 and 4 Pro keep writing it as shipped: their approved app page has no
+        // read-only wording for 3D audio in the mock.
         if [0x06_6814, 0x06_7014].contains(&m.product_id) {
             assert!(write_off(m, &sw).is_none(), "{}", m.name);
             continue;
@@ -612,7 +612,7 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
     assert!(write_off(buds3, &Request::FeatureSwitches(buds3.features)).is_none());
 }
 
-// The Tiers ruling for the later realme rows: a write is on only where the owner line names it
+// The tier rule for the later realme rows: a write is on only where the owner line names it
 // (derived-private: PN-OPPO-124 to PN-OPPO-141) and the command or switch is already on `SENT` /
 // `SWITCHES`. Read only: game mode `06` on every row (which switch it is depends on a bitmap this
 // app does not read, PN-OPPO-18); voice boost `09` and dynamic sound `1D` (no line names them);
@@ -683,7 +683,7 @@ fn every_change(m: &OppoModel) -> Vec<Request> {
     all
 }
 
-// The Tiers ruling (derived-private: PN-OPPO-151): no owner confirmed these models, so every change is
+// The tier rule (derived-private: PN-OPPO-151): no owner confirmed these models, so every change is
 // off with "not confirmed on this model yet", whatever an `OFF` row says, and every read still goes.
 #[test]
 fn an_unconfirmed_model_takes_no_change() {
@@ -787,7 +787,7 @@ const SPATIAL_BY_LINK: [u32; 10] = [
     0x06_D810, 0x06_C410,
 ];
 
-// Controller ruling, 2026-12-17: game mode is written only with the bitmap read on this link, and
+// Since 2026-12-17, game mode is written only with the bitmap read on this link, and
 // only where both readings of the disputed bit agree that `0423` is absent: bit 49 (the private
 // notes, PN-OPPO-245; Sony-Sound-Studio oneplus.rs :1195) and bit 41 (`EF01` in PN-OPPO-247; Sony-Sound-Studio
 // docs/research/oneplus-heymelody.md :116) both clear. Then the source's id is `06` (PN-OPPO-18).
@@ -805,8 +805,8 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
         for on in [true, false] {
             let sw = Request::SetFeatureSwitch(Feature::GameMode, on);
             // Without a link (the app's page) it stays read only, and the reason says that `dcx`
-            // changes it once the link's capabilities settle it (Task 9: the old reason said it was
-            // not known at all).
+            // changes it once the link's capabilities settle it (before 2026-12-17 the reason said it
+            // was not known at all).
             assert!(write_off(m, &sw).is_some(), "{}", m.name);
             assert!(
                 write_off(m, &sw)
@@ -939,7 +939,7 @@ fn the_bitmap_opens_nothing_else() {
     let open = [caps(&[]), caps(&[7, 43]), caps(&[7, 41, 43, 47, 49])];
     for m in crate::oppo::models::all_models() {
         for r in every_change(m) {
-            // Dual connection (Task 8) needs bit 7, as the hearing profile does: see
+            // Dual connection needs bit 7, as the hearing profile does: see
             // `dual_connection_needs_switch_changes_in_the_bitmap`.
             let gated = matches!(
                 r,
@@ -997,8 +997,8 @@ fn the_gesture_read_passes_only_empty() {
 // `05`, next `06`, noise control cycle `08`, volume up `0B`, volume down `0C`, game mode `11`
 // (derived-private: PN-OPPO-249, measured on Buds 4; the maker's own table in
 // Omega-Destroyer/PairFree `docs/oneplus/CATALOG_MAPPING.md:27-29`, 46e760b). Not sent: voice
-// assistant `03`, removed in fix round 1 (controller ruling: a disputed byte is never written;
-// BudsLink writes `04` for it), switch device `0D` (BudsLink gives `0A`), the slide's `07` and `0A`,
+// assistant `03`, removed because a disputed byte is never written (BudsLink writes `04` for
+// it), switch device `0D` (BudsLink gives `0A`), the slide's `07` and `0A`,
 // the older previous and next `04` and `05` (PN-OPPO-249), and the call functions `1C`, `1D`.
 #[test]
 fn only_eight_gesture_functions_are_sent_voice_assistant_removed() {
@@ -1187,7 +1187,7 @@ const HEARING_NAMED: [u32; 16] = [
     0x06_D810, 0x06_2010, 0x06_6010, 0x06_EC10, 0x06_1410, 0x06_3012, 0x06_4C12, 0x06_6C12,
 ];
 
-// The Tiers ruling for the hearing profile: written only on a confirmed row whose owner line names
+// The tier rule for the hearing profile: written only on a confirmed row whose owner line names
 // it; another confirmed row with the switch reads it (the Buds 4's line names no feature,
 // PN-OPPO-257; the Buds Pro 2, Buds Pro 2R and Buds Air 5 Pro's do not name it, PN-OPPO-10,
 // PN-OPPO-75, PN-OPPO-127), and an unconfirmed row reads it too.
@@ -1270,7 +1270,7 @@ const DUAL_NAMED: [u32; 25] = [
     0x06_6812,
 ];
 
-// The Tiers ruling for dual connection (Task 8): written only on a confirmed row whose owner line
+// The tier rule for dual connection: written only on a confirmed row whose owner line
 // names it, on a link whose bitmap lists switch changes; another confirmed row with the switch reads
 // it (the Buds 4's line names no feature, PN-OPPO-257; the Buds Pro 2, Buds Pro 2R, Enco Free3,
 // Buds Air 5 Pro, Clip, T200 Lite and T500 lines do not name it, PN-OPPO-10, PN-OPPO-75,
@@ -1385,7 +1385,7 @@ const FIND_NAMED: [u32; 37] = [
     0x06_3C12, 0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
 ];
 
-// Find my earbuds (Task 8): start and stop are sent only to a confirmed row whose owner line names
+// Find my earbuds: start and stop are sent only to a confirmed row whose owner line names
 // it, on a link whose bitmap lists it; stop is allowed exactly where start is.
 #[test]
 fn find_is_sent_only_where_an_owner_line_names_it() {

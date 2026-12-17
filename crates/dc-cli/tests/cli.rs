@@ -2006,7 +2006,7 @@ fn dc_set_oppo_gesture_refuses_what_the_model_does_not_offer() {
 }
 
 // Voice assistant is on the Air 7's double tap (581 has bit 1, PN-OPPO-301) and is still refused
-// before anything is sent, with the reason: its byte is disputed (fix round 1; BudsLink writes `04`,
+// before anything is sent, with the reason: its byte is disputed (BudsLink writes `04`,
 // the capture and the maker's table `03`, docs/oppo-id-audit.md "Disputed bytes").
 #[test]
 fn dc_set_oppo_gesture_refuses_voice_assistant_as_disputed() {

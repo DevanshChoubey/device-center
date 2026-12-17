@@ -526,7 +526,7 @@ fn write_ack() {
 #[test]
 fn unknown_command_is_unknown() {
     // A reply this app never asks for and does not decode (`0x8117`, the earphone identity, never
-    // sent). This test used `0x8112` until Task 8, which decodes it as the dual connection list.
+    // sent). This test used `0x8112` before this app decoded it as the dual connection list.
     assert_eq!(
         msg(0x8117, &[1, 2, 3]),
         Ok(Message::Unknown {

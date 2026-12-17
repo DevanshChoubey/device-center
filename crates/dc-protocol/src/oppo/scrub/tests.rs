@@ -42,7 +42,7 @@ const ACK: &str = "aa 08 00 00 04 84 07 01 00 00";
 // length, so it is not a list of the layout the earbuds send (derived-private: PN-OPPO-415): its
 // `len` (0b) is not that of its name. Nothing in it is known to be a name, so all of it becomes
 // `ff`, a status that is not 0. It used to become zeros, which a replay reads as a list of no
-// device, a value the earbuds never reported (rule A1, Task 8).
+// device, a value the earbuds never reported (rule A1).
 const MULTI: &str =
     "aa 1b 00 00 12 81 09 14 00 00 01 cc bb aa 00 00 02 0b 44 65 73 6b 20 4c 61 70 74 6f 70";
 const MULTI_MASKED: &str =
@@ -120,7 +120,7 @@ fn keeps_battery_reply() {
     }
 }
 
-// Find my earbuds (Task 8): the start `0400 01` and a refused acknowledgement `8400 02` carry no
+// Find my earbuds: the start `0400 01` and a refused acknowledgement `8400 02` carry no
 // personal data and must replay as they were, never as a stop or a success (rule A1). Frames by
 // hand from PN-OPPO-420's layout (`0400`, one byte; ack status first); the statuses are synthetic.
 const FIND_START: &str = "aa 08 00 00 00 04 0c 01 00 01";
@@ -369,7 +369,7 @@ fn events_we_do_not_read_are_masked() {
     assert_eq!(out.bytes, hex("aa 0a 00 00 04 02 00 03 00 00 00 00"));
 }
 
-// Gestures (Task 6) and the dual connection list read (Task 8): the gesture table read `0108`, its
+// Gestures and the dual connection list read: the gesture table read `0108`, its
 // reply `8108`, the write `0401` and its acknowledgement `8401`, and the empty list read `0112`
 // carry no address or name, only bud, button, gesture and function bytes and a status
 // (derived-private: PN-OPPO-248, PN-OPPO-415). They must replay as they were: zeroed, a write

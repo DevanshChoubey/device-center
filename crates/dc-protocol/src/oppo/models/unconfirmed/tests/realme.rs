@@ -233,7 +233,7 @@ fn realme_rows_match_the_source() {
 
 // derived-private: PN-OPPO-153 (realme Cobble Speaker `49074B`, Brick Speaker `A5FD66`, Pocket
 // Speaker `C70A75`): speakers, and no source gives their battery shape, so they have no row
-// (controller rulings, 2026-12-17).
+// (and the session names every model of this family as earbuds).
 #[test]
 fn the_speakers_have_no_row() {
     for id in [0xA5_FD66, 0xC7_0A75, 0x49_074B] {

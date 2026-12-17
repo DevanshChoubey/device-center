@@ -544,7 +544,7 @@ mod tests {
         unread.oppo.as_mut().unwrap().gestures.left.long_press =
             Reading::Error(ReadError::NotReadYet);
         assert!(!oppo_settled(&unread));
-        // The dual connection list too (Task 8).
+        // The dual connection list too.
         let mut unread = s.clone();
         unread.oppo.as_mut().unwrap().hosts = Reading::Error(ReadError::NotReadYet);
         assert!(!oppo_settled(&unread));

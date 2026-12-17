@@ -577,7 +577,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
 /// (`06` or `28` by the bitmap), the bass level, hearing profile (`0B`), game sound (`27`), Swift
 /// Pair (`37`), log collection (`1E`), gestures, the ANC hold cycle, custom EQ, codecs, the dual
 /// connection device list and find my earbuds (not model data: `guard::FIND_WRITES` and the link's
-/// bitmap decide find, since Task 8). The hearing profile and custom EQ are listed apart (`sound`).
+/// bitmap decide find). The hearing profile and custom EQ are listed apart (`sound`).
 pub const NORD4_MODELS: [OppoModel; 2] = [
     // derived-private: PN-OPPO-26; PN-OPPO-34, confirmed by its owner on Android and Windows.
     OppoModel {

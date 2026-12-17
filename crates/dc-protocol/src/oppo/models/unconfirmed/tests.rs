@@ -342,9 +342,9 @@ fn every_unconfirmed_model_has_one_row() {
 // derived-private: the neckbands whose battery shape no source gives (PN-OPPO-156, PN-OPPO-172 to
 // PN-OPPO-175, PN-OPPO-217, PN-OPPO-234 to PN-OPPO-236, PN-OPPO-238). The facts source marks a
 // neckband's one battery only with `oneButton` (PN-OPPO-100), which these lack. They were left out
-// while the battery parts came from the row (controller ruling, Task 4); now the parts come from
-// what the battery reply carries (PN-OPPO-241), so each has its row again and draws only the parts
-// its reply names (Task 4b).
+// while the battery parts came from the row, as no part list could be honest; now the parts come
+// from what the battery reply carries (PN-OPPO-241), so each has its row again and draws only the
+// parts its reply names.
 #[test]
 fn the_neckbands_without_a_battery_shape_take_their_parts_from_the_reply() {
     let neckbands = [

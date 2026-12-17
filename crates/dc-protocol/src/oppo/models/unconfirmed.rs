@@ -237,7 +237,7 @@ pub(super) fn eq_not_ported(id: u32) -> bool {
 impl OppoModel {
     /// Whether the row gives nothing to read but the battery: an unconfirmed model with no switch,
     /// noise mode or preset of ours, and no equalizer whose presets are not ported. Nothing says
-    /// such a model lacks a setting, so none reads as missing (controller ruling, 2026-12-17).
+    /// such a model lacks a setting, so none reads as missing (since 2026-12-17).
     #[must_use]
     pub fn has_no_data(&self) -> bool {
         self.is_unconfirmed()

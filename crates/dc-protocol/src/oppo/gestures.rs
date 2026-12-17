@@ -224,7 +224,7 @@ pub struct GestureRow {
 
 /// A tap's (or an option hold's) mask bits and their functions, in the source's order
 /// (PN-OPPO-250). The bits of the slide's volume and track functions (1024, 2048) are left out: no
-/// tap offers them. So is switch device (4096): its byte is disputed (fix round 1).
+/// tap offers them. So is switch device (4096): its byte is disputed (docs/oppo-id-audit.md "Disputed bytes").
 const TAP_BITS: [(u32, GestureAction); 8] = [
     (512, GestureAction::None),
     (4, GestureAction::PlayPause),

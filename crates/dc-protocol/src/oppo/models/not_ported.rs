@@ -2,8 +2,8 @@
 // no code copied.
 
 //! The confirmed rows' settings the source lists and this app leaves out on purpose: they read
-//! "not ported yet", never "not on" the model (controller ruling, 2026-12-17). The unconfirmed
-//! rows' lists are in [`super::unconfirmed`].
+//! "not ported yet", never "not on" the model: the model has them (since 2026-12-17). The
+//! unconfirmed rows' lists are in [`super::unconfirmed`].
 
 use super::{Feature, OppoModel, unconfirmed};
 

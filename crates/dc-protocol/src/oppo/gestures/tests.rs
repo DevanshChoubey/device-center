@@ -413,7 +413,7 @@ fn function_bytes_both_ways() {
         GestureAction::from_byte(0x04, false),
         GestureAction::Unknown(0x04)
     );
-    // Fix round 1: `0D` is disputed (BudsLink gives switch device as `0A`; hakimifr/realme-buds
+    // `0D` is disputed (BudsLink gives switch device as `0A`; hakimifr/realme-buds
     // docs/PROTOCOL.md:186, b8122f9, marks `0D` "guess"), so it has no name and shows its byte.
     assert_eq!(
         GestureAction::from_byte(0x0D, false),

@@ -241,7 +241,7 @@ pub static FUNCTIONS: &[Function] = &[
     function(0x00, maker_fn!("none 0", 0x00, "27")),
     function(0x01, maker_fn!("play/pause 1", 0x01, "27")),
     // Not voice assistant `03`: BudsLink writes `04` for it, and a disputed byte is never written
-    // (controller ruling, fix round 1).
+    // (docs/oppo-id-audit.md "Disputed bytes").
     function(0x05, maker_fn!("previous 5", 0x05, "27")),
     function(0x06, maker_fn!("next 6", 0x06, "28")),
     function(0x08, maker_fn!("noise control switch 8", 0x08, "28")),
@@ -292,7 +292,8 @@ pub static HEARING_WRITES: &[u32] = &[
 ];
 
 /// The confirmed rows whose owner line names dual connection, and only those, change switch `11`
-/// (the Tiers ruling, Task 8; owner ruling 3 of 2026-11-30: an ordinary setting, with no prompt).
+/// (the tier rule, docs/oppo-id-audit.md "Tiers"; owner ruling 3 of 2026-11-30: an ordinary
+/// setting, with no prompt).
 /// The bitmap read on the link must also list switch changes (bit 7; [`super::write_off_on_link`]).
 pub static DUAL_WRITES: &[u32] = &[
     // OnePlus: Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Buds Pro 4, Nord Buds 3r,
@@ -310,7 +311,7 @@ pub static DUAL_WRITES: &[u32] = &[
     0x06_4C12, 0x06_6812,
 ];
 
-/// The confirmed rows whose owner line names find my earbuds, and only those, are rung (Task 8).
+/// The confirmed rows whose owner line names find my earbuds, and only those, are rung.
 /// Not the OPPO Enco Buds (its owner says it plays no sound yet, derived-private: PN-OPPO-87), the
 /// realme Buds T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or T200x (not named;
 /// both play no tone, PN-OPPO-420), nor the `OnePlus` Buds 4 (names no feature, PN-OPPO-257). The
@@ -636,7 +637,7 @@ pub static BY_LINK: &[ByLink] = &[
         feature: Feature::GameMode,
         reason: "game mode is changed only from dcx, once the earbuds' capabilities read on the connection settle which switch turns it; without them this app only reads it",
     },
-    // Dual connection `11` on the rows of `DUAL_WRITES` (Task 8): changed by `dcx` on a link whose
+    // Dual connection `11` on the rows of `DUAL_WRITES`: changed by `dcx` on a link whose
     // bitmap lists switch changes (bit 7), the early branch of `write_off_on_link`. With no link at
     // hand (the app's page) it stays read only, with the reason the app shows.
     ByLink {
@@ -648,8 +649,8 @@ pub static BY_LINK: &[ByLink] = &[
     // PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86): on a OnePlus or OPPO model the
     // source sends 3D audio as `0x0422` where the bitmap has `0x012A`, and leaves it to the phone
     // where the bitmap lacks `0xEF03`; else switch `1B` (PN-OPPO-103). The Buds Pro 4, Enco X4 and
-    // Enco Free3 have their own `OFF` rows. The Nord Buds 4 and 4 Pro keep writing `1B` as shipped
-    // (controller ruling).
+    // Enco Free3 have their own `OFF` rows. The Nord Buds 4 and 4 Pro keep writing `1B` as shipped:
+    // their approved app page has no read-only wording for 3D audio.
     ByLink {
         models: &[
             0x06_3C14, 0x06_4414, 0x06_5014, 0x06_E410, 0x05_1014, 0x06_5854, 0x06_7010, 0x06_5C10,

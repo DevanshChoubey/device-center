@@ -319,7 +319,7 @@ fn spatial_on_then(ack: u8, back: &[(u8, u8)]) -> Script {
     script.push_step(step(0x010D, &request, &reply))
 }
 
-// Task 8: high-res `18` and 3D audio `1B` may exclude each other, and the earbuds decide that, not
+// High-res `18` and 3D audio `1B` may exclude each other, and the earbuds decide that, not
 // this app. A write of `1B` reads every switch of the model back (`010D` with the model's list), so
 // `18` is shown as the earbuds report it after the change: here they turned it off. The answer is
 // synthetic; that some earbuds turn one off when the other goes on is derived-private: PN-OPPO-422.

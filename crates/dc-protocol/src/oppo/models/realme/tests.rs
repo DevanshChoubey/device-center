@@ -117,7 +117,7 @@ fn both_t100_ids_are_one_model() {
 // derived-private: NR (5) slot 3 with Smart (7) slot 5, Deep (4) slot 3, Medium (8) slot 4, Light
 // (3) slot 2; Off (1) slot 0; Transparency (2) slot 1 (PN-OPPO-108); no report children, so a report
 // is the mode's own bit (PN-OPPO-13); a SET is the slot's bit (PN-OPPO-12). Light is Low, Deep is
-// High, Smart is Auto (Task 1's mode rule).
+// High, Smart is Auto: our names for the maker's levels.
 fn assert_realme_levels(m: &OppoModel) {
     assert_eq!(m.noise.len(), 6, "{}", m.name);
     assert_eq!(row(m, NoiseMode::Off), (vec![0x01], vec![0x01]));

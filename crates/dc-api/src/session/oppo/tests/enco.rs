@@ -168,8 +168,8 @@ async fn enco_buds_reads_the_battery_and_writes_nothing() {
         Reading::Unsupported { reason } if reason == "not on Enco Buds"
     ));
     // The entry lists game mode `06`, whose push has its state in byte 3 here; left out on purpose
-    // (derived-private: PN-OPPO-64, PN-OPPO-102): not ported yet (Task 4b ruling; was "not on Enco
-    // Buds").
+    // (derived-private: PN-OPPO-64, PN-OPPO-102): not ported yet, since 2026-12-17 (it read "not on
+    // Enco Buds" before): the source lists it, so it is not missing.
     assert!(matches!(
         &o.game_mode,
         Reading::Unsupported { reason } if reason == "not ported yet"
@@ -223,7 +223,7 @@ impl Script {
     }
 }
 
-// Controller ruling (2026-12-17): an equalizer the model has never reads "not on <model>". These
+// Since 2026-12-17, only an equalizer the model has never reads "not on <model>". These
 // rows read it as unsupported because its presets are not ported yet, and `dcx set` refuses with
 // the same words before any byte goes out.
 #[test]

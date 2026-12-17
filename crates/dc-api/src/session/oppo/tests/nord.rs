@@ -111,7 +111,7 @@ async fn nord4_reads() {
     assert_eq!(o.dual_connection, confirmed(true, snapshot_at(130)));
     // Game mode (`06` with game sound) and the bass level (`bassEngine`) are in the entry
     // (derived-private: PN-OPPO-27, PN-OPPO-39, PN-OPPO-244) and left out on purpose, so they are not
-    // ported yet, not missing (Task 4b ruling; was "not on Nord Buds 4"). High-res `18` is not in
+    // ported yet, not missing (since 2026-12-17; it read "not on Nord Buds 4" before). High-res `18` is not in
     // the entry's `statusQuery`: it stays "not on".
     assert!(unsupported(&o.game_mode, "not ported yet"));
     assert!(unsupported(&o.high_res, "not on Nord Buds 4"));
@@ -156,7 +156,7 @@ async fn nord4_pro_reads() {
     assert_eq!(o.eq_preset, confirmed(OppoEqPreset::Bass, snapshot_at(150)));
     assert_eq!(o.high_res, confirmed(false, snapshot_at(130)));
     // `06` with game sound is in the entry (derived-private: PN-OPPO-26, PN-OPPO-39), left out on
-    // purpose: not ported yet (Task 4b ruling; was "not on Nord Buds 4 Pro").
+    // purpose: not ported yet (since 2026-12-17; it read "not on Nord Buds 4 Pro" before).
     assert!(unsupported(&o.game_mode, "not ported yet"));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -220,7 +220,7 @@ async fn nord4_game_mode_and_bass_switch_are_not_written() {
     )
     .await;
     // Game mode is in the entry and left out on purpose (derived-private: PN-OPPO-27,
-    // PN-OPPO-39): refused as not ported yet (Task 4b ruling; was `FeatureNotOnModel`).
+    // PN-OPPO-39): refused as not ported yet (since 2026-12-17; it was `FeatureNotOnModel` before).
     assert_eq!(
         outcome,
         Err(ApiError::NotSupported {

@@ -33,7 +33,8 @@ pub(super) fn note(model: &OppoModel, brand: &str) -> String {
 
 /// The EQ preset row of the preset `shown`: its name, or a dash with why for a preset the page
 /// has no name for. A preset the model does not list has the first sentence of the mock's line
-/// (`oppo-eq-unknown`; coordinator ruling 2026-12-17); a raw id is never the value.
+/// (`oppo-eq-unknown`, since 2026-12-17: this page has no option to select); a raw id is never the
+/// value.
 pub(super) fn eq_row(ctx: &Ctx<'_>, shown: OppoEqPreset) -> Control {
     let line = match (shown, eq_label(shown)) {
         (_, Some(label)) => {

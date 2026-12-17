@@ -357,7 +357,7 @@ fn a_gesture_is_changed_only_to_what_the_model_offers() {
     ] {
         assert!(changes(air7, left_double(action)), "{action:?}");
     }
-    // Fix round 1: voice assistant is offered by the model and never written (BudsLink writes
+    // Voice assistant is offered by the model and never written (BudsLink writes
     // `04`, the capture and the maker's table `03`: a disputed byte).
     assert!(!changes(air7, left_double(GestureAction::VoiceAssistant)));
     assert!(!changes(air7, left_double(GestureAction::VolumeUp)));
@@ -365,7 +365,7 @@ fn a_gesture_is_changed_only_to_what_the_model_offers() {
     assert!(!changes_gesture(air7, Side::Left, Gesture::SingleTap));
     assert!(changes_gesture(air7, Side::Right, Gesture::LongPress));
     // The realme Buds Air 5's triple tap lists switch device (12 921 has 4096); its byte is disputed
-    // (fix round 1), so it is not offered: 12 921 = 8192 + 4096 + 512 + 64 + 32 + 16 + 8 + 1.
+    // (docs/oppo-id-audit.md "Disputed bytes"), so it is not offered: 12 921 = 8192 + 4096 + 512 + 64 + 32 + 16 + 8 + 1.
     let air5 = model_by_product_id(0x06_2012).unwrap();
     let left_triple = |a| OppoSetting::Gesture(Side::Left, Gesture::TripleTap, a);
     assert_eq!(
