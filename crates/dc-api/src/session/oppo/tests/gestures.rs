@@ -345,6 +345,8 @@ async fn a_hold_that_cycles_noise_control_is_only_read() {
 // Fix round 1 (controller ruling): voice assistant's byte is disputed (BudsLink `04`; the capture,
 // the maker's table and hakimifr/realme-buds `03`), so it is refused before a byte goes out, with
 // a reason that says so. The Air 7's double tap lists it (581 has bit 1).
+// No byte goes out: the script has no `0401` step, and `write` asserts the transport saw no frame
+// the script lacks (`RecordedTransport::mismatches`).
 #[tokio::test(start_paused = true)]
 async fn voice_assistant_is_refused_as_disputed() {
     let va = OppoSetting::Gesture(
@@ -450,4 +452,45 @@ async fn a_later_link_with_bit_3_reads_the_gestures_again() {
         gesture(&s, Side::Left, Gesture::DoubleTap),
         &confirmed(GestureAction::NextTrack, snapshot_at(170))
     );
+}
+
+// Fix round 1: a handshake answer with a non-zero status is no bitmap (`Capabilities::from_reply`
+// is `None`), so the table is still read, and the gestures come from it.
+#[tokio::test(start_paused = true)]
+async fn the_gestures_are_read_where_the_handshake_gives_no_bitmap() {
+    let mut script = Script::air7();
+    script.reply(0x0100, &[0x01]);
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    assert!(matches!(
+        gesture(&s, Side::Left, Gesture::DoubleTap),
+        Reading::Value {
+            value: WriteState::Confirmed(_),
+            ..
+        }
+    ));
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Fix round 1: a reported `0D` (switch device in the maker's table, `0A` in BudsLink: disputed)
+// reads as an unnamed byte, as "function 0x0d" in dcx and `{"unknown": 13}` in JSON.
+#[tokio::test(start_paused = true)]
+async fn a_reported_0d_reads_as_an_unnamed_function() {
+    let mut script = Script::air7();
+    script.reply(0x0108, &gesture_reply(&table_with_left_double(0x0D)));
+    let mut h = start(&script.text(), None).await;
+    let s = h.init_done().await;
+    let left_double = gesture(&s, Side::Left, Gesture::DoubleTap);
+    assert!(
+        matches!(
+            left_double,
+            Reading::Value {
+                value: WriteState::Confirmed(GestureAction::Unknown(0x0D)),
+                ..
+            }
+        ),
+        "{left_double:?}"
+    );
+    assert_eq!(GestureAction::Unknown(0x0D).name(), "function 0x0d");
 }

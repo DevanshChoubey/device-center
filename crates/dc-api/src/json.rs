@@ -695,3 +695,19 @@ fn soundcore(r: &mut Readings, c: &SoundcoreReadings) {
     r.value("multipoint", &c.multipoint);
     r.value("paired_devices", &c.hosts);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Json;
+    use serde_json::json;
+
+    // Fix round 1: switch device's byte `0D` is disputed, so it has no word: it is the raw byte
+    // (docs/json.md, `gesture_*` rows; docs/oppo-id-audit.md "Disputed bytes").
+    #[test]
+    fn a_disputed_gesture_byte_is_unknown_in_json() {
+        assert_eq!(
+            crate::oppo::GestureAction::Unknown(0x0D).json(),
+            json!({ "unknown": 13 })
+        );
+    }
+}

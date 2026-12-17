@@ -4,7 +4,7 @@ Every command the OPPO-family port sends, checked against a second source: the n
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs` (`SENT`, `SWITCHES`, `NEVER_SENT`,
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
-**Result.** Sixteen commands are sent (fifteen requests and the answer to the earbuds' time request), seven switches changed and nine gesture functions written, all with a second source. Two switches, every
+**Result.** Sixteen commands are sent (fifteen requests and the answer to the earbuds' time request), seven switches changed and eight gesture functions written, all with a second source. Two switches, every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
 realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Seventeen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
@@ -224,7 +224,7 @@ numbers).
   gesture (`realmebuds/client.py` L700-707); realme Link's `setKeyFunction` takes a count and entries
   (hakimifr/realme-buds `docs/PROTOCOL.md` L43). The private notes' source writes the whole table (PN-OPPO-248); one-entry
   writes are captured landing there too (call control on Buds 4, the realme Buds Air Pro).
-- **Functions.** Only the nine of "Sent". The guard refuses any other byte.
+- **Functions.** Only the eight of "Sent". The guard refuses any other byte.
 - **Not sent.** `0416`, which the bitmap's bit 3 also enables and PairFree calls a "model-selected alternate" write
   (`docs/oneplus/PROTOCOL.md` L112): no source says which models use it, and the private notes call it unused
   (PN-OPPO-248). A model that takes gestures only through it ignores a `0401` without an answer, so the read-back
@@ -260,7 +260,8 @@ read of `0108` shows what took (PN-OPPO-248). Nothing is written again. A table 
 session reads the table last in its init and on refresh, on every model with gestures (ours, not upstream's), except
 where the bitmap read on this link has bit 3 clear: there it is not asked for, and the gestures say the earbuds do not
 list them (fix round 1). A handshake answer with no bitmap byte for bit 3 is no answer about it, so the table is still
-read; a model that ignores the read shows "no reply" on its gestures and the rest is published as usual. The write takes its
+read (pending the reviewer's word: the ruling names only "no bitmap"). The write gate is stricter on purpose: there the
+same answer is bit 3 clear (`NO_GESTURE_SET`), so such a link reads its gestures and changes none; a model that ignores the read shows "no reply" on its gestures and the rest is published as usual. The write takes its
 buttons from that read, so with no table on the link (none read, a reply with no entry, or one that did not decode)
 no gesture is written.
 

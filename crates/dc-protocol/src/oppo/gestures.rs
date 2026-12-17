@@ -94,7 +94,8 @@ pub enum GestureAction {
     None,
     /// Play or pause (`01`).
     PlayPause,
-    /// The phone's voice assistant (`03`).
+    /// The phone's voice assistant (`03`). Read only: the sources disagree on its byte (BudsLink
+    /// writes `04`), so a write of it is refused.
     VoiceAssistant,
     /// The previous track (`05`; `04` on the `OnePlus` Buds and Buds Z).
     PreviousTrack,
