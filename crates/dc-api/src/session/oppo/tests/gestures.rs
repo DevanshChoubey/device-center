@@ -308,3 +308,36 @@ async fn an_unconfirmed_models_gestures_are_only_read() {
         }
     ));
 }
+
+// The earbuds refuse the change (status `02`): the write ends with that, and nothing is read back.
+#[tokio::test(start_paused = true)]
+async fn a_refused_gesture_change_says_so() {
+    let mut set = set_left_double_play();
+    set.reply = Some(vec![0x02]);
+    let script = air7_bit3().push_step(set);
+    let (outcome, _) = write(&script, LEFT_DOUBLE_PLAY).await;
+    let Err(ApiError::Refused { reason }) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(reason.contains("refused the change"), "{reason}");
+}
+
+// The Nord Buds 3's hold cycles noise control (PN-OPPO-9 names gestures; its row's hold is gesture
+// 27): it is read and never written, even to an action a tap offers.
+#[tokio::test(start_paused = true)]
+async fn a_hold_that_cycles_noise_control_is_only_read() {
+    let script = super::nord3::nord3_with(&AIR7_PRO_BITMAP);
+    let hold = OppoSetting::Gesture(Side::Left, Gesture::LongPress, GestureAction::None);
+    let (outcome, s) = write(&script, hold).await;
+    assert!(
+        matches!(outcome, Err(ApiError::NotSupported { reason }) if reason.contains("cycles noise control")),
+        "{outcome:?}"
+    );
+    assert!(matches!(
+        gesture(&s, Side::Left, Gesture::LongPress),
+        Reading::Value {
+            value: WriteState::Confirmed(GestureAction::NoiseControlCycle),
+            ..
+        }
+    ));
+}

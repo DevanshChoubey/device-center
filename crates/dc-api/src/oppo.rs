@@ -319,15 +319,14 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
             Request::SetFeatureSwitch(feature, on)
         }
         OppoSetting::Gesture(side, gesture, action) => {
-            match gesture_request(model, side, gesture, action, 0b10) {
-                Some(request) => request,
-                None => return false,
-            }
+            // The guard also refuses a function byte it does not send (switch device).
+            return gesture_request(model, side, gesture, action, 0b10)
+                .is_some_and(|r| write_off(model, &r).is_none() && r.encode(0).is_ok());
         }
         // A bass level or a switch the model does not have.
         OppoSetting::BassLevel(_) | OppoSetting::Switch(..) => return false,
     };
-    write_off(model, &request).is_none() && request.encode(0).is_ok()
+    write_off(model, &request).is_none()
 }
 
 /// Whether this app changes `feature` on `model`, either way. `false` for a switch it only reads.

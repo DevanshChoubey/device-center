@@ -114,7 +114,8 @@ pub enum GestureAction {
     Unknown(u8),
 }
 
-/// The functions a byte can name, outside the two models with the older track bytes.
+/// The functions a byte can name, outside the two models with the older track bytes ([`GestureAction::byte`]
+/// is the same table, written out as a match).
 const BYTES: [(GestureAction, u8); 10] = [
     (GestureAction::None, 0x00),
     (GestureAction::PlayPause, 0x01),
@@ -128,25 +129,26 @@ const BYTES: [(GestureAction, u8); 10] = [
     (GestureAction::GameMode, 0x11),
 ];
 
-/// Previous and next on the `OnePlus` Buds and Buds Z (PN-OPPO-249).
-const OLD_TRACK: [(GestureAction, u8); 2] = [
-    (GestureAction::PreviousTrack, 0x04),
-    (GestureAction::NextTrack, 0x05),
-];
-
 impl GestureAction {
     /// The function byte; `old_track` for the two models whose previous and next are `04` and `05`
     /// ([`OppoModel::old_track_bytes`]).
     #[must_use]
     pub fn byte(self, old_track: bool) -> u8 {
-        if let GestureAction::Unknown(raw) = self {
-            return raw;
+        match self {
+            GestureAction::None => 0x00,
+            GestureAction::PlayPause => 0x01,
+            GestureAction::VoiceAssistant => 0x03,
+            GestureAction::PreviousTrack if old_track => 0x04,
+            GestureAction::PreviousTrack => 0x05,
+            GestureAction::NextTrack if old_track => 0x05,
+            GestureAction::NextTrack => 0x06,
+            GestureAction::NoiseControlCycle => 0x08,
+            GestureAction::VolumeUp => 0x0B,
+            GestureAction::VolumeDown => 0x0C,
+            GestureAction::SwitchDevice => 0x0D,
+            GestureAction::GameMode => 0x11,
+            GestureAction::Unknown(raw) => raw,
         }
-        let old: &[(GestureAction, u8)] = if old_track { &OLD_TRACK } else { &[] };
-        old.iter()
-            .chain(BYTES.iter())
-            .find(|(action, _)| *action == self)
-            .map_or(0x00, |(_, byte)| *byte)
     }
 
     /// The function a byte names; `old_track` as for [`Self::byte`]. On those two models `05` is

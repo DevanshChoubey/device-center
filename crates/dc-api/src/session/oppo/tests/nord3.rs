@@ -22,7 +22,7 @@ const NORD3_IDS: [u8; 4] = [0x11, 0x06, 0x1b, 0x1d];
 impl Script {
     /// A Nord Buds 3 (`065014`, reply `00 14 50 06`): Off (bit 1, `02`), preset id 3 (Balanced),
     /// every switch on.
-    fn nord3() -> Self {
+    pub(super) fn nord3() -> Self {
         let pairs: Vec<(u8, u8)> = NORD3_IDS.iter().map(|id| (*id, 1)).collect();
         Self::head("OnePlus Nord Buds 3", [0x14, 0x50, 0x06])
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
@@ -130,7 +130,7 @@ pub(super) const BUDS4_BITMAP: [u8; 9] = [0x00, 0xFF, 0x77, 0x5A, 0xEA, 0x67, 0x
 
 /// The Nord Buds 3 exchange with `bitmap` as the handshake answer. The bitmaps are other models'
 /// captures, used for the bits they carry; no Nord Buds 3 bitmap is published.
-fn nord3_with(bitmap: &[u8]) -> Script {
+pub(super) fn nord3_with(bitmap: &[u8]) -> Script {
     let mut script = Script::nord3();
     script.reply(0x0100, bitmap);
     script
