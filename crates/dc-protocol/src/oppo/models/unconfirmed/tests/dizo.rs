@@ -3,20 +3,11 @@
 use super::super::DIZO_UNCONFIRMED;
 use super::{Entry, check_table};
 
-/// derived-private: one key per entry (PN-OPPO-238 to PN-OPPO-240), in the source's order; the
+/// derived-private: one key per entry (PN-OPPO-239, PN-OPPO-240; the DIZO Wireless, PN-OPPO-238, has
+/// no row), in the source's order; the
 /// notes' model page lists them under realme (PN-OPPO-151), their names start with `DIZO`
 /// (PN-OPPO-155).
-const SOURCE: [Entry; 3] = [
-    // PN-OPPO-238
-    Entry {
-        id: 0xC7_0A6E,
-        name: "DIZO Wireless",
-        status_query: "",
-        flags: &[],
-        anc: "",
-        eq_kind: None,
-        eq: "",
-    },
+const SOURCE: [Entry; 2] = [
     // PN-OPPO-239
     Entry {
         id: 0xC7_0A6F,

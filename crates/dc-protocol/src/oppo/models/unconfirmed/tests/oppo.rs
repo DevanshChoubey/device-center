@@ -3,48 +3,9 @@
 use super::super::OPPO_UNCONFIRMED;
 use super::{Entry, check_table};
 
-/// derived-private: one key per entry (PN-OPPO-172 to PN-OPPO-216), in the source's order.
-const SOURCE: [Entry; 45] = [
-    // PN-OPPO-172
-    Entry {
-        id: 0x05_0010,
-        name: "OPPO Enco Quiet",
-        status_query: "",
-        flags: &[],
-        anc: "",
-        eq_kind: None,
-        eq: "",
-    },
-    // PN-OPPO-173
-    Entry {
-        id: 0x05_0410,
-        name: "OPPO Enco M31",
-        status_query: "05",
-        flags: &[],
-        anc: "",
-        eq_kind: None,
-        eq: "",
-    },
-    // PN-OPPO-174
-    Entry {
-        id: 0x05_0810,
-        name: "OPPO Enco M32",
-        status_query: "",
-        flags: &[],
-        anc: "",
-        eq_kind: None,
-        eq: "",
-    },
-    // PN-OPPO-175
-    Entry {
-        id: 0x05_0C10,
-        name: "OPPO Enco M33",
-        status_query: "05 1D",
-        flags: &[],
-        anc: "5@0 1@1 2@2",
-        eq_kind: Some(2),
-        eq: "1@0 13@2 3@3 2@1",
-    },
+/// derived-private: one key per entry (PN-OPPO-176 to PN-OPPO-216), in the source's order; the
+/// neckbands PN-OPPO-172 to PN-OPPO-175 have no row.
+const SOURCE: [Entry; 41] = [
     // PN-OPPO-176
     Entry {
         id: 0x06_0410,

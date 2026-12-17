@@ -49,10 +49,10 @@ impl Script {
             .push_step(step(0x010F, &[], &[0x00, 0x01]))
     }
 
-    /// A `OnePlus` Bullets Wireless Z2 (`050414`, reply `00 14 04 05`; PN-OPPO-156): no
-    /// `statusQuery`, no noise or preset data, so only the battery is read.
-    fn bullets_z2() -> Self {
-        Self::head("OnePlus Bullets Wireless Z2", [0x14, 0x04, 0x05]).push_step(step(
+    /// An OPPO Enco W11 (`061010`, reply `00 10 10 06`; PN-OPPO-180): no `statusQuery`, no noise
+    /// or preset data, so only the battery is read.
+    fn enco_w11() -> Self {
+        Self::head("OPPO Enco W11", [0x10, 0x10, 0x06]).push_step(step(
             0x0106,
             &[],
             &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c],
@@ -104,18 +104,18 @@ async fn an_unconfirmed_oneplus_model_takes_no_change() {
 // missing from the model.
 #[tokio::test(start_paused = true)]
 async fn a_bare_unconfirmed_model_reads_its_battery_and_takes_no_change() {
-    let mut h = start(&Script::bullets_z2().text(), None).await;
+    let mut h = start(&Script::enco_w11().text(), None).await;
     let s = h.init_done().await;
-    assert_eq!(s.model, Some("Bullets Wireless Z2"));
+    assert_eq!(s.model, Some("Enco W11"));
     assert!(matches!(
         &oppo(&s).noise_control,
-        Reading::Unsupported { reason } if reason == "not on Bullets Wireless Z2"
+        Reading::Unsupported { reason } if reason == "not on Enco W11"
     ));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 
     let off = OppoSetting::NoiseControl(NoiseMode::Off);
-    let (h, outcome) = write(&Script::bullets_z2(), off).await;
+    let (h, outcome) = write(&Script::enco_w11(), off).await;
     assert!(not_confirmed(&outcome), "{outcome:?}");
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

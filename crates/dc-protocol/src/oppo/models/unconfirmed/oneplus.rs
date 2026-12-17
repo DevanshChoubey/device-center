@@ -1,7 +1,8 @@
 // Facts (product ids, noise bits, preset ids, switch ids) from a private source, cited by key as
 // `derived-private: PN-OPPO-<n>`; no code copied.
 
-//! The unconfirmed `OnePlus` models (PN-OPPO-151): rows as data (rule A10), read only.
+//! The unconfirmed `OnePlus` models (PN-OPPO-151): rows as data (rule A10), read only. The
+//! Bullets Wireless Z2 (PN-OPPO-156), a neckband whose battery shape no source gives, has no row.
 
 use dc_core::Brand::OnePlus;
 
@@ -13,19 +14,9 @@ use super::super::OppoEqPreset::{Balanced, Bass, Vocal};
 use super::super::added::NOISE_FLAT;
 use super::{NOISE_LIGHT_DEEP_SMART, NOISE_NORD4_NO_MID, OppoModel, row};
 
-/// The models, in the order of the source's list (PN-OPPO-156 to PN-OPPO-169). The Buds and Buds Z
+/// The models, in the order of the source's list (PN-OPPO-157 to PN-OPPO-169). The Buds and Buds Z
 /// have a second id each (PN-OPPO-170, PN-OPPO-171), which maps to their row.
-pub const ONEPLUS_UNCONFIRMED: [OppoModel; 14] = [
-    // PN-OPPO-156.
-    row(
-        0x05_0414,
-        OnePlus,
-        "Bullets Wireless Z2",
-        true,
-        &[],
-        &[],
-        &[],
-    ),
+pub const ONEPLUS_UNCONFIRMED: [OppoModel; 13] = [
     // PN-OPPO-157.
     row(0x06_0414, OnePlus, "Buds", true, &[], &[], &[]),
     // PN-OPPO-158.

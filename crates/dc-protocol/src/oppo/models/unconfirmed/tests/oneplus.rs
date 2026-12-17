@@ -3,18 +3,9 @@
 use super::super::ONEPLUS_UNCONFIRMED;
 use super::{Entry, check_table};
 
-/// derived-private: one key per entry (PN-OPPO-156 to PN-OPPO-171), in the source's order.
-const SOURCE: [Entry; 16] = [
-    // PN-OPPO-156
-    Entry {
-        id: 0x05_0414,
-        name: "OnePlus Bullets Wireless Z2",
-        status_query: "",
-        flags: &[],
-        anc: "",
-        eq_kind: None,
-        eq: "",
-    },
+/// derived-private: one key per entry (PN-OPPO-157 to PN-OPPO-171), in the source's order; the
+/// neckband PN-OPPO-156 has no row.
+const SOURCE: [Entry; 15] = [
     // PN-OPPO-157
     Entry {
         id: 0x06_0414,

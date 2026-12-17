@@ -271,18 +271,43 @@ fn no_unconfirmed_row_has_auto_answer() {
 
 // derived-private: PN-OPPO-151: the notes' page lists 14 `OnePlus`, 44 OPPO and 26 realme models as
 // not confirmed (DIZO under realme); the model list also has the Enco Air 3i, which neither list
-// names. Less the realme Brick and Pocket speakers (PN-OPPO-153): 14 + 45 + 21 + 3 = 83 rows, for
-// 85 ids (the `OnePlus` Buds and Buds Z have two, PN-OPPO-146).
+// names. Less the realme Brick and Pocket speakers (PN-OPPO-153) and the ten neckbands without a
+// battery shape (below): 13 + 41 + 17 + 2 = 73 rows, for 75 ids (the `OnePlus` Buds and Buds Z
+// have two, PN-OPPO-146).
 #[test]
 fn every_unconfirmed_model_has_one_row() {
     let per_brand = |b| unconfirmed_models().filter(|m| m.brand == b).count();
-    assert_eq!(per_brand(Brand::OnePlus), 14);
-    assert_eq!(per_brand(Brand::Oppo), 45);
-    assert_eq!(per_brand(Brand::Realme), 21);
-    assert_eq!(per_brand(Brand::Dizo), 3);
-    assert_eq!(unconfirmed_models().count(), 83);
+    assert_eq!(per_brand(Brand::OnePlus), 13);
+    assert_eq!(per_brand(Brand::Oppo), 41);
+    assert_eq!(per_brand(Brand::Realme), 17);
+    assert_eq!(per_brand(Brand::Dizo), 2);
+    assert_eq!(unconfirmed_models().count(), 73);
     let second = [0x06_8414, 0x06_8814];
     for id in second {
         assert!(model_by_product_id(id).is_some_and(|m| m.product_id != id));
+    }
+}
+
+// derived-private: the neckbands whose battery shape no source gives (PN-OPPO-156, PN-OPPO-172 to
+// PN-OPPO-175, PN-OPPO-217, PN-OPPO-234 to PN-OPPO-236, PN-OPPO-238). The facts source marks a
+// neckband's one battery only with `oneButton` (PN-OPPO-100), which these lack; drawn as two buds
+// and a case they would show parts they do not have, and the battery parts come from the table,
+// not the reply. So they have no row, as the speakers (controller ruling, 2026-12-17).
+#[test]
+fn the_neckbands_without_a_battery_shape_have_no_row() {
+    let neckbands = [
+        0x05_0414, // OnePlus Bullets Wireless Z2
+        0x05_0010, // OPPO Enco Quiet
+        0x05_0410, // OPPO Enco M31
+        0x05_0810, // OPPO Enco M32
+        0x05_0C10, // OPPO Enco M33
+        0x05_0412, // realme Buds Wireless 2S
+        0xC1_E2B1, // realme Buds Wireless 2
+        0xC7_0A6D, // realme Buds Wireless 2 Neo
+        0xE3_009F, // realme Buds Wireless Pro
+        0xC7_0A6E, // DIZO Wireless
+    ];
+    for id in neckbands {
+        assert!(model_by_product_id(id).is_none(), "{id:#08x}");
     }
 }
