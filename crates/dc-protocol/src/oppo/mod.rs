@@ -5,6 +5,7 @@
 
 //! The OPPO-family earbuds protocol (`OnePlus` and Realme earbuds), ported from BudsLink.
 
+pub mod bitmap;
 pub mod frame;
 pub mod guard;
 pub mod messages;

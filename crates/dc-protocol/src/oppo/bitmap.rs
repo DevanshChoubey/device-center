@@ -1,0 +1,52 @@
+// Facts (the layout of the `0x8100` reply and the bit numbers) from a private source, cited by key as
+// `derived-private: PN-OPPO-245`; no code copied. Public second source for the reading order and
+// bits 38, 47 and 49: OP22007/Sony-Sound-Studio src-tauri/src/oneplus.rs (MIT), commit c089ec8,
+// :221-224 (`capability`), :259, :422, :1195, read 2026-12-17. The reading order also matches
+// hakimifr/realme-buds realmebuds/parsing.py:204-211 (GPL-3.0), commit b8122f9.
+
+//! The command bitmap: what the earbuds say they accept, in the reply to the handshake (`0x0100`).
+//!
+//! The reply is a zero status, then bytes read least significant bit first: bit `n` is bit
+//! `n % 8` of byte `n / 8`. A set bit enables a fixed group of commands; a bit past the end is off
+//! (PN-OPPO-245). The bitmap is device state: it is valid for the link it was read on only, and a
+//! link where it was not read has none ([`Capabilities::from_reply`] gives `None`), never a guess.
+
+/// Bit 38: the bass level (`0x0124`, `0x041B`).
+pub const BASS_LEVEL: u16 = 38;
+/// Bit 43: the earbuds make the 3D effect themselves (`0xEF03`, `0x041E`).
+pub const BUDS_RENDER_3D: u16 = 43;
+/// Bit 47: 3D audio by type (`0x0422`, `0x012A`) in place of switch `1B`.
+pub const SPATIAL_TYPE: u16 = 47;
+/// Bit 49: game sound (`0x0423`, `0x012B`); where it is set, the source turns game mode with `28`.
+pub const GAME_SOUND: u16 = 49;
+
+/// The bits of one `0x8100` reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capabilities {
+    bytes: Vec<u8>,
+}
+
+impl Capabilities {
+    /// The bitmap of a `0x8100` payload; `None` when the payload is empty or its status is not
+    /// zero.
+    #[must_use]
+    pub fn from_reply(payload: &[u8]) -> Option<Capabilities> {
+        match payload {
+            [0x00, rest @ ..] => Some(Capabilities {
+                bytes: rest.to_vec(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether bit `bit` is set; a bit past the end is off.
+    #[must_use]
+    pub fn has_bit(&self, bit: u16) -> bool {
+        self.bytes
+            .get(usize::from(bit / 8))
+            .is_some_and(|byte| byte >> (bit % 8) & 1 == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests;

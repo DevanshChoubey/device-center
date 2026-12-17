@@ -21,7 +21,7 @@ on 2026-12-05. Only names, numbers and single captured frames were taken, no cod
 | Omega-Destroyer/PairFree | `46e760b` | GPL-3.0 | Noise control and equalizer values of the Buds 4. Since 2026-12-17, the second source of `0103` (`docs/oneplus/PROTOCOL.md`) and `0205` (`data/oneplus/commands.json`), read 2026-12-17 |
 | hakimifr/realme-buds | `b8122f9` | GPL-3.0 | Captures of Buds Air 7 Pro |
 | hrithikvish/OnePlusBuds4-ANC-Quick-Toggle | `0e50696` | none | Noise control values of the Buds 4 |
-| OP22007/Sony-Sound-Studio | `c089ec8` | MIT | Bass level of the Buds 4 |
+| OP22007/Sony-Sound-Studio | `c089ec8` | MIT | Bass level of the Buds 4. Since 2026-12-17, the reading order of the command bitmap and its bits 38, 47 and 49 (`src-tauri/src/oneplus.rs` L221-224, L259, L422, L1195) |
 | Logs in BudsLink issues 85, 94, 95 and 112, and the logs of PN-OPPO-24 | | | What real earbuds answer. In the BudsLink logs, BudsLink sent the requests |
 
 ## Sent
@@ -69,6 +69,24 @@ is "not confirmed". A write is sent once.
 A refusal has a status: `0E` for noise control means that no earbud is worn, `01` for a switch that the earbuds do not
 have it. The app shows that reason. `session/oppo/tests/confirm.rs` covers earbuds that only acknowledge, that repeat
 old messages, that answer late and that send updates nobody asked for.
+
+## Command bitmap
+
+The answer to the handshake (`0100`, already sent) is a zero status, then a bitmap read least significant bit first:
+bit `n` is bit `n % 8` of byte `n / 8`, and a bit past the end is off (PN-OPPO-245). `oppo/bitmap.rs` decodes it; no
+command is added. Its bits are device state: they hold for the link they were read on, and a link where the answer did
+not come, or came with another status, has no bitmap. Nothing is assumed in its place (the private notes' source
+assumes every command until the answer comes).
+
+| Bit | Commands | Sources |
+| :--- | :--- | :--- |
+| 38 | `0124`, `041B` (bass level) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L259 |
+| 43 | `EF03`, `041E` (the earbuds make the 3D effect) | PN-OPPO-245 only |
+| 47 | `0422`, `012A` (3D audio by type) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L422 |
+| 49 | `0423`, `012B` (game sound) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L1195 and L1909. The same project's notes (`docs/research/oneplus-heymelody.md` L116) and a test name (`oneplus.rs` L3689) put `0423` at bit 41 instead |
+
+Tests check the decoder against two captured answers: Buds Air 7 Pro (hakimifr/realme-buds
+`tests/test_real_capture.py` L17-19, with the bits its own test names) and Buds 4 (PN-OPPO-104).
 
 ## Silence check
 
