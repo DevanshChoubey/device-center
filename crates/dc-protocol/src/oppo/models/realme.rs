@@ -98,8 +98,8 @@ const fn realme(
 }
 
 /// The models, in the order of the source's confirmed list (owner lines PN-OPPO-124 to
-/// PN-OPPO-141). No entry has `oneButton`, so each has two buds and a case (PN-OPPO-100).
-pub const REALME_MODELS: [OppoModel; 18] = [
+/// PN-OPPO-141 and PN-OPPO-148). No entry has `oneButton`, so each has two buds and a case (PN-OPPO-100).
+pub const REALME_MODELS: [OppoModel; 19] = [
     // PN-OPPO-106: no `statusQuery`, no noise or preset data.
     realme(0x06_1812, "Buds Air 3 Neo", &[], &[], &[]),
     // PN-OPPO-107.
@@ -266,6 +266,17 @@ pub const REALME_MODELS: [OppoModel; 18] = [
             WindNoise,
             DynamicBass,
         ],
+    ),
+    // PN-OPPO-147. BudsLink's Buds Wireless 3 (`200005`, in `OPPO_MODELS`) has the same name and other
+    // data, so this row is found by its id only. `1A` is left out: below firmware `1.1.0.100` the
+    // earbuds answer `1A=0` for any id (PN-OPPO-149), and this app does not gate a switch on the
+    // firmware.
+    realme(
+        0x05_0812,
+        "Buds Wireless 3",
+        &NOISE_NO_LEVELS,
+        &PRESETS_REALME,
+        &[GameMode, DualConnection, SpatialAudio],
     ),
 ];
 

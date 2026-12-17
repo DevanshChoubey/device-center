@@ -17,9 +17,9 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::guard::write_off;
 use dc_protocol::oppo::messages::Request;
 
-use dc_protocol::oppo::models::model_by_product_id;
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
+    model_by_product_id,
 };
 
 use crate::DeviceSnapshot;

@@ -16,6 +16,12 @@ fn snapshot(brand: Option<dc_core::Brand>, model: &'static str) -> DeviceSnapsho
     s
 }
 
+/// BudsLink's Buds Wireless 3 (`200005`, deviceConfigs/RealmeBudsWireless3.js, c7d169b): its name
+/// is shared with another row, so it is found by its id.
+fn budslink_wireless3() -> &'static OppoModel {
+    dc_protocol::oppo::models::model_by_product_id(0x20_0005).unwrap()
+}
+
 fn reason<T>(r: &Reading<T>) -> Option<&str> {
     match r {
         Reading::Unsupported { reason } => Some(reason),
@@ -70,10 +76,15 @@ fn unreadable_keeps_unsupported_for_known_model() {
     assert_eq!(o.game_mode, Reading::Error(ReadError::LinkDropped));
 }
 
-// derived-upstream: deviceConfigs/RealmeBudsWireless3.js (`batteryLR: false`, no case), c7d169b
+// derived-upstream: deviceConfigs/RealmeBudsWireless3.js (`batteryLR: false`, no case), c7d169b.
+// Two rows share this name, so the snapshot names BudsLink's (`200005`) by its id.
 #[test]
 fn wireless3_has_no_case_and_no_levels() {
     let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Wireless 3");
+    s.oppo = Some(OppoReadings::for_model(
+        Some(budslink_wireless3()),
+        &ReadError::NotReadYet,
+    ));
     oppo_unreadable(&mut s, &ReadError::NotConnected);
     assert_eq!(s.parts, &[Part::Single]);
     assert_eq!(s.battery.len(), 1);
@@ -146,7 +157,7 @@ fn a_switch_on_the_read_only_list_is_not_changed() {
     let pro = model_by_label(dc_core::Brand::OnePlus, "Nord Buds 4 Pro").unwrap();
     assert!(changes_switch(pro, Feature::DynamicBass));
     assert!(!changes_switch(pro, Feature::HighRes));
-    let w3 = model_by_label(dc_core::Brand::Realme, "Buds Wireless 3").unwrap();
+    let w3 = budslink_wireless3();
     assert!(
         !changes_switch(w3, Feature::SpatialAudio),
         "the model only reads"
@@ -157,7 +168,7 @@ fn a_switch_on_the_read_only_list_is_not_changed() {
 #[test]
 fn every_change_of_a_read_only_model_is_off() {
     let model = |brand, name| model_by_label(brand, name).unwrap();
-    let w3 = model(dc_core::Brand::Realme, "Buds Wireless 3");
+    let w3 = budslink_wireless3();
     assert!(reads_only(w3));
     assert!(!changes(w3, OppoSetting::EqPreset(OppoEqPreset::Vocal)));
     assert!(!changes(w3, OppoSetting::BassLevel(1)));

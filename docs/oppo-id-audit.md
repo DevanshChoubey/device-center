@@ -101,7 +101,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Equalizer, Enco Air2 Pro, Air3i, Buds2, Buds3 Pro, Free2 | Only Clear Vocals of their presets has a name of ours (PN-OPPO-95). A change to Clear Vocals moves the earbuds off a preset this app cannot name, and no other preset can be picked here to move them back, so the change could not be undone in this app. Local design, accepted by the controller on 2026-12-17 |
 | 3D audio `1B`, Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro | On a OnePlus or OPPO model the source sends 3D audio as `0x0422` where the `0x0100` bitmap has `0x012A`, else as switch `1B` (PN-OPPO-103); the app does not read the bitmap, so which one these earbuds take is not known. Controller ruling, 2026-12-17; a later task may turn it back on once the bitmap is read |
 | 3D audio `1B`, Buds Pro 4 | The model has spatial types (`spatialModes`, PN-OPPO-51), so 3D audio may go through `0x0422`, which is not sent (PN-OPPO-98) |
-| Game mode `06`, the later realme rows (Buds Air 3S, Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, Clip, T01, T100, T110, T200, T200x, T200 Lite, T300, T310, T500, T500 Pro) | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18) |
+| Game mode `06`, the later realme rows (Buds Air 3S, Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, Clip, T01, T100, T110, T200, T200x, T200 Lite, T300, T310, T500, T500 Pro, Wireless 3 `050812`) | Whether these earbuds use `06` or `28` is decided by a bitmap the app does not read (PN-OPPO-18) |
 | Voice boost `09`, Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T100, T310, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141) |
 | Dynamic sound `1D`, Buds Air8 Pro, Clip, T200, T310, T500, T500 Pro | No owner confirmation names it (PN-OPPO-124 to PN-OPPO-141; `1D` is realme's dynamic sound, PN-OPPO-143) |
 | Wind noise reduction `1A`, Buds Air 5, Air 5 Pro, Air8 Pro | Their owner confirmations do not name it (PN-OPPO-126, PN-OPPO-127, PN-OPPO-130) |
@@ -317,8 +317,8 @@ lines, PN-OPPO-48 and PN-OPPO-95 to PN-OPPO-102; keys in the owner's private not
 ## realme rows (derived-private)
 
 The confirmed realme models whose ids were not in the table, brand `Realme`, by the same method and mapping. Facts
-cited by key (PN-OPPO-106 to PN-OPPO-123 for the model data, PN-OPPO-124 to PN-OPPO-141 for the owner lines,
-PN-OPPO-142 to PN-OPPO-146; keys in the owner's private notes, outside the repo). Read 2026-12-17. Rows in
+cited by key (PN-OPPO-106 to PN-OPPO-123 and PN-OPPO-147 for the model data, PN-OPPO-124 to PN-OPPO-141 and
+PN-OPPO-148 for the owner lines, PN-OPPO-142 to PN-OPPO-146 and PN-OPPO-149; keys in the owner's private notes, outside the repo). Read 2026-12-17. Rows in
 `crates/dc-protocol/src/oppo/models/realme.rs` (`REALME_MODELS`), tests beside them; one session test
 (`session/oppo/tests/realme.rs`, Buds T300). No command, switch or payload rule is added.
 
@@ -342,6 +342,7 @@ PN-OPPO-142 to PN-OPPO-146; keys in the owner's private notes, outside the repo)
 | Buds T310 | `063C12` | PN-OPPO-121, owner line PN-OPPO-139 | noise control, equalizer, `1A`, `1B` | `06`, `09`, `11`, `1D` |
 | Buds T500 | `067052` | PN-OPPO-122, owner line PN-OPPO-140 | equalizer | noise control, `06`, `11`, `1B`, `1D` |
 | Buds T500 Pro | `066452` | PN-OPPO-123, owner line PN-OPPO-141 | noise control, equalizer, `04`, `1A`, `1B` | `06`, `09`, `11`, `18`, `1D` |
+| Buds Wireless 3 | `050812` | PN-OPPO-147, owner line PN-OPPO-148 | noise control, equalizer, `1B` | `06`, `11` |
 
 - **Owner lines.** The Air 3 Neo's line names the battery only (its model data's own list names more; the line
   wins). The Air 5 Pro's line names noise control and says the switches are read back, so noise control is its only
@@ -361,18 +362,23 @@ PN-OPPO-142 to PN-OPPO-146; keys in the owner's private notes, outside the repo)
   other presets: only Balanced (mode 11, id 1) has a name of ours.
 - **3D audio `1B`** is changed only where the entry has `spatialToggle` (the source uses `1B` whatever the bitmap,
   PN-OPPO-103) and the owner line names 3D audio.
-- **Wear detection.** The T200's line names it, but its entry has no `04`.
-- **Batteries:** left, right and case on all 18: no entry has `oneButton` (PN-OPPO-100).
+- **Wear detection.** The T200's and the Buds Wireless 3's lines name it, but their entries have no `04`.
+- **Wind noise reduction on the Buds Wireless 3 `050812`** is left out: below firmware `1.1.0.100` the earbuds
+  answer `1A=0` for any id (PN-OPPO-149), and the app does not gate a switch on the firmware.
+- **Batteries:** left, right and case on all 19: no entry has `oneButton` (PN-OPPO-100).
 - **Two ids.** The T100 is `060020` and `061412` (PN-OPPO-146); both find the one row.
 - **Own sequence numbers.** The T100 and T110 answer with their own sequence number, and the T01 is marked the same
   way (PN-OPPO-144). The session takes a reply only when its sequence number is the request's, so these three are
   probably never recognised: their product id reply is dropped. Their rows are kept as data; nothing is written to
   them, and the session is not changed here.
-- **Not added.** The Buds Wireless 3's entry has the id `050812`; the table's Buds Wireless 3 is `200005` (BudsLink),
-  which the private notes do not list. A second row of the same name would be found by name as the first. It waits
-  for a ruling. The Cobble Speaker (`49074B`) is a speaker; the session names every model of this family as earbuds,
-  so it waits for a ruling too.
-- **Left out on all 18:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
+- **Two Buds Wireless 3 rows.** The private notes' entry is `050812` (PN-OPPO-147); BudsLink's row is `200005`, which
+  the notes do not list. They differ in switches, bass level and batteries, so each is its own row, and BudsLink's
+  row stays as it was (read only, one battery). A name two rows share finds neither (`model_by_label` returns
+  nothing); the snapshot keeps the row's product id (`OppoReadings::product_id`), and the model is found by it.
+- **Left out: the Cobble Speaker (`49074B`).** It is a speaker, and no source shows what its battery reports: its
+  entry has no `oneButton`, which elsewhere means two buds and a case, and that would be false for a speaker. The
+  session also names every model of this family as earbuds. Controller ruling, 2026-12-17.
+- **Left out on all 19:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
   bass bands, virtual bass (`36`), codecs, the dual connection device list, find my earbuds, and auto answer and
   volume enhancer, which the buds do not report (PN-OPPO-145).
 

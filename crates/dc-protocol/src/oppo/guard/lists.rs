@@ -387,12 +387,12 @@ pub static OFF: &[Off] = &[
         reason: "which way these earbuds switch 3D audio is not known for sure yet, so this app only reads it",
     },
     // derived-private: PN-OPPO-18: game mode is `06` or `28` by a bitmap this app does not read
-    // (PN-OPPO-106 to PN-OPPO-123: none of these realme entries has a `gameId`).
+    // (PN-OPPO-106 to PN-OPPO-123, PN-OPPO-147: none of these realme entries has a `gameId`).
     Off {
         models: &[
             0x06_1012, 0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_4412,
             0x06_0020, 0x06_2812, 0x06_5452, 0x06_5852, 0x06_5052, 0x06_2412, 0x06_3C12, 0x06_7052,
-            0x06_6452,
+            0x06_6452, 0x05_0812,
         ],
         what: Target::Switch(Feature::GameMode),
         reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",

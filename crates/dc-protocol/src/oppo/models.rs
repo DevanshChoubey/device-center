@@ -683,8 +683,8 @@ mod tests {
     // The fifth list, the realme rows (split from `product_ids_match_upstream` for length).
     #[test]
     fn realme_product_ids_match_upstream() {
-        // derived-private: PN-OPPO-106 to PN-OPPO-123: `id` and `name` of each entry, the brand
-        // word `realme` dropped; the T100's second id (PN-OPPO-115) maps to the same row.
+        // derived-private: PN-OPPO-106 to PN-OPPO-123 and PN-OPPO-147: `id` and `name` of each
+        // entry, the brand word `realme` dropped; the T100's second id (PN-OPPO-115) maps to the same row.
         let realme = [
             (0x06_1812, Brand::Realme, "Buds Air 3 Neo"),
             (0x06_1012, Brand::Realme, "Buds Air 3S"),
@@ -704,6 +704,7 @@ mod tests {
             (0x06_3C12, Brand::Realme, "Buds T310"),
             (0x06_7052, Brand::Realme, "Buds T500"),
             (0x06_6452, Brand::Realme, "Buds T500 Pro"),
+            (0x05_0812, Brand::Realme, "Buds Wireless 3"),
         ];
         assert_eq!(REALME_MODELS.len(), realme.len());
         for (id, brand, name) in realme {

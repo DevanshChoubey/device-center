@@ -27,6 +27,9 @@ const T300: u32 = 0x06_2412;
 const T310: u32 = 0x06_3C12;
 const T500: u32 = 0x06_7052;
 const T500_PRO: u32 = 0x06_6452;
+const WIRELESS3: u32 = 0x05_0812;
+/// BudsLink's Buds Wireless 3 row, which has the same name.
+const WIRELESS3_BUDSLINK: u32 = 0x20_0005;
 
 fn model(id: u32) -> &'static OppoModel {
     model_by_product_id(id).unwrap()
@@ -45,10 +48,10 @@ fn level(l: AncLevel) -> NoiseMode {
     NoiseMode::NoiseCancelling { level: Some(l) }
 }
 
-// derived-private: PN-OPPO-106 to PN-OPPO-123 (`id` and `name` of each entry; the brand word
-// `realme` is dropped); the product id is the 3-byte little-endian `0x8103` reply (PN-OPPO-11).
-// The list is the confirmed realme models whose ids were not in the table (PN-OPPO-124 to
-// PN-OPPO-141), in the order of the confirmed list.
+// derived-private: PN-OPPO-106 to PN-OPPO-123 and PN-OPPO-147 (`id` and `name` of each entry; the
+// brand word `realme` is dropped); the product id is the 3-byte little-endian `0x8103` reply
+// (PN-OPPO-11). The list is the confirmed realme models whose ids were not in the table (PN-OPPO-124
+// to PN-OPPO-141, PN-OPPO-148), in the order of the confirmed list.
 #[test]
 fn realme_rows_are_the_confirmed_models_not_in_the_table_before() {
     let want = [
@@ -70,6 +73,7 @@ fn realme_rows_are_the_confirmed_models_not_in_the_table_before() {
         (T310, "Buds T310"),
         (T500, "Buds T500"),
         (T500_PRO, "Buds T500 Pro"),
+        (WIRELESS3, "Buds Wireless 3"),
     ];
     let got: Vec<(u32, &str)> = REALME_MODELS
         .iter()
@@ -80,13 +84,15 @@ fn realme_rows_are_the_confirmed_models_not_in_the_table_before() {
         let m = model(id);
         assert_eq!(m.brand, Brand::Realme);
         assert_eq!(m.label(), format!("Realme {name}"));
+        // The Buds Wireless 3's name is also BudsLink's row's: it is found by id only.
+        let by_name = (id != WIRELESS3).then_some(id);
         assert_eq!(
             model_by_label(Brand::Realme, name).map(|m| m.product_id),
-            Some(id)
+            by_name
         );
         assert_eq!(all_models().filter(|o| o.product_id == id).count(), 1);
-        // No entry has `oneButton` (PN-OPPO-106 to PN-OPPO-123, PN-OPPO-100); no owner line names
-        // the bass level (PN-OPPO-124 to PN-OPPO-141).
+        // No entry has `oneButton` (PN-OPPO-106 to PN-OPPO-123, PN-OPPO-147, PN-OPPO-100); no owner
+        // line names the bass level (PN-OPPO-124 to PN-OPPO-141, PN-OPPO-148).
         assert!(m.left_right_case && !m.bass_level, "{name}");
         assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
     }
@@ -348,4 +354,38 @@ fn no_realme_row_is_unported() {
     for m in &REALME_MODELS {
         assert!(!m.eq_not_ported(), "{}", m.name);
     }
+}
+
+// derived-private: PN-OPPO-147 (`statusQuery` "05 06 11 1B"; `windMode`, but with `windFirmware`
+// `1.1.0.100`: older firmware answers `1A=0` for any id, PN-OPPO-149, and this app does not gate a
+// switch on the firmware, so `1A` is left out; the flat tree; realme Link's four presets).
+#[test]
+fn wireless3_row() {
+    let m = model(WIRELESS3);
+    assert_realme_flat(m);
+    assert_realme_presets(m);
+    assert_eq!(ids(m), vec![0x06, 0x11, 0x1b]);
+}
+
+// The two Buds Wireless 3 rows: BudsLink's `200005` (one battery, `06 1B 1D`, the bass level;
+// derived-upstream: deviceConfigs/RealmeBudsWireless3.js, c7d169b) and the private notes' `050812`
+// (PN-OPPO-147). Each id finds its own row; the shared name finds neither.
+#[test]
+fn the_two_wireless3_ids_are_two_rows_and_the_name_finds_neither() {
+    let ours = model(WIRELESS3);
+    let budslink = model(WIRELESS3_BUDSLINK);
+    assert!(!std::ptr::eq(ours, budslink));
+    assert_eq!((ours.brand, ours.name), (budslink.brand, budslink.name));
+    assert_eq!(
+        (ours.product_id, budslink.product_id),
+        (WIRELESS3, WIRELESS3_BUDSLINK)
+    );
+    assert!(ours.left_right_case && !budslink.left_right_case);
+    assert!(!ours.bass_level && budslink.bass_level);
+    assert_eq!(ids(budslink), vec![0x06, 0x1b, 0x1d]);
+    assert!(model_by_label(Brand::Realme, "Buds Wireless 3").is_none());
+    assert_eq!(
+        all_models().filter(|m| m.name == "Buds Wireless 3").count(),
+        2
+    );
 }

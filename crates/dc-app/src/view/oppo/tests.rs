@@ -8,7 +8,7 @@
 
 use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
-    model_by_label,
+    model_by_label, model_by_product_id,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting, SettingsSupport};
 use dc_core::{
@@ -106,12 +106,21 @@ fn trail() -> DeviceSnapshot {
     s
 }
 
+/// The row of a label. Two rows share the name "Buds Wireless 3"; these tests mean BudsLink's
+/// (`200005`, deviceConfigs/RealmeBudsWireless3.js, c7d169b), found by its id.
+fn by_label(brand: Brand, label: &str) -> Option<&'static OppoModel> {
+    if brand == Brand::Realme && label == "Buds Wireless 3" {
+        return model_by_product_id(0x20_0005);
+    }
+    model_by_label(brand, label)
+}
+
 /// Every model of the table.
 fn table_models() -> Vec<&'static OppoModel> {
     let mut models = Vec::new();
     for brand in [Brand::OnePlus, Brand::Realme] {
         for name in MODEL_NAMES {
-            models.extend(model_by_label(brand, name));
+            models.extend(by_label(brand, name));
         }
     }
     models
@@ -133,7 +142,7 @@ const MODEL_NAMES: [&str; 8] = [
 /// mode (noise cancelling auto when it has it), its first preset, bass level +2, dynamic bass on
 /// and every other switch off.
 fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
-    let model = model_by_label(brand, label).expect("in the table");
+    let model = by_label(brand, label).expect("in the table");
     let mut s = trail();
     s.brand = Some(brand);
     s.model = Some(label);

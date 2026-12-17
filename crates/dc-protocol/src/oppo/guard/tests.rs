@@ -519,10 +519,11 @@ fn enco_writes_that_are_off() {
 /// The later realme rows with `spatialToggle` whose owner line names 3D audio: Buds Air6 Pro, Air8
 /// Pro, Clip, T200, T300, T310 and T500 Pro (derived-private: PN-OPPO-111 to PN-OPPO-113,
 /// PN-OPPO-117, PN-OPPO-120, PN-OPPO-121, PN-OPPO-123; owner lines PN-OPPO-129 to PN-OPPO-131,
-/// PN-OPPO-135, PN-OPPO-138, PN-OPPO-139, PN-OPPO-141). The Buds Air 5 Pro and T500 also have
+/// PN-OPPO-135, PN-OPPO-138, PN-OPPO-139, PN-OPPO-141), and the Buds Wireless 3 `050812`
+/// (PN-OPPO-147, PN-OPPO-148). The Buds Air 5 Pro and T500 also have
 /// `spatialToggle`, but their lines do not name 3D audio (PN-OPPO-127, PN-OPPO-140).
-const REALME_SPATIAL_NAMED: [u32; 7] = [
-    0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12, 0x06_6452,
+const REALME_SPATIAL_NAMED: [u32; 8] = [
+    0x06_3012, 0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12, 0x06_6452, 0x05_0812,
 ];
 
 // Controller ruling (2026-12-17): on a OnePlus or OPPO model the source picks 3D audio by the bitmap
@@ -602,6 +603,7 @@ fn realme_writes_that_are_off() {
         (0x06_3C12, true, true, &[Spatial, Wind]),
         (0x06_7052, false, true, &[]),
         (0x06_6452, true, true, &[Wear, Spatial, Wind]),
+        (0x05_0812, true, true, &[Spatial]),
     ]);
     // The new rows add no command, switch or payload rule: the T310's Medium is slot 4 -> 0404
     // [01 01 10] (PN-OPPO-121, PN-OPPO-12), and wind noise reduction on is 0403 [1A 01]
