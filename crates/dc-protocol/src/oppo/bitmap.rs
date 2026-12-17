@@ -15,6 +15,10 @@
 /// Omega-Destroyer/PairFree `docs/oneplus/CAPABILITIES.md:10` (46e760b) and utkarshhxd/realme-buds-control
 /// `buds/protocol.py:108` (e095201).
 pub const GESTURES: u16 = 3;
+/// Bit 5: find my earbuds (`0x0400`; derived-private: PN-OPPO-421). Also
+/// utkarshhxd/realme-buds-control `buds/protocol.py:108` (e095201) and Omega-Destroyer/PairFree
+/// `docs/oneplus/CAPABILITIES.md:12` (46e760b).
+pub const FIND: u16 = 5;
 /// Bit 7: feature switch changes and reads (`0x0403`, `0x010D`).
 pub const SWITCH_SET: u16 = 7;
 /// Bit 29: the dual connection device list and unpairing a device (`0x0112`, `0x040B`;

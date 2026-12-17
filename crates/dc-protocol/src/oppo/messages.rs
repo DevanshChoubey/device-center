@@ -59,6 +59,9 @@ pub enum Request {
     CustomEqList,
     /// `0x0112`: the dual connection device list (derived-private: PN-OPPO-415).
     Hosts,
+    /// `0x0400 [01|00]`: find my earbuds, start (`true`) or stop, both buds; no side byte exists
+    /// (derived-private: PN-OPPO-420).
+    Find(bool),
     /// `0x0404 [01 01, set bytes…]`.
     SetNoiseControl(&'static [u8]),
     /// `0x0403 [id, on]`.
@@ -98,6 +101,7 @@ impl Request {
             Request::CustomEqList => 0x0122,
             Request::BassLevel => 0x0124,
             Request::RegisterNotification => 0x0205,
+            Request::Find(_) => 0x0400,
             Request::SetGesture { .. } => 0x0401,
             Request::SetFeatureSwitch(..) => 0x0403,
             Request::SetNoiseControl(_) => 0x0404,
@@ -143,6 +147,7 @@ impl Request {
             }
             Request::SetFeatureSwitch(feature, on) => vec![feature.id(), u8::from(*on)],
             Request::SetEqPreset(id) => vec![*id],
+            Request::Find(on) => vec![u8::from(*on)],
             Request::SetBassLevel(level) => vec![BASS_MIN_BYTE, BASS_MAX_BYTE, level_byte(*level)],
             Request::SetGesture {
                 side,

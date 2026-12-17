@@ -310,6 +310,30 @@ pub static DUAL_WRITES: &[u32] = &[
     0x06_4C12, 0x06_6812,
 ];
 
+/// The confirmed rows whose owner line names find my earbuds, and only those, are rung (Task 8).
+/// Not the OPPO Enco Buds (its owner says it plays no sound yet, derived-private: PN-OPPO-87), the
+/// realme Buds T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or T200x (not named;
+/// both play no tone, PN-OPPO-420), nor the `OnePlus` Buds 4 (names no feature, PN-OPPO-257). The
+/// bitmap read on the link must also list it (bit 5; [`super::write_off_on_link`]). Start is sent
+/// only after a confirmation (rule A4, `dc_api::DeviceManager::find_earbuds`).
+pub static FIND_WRITES: &[u32] = &[
+    // OnePlus: Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Pro 2, Buds Clip, Buds Pro 4,
+    // Buds Pro 2R, Buds Z2, BulletsWireless Z2 ANC, Nord Buds 2, Nord Buds 2r, Nord Buds 3r, Nord
+    // Buds 4, Nord Buds 4 Pro (PN-OPPO-6 to PN-OPPO-10, PN-OPPO-73 to PN-OPPO-77, PN-OPPO-79 to
+    // PN-OPPO-81, PN-OPPO-255, PN-OPPO-256).
+    0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_2014, 0x06_E410, 0x06_7814, 0x06_3414,
+    0x06_1014, 0x05_0C14, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7014, 0x06_6814,
+    // OPPO: Enco Air2 Pro, Air3 Pro, Air5, Air5 Pro, Buds2 Pro, Buds3 Pro, Free2, Free3, X4, X
+    // (PN-OPPO-82, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-89 to PN-OPPO-94).
+    0x06_3810, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_8010, 0x06_A850, 0x06_2010, 0x06_6010,
+    0x06_EC10, 0x06_1410,
+    // realme: Buds Air 3S, Air 5, Air6, Air6 Pro, Clip, T200, T300, T310, T500 Pro, Air 7, Air 7 Pro,
+    // Air 8 (PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129, PN-OPPO-131, PN-OPPO-135,
+    // PN-OPPO-138, PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-254).
+    0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12,
+    0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
+];
+
 /// What must never be sent.
 pub static NEVER_SENT: &[NeverSent] = &[
     never(

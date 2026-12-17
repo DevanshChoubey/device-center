@@ -1,13 +1,14 @@
 //! `dcx set <device> oppo …` subcommands for OPPO-family earbuds, and how
-//! they become dc-api settings. None of these settings is sensitive, so none asks for a
-//! confirmation (rule B3 lists the sensitive actions; owner ruling 3 removed find-my-phone). The
-//! hearing profile only turns on or off the record the earbuds already hold; no hearing test is run.
+//! they become dc-api settings. One is sensitive: starting find my earbuds asks for a confirmation
+//! first ([`mod@crate::find`], rule A4); stopping it does not. None of the others asks (rule B3 lists
+//! the sensitive actions; owner ruling 3 removed find-my-phone). The hearing profile only turns on
+//! or off the record the earbuds already hold; no hearing test is run.
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::oppo::{
-    AncLevel, CustomCurve, Feature, Gesture, GestureAction, MAX_CUSTOM_BANDS, NoiseMode,
-    OppoEqPreset, OppoSetting, Side,
+    AncLevel, CustomCurve, Feature, FindAction, Gesture, GestureAction, MAX_CUSTOM_BANDS,
+    NoiseMode, OppoEqPreset, OppoSetting, Side,
 };
 
 use crate::args::OnOff;
@@ -97,6 +98,14 @@ pub(crate) enum OppoChange {
     },
     /// What one gesture of one bud does. Only an action the model offers for that gesture is
     /// sent; `dcx status` shows what each gesture does now.
+    /// Find my earbuds: both earbuds play a tone (start, after a confirmation) or stop.
+    Find {
+        /// Start or stop.
+        action: FindArg,
+        /// Which earbud. Only both: the earbuds have no command for one (says why).
+        #[arg(long, value_enum, default_value_t = PartArg::Both)]
+        part: PartArg,
+    },
     Gesture {
         /// The bud.
         side: SideArg,
@@ -111,7 +120,8 @@ impl OppoChange {
     /// The dc-api setting this subcommand asks for.
     ///
     /// # Errors
-    /// A custom curve with no gain or more than [`MAX_CUSTOM_BANDS`].
+    /// A custom curve with no gain or more than [`MAX_CUSTOM_BANDS`]; find my earbuds for one
+    /// earbud.
     pub(crate) fn setting(&self) -> Result<Setting, String> {
         let switch = |feature: Feature, state: OnOff| {
             Setting::Oppo(OppoSetting::Switch(feature, state.is_on()))
@@ -135,6 +145,12 @@ impl OppoChange {
                     .ok_or_else(|| format!("a custom curve has 1 to {MAX_CUSTOM_BANDS} gains"))?;
                 Setting::Oppo(OppoSetting::CustomEq(curve))
             }
+            Self::Find { action, part } => {
+                if *part != PartArg::Both {
+                    return Err(ONE_BUD.to_owned());
+                }
+                Setting::Oppo(OppoSetting::Find(action.action()))
+            }
             Self::Gesture {
                 side,
                 gesture,
@@ -146,6 +162,40 @@ impl OppoChange {
             )),
         })
     }
+}
+
+/// Why find my earbuds is not sent for one earbud: the command has no side byte, so both always
+/// ring together (derived-private: PN-OPPO-420). Nothing is sent.
+pub(crate) const ONE_BUD: &str = "find my earbuds rings both earbuds together; these earbuds have \
+     no command to ring only one, so nothing was sent. Leave out --part, or give --part both";
+
+/// Find my earbuds on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum FindArg {
+    /// Both earbuds start playing a tone (asks first).
+    Start,
+    /// Both earbuds stop it.
+    Stop,
+}
+
+impl FindArg {
+    fn action(self) -> FindAction {
+        match self {
+            Self::Start => FindAction::Start,
+            Self::Stop => FindAction::Stop,
+        }
+    }
+}
+
+/// Which earbud find my earbuds is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum PartArg {
+    /// Both earbuds.
+    Both,
+    /// The left earbud (refused: says why).
+    Left,
+    /// The right earbud (refused: says why).
+    Right,
 }
 
 /// A noise control mode on the command line.

@@ -38,8 +38,8 @@ use tracing::debug;
 
 use super::{Identity, Session, Stop};
 use crate::oppo::{
-    CUSTOM_EQ_NOT_NAMED, CustomCurve, GestureGap, OppoReadings, OppoSetting, gesture_gap,
-    gesture_request,
+    CUSTOM_EQ_NOT_NAMED, CustomCurve, FindAction, GestureGap, OppoReadings, OppoSetting,
+    gesture_gap, gesture_request,
 };
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
@@ -68,6 +68,8 @@ const NOT_WORN: &str = "the earbuds change noise control only while one of them 
 const NOT_THERE: &str = "these earbuds do not have this setting";
 /// Any other refusal.
 const REFUSED: &str = "the earbuds refused the change";
+/// Why find my earbuds did not ring: the earbuds answered with a status other than 0.
+const FIND_REFUSED: &str = "the earbuds refused to play the tone";
 /// Why the bass level is refused while dynamic bass is off.
 const BASS_NEEDS_DYNAMIC: &str = "the bass level can only be changed while dynamic bass is on";
 
@@ -254,7 +256,19 @@ pub(crate) fn request_for(
             gesture_for(model, current, link, table, (side, gesture, action))
         }
         OppoSetting::CustomEq(curve) => Err(custom_eq_refusal(model, current, curve)),
+        OppoSetting::Find(action) => find_for(model, link, action),
     }
+}
+
+/// [`request_for`] of find my earbuds: only the guard on this link decides; it has no reading.
+fn find_for(
+    model: &OppoModel,
+    link: Option<&Capabilities>,
+    action: FindAction,
+) -> Result<Request, ApiError> {
+    let request = Request::Find(action == FindAction::Start);
+    allowed(model, &request, link)?;
+    Ok(request)
 }
 
 /// Why a custom equalizer curve is not written, checked in this order: the model has no custom
@@ -370,12 +384,13 @@ const fn refusal(setting: OppoSetting, status: u8) -> &'static str {
         | OppoSetting::Switch(..)
         | OppoSetting::Gesture(..)
         | OppoSetting::CustomEq(_) => REFUSED,
+        OppoSetting::Find(_) => FIND_REFUSED,
     }
 }
 
-/// The GET that reads `setting` back.
-fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Request {
-    match setting {
+/// The GET that reads `setting` back; `None` for find my earbuds, which has no reading.
+fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Option<Request> {
+    Some(match setting {
         OppoSetting::NoiseControl(_) => Request::NoiseControl,
         OppoSetting::EqPreset(_) => Request::EqPreset,
         OppoSetting::BassLevel(_) => Request::BassLevel,
@@ -385,7 +400,8 @@ fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Request {
         OppoSetting::Switch(..) => Request::FeatureSwitches(model.features),
         OppoSetting::Gesture(..) => Request::Gestures,
         OppoSetting::CustomEq(_) => Request::CustomEqList,
-    }
+        OppoSetting::Find(_) => return None,
+    })
 }
 
 /// The reading a setting writes, with the value a report must show to confirm it.
@@ -455,7 +471,8 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
     }
 }
 
-/// The slot of a custom curve, which is never written ([`request_for`] refuses it first): it never
+/// The slot of a custom curve, which is never written ([`request_for`] refuses it first), and of
+/// find my earbuds, which has no reading ([`Session::find`] sends it without a slot): it never
 /// starts, so nothing waits on it.
 struct NeverWritten;
 
@@ -498,7 +515,7 @@ fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
         OppoSetting::Gesture(side, gesture, action) => {
             target(o.gestures.get_mut(side, gesture), action, gesture.name())
         }
-        OppoSetting::CustomEq(_) => Box::new(NeverWritten),
+        OppoSetting::CustomEq(_) | OppoSetting::Find(_) => Box::new(NeverWritten),
     }
 }
 
@@ -526,6 +543,9 @@ impl Session {
                 return Ok(());
             }
         };
+        if let OppoSetting::Find(action) = setting {
+            return self.find(action, reply).await;
+        }
         let (model, request) = match self.begin(setting) {
             Ok(begun) => begun,
             Err(error) => {
@@ -550,9 +570,12 @@ impl Session {
             return Ok(());
         }
         let mut reported = false;
-        while !self.settled() && Instant::now() < due {
+        while let Some(back) = read_back(setting, model)
+            && !self.settled()
+            && Instant::now() < due
+        {
             let left = due.saturating_duration_since(Instant::now());
-            reported |= self.ask(read_back(setting, model), left).await?;
+            reported |= self.ask(back, left).await?;
             let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
             self.pump_until(again.min(due), Self::settled).await?;
         }
@@ -565,6 +588,55 @@ impl Session {
             self.ask(Request::Hosts, REPLY_WAIT).await?;
         }
         Ok(())
+    }
+
+    /// Find my earbuds: refused before any byte where it may not be sent, else sent once. The
+    /// earbuds' acknowledgement with status 0 confirms it, another status refuses it, and no answer
+    /// leaves it not confirmed. Nothing is sent again and no reading changes.
+    async fn find(
+        &mut self,
+        action: FindAction,
+        reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    ) -> Result<(), Stop> {
+        let setting = OppoSetting::Find(action);
+        let request = match self.find_request(setting) {
+            Ok(request) => request,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        self.refused = None;
+        let answered = self.exchange(request, ACK_WAIT).await?;
+        let outcome = match self.refused.take() {
+            Some(status) => Err(ApiError::Refused {
+                reason: refusal(setting, status),
+            }),
+            None if answered => Ok(WriteOutcome::Confirmed),
+            None => Ok(WriteOutcome::NotConfirmed),
+        };
+        debug!(?outcome, "find finished");
+        let _ = reply.send(outcome);
+        Ok(())
+    }
+
+    /// The request of find my earbuds, checked as [`Self::begin`] checks a write; nothing is marked.
+    fn find_request(&self, setting: OppoSetting) -> Result<Request, ApiError> {
+        let Some(model) = self.model else {
+            return Err(match self.identity {
+                Identity::NotInTable => ApiError::NotSupported {
+                    reason: NOT_IN_TABLE,
+                },
+                Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
+            });
+        };
+        let state = self.state.borrow();
+        let Some(o) = state.oppo.as_ref() else {
+            return Err(ApiError::StateUnknown {
+                feature: "settings",
+            });
+        };
+        request_for(setting, model, o, self.caps.as_ref(), None)
     }
 
     /// The OPPO setting inside `setting`; another brand's is refused.

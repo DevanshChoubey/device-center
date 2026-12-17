@@ -407,7 +407,7 @@ fn facts(row: &NearbyRow) -> String {
     )
 }
 
-fn yes(line: &str) -> bool {
+pub(crate) fn yes(line: &str) -> bool {
     let line = line.trim();
     line.eq_ignore_ascii_case("y") || line.eq_ignore_ascii_case("yes")
 }

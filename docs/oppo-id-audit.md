@@ -105,6 +105,7 @@ assumes every command until the answer comes).
 
 | Bit | Commands | Sources |
 | :--- | :--- | :--- |
+| 5 | `0400` (find my earbuds) | PN-OPPO-421; rbc L108 `5: [0x0400]`; PairFree `docs/oneplus/CAPABILITIES.md` L12 |
 | 7 | `0403` (switch changes) | PN-OPPO-247; Sony-Sound-Studio `oneplus.rs` L424, its notes L110; rbc L109 |
 | 34 | `0122`, `0418` (custom equalizer) | PN-OPPO-369; rbc L115; PairFree `docs/oneplus/PROTOCOL.md` L117 |
 | 38 | `0124`, `041B` (bass level) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L259 |
@@ -389,6 +390,37 @@ it.
 - **Never sent.** `040B` (unpair a device, bit 29), `0429` and the phone state `0413` stay never sent: this app does
   not change the list.
 
+## Find my earbuds
+
+Task 8 (2026-12-17). Both earbuds play a tone until it is stopped.
+
+- **The frame.** `0400` with one byte, `01` start or `00` stop (PN-OPPO-420; PairFree `data/oneplus/commands.json`
+  L35 `"FIND": 1024` and `docs/oneplus/PROTOCOL.md` L122, "one boolean byte"; BudsLink `setFindBuds`,
+  opoBudsSocket.js L987-994). Every source agrees: there is no side byte, so one earbud cannot ring alone. `dcx`
+  refuses `--part left` and `--part right` before anything is sent, and says why.
+- **Where.** Only on the confirmed rows whose owner line names find my earbuds (`FIND_WRITES` in
+  `oppo/guard/lists.rs`): `OnePlus` Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Pro 2, Buds Clip, Buds Pro
+  4, Buds Pro 2R, Buds Z2, BulletsWireless Z2 ANC, Nord Buds 2, Nord Buds 2r, Nord Buds 3r, Nord Buds 4, Nord Buds 4
+  Pro; OPPO Enco Air2 Pro, Air3 Pro, Air5, Air5 Pro, Buds2 Pro, Buds3 Pro, Free2, Free3, X4, X; realme Buds Air 3S,
+  Air 5, Air6, Air6 Pro, Clip, T200, T300, T310, T500 Pro, Air 7, Air 7 Pro (the Air 7's list, PN-OPPO-253), Air 8
+  (PN-OPPO-6 to PN-OPPO-10, PN-OPPO-73 to PN-OPPO-77, PN-OPPO-79 to PN-OPPO-82, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-89
+  to PN-OPPO-94, PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129, PN-OPPO-131, PN-OPPO-135, PN-OPPO-138,
+  PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256). Not the Enco Buds (its owner says it plays no sound,
+  PN-OPPO-87), the T200 Lite ("every feature except find my earbuds", PN-OPPO-137), the T200x (not named; the private
+  notes say both play no tone, PN-OPPO-420), the Buds 4 (names no feature, PN-OPPO-257), nor any other confirmed row:
+  "no owner confirmation names find my earbuds". Unconfirmed rows only read.
+- **The link.** Sent only where the link's bitmap has bit 5 (section "Command bitmap"): with no bitmap, "the earbuds'
+  capabilities are not read yet"; with bit 5 clear, "the earbuds do not list find my earbuds". Start and stop have the
+  same gates, so a stop is allowed wherever a start was.
+- **Confirmation (rule A4).** Starting it is a sensitive action. `DeviceManager::set` refuses a start before it reaches
+  the session, and so does the control channel, which hands writes to `set`; only `DeviceManager::find_earbuds` with
+  a `Confirmation` naming the device and `FIND_EFFECT` sends it. `dcx set <device> oppo find start` names Device,
+  Model, Part ("Both earbuds") and Effect and asks; without a terminal it refuses before the device manager starts.
+  Stopping it asks nothing.
+- **What confirms it.** The earbuds' acknowledgement `8400` with status `00` (PN-OPPO-420, a capture): confirmed.
+  Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and
+  never again, and there is no reading: the earbuds report no ringing state.
+
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 
 BudsLink has neither model. Their rows come from private protocol notes (owner-held), read 2026-12-12:
@@ -442,7 +474,7 @@ Left out on both models, as follow-ups:
   it.
 - Hearing profile `0B`, game sound `27`, Swift Pair `37`, log collection `1E`, gestures, the ANC hold cycle, the level
   Smart chose, custom EQ, codecs, the dual connection device list. Our family code has none of them.
-- Find my earbuds: owner ruling 3.
+- Find my earbuds: since Task 8, on both rows (section "Find my earbuds").
 
 ## Added OnePlus rows (derived-private)
 

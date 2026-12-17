@@ -1318,3 +1318,97 @@ fn dual_connection_needs_switch_changes_in_the_bitmap() {
         Some(DUAL_NOT_NAMED)
     );
 }
+
+/// The confirmed rows whose owner line names find my earbuds (derived-private: `OnePlus` Buds 3,
+/// Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Pro 2 PN-OPPO-6 to PN-OPPO-10, Buds Clip, Buds Pro
+/// 4, Buds Pro 2R, Buds Z2, `BulletsWireless` Z2 ANC PN-OPPO-73 to PN-OPPO-77, Nord Buds 2, Nord Buds
+/// 2r, Nord Buds 3r PN-OPPO-79 to PN-OPPO-81, Nord Buds 4 PN-OPPO-255, Nord Buds 4 Pro PN-OPPO-256;
+/// OPPO Enco Air2 Pro PN-OPPO-82, Air3 Pro, Air5, Air5 Pro PN-OPPO-84 to PN-OPPO-86, Buds2 Pro, Buds3
+/// Pro, Free2, Free3, X4, X PN-OPPO-89 to PN-OPPO-94; realme Buds Air 3S PN-OPPO-125, Air 5
+/// PN-OPPO-126, Air6, Air6 Pro PN-OPPO-128, PN-OPPO-129, Clip PN-OPPO-131, T200 PN-OPPO-135, T300,
+/// T310 PN-OPPO-138, PN-OPPO-139, T500 Pro PN-OPPO-141, Air 7 PN-OPPO-252, Air 7 Pro (the Air 7's
+/// list, PN-OPPO-253), Air 8 PN-OPPO-254). Not the Enco Buds (its owner says it plays no sound,
+/// PN-OPPO-87), the T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or the T200x
+/// (not named; the private notes say both play no tone, PN-OPPO-420), nor the Buds 4 (names no
+/// feature, PN-OPPO-257).
+const FIND_NAMED: [u32; 37] = [
+    0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014, 0x06_2014, 0x06_E410, 0x06_7814, 0x06_3414,
+    0x06_1014, 0x05_0C14, 0x06_2414, 0x06_2C14, 0x06_5854, 0x06_7014, 0x06_6814, 0x06_3810,
+    0x06_5C10, 0x06_D810, 0x06_C410, 0x06_8010, 0x06_A850, 0x06_2010, 0x06_6010, 0x06_EC10,
+    0x06_1410, 0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_5452, 0x06_2412,
+    0x06_3C12, 0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
+];
+
+// Find my earbuds (Task 8): start and stop are sent only to a confirmed row whose owner line names
+// it, on a link whose bitmap lists it; stop is allowed exactly where start is.
+#[test]
+fn find_is_sent_only_where_an_owner_line_names_it() {
+    let link = caps(&[5]);
+    let mut sent = Vec::new();
+    for m in crate::oppo::models::all_models() {
+        let start = write_off_on_link(m, &Request::Find(true), Some(&link));
+        let stop = write_off_on_link(m, &Request::Find(false), Some(&link));
+        assert_eq!(start, stop, "{}", m.name);
+        if m.is_unconfirmed() {
+            assert_eq!(start, Some(NOT_CONFIRMED), "{}", m.name);
+        } else if FIND_NAMED.contains(&m.product_id) {
+            assert_eq!(start, None, "{}", m.name);
+            sent.push(m.product_id);
+        } else {
+            assert_eq!(start, Some(FIND_NOT_NAMED), "{}", m.name);
+        }
+    }
+    sent.sort_unstable();
+    let mut named = FIND_NAMED.to_vec();
+    named.sort_unstable();
+    assert_eq!(sent, named);
+    for id in [0x06_2410, 0x06_5052, 0x06_5852, 0x06_5414] {
+        let m = by_id(id);
+        assert_eq!(
+            write_off_on_link(m, &Request::Find(true), Some(&link)),
+            Some(FIND_NOT_NAMED),
+            "{}",
+            m.name
+        );
+    }
+}
+
+// Bit 5 is `0x0400` (derived-private: PN-OPPO-421; realme-buds-control protocol.py L108 `5:
+// [0x0400]`; PairFree `docs/oneplus/CAPABILITIES.md` L12). No bitmap, or one with bit 5 clear:
+// nothing is sent, as for the other gated commands. The frame is `0400 <01|00>`, both buds, no side
+// byte (PN-OPPO-420; PairFree `docs/oneplus/PROTOCOL.md` L122; BudsLink opoBudsSocket.js:987-994).
+#[test]
+fn find_needs_bit_5_and_goes_out_as_one_byte() {
+    let buds3 = by_id(0x06_3C14);
+    for on in [true, false] {
+        let r = Request::Find(on);
+        assert_eq!(write_off_on_link(buds3, &r, None), Some(CAPS_NOT_READ));
+        let status_only = crate::oppo::bitmap::Capabilities::from_reply(&[0x00]).unwrap();
+        assert_eq!(
+            write_off_on_link(buds3, &r, Some(&status_only)),
+            Some(CAPS_NOT_READ)
+        );
+        assert_eq!(
+            write_off_on_link(buds3, &r, Some(&caps(&[3, 7]))),
+            Some(NO_FIND)
+        );
+        assert_eq!(write_off_on_link(buds3, &r, Some(&caps(&[5]))), None);
+        assert_eq!(r.command(), 0x0400);
+        assert_eq!(r.reply_command(), 0x8400);
+        assert_eq!(
+            r.encode(7).unwrap(),
+            [
+                0xaa,
+                0x08,
+                0x00,
+                0x00,
+                0x00,
+                0x04,
+                0x07,
+                0x01,
+                0x00,
+                u8::from(on)
+            ]
+        );
+    }
+}

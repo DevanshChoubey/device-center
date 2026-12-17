@@ -26,5 +26,6 @@ mod link_change;
 mod nothing;
 mod nothing_replay;
 mod nothing_writes;
+mod oppo_find;
 mod pixel;
 mod soundcore;

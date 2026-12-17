@@ -11,7 +11,7 @@
 use thiserror::Error;
 
 use super::bitmap::{
-    BUDS_RENDER_3D, Capabilities, GAME_SOUND, GAME_SOUND_DISPUTED, GESTURES, SPATIAL_TYPE,
+    BUDS_RENDER_3D, Capabilities, FIND, GAME_SOUND, GAME_SOUND_DISPUTED, GESTURES, SPATIAL_TYPE,
     SWITCH_SET,
 };
 use super::frame;
@@ -22,8 +22,8 @@ use crate::wire::Source;
 mod lists;
 
 pub use lists::{
-    BY_LINK, DUAL_WRITES, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES, NEVER_SENT, OFF, SENT,
-    SWITCHES,
+    BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES, NEVER_SENT, OFF,
+    SENT, SWITCHES,
 };
 
 /// A command we send.
@@ -110,6 +110,8 @@ pub enum Target {
     NoiseControl,
     /// Every gesture.
     Gestures,
+    /// Find my earbuds, start and stop.
+    Find,
 }
 
 /// Why the guard refused a request.
@@ -223,6 +225,15 @@ pub const HEARING_NOT_NAMED: &str =
 pub const DUAL_NOT_NAMED: &str =
     "no owner confirmation names dual connection on these earbuds, so this app only reads it";
 
+/// Why find my earbuds is not sent to a confirmed model that is not on [`FIND_WRITES`]: no owner
+/// confirmation names it, or its owner says it plays no tone.
+pub const FIND_NOT_NAMED: &str =
+    "no owner confirmation names find my earbuds on these earbuds, so this app does not ring them";
+
+/// Why find my earbuds is not sent where the bitmap does not list it (`0x0400`, bit 5).
+pub const NO_FIND: &str =
+    "the earbuds do not list find my earbuds in their capabilities, so this app does not ring them";
+
 /// Why no gesture is changed where the bitmap does not list gesture changes (`0x0401`, bit 3).
 pub const NO_GESTURE_SET: &str =
     "the earbuds do not list gesture changes in their capabilities, so this app only reads them";
@@ -272,6 +283,14 @@ pub fn write_off_on_link(
 ) -> Option<&'static str> {
     if let Some(reason) = off_in(OFF, model, request) {
         return Some(reason);
+    }
+    if let Request::Find(_) = request {
+        // A handshake answer with no byte for bit 5 says nothing about it: no bitmap.
+        return match link.filter(|caps| caps.covers(FIND)) {
+            None => Some(CAPS_NOT_READ),
+            Some(caps) if !caps.has_bit(FIND) => Some(NO_FIND),
+            Some(_) => None,
+        };
     }
     if let Request::SetGesture { .. } = request {
         return match link {
@@ -352,6 +371,7 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         | Request::Gestures
         | Request::CustomEqList
         | Request::Hosts => return None,
+        Request::Find(_) => Some(Target::Find),
     };
     if model.is_unconfirmed() {
         return Some(NOT_CONFIRMED);
@@ -363,6 +383,9 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
         && !HEARING_WRITES.contains(&model.product_id)
     {
         return Some(HEARING_NOT_NAMED);
+    }
+    if target == Some(Target::Find) && !FIND_WRITES.contains(&model.product_id) {
+        return Some(FIND_NOT_NAMED);
     }
     if target == Some(Target::Switch(Feature::DualConnection))
         && !DUAL_WRITES.contains(&model.product_id)

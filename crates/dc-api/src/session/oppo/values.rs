@@ -70,7 +70,8 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         | Request::SetFeatureSwitch(..)
         | Request::SetEqPreset(_)
         | Request::SetBassLevel(_)
-        | Request::SetGesture { .. } => None,
+        | Request::SetGesture { .. }
+        | Request::Find(_) => None,
     }
 }
 

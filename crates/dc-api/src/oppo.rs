@@ -103,7 +103,28 @@ pub enum OppoSetting {
     /// that is not in the list read on the link, a band count other than the preset's or a gain
     /// outside its range is refused as such first.
     CustomEq(CustomCurve),
+    /// Find my earbuds: make both buds play a tone, or stop it. It has no reading: the earbuds'
+    /// acknowledgement is the confirmation, and nothing is sent again. A start is a sensitive action
+    /// (rule A4): [`crate::DeviceManager::set`] refuses it ([`FIND_NEEDS_CONFIRMATION`]) and only
+    /// [`crate::DeviceManager::find_earbuds`] sends it. Sent only where an owner line names it
+    /// ([`dc_protocol::oppo::guard::FIND_NOT_NAMED`]) and the link's bitmap lists it.
+    Find(FindAction),
 }
+
+/// What find my earbuds does. The command has no side byte, so both buds always ring together
+/// (derived-private: PN-OPPO-420).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FindAction {
+    /// Both buds start playing a tone.
+    Start,
+    /// Both buds stop it.
+    Stop,
+}
+
+/// Why [`crate::DeviceManager::set`] does not start find my earbuds: a start needs the user's
+/// confirmation, through [`crate::DeviceManager::find_earbuds`].
+pub const FIND_NEEDS_CONFIRMATION: &str =
+    "ringing the earbuds needs a confirmation; nothing was sent";
 
 /// The most bands a custom curve has (the ten-band models, derived-private: PN-OPPO-371).
 pub const MAX_CUSTOM_BANDS: usize = 10;
@@ -413,6 +434,7 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
         OppoSetting::Switch(feature, on) if model.has(feature) => {
             Request::SetFeatureSwitch(feature, on)
         }
+        OppoSetting::Find(action) => Request::Find(action == FindAction::Start),
         OppoSetting::Gesture(side, gesture, action) => {
             // The guard also refuses a function byte it does not send (voice assistant).
             return gesture_request(model, side, gesture, action, 0b10)
@@ -425,6 +447,13 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
         }
     };
     write_off(model, &request).is_none()
+}
+
+/// Why this app does not ring `model` (find my earbuds), or `None` where an owner line names it.
+/// The link's bitmap is checked when it is sent: a `None` here can still be refused then.
+#[must_use]
+pub fn find_refusal(model: &OppoModel) -> Option<&'static str> {
+    write_off(model, &Request::Find(true))
 }
 
 /// Whether this app changes `feature` on `model`, either way. `false` for a switch it only reads.

@@ -24,6 +24,7 @@ mod args_sennheiser;
 mod args_soundcore;
 mod args_xiaomi;
 mod connect;
+mod find;
 mod follow;
 mod oppo;
 mod pair;
@@ -147,6 +148,11 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     {
         return Err(Failure::new(USAGE, pair::NEEDS_TERMINAL));
     }
+    // The same for find my earbuds: nothing is sent without a person to confirm (rule A4).
+    let find_start = find::start_of(&cli.command);
+    if find_start.is_some() && !pair::Terminal::is_tty(&pair::StdTerminal::default()) {
+        return Err(Failure::new(USAGE, find::NEEDS_TERMINAL));
+    }
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
@@ -157,6 +163,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     let result = match &cli.command {
         Command::List => list(&app, cli.json),
         Command::Status { device } => status(&app, device, cli.json),
+        Command::Set { .. } if let Some(device) = find_start => find::start(&app, device),
         Command::Set { device, change } => set(&app, device, change),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),

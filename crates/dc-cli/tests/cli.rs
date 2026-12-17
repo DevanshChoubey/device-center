@@ -1876,6 +1876,91 @@ fn dc_set_oppo_dual_connection_is_confirmed_by_the_switch_read() {
     assert_eq!(out.status.code(), Some(0), "{text}");
 }
 
+// Find my earbuds, stop: `0400 00`, both buds, sent once and confirmed by the acknowledgement
+// `8400 00` (derived-private: PN-OPPO-420; `PairFree` docs/oneplus/PROTOCOL.md L122). The Air 7's
+// owner line names it (PN-OPPO-252) and the bitmap of `air7_with_bitmap` has bit 5 (PN-OPPO-421).
+#[test]
+fn dc_set_oppo_find_stop_is_confirmed_by_the_acknowledgement() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "find.txt",
+        &format!(
+            "{}1000 out aa 08 00 00 00 04 0c 01 00 00\n\
+             1010 in aa 08 00 00 00 84 0c 01 00 00\n",
+            air7_with_bitmap()
+        ),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "find",
+        "stop",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+// A start asks first (rule A4): with no terminal it is refused before the device manager starts,
+// so nothing is sent; the replay would answer a start, which shows it was never asked for.
+#[test]
+fn dc_set_oppo_find_start_needs_a_terminal() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "find.txt",
+        &format!(
+            "{}1000 out aa 08 00 00 00 04 0c 01 00 01\n\
+             1010 in aa 08 00 00 00 84 0c 01 00 00\n",
+            air7_with_bitmap()
+        ),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "find",
+        "start",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        stderr(&out).trim_end(),
+        "dcx set … oppo find start needs a terminal to confirm; nothing was sent"
+    );
+    assert_eq!(stdout(&out), "");
+}
+
+// One earbud cannot be rung alone: the command has no side byte (derived-private: PN-OPPO-420).
+// Refused as a usage error, start or stop, before anything is sent.
+#[test]
+fn dc_set_oppo_find_for_one_earbud_is_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("find.txt", &air7_with_bitmap());
+    for action in ["start", "stop"] {
+        let out = env.run(&[
+            "--replay",
+            path(&fixture),
+            "set",
+            "Studio Cans",
+            "oppo",
+            "find",
+            action,
+            "--part",
+            "left",
+        ]);
+        assert_eq!(out.status.code(), Some(2), "{action}");
+        assert!(
+            stderr(&out).contains("these earbuds have no command to ring only one"),
+            "{}",
+            stderr(&out)
+        );
+    }
+}
+
 #[test]
 fn dc_set_oppo_gesture_is_confirmed_by_the_table() {
     let env = Env::new();

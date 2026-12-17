@@ -98,6 +98,8 @@ pub(crate) fn confirmed_value(
         OppoSetting::Gesture(side, gesture, _) => {
             confirmed(o.gestures.get(side, gesture), |v| v.name())
         }
+        // No reading: only the acknowledgement says it was taken.
+        OppoSetting::Find(_) => Err(FIND_NO_READING.to_owned()),
         // Never written: what the list says now.
         OppoSetting::CustomEq(curve) => match &o.custom_eq {
             Reading::Value { value, freshness } => value
@@ -110,6 +112,10 @@ pub(crate) fn confirmed_value(
         },
     }
 }
+
+/// Why `dcx set` cannot show a value of find my earbuds after no acknowledgement.
+const FIND_NO_READING: &str =
+    "the earbuds did not acknowledge it and report no state for it; it is not sent again";
 
 fn host_count(n: usize) -> String {
     match n {
