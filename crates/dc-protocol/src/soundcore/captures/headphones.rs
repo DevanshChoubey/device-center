@@ -1,0 +1,82 @@
+//! The headphones of `OpenSCQ30`: recognition of every one, and the state of those with a published capture.
+
+use super::super::messages::{Message, SoundcoreAutoPowerOff, State, decode};
+use super::super::models::{Body, Feature, SoundcoreModel};
+use super::states::{model_of, state, state_frame};
+
+const A3028: &str = include_str!("a3028_04.33.txt");
+const A3028_LONGER: &str = include_str!("a3028_05.19.txt");
+
+/// The vendor UUID that ends in these five hex digits.
+fn headphones(suffix: u128) -> &'static SoundcoreModel {
+    model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e70_0000 | suffix).expect("recognised")
+}
+
+// derived-upstream: the model codes and names of OpenSCQ30's README.md:18-28 and :58, b9d2bab; derived-private: PN-SC-1
+// (the last five hex digits are the model).
+#[test]
+fn every_code_is_recognised_as_headphones() {
+    for (suffix, name) in [
+        (0xb_3027, "Life Q35"),
+        (0xb_3028, "Life Q30 / Q30"),
+        (0xb_3029, "Life Tune"),
+        (0xb_3030, "Life Tune Pro"),
+        (0xb_3033, "Life 2 Neo"),
+    ] {
+        let model = headphones(suffix);
+        assert_eq!(model.name, name);
+        assert_eq!(model.upstream_name, format!("Soundcore {name}"));
+        assert_eq!(model.body, Body::Headband, "{name}");
+    }
+}
+
+/// What no headphones have: a second battery, a case, a second firmware version and the link bytes.
+fn assert_one_part(s: &State) {
+    assert_eq!((s.right, s.right_charging, s.case), (None, None, None));
+    assert_eq!(s.earbud_link, None);
+    assert!(s.firmware_right.is_err());
+}
+
+/// A state one byte longer than this capture is not read.
+fn assert_exact_length(model: &SoundcoreModel, capture: &str) {
+    let mut frame = state_frame(capture);
+    frame.body.push(0);
+    let len = frame.body.len();
+    assert_eq!(
+        decode(&frame, model),
+        Ok(Message::StateLayoutNotPorted { len }),
+        "{}",
+        model.name
+    );
+}
+
+// observed, second hand: captures/a3028_04.33.txt and a3028_05.19.txt, the users' bytes in the order of OpenSCQ30
+// a3028/packets/state_update_packet.rs:56-67 and :136-148; a3028.rs:38-42 has the times and the 5 steps, b9d2bab.
+#[test]
+fn the_life_q30_states() {
+    let model = headphones(0xb_3028);
+    assert_eq!((model.battery_offset, model.battery_max), (0, 5));
+    assert_eq!(model.auto_power_off_minutes, [30, 60, 90, 120]);
+    for (capture, len, firmware, off) in [
+        (A3028, 67, "04.33", SoundcoreAutoPowerOff::Minutes(60)),
+        (
+            A3028_LONGER,
+            70,
+            "05.19",
+            SoundcoreAutoPowerOff::Minutes(30),
+        ),
+    ] {
+        assert_eq!(state_frame(capture).body.len(), len);
+        let s = state(model, capture);
+        assert_one_part(&s);
+        assert_eq!((s.left, s.left_charging), (5, Some(0)));
+        assert_eq!(s.firmware_left.as_deref(), Ok(firmware));
+        assert_eq!(s.auto_power_off, Some(off));
+        assert_eq!((s.cycle, s.ldac, s.dual_enabled), (None, None, None));
+        assert_eq!((s.flags, s.volume_limit), (vec![], None));
+        assert_exact_length(model, capture);
+    }
+    for feature in [Feature::SoundModes, Feature::Equalizer] {
+        assert!(model.unported(feature).is_some(), "{feature:?}");
+    }
+}

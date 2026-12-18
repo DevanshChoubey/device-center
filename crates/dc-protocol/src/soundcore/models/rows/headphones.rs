@@ -1,0 +1,105 @@
+// derived-upstream (facts only, no code): OpenSCQ30, see ../rows.rs for the commit and the files.
+
+//! The headphones. Each has one battery and one firmware version, and no case or link bytes.
+
+use super::{Body, EQUALIZER, HEAD, Personal, SOUND_MODES, blank, recognised};
+use crate::soundcore::models::{Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING};
+
+/// Headphones that are only [`recognised`].
+const fn headphones(
+    id: SoundcoreModelId,
+    name: &'static str,
+    upstream_name: &'static str,
+    series: Series,
+    code: [u8; 2],
+) -> SoundcoreModel {
+    SoundcoreModel {
+        body: Body::Headband,
+        ..recognised(id, name, upstream_name, series, code)
+    }
+}
+
+/// What the state of the newer headphones starts with: the level, the charging byte, the firmware and the serial
+/// number. The rest is absent until a row says where it is.
+const HEADBAND: StateLayout = StateLayout {
+    body_len: 23,
+    earbud_link: None,
+    battery: 0,
+    charging: Some(1),
+    firmware_left: Some((2, 5)),
+    firmware_right: None,
+    serial: Some((7, 16)),
+    ..HEAD
+};
+
+/// Life Q30 and Q30. The firmware and the serial number come after the equalizer, the hearing test and the noise
+/// control. Firmware 05.19 has three more bytes at the end than 04.33. `OpenSCQ30` also finds a touch control switch
+/// (byte 61) and dual connection (62) there, but does not show them, so they are left out.
+pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::LifeQ30,
+    name: "Life Q30 / Q30",
+    upstream_name: "Soundcore Life Q30 / Q30",
+    series: Series::A,
+    code: [0x30, 0x28],
+    body: Body::Headband,
+    battery_offset: 0,
+    battery_max: 5,
+    // not used: headphones have no case
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 67,
+        other_lens: &[70],
+        firmware_left: Some((39, 5)),
+        serial: Some((44, 16)),
+        // the gender, the age, and HearID with two channels of eight bands and its time
+        personal: Personal::At(&[blank(12, 23, 0)]),
+        auto_power_off: Some(63),
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[30, 60, 90, 120],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: &[],
+    unported: &[SOUND_MODES, EQUALIZER],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
+
+/// Life Tune.
+pub(in super::super) const LIFE_TUNE: SoundcoreModel = headphones(
+    SoundcoreModelId::LifeTune,
+    "Life Tune",
+    "Soundcore Life Tune",
+    Series::A,
+    [0x30, 0x29],
+);
+
+/// Life Q35.
+pub(in super::super) const LIFE_Q35: SoundcoreModel = headphones(
+    SoundcoreModelId::LifeQ35,
+    "Life Q35",
+    "Soundcore Life Q35",
+    Series::A,
+    [0x30, 0x27],
+);
+
+/// Life Tune Pro.
+pub(in super::super) const LIFE_TUNE_PRO: SoundcoreModel = headphones(
+    SoundcoreModelId::LifeTunePro,
+    "Life Tune Pro",
+    "Soundcore Life Tune Pro",
+    Series::A,
+    [0x30, 0x30],
+);
+
+/// Life 2 Neo.
+pub(in super::super) const LIFE_2_NEO: SoundcoreModel = headphones(
+    SoundcoreModelId::Life2Neo,
+    "Life 2 Neo",
+    "Soundcore Life 2 Neo",
+    Series::A,
+    [0x30, 0x33],
+);

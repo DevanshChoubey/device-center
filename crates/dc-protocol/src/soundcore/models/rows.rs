@@ -1,6 +1,6 @@
 // derived-upstream (facts only, no code): OpenSCQ30 (https://github.com/Oppzippy/OpenSCQ30),
 // lib/src/devices/soundcore/: for the rows with a layout, a3388.rs, a3909.rs, a3936.rs, a3952.rs, a3953.rs,
-// a3955.rs, a3957.rs, a3959.rs, a3968.rs, the state parser in the folder of each, and the
+// a3955.rs, a3957.rs, a3959.rs, a3968.rs, and of the headphones a3028.rs; the state parser in the folder of each, and the
 // structures they name in common/ (the link bytes: common/structures/tws_status.rs:12-58), commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
 // The names and codes of the other rows: README.md:30-57, same commit.
 // derived-private: PN-SC-1 to PN-SC-6.
@@ -15,6 +15,7 @@
 //! `OpenSCQ30` looks for its values is in `docs/soundcore-id-audit.md`, and becomes a layout when a
 //! capture can check it.
 
+mod headphones;
 mod liberty;
 mod life;
 mod open_ear;
@@ -22,6 +23,7 @@ mod p_series;
 mod space;
 mod sport;
 
+pub(super) use headphones::{LIFE_2_NEO, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO};
 pub(super) use liberty::{
     LIBERTY_2_PRO, LIBERTY_2_PRO_PLUS, LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5,
     LIBERTY_AIR_2_PRO,

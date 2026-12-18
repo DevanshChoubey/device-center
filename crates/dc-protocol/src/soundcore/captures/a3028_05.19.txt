@@ -1,0 +1,12 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Life Q30 (A3028)
+# firmware: 05.19
+# os: not stated
+# date: not stated (issue 34 of flathub/com.oppzippy.OpenSCQ30)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L378-L386, read 2026-12-18
+# What this is: a state reply from that issue, as OpenSCQ30 keeps it in its tests: direction (< from the
+#   headphones), command, body. It has three bytes more than the state of firmware 04.33, and what they mean is not
+#   known.
+# Changed: the serial number (bytes 44 to 59) is fictional; byte 34, the last one of the time of the hearing test,
+#   is 00.
+< 0101 05 00 00 00 78 78 78 78 78 78 78 78 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 00 30 35 2e 31 39 33 30 32 38 46 49 43 54 49 4f 4e 30 30 30 30 31 00 01 01 01 00 01 01 03 04 03
