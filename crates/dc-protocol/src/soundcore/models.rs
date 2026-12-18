@@ -16,6 +16,7 @@ mod rows;
 
 pub use personal::{Personal, PersonalRange};
 
+use super::eq::EqLayout;
 use super::messages::{ButtonFormat, ModesFormat};
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
@@ -295,8 +296,8 @@ pub struct StateLayout {
     /// The cycle byte has two sets: the low half applies while both earbuds are connected, the high
     /// half while one is. `false`: one set, in the low half.
     pub cycle_by_link: bool,
-    /// The 71-byte equalizer block of the Liberty 4 NC (`equalizer.offset`).
-    pub equalizer: Option<usize>,
+    /// The equalizer (`equalizer.offset`), and how it is read.
+    pub equalizer: Option<(usize, EqLayout)>,
     /// The LDAC on/off byte, for a model that reports LDAC in its state rather than answering
     /// `01 7f`.
     pub ldac: Option<usize>,
@@ -512,7 +513,7 @@ const LAYOUT: StateLayout = StateLayout {
     buttons: Some((109, &ButtonFormat::LIBERTY_4_NC)),
     ambient_cycle: Some(125),
     cycle_by_link: false,
-    equalizer: Some(37),
+    equalizer: Some((37, EqLayout::Block)),
     ldac: None,
 };
 
@@ -717,7 +718,7 @@ mod tests {
         assert_eq!(l.limit_volume, Some(149));
         assert_eq!(l.buttons, Some((109, &ButtonFormat::LIBERTY_4_NC)));
         assert_eq!(l.ambient_cycle, Some(125));
-        assert_eq!(l.equalizer, Some(37));
+        assert_eq!(l.equalizer, Some((37, EqLayout::Block)));
         assert_eq!(m.battery_max, 5);
         assert_eq!(m.case_battery_max, 5);
         assert_eq!(m.auto_power_off_minutes, [10, 20, 30, 60]);

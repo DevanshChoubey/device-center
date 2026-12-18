@@ -2,7 +2,8 @@
 
 //! The headphones. Each has one battery and one firmware version, and no case or link bytes.
 
-use super::{Body, EQUALIZER, HEAD, Personal, SOUND_MODES, blank, flag, recognised};
+use super::{Body, HEAD, Personal, SOUND_MODES, blank, flag, recognised, shown};
+use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::ModesFormat;
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -55,9 +56,10 @@ pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
         firmware_left: Some((39, 5)),
         serial: Some((44, 16)),
         // the gender, the age, and HearID with two channels of eight bands and its time
-        personal: Personal::At(&[blank(12, 23, 0)]),
+        personal: Personal::At(&[blank(12, 2, 0), blank(15, 20, 0)]),
         auto_power_off: Some(63),
         sound_modes: Some((35, &ModesFormat::LIFE_Q30)),
+        equalizer: Some(shown(2, &EqFormat::LIFE_Q30)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -66,7 +68,7 @@ pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: false,
     button_order: &[],
-    unported: &[EQUALIZER],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -135,6 +137,7 @@ pub(in super::super) const Q20I: SoundcoreModel = SoundcoreModel {
         body_len: 61,
         personal: Personal::NotMapped,
         sound_modes: Some((35, &ModesFormat::Q20I)),
+        equalizer: Some(shown(23, &EqFormat::Q20I)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[],
@@ -143,7 +146,7 @@ pub(in super::super) const Q20I: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: false,
     button_order: &[],
-    unported: &[SOUND_MODES, EQUALIZER],
+    unported: &[SOUND_MODES],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -192,7 +195,7 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
     layout: StateLayout {
         body_len: 95,
         // the age in the Space 2's state, which starts the same; then HearID with one channel of ten bands
-        personal: Personal::At(&[blank(36, 1, 0xff), blank(37, 28, 0)]),
+        personal: Personal::At(&[blank(36, 1, 0xff), blank(38, 14, 0), blank(53, 10, 0)]),
         ambient_cycle: Some(68),
         flags: &[flag(Flag::LowBatteryPrompt, 76, [0x10, 0x82])],
         ldac: Some(78),
@@ -200,6 +203,7 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(80),
         limit_volume: Some(82),
         sound_modes: Some((69, &ModesFormat::SPACE_ONE_PRO)),
+        equalizer: Some(shown(23, &EqFormat::ONE_CHANNEL_HEAR_ID)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -208,7 +212,7 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: true,
     button_order: &[],
-    unported: &[EQUALIZER],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -231,7 +235,12 @@ pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
         body_len: 103,
         // the age, HearID with one channel of ten bands, and five last bytes that are not known but are ff in both
         // captures, like an age that is not set
-        personal: Personal::At(&[blank(36, 1, 0xff), blank(37, 28, 0), blank(98, 5, 0xff)]),
+        personal: Personal::At(&[
+            blank(36, 1, 0xff),
+            blank(38, 14, 0),
+            blank(53, 10, 0),
+            blank(98, 5, 0xff),
+        ]),
         ambient_cycle: Some(69),
         flags: &[
             flag(Flag::SurroundSound, 78, [0x02, 0x86]),
@@ -243,6 +252,7 @@ pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(85),
         limit_volume: Some(87),
         sound_modes: Some((71, &ModesFormat::SPACE_2)),
+        equalizer: Some(shown(23, &EqFormat::ONE_CHANNEL_HEAR_ID)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 180, 300],
@@ -251,7 +261,7 @@ pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: true,
     button_order: &[],
-    unported: &[SOUND_MODES, EQUALIZER],
+    unported: &[SOUND_MODES],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

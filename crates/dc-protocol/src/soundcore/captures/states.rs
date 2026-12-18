@@ -179,9 +179,9 @@ fn gestures_are_in_the_order_of_the_model() {
         assert_eq!(order, expected, "{}", model.name);
         let s = state(model, capture);
         assert_eq!(s.gestures.len(), order.len(), "{}", model.name);
-        assert_eq!(s.equalizer, None);
+        assert!(s.equalizer.is_some(), "{}", model.name);
         assert!(s.sound_modes.is_some(), "{}", model.name);
-        assert!(model.unported(Feature::Equalizer).is_some());
+        assert_eq!(model.unported(Feature::Equalizer), None);
         assert_eq!(model.unported(Feature::Gestures), None);
     }
 }

@@ -1,6 +1,7 @@
 //! What the model table decides in the session: a row that says less shows less, never a guess.
 
 use dc_core::Freshness;
+use dc_protocol::soundcore::eq::{EqPreset, EqState};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, GestureAction, Message, NcMode, SoundcoreAutoPowerOff, State, decode,
 };
@@ -213,9 +214,12 @@ async fn a_space_a40_is_read_and_not_written() {
         unsupported(&r.volume_limit),
         Some("not available on Space A40")
     );
-    for reason in [unsupported(&r.equalizer), unsupported(&r.hosts)] {
-        assert!(reason.is_some_and(|text| !text.starts_with("not available")));
-    }
+    assert_eq!(
+        r.equalizer,
+        confirmed(EqState::Preset(EqPreset::SoundcoreSignature), at)
+    );
+    let reason = unsupported(&r.hosts);
+    assert!(reason.is_some_and(|text| !text.starts_with("not available")));
 }
 
 // observed, second hand: dc-protocol captures/a3952_04.96.txt, the values of its `the_liberty_3_pro_state`.
@@ -694,13 +698,34 @@ async fn headphones_are_read_and_not_written() {
     const SPACE_2_OLDER: &str =
         include_str!("../../../../../dc-protocol/src/soundcore/captures/d1402_01.59.txt");
     let still = Some(false);
-    for (code, capture, percent, charging, firmware) in [
-        ([0x30, 0x28], Q30, 100, still, "04.33"),
-        ([0x30, 0x28], Q30_LONGER, 100, still, "05.19"),
-        ([0x30, 0x04], Q20I, 40, still, "05.08"),
-        ([0x30, 0x62], ONE_PRO, 50, None, "03.37"),
-        ([0x14, 0x02], SPACE_2, 30, still, "02.59"),
-        ([0x14, 0x02], SPACE_2_OLDER, 50, still, "01.59"),
+    for (code, capture, percent, charging, firmware, preset) in [
+        ([0x30, 0x28], Q30, 100, still, "04.33", EqPreset::Piano),
+        (
+            [0x30, 0x28],
+            Q30_LONGER,
+            100,
+            still,
+            "05.19",
+            EqPreset::SoundcoreSignature,
+        ),
+        ([0x30, 0x04], Q20I, 40, still, "05.08", EqPreset::Rock),
+        ([0x30, 0x62], ONE_PRO, 50, None, "03.37", EqPreset::Podcast),
+        (
+            [0x14, 0x02],
+            SPACE_2,
+            30,
+            still,
+            "02.59",
+            EqPreset::Acoustic,
+        ),
+        (
+            [0x14, 0x02],
+            SPACE_2_OLDER,
+            50,
+            still,
+            "01.59",
+            EqPreset::SoundcoreSignature,
+        ),
     ] {
         let model = row(code);
         let s = read_only_session(model, capture).await;
@@ -719,7 +744,8 @@ async fn headphones_are_read_and_not_written() {
         );
         assert_eq!(s.firmware.value().map(String::as_str), Some(firmware));
         let r = s.soundcore.as_ref().unwrap();
-        assert!(unsupported(&r.equalizer).is_some(), "{}", model.name);
+        let shown = r.equalizer.value().map(|w| *w.shown());
+        assert_eq!(shown, Some(EqState::Preset(preset)), "{}", model.name);
         assert!(unsupported(&r.hosts).is_some(), "{}", model.name);
     }
 }
@@ -841,4 +867,15 @@ async fn the_touch_controls_are_shown_for_the_link_state() {
     for g in &r.gestures {
         assert_eq!(g.reading, bad("earbud connection", 7));
     }
+}
+
+// Our rule A1: a HearID switch that is neither on nor off leaves the equalizer unknown, with the byte.
+#[test]
+fn an_unknown_hearing_switch_is_not_a_preset() {
+    let a40 = row([0x39, 0x36]);
+    let mut body = vec![0; a40.layout.body_len];
+    body[55] = 7;
+    let s = applied_body(a40, body);
+    let r = s.soundcore.as_ref().unwrap();
+    assert_eq!(r.equalizer, bad("HearID", 7));
 }

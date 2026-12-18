@@ -16,7 +16,7 @@
 
 use thiserror::Error;
 
-use super::eq::{EQ_BLOCK_LENGTH, EqBlock, EqError, encode_set};
+use super::eq::{EqBlock, EqError, Equalizer, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
 use super::models::{Body, Button, Flag, SoundcoreModel};
@@ -132,8 +132,8 @@ pub struct State {
     pub cycle: Option<u8>,
     /// The sound modes.
     pub sound_modes: Option<SoundModes>,
-    /// The equalizer block.
-    pub equalizer: Option<EqBlock>,
+    /// The equalizer.
+    pub equalizer: Option<Equalizer>,
     /// The LDAC byte of a model that reports it in the state, raw (`1` is on).
     pub ldac: Option<u8>,
 }
@@ -307,9 +307,9 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         .transpose()?;
     let equalizer = l
         .equalizer
-        .map(|offset| {
-            body.get(offset..offset.saturating_add(EQ_BLOCK_LENGTH))
-                .and_then(EqBlock::decode)
+        .map(|(offset, layout)| {
+            body.get(offset..)
+                .and_then(|bytes| layout.decode(bytes))
                 .ok_or(too_short)
         })
         .transpose()?;

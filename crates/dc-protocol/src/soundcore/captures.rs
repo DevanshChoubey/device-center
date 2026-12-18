@@ -137,7 +137,12 @@ fn sound_mode_writes_are_built_the_same() {
 // observed: the same capture. The curve compression (DRC) and the layout of the 93 bytes.
 #[test]
 fn equalizer_writes_are_built_the_same() {
-    let reported = states().swap_remove(0).equalizer.unwrap();
+    let reported = states()
+        .swap_remove(0)
+        .equalizer
+        .unwrap()
+        .into_block()
+        .unwrap();
     let captured = bodies(0x0387);
     assert_eq!(captured.len(), 7);
     let mut presets = 0;

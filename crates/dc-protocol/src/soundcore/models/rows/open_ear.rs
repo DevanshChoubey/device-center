@@ -2,7 +2,8 @@
 
 //! The open earbuds: the `AeroClip` and the C and V series.
 
-use super::{Body, EQUALIZER, HEAD, Personal, blank, flag, recognised};
+use super::{Body, HEAD, Personal, blank, flag, recognised, shown};
+use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::ButtonFormat;
 use crate::soundcore::models::{
     Button, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -44,6 +45,7 @@ pub(in super::super) const AEROCLIP: SoundcoreModel = SoundcoreModel {
             flag(Flag::LowBatteryPrompt, 46, [0x10, 0x82]),
         ],
         buttons: Some((37, &ButtonFormat::ONE_BYTE)),
+        equalizer: Some(shown(50, &EqFormat::ONE_CHANNEL)),
         ..HEAD
     },
     auto_power_off_minutes: &[],
@@ -52,7 +54,7 @@ pub(in super::super) const AEROCLIP: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: DOUBLE_TRIPLE,
-    unported: &[EQUALIZER],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

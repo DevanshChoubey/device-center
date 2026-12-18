@@ -2,7 +2,7 @@
 //! scrubber (`soundcore/scrub.rs`) is the only user.
 
 use super::{Body, SoundcoreModel, StateLayout};
-use crate::soundcore::eq::EQ_BLOCK_LENGTH;
+use crate::soundcore::eq::{EQ_BLOCK_LENGTH, EqLayout};
 
 /// Some bytes of a state that say something about the user, and what a recording has in their place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,10 +65,14 @@ impl SoundcoreModel {
             l.ambient_cycle.map(|at| (at, 1)),
             l.ldac.map(|at| (at, 1)),
         ];
-        let equalizer = l
-            .equalizer
-            .into_iter()
-            .flat_map(|block| EQ_READ.map(|(at, len)| (block.saturating_add(at), len)));
+        let equalizer = l.equalizer.into_iter().flat_map(|(start, layout)| {
+            let read: Vec<_> = match layout {
+                EqLayout::Block => EQ_READ.to_vec(),
+                EqLayout::Shown(format) => format.read().collect(),
+            };
+            read.into_iter()
+                .map(move |(at, len)| (start.saturating_add(at), len))
+        });
         let buttons = l.buttons.into_iter().flat_map(|(start, format)| {
             (0..self.button_order.len()).map(move |i| {
                 let (at, len) = format.at(i);

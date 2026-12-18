@@ -94,8 +94,7 @@ fn the_life_q30_states() {
         assert_eq!((s.flags, s.volume_limit), (vec![], None));
         assert_exact_length(model, capture);
     }
-    assert!(model.unported(Feature::Equalizer).is_some());
-    assert_eq!(model.unported(Feature::SoundModes), None);
+    assert_eq!(model.unported, []);
 }
 
 // observed, second hand: captures/a3004_05.08.txt; the level, the firmware and the equalizer preset of the report in the
@@ -113,9 +112,8 @@ fn the_q20i_state() {
     assert_eq!((s.cycle, s.ldac, s.dual_enabled), (None, None, None));
     assert_eq!((s.auto_power_off, s.volume_limit), (None, None));
     assert_exact_length(model, A3004);
-    for feature in [Feature::SoundModes, Feature::Equalizer] {
-        assert!(model.unported(feature).is_some(), "{feature:?}");
-    }
+    assert!(model.unported(Feature::SoundModes).is_some());
+    assert_eq!(model.unported(Feature::Equalizer), None);
 }
 
 // observed, second hand: captures/a3062_03.37.txt; the values OpenSCQ30 a3062.rs:109-132 asserts (5/10, 60 minutes, limit

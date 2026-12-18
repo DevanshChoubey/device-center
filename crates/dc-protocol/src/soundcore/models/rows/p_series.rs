@@ -3,9 +3,10 @@
 //! The P series, with the A and R models that share its code or its protocol.
 
 use super::{
-    Body, EQUALIZER, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag,
-    recognised,
+    Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag, recognised,
+    shown,
 };
+use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -25,8 +26,15 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     layout: StateLayout {
         body_len: 153,
         personal: Personal::At(&{
-            let [age, hear_id] = age_and_hear_id(60);
-            [age, hear_id, blank(126, 6, 0), blank(143, 10, 0xff)]
+            let [age, curves, time, custom] = age_and_hear_id(60);
+            [
+                age,
+                curves,
+                time,
+                custom,
+                blank(126, 6, 0),
+                blank(143, 10, 0xff),
+            ]
         }),
         case_battery: Some(37),
         dual_enabled: Some(135),
@@ -39,6 +47,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
         ambient_cycle: Some(118),
         sound_modes: Some((119, &ModesFormat::P40I)),
         buttons: Some((110, &ButtonFormat::ONE_BYTE)),
+        equalizer: Some(shown(38, &EqFormat::TWO_CHANNELS)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -47,7 +56,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[EQUALIZER],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -78,6 +87,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
         ambient_cycle: Some(63),
         sound_modes: Some((64, &ModesFormat::P30I)),
         buttons: Some((55, &ButtonFormat::ONE_BYTE)),
+        equalizer: Some(shown(32, &EqFormat::ONE_CHANNEL)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -86,7 +96,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[EQUALIZER],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

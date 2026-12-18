@@ -253,7 +253,12 @@ impl SoundcoreReadings {
             transport: sound_mode(model, has(|f| f.transport.is_some()), why),
             wind_noise: sound_mode(model, has(|f| f.wind.is_some()), why),
             environment_detection: sound_mode(model, has(|f| f.environment.is_some()), why),
-            equalizer: field(model, l.equalizer, Some(Feature::Equalizer), why),
+            equalizer: field(
+                model,
+                l.equalizer.map(|(at, _)| at),
+                Some(Feature::Equalizer),
+                why,
+            ),
             gestures,
             cycle: field(model, l.ambient_cycle, None, why),
             flags,

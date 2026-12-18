@@ -49,7 +49,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
-use dc_protocol::soundcore::eq::EqBlock;
+use dc_protocol::soundcore::eq::{EqBlock, Equalizer};
 use dc_protocol::soundcore::frame::{Decoder, Direction, Frame, encode};
 use dc_protocol::soundcore::messages::{Message, Request, SoundModes, SoundcoreHost, decode};
 use dc_protocol::soundcore::models::SoundcoreModel;
@@ -607,7 +607,10 @@ impl Session {
                 // an equalizer that does not decode is not a base for a write
                 self.cycle = state.cycle;
                 self.sound_modes = state.sound_modes;
-                self.equalizer = state.equalizer.filter(|block| block.state().is_ok());
+                self.equalizer = state
+                    .equalizer
+                    .and_then(Equalizer::into_block)
+                    .filter(|block| block.state().is_ok());
             }
             Ok(Message::StateLayoutNotPorted { len }) => {
                 self.state_due = None;

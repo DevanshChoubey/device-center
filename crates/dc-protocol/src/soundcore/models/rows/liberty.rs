@@ -3,9 +3,10 @@
 //! The Liberty series.
 
 use super::{
-    Body, EQUALIZER, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG,
-    age_and_hear_id, blank, flag, recognised,
+    Body, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank,
+    flag, recognised, shown,
 };
+use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Feature, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -27,8 +28,8 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
         body_len: 153,
         // the last 12 bytes are not known; half of them look like a time in the capture
         personal: Personal::At(&{
-            let [age, hear_id] = age_and_hear_id(54);
-            [age, hear_id, blank(141, 12, 0xff)]
+            let [age, curves, time, custom] = age_and_hear_id(54);
+            [age, curves, time, custom, blank(141, 12, 0xff)]
         }),
         case_battery: Some(130),
         flags: &[
@@ -41,6 +42,7 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
         ldac: Some(133),
         sound_modes: Some((121, &ModesFormat::THREE_LEVELS)),
         buttons: Some((104, &ButtonFormat::LIBERTY_3_PRO)),
+        equalizer: Some(shown(32, &EqFormat::TWO_CHANNELS)),
         ..HEAD
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -49,7 +51,7 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: false,
     button_order: SINGLE_DOUBLE_LONG,
-    unported: &[EQUALIZER],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -76,10 +78,12 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
         marker: Some((103, 18)),
         // then the time and result of a noise cancelling test, the HearID volume, the health fields
         personal: Personal::At(&{
-            let [age, hear_id] = age_and_hear_id(54);
+            let [age, curves, time, custom] = age_and_hear_id(54);
             [
                 age,
-                hear_id,
+                curves,
+                time,
+                custom,
                 blank(127, 6, 0),
                 blank(142, 1, 0),
                 blank(147, 5, 0),
@@ -96,6 +100,7 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
         ldac: Some(138),
         sound_modes: Some((121, &ModesFormat::LIBERTY_4)),
         buttons: Some((104, &ButtonFormat::LIBERTY_4)),
+        equalizer: Some(shown(32, &EqFormat::TWO_CHANNELS)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -120,7 +125,6 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
             feature: Feature::CaseBattery,
             reason: NO_SCALE,
         },
-        EQUALIZER,
     ],
     low_battery_firmware: None,
     silence_check: false,
@@ -141,8 +145,8 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
     layout: StateLayout {
         body_len: 154,
         personal: Personal::At(&{
-            let [age, hear_id] = age_and_hear_id(60);
-            [age, hear_id, blank(148, 6, 0xff)]
+            let [age, curves, time, custom] = age_and_hear_id(60);
+            [age, curves, time, custom, blank(148, 6, 0xff)]
         }),
         case_battery: Some(37),
         dual_enabled: Some(130),
@@ -160,6 +164,7 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
         ldac: Some(129),
         sound_modes: Some((119, &ModesFormat::LIBERTY_5)),
         buttons: Some((110, &ButtonFormat::ONE_BYTE)),
+        equalizer: Some(shown(38, &EqFormat::TWO_CHANNELS)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -168,7 +173,7 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[EQUALIZER],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -222,7 +227,10 @@ pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
             feature: Feature::Firmware,
             reason: "this model gives its firmware version in a reply that this app does not ask for",
         },
-        EQUALIZER,
+        Unported {
+            feature: Feature::Equalizer,
+            reason: "the equalizer preset this model reports does not follow the earbuds",
+        },
     ],
     low_battery_firmware: None,
     silence_check: false,

@@ -425,7 +425,7 @@ fn no_sensitive_request_exists() {
             },
             current_raw: 0x00,
         },
-        Request::SetEqualizer(Box::new(state().equalizer.unwrap())),
+        Request::SetEqualizer(Box::new(state().equalizer.unwrap().into_block().unwrap())),
     ];
     // An exhaustive match: a new variant must be added here to compile.
     for request in &every {

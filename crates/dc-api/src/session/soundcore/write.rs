@@ -313,6 +313,9 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::Equalizer(EqError::OutOfRange) => ApiError::InvalidValue {
             what: "equalizer band",
         },
+        MessageError::Equalizer(EqError::HearIdSwitch(_)) => {
+            ApiError::InvalidValue { what: "HearID" }
+        }
         MessageError::Equalizer(EqError::Unknown) => ApiError::InvalidValue {
             what: "equalizer preset",
         },

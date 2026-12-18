@@ -16,6 +16,7 @@
 //! - A state of another length than the ported layout is `Unsupported` with the length.
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
+use dc_protocol::soundcore::eq::EqError;
 use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
     State, VolumeLimit,
@@ -320,7 +321,10 @@ pub(super) fn apply_state(
     if let Some(block) = &state.equalizer {
         match block.state() {
             Ok(eq) => observe(&mut readings.equalizer, eq, freshness),
-            Err(_) => readings.equalizer = invalid("equalizer", 0),
+            Err(EqError::HearIdSwitch(raw)) => readings.equalizer = invalid("HearID", raw),
+            Err(EqError::NoChannel | EqError::OutOfRange | EqError::Unknown) => {
+                readings.equalizer = invalid("equalizer", 0);
+            }
         }
     }
     apply_flags(readings, model, state, freshness);

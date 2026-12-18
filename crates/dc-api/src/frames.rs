@@ -810,7 +810,10 @@ mod tests {
         let bytes = &got.first().unwrap().bytes;
         let body = decode_frame(Direction::DeviceToHost, bytes).unwrap().body;
         assert_eq!(body.get(54..60), Some(&[0x41; 6][..]));
-        assert_eq!(body.get(61..109), Some(&[0; 48][..]));
+        // the curves, the time and the custom curves; what is kept is whether HearID is on, its type and the genre
+        assert_eq!(body.get(62..86), Some(&[0; 24][..]));
+        assert_eq!(body.get(87..107), Some(&[0; 20][..]));
+        assert_eq!([body[61], body[86], body[107]], [0x41; 3]);
     }
 
     // derived-upstream: nothingBudsDevice.js:16 (the vendor service), nothingBudsSocket.js:104-121

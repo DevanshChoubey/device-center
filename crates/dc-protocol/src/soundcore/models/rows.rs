@@ -48,14 +48,11 @@ use super::{
     Body, Button, Feature, Flag, FlagSlot, Personal, PersonalRange, Press, Series, Side,
     SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported, blank, button,
 };
+use crate::soundcore::eq::{EqFormat, EqLayout};
 
 const SOUND_MODES: Unported = Unported {
     feature: Feature::SoundModes,
     reason: "this app cannot read this part of the noise control of this model yet",
-};
-const EQUALIZER: Unported = Unported {
-    feature: Feature::Equalizer,
-    reason: "this app cannot read the equalizer of this model yet",
 };
 const fn flag(flag: Flag, offset: usize, command: [u8; 2]) -> FlagSlot {
     FlagSlot {
@@ -93,14 +90,21 @@ const HEAD: StateLayout = StateLayout {
     ldac: None,
 };
 
-/// The length of `HearID` with two channels of ten bands: on, the curves, the time, the type, the custom
-/// curves and the genre (`OpenSCQ30` `common/structures/custom_hear_id.rs:81-120`).
-const HEAR_ID: usize = 48;
+/// The age and then the personal part of `HearID` with two channels of ten bands, after the equalizer: the curves, the
+/// time and the custom curves (`OpenSCQ30` `common/structures/custom_hear_id.rs:81-120`). Its switch, its type and the
+/// genre are readings. `at` is the age; on some models the byte says whether there is a hearing test.
+const fn age_and_hear_id(at: usize) -> [PersonalRange; 4] {
+    [
+        blank(at, 1, 0xff),
+        blank(at.saturating_add(2), 20, 0),
+        blank(at.saturating_add(22), 4, 0),
+        blank(at.saturating_add(27), 20, 0),
+    ]
+}
 
-/// The age and then `HearID`, after the equalizer. `at` is the age; on some models the byte says whether there is
-/// a hearing test.
-const fn age_and_hear_id(at: usize) -> [PersonalRange; 2] {
-    [blank(at, 1, 0xff), blank(at.saturating_add(1), HEAR_ID, 0)]
+/// An equalizer that is shown and not changed.
+const fn shown(at: usize, format: &'static EqFormat) -> (usize, EqLayout) {
+    (at, EqLayout::Shown(format))
 }
 
 const SINGLE_DOUBLE_LONG: &[Button] = &[

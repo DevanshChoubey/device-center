@@ -1,12 +1,13 @@
-//! The settings with more than one format, read from a capture of each model: the noise control block and the
-//! touch controls.
+//! The settings with more than one format, read from a capture of each model: the noise control block, the
+//! touch controls and the equalizer.
 //! The expected values are what `OpenSCQ30` asserts for the same packet, else the user's bytes in its
 //! field order.
 
+use super::super::eq::{EqError, EqPreset, EqState, HearIdKind};
 use super::super::messages::{
-    ButtonFormat, Gesture, GestureAction, NcMode, SoundModes, TransportMode,
+    ButtonFormat, Gesture, GestureAction, Message, NcMode, SoundModes, TransportMode, decode,
 };
-use super::super::models::{Button, SoundcoreModel};
+use super::super::models::{Button, Feature, SoundcoreModel};
 use super::states::{model_of, state};
 
 /// A capture, with the last five hex digits of the vendor UUID of its model.
@@ -248,4 +249,86 @@ fn a_gesture_byte_means_what_the_model_says() {
         read(&ButtonFormat::LIBERTY_2_PRO, [0x11, 0], false),
         GestureAction::Unknown(0x11)
     );
+}
+
+// observed, second hand: the captures. The values OpenSCQ30 asserts for these packets, b9d2bab: a3955.rs:186-210 (Electronic),
+// a3957.rs:196-217, a3968.rs:170-194 (a custom curve), a3062.rs:113-123 (Podcast), d1402.rs:129-170 (Acoustic for 02.59). The others are
+// the user's bytes, read by hand: the preset id, low byte first, then a byte of tenths of a dB plus 120 for each band.
+#[test]
+fn the_equalizer_of_each_model() {
+    use EqPreset::{Acoustic, Electronic, Piano, Podcast, Rock, SoundcoreSignature};
+    let expected = [
+        (0, EqState::Preset(SoundcoreSignature)),
+        (1, EqState::Preset(SoundcoreSignature)),
+        (2, EqState::Preset(SoundcoreSignature)),
+        (3, EqState::Preset(Electronic)),
+        (4, EqState::Preset(SoundcoreSignature)),
+        (5, EqState::Preset(SoundcoreSignature)),
+        // fe fe 65 78 a1 ab ab 98 90 b3
+        (6, EqState::Custom([-19, 0, 41, 51, 51, 32, 24, 59])),
+        (7, EqState::Custom([0; 8])),
+        (8, EqState::Preset(Piano)),
+        (9, EqState::Preset(SoundcoreSignature)),
+        (10, EqState::Preset(Rock)),
+        (11, EqState::Preset(Podcast)),
+        (12, EqState::Preset(SoundcoreSignature)),
+        (13, EqState::Preset(Acoustic)),
+        (14, EqState::Preset(SoundcoreSignature)),
+        // 1e 00: a preset with no name in the sources
+        (15, EqState::Preset(EqPreset::Unknown(30))),
+    ];
+    for (i, expected) in expected {
+        let (model, state) = captured(i);
+        assert_eq!(
+            state.equalizer.unwrap().state(),
+            Ok(expected),
+            "{} ({i})",
+            model.name
+        );
+        assert_eq!(model.unported(Feature::Equalizer), None);
+    }
+    // the Liberty 2 Pro reports a preset that does not follow the earbuds
+    let (model, state) = captured(16);
+    assert!(state.equalizer.is_none() && model.unported(Feature::Equalizer).is_some());
+}
+
+/// What the equalizer of capture `index` says when the byte at each place of its block has this value.
+fn changed(index: usize, bytes: &[(usize, u8)]) -> Result<EqState, EqError> {
+    let (suffix, text) = CAPTURES[index];
+    let model = row(suffix);
+    let mut frame = super::states::state_frame(text);
+    let (start, _) = model.layout.equalizer.unwrap();
+    for (at, value) in bytes {
+        *frame.body[start..].get_mut(*at).unwrap() = *value;
+    }
+    let Message::State(state) = decode(&frame, model).unwrap() else {
+        panic!("not a state");
+    };
+    state.equalizer.unwrap().state()
+}
+
+// derived-upstream: OpenSCQ30 common/structures/custom_hear_id.rs:81-120 and basic_hear_id.rs:31-60 (the switch, the curves, the time, the
+// type, the custom curves, the genre), b9d2bab, after the equalizer and the age. PairFree eq_presets.json a3005, a3035 and
+// a3062, 46e760b: Bass Booster is 7e7e there. Our rule A1: while the hearing curve is on the preset is not what plays,
+// and a switch that is neither 0 nor 1 says nothing.
+#[test]
+fn the_hearing_curve_comes_before_the_preset() {
+    let hearing = |kind, genre| Ok(EqState::HearId { kind, genre });
+    for i in [0, 1, 2, 3, 5, 7] {
+        let on = changed(i, &[(23, 1), (48, 2), (69, 5)]);
+        assert_eq!(on, hearing(HearIdKind::Genre, Some(5)), "{i}");
+        let unknown = changed(i, &[(23, 7)]);
+        assert_eq!(unknown, Err(EqError::HearIdSwitch(7)), "{i}");
+    }
+    for i in [11, 13] {
+        let on = changed(i, &[(14, 1), (29, 1), (40, 3)]);
+        assert_eq!(on, hearing(HearIdKind::Custom, Some(3)), "{i}");
+    }
+    assert_eq!(changed(8, &[(12, 1)]), hearing(HearIdKind::Initial, None));
+    for i in [10, 11, 13] {
+        let booster = changed(i, &[(0, 0x7e), (1, 0x7e)]);
+        assert_eq!(booster, Ok(EqState::Preset(EqPreset::BassBooster)), "{i}");
+    }
+    let other = changed(6, &[(0, 0x7e), (1, 0x7e)]);
+    assert_eq!(other, Ok(EqState::Preset(EqPreset::Unknown(0x7e7e))));
 }

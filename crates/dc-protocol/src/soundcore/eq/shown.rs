@@ -1,0 +1,188 @@
+// derived-upstream (facts only, no code): OpenSCQ30, lib/src/devices/soundcore/common/structures/equalizer_configuration.rs,
+// custom_hear_id.rs and basic_hear_id.rs, and the state parser of each model, commit
+// b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0; PairFree, data/soundcore/eq_presets.json, commit
+// 46e760b52cf5f172083491f3366afd7da3ee820b, GPL-3.0.
+
+//! The equalizer of the models that show it and do not carry it back: the preset, the bands, and whether
+//! `HearID` is on.
+
+use super::{
+    EDITABLE, EQ_ABSENT, EQ_BANDS, EQ_MIN, EqBlock, EqError, EqPreset, EqState, HearIdKind,
+    PRESET_CUSTOM,
+};
+
+/// Where the `HearID` bytes are, from the start of the equalizer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HearIdAt {
+    /// Whether it is on: 1 or 0.
+    pub switch: usize,
+    /// The type and the favourite genre. `None`: there is only the result of the test.
+    pub kind_and_genre: Option<(usize, usize)>,
+}
+
+/// How a state holds an equalizer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EqFormat {
+    /// The bands of a channel, after the two bytes of the preset. The first eight are shown.
+    pub bands: usize,
+    /// The channels, one after the other.
+    pub channels: usize,
+    /// `HearID`, on a model that has it.
+    pub hear_id: Option<HearIdAt>,
+    /// The id of Bass Booster.
+    pub bass_booster: u16,
+}
+
+/// The id of Bass Booster on some models, in place of 2.
+const BASS_BOOSTER_OTHER: u16 = 0x7E7E;
+
+impl EqFormat {
+    /// Two channels of ten bands, the age, and `HearID` with two channels.
+    pub const TWO_CHANNELS: Self = Self {
+        bands: EQ_BANDS,
+        channels: 2,
+        hear_id: Some(HearIdAt {
+            switch: 23,
+            kind_and_genre: Some((48, 69)),
+        }),
+        bass_booster: 2,
+    };
+    /// One channel of ten bands: the P30i and the `AeroClip`.
+    pub const ONE_CHANNEL: Self = Self {
+        bands: EQ_BANDS,
+        channels: 1,
+        hear_id: None,
+        bass_booster: 2,
+    };
+    /// The Q20i.
+    pub const Q20I: Self = Self {
+        bass_booster: BASS_BOOSTER_OTHER,
+        ..Self::ONE_CHANNEL
+    };
+    /// One channel of ten bands, two bytes, and `HearID` with one channel: the Space One Pro and the Space 2.
+    pub const ONE_CHANNEL_HEAR_ID: Self = Self {
+        hear_id: Some(HearIdAt {
+            switch: 14,
+            kind_and_genre: Some((29, 40)),
+        }),
+        ..Self::Q20I
+    };
+    /// One channel of eight bands, the gender, the age, and `HearID` without a type: the Life Q30.
+    pub const LIFE_Q30: Self = Self {
+        bands: EDITABLE,
+        channels: 1,
+        hear_id: Some(HearIdAt {
+            switch: 12,
+            kind_and_genre: None,
+        }),
+        bass_booster: 2,
+    };
+
+    /// The bytes read, as offset and length.
+    pub(in crate::soundcore) fn read(&self) -> impl Iterator<Item = (usize, usize)> {
+        let bands = self.bands.saturating_mul(self.channels);
+        let hear_id = self.hear_id.into_iter().flat_map(|h| {
+            let (kind, genre) = h.kind_and_genre.unzip();
+            [Some(h.switch), kind, genre].into_iter().flatten()
+        });
+        std::iter::once((0, bands.saturating_add(2))).chain(hear_id.map(|at| (at, 1)))
+    }
+
+    /// Reads the equalizer that starts at the first byte of `bytes`. `None` if they are too few.
+    fn decode(&self, bytes: &[u8]) -> Option<Result<EqState, EqError>> {
+        if let Some(hear_id) = self.hear_id {
+            match *bytes.get(hear_id.switch)? {
+                0 => {}
+                1 => {
+                    let (kind, genre) = match hear_id.kind_and_genre {
+                        Some((kind, genre)) => (
+                            HearIdKind::from_byte(*bytes.get(kind)?),
+                            Some(*bytes.get(genre)?),
+                        ),
+                        None => (HearIdKind::Initial, None),
+                    };
+                    return Some(Ok(EqState::HearId { kind, genre }));
+                }
+                other => return Some(Err(EqError::HearIdSwitch(other))),
+            }
+        }
+        let id = u16::from_le_bytes([*bytes.first()?, *bytes.get(1)?]);
+        let curves = bytes.get(2..self.bands.checked_mul(self.channels)?.checked_add(2)?)?;
+        if id == self.bass_booster {
+            return Some(Ok(EqState::Preset(EqPreset::BassBooster)));
+        }
+        if id != PRESET_CUSTOM {
+            let preset = EqPreset::from_id(id);
+            // an id that other models use for it
+            let named = preset != EqPreset::BassBooster;
+            return Some(Ok(EqState::Preset(if named {
+                preset
+            } else {
+                EqPreset::Unknown(id)
+            })));
+        }
+        let Some(channel) = curves
+            .chunks(self.bands)
+            .find(|c| c.first() != Some(&EQ_ABSENT))
+        else {
+            return Some(Err(EqError::NoChannel));
+        };
+        let mut bands = [0i16; EDITABLE];
+        for (band, byte) in bands.iter_mut().zip(channel) {
+            *band = i16::from(*byte).saturating_add(EQ_MIN);
+        }
+        Some(Ok(EqState::Custom(bands)))
+    }
+}
+
+/// How a row reads its equalizer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EqLayout {
+    /// The 71-byte block of the Liberty 4 NC, kept whole because a write carries it back.
+    Block,
+    /// Shown only.
+    Shown(&'static EqFormat),
+}
+
+/// The equalizer of a state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Equalizer {
+    /// The whole block, which a write is built on.
+    Block(EqBlock),
+    /// What it is set to.
+    Shown(Result<EqState, EqError>),
+}
+
+impl EqLayout {
+    /// Reads the equalizer that starts at the first byte of `bytes`. `None` if they are too few.
+    #[must_use]
+    pub fn decode(&self, bytes: &[u8]) -> Option<Equalizer> {
+        match self {
+            Self::Block => EqBlock::decode(bytes).map(Equalizer::Block),
+            Self::Shown(format) => format.decode(bytes).map(Equalizer::Shown),
+        }
+    }
+}
+
+impl Equalizer {
+    /// What it is set to.
+    ///
+    /// # Errors
+    /// [`EqError::NoChannel`] for a custom curve with no channel, [`EqError::HearIdSwitch`] when it is not known
+    /// whether `HearID` is on.
+    pub fn state(&self) -> Result<EqState, EqError> {
+        match self {
+            Self::Block(block) => block.state(),
+            Self::Shown(state) => *state,
+        }
+    }
+
+    /// The block a write can be built on, if there is one.
+    #[must_use]
+    pub fn into_block(self) -> Option<EqBlock> {
+        match self {
+            Self::Block(block) => Some(block),
+            Self::Shown(_) => None,
+        }
+    }
+}

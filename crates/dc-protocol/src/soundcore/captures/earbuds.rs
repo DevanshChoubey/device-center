@@ -133,11 +133,7 @@ fn what_each_row_says() {
         let read: Vec<_> = s.gestures.iter().map(|(b, _)| *b).collect();
         assert_eq!(read, model.button_order, "{}", model.name);
         assert_eq!(model.unported(Feature::Gestures), None, "{}", model.name);
-        assert!(
-            model.unported(Feature::Equalizer).is_some(),
-            "{}",
-            model.name
-        );
+        assert_eq!(model.unported(Feature::Equalizer), None, "{}", model.name);
         frame.body.push(0);
         assert_eq!(
             decode(&frame, model),

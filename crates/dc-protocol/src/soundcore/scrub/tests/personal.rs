@@ -29,40 +29,40 @@ const PERSONAL: &[Personal] = &[
     Personal {
         model: SoundcoreModelId::SpaceA40,
         capture: include_str!("../../captures/a3936_05.33.txt"),
-        at: &[(54, 49)],
+        at: &[(54, 1), (56, 24), (81, 20)],
     },
     // the last bytes look like a time (the header of the capture)
     Personal {
         model: SoundcoreModelId::Liberty3Pro,
         capture: include_str!("../../captures/a3952_04.96.txt"),
-        at: &[(54, 49), (147, 6)],
+        at: &[(54, 1), (56, 24), (81, 20), (147, 6)],
     },
     // 127 to 132 is the time and the result of the noise cancelling test, 142 and 147 to 151 are the
     // HearID volume and the health fields (a3953/packets/state_update.rs:126, :134, :139)
     Personal {
         model: SoundcoreModelId::Liberty4,
         capture: include_str!("../../captures/a3953_03.23.txt"),
-        at: &[(54, 49), (127, 6), (142, 1), (147, 5)],
+        at: &[(54, 1), (56, 24), (81, 20), (127, 6), (142, 1), (147, 5)],
     },
     Personal {
         model: SoundcoreModelId::P40i,
         capture: include_str!("../../captures/a3955_01.61.txt"),
-        at: &[(60, 49)],
+        at: &[(60, 1), (62, 24), (87, 20)],
     },
     Personal {
         model: SoundcoreModelId::P40i,
         capture: include_str!("../../captures/a3955_01.72_one_earbud.txt"),
-        at: &[(60, 49)],
+        at: &[(60, 1), (62, 24), (87, 20)],
     },
     Personal {
         model: SoundcoreModelId::Liberty5,
         capture: include_str!("../../captures/a3957_03.90.txt"),
-        at: &[(60, 49)],
+        at: &[(60, 1), (62, 24), (87, 20)],
     },
     Personal {
         model: SoundcoreModelId::SportX20,
         capture: include_str!("../../captures/a3968_01.65.txt"),
-        at: &[(60, 49)],
+        at: &[(60, 1), (62, 24), (87, 20)],
     },
     Personal {
         model: SoundcoreModelId::Liberty2Pro,
@@ -79,39 +79,39 @@ const PERSONAL: &[Personal] = &[
     Personal {
         model: SoundcoreModelId::P30i,
         capture: include_str!("../../captures/a3959_01.64.txt"),
-        at: &[(32, 23), (71, 1), (79, 12)],
+        at: &[(44, 11), (71, 1), (79, 12)],
     },
     Personal {
         model: SoundcoreModelId::LifeQ30,
         capture: include_str!("../../captures/a3028_04.33.txt"),
-        at: &[(12, 23)],
+        at: &[(12, 2), (15, 20)],
     },
     Personal {
         model: SoundcoreModelId::LifeQ30,
         capture: include_str!("../../captures/a3028_05.19.txt"),
-        at: &[(12, 23)],
+        at: &[(12, 2), (15, 20)],
     },
     // no source says what the last bytes hold, so nothing unread is kept
     Personal {
         model: SoundcoreModelId::Q20i,
         capture: include_str!("../../captures/a3004_05.08.txt"),
-        at: &[(23, 12), (41, 20)],
+        at: &[(41, 20)],
     },
     Personal {
         model: SoundcoreModelId::SpaceOnePro,
         capture: include_str!("../../captures/a3062_03.37.txt"),
-        at: &[(36, 29)],
+        at: &[(36, 1), (38, 14), (53, 10)],
     },
     // 98 to 102 are ff in both states, like an age that is not set; no source says what they hold
     Personal {
         model: SoundcoreModelId::Space2,
         capture: include_str!("../../captures/d1402_02.59.txt"),
-        at: &[(36, 29), (98, 5)],
+        at: &[(36, 1), (38, 14), (53, 10), (98, 5)],
     },
     Personal {
         model: SoundcoreModelId::Space2,
         capture: include_str!("../../captures/d1402_01.59.txt"),
-        at: &[(36, 29), (98, 5)],
+        at: &[(36, 1), (38, 14), (53, 10), (98, 5)],
     },
 ];
 
@@ -248,8 +248,8 @@ fn an_unknown_model_keeps_no_hearing_test() {
         frame.body[16..20].copy_from_slice(&serial);
         let got = scrubbed(scrubber(), Direction::DeviceToHost, &frame);
         let kept = (60..109).filter(|at| got.get(*at) == Some(&PLANTED));
-        // a serial number that says Liberty 3 Pro is believed
-        let expected = if serial == *b"3952" { 6 } else { 0 };
+        // a serial number that says Liberty 3 Pro is believed: its touch controls and its HearID switch, type and genre
+        let expected = if serial == *b"3952" { 7 } else { 0 };
         assert_eq!(kept.count(), expected, "{serial:?}");
     }
 }

@@ -119,8 +119,7 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 | LDAC | yes, from the state | yes, from the state | does not have it |
 | Dual connection (on or off) | yes | does not have it | yes |
 | Volume limit | | | yes |
-| Noise control, touch controls | yes | yes | yes |
-| Equalizer | not ported yet | not ported yet | not ported yet |
+| Noise control, touch controls, equalizer | yes | yes | yes |
 
 - **An earbud that is not connected.** The first two state bytes are the host earbud (0 left, 1 right) and whether the
   other earbud is connected (0 or 1):
@@ -159,8 +158,8 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 
 ### The other rows with a capture
 
-Read from OpenSCQ30's layout and checked against the capture named here, as above. None of them reads
-the equalizer yet. Noise control and touch controls have their own sections below. The low battery prompt is never shown: no source says which firmware has it.
+Read from OpenSCQ30's layout and checked against the capture named here, as above. Noise control,
+touch controls and the equalizer have their own sections below. The low battery prompt is never shown: no source says which firmware has it.
 
 | Model | State | Capture | Batteries | Read besides firmware, link bytes and auto power off |
 | :--- | :--- | :--- | :--- | :--- |
@@ -211,8 +210,8 @@ is refused.
 ### Headphones
 
 One battery and one firmware version; no case and no second side, so the app shows neither. Read from OpenSCQ30's layout
-and checked against the capture named here. None of them reads the equalizer yet; noise control and
-touch controls have their own sections below.
+and checked against the capture named here. Noise control, touch controls and the
+equalizer have their own sections below.
 
 | Model | State | Capture | Battery | Read besides the firmware |
 | :--- | :--- | :--- | :--- | :--- |
@@ -281,6 +280,29 @@ bytes read by hand.
 
 - **Not read.** The one button of the Space One Pro and the Space 2 (double press, and long press on the Space 2): this app shows a
   touch control with a side, and these have none. The sources have no touch controls for the Life Q30 and the Q20i.
+
+### Equalizer
+
+The preset is two bytes, low byte first (`fefe`: a custom curve), then each band as tenths of a dB plus 120. The app shows the first
+eight bands. While HearID is on, the hearing curve plays and not the preset, so the app shows HearID, and a switch that is neither 0 nor 1
+leaves the equalizer unknown. The formats are in `eq/shown.rs` (`EqFormat`), and `captures/features.rs` decodes every capture.
+
+| Model | At | Channels and bands | HearID switch |
+| :--- | :--- | :--- | :--- |
+| Space A40, Liberty 3 Pro, Liberty 4 | 32 | 2 of 10 | 55 |
+| P40i, Liberty 5, Sport X20 | 38 | 2 of 10 | 61 |
+| P30i / R50i NC | 32 | 1 of 10 | none in the sources |
+| AeroClip | 50 | 1 of 10 | none in the sources |
+| Q20i | 23 | 1 of 10 | none in the sources |
+| Space One Pro, Space 2 | 23 | 1 of 10 | 37 |
+| Life Q30 | 2 | 1 of 8 | 14 |
+
+- **Preset names.** The ids are the Liberty 4 NC's. Bass Booster is `7e7e` in place of 2 on the Q20i, the Space One Pro and the Space 2
+  (PairFree `eq_presets.json`; the vendor's app sends it to the Q20i). The curve behind a name can differ: the Liberty 3 Pro has 13 of its own. Only the name
+  is shown. The AeroClip out of its case reports preset 30, which no source names, so the number is shown.
+- **Liberty 2 Pro.** Not read: the state has only a preset id, and it does not follow the earbuds.
+- **Recordings.** Whether HearID is on, its type and the genre are readings, so a recording keeps them, as for the Liberty 4 NC. The curves,
+  the time, the gender and the age are masked as before.
 
 ### Nine models that may never be recognised
 

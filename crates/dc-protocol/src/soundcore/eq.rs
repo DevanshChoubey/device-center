@@ -12,6 +12,10 @@
 //! computes in `f64`, which differs from the exact value by one in a DRC byte at an exact `.5`
 //! tie (plan call 6, `docs/upstream-sync.md`).
 
+mod shown;
+
+pub use shown::{EqFormat, EqLayout, Equalizer, HearIdAt};
+
 use std::fmt;
 
 use thiserror::Error;
@@ -47,6 +51,9 @@ pub enum EqError {
     /// A band is outside the model's range.
     #[error("an equalizer band is outside the allowed range")]
     OutOfRange,
+    /// The byte that says whether `HearID` is on is neither 0 nor 1, so what plays is not known.
+    #[error("the byte that says whether HearID is on has an unknown value ({0})")]
+    HearIdSwitch(u8),
     /// The preset is not one of the known presets (upstream falls back to preset 0).
     #[error("the equalizer preset is not one this app knows")]
     Unknown,
@@ -241,8 +248,8 @@ pub enum EqState {
     HearId {
         /// Which curve.
         kind: HearIdKind,
-        /// The favourite genre byte.
-        genre: u8,
+        /// The favourite genre byte, on a model that has one.
+        genre: Option<u8>,
     },
 }
 
@@ -324,7 +331,7 @@ impl EqBlock {
         if self.hear_enabled {
             return Ok(EqState::HearId {
                 kind: HearIdKind::from_byte(self.hear_type),
-                genre: self.music,
+                genre: Some(self.music),
             });
         }
         if self.preset_id != PRESET_CUSTOM {
