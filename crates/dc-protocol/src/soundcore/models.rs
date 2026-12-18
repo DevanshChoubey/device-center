@@ -437,11 +437,13 @@ const fn blank(offset: usize, len: usize, blank: u8) -> PersonalRange {
     PersonalRange { offset, len, blank }
 }
 
-/// Of the equalizer block at 37 the `HearID` curves, their time and the custom curves
+/// Of the equalizer block at 37 the byte before the `HearID` switch, which is the age on every sibling
+/// (`OpenSCQ30` calls it unknown here, so it is masked in case it is), the `HearID` curves, their time and the custom curves
 /// (`decodeEqualizer`, `soundcoreConfig.js:235-252`); then six bytes after the sound modes, which are the
 /// time and the result of a noise cancelling test on the Liberty 4 (`OpenSCQ30`
 /// `a3953/packets/state_update.rs:126`, b9d2bab). The `HearID` switch, type and genre are readings.
 const PERSONAL: &[PersonalRange] = &[
+    blank(59, 1, 0xff),
     blank(61, 20, 0xff),
     blank(81, 4, 0),
     blank(86, 20, 0xff),

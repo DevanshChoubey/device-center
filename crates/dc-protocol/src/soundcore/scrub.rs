@@ -52,10 +52,17 @@ const HOST_COMMANDS: [u16; 14] = [
 const LOW_BATTERY_PROMPT: u16 = 0x1082;
 /// The set equalizer command, whose body carries the hearing test back to the earbuds.
 const SET_EQUALIZER: u16 = 0x0387;
-/// Its curves, their time and the custom curves, with what each byte becomes: offset, length, value
+/// The gender, the age, the curves, their time and the custom curves, with what each byte becomes: offset, length, value
 /// ([`super::eq::encode_set`]). The values are those that a masked state gives
 /// ([`super::models::StateLayout::personal`]), so a write built from one has the same bytes.
-const SET_PERSONAL: [(usize, usize, u8); 3] = [(27, 20, 0xFF), (47, 4, 0), (52, 20, 0xFF)];
+/// This app always writes 0 as the gender.
+const SET_PERSONAL: [(usize, usize, u8); 5] = [
+    (24, 1, 0),
+    (25, 1, 0xFF),
+    (27, 20, 0xFF),
+    (47, 4, 0),
+    (52, 20, 0xFF),
+];
 /// Whether the write turns `HearID` on.
 const SET_HEAR_ENABLED: usize = 26;
 /// The active curve, made from the hearing test while `HearID` is on.

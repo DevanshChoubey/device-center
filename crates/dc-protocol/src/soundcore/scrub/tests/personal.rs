@@ -19,11 +19,12 @@ struct Personal {
 
 const PERSONAL: &[Personal] = &[
     // derived-upstream: soundcoreConfig.js decodeEqualizer :235-252, c7d169b: the curves, their time and the
-    // custom curves of the block at 37. The HearID switch, type and genre are readings, so they stay.
+    // custom curves of the block at 37. The HearID switch, type and genre are readings, so they stay. Byte 59, before the
+    // switch, is the age on every sibling (a3953/packets/state_update.rs and the others); OpenSCQ30 calls it unknown here.
     Personal {
         model: SoundcoreModelId::Liberty4Nc,
         capture: include_str!("../../captures/liberty_4_nc_08.61.txt"),
-        at: &[(61, 24), (86, 20)],
+        at: &[(59, 1), (61, 24), (86, 20)],
     },
     Personal {
         model: SoundcoreModelId::SpaceA40,
@@ -290,7 +291,10 @@ fn a_recorded_equalizer_write_is_masked_like_the_state() {
 fn a_recorded_hearing_test_write_is_masked() {
     let (_, mut block) = tested_block();
     block.hear_enabled = true;
-    let body = encode_set(&block);
+    let mut body = encode_set(&block);
+    // the gender, which another app can write; this app writes 0
+    body[24] = PLANTED;
+    assert_eq!(body[25], PLANTED);
     let derived = body[72..92].to_vec();
     let frame = Frame {
         command: 0x0387,
@@ -299,7 +303,8 @@ fn a_recorded_hearing_test_write_is_masked() {
     let got = scrubbed(scrubber(), Direction::HostToDevice, &frame);
     assert!(!got.contains(&PLANTED));
     assert_ne!(got[72..92], derived);
-    assert_eq!(got[..27], body[..27]);
+    assert_eq!(got[..24], body[..24]);
+    assert_eq!(got[24..27], [0, 0xff, body[26]]);
     let other = Frame {
         command: 0x0387,
         body: vec![PLANTED; 53],

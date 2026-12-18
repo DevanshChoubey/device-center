@@ -26,9 +26,10 @@ pub enum Personal {
     At(&'static [PersonalRange]),
 }
 
-/// Offsets inside the equalizer block that are read: the preset, the channels, the byte after them and
-/// whether `HearID` is on (0 to 23), then its type (48) and genre (69). The rest is the test.
-const EQ_READ: [(usize, usize); 3] = [(0, 24), (48, 1), (69, EQ_BLOCK_LENGTH - 69)];
+/// Offsets inside the equalizer block that are read: the preset and the channels (0 to 21), whether
+/// `HearID` is on (23), its type (48) and genre (69). The rest is the test and, at 22, probably the age: a write
+/// carries that byte back, and no reading shows it.
+const EQ_READ: [(usize, usize); 4] = [(0, 22), (23, 1), (48, 1), (69, EQ_BLOCK_LENGTH - 69)];
 
 impl StateLayout {
     /// Whether `body` is a state this layout describes.
