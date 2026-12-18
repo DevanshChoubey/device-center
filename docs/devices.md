@@ -195,8 +195,44 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
 | Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; controls in `dcx`, the app lists the device |
-| Earbuds | Soundcore | Liberty 5 Pro | — | — | — | | | recognised only: it uses a newer Soundcore protocol ([soundcore-id-audit.md](soundcore-id-audit.md)) |
+| Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Soundcore | Liberty 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: it uses a newer protocol |
+| Earbuds | Soundcore | Space A40 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in `dcx`, not in the app |
+| Earbuds | Soundcore | P40i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | Liberty 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | P30i / R50i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in `dcx`, not in the app |
+| Earbuds | Soundcore | Life P2 Mini | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Life Note 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | A20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | P20i / P25i / R50i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Liberty 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | Liberty 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | Sport X20 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | Liberty 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Life Note 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Life P3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | AeroClip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | C30i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | V20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | C50i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Liberty 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing; may never be recognised |
+| Earbuds | Soundcore | Liberty 2 Pro+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Earbuds | Soundcore | Liberty Air 2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Earbuds | Soundcore | Life Dot 2S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Life Dot 2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Earbuds | Soundcore | Life A2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Headphones | Soundcore | Life Q30 / Q30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing; may never be recognised |
+| Headphones | Soundcore | Life Tune | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Headphones | Soundcore | Life Q35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Headphones | Soundcore | Life Tune Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
+| Headphones | Soundcore | Life 2 Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Headphones | Soundcore | Vortex | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Headphones | Soundcore | Q20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in `dcx`, not in the app |
+| Headphones | Soundcore | Q11i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Headphones | Soundcore | Space One | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Headphones | Soundcore | Space Q45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
 | Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
@@ -444,25 +480,48 @@ against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [b
   - Add `<model>_observed.txt` under `crates/dc-api/tests/fixtures/` with `provenance: observed`,
     one replay test, and mark the model ✅ in this table.
 
-Notes on the Soundcore rows (nothing in them has been checked on hardware yet, but the Liberty 4 NC's
-frames are tested against a published capture of a real one):
+Notes on the Soundcore rows (nothing in them has been checked on hardware yet. The layouts are tested against
+published recordings of real devices, one or more for each model that is read):
 
-- Both models are detected from the paired device's UUIDs: the SPP UUID and the model's vendor
-  UUID, never the name (`soundcoreDevice.js`). Soundcore wins over Fast Pair when both match.
-- `dcx status` shows battery left, right and case, firmware, noise control and its levels,
+- A model is detected from the paired device's UUIDs: the serial port UUID and the model's vendor UUID, never the
+  name. Soundcore wins over Fast Pair when both match.
+- **Nine models may never be recognised:** Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC,
+  Life A2 NC, Life Q30 / Q30, Life Tune, Life Q35 and Life Tune Pro. No source shows their vendor UUID, and
+  the vendor's app opens the
+  standard serial port for them. A device without the vendor UUID is listed as one this app does not know, and
+  nothing is sent to it ([soundcore-id-audit.md](soundcore-id-audit.md)).
+- **Liberty 4 NC:** `dcx status` shows battery left, right and case, firmware, noise control and its levels,
   transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
   auto power off, the volume limit, LDAC, dual connection and the paired devices. `dcx set <device>
   soundcore <setting>` changes everything but the volume limit, LDAC, dual connection and the paired
-  devices (owner ruling), and touch lock and the Rock preset (below): those are only shown. The app
-  lists the device with its battery and says settings are in `dcx`.
+  devices (owner ruling), and touch lock and the Rock preset (below): those are only shown.
+- **Space A40, P30i / R50i NC and Q20i:** only the settings that two sources have for the model are changed.
+  - Space A40: the noise control mode, touch gestures (volume, tracks and play; noise control and the voice assistant
+    on a double tap or a long press only), the touch tone and gaming mode. Its equalizer is not changed, and this app
+    does not read or change its surround sound yet.
+  - P30i / R50i NC: the noise control mode, type and level, wind noise reduction, the kind of place, touch gestures
+    and the modes they go through, the touch tone, surround sound, auto power off (10, 20 or 30 minutes; not off and
+    not an hour), and the equalizer (every preset but Rock, and custom bands). This app does not read or change its
+    gaming mode yet.
+  - Q20i: the noise control mode and the equalizer (presets and custom bands).
+- **Display only (10):** P40i, Liberty 3 Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life
+  Q30 / Q30, Space One Pro and Space 2. `dcx status` shows what they report, and no setting of theirs can be
+  changed, in `dcx` or in the app.
+- **Recognised only (24):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
+  a newer protocol; of the other 23 no recording is published.
+- The app shows a Soundcore device with its connection and, where it is read, its battery. It has no Soundcore
+  settings page ([m2-mock-gaps.md](m2-mock-gaps.md), G101).
+- A firmware whose status has another length than the recording shows no values and changes nothing; `dcx` says why.
 - Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
   state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
   shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
-- A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its
-  case reports.
-- The Rock equalizer preset and touch lock are shown and not set, because their sources are
-  disputed. The low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
-- On Windows and macOS both models are 🟡: the transports there open the same RFCOMM link, and
+- A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its case
+  reports. On the models whose lowest level stands for one step, level 0 is that step. An earbud that the state says is
+  not connected shows "not reported" too, except on the Liberty 4 NC: this app does not read there which
+  earbuds are connected, so an absent one can show a level, even 100 %.
+- On the Liberty 4 NC the Rock equalizer preset and touch lock are shown and not set, because their sources are
+  disputed, and the low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
+- On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and
   nothing has been tried on hardware yet.
 
 ## Hardware checklist: Soundcore Liberty 4 NC (Linux)
@@ -488,6 +547,11 @@ Record each result (model, firmware, OS, BlueZ version, date) in the table above
 - [ ] 7. Commit the scrubbed recording as an observed fixture
   (`provenance: observed`, model, firmware, OS and date) with one replay test, and mark the model
   Verified on Linux in the table above.
+
+For any other Soundcore model, first run `dcx list`: is it recognised? If not, the list of services that
+`bluetoothctl info` shows settles whether it lists the model's vendor UUID (the nine models above need this first).
+Then `dcx status`: do the values match the vendor's app? On the Space A40, the P30i / R50i NC and the Q20i, do items
+5 to 7 for the settings listed in the notes.
 
 ## Pairing a device
 

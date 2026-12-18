@@ -1,0 +1,15 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Liberty 2 Pro (A3909)
+# firmware: 01.28 (from another reply, which is not here)
+# os: not stated
+# date: not stated (OpenSCQ30 issue 264)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3909.rs#L152-L155, read 2026-12-18
+# What this is: the one state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+#   The right earbud is the host and the left one is not connected. The state has no firmware and no serial
+#   number.
+# Model: the test that holds it names the A3957 as its device, but it is in a3909.rs, decodes as an A3909,
+#   and the serial number in the reply next to it starts with 3909.
+# Changed: the gender and the age (bytes 8 and 9) are ff; the HearID block (a hearing test result and its time,
+#   bytes 10 to 30) is 00.
+< 0101 01 00 ff 05 00 00 fe fe ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 01 03 00 00

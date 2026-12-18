@@ -1,0 +1,10 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Space A40 (A3936)
+# firmware: 05.33
+# os: not stated
+# date: not stated (OpenSCQ30 issue 157)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3936/packets/state_update_packet.rs#L226-L236, read 2026-12-18
+# What this is: the one state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+# Changed: the serial number is fictional.
+< 0101 01 01 05 05 01 01 30 35 2e 33 33 30 35 2e 33 33 33 39 33 36 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0e 00 11 00 00 11 63 11 66 11 44 11 44 07 01 30 00 00 00 00 00 55 31 00 01 01 00 00 00 ff ff ff ff ff ff ff ff ff ff ff

@@ -4,9 +4,10 @@ use super::*;
 use crate::soundcore::eq::{EqBlock, EqChange, PRESETS, apply};
 use crate::soundcore::frame::{Direction, Frame, FrameError, encode};
 use crate::soundcore::messages::{
-    CycleSet, GestureAction, MessageError, SoundModes, SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, ModesFormat,
+    NcMode, SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
-use crate::soundcore::models::SOUNDCORE_MODELS;
+use crate::soundcore::models::{Button, Press, SOUNDCORE_MODELS, Side};
 
 fn frame(command: u16) -> Frame {
     Frame {
@@ -15,11 +16,15 @@ fn frame(command: u16) -> Frame {
     }
 }
 
+fn every_sent_id() -> impl Iterator<Item = &'static SentId> {
+    SENT_IDS.iter().chain(OTHER_SENT_IDS)
+}
+
 // Rule H2: every id we send has a second source besides BudsLink that gives the same id: a pinned
 // file and line with the date it was read.
 #[test]
 fn every_sent_id_has_a_second_source_that_agrees() {
-    for s in SENT_IDS {
+    for s in every_sent_id() {
         let label = format!("{:#06x} {}", s.id, s.budslink);
         assert!(!s.budslink.is_empty(), "{label}");
         assert!(s.second.agrees_id(s.id), "{label}");
@@ -39,7 +44,7 @@ fn every_sent_id_has_a_second_source_that_agrees() {
 #[test]
 fn encode_sends_only_the_listed_ids() {
     for id in 0..=u16::MAX {
-        let sent = SENT_IDS.iter().any(|s| s.id == id);
+        let sent = every_sent_id().any(|s| s.id == id);
         let result = encode(Direction::HostToDevice, &frame(id));
         assert_eq!(result.is_ok(), sent, "{id:#06x}");
     }
@@ -47,8 +52,8 @@ fn encode_sends_only_the_listed_ids() {
 
 #[test]
 fn no_id_is_on_both_lists_and_each_is_listed_once() {
-    for (i, s) in SENT_IDS.iter().enumerate() {
-        assert!(SENT_IDS.iter().skip(i + 1).all(|o| o.id != s.id));
+    for (i, s) in every_sent_id().enumerate() {
+        assert!(every_sent_id().skip(i + 1).all(|o| o.id != s.id));
         assert!(
             !NEVER_SENT
                 .iter()
@@ -109,11 +114,251 @@ fn only_the_disputed_preset_is_refused() {
     }
 }
 
+// observed, second hand: captures/a3004_05.08_app.txt has Rock with +4 and +5 dB, so it is not disputed for the Q20i. For the P30i no
+// recording has it.
+#[test]
+fn the_disputed_preset_is_sent_where_a_recording_has_it() {
+    for (id, sent) in [
+        (SoundcoreModelId::Q20i, true),
+        (SoundcoreModelId::P30i, false),
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        let rock = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Rock));
+        assert_eq!(rock.frame(model).is_ok(), sent, "{}", model.name);
+        let pop = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Pop));
+        assert!(pop.frame(model).is_ok(), "{}", model.name);
+    }
+}
+
+// observed, second hand: captures/a3959_01.65.txt has 00 03 for "off", sent after index 2 was set. derived-upstream: OpenSCQ30 keeps the
+// index of the state (common/modules/auto_power_off/setting_handler.rs:107, b9d2bab). Ours is 00 00, which neither has (rule H2).
+#[test]
+fn the_disputed_power_off_byte_is_not_sent() {
+    for (id, sent) in [
+        (SoundcoreModelId::P30i, false),
+        (SoundcoreModelId::Liberty4Nc, true),
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        let set = |v| Request::SetAutoPowerOff(v).frame(model);
+        assert_eq!(
+            set(SoundcoreAutoPowerOff::Off).is_ok(),
+            sent,
+            "{}",
+            model.name
+        );
+        assert!(
+            set(SoundcoreAutoPowerOff::Minutes(30)).is_ok(),
+            "{}",
+            model.name
+        );
+    }
+}
+
+// observed, second hand: captures/a3959_01.65.txt sets 10, 20 and 30 minutes (01 00 to 01 02) and never 60. OpenSCQ30 has 60 as index 3
+// (a3959.rs:53, b9d2bab), which the vendor's app sends with "off" (00 03).
+#[test]
+fn an_unrecorded_power_off_time_is_not_sent() {
+    let reason = "no recording shows this automatic power off time on this model, so this app does not set it";
+    let set = |id, minutes| {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(minutes)).frame(model)
+    };
+    for minutes in [10, 20, 30] {
+        assert!(set(SoundcoreModelId::P30i, minutes).is_ok(), "{minutes}");
+    }
+    assert_eq!(
+        set(SoundcoreModelId::P30i, 60),
+        Err(MessageError::Refused(Refusal::Disabled { reason }))
+    );
+    assert!(set(SoundcoreModelId::Liberty4Nc, 60).is_ok());
+}
+
+// derived-upstream: OpenSCQ30 a3936.rs:104, :114 and :124 with the lists of common/modules/button_configuration.rs, b9d2bab: a single tap of the
+// Space A40 has volume, track and play, and the other taps noise control and voice assistant too. observed, second hand:
+// captures/a3959_01.65.txt has all seven of the shared ids.
+#[test]
+fn an_action_no_source_has_for_a_tap_is_not_sent() {
+    use GestureAction as A;
+    let reason =
+        "no source shows this action for a single tap on this model, so this app does not set it";
+    for (id, press, action, sent) in [
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::NoiseControl,
+            false,
+        ),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::VoiceAssistant,
+            false,
+        ),
+        (SoundcoreModelId::SpaceA40, Press::Single, A::VolumeUp, true),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::VolumeDown,
+            true,
+        ),
+        (SoundcoreModelId::SpaceA40, Press::Single, A::Previous, true),
+        (SoundcoreModelId::SpaceA40, Press::Single, A::Next, true),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::PlayPause,
+            true,
+        ),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Double,
+            A::NoiseControl,
+            true,
+        ),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Long,
+            A::VoiceAssistant,
+            true,
+        ),
+        (SoundcoreModelId::P30i, Press::Single, A::NoiseControl, true),
+        (
+            SoundcoreModelId::P30i,
+            Press::Single,
+            A::VoiceAssistant,
+            true,
+        ),
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        for side in [Side::Left, Side::Right] {
+            let button = Button { press, side };
+            let request = Request::SetGesture {
+                button,
+                action,
+                current_raw: 0x11,
+            };
+            let result = request.frame(model);
+            let label = format!("{} {press:?} {action:?}", model.name);
+            assert_eq!(result.is_ok(), sent, "{label}");
+            if !sent {
+                let refused = Err(MessageError::Refused(Refusal::Disabled { reason }));
+                assert_eq!(result, refused, "{label}");
+            }
+        }
+    }
+}
+
+/// Every field, with whether a request that changes it is sent.
+fn fields_sent(model: &SoundcoreModel, transport: TransportMode) -> Vec<ModeField> {
+    let (_, format) = model.layout.sound_modes.unwrap();
+    let reported = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0], format).unwrap();
+    let mut sent = Vec::new();
+    for field in MODE_FIELD_NAMES {
+        let mut next = reported;
+        match field {
+            ModeField::Ambient => next.ambient = AmbientMode::Transparency,
+            ModeField::NcMode => next.nc_mode = Some(NcMode::Adaptive),
+            ModeField::ManualLevel => next.manual_level = Some(3),
+            ModeField::AdaptiveLevel => next.adaptive_level = Some(2),
+            ModeField::Transparency => next.transparency = Some(TransparencyMode::Vocal),
+            ModeField::Transport => next.transport = Some(transport),
+            ModeField::WindNoise => next.wind_noise = Some(true),
+            ModeField::EnvironmentDetection => next.environment_detection = Some(true),
+        }
+        let result = Request::SetSoundModes(next).frame(model);
+        if result.is_ok() {
+            sent.push(field);
+        } else if format.has(field) {
+            let reason = ONE_SOURCE;
+            assert_eq!(
+                result,
+                Err(MessageError::Refused(Refusal::Disabled { reason })),
+                "{} {field:?}",
+                model.name
+            );
+            assert_eq!(mode_field_off(model, field), Some(reason));
+        } else {
+            assert!(matches!(result, Err(MessageError::NotOnModel { .. })));
+        }
+    }
+    sent
+}
+
+// Rule H2, per field of the sound modes block: the fields that OpenSCQ30 and a second source of its own both have for the model
+// (docs/soundcore-id-audit.md, "Settings that can be changed"), written out here. observed, second hand: the recordings of the Space A40 and
+// the Q20i change the ambient mode only, the P30i's changes five fields.
+#[test]
+fn a_noise_control_field_needs_two_sources_of_its_own() {
+    let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+    let only_mode = [ModeField::Ambient];
+    for id in [SoundcoreModelId::SpaceA40, SoundcoreModelId::Q20i] {
+        assert_eq!(fields_sent(row(id), TransportMode::Outdoor), only_mode);
+    }
+    assert_eq!(
+        fields_sent(row(SoundcoreModelId::P30i), TransportMode::Outdoor),
+        [
+            ModeField::Ambient,
+            ModeField::NcMode,
+            ModeField::ManualLevel,
+            ModeField::Transport,
+            ModeField::WindNoise
+        ]
+    );
+    let liberty = fields_sent(row(SoundcoreModelId::Liberty4Nc), TransportMode::Train);
+    assert_eq!(liberty, MODE_FIELD_NAMES);
+}
+
+// Rule H2: each listed field has two sources, is in the model's format, and belongs to a model that is listed for the command.
+#[test]
+fn every_noise_control_field_entry_is_complete() {
+    for m in MODE_FIELDS {
+        let model = SOUNDCORE_MODELS.iter().find(|r| r.id == m.model).unwrap();
+        let (_, format) = model.layout.sound_modes.unwrap();
+        assert!(check_model(model, 0x0681).is_ok(), "{}", model.name);
+        for (i, f) in m.fields.iter().enumerate() {
+            assert!(format.has(f.field) && !f.first.is_empty());
+            assert!(m.fields.iter().skip(i + 1).all(|o| o.field != f.field));
+            let Source::Observed { capture } = f.second else {
+                panic!("{} {:?}", model.name, f.field);
+            };
+            assert!(capture.starts_with("crates/dc-protocol/src/soundcore/captures/"));
+        }
+    }
+}
+
+// observed, second hand: captures/a3936_06.43.txt has the equalizer write of the vendor's app (03 87, 92 bytes), and
+// OpenSCQ30 has it too (common/packet/outbound/set_equalizer_and_custom_hear_id.rs, b9d2bab). So the reason is not a missing source.
+#[test]
+fn a_command_that_is_not_built_has_its_own_reason() {
+    for entry in NOT_BUILT {
+        let model = SOUNDCORE_MODELS
+            .iter()
+            .find(|m| m.id == entry.model)
+            .unwrap();
+        assert_ne!(entry.others, "");
+        let (id, reason) = (entry.id, entry.reason);
+        assert_eq!(
+            check_model(model, id),
+            Err(Refusal::NotForModel { id, reason })
+        );
+    }
+    let a40 = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::SpaceA40)
+        .unwrap();
+    for id in [0x0283, 0x0387] {
+        let Err(Refusal::NotForModel { reason, .. }) = check_model(a40, id) else {
+            panic!("{id:#06x}");
+        };
+        assert!(!reason.contains("sources"), "{reason}");
+    }
+}
+
 // A request is refused when its frame is built, before a write is marked pending, or not at all.
 #[test]
 fn every_request_is_refused_early_or_encodes() {
     let model = SOUNDCORE_MODELS.first().unwrap();
-    let sound = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0]).unwrap();
+    let sound = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0], &ModesFormat::LIBERTY_4_NC).unwrap();
     let mut requests = vec![
         Request::GetState,
         Request::GetLdac,
@@ -144,6 +389,85 @@ fn every_request_is_refused_early_or_encodes() {
             Err(error) => {
                 assert_eq!(request, Request::SetFlag(Flag::TouchLock, true), "{error}");
             }
+        }
+    }
+}
+
+// Rule H1: a model the guard does not list is sent nothing, whatever the other lists say. The
+// Liberty 5 Pro has no entry.
+#[test]
+fn a_model_without_an_entry_is_refused_every_id() {
+    let pro = SOUNDCORE_MODELS.get(1).unwrap();
+    assert!(MODEL_SENDS.iter().all(|m| m.model != pro.id));
+    for s in every_sent_id() {
+        assert!(
+            matches!(
+                check_model(pro, s.id),
+                Err(Refusal::NotForModel { id, .. }) if id == s.id
+            ),
+            "{:#06x}",
+            s.id
+        );
+    }
+    assert!(read_only(pro).is_some());
+    let liberty = SOUNDCORE_MODELS.first().unwrap();
+    assert!(SENT_IDS.iter().all(|s| check_model(liberty, s.id).is_ok()));
+    // the ids that only other models have are refused
+    assert!(
+        OTHER_SENT_IDS
+            .iter()
+            .all(|s| check_model(liberty, s.id).is_err())
+    );
+    assert_eq!(read_only(liberty), None);
+}
+
+// Rules A1 and H1: a row without an entry gives a reason, so a new row is silent and says so without
+// being put on another list. A model that is turned off keeps its own reason.
+#[test]
+fn a_model_that_is_sent_nothing_says_why() {
+    for model in &SOUNDCORE_MODELS {
+        let listed = MODEL_SENDS.iter().any(|m| m.model == model.id);
+        assert_eq!(nothing_sent(model).is_none(), listed, "{}", model.name);
+        assert!(listed || Request::GetState.frame(model).is_err());
+    }
+    let pro = SOUNDCORE_MODELS.get(1).unwrap();
+    assert_eq!(nothing_sent(pro), model_off(pro));
+    let new = SoundcoreModel {
+        id: SoundcoreModelId::A20i,
+        ..*SOUNDCORE_MODELS.first().unwrap()
+    };
+    assert_eq!(
+        nothing_sent(&new),
+        Some(
+            "no published recording shows how this model answers, so this app sends it nothing \
+             and reads nothing from it"
+        )
+    );
+}
+
+// Rule H6: the silence check asks for the host list, so it runs only on a model listed for it.
+#[test]
+fn a_silence_check_needs_the_host_list() {
+    for model in SOUNDCORE_MODELS.iter().filter(|m| m.silence_check) {
+        assert!(check_model(model, 0x0B01).is_ok(), "{}", model.name);
+    }
+}
+
+// Rule H2, per model: a command a model is listed for is one we send at all, is never sent to it on
+// one source, and is listed once.
+#[test]
+fn every_model_entry_has_two_sources() {
+    for (i, m) in MODEL_SENDS.iter().enumerate() {
+        assert!(MODEL_SENDS.iter().skip(i + 1).all(|o| o.model != m.model));
+        let Sends::Only(list) = m.sends else {
+            assert_eq!(m.model, SoundcoreModelId::Liberty4Nc);
+            continue;
+        };
+        for (i, s) in list.iter().enumerate() {
+            let label = format!("{:?} {:#06x}", m.model, s.id);
+            assert!(check(s.id).is_ok(), "{label}");
+            assert!(s.second.agrees_id(s.id) && !s.first.is_empty(), "{label}");
+            assert!(list.iter().skip(i + 1).all(|o| o.id != s.id), "{label}");
         }
     }
 }

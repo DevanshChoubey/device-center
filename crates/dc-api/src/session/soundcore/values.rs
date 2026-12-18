@@ -5,23 +5,27 @@
 //! over every reading (not busy, no reply). No I/O, no clock: the caller says when.
 //!
 //! Rules (owner ruling 4, cross-brand rulings):
-//! - A battery level of 0 is `Error(NotReported)`, never 0%; above the model's maximum it is
-//!   `Error(InvalidValue)`. A level is shown as level times 20 percent (upstream's 0 to 5 scale).
+//! - A battery level of 0 is `Error(NotReported)`, never 0%, unless the model's scale starts at one
+//!   step; above the model's maximum it is `Error(InvalidValue)`. A level is shown as its share of
+//!   the model's steps (upstream: 5 steps of 20 percent), or not at all when the scale is not known.
 //! - Charging comes from the two bytes after the earbud levels: 1 charging, 0 not charging,
-//!   anything else unknown. The case has no charging byte, so it is unknown.
+//!   anything else unknown, as when the state has none. The case has no charging byte, so it is
+//!   unknown.
 //! - A flag byte other than 0 or 1 is `Error(InvalidValue)`, never read as on or off.
 //! - A reply that does not decode is a typed `InvalidValue`, never "not read yet".
 //! - A state of another length than the ported layout is `Unsupported` with the length.
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
+use dc_protocol::soundcore::eq::EqError;
 use dc_protocol::soundcore::messages::{
-    CycleSet, FieldError, RefreshRate, SoundModes, SoundcoreHost, State, VolumeLimit,
+    CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
+    State, VolumeLimit,
 };
-use dc_protocol::soundcore::models::{Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{Body, Feature, Flag, SoundcoreModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
-use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings};
+use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings, battery_gap, gap_of};
 
 /// A reading with this reason.
 fn invalid<T>(what: &'static str, raw: u8) -> Reading<T> {
@@ -55,16 +59,22 @@ fn setting_bool(
     }
 }
 
-/// A battery level of `raw` (0 to `max`) as a reading.
-fn battery(raw: u8, max: u8, charging: Option<bool>, freshness: Freshness) -> Reading<Battery> {
-    if raw == 0 {
+/// A battery level of `raw` as a reading: `raw` and the model's offset make the steps, of `max`.
+fn battery(
+    raw: u8,
+    (offset, max): (u8, u8),
+    charging: Option<bool>,
+    freshness: Freshness,
+) -> Reading<Battery> {
+    let steps = raw.saturating_add(offset);
+    if steps == 0 {
         return Reading::Error(ReadError::NotReported);
     }
-    if raw > max {
+    if steps > max {
         return invalid("battery level", raw);
     }
     // upstream scales a level of 0..=max to a fifth of 100 per step (`batteryMaxLevel`)
-    let percent = u16::from(raw)
+    let percent = u16::from(steps)
         .saturating_mul(100)
         .checked_div(u16::from(max))
         .and_then(|p| u8::try_from(p).ok())
@@ -108,202 +118,382 @@ fn firmware(
     }
 }
 
-/// Whether the firmware has the low battery prompt: 03.81 to 03.99, and 04.81 or newer, on every
-/// earbud that reports one.
-///
-/// derived-doc: the vendor's app 5.0.35, as read by `PairFree` (`docs/soundcore/PROTOCOL.md`, "Liberty
-/// 4 NC (A3947)", 46e760b, read 2026-12-05). A version that is not two numbers is not a match.
-fn has_low_battery_prompt(state: &State) -> bool {
+/// The firmware of the earbuds that are there (`State::earbuds`).
+fn earbuds_firmware(state: &State, freshness: Freshness) -> Reading<String> {
+    use EarbudPresence::{NotConnected, Present, Unknown};
+    let none = Err(FieldError::Empty);
+    match state.earbuds() {
+        (Present, Present) => firmware(&state.firmware_left, &state.firmware_right, freshness),
+        (Present, NotConnected | Unknown { .. }) => {
+            firmware(&state.firmware_left, &none, freshness)
+        }
+        (NotConnected | Unknown { .. }, Present) => {
+            firmware(&none, &state.firmware_right, freshness)
+        }
+        (Unknown { what, raw }, NotConnected | Unknown { .. })
+        | (NotConnected, Unknown { what, raw }) => invalid(what, raw),
+        (NotConnected, NotConnected) => Reading::Error(ReadError::NotReported),
+    }
+}
+
+/// Why the low battery prompt is not shown: the model's row does not say which firmware has it.
+pub(super) const PROMPT_FIRMWARE_UNKNOWN: &str =
+    "it is not known which firmware of this model has this setting";
+
+/// Why the low battery prompt is not shown: the firmware is not one that has it.
+pub(super) const NO_PROMPT: &str = "this firmware has no low battery prompt setting";
+
+/// Why the low battery prompt is not shown, if it is not: the model's row does not say which
+/// firmware has it, or an earbud reports a version outside the row's ranges
+/// (`SoundcoreModel::low_battery_firmware`). A version that is not two numbers is in no range.
+fn no_low_battery_prompt(state: &State, model: &SoundcoreModel) -> Option<&'static str> {
+    let Some(ranges) = model.low_battery_firmware else {
+        return Some(PROMPT_FIRMWARE_UNKNOWN);
+    };
     let mut versions = [&state.firmware_left, &state.firmware_right]
         .into_iter()
         .filter_map(|v| v.as_deref().ok())
         .peekable();
-    versions.peek().is_some()
+    let present = versions.peek().is_some()
         && versions.all(|text| {
-            let parts = text.split_once('.');
-            parts
+            text.split_once('.')
                 .and_then(|(major, minor)| {
                     Some((major.parse::<u8>().ok()?, minor.parse::<u8>().ok()?))
                 })
-                .is_some_and(|v| ((3, 81)..=(3, 99)).contains(&v) || v >= (4, 81))
-        })
+                .is_some_and(|v| {
+                    ranges
+                        .iter()
+                        .any(|(first, last)| (*first..=*last).contains(&v))
+                })
+        });
+    (!present).then_some(NO_PROMPT)
 }
 
-/// The highest manual noise-cancelling level the earbuds report (`configureWindow.js:171` offers
-/// 1 to 5; a reported 0 is carried back as it is, see `SoundModes::encode`).
-const MAX_LEVEL: u8 = 5;
-
-/// Applies a sound modes field, from the state or from a `06 01` push.
+/// Applies a sound modes field, from the state or from a `06 01` push. A field the model's format does
+/// not have keeps the reason its reading has.
 ///
-/// A manual level above 5 and a wind noise or environment detection byte other than 0 or 1 are
-/// typed `InvalidValue`, never shown. The adaptive level has no range upstream beyond its
-/// nibble, so it is shown as reported.
+/// A manual level above the model's highest and a wind noise or environment detection byte with no
+/// known meaning are typed `InvalidValue`, never shown. The adaptive level has no range upstream
+/// beyond its nibble, so it is shown as reported.
 pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, freshness: Freshness) {
     let Some(readings) = s.soundcore.as_mut() else {
         return;
     };
-    let [_, _, _, _, wind, environment, _] = modes.raw;
     observe(&mut readings.ambient, modes.ambient, freshness);
-    observe(&mut readings.nc_mode, modes.nc_mode, freshness);
-    if modes.manual_level > MAX_LEVEL {
-        readings.manual_level = Reading::Error(ReadError::InvalidValue {
-            what: "noise cancelling level",
-            raw: u32::from(modes.manual_level),
-        });
-    } else {
-        observe(&mut readings.manual_level, modes.manual_level, freshness);
+    if let Some(mode) = modes.nc_mode {
+        observe(&mut readings.nc_mode, mode, freshness);
     }
-    observe(
-        &mut readings.adaptive_level,
-        modes.adaptive_level,
-        freshness,
-    );
-    observe(&mut readings.transparency, modes.transparency, freshness);
-    observe(&mut readings.transport, modes.transport, freshness);
-    setting_bool(&mut readings.wind_noise, wind, "wind noise", freshness);
-    setting_bool(
-        &mut readings.environment_detection,
-        environment,
-        "environment detection",
-        freshness,
-    );
+    match (modes.manual_level, modes.format.manual) {
+        (Some(level), Some((_, (_, max)))) if level > max => {
+            readings.manual_level = invalid("noise cancelling level", level);
+        }
+        (Some(level), _) => observe(&mut readings.manual_level, level, freshness),
+        (None, _) => {}
+    }
+    if let Some(level) = modes.adaptive_level {
+        observe(&mut readings.adaptive_level, level, freshness);
+    }
+    if let Some(transparency) = modes.transparency {
+        observe(&mut readings.transparency, transparency, freshness);
+    }
+    if let Some(transport) = modes.transport {
+        observe(&mut readings.transport, transport, freshness);
+    }
+    if let Some(wind) = modes.wind_byte() {
+        setting_bool(&mut readings.wind_noise, wind, "wind noise", freshness);
+    }
+    if let Some(environment) = modes.environment_byte() {
+        setting_bool(
+            &mut readings.environment_detection,
+            environment,
+            "environment detection",
+            freshness,
+        );
+    }
 }
 
 /// Applies the one-byte settings of a state.
-fn apply_flags(readings: &mut SoundcoreReadings, state: &State, freshness: Freshness) {
-    let prompt = has_low_battery_prompt(state);
-    for (flag, raw) in state.flags {
+fn apply_flags(
+    readings: &mut SoundcoreReadings,
+    model: &SoundcoreModel,
+    state: &State,
+    freshness: Freshness,
+) {
+    let no_prompt = no_low_battery_prompt(state, model);
+    for &(flag, raw) in &state.flags {
         if let Some(slot) = readings.flags.iter_mut().find(|r| r.flag == flag) {
-            if flag == Flag::LowBatteryPrompt && !prompt {
-                slot.reading = Reading::Unsupported {
-                    reason: "this firmware has no low battery prompt setting".to_owned(),
-                };
-                continue;
+            match no_prompt {
+                Some(reason) if flag == Flag::LowBatteryPrompt => slot.reading = gap_of(reason),
+                Some(_) | None => setting_bool(&mut slot.reading, raw, "setting", freshness),
             }
-            setting_bool(&mut slot.reading, raw, "setting", freshness);
         }
     }
 }
 
-/// Applies a decoded state.
+/// A switch byte as a plain reading.
+fn plain_switch(raw: u8, what: &'static str, freshness: Freshness) -> Reading<bool> {
+    match switch(raw, what) {
+        Ok(on) => Reading::Value {
+            value: on,
+            freshness,
+        },
+        Err(error) => Reading::Error(error),
+    }
+}
+
+/// The battery of each part the model has (headphones have their one level where earbuds have the
+/// left one): an earbud that is not there, and a level with no known
+/// scale, say so.
+fn batteries(
+    model: &SoundcoreModel,
+    state: &State,
+    freshness: Freshness,
+) -> Vec<PartReading<Battery>> {
+    let (left, right) = state.earbuds();
+    let scale = |max| (model.battery_offset, max);
+    let earbud = |part, presence, level, charge: Option<u8>| PartReading {
+        part,
+        reading: match presence {
+            EarbudPresence::Present => match battery_gap(model, part) {
+                Some(reason) => gap_of(reason),
+                None => battery(
+                    level,
+                    scale(model.battery_max),
+                    charge.and_then(charging),
+                    freshness,
+                ),
+            },
+            EarbudPresence::NotConnected => Reading::Error(ReadError::NotReported),
+            EarbudPresence::Unknown { what, raw } => invalid(what, raw),
+        },
+    };
+    let first = match model.body {
+        Body::Earbuds => Part::Left,
+        Body::Headband => Part::Single,
+    };
+    let mut parts = vec![earbud(first, left, state.left, state.left_charging)];
+    parts.extend(
+        state
+            .right
+            .map(|level| earbud(Part::Right, right, level, state.right_charging)),
+    );
+    let case = match state.case {
+        Some(case) if model.layout.case_battery_none == Some(case) => {
+            Some(Reading::Error(ReadError::NotReported))
+        }
+        Some(case) => Some(battery(
+            case,
+            scale(model.case_battery_max),
+            None,
+            freshness,
+        )),
+        None => battery_gap(model, Part::Case).map(gap_of),
+    };
+    parts.extend(case.map(|reading| PartReading {
+        part: Part::Case,
+        reading,
+    }));
+    parts
+}
+
+/// The half of the cycle byte that applies now, in the low bits. On a model with a set for one
+/// earbud and a set for two, the link flag decides; a flag with no known meaning decides nothing.
+fn cycle_half(raw: u8, model: &SoundcoreModel, state: &State) -> Result<u8, ReadError> {
+    match state.earbud_link {
+        Some((_, connected)) if model.layout.cycle_by_link => {
+            switch(connected, "earbud connection").map(|both| if both { raw } else { raw >> 4 })
+        }
+        Some(_) | None => Ok(raw),
+    }
+}
+
+/// Applies a decoded state. A value the model's layout does not have keeps the reading the
+/// model's table gave it (`Unsupported`).
 pub(super) fn apply_state(
     s: &mut DeviceSnapshot,
     model: &SoundcoreModel,
     state: &State,
     freshness: Freshness,
 ) {
-    s.battery = vec![
-        PartReading {
-            part: Part::Left,
-            reading: battery(
-                state.left,
-                model.battery_max,
-                charging(state.left_charging),
-                freshness,
-            ),
-        },
-        PartReading {
-            part: Part::Right,
-            reading: battery(
-                state.right,
-                model.battery_max,
-                charging(state.right_charging),
-                freshness,
-            ),
-        },
-        PartReading {
-            part: Part::Case,
-            reading: battery(state.case, model.case_battery_max, None, freshness),
-        },
-    ];
-    s.firmware = firmware(&state.firmware_left, &state.firmware_right, freshness);
-    apply_sound_modes(s, &state.sound_modes, freshness);
+    s.battery = batteries(model, state, freshness);
+    if model.unported(Feature::Firmware).is_none() {
+        s.firmware = earbuds_firmware(state, freshness);
+    }
+    if let Some(modes) = &state.sound_modes {
+        apply_sound_modes(s, modes, freshness);
+    }
     let Some(readings) = s.soundcore.as_mut() else {
         return;
     };
-    match state.equalizer.state() {
-        Ok(eq) => observe(&mut readings.equalizer, eq, freshness),
-        Err(_) => readings.equalizer = invalid("equalizer", 0),
-    }
-    apply_flags(readings, state, freshness);
-    for (button, gesture) in state.gestures {
-        if let Some(slot) = readings.gestures.iter_mut().find(|r| r.button == button) {
-            observe(&mut slot.reading, gesture, freshness);
+    if let Some(block) = &state.equalizer {
+        match block.state() {
+            Ok(eq) => observe(&mut readings.equalizer, eq, freshness),
+            Err(EqError::HearIdSwitch(raw)) => readings.equalizer = invalid("HearID", raw),
+            Err(EqError::NoChannel | EqError::OutOfRange | EqError::Unknown) => {
+                readings.equalizer = invalid("equalizer", 0);
+            }
         }
     }
-    observe(
-        &mut readings.cycle,
-        CycleSet::from_byte(state.cycle),
-        freshness,
-    );
-    observe(
-        &mut readings.auto_power_off,
-        state.auto_power_off,
-        freshness,
-    );
-    let (enabled, db, refresh) = state.volume_limit;
-    readings.volume_limit = match switch(enabled, "volume limit") {
-        Ok(enabled) => Reading::Value {
-            value: VolumeLimit {
-                enabled,
-                db,
-                refresh: RefreshRate::from_wire(refresh),
-            },
-            freshness,
-        },
-        Err(error) => Reading::Error(error),
+    apply_flags(readings, model, state, freshness);
+    // on a model with an action for one earbud and one for two, the link flag decides which applies
+    let link = match (state.earbud_link, model.layout.buttons) {
+        (Some((_, connected)), Some((_, format))) if format.by_link => {
+            switch(connected, "earbud connection").map(drop)
+        }
+        (Some(_) | None, _) => Ok(()),
     };
-    if model.dual_connection {
-        readings.multipoint = match switch(state.dual_enabled, "multipoint") {
-            Ok(on) => Reading::Value {
-                value: on,
+    for (button, gesture) in &state.gestures {
+        if let Some(slot) = readings.gestures.iter_mut().find(|r| r.button == *button) {
+            match &link {
+                Ok(()) => observe(&mut slot.reading, *gesture, freshness),
+                Err(error) => slot.reading = Reading::Error(error.clone()),
+            }
+        }
+    }
+    if let Some(raw) = state.cycle {
+        match cycle_half(raw, model, state) {
+            Ok(half) => observe(&mut readings.cycle, CycleSet::from_byte(half), freshness),
+            Err(error) => readings.cycle = Reading::Error(error),
+        }
+    }
+    if let Some(auto_power_off) = state.auto_power_off {
+        observe(&mut readings.auto_power_off, auto_power_off, freshness);
+    }
+    if let Some((enabled, db, refresh)) = state.volume_limit {
+        readings.volume_limit = match switch(enabled, "volume limit") {
+            Ok(enabled) => Reading::Value {
+                value: VolumeLimit {
+                    enabled,
+                    db,
+                    refresh: RefreshRate::from_wire(refresh),
+                },
                 freshness,
             },
             Err(error) => Reading::Error(error),
         };
     }
+    if model.dual_connection
+        && let Some(dual) = state.dual_enabled
+    {
+        readings.multipoint = plain_switch(dual, "multipoint", freshness);
+    }
+    if let Some(ldac) = state.ldac {
+        readings.ldac = plain_switch(ldac, "LDAC", freshness);
+    }
 }
 
-fn gap_of<T>(reason: &str) -> Reading<T> {
-    Reading::Unsupported {
-        reason: reason.to_owned(),
+/// Runs `v` over the sound mode readings this format fills.
+fn visit_sound_modes(r: &mut SoundcoreReadings, format: &ModesFormat, v: &mut impl Visitor) {
+    v.reading(&mut r.ambient);
+    if format.nc_mode.is_some() {
+        v.reading(&mut r.nc_mode);
+    }
+    if format.manual.is_some() {
+        v.reading(&mut r.manual_level);
+    }
+    if format.adaptive.is_some() {
+        v.reading(&mut r.adaptive_level);
+    }
+    if format.transparency.is_some() {
+        v.reading(&mut r.transparency);
+    }
+    if format.transport.is_some() {
+        v.reading(&mut r.transport);
+    }
+    if format.wind.is_some() {
+        v.reading(&mut r.wind_noise);
+    }
+    if format.environment.is_some() {
+        v.reading(&mut r.environment_detection);
+    }
+}
+
+/// Runs `v` over every reading a state of this model fills. A reading the model does not have, or
+/// whose format is not ported, is not visited: it keeps its own reason.
+fn visit_state(s: &mut DeviceSnapshot, model: &SoundcoreModel, v: &mut impl Visitor) {
+    let l = &model.layout;
+    for part in &mut s.battery {
+        if battery_gap(model, part.part).is_none() {
+            v.reading(&mut part.reading);
+        }
+    }
+    if model.unported(Feature::Firmware).is_none() {
+        v.reading(&mut s.firmware);
+    }
+    let Some(r) = s.soundcore.as_mut() else {
+        return;
+    };
+    if let Some((_, format)) = l.sound_modes {
+        visit_sound_modes(r, format, v);
+    }
+    if l.equalizer.is_some() {
+        v.reading(&mut r.equalizer);
+    }
+    if l.buttons.is_some() {
+        for g in &mut r.gestures {
+            v.reading(&mut g.reading);
+        }
+    }
+    if l.ambient_cycle.is_some() {
+        v.reading(&mut r.cycle);
+    }
+    for f in &mut r.flags {
+        v.reading(&mut f.reading);
+    }
+    if l.auto_power_off.is_some() {
+        v.reading(&mut r.auto_power_off);
+    }
+    if l.limit_volume.is_some() {
+        v.reading(&mut r.volume_limit);
+    }
+    if model.dual_connection && l.dual_enabled.is_some() {
+        v.reading(&mut r.multipoint);
+    }
+    if l.ldac.is_some() {
+        v.reading(&mut r.ldac);
+    }
+}
+
+/// Every reading becomes `Unsupported` with this reason.
+struct Gap(String);
+
+impl Visitor for Gap {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        *reading = gap_of(&self.0);
+    }
+}
+
+/// Every reading becomes `InvalidValue` with this name and raw value.
+struct Invalid(&'static str, u8);
+
+impl Visitor for Invalid {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        *reading = invalid(self.0, self.1);
     }
 }
 
 /// A state whose layout is not ported: nothing in it can be read.
 pub(super) fn apply_layout_not_ported(s: &mut DeviceSnapshot, model: &SoundcoreModel, len: usize) {
-    let reason = format!(
-        "this firmware's status layout is not ported ({len} bytes, expected {})",
-        model.layout.body_len
-    );
-    for part in &mut s.battery {
-        part.reading = gap_of(&reason);
-    }
-    s.firmware = gap_of(&reason);
-    let Some(r) = s.soundcore.as_mut() else {
-        return;
+    let layout = &model.layout;
+    let expected = std::iter::once(&layout.body_len)
+        .chain(layout.other_lens)
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let reason = if len == layout.body_len || layout.other_lens.contains(&len) {
+        format!("this firmware's status layout is not ported (arranged differently, {len} bytes)")
+    } else {
+        format!("this firmware's status layout is not ported ({len} bytes, expected {expected})")
     };
-    r.ambient = gap_of(&reason);
-    r.nc_mode = gap_of(&reason);
-    r.manual_level = gap_of(&reason);
-    r.adaptive_level = gap_of(&reason);
-    r.transparency = gap_of(&reason);
-    r.transport = gap_of(&reason);
-    r.wind_noise = gap_of(&reason);
-    r.environment_detection = gap_of(&reason);
-    r.equalizer = gap_of(&reason);
-    for g in &mut r.gestures {
-        g.reading = gap_of(&reason);
-    }
-    r.cycle = gap_of(&reason);
-    for f in &mut r.flags {
-        f.reading = gap_of(&reason);
-    }
-    r.auto_power_off = gap_of(&reason);
-    r.volume_limit = gap_of(&reason);
-    if model.dual_connection {
-        r.multipoint = gap_of(&reason);
-    }
+    visit_state(s, model, &mut Gap(reason));
+}
+
+/// Why nothing is read from a state that names another model. A refused write gives the same reason.
+pub(super) const ANOTHER_MODEL: &str = "this device reports another model number than its Bluetooth service, so this app does not read or change it";
+
+/// A state that names another model than the one the device was recognised as: nothing in it is shown.
+pub(super) fn apply_another_model(s: &mut DeviceSnapshot, model: &SoundcoreModel) {
+    visit_state(s, model, &mut Gap(ANOTHER_MODEL.to_owned()));
 }
 
 /// Applies the LDAC reply.
@@ -314,13 +504,7 @@ pub(super) fn apply_ldac(s: &mut DeviceSnapshot, raw: u8, freshness: Freshness) 
     if matches!(r.ldac, Reading::Unsupported { .. }) {
         return;
     }
-    r.ldac = match switch(raw, "LDAC") {
-        Ok(on) => Reading::Value {
-            value: on,
-            freshness,
-        },
-        Err(error) => Reading::Error(error),
-    };
+    r.ldac = plain_switch(raw, "LDAC", freshness);
 }
 
 /// Publishes an assembled host list.
@@ -393,8 +577,12 @@ pub(super) fn apply_hosts_no_reply(s: &mut DeviceSnapshot) {
 
 /// A reply that did not decode: the reading says so, with the command's low byte as the raw
 /// value (nothing from the payload).
-pub(super) fn apply_undecodable(s: &mut DeviceSnapshot, command: u16) {
+pub(super) fn apply_undecodable(s: &mut DeviceSnapshot, model: &SoundcoreModel, command: u16) {
     let raw = u8::try_from(command & 0xFF).unwrap_or(0);
+    if command == 0x0101 {
+        visit_state(s, model, &mut Invalid("status reply", raw));
+        return;
+    }
     let Some(r) = s.soundcore.as_mut() else {
         return;
     };
@@ -402,40 +590,8 @@ pub(super) fn apply_undecodable(s: &mut DeviceSnapshot, command: u16) {
         0x017F => r.ldac = invalid("LDAC reply", raw),
         0x0B01 => r.hosts = invalid("host list reply", raw),
         0x0601 => {
-            r.ambient = invalid("sound modes push", raw);
-            r.nc_mode = invalid("sound modes push", raw);
-            r.manual_level = invalid("sound modes push", raw);
-            r.adaptive_level = invalid("sound modes push", raw);
-            r.transparency = invalid("sound modes push", raw);
-            r.transport = invalid("sound modes push", raw);
-            r.wind_noise = invalid("sound modes push", raw);
-            r.environment_detection = invalid("sound modes push", raw);
-        }
-        0x0101 => {
-            for part in &mut s.battery {
-                part.reading = invalid("status reply", raw);
-            }
-            s.firmware = invalid("status reply", raw);
-            r.ambient = invalid("status reply", raw);
-            r.nc_mode = invalid("status reply", raw);
-            r.manual_level = invalid("status reply", raw);
-            r.adaptive_level = invalid("status reply", raw);
-            r.transparency = invalid("status reply", raw);
-            r.transport = invalid("status reply", raw);
-            r.wind_noise = invalid("status reply", raw);
-            r.environment_detection = invalid("status reply", raw);
-            r.equalizer = invalid("status reply", raw);
-            for g in &mut r.gestures {
-                g.reading = invalid("status reply", raw);
-            }
-            r.cycle = invalid("status reply", raw);
-            for f in &mut r.flags {
-                f.reading = invalid("status reply", raw);
-            }
-            r.auto_power_off = invalid("status reply", raw);
-            r.volume_limit = invalid("status reply", raw);
-            if matches!(r.multipoint, Reading::Value { .. } | Reading::Error(_)) {
-                r.multipoint = invalid("status reply", raw);
+            if let Some((_, format)) = model.layout.sound_modes {
+                visit_sound_modes(r, format, &mut Invalid("sound modes push", raw));
             }
         }
         _ => {}
@@ -466,6 +622,7 @@ fn visit_soundcore(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
         ambient,
         nc_mode,
         manual_level,
+        manual_level_max: _,
         adaptive_level,
         transparency,
         transport,

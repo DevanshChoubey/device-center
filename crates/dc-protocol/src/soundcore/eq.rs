@@ -12,6 +12,10 @@
 //! computes in `f64`, which differs from the exact value by one in a DRC byte at an exact `.5`
 //! tie (plan call 6, `docs/upstream-sync.md`).
 
+mod shown;
+
+pub use shown::{EqFormat, EqLayout, Equalizer, HearIdAt};
+
 use std::fmt;
 
 use thiserror::Error;
@@ -47,6 +51,9 @@ pub enum EqError {
     /// A band is outside the model's range.
     #[error("an equalizer band is outside the allowed range")]
     OutOfRange,
+    /// The byte that says whether `HearID` is on is neither 0 nor 1, so what plays is not known.
+    #[error("the byte that says whether HearID is on has an unknown value ({0})")]
+    HearIdSwitch(u8),
     /// The preset is not one of the known presets (upstream falls back to preset 0).
     #[error("the equalizer preset is not one this app knows")]
     Unknown,
@@ -241,8 +248,8 @@ pub enum EqState {
     HearId {
         /// Which curve.
         kind: HearIdKind,
-        /// The favourite genre byte.
-        genre: u8,
+        /// The favourite genre byte, on a model that has one.
+        genre: Option<u8>,
     },
 }
 
@@ -324,7 +331,7 @@ impl EqBlock {
         if self.hear_enabled {
             return Ok(EqState::HearId {
                 kind: HearIdKind::from_byte(self.hear_type),
-                genre: self.music,
+                genre: Some(self.music),
             });
         }
         if self.preset_id != PRESET_CUSTOM {
@@ -346,6 +353,37 @@ pub enum EqChange {
     Preset(EqPreset),
     /// Set the eight bands, in whole dB, each within the model's range.
     Custom([i8; EDITABLE]),
+}
+
+impl EqChange {
+    /// The eight bands in tenths of dB.
+    fn tenths(self) -> Result<[i16; EDITABLE], EqError> {
+        match self {
+            Self::Preset(preset) => preset.bands_tenths().ok_or(EqError::Unknown),
+            Self::Custom(bands) => {
+                let mut tenths = [0i16; EDITABLE];
+                for (slot, db) in tenths.iter_mut().zip(bands.iter()) {
+                    if db.unsigned_abs() > RANGE_DB {
+                        return Err(EqError::OutOfRange);
+                    }
+                    *slot = i16::from(*db).saturating_mul(10);
+                }
+                Ok(tenths)
+            }
+        }
+    }
+
+    /// What the device reports once it has this change.
+    ///
+    /// # Errors
+    /// [`EqError::Unknown`] for an unknown preset, [`EqError::OutOfRange`] for a band outside -6..=6 dB.
+    pub fn state(self) -> Result<EqState, EqError> {
+        let tenths = self.tenths()?;
+        Ok(match self {
+            Self::Preset(preset) => EqState::Preset(preset),
+            Self::Custom(_) => EqState::Custom(tenths),
+        })
+    }
 }
 
 /// Replaces the editable bands of a channel with `tenths`; the two bands past them stay as the
@@ -374,18 +412,10 @@ pub fn apply(block: &EqBlock, change: EqChange) -> Result<EqBlock, EqError> {
     if block.first_channel().is_none() {
         return Err(EqError::NoChannel);
     }
-    let (preset_id, tenths) = match change {
-        EqChange::Preset(preset) => (preset.id(), preset.bands_tenths().ok_or(EqError::Unknown)?),
-        EqChange::Custom(bands) => {
-            let mut tenths = [0i16; EDITABLE];
-            for (slot, db) in tenths.iter_mut().zip(bands.iter()) {
-                if db.unsigned_abs() > RANGE_DB {
-                    return Err(EqError::OutOfRange);
-                }
-                *slot = i16::from(*db).saturating_mul(10);
-            }
-            (PRESET_CUSTOM, tenths)
-        }
+    let tenths = change.tenths()?;
+    let preset_id = match change {
+        EqChange::Preset(preset) => preset.id(),
+        EqChange::Custom(_) => PRESET_CUSTOM,
     };
     let mut next = block.clone();
     next.hear_enabled = false;

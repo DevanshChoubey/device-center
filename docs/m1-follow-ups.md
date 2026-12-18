@@ -252,6 +252,9 @@ models stay Untested.
   app, then turn them on.
 - Soundcore screens in the app (mock first, screen later): the app lists the device and says
   settings are in `dcx` (docs/m2-mock-gaps.md, G101).
+- Switches that recordings change and this app does not read yet: gaming mode on the P30i / R50i NC (`01 87`) and
+  surround sound on the Space A40 (`02 86`).
+- The list of services of the nine models that may never be recognised (`docs/soundcore-id-audit.md`).
 - Windows and macOS transport (neither has a Bluetooth backend yet).
 - A battery level of 0 shows "not reported" until a capture shows what a bud in its case reports.
 - A fuzz target for `soundcore::messages::decode` (the host list walk and the state offsets) and

@@ -151,7 +151,7 @@ fn hear_id_is_shown_and_turned_off_by_a_change() {
         b.state(),
         Ok(EqState::HearId {
             kind: HearIdKind::Genre,
-            genre: 7
+            genre: Some(7)
         })
     );
     let next = apply(&b, EqChange::Preset(EqPreset::Flat)).expect("applies");

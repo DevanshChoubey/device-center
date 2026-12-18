@@ -1,0 +1,11 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Space One Pro (A3062)
+# firmware: 03.37
+# os: not stated
+# date: not stated (OpenSCQ30 issue 194)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3062.rs#L89-L103, read 2026-12-18
+# What this is: a state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests: direction (< from the
+#   headphones), command, body. No write to this model has been published.
+# Changed: the serial number (bytes 7 to 22) is fictional. The HearID block (bytes 37 to 64) has no hearing test and no
+#   time in the source, and byte 36 is ff there.
+< 0101 04 ff 30 33 2e 33 37 33 30 36 32 46 49 43 54 49 4f 4e 30 30 30 30 31 05 00 5a 8c a0 a0 96 8c 78 64 78 00 1e ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 00 00 04 04 07 03 01 50 01 01 00 05 31 01 01 00 01 01 01 00 5a 00 00 01 00 00 00 00 00 00 00 00

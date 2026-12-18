@@ -1,0 +1,347 @@
+//! What the vendor's app sent to three models, and that this app builds the same bytes from what the device
+//! reported before.
+
+use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
+use super::super::frame::Frame;
+use super::super::guard::{MODE_FIELDS, Refusal};
+use super::super::messages::{
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, Request,
+    SoundModes, SoundcoreAutoPowerOff,
+};
+use super::super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
+use super::frames_of;
+use super::states::{model_of, state};
+
+const A3936: &str = include_str!("a3936_06.43.txt");
+const A3959: &str = include_str!("a3959_01.65.txt");
+const A3004: &str = include_str!("a3004_05.08_app.txt");
+
+fn row(suffix: u128) -> &'static SoundcoreModel {
+    model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7b_0000 | suffix).expect("recognised")
+}
+
+/// Every frame of a capture in its order: whether the app sent it, and the frame.
+fn in_order(capture: &str) -> Vec<(bool, Frame)> {
+    capture
+        .lines()
+        .filter(|line| line.starts_with(['>', '<']))
+        .map(|line| {
+            let sent = line.starts_with('>');
+            let dir = if sent { ">" } else { "<" };
+            (sent, frames_of(line, dir).remove(0))
+        })
+        .collect()
+}
+
+fn sent(capture: &str, command: u16) -> Vec<Vec<u8>> {
+    frames_of(capture, ">")
+        .into_iter()
+        .filter(|f| f.command == command)
+        .map(|f| f.body)
+        .collect()
+}
+
+fn built(model: &SoundcoreModel, request: &Request) -> (u16, Vec<u8>) {
+    let frame = request.build(model).unwrap();
+    (frame.command, frame.body)
+}
+
+// observed, second hand: the captures named in the constants. Each write is built as this app does it: the block the device
+// last reported, with the fields that the app changed. The wind noise byte of the Q20i (8d) goes back as 01.
+#[test]
+fn noise_control_writes_are_built_the_same() {
+    for (suffix, capture, count) in [(0x3936, A3936, 7), (0x3959, A3959, 25), (0x3004, A3004, 3)] {
+        let model = row(suffix);
+        let (_, format) = model.layout.sound_modes.unwrap();
+        let mut last = state(model, capture).sound_modes.unwrap();
+        let mut seen = 0;
+        for (sent, frame) in in_order(capture) {
+            match (sent, frame.command) {
+                (false, 0x0601) => last = SoundModes::decode(&frame.body, format).unwrap(),
+                (true, 0x0681) => {
+                    let wanted = SoundModes::decode(&frame.body, format).unwrap();
+                    let mut next = SoundModes {
+                        raw: last.raw,
+                        ..wanted
+                    };
+                    // the level that adaptive noise cancelling has is the device's
+                    next.adaptive_level = last.adaptive_level;
+                    let request = Request::SetSoundModes(next);
+                    assert_eq!(
+                        built(model, &request),
+                        (0x0681, frame.body),
+                        "{}",
+                        model.name
+                    );
+                    last = wanted;
+                    seen += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(seen, count, "{}", model.name);
+    }
+}
+
+// observed, second hand: the same captures. The fields that differ between the recorded noise control writes, which is the second source of
+// each entry. The adaptive level of the P30i differs too (15 and 51), and this app has no setting for it.
+#[test]
+fn the_guard_lists_only_noise_control_fields_a_recording_changes() {
+    use ModeField as F;
+    let p30i = [
+        F::Ambient,
+        F::NcMode,
+        F::ManualLevel,
+        F::AdaptiveLevel,
+        F::Transport,
+        F::WindNoise,
+    ];
+    for (code, capture, expected) in [
+        (0x3936, A3936, &[F::Ambient][..]),
+        (0x3959, A3959, &p30i[..]),
+        (0x3004, A3004, &[F::Ambient][..]),
+    ] {
+        let model = row(code);
+        let (_, format) = model.layout.sound_modes.unwrap();
+        let writes = sent(capture, 0x0681);
+        let first = SoundModes::decode(&writes[0], format).unwrap();
+        let mut differ = Vec::new();
+        for body in &writes {
+            let next = SoundModes::decode(body, format).unwrap();
+            differ.extend(
+                SoundModes {
+                    raw: first.raw,
+                    ..next
+                }
+                .changed(),
+            );
+        }
+        differ.sort_by_key(|field| MODE_FIELD_NAMES.iter().position(|name| name == field));
+        differ.dedup();
+        assert_eq!(differ, expected, "{}", model.name);
+        let listed = MODE_FIELDS.iter().find(|m| m.model == model.id).unwrap();
+        assert!(
+            listed.fields.iter().all(|f| differ.contains(&f.field)),
+            "{}",
+            model.name
+        );
+    }
+}
+
+// observed, second hand: both states of the P30i have ff in byte 5, and every write of the vendor's app has 00. No recording has another value, so
+// our rule: any other value goes back as it was reported.
+#[test]
+fn only_the_recorded_value_of_a_carried_byte_is_changed() {
+    let (_, format) = row(0x3959).layout.sound_modes.unwrap();
+    for (reported, written) in [
+        (0xff, 0),
+        (0, 0),
+        (1, 1),
+        (2, 2),
+        (0x0a, 0x0a),
+        (0x80, 0x80),
+        (0xfe, 0xfe),
+    ] {
+        let block = [0, 0x55, 0, 0, 1, reported, 1];
+        let next = SoundModes {
+            ambient: AmbientMode::Normal,
+            ..SoundModes::decode(&block, format).unwrap()
+        };
+        let body = Request::SetSoundModes(next)
+            .frame(row(0x3959))
+            .unwrap()
+            .body;
+        assert_eq!(body, [2, 0x55, 0, 0, 1, written, 1], "{reported:#04x}");
+    }
+}
+
+// observed, second hand: the same captures. The high half of the action byte is the one of the state: it is kept.
+#[test]
+fn touch_control_writes_are_built_the_same() {
+    for (suffix, capture, count) in [(0x3936, A3936, 2), (0x3959, A3959, 24)] {
+        let model = row(suffix);
+        let gestures = state(model, capture).gestures;
+        let writes = sent(capture, 0x0481);
+        assert_eq!(writes.len(), count, "{}", model.name);
+        for body in writes {
+            let [side, press, raw] = body[..] else {
+                panic!("{body:?}");
+            };
+            let (button, reported) = gestures
+                .iter()
+                .find(|(b, _)| (b.side.wire(), b.press.wire()) == (side, press))
+                .unwrap();
+            let request = Request::SetGesture {
+                button: *button,
+                action: GestureAction::from_byte(raw & 0x0F),
+                current_raw: reported.raw,
+            };
+            assert_eq!(built(model, &request), (0x0481, body), "{}", model.name);
+        }
+    }
+}
+
+/// The preset or the curve a recorded equalizer write sets.
+fn check_equalizer(model: &SoundcoreModel, format: &EqFormat, body: &[u8]) -> Option<EqPreset> {
+    let id = u16::from_le_bytes([body[0], body[1]]);
+    let channel: Channel = body[2..12].try_into().unwrap();
+    assert_eq!(EqFormat::body(id, &channel), body, "{id:#06x}");
+    let preset = PRESETS.into_iter().find(|p| format.id_of(*p) == Some(id))?;
+    let request = Request::SetEqualizerDrc(EqChange::Preset(preset));
+    assert_eq!(
+        built(model, &request),
+        (0x0283, body.to_vec()),
+        "{preset:?}"
+    );
+    Some(preset)
+}
+
+// observed, second hand: the same captures: every preset of the Q20i, Rock with +4 and +5 dB and Bass Booster as 7e7e
+// among them, and seven of the P30i. The curves the users made have fractions of a dB, which this app does not set.
+#[test]
+fn short_equalizer_writes_are_built_the_same() {
+    for (suffix, capture, format, presets) in [
+        (0x3959, A3959, &EqFormat::ONE_CHANNEL, 7),
+        (0x3004, A3004, &EqFormat::Q20I, 22),
+    ] {
+        let model = row(suffix);
+        let mut seen = Vec::new();
+        for body in sent(capture, 0x0283) {
+            if let Some(preset) = check_equalizer(model, format, &body)
+                && !seen.contains(&preset)
+            {
+                seen.push(preset);
+            }
+        }
+        assert_eq!(seen.len(), presets, "{} {seen:?}", model.name);
+    }
+    let flat = Request::SetEqualizerDrc(EqChange::Custom([0; 8]));
+    assert_eq!(built(row(0x3004), &flat).1, sent(A3004, 0x0283)[0]);
+}
+
+// observed, second hand: the same captures: touch tone and gaming mode of the Space A40, and the rest of the P30i. Its app sends
+// the next index with "off" (00 03); this app does not send "off" to it (guard/lists.rs, `OFF_POWER_OFF`).
+#[test]
+fn the_other_writes_of_these_models_are_built_the_same() {
+    let a40 = row(0x3936);
+    let p30i = row(0x3959);
+    for (model, capture, command) in [
+        (a40, A3936, 0x0183),
+        (a40, A3936, 0x0187),
+        (p30i, A3959, 0x0183),
+        (p30i, A3959, 0x0286),
+    ] {
+        let slot = |f: &&super::super::models::FlagSlot| u16::from_be_bytes(f.command) == command;
+        let flag = model.layout.flags.iter().find(slot).unwrap().flag;
+        let writes = sent(capture, command);
+        assert!(writes.contains(&vec![0]) && writes.contains(&vec![1]));
+        for body in writes {
+            let request = Request::SetFlag(flag, body == [1]);
+            assert_eq!(built(model, &request), (command, body));
+        }
+    }
+    for (minutes, body) in [(10, [1, 0]), (20, [1, 1]), (30, [1, 2])] {
+        assert!(sent(A3959, 0x0186).contains(&body.to_vec()));
+        let request = Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(minutes));
+        assert_eq!(built(p30i, &request).1, body);
+    }
+    let reported = state(p30i, A3959).cycle.unwrap();
+    for body in sent(A3959, 0x0682) {
+        let request = Request::SetCycle {
+            set: CycleSet::from_byte(body[0]),
+            current_raw: reported,
+        };
+        assert_eq!(built(p30i, &request), (0x0682, body));
+    }
+}
+
+// Only OpenSCQ30 has gaming mode as a touch action, so it is shown and not set.
+#[test]
+fn gaming_mode_is_not_set_as_a_touch_action() {
+    let request = Request::SetGesture {
+        button: Button {
+            press: Press::Double,
+            side: Side::Left,
+        },
+        action: GestureAction::GamingMode,
+        current_raw: 0x66,
+    };
+    assert!(request.build(row(0x3936)).is_err());
+    // a Space A40 can have it on a touch (its action 9), so the reason is not that the model lacks it
+    let reason = "only one source shows how to set gaming mode as a touch control, so this app does not set it";
+    assert_eq!(
+        request.frame(row(0x3936)),
+        Err(MessageError::Refused(Refusal::Disabled { reason }))
+    );
+    // no source shows the action on any other model (OpenSCQ30 b9d2bab has it in a3936.rs alone), so there the model lacks it
+    for model in SOUNDCORE_MODELS
+        .iter()
+        .filter(|m| m.name != "Space A40" && m.layout.buttons.is_some())
+    {
+        let what = "gaming mode as a touch control";
+        assert_eq!(
+            request.build(model),
+            Err(MessageError::NotOnModel { what }),
+            "{}",
+            model.name
+        );
+    }
+}
+
+// our rule A1: the host list is read and not set, so what stands in its place does not speak of a setting. The one entry with two
+// sources is the Liberty 4 NC's (BudsLink, c7d169b, and a recording, see `guard::SENT_IDS`).
+#[test]
+fn a_host_list_that_is_not_asked_for_is_not_called_a_setting() {
+    let reason = "this app has no request for the paired devices of this model that two independent sources confirm";
+    assert_eq!(
+        Request::GetHosts.frame(row(0x3936)),
+        Err(MessageError::Refused(Refusal::NotForModel {
+            id: 0x0B01,
+            reason
+        }))
+    );
+}
+
+// observed, second hand: the same captures. A switch that the vendor's app or PairFree's changes on a model is one that the model has:
+// this app changes it, or says why not, and never that the model lacks it (rule A1). The commands are those of the Liberty 4 NC's flags
+// (BudsLink Liberty-4-NC.js, c7d169b) and `01 87`, gaming mode on the other models (OpenSCQ30 a3936 and a3959, b9d2bab).
+#[test]
+fn a_recorded_switch_is_never_called_missing() {
+    const SWITCHES: [(u16, Flag); 9] = [
+        (0x1086, Flag::SoundLeakCompensation),
+        (0x1085, Flag::GamingMode),
+        (0x0187, Flag::GamingMode),
+        (0x0183, Flag::TouchTone),
+        (0x0286, Flag::SurroundSound),
+        (0x0181, Flag::AutoPlayPause),
+        (0x018C, Flag::WearingTone),
+        (0x0486, Flag::TouchLock),
+        (0x1082, Flag::LowBatteryPrompt),
+    ];
+    let mut not_yet = Vec::new();
+    for (code, capture) in [(0x3936, A3936), (0x3959, A3959), (0x3004, A3004)] {
+        let model = row(code);
+        for (command, flag) in SWITCHES {
+            if sent(capture, command).is_empty() {
+                continue;
+            }
+            match Request::SetFlag(flag, true).frame(model) {
+                Ok(frame) => assert_eq!(frame.command, command),
+                Err(MessageError::Refused(Refusal::Disabled { reason })) => {
+                    not_yet.push((code, flag, reason));
+                }
+                // listed for the model, and not for this command (the low battery prompt)
+                Err(MessageError::Refused(Refusal::NotForModel { .. })) => {}
+                Err(other) => panic!("{} {flag:?}: {other}", model.name),
+            }
+        }
+    }
+    let reason = "this app does not read or change this setting on this model yet";
+    assert_eq!(
+        not_yet,
+        [
+            (0x3936, Flag::SurroundSound, reason),
+            (0x3959, Flag::GamingMode, reason)
+        ]
+    );
+}

@@ -15,7 +15,7 @@ use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model
 use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::sennheiser::models::is_sennheiser;
-use dc_protocol::soundcore::guard::model_off;
+use dc_protocol::soundcore::guard::{nothing_sent, read_only};
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_protocol::xiaomi::models::is_xiaomi;
 use dc_transport::PairedDevice;
@@ -239,12 +239,12 @@ impl Kind {
 
     /// The session a supervisor runs for a device of this kind, or `None` when no session can
     /// run (not recognised, not identified yet, a Galaxy layout that is not ported, or a
-    /// Soundcore model that is turned off).
+    /// Soundcore model that is sent nothing).
     pub(super) fn session(self) -> Option<SessionKind> {
         Some(match self {
             Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => return None,
             Self::Galaxy(model, _) if !has_session(model) => return None,
-            Self::Soundcore(model, _) if model_off(model).is_some() => return None,
+            Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -304,7 +304,7 @@ impl Kind {
 
     /// The snapshot of a device of this kind that has no session: model readings, and the link
     /// as the OS reports it (`connected_since` is when it was first seen connected).
-    pub(super) fn snapshot(
+    pub(crate) fn snapshot(
         self,
         id: DeviceId,
         name: Option<String>,
@@ -486,14 +486,20 @@ fn soundcore_listed(
     model: &SoundcoreModel,
     link: LinkState,
 ) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    let mut s = DeviceSnapshot::not_connected(
+        id,
+        name,
+        Some(model.name),
+        Some(crate::soundcore::class(model)),
+    );
     s.brand = Some(Brand::Soundcore);
     soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
-    s.settings = if model_off(model).is_some() {
+    s.settings = if nothing_sent(model).is_some() {
         // Without a session nothing else follows the link.
         s.link = link;
         SettingsSupport::NotSupported
+    } else if read_only(model).is_some() {
+        SettingsSupport::ReadingsOnly
     } else {
         SettingsSupport::CliOnly
     };

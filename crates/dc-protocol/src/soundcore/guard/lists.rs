@@ -1,14 +1,20 @@
 // derived-upstream (the BudsLink names): soundcoreConfig.js `Cmd` :21-32, `CmdDual` :34-40 and `flags` in
 // deviceConfigs/Liberty-4-NC.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources and the
 // denylist are derived-doc: the command table of the vendor's app 3.3.0 as published by PairFree, read 2026-12-05
-// (facts only). See docs/soundcore-id-audit.md.
+// (facts only). The entries in MODEL_SENDS that name a capture (all but the Liberty 4 NC's) are from OpenSCQ30, commit
+// b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, read 2026-12-18 (facts only); the Q20i's capture is from PairFree, commit
+// 46e760b52cf5f172083491f3366afd7da3ee820b. See docs/soundcore-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
-use super::{NeverSentRange, OffFlag, OffModel, OffPreset, SentId};
+use super::{
+    FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, NotBuilt, OffActions, OffFlag,
+    OffModel, OffPowerOff, OffPreset, Sends, SentId,
+};
 use crate::soundcore::eq::EqPreset;
-use crate::soundcore::models::{Flag, SoundcoreModelId};
+use crate::soundcore::messages::{GestureAction, ModeField, SoundcoreAutoPowerOff};
+use crate::soundcore::models::{Flag, Press, SoundcoreModelId};
 use crate::wire::Source;
 
 const fn sent(
@@ -29,6 +35,31 @@ const fn sent(
         },
     }
 }
+
+/// The state request (`01 01`): who sends it to the model, and the committed state it answered.
+const fn state_request(first: &'static str, capture: &'static str) -> ModelSend {
+    ModelSend {
+        id: 0x0101,
+        first,
+        second: Source::Observed { capture },
+    }
+}
+
+/// A set command that a recording of a session with the device has, with the answer. Who sends it first, and the recording.
+const fn recorded(id: u16, first: &'static str, capture: &'static str) -> ModelSend {
+    ModelSend {
+        id,
+        first,
+        second: Source::Observed { capture },
+    }
+}
+
+/// The vendor's app 6.4.0, then `PairFree`, with a Space A40.
+const A3936: &str = "crates/dc-protocol/src/soundcore/captures/a3936_06.43.txt";
+/// The vendor's app with a P30i.
+const A3959: &str = "crates/dc-protocol/src/soundcore/captures/a3959_01.65.txt";
+/// The vendor's app with a Q20i.
+const A3004: &str = "crates/dc-protocol/src/soundcore/captures/a3004_05.08_app.txt";
 
 const fn never(first: u16, last: u16, name: &'static str, what: &'static str) -> NeverSentRange {
     NeverSentRange {
@@ -150,6 +181,202 @@ pub const SENT_IDS: &[SentId] = &[
     ),
 ];
 
+/// Further ids, which only the models that name them in [`MODEL_SENDS`] take: the Liberty 4 NC has other commands for
+/// the same settings. The names are `OpenSCQ30`'s (`common/packet/outbound.rs:43` and
+/// `outbound/set_equalizer_with_drc.rs:22`, b9d2bab), as `BudsLink` has neither.
+pub const OTHER_SENT_IDS: &[SentId] = &[
+    sent(
+        0x0187,
+        "SET_GAMING_MODE_COMMAND",
+        "setDeviceGameModeCallback",
+        0x0187,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L25",
+    ),
+    sent(
+        0x0283,
+        "set_equalizer_with_drc",
+        "setEqDetailsCallback",
+        0x0283,
+        "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L50",
+    ),
+];
+
+/// What each model may be sent, on top of [`SENT_IDS`]. A model that is not here is sent nothing, so
+/// a new row of the model table is silent until its commands are listed with two sources for that
+/// model. Adding a command is a safety decision, as for [`SENT_IDS`]. The Liberty 4 NC may be sent every
+/// id of that list, so an id for other models goes to [`OTHER_SENT_IDS`].
+pub const MODEL_SENDS: &[ModelSends] = &[
+    ModelSends {
+        model: SoundcoreModelId::Liberty4Nc,
+        sends: Sends::EveryListedId,
+    },
+    // The Space A40, the P30i and the Q20i have recordings of the vendor's app, which change settings. The others are read
+    // only: their captures are state replies.
+    ModelSends {
+        model: SoundcoreModelId::SpaceA40,
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3936.rs:32 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3936_05.33.txt",
+            ),
+            recorded(
+                0x0681,
+                "OpenSCQ30 a3936.rs:47 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab. In the recording two frames are from the \
+                 vendor's app and five from PairFree's own app",
+                A3936,
+            ),
+            recorded(
+                0x0481,
+                "OpenSCQ30 a3936.rs:53 and common/packet/outbound/set_button_configuration.rs:19, b9d2bab",
+                A3936,
+            ),
+            recorded(
+                0x0183,
+                "OpenSCQ30 a3936.rs:61 and common/packet/outbound.rs:44, b9d2bab",
+                A3936,
+            ),
+            recorded(
+                0x0187,
+                "OpenSCQ30 a3936.rs:62 and common/packet/outbound.rs:43, b9d2bab. In the recording PairFree's own app sends it, not the vendor's",
+                A3936,
+            ),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::P40i,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3955.rs:27 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3955_01.61.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty3Pro,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3952.rs:36 and common/device.rs:73 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3952_04.96.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::AeroClip,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3388.rs:34 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3388_01.49.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty2Pro,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3909.rs:32 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3909_01.28.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty4,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3953.rs:91 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3953_03.23.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty5,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3957.rs:27 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3957_03.90.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::P30i,
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3959.rs:27 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3959_01.64.txt",
+            ),
+            recorded(
+                0x0681,
+                "OpenSCQ30 a3959.rs:42 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x0481,
+                "OpenSCQ30 a3959.rs:46 and common/packet/outbound/set_button_configuration.rs:19, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x0682,
+                "OpenSCQ30 a3959.rs:47 and common/packet/outbound/set_ambient_sound_mode_cycle.rs, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x0183,
+                "OpenSCQ30 a3959.rs:56 and common/packet/outbound.rs:44, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x0286,
+                "OpenSCQ30 a3959.rs:52 and common/packet/outbound.rs:46, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x0186,
+                "OpenSCQ30 a3959.rs:53 and common/packet/outbound/set_auto_power_off.rs:10, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x0283,
+                "OpenSCQ30 a3959.rs:44 and common/packet/outbound/set_equalizer_with_drc.rs:22, b9d2bab",
+                A3959,
+            ),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::SportX20,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3968.rs:34 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3968_01.65.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeQ30,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3028.rs:21 and common/device.rs:73 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3028_04.33.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Q20i,
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3004.rs:20 and common/device.rs:73 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3004_05.08.txt",
+            ),
+            recorded(
+                0x0681,
+                "OpenSCQ30 a3004.rs:24 and common/packet/outbound/set_sound_modes.rs:9, b9d2bab",
+                A3004,
+            ),
+            recorded(
+                0x0283,
+                "OpenSCQ30 a3004.rs:34 and common/packet/outbound/set_equalizer_with_drc.rs:22, b9d2bab",
+                A3004,
+            ),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::SpaceOnePro,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3062.rs:24 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3062_03.37.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Space2,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 d1402.rs:24 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/d1402_02.59.txt",
+        )]),
+    },
+];
+
 /// Commands that must never be sent. Every one is in the vendor's command table except `0x0189`,
 /// which Gadgetbridge names `CMD_POWER_OFF` (`SoundcoreProtocolImplV1.java`, 87c7c32).
 pub const NEVER_SENT: &[NeverSentRange] = &[
@@ -236,6 +463,68 @@ pub const NEVER_SENT: &[NeverSentRange] = &[
     ),
 ];
 
+/// A field that a recording changes.
+const fn field(field: ModeField, first: &'static str, capture: &'static str) -> FieldSend {
+    FieldSend {
+        field,
+        first,
+        second: Source::Observed { capture },
+    }
+}
+
+/// The noise control fields of the models with `Sends::Only` that two sources have. Not here: for the Space A40 the type, the levels, the
+/// transparency flavour and wind noise, which are `OpenSCQ30`'s alone (the recording carries them unchanged, and `PairFree`'s PROTOCOL.md
+/// section 6 and A3936State.kt say that they follow `OpenSCQ30`); for the Q20i wind noise, which is `PairFree`'s alone (section 12, from the
+/// vendor's app; `OpenSCQ30`'s a3004 has no such field). Adding one is a safety decision, as for [`SENT_IDS`].
+pub const MODE_FIELDS: &[ModeFields] = &[
+    ModeFields {
+        model: SoundcoreModelId::SpaceA40,
+        fields: &[field(
+            ModeField::Ambient,
+            "OpenSCQ30 a3936/structures/sound_modes.rs:21, b9d2bab",
+            A3936,
+        )],
+    },
+    ModeFields {
+        model: SoundcoreModelId::P30i,
+        fields: &[
+            field(
+                ModeField::Ambient,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:22, b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::ManualLevel,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:28, b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::NcMode,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:24, b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::Transport,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:30 (multi_scene_anc), b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::WindNoise,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:36, b9d2bab",
+                A3959,
+            ),
+        ],
+    },
+    ModeFields {
+        model: SoundcoreModelId::Q20i,
+        fields: &[field(
+            ModeField::Ambient,
+            "OpenSCQ30 a3004.rs:24, b9d2bab",
+            A3004,
+        )],
+    },
+];
+
 /// Models that are recognised and sent nothing.
 pub const OFF_MODELS: &[OffModel] = &[OffModel {
     model: SoundcoreModelId::Liberty5Pro,
@@ -245,11 +534,26 @@ pub const OFF_MODELS: &[OffModel] = &[OffModel {
     reason: "this model uses a newer Soundcore protocol that this app does not have yet",
 }];
 
+/// Settings whose command two sources have for the model, and that this app does not build.
+pub const NOT_BUILT: &[NotBuilt] = &[a40_equalizer(0x0283), a40_equalizer(0x0387)];
+
+const fn a40_equalizer(id: u16) -> NotBuilt {
+    NotBuilt {
+        model: SoundcoreModelId::SpaceA40,
+        id,
+        others: "OpenSCQ30 (a3936.rs:49, b9d2bab) and the vendor's app in PairFree's recording (A3936_06.43.txt, 46e760b) write it with 03 87 and 92 \
+                 bytes, which hold the hearing test. This app builds neither that body nor, for this model, 02 83",
+        reason: "this app cannot write the equalizer of this model yet, only show it",
+    }
+}
+
 /// Equalizer presets that are shown but not written.
 pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
     preset: EqPreset::Rock,
+    recorded_for: &[SoundcoreModelId::Q20i],
     others: "the last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and \
-             +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md)",
+             +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md). A recording of the vendor's app with a Q20i has +4 and \
+             +5 dB",
     reason: "sources disagree on this preset's curve, so this app does not set it",
 }];
 
@@ -260,4 +564,32 @@ pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
              command table; Gadgetbridge sets a touch lock with 04 83. A captured Liberty 4 NC answers \
              04 86, but no capture shows the setting change",
     reason: "only one source has the command for touch lock, so this app does not change it",
+}];
+
+/// Values of automatic power off that are not set, as the sources have other bytes for them than ours or no recording has them.
+pub const OFF_POWER_OFF: &[OffPowerOff] = &[
+    OffPowerOff {
+        model: SoundcoreModelId::P30i,
+        value: SoundcoreAutoPowerOff::Off,
+        others: "the vendor's app sends 00 03 (captures/a3959_01.65.txt) and OpenSCQ30 b9d2bab 00 with the index of the \
+                 state (common/modules/auto_power_off/setting_handler.rs:107); we send 00 00",
+        reason: "sources disagree on how automatic power off is turned off on this model, so this app only \
+                 sets a time",
+    },
+    OffPowerOff {
+        model: SoundcoreModelId::P30i,
+        value: SoundcoreAutoPowerOff::Minutes(60),
+        others: "the recording (captures/a3959_01.65.txt) sets 10, 20 and 30 minutes, 01 00 to 01 02, and has index 3 only in 00 03 for off. \
+                 OpenSCQ30 b9d2bab has 60 minutes as index 3",
+        reason: "no recording shows this automatic power off time on this model, so this app does not set it",
+    },
+];
+
+/// Touch actions that are not set for one kind of press.
+pub const OFF_ACTIONS: &[OffActions] = &[OffActions {
+    model: SoundcoreModelId::SpaceA40,
+    press: Press::Single,
+    actions: &[GestureAction::NoiseControl, GestureAction::VoiceAssistant],
+    others: "OpenSCQ30 b9d2bab gives a single tap only volume, track and play (a3936.rs:104, COMMON_ACTIONS_MINIMAL), and PairFree follows it",
+    reason: "no source shows this action for a single tap on this model, so this app does not set it",
 }];

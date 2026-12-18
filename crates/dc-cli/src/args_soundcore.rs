@@ -24,17 +24,17 @@ pub(crate) enum SoundcoreChange {
         /// The mode.
         mode: AmbientArg,
     },
-    /// How noise cancelling is driven: manual, adaptive or transportation.
+    /// How noise cancelling is driven: manual, adaptive, transportation or multi-scene.
     AncType {
         /// The type.
         kind: NcArg,
     },
-    /// The manual noise-cancelling level, 1 to 5.
+    /// The manual noise-cancelling level, from 1 to 5. Models with another range only show theirs.
     AncLevel {
         /// The level.
         level: u8,
     },
-    /// The way of travelling for transportation noise cancelling.
+    /// The way of travelling or the kind of place that noise cancelling is tuned for.
     Transport {
         /// The way.
         way: TransportArg,
@@ -164,6 +164,8 @@ pub(crate) enum NcArg {
     Adaptive,
     /// Tuned for a way of travelling.
     Transportation,
+    /// Tuned for a kind of place.
+    MultiScene,
 }
 
 impl NcArg {
@@ -172,6 +174,7 @@ impl NcArg {
             Self::Manual => NcMode::Manual,
             Self::Adaptive => NcMode::Adaptive,
             Self::Transportation => NcMode::Transportation,
+            Self::MultiScene => NcMode::MultiScene,
         }
     }
 }
@@ -187,6 +190,12 @@ pub(crate) enum TransportArg {
     Bus,
     /// Car.
     Car,
+    /// Public transport.
+    PublicTransport,
+    /// Outdoors.
+    Outdoor,
+    /// Indoors.
+    Indoor,
 }
 
 impl TransportArg {
@@ -196,6 +205,9 @@ impl TransportArg {
             Self::Train => TransportMode::Train,
             Self::Bus => TransportMode::Bus,
             Self::Car => TransportMode::Car,
+            Self::PublicTransport => TransportMode::Transport,
+            Self::Outdoor => TransportMode::Outdoor,
+            Self::Indoor => TransportMode::Indoor,
         }
     }
 }
@@ -464,7 +476,15 @@ impl SoundcoreChange {
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
     use super::*;
+
+    #[derive(Debug, Parser)]
+    struct Words {
+        #[command(subcommand)]
+        change: SoundcoreChange,
+    }
 
     #[test]
     fn power_off_times_parse() {
@@ -486,5 +506,28 @@ mod tests {
     fn a_cycle_names_each_mode_once() {
         let set = cycle(&[CycleArg::Normal, CycleArg::Normal, CycleArg::Transparency]);
         assert!(!set.noise_cancelling && set.transparency && set.normal);
+    }
+
+    // the words `docs/json.md` gives for these values, but for `transport`, which the command line spells out
+    #[test]
+    fn the_noise_cancelling_words_are_read() {
+        let anc = Words::try_parse_from(["dcx", "anc-type", "multi-scene"]).unwrap();
+        assert!(matches!(
+            anc.change,
+            SoundcoreChange::AncType {
+                kind: NcArg::MultiScene
+            }
+        ));
+        for (word, mode) in [
+            ("public-transport", TransportMode::Transport),
+            ("outdoor", TransportMode::Outdoor),
+            ("indoor", TransportMode::Indoor),
+        ] {
+            let words = Words::try_parse_from(["dcx", "transport", word]).unwrap();
+            let SoundcoreChange::Transport { way } = words.change else {
+                panic!("{word}");
+            };
+            assert_eq!(way.mode(), mode, "{word}");
+        }
     }
 }

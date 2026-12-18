@@ -13,9 +13,14 @@
 //! rewritten, in place and at the same length, and then only the checksum is recomputed. By
 //! command:
 //!
-//! - the state (`01 01` from the earbuds): the 16 serial bytes become `0x2A`, then pattern masking
-//!   (the device's own address in binary in either byte order, ASCII addresses, known device
-//!   names) covers the rest. A state of a length no layout covers is treated as unknown;
+//! - the state (`01 01` from the earbuds): the personal data of the model's row (the hearing test and
+//!   its time, the gender, the age) becomes blank values that change no reading, and the 16 serial
+//!   bytes become `0x2A`, but for the four digits of the model code on a model that is read only with them
+//!   ([`StateLayout::code_in_serial`](super::models::StateLayout::code_in_serial)); then pattern
+//!   masking (the device's own address in binary in either byte order, ASCII addresses, known device
+//!   names) covers the rest. A state no layout covers is treated as unknown;
+//! - the set equalizer command (`03 87`): the same hearing test, which it carries back, with the same
+//!   blank values, so a replay that builds the write from the masked state builds these bytes;
 //! - the hosts page (`0b 01` from the earbuds): each entry's address becomes
 //!   `02 00 00 00 00 0N` (N is the entry's 1-based number in the page) and its name becomes
 //!   `Host N`, padded with zeros or cut to the entry. Entries it cannot walk to the end are
@@ -33,18 +38,36 @@
 
 use std::fmt;
 
+use super::eq::SET_BODY_LENGTH;
 use super::frame::{Direction, Frame, assemble, decode_frame, frame_len};
-use super::models::SOUNDCORE_MODELS;
+use super::models::{SOUNDCORE_MODELS, SoundcoreModel};
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
 /// Commands the app sends to the earbuds (`Cmd`, `CmdDual.GET_DEVICES`, the flag commands of the
 /// models), whose bodies hold no personal data.
-const HOST_COMMANDS: [u16; 15] = [
-    0x0101, 0x017F, 0x0B01, 0x0681, 0x0186, 0x0481, 0x0682, 0x0387, 0x1086, 0x1085, 0x0183, 0x0286,
-    0x0181, 0x018C, 0x0486,
+const HOST_COMMANDS: [u16; 16] = [
+    0x0101, 0x017F, 0x0B01, 0x0681, 0x0186, 0x0481, 0x0682, 0x1086, 0x1085, 0x0183, 0x0286, 0x0181,
+    0x018C, 0x0486, 0x0187, 0x0283,
 ];
 /// A further flag command (`low-battery-prompt`).
 const LOW_BATTERY_PROMPT: u16 = 0x1082;
+/// The set equalizer command, whose body carries the hearing test back to the earbuds.
+const SET_EQUALIZER: u16 = 0x0387;
+/// The gender, the age, the curves, their time and the custom curves, with what each byte becomes: offset, length, value
+/// ([`super::eq::encode_set`]). The values are those that a masked state gives
+/// ([`super::models::StateLayout::personal`]), so a write built from one has the same bytes.
+/// This app always writes 0 as the gender.
+const SET_PERSONAL: [(usize, usize, u8); 5] = [
+    (24, 1, 0),
+    (25, 1, 0xFF),
+    (27, 20, 0xFF),
+    (47, 4, 0),
+    (52, 20, 0xFF),
+];
+/// Whether the write turns `HearID` on.
+const SET_HEAR_ENABLED: usize = 26;
+/// The active curve, made from the hearing test while `HearID` is on.
+const SET_ACTIVE: (usize, usize) = (72, 20);
 /// The state, the LDAC reply, the sound modes push and the hosts page, from the earbuds.
 const STATE: u16 = 0x0101;
 const LDAC: u16 = 0x017F;
@@ -62,7 +85,9 @@ const ENTRY_HEAD: usize = 8;
 enum Policy {
     /// No personal data: pattern masking only.
     Known,
-    /// The state: serial, then patterns.
+    /// The set equalizer command: the hearing test, then patterns.
+    Equalizer,
+    /// The state: personal data and serial, then patterns; all zeros when no layout covers it.
     State,
     /// The hosts page: entries, then patterns.
     Hosts,
@@ -75,18 +100,14 @@ fn policy(dir: Direction, command: u16, body_len: usize) -> Policy {
         Direction::HostToDevice => {
             if HOST_COMMANDS.contains(&command) || command == LOW_BATTERY_PROMPT {
                 Policy::Known
+            } else if command == SET_EQUALIZER && body_len == SET_BODY_LENGTH {
+                Policy::Equalizer
             } else {
                 Policy::Unknown
             }
         }
         Direction::DeviceToHost => match command {
-            STATE
-                if SOUNDCORE_MODELS
-                    .iter()
-                    .any(|m| m.layout.body_len == body_len) =>
-            {
-                Policy::State
-            }
+            STATE => Policy::State,
             HOSTS => Policy::Hosts,
             LDAC | SOUND_MODES => Policy::Known,
             _ => Policy::Unknown,
@@ -94,16 +115,11 @@ fn policy(dir: Direction, command: u16, body_len: usize) -> Policy {
     }
 }
 
-/// Sets every byte of `body` to `with`; 1 if that changed anything, else 0.
-fn fill(body: &mut [u8], with: u8) -> u32 {
-    let changed = body.iter().any(|&b| b != with);
-    body.fill(with);
-    u32::from(changed)
-}
-
 /// Masks one direction of one Soundcore link. See the module documentation.
 #[derive(Clone)]
 pub struct SoundcoreScrubber {
+    /// The model of the link, when it is known.
+    model: Option<&'static SoundcoreModel>,
     /// For its rules and placeholder numbering only; it never sees the stream as frames.
     inner: Scrubber,
     /// The longest pattern, in bytes.
@@ -131,15 +147,28 @@ fn direction_of(byte: u8) -> Option<Direction> {
 }
 
 impl SoundcoreScrubber {
-    /// A scrubber for a stream of Soundcore frames.
+    /// A scrubber for a stream of Soundcore frames of a model that is not known. A state is masked
+    /// for the model its serial number names, else for every model whose state looks like it, even where
+    /// that changes a reading of one of them; [`Self::for_model`] needs no such compromise.
     #[must_use]
     pub fn new(rules: ScrubRules) -> Self {
+        Self::with_model(rules, None)
+    }
+
+    /// A scrubber for a stream of this model. A state that its layout does not cover is zeroed.
+    #[must_use]
+    pub fn for_model(rules: ScrubRules, model: &'static SoundcoreModel) -> Self {
+        Self::with_model(rules, Some(model))
+    }
+
+    fn with_model(rules: ScrubRules, model: Option<&'static SoundcoreModel>) -> Self {
         let longest = rules
             .names
             .iter()
             .map(Vec::len)
             .fold(ADDRESS_LEN, usize::max);
         Self {
+            model,
             inner: Scrubber::unframed(rules),
             longest,
             pending: Vec::new(),
@@ -213,8 +242,12 @@ impl SoundcoreScrubber {
             Policy::Known => {
                 self.mask_patterns(&mut frame.body);
             }
+            Policy::Equalizer => {
+                mask_equalizer(&mut frame.body);
+                self.mask_patterns(&mut frame.body);
+            }
             Policy::State => {
-                Self::mask_serial(&mut frame.body);
+                self.mask_state(&mut frame.body);
                 self.mask_patterns(&mut frame.body);
             }
             Policy::Hosts => {
@@ -222,7 +255,7 @@ impl SoundcoreScrubber {
                 self.mask_patterns(&mut frame.body);
             }
             Policy::Unknown => {
-                fill(&mut frame.body, 0);
+                frame.body.fill(0);
             }
         }
         // A pattern cannot span a frame, and a frame ends a run of stray bytes.
@@ -240,21 +273,49 @@ impl SoundcoreScrubber {
         }
     }
 
-    /// The serial bytes of the state become `*` (the layout's `serial`).
-    fn mask_serial(body: &mut [u8]) {
-        // The layout whose body length matches; a body of another length may be a layout we do
-        // not have, so every serial range is masked then (the cautious side).
-        let known = SOUNDCORE_MODELS
+    /// The personal data of the state becomes what its layout says, and the serial bytes become `*`.
+    /// Two models can share a length: with no known model the serial number says which one it is, and when
+    /// it names neither, both are masked. A state no layout covers becomes zeros.
+    fn mask_state(&self, body: &mut [u8]) {
+        let rows: Vec<_> = match self.model {
+            Some(model) => vec![model],
+            None => SOUNDCORE_MODELS.iter().collect(),
+        };
+        let mut rows: Vec<_> = rows
+            .into_iter()
+            .filter(|model| model.layout.covers(body))
+            .collect();
+        if rows.iter().any(|row| row.is_named_by_serial(body)) {
+            rows.retain(|row| row.is_named_by_serial(body));
+        }
+        if rows.is_empty() {
+            body.fill(0);
+        }
+        // without it the recording would name another model, and none of it would be read
+        let code = rows
             .iter()
-            .any(|model| model.layout.body_len == body.len());
-        for model in &SOUNDCORE_MODELS {
-            if known && model.layout.body_len != body.len() {
-                continue;
+            .find(|row| row.layout.code_in_serial && row.is_named_by_serial(body))
+            .and_then(|row| row.layout.serial)
+            .and_then(|(offset, _)| {
+                let digits = body.get(offset..)?.first_chunk::<4>()?;
+                Some((offset, *digits))
+            });
+        for model in &rows {
+            for (offset, byte) in body.iter_mut().enumerate() {
+                if let Some(blank) = model.blank(offset) {
+                    *byte = blank;
+                }
             }
-            let (offset, len) = model.layout.serial;
+        }
+        for (offset, len) in rows.iter().filter_map(|model| model.layout.serial) {
             if let Some(serial) = body.get_mut(offset..offset.saturating_add(len)) {
-                fill(serial, SERIAL_MASK);
+                serial.fill(SERIAL_MASK);
             }
+        }
+        if let Some((offset, digits)) = code
+            && let Some(kept) = body.get_mut(offset..offset.saturating_add(digits.len()))
+        {
+            kept.copy_from_slice(&digits);
         }
     }
 
@@ -308,6 +369,21 @@ impl SoundcoreScrubber {
         let keep = self.longest.saturating_sub(1);
         let start = window.len().saturating_sub(keep);
         self.tail = window.get(start..).unwrap_or_default().to_vec();
+    }
+}
+
+/// Masks the hearing test in the body of a set equalizer command.
+fn mask_equalizer(body: &mut [u8]) {
+    for (offset, len, blank) in SET_PERSONAL {
+        if let Some(bytes) = body.get_mut(offset..offset.saturating_add(len)) {
+            bytes.fill(blank);
+        }
+    }
+    if body.get(SET_HEAR_ENABLED) != Some(&0) {
+        let (offset, len) = SET_ACTIVE;
+        if let Some(bytes) = body.get_mut(offset..offset.saturating_add(len)) {
+            bytes.fill(0);
+        }
     }
 }
 

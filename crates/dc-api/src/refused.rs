@@ -223,6 +223,7 @@ fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {
         ambient,
         nc_mode,
         manual_level,
+        manual_level_max: _,
         adaptive_level,
         transparency,
         transport,

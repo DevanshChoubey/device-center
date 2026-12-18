@@ -5,10 +5,16 @@
 use super::eq::{Channel, EqBlock, EqChange, EqPreset, EqState, apply, encode_set};
 use super::frame::Frame;
 use super::messages::{
-    AmbientMode, CycleSet, GestureAction, Message, NcMode, Request, SoundModes,
+    AmbientMode, CycleSet, GestureAction, Message, ModesFormat, NcMode, Request, SoundModes,
     SoundcoreAutoPowerOff, State, TransportMode, decode,
 };
 use super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
+
+mod earbuds;
+mod features;
+mod headphones;
+mod states;
+mod writes;
 
 const CAPTURE: &str = include_str!("captures/liberty_4_nc_08.61.txt");
 
@@ -16,9 +22,14 @@ fn model() -> &'static SoundcoreModel {
     SOUNDCORE_MODELS.first().unwrap()
 }
 
-/// The frames in one direction (`>` to the earbuds, `<` from them), in order.
+/// The frames of the Liberty 4 NC capture in one direction, in order.
 fn frames(dir: &str) -> Vec<Frame> {
-    CAPTURE
+    frames_of(CAPTURE, dir)
+}
+
+/// The frames of a capture in one direction (`>` to the earbuds, `<` from them), in order.
+fn frames_of(capture: &str, dir: &str) -> Vec<Frame> {
+    capture
         .lines()
         .filter_map(|line| line.strip_prefix(dir))
         .map(|line| {
@@ -66,6 +77,17 @@ fn every_write_in_the_capture_was_answered() {
     }
 }
 
+// Our rule: no personal data in a fixture. Byte 59 is the age on the sibling models, and 25 is its copy in an equalizer write.
+#[test]
+fn the_capture_has_no_age() {
+    let ages = |frames: Vec<Frame>, id: u16, at: usize| -> Vec<u8> {
+        let of_id = frames.into_iter().filter(|f| f.command == id);
+        of_id.map(|f| f.body[at]).collect()
+    };
+    assert_eq!(ages(frames("<"), 0x0101, 59), [0xff; 4]);
+    assert_eq!(ages(frames(">"), 0x0387, 25), [0xff; 7]);
+}
+
 // observed: the same capture. The first and the last state, with the settings made in between.
 #[test]
 fn states_decode() {
@@ -73,18 +95,27 @@ fn states_decode() {
     assert_eq!(states.len(), 4);
     let first = states.first().unwrap();
     let last = states.last().unwrap();
-    assert_eq!((first.left, first.right, first.case), (5, 5, 5));
+    assert_eq!((first.left, first.right, first.case), (5, Some(5), Some(5)));
     assert_eq!(first.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(first.firmware_right.as_deref(), Ok("08.61"));
-    assert_eq!(first.sound_modes.ambient, AmbientMode::Normal);
-    assert_eq!(first.sound_modes.manual_level, 1);
-    assert_eq!(last.sound_modes.ambient, AmbientMode::Normal);
-    assert_eq!(last.sound_modes.manual_level, 5);
-    assert_eq!(last.sound_modes.nc_mode, NcMode::Transportation);
-    assert_eq!(last.sound_modes.transport, TransportMode::Car);
-    assert!(last.sound_modes.wind_noise && last.sound_modes.environment_detection);
+    assert_eq!(first.sound_modes.unwrap().ambient, AmbientMode::Normal);
+    assert_eq!(first.sound_modes.unwrap().manual_level, Some(1));
+    assert_eq!(last.sound_modes.unwrap().ambient, AmbientMode::Normal);
+    assert_eq!(last.sound_modes.unwrap().manual_level, Some(5));
+    assert_eq!(
+        last.sound_modes.unwrap().nc_mode,
+        Some(NcMode::Transportation)
+    );
+    assert_eq!(
+        last.sound_modes.unwrap().transport,
+        Some(TransportMode::Car)
+    );
+    assert!(
+        last.sound_modes.unwrap().wind_noise == Some(true)
+            && last.sound_modes.unwrap().environment_detection == Some(true)
+    );
     // the last `06 82` was 33
-    assert_eq!(CycleSet::from_byte(last.cycle).mask(), 3);
+    assert_eq!(CycleSet::from_byte(last.cycle.unwrap()).mask(), 3);
     // the last `04 81` for a left triple tap was f1
     let triple = last
         .gestures
@@ -93,7 +124,7 @@ fn states_decode() {
         .unwrap();
     assert_eq!(triple.1.action, GestureAction::VolumeDown);
     // the last `03 87` was a custom curve, whose first band is 0x89
-    let Ok(EqState::Custom(bands)) = last.equalizer.state() else {
+    let Ok(EqState::Custom(bands)) = last.equalizer.as_ref().unwrap().state() else {
         panic!("not a custom curve");
     };
     assert_eq!(bands.first(), Some(&17));
@@ -105,20 +136,25 @@ fn sound_mode_writes_are_built_the_same() {
     let captured = bodies(0x0681);
     assert_eq!(captured.len(), 15);
     for body in captured {
-        let modes = SoundModes::decode(&body).unwrap();
+        let modes = SoundModes::decode(&body, &ModesFormat::LIBERTY_4_NC).unwrap();
         // without the reported bytes, so every field comes from its typed value
         let typed = SoundModes {
             raw: [0; 7],
             ..modes
         };
-        assert_eq!(typed.encode().unwrap().to_vec(), body);
+        assert_eq!(typed.encode().unwrap(), body);
     }
 }
 
 // observed: the same capture. The curve compression (DRC) and the layout of the 93 bytes.
 #[test]
 fn equalizer_writes_are_built_the_same() {
-    let reported = states().swap_remove(0).equalizer;
+    let reported = states()
+        .swap_remove(0)
+        .equalizer
+        .unwrap()
+        .into_block()
+        .unwrap();
     let captured = bodies(0x0387);
     assert_eq!(captured.len(), 7);
     let mut presets = 0;

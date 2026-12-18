@@ -1,0 +1,11 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore P40i (A3955)
+# firmware: 01.61
+# os: not stated
+# date: not stated (OpenSCQ30 issue 159)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955.rs#L150-L173, read 2026-12-18
+# What this is: the one state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+# Changed: the serial number is fictional. Left out: the last 2 of the 155 bytes OpenSCQ30 keeps, which
+#   are the checksum of the frame and one stray byte (its a3955/example_bytes.txt has the whole frame).
+< 0101 00 01 05 05 00 01 30 31 2e 36 31 30 31 2e 36 31 33 39 35 35 46 49 43 54 49 4f 4e 30 30 30 30 31 30 2e 31 2e 38 03 08 00 96 8c 64 8c 82 8c 96 96 78 00 ff ff ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 0a ff ff 63 66 f4 ff 44 44 35 00 51 01 02 01 ff 01 00 00 00 00 ff ff 01 6f 00 01 01 5f 00 01 02 02 01 ff ff ff ff ff ff ff ff ff ff

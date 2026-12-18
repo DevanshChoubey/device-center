@@ -10,12 +10,14 @@ use crate::soundcore::frame::Frame;
 use crate::soundcore::frame::encode;
 use crate::soundcore::messages::Request;
 
+mod personal;
+
 const OWN: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x07];
 
 // derived-upstream: soundcoreSocket.js _handleState :133-171 and the config serial offset 16..32
 // of deviceConfigs/Liberty-4-NC.js, c7d169b; fictional values
 const STATE: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d4";
-const STATE_MASKED: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 a0";
+const STATE_MASKED: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 2a 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 9f";
 // derived-upstream: soundcoreConfig.js decodeDualDevices :115-139, c7d169b; fictional hosts
 const HOSTS: &str = "09 ff 00 00 01 0b 01 35 00 01 01 13 01 02 00 00 00 00 0a 44 65 73 6b 20 4c 61 70 74 6f 70 16 00 02 00 00 00 00 0b 50 6f 63 6b 65 74 20 50 68 6f 6e 65 00 00 26";
 const HOSTS_MASKED: &str = "09 ff 00 00 01 0b 01 35 00 01 01 13 01 02 00 00 00 00 01 48 6f 73 74 20 31 00 00 00 00 00 16 00 02 00 00 00 00 02 48 6f 73 74 20 32 00 00 00 00 00 00 00 00 5c";
@@ -101,7 +103,7 @@ fn every_flag_and_set_command_is_known() {
     // Every command a Request can send is known to the scrubber, so a recorded write is not
     // zeroed. The flag commands come from the model table, not from this module.
     let model = SOUNDCORE_MODELS.first().unwrap();
-    for slot in &model.layout.flags {
+    for slot in model.layout.flags {
         let command = u16::from_be_bytes(slot.command);
         assert_eq!(
             policy(Direction::HostToDevice, command, 1),
@@ -168,9 +170,16 @@ fn unwalkable_hosts_tail_is_zeroed_and_counted() {
 
 #[test]
 fn state_of_an_unknown_length_is_zeroed() {
+    const UNKNOWN_LENGTH: usize = 157;
+    // a row of this length would make the test check something else
+    assert!(
+        SOUNDCORE_MODELS
+            .iter()
+            .all(|m| m.layout.body_len != UNKNOWN_LENGTH)
+    );
     let frame = Frame {
         command: 0x0101,
-        body: vec![0x41; 158],
+        body: vec![0x41; UNKNOWN_LENGTH],
     };
     let raw = encode(Direction::DeviceToHost, &frame).unwrap();
     let out = scrubber().push(&raw);
@@ -192,4 +201,44 @@ fn a_recorded_command_we_never_send_is_masked() {
     let out = scrubber().push(&raw);
     assert!(!contains(&out.bytes, &OWN));
     assert_eq!(out.bytes.len(), raw.len());
+}
+
+// our rule D7: the serial number of the AeroClip starts two bytes earlier than in the other states, as its
+// state has no charging bytes. observed, second hand: captures/a3388_01.49.txt (the serial number is fictional).
+#[test]
+fn the_serial_of_a_shorter_head_is_masked() {
+    let capture = include_str!("../captures/a3388_01.49.txt");
+    let body = hex(capture
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap());
+    let frame = Frame {
+        command: 0x0101,
+        body: body.clone(),
+    };
+    let out = scrubber().push(&encode(Direction::DeviceToHost, &frame).unwrap());
+    let got = decode_frame(Direction::DeviceToHost, &out.bytes)
+        .unwrap()
+        .body;
+    assert!(contains(&body, b"3388FICTION00001"));
+    // the digits of the model code stay, or the recording could not be read again; the rest is the number of one device
+    assert_eq!(got.get(14..30), Some(&b"3388************"[..]));
+    assert_eq!(got.get(..14), body.get(..14));
+    assert_eq!(got.get(30..), body.get(30..));
+}
+
+// A state without a serial number has nothing to mask there, and none of it is taken for one.
+#[test]
+fn a_state_without_a_serial_passes() {
+    let capture = include_str!("../captures/a3909_01.28.txt");
+    let body = hex(capture
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap());
+    let frame = Frame {
+        command: 0x0101,
+        body,
+    };
+    let raw = encode(Direction::DeviceToHost, &frame).unwrap();
+    assert_eq!(scrubber().push(&raw).bytes, raw);
 }

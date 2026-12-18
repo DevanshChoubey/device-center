@@ -1,0 +1,13 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Liberty 3 Pro (A3952)
+# firmware: 04.96
+# os: not stated
+# date: not stated (OpenSCQ30 issue 134)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3952.rs#L292-L310, read 2026-12-18
+# What this is: the one state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+# Model: the test that holds it names the A3959 as its device, but it is in a3952.rs, decodes as an A3952
+#   and has a serial number that starts with 3952.
+# Changed: the serial number is fictional; the age and the HearID block (a hearing test result) are
+#   blanked, and so are the last 6 bytes, whose meaning is not known and which look like a time.
+< 0101 01 01 04 04 00 00 30 34 2e 39 36 30 34 2e 39 36 33 39 35 32 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 3c 3c 3c 3c 3c 3c 3c 3c 3c 3c ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 12 00 61 00 60 11 63 11 66 11 54 11 54 00 41 00 40 03 02 30 00 00 01 01 01 01 00 04 00 00 00 00 01 00 00 01 00 3a ff ff ff ff ff ff ff ff ff ff ff ff

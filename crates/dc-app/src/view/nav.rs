@@ -547,7 +547,7 @@ mod tests {
         // derived-doc: design/mock/index.html:788, commit 2428585 (`dim` and the inline `--tone`; `.nav-item.dim` :122), plan call 7:
         // the tone is the position among listed devices; grey when not live.
         let n = nav(
-            &[studio_cans(72), commute_buds(), gym_buds(), phone()],
+            &vec![studio_cans(72), commute_buds(), gym_buds(), phone()].into_boxed_slice(),
             &now(),
         );
         assert_eq!(n.connected.len(), 2);

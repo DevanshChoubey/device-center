@@ -3,8 +3,9 @@
 
 use std::fmt;
 
-use super::MessageError;
-use crate::soundcore::models::{Press, Side};
+use super::{ActionIds, MessageError};
+use crate::soundcore::guard::Refusal;
+use crate::soundcore::models::{Press, Side, SoundcoreModel};
 
 /// The ambient sound mode (`AmbientMode`, `soundcoreConfig.js:49-53`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -19,16 +20,23 @@ pub enum AmbientMode {
     Unknown(u8),
 }
 
-/// How noise cancelling is driven (`NcMode`, `soundcoreConfig.js:55-59`).
+/// How noise cancelling is driven (`NcMode`, `soundcoreConfig.js:55-59`). The byte of each is in the
+/// model's [`super::modes::ModesFormat`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NcMode {
-    /// A level the user picks (0).
+    /// A level the user picks.
     Manual,
-    /// Adaptive to the surroundings (1).
+    /// Adaptive to the surroundings.
     Adaptive,
-    /// Tuned for a way of travelling (2).
+    /// Tuned for a way of travelling.
     Transportation,
-    /// A value outside 0 to 2.
+    /// Tuned for a kind of place ([`TransportMode::Transport`], outdoor or indoor).
+    MultiScene,
+    /// Tuned for outdoors, on a model that has the kinds of place as types.
+    Outdoor,
+    /// Tuned for indoors, on such a model.
+    Indoor,
+    /// A value the model's table lacks.
     Unknown(u8),
 }
 
@@ -44,18 +52,25 @@ pub enum TransparencyMode {
 }
 
 /// The way of travelling for transportation noise cancelling (`TransportMode`,
-/// `soundcoreConfig.js:66-71`).
+/// `soundcoreConfig.js:66-71`), or the kind of place for multi scene noise cancelling. The byte of each is
+/// in the model's [`super::modes::ModesFormat`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TransportMode {
-    /// Plane (0).
+    /// Plane.
     Plane,
-    /// Train (1).
+    /// Train.
     Train,
-    /// Bus (2).
+    /// Bus.
     Bus,
-    /// Car (3).
+    /// Car.
     Car,
-    /// A value outside 0 to 3.
+    /// Public transport, as a kind of place.
+    Transport,
+    /// Outdoors.
+    Outdoor,
+    /// Indoors.
+    Indoor,
+    /// A value the model's table lacks.
     Unknown(u8),
 }
 
@@ -69,32 +84,12 @@ impl AmbientMode {
         }
     }
 
-    fn wire(self) -> Result<u8, MessageError> {
+    pub(super) fn wire(self) -> Result<u8, MessageError> {
         match self {
             AmbientMode::NoiseCancelling => Ok(0),
             AmbientMode::Transparency => Ok(1),
             AmbientMode::Normal => Ok(2),
             AmbientMode::Unknown(raw) => Err(unknown("ambient mode", raw)),
-        }
-    }
-}
-
-impl NcMode {
-    pub(super) fn from_wire(raw: u8) -> Self {
-        match raw {
-            0 => NcMode::Manual,
-            1 => NcMode::Adaptive,
-            2 => NcMode::Transportation,
-            other => NcMode::Unknown(other),
-        }
-    }
-
-    fn wire(self) -> Result<u8, MessageError> {
-        match self {
-            NcMode::Manual => Ok(0),
-            NcMode::Adaptive => Ok(1),
-            NcMode::Transportation => Ok(2),
-            NcMode::Unknown(raw) => Err(unknown("noise cancelling mode", raw)),
         }
     }
 }
@@ -108,7 +103,7 @@ impl TransparencyMode {
         }
     }
 
-    fn wire(self) -> Result<u8, MessageError> {
+    pub(super) fn wire(self) -> Result<u8, MessageError> {
         match self {
             TransparencyMode::Fully => Ok(0),
             TransparencyMode::Vocal => Ok(1),
@@ -117,136 +112,8 @@ impl TransparencyMode {
     }
 }
 
-impl TransportMode {
-    pub(super) fn from_wire(raw: u8) -> Self {
-        match raw {
-            0 => TransportMode::Plane,
-            1 => TransportMode::Train,
-            2 => TransportMode::Bus,
-            3 => TransportMode::Car,
-            other => TransportMode::Unknown(other),
-        }
-    }
-
-    fn wire(self) -> Result<u8, MessageError> {
-        match self {
-            TransportMode::Plane => Ok(0),
-            TransportMode::Train => Ok(1),
-            TransportMode::Bus => Ok(2),
-            TransportMode::Car => Ok(3),
-            TransportMode::Unknown(raw) => Err(unknown("transport mode", raw)),
-        }
-    }
-}
-
 fn unknown(what: &'static str, raw: u8) -> MessageError {
     MessageError::Unknown { what, raw }
-}
-
-/// Length of the sound modes field.
-pub const SOUND_MODES_LENGTH: usize = 7;
-
-/// The seven sound mode bytes (`decodeSoundModes`, `soundcoreConfig.js:89-99`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SoundModes {
-    /// The ambient mode.
-    pub ambient: AmbientMode,
-    /// Manual noise cancelling level, the high nibble of byte 1.
-    pub manual_level: u8,
-    /// Adaptive noise cancelling level, the low nibble of byte 1.
-    pub adaptive_level: u8,
-    /// The transparency flavour.
-    pub transparency: TransparencyMode,
-    /// How noise cancelling is driven.
-    pub nc_mode: NcMode,
-    /// Wind noise reduction (`byte == 1`).
-    pub wind_noise: bool,
-    /// Environment detection (`byte == 1`).
-    pub environment_detection: bool,
-    /// The way of travelling.
-    pub transport: TransportMode,
-    /// The bytes as reported.
-    pub raw: [u8; SOUND_MODES_LENGTH],
-}
-
-impl SoundModes {
-    /// Reads the seven bytes; `None` if `bytes` is shorter.
-    #[must_use]
-    pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let raw: [u8; SOUND_MODES_LENGTH] = bytes.get(..SOUND_MODES_LENGTH)?.try_into().ok()?;
-        let [
-            ambient,
-            levels,
-            transparency,
-            nc_mode,
-            wind,
-            environment,
-            transport,
-        ] = raw;
-        Some(Self {
-            ambient: AmbientMode::from_wire(ambient),
-            manual_level: levels >> 4,
-            adaptive_level: levels & 0x0F,
-            transparency: TransparencyMode::from_wire(transparency),
-            nc_mode: NcMode::from_wire(nc_mode),
-            wind_noise: wind == 1,
-            environment_detection: environment == 1,
-            transport: TransportMode::from_wire(transport),
-            raw,
-        })
-    }
-
-    /// The set body (`encodeSoundModes`, `soundcoreConfig.js:102-113`).
-    ///
-    /// A field the device reported is carried back as reported: a manual level equal to the
-    /// reported nibble is sent whatever it is (upstream sends its stored modes back unchanged,
-    /// `_toggle1ButtonClicked`, `soundcoreDevice.js:325-334`), and a wind noise or environment
-    /// detection byte the device reported as neither 0 nor 1 is sent as it was while its flag
-    /// still agrees with it. A level that differs from the reported one is a new value and must
-    /// be 1 to 5.
-    ///
-    /// # Errors
-    /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a new
-    /// manual level outside 1 to 5 or a level that does not fit its nibble.
-    pub fn encode(&self) -> Result<[u8; SOUND_MODES_LENGTH], MessageError> {
-        let carried = |index: usize| self.raw.get(index).copied().unwrap_or(0);
-        let reported_level = carried(1) >> 4;
-        if self.manual_level != reported_level && !(1..=5).contains(&self.manual_level) {
-            return Err(MessageError::OutOfRange {
-                what: "manual noise cancelling level",
-                raw: self.manual_level,
-            });
-        }
-        if self.manual_level > 0x0F {
-            return Err(MessageError::OutOfRange {
-                what: "manual noise cancelling level",
-                raw: self.manual_level,
-            });
-        }
-        if self.adaptive_level > 0x0F {
-            return Err(MessageError::OutOfRange {
-                what: "adaptive noise cancelling level",
-                raw: self.adaptive_level,
-            });
-        }
-        let flag = |on: bool, index: usize| {
-            let reported = carried(index);
-            if (reported == 1) == on {
-                reported
-            } else {
-                u8::from(on)
-            }
-        };
-        Ok([
-            self.ambient.wire()?,
-            (self.manual_level << 4) | self.adaptive_level,
-            self.transparency.wire()?,
-            self.nc_mode.wire()?,
-            flag(self.wind_noise, 4),
-            flag(self.environment_detection, 5),
-            self.transport.wire()?,
-        ])
-    }
 }
 
 impl Press {
@@ -290,6 +157,8 @@ pub enum GestureAction {
     VoiceAssistant,
     /// Play or pause (6).
     PlayPause,
+    /// Gaming mode on or off (9, on the models that have it).
+    GamingMode,
     /// The gesture does nothing (`0xF`, `ActionDisabled`).
     NoAction,
     /// An id the table lacks.
@@ -316,11 +185,16 @@ impl GestureAction {
         }
     }
 
-    /// The action id for a set command.
+    /// The action id for a set command to `model`.
     ///
     /// # Errors
-    /// [`MessageError::Unknown`] for [`GestureAction::Unknown`].
-    pub fn wire(self) -> Result<u8, MessageError> {
+    /// [`MessageError::Unknown`] for [`GestureAction::Unknown`]. [`GestureAction::GamingMode`] is [`MessageError::Refused`] on a model
+    /// that has it ([`ActionIds::WithGamingMode`]) and [`MessageError::NotOnModel`] on the others.
+    pub fn wire(self, model: &SoundcoreModel) -> Result<u8, MessageError> {
+        let has_gaming_mode = model
+            .layout
+            .buttons
+            .is_some_and(|(_, format)| matches!(format.ids, ActionIds::WithGamingMode));
         match self {
             GestureAction::VolumeUp => Ok(0),
             GestureAction::VolumeDown => Ok(1),
@@ -329,20 +203,31 @@ impl GestureAction {
             GestureAction::NoiseControl => Ok(4),
             GestureAction::VoiceAssistant => Ok(5),
             GestureAction::PlayPause => Ok(6),
+            // one source only, so it is shown and not set
+            GestureAction::GamingMode if has_gaming_mode => {
+                Err(MessageError::Refused(Refusal::Disabled {
+                    reason: "only one source shows how to set gaming mode as a touch control, so this app does not set it",
+                }))
+            }
+            GestureAction::GamingMode => Err(MessageError::NotOnModel {
+                what: "gaming mode as a touch control",
+            }),
             GestureAction::NoAction => Ok(ACTION_DISABLED),
             GestureAction::Unknown(raw) => Err(unknown("gesture action", raw)),
         }
     }
 }
 
-/// A gesture as reported: the action and the whole byte (its high nibble is the action when the
-/// earbuds are in the case, and is carried back unchanged by a write).
+/// A gesture as reported: the action and the whole byte. Its low nibble is the action for both
+/// earbuds in use and its high nibble the one for a single earbud, which a write carries back unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Gesture {
-    /// The action for earbuds out of the case.
+    /// The action that applies now.
     pub action: GestureAction,
     /// The whole byte as reported.
     pub raw: u8,
+    /// One earbud is in use without the other, and the action is the one for that: the high nibble.
+    pub alone: bool,
 }
 
 /// Which ambient modes the noise control gesture cycles through (`updateAmbientCycle`,

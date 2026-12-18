@@ -221,9 +221,15 @@ words! {
     AmbientMode {
         NoiseCancelling: "noise-cancelling", Transparency: "transparency", Normal: "normal",
     } Unknown;
-    NcMode { Manual: "manual", Adaptive: "adaptive", Transportation: "transportation" } Unknown;
+    NcMode {
+        Manual: "manual", Adaptive: "adaptive", Transportation: "transportation",
+        MultiScene: "multi-scene", Outdoor: "outdoor", Indoor: "indoor",
+    } Unknown;
     TransparencyMode { Fully: "full", Vocal: "vocal" } Unknown;
-    TransportMode { Plane: "plane", Train: "train", Bus: "bus", Car: "car" } Unknown;
+    TransportMode {
+        Plane: "plane", Train: "train", Bus: "bus", Car: "car", Transport: "transport",
+        Outdoor: "outdoor", Indoor: "indoor",
+    } Unknown;
     crate::soundcore::EqPreset {
         SoundcoreSignature: "soundcore-signature", Acoustic: "acoustic",
         BassBooster: "bass-booster", BassReducer: "bass-reducer", Classical: "classical",
@@ -237,7 +243,7 @@ words! {
     GestureAction {
         VolumeUp: "volume-up", VolumeDown: "volume-down", Previous: "previous-track",
         Next: "next-track", NoiseControl: "noise-control", VoiceAssistant: "voice-assistant",
-        PlayPause: "play-pause", NoAction: "none",
+        PlayPause: "play-pause", GamingMode: "gaming-mode", NoAction: "none",
     } Unknown;
     crate::oppo::GestureAction {
         None: "none", PlayPause: "play-pause", VoiceAssistant: "voice-assistant",

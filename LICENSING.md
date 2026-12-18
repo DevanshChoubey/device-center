@@ -20,6 +20,9 @@
 - Sennheiser: BudsLink's Sennheiser ids trace to a file from Sennheiser's app in a repository with
   no licence. Only the numbers and values are taken, as facts, and the code is written fresh
   (owner's ruling 2026-12-05, `docs/sennheiser-id-audit.md`).
+- Soundcore: the models that BudsLink does not have come from OpenSCQ30 and PairFree (both GPL-3.0). Only names,
+  numbers, layouts and values are taken, as facts, and the code is written fresh. Recordings of real devices that they
+  publish are kept as masked test data (`docs/soundcore-id-audit.md`).
 - Releases up to and including 0.1.6 were labelled GPL-3.0-or-later.
 - device-center has no network interaction: it talks only to local Bluetooth devices and serves
   nothing to remote users, so section 13 of the AGPL (the source offer to users who interact with

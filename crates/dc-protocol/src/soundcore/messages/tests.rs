@@ -5,7 +5,9 @@
 use super::*;
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::frame::{Direction, decode_frame, encode};
-use crate::soundcore::models::{Press, SOUNDCORE_MODELS, Side};
+use crate::soundcore::models::{
+    Body, Press, SOUNDCORE_MODELS, Side, SoundcoreModelId, StateLayout,
+};
 
 const STATE: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d4";
 
@@ -35,6 +37,7 @@ fn state() -> State {
     match message(STATE) {
         Message::State(s) => *s,
         Message::StateLayoutNotPorted { .. }
+        | Message::StateOfAnotherModel
         | Message::Ldac(_)
         | Message::SoundModes(_)
         | Message::HostsPage { .. }
@@ -54,11 +57,11 @@ fn button(press: Press, side: Side) -> Button {
 #[test]
 fn liberty_state_decodes() {
     let s = state();
-    assert_eq!((s.left, s.right, s.case), (4, 3, 5));
-    assert_eq!((s.left_charging, s.right_charging), (0, 1));
+    assert_eq!((s.left, s.right, s.case), (4, Some(3), Some(5)));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(1)));
     assert_eq!(s.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(s.firmware_right.as_deref(), Ok("08.60"));
-    assert_eq!(s.dual_enabled, 1);
+    assert_eq!(s.dual_enabled, Some(1));
     let on: Vec<Flag> = s
         .flags
         .iter()
@@ -74,8 +77,8 @@ fn liberty_state_decodes() {
             Flag::LowBatteryPrompt
         ]
     );
-    assert_eq!(s.auto_power_off, SoundcoreAutoPowerOff::Minutes(30));
-    assert_eq!(s.volume_limit, (0, 90, 0));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
+    assert_eq!(s.volume_limit, Some((0, 90, 0)));
     let g: Vec<(GestureAction, u8)> = s.gestures.iter().map(|(_, g)| (g.action, g.raw)).collect();
     assert_eq!(
         g,
@@ -90,18 +93,21 @@ fn liberty_state_decodes() {
             (GestureAction::VoiceAssistant, 0xf5),
         ]
     );
-    assert_eq!(s.cycle, 0x33);
-    let cycle = CycleSet::from_byte(s.cycle);
+    assert_eq!(s.cycle, Some(0x33));
+    let cycle = CycleSet::from_byte(s.cycle.unwrap());
     assert!(cycle.noise_cancelling && cycle.transparency && !cycle.normal);
-    let m = s.sound_modes;
+    let m = s.sound_modes.unwrap();
     assert_eq!(m.ambient, AmbientMode::NoiseCancelling);
-    assert_eq!((m.manual_level, m.adaptive_level), (3, 2));
-    assert_eq!(m.transparency, TransparencyMode::Fully);
-    assert_eq!(m.nc_mode, NcMode::Adaptive);
-    assert!(!m.wind_noise && m.environment_detection);
-    assert_eq!(m.transport, TransportMode::Plane);
+    assert_eq!((m.manual_level, m.adaptive_level), (Some(3), Some(2)));
+    assert_eq!(m.transparency, Some(TransparencyMode::Fully));
+    assert_eq!(m.nc_mode, Some(NcMode::Adaptive));
     assert_eq!(
-        s.equalizer.state(),
+        (m.wind_noise, m.environment_detection),
+        (Some(false), Some(true))
+    );
+    assert_eq!(m.transport, Some(TransportMode::Plane));
+    assert_eq!(
+        s.equalizer.as_ref().unwrap().state(),
         Ok(crate::soundcore::eq::EqState::Preset(EqPreset::BassBooster))
     );
 }
@@ -124,13 +130,14 @@ fn sound_modes_push_decodes() {
         Message::SoundModes(m) => m,
         Message::State(_)
         | Message::StateLayoutNotPorted { .. }
+        | Message::StateOfAnotherModel
         | Message::Ldac(_)
         | Message::HostsPage { .. }
         | Message::Unknown { .. } => panic!("not sound modes"),
     };
     assert_eq!(m.ambient, AmbientMode::Transparency);
-    assert_eq!(m.transparency, TransparencyMode::Vocal);
-    assert_eq!(m.nc_mode, NcMode::Adaptive);
+    assert_eq!(m.transparency, Some(TransparencyMode::Vocal));
+    assert_eq!(m.nc_mode, Some(NcMode::Adaptive));
 }
 
 #[test]
@@ -188,11 +195,12 @@ fn host_entry_shorter_than_8_ends_the_page() {
 
 #[test]
 fn out_of_set_values_are_unknown() {
-    let m = SoundModes::decode(&[3, 0x32, 5, 7, 0, 1, 9]).expect("modes");
+    let m =
+        SoundModes::decode(&[3, 0x32, 5, 7, 0, 1, 9], &ModesFormat::LIBERTY_4_NC).expect("modes");
     assert_eq!(m.ambient, AmbientMode::Unknown(3));
-    assert_eq!(m.nc_mode, NcMode::Unknown(7));
-    assert_eq!(m.transparency, TransparencyMode::Unknown(5));
-    assert_eq!(m.transport, TransportMode::Unknown(9));
+    assert_eq!(m.nc_mode, Some(NcMode::Unknown(7)));
+    assert_eq!(m.transparency, Some(TransparencyMode::Unknown(5)));
+    assert_eq!(m.transport, Some(TransportMode::Unknown(9)));
     assert_eq!(GestureAction::from_byte(0x09), GestureAction::Unknown(9));
     assert_eq!(
         auto_power_off(model(), 1, 4),
@@ -217,7 +225,7 @@ fn check(cases: Vec<(Request, &str)>) {
 }
 
 fn modes(edit: impl FnOnce(&mut SoundModes)) -> Request {
-    let mut m = state().sound_modes;
+    let mut m = state().sound_modes.unwrap();
     edit(&mut m);
     Request::SetSoundModes(m)
 }
@@ -237,19 +245,19 @@ fn encodes_sound_modes() {
         ),
         (
             modes(|m| {
-                m.nc_mode = NcMode::Manual;
-                m.manual_level = 5;
+                m.nc_mode = Some(NcMode::Manual);
+                m.manual_level = Some(5);
             }),
             "08 ee 00 00 00 06 81 11 00 00 52 00 00 00 01 00 e1",
         ),
         (
-            modes(|m| m.wind_noise = true),
+            modes(|m| m.wind_noise = Some(true)),
             "08 ee 00 00 00 06 81 11 00 00 32 00 01 01 01 00 c3",
         ),
         (
             modes(|m| {
-                m.nc_mode = NcMode::Transportation;
-                m.transport = TransportMode::Car;
+                m.nc_mode = Some(NcMode::Transportation);
+                m.transport = Some(TransportMode::Car);
             }),
             "08 ee 00 00 00 06 81 11 00 00 32 00 02 00 01 03 c6",
         ),
@@ -368,8 +376,8 @@ fn encodes_gestures_cycle_and_gets() {
 #[test]
 fn ranges_are_checked() {
     let refused = |request: Request| request.frame(model()).is_err();
-    assert!(refused(modes(|m| m.manual_level = 0)));
-    assert!(refused(modes(|m| m.manual_level = 6)));
+    assert!(refused(modes(|m| m.manual_level = Some(0))));
+    assert!(refused(modes(|m| m.manual_level = Some(6))));
     assert!(refused(Request::SetCycle {
         set: CycleSet {
             noise_cancelling: true,
@@ -405,7 +413,7 @@ fn no_sensitive_request_exists() {
         Request::GetState,
         Request::GetLdac,
         Request::GetHosts,
-        Request::SetSoundModes(state().sound_modes),
+        Request::SetSoundModes(state().sound_modes.unwrap()),
         Request::SetFlag(Flag::TouchTone, true),
         Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off),
         Request::SetGesture {
@@ -421,8 +429,13 @@ fn no_sensitive_request_exists() {
             },
             current_raw: 0x00,
         },
-        Request::SetEqualizer(Box::new(state().equalizer)),
+        Request::SetEqualizer(Box::new(state().equalizer.unwrap().into_block().unwrap())),
+        Request::SetEqualizerDrc(EqChange::Custom([0; 8])),
     ];
+    let p30i = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::P30i)
+        .unwrap();
     // An exhaustive match: a new variant must be added here to compile.
     for request in &every {
         match request {
@@ -434,9 +447,16 @@ fn no_sensitive_request_exists() {
             | Request::SetAutoPowerOff(_)
             | Request::SetGesture { .. }
             | Request::SetCycle { .. }
-            | Request::SetEqualizer(_) => {}
+            | Request::SetEqualizer(_)
+            | Request::SetEqualizerDrc(_) => {}
         }
-        let frame = request.frame(model()).expect("frame");
+        // the Liberty 4 NC has another equalizer command
+        let frame = if matches!(request, Request::SetEqualizerDrc(_)) {
+            request.build(p30i)
+        } else {
+            request.frame(model())
+        }
+        .expect("frame");
         assert!(!forbidden.contains(&frame.command), "{request:?}");
     }
 }
@@ -449,25 +469,25 @@ fn no_sensitive_request_exists() {
 fn reported_bytes_are_carried_back_and_only_new_values_are_checked() {
     // manual level 0 (high nibble), adaptive 2, wind noise byte 2, environment byte 0
     let reported = [0u8, 0x02, 0, 0, 2, 0, 0];
-    let modes = SoundModes::decode(&reported).expect("modes");
-    assert_eq!(modes.encode(), Ok(reported));
+    let modes = SoundModes::decode(&reported, &ModesFormat::LIBERTY_4_NC).expect("modes");
+    assert_eq!(modes.encode(), Ok(reported.to_vec()));
     let mut changed = modes;
     changed.ambient = AmbientMode::Transparency;
-    assert_eq!(changed.encode(), Ok([1, 0x02, 0, 0, 2, 0, 0]));
+    assert_eq!(changed.encode(), Ok(vec![1, 0x02, 0, 0, 2, 0, 0]));
     // a new manual level is checked
     let mut level = modes;
-    level.manual_level = 6;
+    level.manual_level = Some(6);
     assert!(level.encode().is_err());
-    level.manual_level = 0x20 >> 4;
-    assert_eq!(level.encode(), Ok([0, 0x22, 0, 0, 2, 0, 0]));
+    level.manual_level = Some(0x20 >> 4);
+    assert_eq!(level.encode(), Ok(vec![0, 0x22, 0, 0, 2, 0, 0]));
     // wind noise turned off by the user: the reported byte is replaced
     let mut off = modes;
     off.raw[4] = 0;
-    assert_eq!(off.encode(), Ok([0, 0x02, 0, 0, 0, 0, 0]));
+    assert_eq!(off.encode(), Ok(vec![0, 0x02, 0, 0, 0, 0, 0]));
     // turned on: 1
     let mut on = modes;
-    on.wind_noise = true;
-    assert_eq!(on.encode(), Ok([0, 0x02, 0, 0, 1, 0, 0]));
+    on.wind_noise = Some(true);
+    assert_eq!(on.encode(), Ok(vec![0, 0x02, 0, 0, 1, 0, 0]));
 }
 
 // derived-doc: the high nibble is the cycle for one earbud alone (`OpenSCQ30`
@@ -489,4 +509,68 @@ fn touch_lock_is_not_written() {
         Request::SetFlag(Flag::TouchLock, true).frame(model()),
         Err(MessageError::Refused(Refusal::Disabled { .. }))
     ));
+}
+
+/// Headphones with two known state lengths: level, charging, firmware, then bytes that are not read.
+fn headphones() -> SoundcoreModel {
+    SoundcoreModel {
+        body: Body::Headband,
+        layout: StateLayout {
+            body_len: 8,
+            other_lens: &[10],
+            earbud_link: None,
+            battery: 0,
+            charging: Some(1),
+            case_battery: None,
+            sound_modes: None,
+            firmware_left: Some((2, 5)),
+            firmware_right: None,
+            serial: None,
+            dual_enabled: None,
+            flags: &[],
+            auto_power_off: None,
+            limit_volume: None,
+            buttons: None,
+            ambient_cycle: None,
+            equalizer: None,
+            ..model().layout
+        },
+        ..*model()
+    }
+}
+
+// our rule A1: headphones have one battery, so the bytes after its level and its charging byte are not
+// taken for a second one.
+#[test]
+fn headphones_have_one_battery() {
+    let body = [4, 1, b'0', b'1', b'.', b'2', b'3', 9];
+    let frame = Frame {
+        command: 0x0101,
+        body: body.to_vec(),
+    };
+    let Ok(Message::State(state)) = decode(&frame, &headphones()) else {
+        panic!("not a state");
+    };
+    assert_eq!((state.left, state.right), (4, None));
+    assert_eq!((state.left_charging, state.right_charging), (Some(1), None));
+    assert_eq!(state.firmware_left.as_deref(), Ok("01.23"));
+    assert_eq!(state.firmware_right, Err(FieldError::Empty));
+    let reads: Vec<_> = (0..8).filter(|at| headphones().reads(*at)).collect();
+    assert_eq!(reads, [0, 1, 2, 3, 4, 5, 6]);
+}
+
+// our rule A1: a state is read at the lengths a capture has, and at no length between them.
+#[test]
+fn a_layout_can_have_more_than_one_length() {
+    for (len, read) in [(7, false), (8, true), (9, false), (10, true), (11, false)] {
+        let frame = Frame {
+            command: 0x0101,
+            body: vec![b'0'; len],
+        };
+        let got = decode(&frame, &headphones()).unwrap();
+        assert_eq!(matches!(got, Message::State(_)), read, "{len}");
+        if !read {
+            assert_eq!(got, Message::StateLayoutNotPorted { len });
+        }
+    }
 }

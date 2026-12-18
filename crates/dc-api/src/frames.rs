@@ -43,7 +43,7 @@ use dc_protocol::pixel::scrub::PixelScrubber;
 use dc_protocol::sennheiser::models::SENNHEISER_UUID;
 use dc_protocol::sennheiser::scrub::SennheiserScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
-use dc_protocol::soundcore::models::is_vendor_uuid;
+use dc_protocol::soundcore::models::{is_vendor_uuid, model_of_vendor_uuid};
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_protocol::xiaomi::scrub::XiaomiScrubber;
@@ -448,7 +448,10 @@ impl Transport for Tap {
                         TapScrubber::Nothing(NothingScrubber::new(rules))
                     }
                     _ if is_vendor_uuid(&service) => {
-                        TapScrubber::Soundcore(SoundcoreScrubber::new(rules))
+                        TapScrubber::Soundcore(match model_of_vendor_uuid(&service) {
+                            Some(model) => SoundcoreScrubber::for_model(rules, model),
+                            None => SoundcoreScrubber::new(rules),
+                        })
                     }
                     None if is_bose => TapScrubber::Bose(BoseScrubber::new(rules)),
                     Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
@@ -788,6 +791,29 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].bytes, [0x03, 0x02, 0x00, 0x06, 0, 0, 0, 0, 0, 0]);
         assert_eq!((seen[0].masked, seen[0].unmasked), (1, 0));
+    }
+
+    // our rule D7: the service names the model, so its own row says what is personal. The state is as long as the
+    // P40i's (153 bytes), where the hearing test starts at byte 61 (OpenSCQ30
+    // a3955/packets/inbound/state_update.rs:83-91, b9d2bab); the Liberty 3 Pro's starts at 55.
+    #[tokio::test]
+    async fn soundcore_service_names_the_model_to_the_scrubber() {
+        use dc_protocol::soundcore::frame::{Direction, Frame, decode_frame, encode};
+        use dc_protocol::soundcore::models::vendor_uuid;
+
+        let frame = Frame {
+            command: 0x0101,
+            body: vec![0x41; 153],
+        };
+        let sent = encode(Direction::DeviceToHost, &frame).unwrap();
+        let got = recorded_on(vendor_uuid([0x39, 0x55]), &sent).await;
+        let bytes = &got.first().unwrap().bytes;
+        let body = decode_frame(Direction::DeviceToHost, bytes).unwrap().body;
+        assert_eq!(body.get(54..60), Some(&[0x41; 6][..]));
+        // the curves, the time and the custom curves; what is kept is whether HearID is on, its type and the genre
+        assert_eq!(body.get(62..86), Some(&[0; 24][..]));
+        assert_eq!(body.get(87..107), Some(&[0; 20][..]));
+        assert_eq!([body[61], body[86], body[107]], [0x41; 3]);
     }
 
     // derived-upstream: nothingBudsDevice.js:16 (the vendor service), nothingBudsSocket.js:104-121

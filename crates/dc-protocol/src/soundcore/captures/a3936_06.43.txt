@@ -1,0 +1,113 @@
+# provenance: observed, second hand (a recording of the vendor's app in PairFree)
+# model: Soundcore Space A40 (A3936)
+# firmware: 06.43
+# os: Android 16
+# date: 2026-10-13
+# source: https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/data/soundcore/reports/A3936_06.43.txt, read 2026-12-18
+# What this is: the requests of the vendor's app (Soundcore 6.4.0) and the answers: direction (> to the earbuds,
+#   < from them), command, body. The report gives the command and the body of each frame, not the frame itself.
+#   The lines from the first state given in words on are another app, PairFree itself (then named SoundPeter).
+# Changed: the serial number is fictional (the source has it masked). Left out: other commands (battery and charging
+#   pushes, statistics, LDAC, dual connection and its list). There is no hearing test in it.
+> 0101
+< 0101 01 01 05 05 00 00 30 36 2e 34 33 30 36 2e 34 33 33 39 33 36 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 0e 11 11 01 00 11 63 11 66 11 44 11 44 05 02 30 01 00 01 00 00 0f 31 01 00 01 00 00 00 ff ff ff ff ff ff ff ff ff ff ff
+> 0681 00 30 01 00 01 00
+< 0681
+< 0601 00 30 01 00 01 00
+> 0681 02 30 01 00 01 00
+< 0681
+< 0601 02 30 01 00 01 00
+> 0481 00 02 13
+< 0481
+> 0481 00 02 11
+< 0481
+> 0483 01 02 00
+< 0483
+> 0483 01 02 01
+< 0483
+> 0483 01 00 10
+< 0483
+> 0483 01 00 11
+< 0483
+> 0183 01
+< 0183
+> 0183 00
+< 0183
+> 0101
+< 0101 01 01 05 05 00 00 30 36 2e 34 33 30 36 2e 34 33 33 39 33 36 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 0e 11 11 01 00 11 63 11 66 11 44 11 44 05 02 30 01 00 01 00 00 0f 31 01 00 01 00 00 00 ff ff ff ff ff ff ff ff ff ff ff
+> 0387 fe fe 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 78 78 78 78 78 78 78 78 78 00 78 78 78 78 78 78 78 78 78 00
+< 0387
+> 0387 fe fe 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 78 78 78 78 78 78 78 78 78 00 78 78 78 78 78 78 78 78 78 00
+< 0387
+> 0387 fe fe 00 00 b4 78 78 78 78 78 78 78 78 78 b4 78 78 78 78 78 78 78 78 78 ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 80 74 79 78 78 78 78 78 78 00 80 74 79 78 78 78 78 78 78 00
+< 0387
+> 0387 fe fe 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 78 78 78 78 78 78 78 78 78 00 78 78 78 78 78 78 78 78 78 00
+< 0387
+> 0387 fe fe 00 00 78 78 78 78 78 78 78 3c 78 78 78 78 78 78 78 78 78 3c 78 78 ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 78 78 78 78 78 77 7c 6f 78 00 78 78 78 78 78 77 7c 6f 78 00
+< 0387
+> 0387 fe fe 00 00 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 78 ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 78 78 78 78 78 78 78 78 78 00 78 78 78 78 78 78 78 78 78 00
+< 0387
+> 0387 00 00 00 00 78 78 78 78 78 78 78 78 78 00 78 78 78 78 78 78 78 78 78 00 ff ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 78 78 78 78 78 78 78 78 78 00 78 78 78 78 78 78 78 78 78 00
+< 0387
+> 0286 01
+< 0286
+> 0286 00
+< 0286
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 02 30 01 00 01 00, charging 00 00, case 15
+> 0681 00 30 01 00 01 00
+< 0681
+< 0601 00 30 01 00 01 00
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 00 30 01 00 01 00, charging 00 00, case 15
+> 0681 01 30 01 00 01 00
+< 0681
+< 0601 01 30 01 00 01 00
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 01 30 01 00 01 00, charging 00 00, case 15
+> 0681 02 30 01 00 01 00
+< 0681
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 01 30 01 00 01 00, charging 00 00, case 15
+< 0601 02 30 01 00 01 00
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 02 30 01 00 01 00, charging 00 00, case 15
+> 0101
+# < 0101, given in words: LDAC 0, two devices 1, game mode 0, sound modes 02 30 01 00 01 00, charging 00 00, case 255
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 02 30 01 00 01 00, charging 00 00, case 255
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 02 30 01 00 01 00, charging 00 00, case 255
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 02 30 01 00 01 00, charging 00 00, case 255
+< 0601 00 30 01 00 01 00
+< 0601 02 30 01 00 01 00
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 02 30 01 00 01 00, charging 00 00, case 255
+< 0601 00 30 01 00 01 00
+> 0101
+# < 0101, given in words: LDAC 0, two devices 1, game mode 0, sound modes 00 30 01 00 01 00, charging 00 00, case 255
+> 0187 01
+< 0187
+> 0101
+# < 0101, given in words: LDAC 0, two devices 1, game mode 1, sound modes 00 30 01 00 01 00, charging 00 00, case 255
+> 0187 00
+< 0187
+> 0101
+# < 0101, given in words: LDAC 0, two devices 1, game mode 0, sound modes 00 30 01 00 01 00, charging 00 00, case 255
+> 0101
+> 0101
+# < 0101, given in words: LDAC 0, two devices 0, game mode 0, sound modes 00 30 01 00 01 00, charging 00 00, case 255
+> 0101
+# < 0101, given in words: LDAC 0, two devices 1, game mode 0, sound modes 00 30 01 00 01 00, charging 01 01, case 255
+> 0681 01 30 01 00 01 00
+< 0681
+< 0601 01 30 01 00 01 00
+> 0101
+# < 0101, given in words: LDAC 0, two devices 1, game mode 0, sound modes 01 30 01 00 01 00, charging 00 00, case 255
+> 0681 02 30 01 00 01 00
+< 0681
+< 0601 02 30 01 00 01 00
+> 0101
+> 0101
+# < 0101, given in words: LDAC 1, two devices 0, game mode 0, sound modes 02 30 01 00 01 00, charging 01 01, case 255

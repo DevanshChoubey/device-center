@@ -1,0 +1,12 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Space 2 (D1402)
+# firmware: 01.59
+# os: not stated
+# date: not stated (OpenSCQ30 issue 313)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1402.rs#L100-L108, read 2026-12-18
+# What this is: one of two state replies a user posted in that issue, as OpenSCQ30 keeps it in its tests: direction
+#   (< from the headphones), command, body. No write to this model has been published.
+# Changed: the serial number (bytes 7 to 22) is fictional; the age (byte 36) is ff; the HearID block (a hearing test
+#   result and its time, bytes 37 to 64) is 00.
+#   Bytes 98 to 102 are ff in the source.
+< 0101 04 00 30 31 2e 35 39 31 34 30 32 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 78 00 1e ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 06 04 0f ff 03 05 00 5f ff 00 00 01 31 00 00 00 01 01 00 01 01 03 01 5a 00 00 01 00 00 00 00 00 00 ff ff ff ff ff
