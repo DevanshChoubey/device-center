@@ -411,3 +411,82 @@ fn the_liberty_rows_do_not_read_the_link_bytes() {
         assert_eq!(level(part_battery(&before, Part::Left)), Some(80));
     }
 }
+
+/// The body of a committed capture.
+fn capture_body(text: &str) -> Vec<u8> {
+    bytes_of(
+        text.lines()
+            .find_map(|l| l.strip_prefix("< 0101 "))
+            .unwrap(),
+    )
+}
+
+const LIBERTY_5: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3957_03.90.txt");
+const LIBERTY_4: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3953_03.23.txt");
+
+// observed, second hand: dc-protocol captures/a3957_03.90.txt. derived-upstream: OpenSCQ30 a3957.rs:68-78 (10
+// steps, and a level counts from one step up) and :195-197 (9/10, 9/10, 3/10), b9d2bab. A level of 0 is a
+// tenth on this scale, not "not reported".
+#[test]
+fn a_scale_that_starts_at_one_step() {
+    let model = row([0x39, 0x57]);
+    let body = capture_body(LIBERTY_5);
+    let s = applied_body(model, body.clone());
+    assert_eq!(level(part_battery(&s, Part::Left)), Some(90));
+    assert_eq!(level(part_battery(&s, Part::Right)), Some(90));
+    assert_eq!(level(part_battery(&s, Part::Case)), Some(30));
+    let mut other = body;
+    other[2..4].copy_from_slice(&[0, 9]);
+    other[37] = 10;
+    let s = applied_body(model, other.clone());
+    assert_eq!(level(part_battery(&s, Part::Left)), Some(10));
+    assert_eq!(level(part_battery(&s, Part::Right)), Some(100));
+    assert_eq!(
+        part_battery(&s, Part::Case),
+        Some(&bad("battery level", 10))
+    );
+    other[2] = 0xff;
+    let s = applied_body(model, other);
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        Some(&bad("battery level", 255))
+    );
+}
+
+// our rule A1: the capture holds 5 for every part, and no source knows whether 5 is full. The parts are
+// listed with the reason, before and after a state, and a state that cannot be read does not change it.
+#[test]
+fn a_battery_without_a_known_scale_is_not_shown() {
+    let model = row([0x39, 0x53]);
+    let body = capture_body(LIBERTY_4);
+    assert_eq!((&body[2..4], body[136]), (&[5u8, 5][..], 5));
+    let reason = Some("the scale of this model's battery levels is not known");
+    let mut s = applied_body(model, body.clone());
+    assert_eq!(s.firmware.value().map(String::as_str), Some("03.23"));
+    for part in [Part::Left, Part::Right, Part::Case] {
+        assert_eq!(
+            part_battery(&s, part).and_then(unsupported),
+            reason,
+            "{part:?}"
+        );
+    }
+    crate::session::soundcore::values::apply_layout_not_ported(&mut s, model, 150);
+    for part in [Part::Left, Part::Right, Part::Case] {
+        assert_eq!(
+            part_battery(&s, part).and_then(unsupported),
+            reason,
+            "{part:?}"
+        );
+    }
+    assert!(unsupported(&s.firmware).is_some());
+    // an earbud that is not there is still not reported
+    let mut alone = body;
+    alone[1] = 0;
+    let s = applied_body(model, alone);
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+}

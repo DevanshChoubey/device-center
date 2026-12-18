@@ -135,6 +135,15 @@ pub(crate) fn parts(model: &SoundcoreModel) -> &'static [Part] {
     }
 }
 
+/// Why the battery level of `part` is not shown, if the model has one that this app cannot read.
+pub(crate) fn battery_gap(model: &SoundcoreModel, part: Part) -> Option<&'static str> {
+    match part {
+        Part::Case if model.layout.case_battery.is_some() => None,
+        Part::Case => model.unported(Feature::CaseBattery),
+        Part::Single | Part::Left | Part::Right => model.unported(Feature::EarbudBattery),
+    }
+}
+
 /// Why the host list is not asked for on a model that has one, if the wire guard refuses it.
 pub(crate) fn hosts_off(model: &SoundcoreModel) -> Option<&'static str> {
     match Request::GetHosts.frame(model) {
@@ -315,12 +324,11 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &SoundcoreModel, why: &ReadEr
         .iter()
         .map(|part| PartReading {
             part: *part,
-            reading: match part {
-                Part::Case => {
-                    let offset = model.layout.case_battery;
-                    field(model, offset, Some(Feature::CaseBattery), why)
-                }
-                Part::Single | Part::Left | Part::Right => blank(model, why),
+            reading: match nothing_sent(model).or_else(|| battery_gap(model, *part)) {
+                Some(reason) => Reading::Unsupported {
+                    reason: reason.to_owned(),
+                },
+                None => blank(model, why),
             },
         })
         .collect();

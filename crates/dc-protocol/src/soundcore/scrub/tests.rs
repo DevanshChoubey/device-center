@@ -170,7 +170,7 @@ fn unwalkable_hosts_tail_is_zeroed_and_counted() {
 fn state_of_an_unknown_length_is_zeroed() {
     let frame = Frame {
         command: 0x0101,
-        body: vec![0x41; 158],
+        body: vec![0x41; 157],
     };
     let raw = encode(Direction::DeviceToHost, &frame).unwrap();
     let out = scrubber().push(&raw);

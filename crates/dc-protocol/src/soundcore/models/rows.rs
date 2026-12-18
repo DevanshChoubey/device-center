@@ -18,11 +18,13 @@ mod liberty;
 mod life;
 mod p_series;
 mod space;
+mod sport;
 
-pub(super) use liberty::LIBERTY_3_PRO;
-pub(super) use life::{LIFE_NOTE_3S, LIFE_P2_MINI};
+pub(super) use liberty::{LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5};
+pub(super) use life::{LIFE_NOTE_3, LIFE_NOTE_3S, LIFE_P2_MINI, LIFE_P3};
 pub(super) use p_series::{A20I, P20I, P30I, P40I};
 pub(super) use space::SPACE_A40;
+pub(super) use sport::SPORT_X20;
 
 use super::{
     Button, Feature, Flag, FlagSlot, Press, Series, Side, SoundcoreModel, SoundcoreModelId,
@@ -54,6 +56,7 @@ const fn flag(flag: Flag, offset: usize, command: [u8; 2]) -> FlagSlot {
 /// the serial number. The rest is absent until a row says where it is.
 const HEAD: StateLayout = StateLayout {
     body_len: 32,
+    marker: None,
     earbud_link: Some(0),
     battery: 2,
     case_battery: None,
@@ -106,6 +109,7 @@ const fn recognised(
         upstream_name,
         series,
         code,
+        battery_offset: 0,
         battery_max: 0,
         case_battery_max: 0,
         // no state has this length, so none is ever read

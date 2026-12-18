@@ -6,7 +6,10 @@ use super::super::messages::{Message, SoundcoreAutoPowerOff, decode};
 use super::super::models::{Feature, Flag, Press, Side, SoundcoreModel};
 use super::states::{model_of, state, state_frame};
 
+const A3953: &str = include_str!("a3953_03.23.txt");
+const A3957: &str = include_str!("a3957_03.90.txt");
 const A3959: &str = include_str!("a3959_01.64.txt");
+const A3968: &str = include_str!("a3968_01.65.txt");
 
 /// The vendor UUID that ends in these five hex digits.
 fn earbuds(suffix: u128) -> &'static SoundcoreModel {
@@ -23,24 +26,53 @@ struct Captured {
     presses: &'static [Press],
 }
 
-const CAPTURED: &[Captured] = &[Captured {
-    suffix: 0xb_3959,
-    capture: A3959,
-    len: 91,
-    minutes: &[10, 20, 30, 60],
-    presses: &[Press::Single, Press::Double, Press::Triple, Press::Long],
-}];
+const CAPTURED: &[Captured] = &[
+    Captured {
+        suffix: 0xb_3953,
+        capture: A3953,
+        len: 158,
+        minutes: &[10, 20, 30, 60],
+        presses: &[Press::Single, Press::Double, Press::Triple],
+    },
+    Captured {
+        suffix: 0xb_3957,
+        capture: A3957,
+        len: 154,
+        minutes: &[10, 20, 30, 60],
+        presses: &[Press::Single, Press::Double, Press::Triple, Press::Long],
+    },
+    Captured {
+        suffix: 0xb_3959,
+        capture: A3959,
+        len: 91,
+        minutes: &[10, 20, 30, 60],
+        presses: &[Press::Single, Press::Double, Press::Triple, Press::Long],
+    },
+    Captured {
+        suffix: 0xb_3968,
+        capture: A3968,
+        len: 143,
+        minutes: &[10, 20, 30, 60],
+        presses: &[Press::Single, Press::Double, Press::Long],
+    },
+];
 
 // derived-upstream: the model codes and names of OpenSCQ30's README and lib/i18n/en/openscq30-lib.ftl,
 // b9d2bab; derived-private: PN-SC-1 (the last five hex digits are the model).
 #[test]
 fn every_code_is_recognised() {
     for (suffix, name) in [
+        (0xb_3933, "Life Note 3"),
+        (0xb_3939, "Life P3"),
         (0xb_3944, "Life P2 Mini"),
         (0xb_3945, "Life Note 3S"),
         (0xb_3948, "A20i"),
         (0xb_3949, "P20i / P25i / R50i"),
+        (0xb_3953, "Liberty 4"),
+        (0xb_3954, "Liberty 4 Pro"),
+        (0xb_3957, "Liberty 5"),
         (0xb_3959, "P30i / R50i NC"),
+        (0xb_3968, "Sport X20"),
     ] {
         let model = earbuds(suffix);
         assert_eq!(model.name, name);
@@ -112,4 +144,95 @@ fn the_p30i_state() {
     assert_eq!(s.dual_enabled, Some(1));
     assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(10)));
     assert_eq!((s.ldac, s.volume_limit), (None, None));
+}
+
+// observed, second hand: captures/a3953_03.23.txt; the values OpenSCQ30 a3953.rs:178-205 asserts, b9d2bab. It
+// takes 5 as the highest level but says that it only ever saw 5 (a3953.rs:109-119), so no scale is
+// claimed here.
+#[test]
+fn the_liberty_4_state() {
+    let model = earbuds(0xb_3953);
+    let s = state(model, A3953);
+    assert_eq!(s.earbud_link, Some((1, 1)));
+    assert_eq!((s.left_charging, s.right_charging), (0, 0));
+    assert_eq!(s.firmware_left.as_deref(), Ok("03.23"));
+    assert_eq!(s.firmware_right.as_deref(), Ok("03.23"));
+    assert_eq!(s.cycle, Some(3));
+    assert_eq!(
+        s.flags,
+        [
+            (Flag::AutoPlayPause, 1),
+            (Flag::WearingTone, 1),
+            (Flag::LowBatteryPrompt, 1)
+        ]
+    );
+    assert_eq!((s.ldac, s.dual_enabled), (Some(0), Some(0)));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
+    assert_eq!((s.case, s.volume_limit), (None, None));
+    for feature in [Feature::EarbudBattery, Feature::CaseBattery] {
+        assert!(model.unported(feature).is_some(), "{feature:?}");
+    }
+}
+
+// derived-upstream: OpenSCQ30 a3953/packets/state_update.rs:106-128 (byte 103 says how long the block after
+// it is, and every later field moves with it), b9d2bab. Our rule A1: another value is another layout,
+// whatever the length.
+#[test]
+fn a_liberty_4_state_arranged_otherwise_is_not_read() {
+    let mut frame = state_frame(A3953);
+    assert_eq!(frame.body.get(103), Some(&18));
+    frame.body[103] = 20;
+    assert_eq!(
+        decode(&frame, earbuds(0xb_3953)),
+        Ok(Message::StateLayoutNotPorted { len: 158 })
+    );
+}
+
+// observed, second hand: captures/a3957_03.90.txt. OpenSCQ30 a3957.rs:190-230 asserts the batteries (9/10, 9/10
+// and case 3/10, from 8, 8 and 2), the firmware and gaming mode; the rest are the user's bytes in the order
+// of a3957/packets/inbound/state_update.rs:89-123, b9d2bab.
+#[test]
+fn the_liberty_5_state() {
+    let model = earbuds(0xb_3957);
+    let s = state(model, A3957);
+    assert_eq!(s.earbud_link, Some((0, 1)));
+    assert_eq!((s.left, s.right, s.case), (8, 8, Some(2)));
+    assert_eq!((model.battery_max, model.case_battery_max), (10, 10));
+    assert_eq!(model.battery_offset, 1);
+    assert_eq!((s.left_charging, s.right_charging), (0, 0));
+    assert_eq!(s.firmware_left.as_deref(), Ok("03.90"));
+    assert_eq!(s.firmware_right.as_deref(), Ok("03.90"));
+    assert_eq!(s.cycle, Some(0x33));
+    assert_eq!(
+        s.flags,
+        [
+            (Flag::WearingTone, 1),
+            (Flag::LowBatteryPrompt, 1),
+            (Flag::SoundLeakCompensation, 0),
+            (Flag::AutoPlayPause, 1),
+            (Flag::TouchTone, 1),
+            (Flag::GamingMode, 0)
+        ]
+    );
+    assert_eq!((s.ldac, s.dual_enabled), (Some(0), Some(1)));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
+    assert_eq!(s.volume_limit, Some((0, 90, 0)));
+}
+
+// observed, second hand: captures/a3968_01.65.txt; the values OpenSCQ30 a3968.rs:155-195 asserts, b9d2bab.
+#[test]
+fn the_sport_x20_state() {
+    let model = earbuds(0xb_3968);
+    let s = state(model, A3968);
+    assert_eq!(s.earbud_link, Some((0, 1)));
+    assert_eq!((s.left, s.right, s.case), (5, 5, Some(2)));
+    assert_eq!((model.battery_max, model.case_battery_max), (5, 5));
+    assert_eq!((s.left_charging, s.right_charging), (0, 0));
+    assert_eq!(s.firmware_left.as_deref(), Ok("01.65"));
+    assert_eq!(s.firmware_right.as_deref(), Ok("01.65"));
+    assert_eq!(s.cycle, Some(0x37));
+    assert_eq!(s.flags, [(Flag::SurroundSound, 1), (Flag::TouchTone, 0)]);
+    assert_eq!((s.ldac, s.dual_enabled), (None, Some(1)));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
+    assert_eq!(s.volume_limit, None);
 }

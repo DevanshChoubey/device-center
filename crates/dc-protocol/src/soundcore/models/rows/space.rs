@@ -15,6 +15,7 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore Space A40",
     series: Series::A,
     code: [0x39, 0x36],
+    battery_offset: 0,
     battery_max: 5,
     // not used while the layout has no case battery
     case_battery_max: 10,

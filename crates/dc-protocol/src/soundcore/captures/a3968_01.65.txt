@@ -1,0 +1,11 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Sport X20 (A3968)
+# firmware: 01.65
+# os: not stated
+# date: not stated (OpenSCQ30 issue 170)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3968.rs#L143-L153, read 2026-12-18
+# What this is: the one state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+# Changed: the serial number is fictional; byte 60 (meaning not known, it stands before the HearID block) is ff
+#   and the HearID block (a hearing test result, bytes 61 to 108) is 00.
+< 0101 00 01 05 05 00 00 30 31 2e 36 35 30 31 2e 36 35 33 39 36 38 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 fe fe 78 78 78 78 78 78 78 78 78 78 ff ff ff ff ff ff ff ff ff 30 ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 61 66 30 33 44 44 37 00 32 01 00 00 ff 36 01 00 01 00 01 02 01 ff ff ff ff ff ff ff ff ff ff ff ff

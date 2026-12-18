@@ -14,6 +14,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore P40i",
     series: Series::A,
     code: [0x39, 0x55],
+    battery_offset: 0,
     battery_max: 5,
     case_battery_max: 5,
     layout: StateLayout {
@@ -49,6 +50,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore P30i / R50i NC",
     series: Series::A,
     code: [0x39, 0x59],
+    battery_offset: 0,
     battery_max: 10,
     // not used: the layout has no case battery
     case_battery_max: 10,

@@ -101,6 +101,18 @@ pub enum SoundcoreModelId {
     P20i,
     /// Soundcore P30i and R50i NC, which share a code (A3959).
     P30i,
+    /// Soundcore Liberty 4 (A3953).
+    Liberty4,
+    /// Soundcore Liberty 4 Pro (A3954).
+    Liberty4Pro,
+    /// Soundcore Liberty 5 (A3957).
+    Liberty5,
+    /// Soundcore Sport X20 (A3968).
+    SportX20,
+    /// Soundcore Life Note 3 (A3933).
+    LifeNote3,
+    /// Soundcore Life P3 (A3939).
+    LifeP3,
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
@@ -180,6 +192,9 @@ const fn button(press: Press, side: Side) -> Button {
 pub struct StateLayout {
     /// The exact body length the offsets are valid for (`stateBodyLength`).
     pub body_len: usize,
+    /// A byte that must have this value for the offsets to hold, for a model whose state says itself
+    /// how it is arranged. A state with another value is not read.
+    pub marker: Option<(usize, u8)>,
     /// The link bytes: the host earbud (0 left, 1 right), then whether the other earbud is connected
     /// to it. `None` for a model whose row does not read them yet.
     pub earbud_link: Option<usize>,
@@ -255,9 +270,13 @@ pub struct SoundcoreModel {
     pub series: Series,
     /// The digits of the model code as two bytes (`modelCode`, `3947` is `[0x39, 0x47]`).
     pub code: [u8; 2],
-    /// The highest bud battery level the device reports (`batteryMaxLevel`).
+    /// What a battery level of 0 stands for, in steps: 0, or 1 on a model whose lowest level is one
+    /// step and not empty. It is added to every level of the earbuds and the case.
+    pub battery_offset: u8,
+    /// How many steps a full earbud has: the highest level, with [`Self::battery_offset`] added
+    /// (`batteryMaxLevel`).
     pub battery_max: u8,
-    /// The highest case battery level (`caseBatteryMaxLevel`).
+    /// The same for the case (`caseBatteryMaxLevel`).
     pub case_battery_max: u8,
     /// Where each value sits in the state body.
     pub layout: StateLayout,
@@ -296,6 +315,8 @@ pub type FirmwareRange = ((u8, u8), (u8, u8));
 /// A part of the state that some models have in a format this app does not decode yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Feature {
+    /// The battery of the earbuds.
+    EarbudBattery,
     /// The case battery.
     CaseBattery,
     /// The sound modes (noise control and its sub-modes).
@@ -339,6 +360,7 @@ impl SoundcoreModel {
 
 const LAYOUT: StateLayout = StateLayout {
     body_len: 159,
+    marker: None,
     earbud_link: None,
     battery: 2,
     case_battery: Some(139),
@@ -417,13 +439,14 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 10] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 16] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
         upstream_name: "Soundcore Liberty 4 NC",
         series: Series::A,
         code: [0x39, 0x47],
+        battery_offset: 0,
         battery_max: 5,
         case_battery_max: 5,
         layout: LAYOUT,
@@ -444,6 +467,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 10] = [
         upstream_name: "Soundcore Liberty 5 Pro",
         series: Series::A,
         code: [0x39, 0x56],
+        battery_offset: 0,
         battery_max: 5,
         case_battery_max: 5,
         layout: LAYOUT,
@@ -466,6 +490,12 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 10] = [
     rows::LIFE_NOTE_3S,
     rows::A20I,
     rows::P20I,
+    rows::LIBERTY_4,
+    rows::LIBERTY_5,
+    rows::SPORT_X20,
+    rows::LIBERTY_4_PRO,
+    rows::LIFE_NOTE_3,
+    rows::LIFE_P3,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.

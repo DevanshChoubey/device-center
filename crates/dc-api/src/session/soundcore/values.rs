@@ -5,8 +5,9 @@
 //! over every reading (not busy, no reply). No I/O, no clock: the caller says when.
 //!
 //! Rules (owner ruling 4, cross-brand rulings):
-//! - A battery level of 0 is `Error(NotReported)`, never 0%; above the model's maximum it is
-//!   `Error(InvalidValue)`. A level is shown as level times 20 percent (upstream's 0 to 5 scale).
+//! - A battery level of 0 is `Error(NotReported)`, never 0%, unless the model's scale starts at one
+//!   step; above the model's maximum it is `Error(InvalidValue)`. A level is shown as its share of
+//!   the model's steps (upstream: 5 steps of 20 percent), or not at all when the scale is not known.
 //! - Charging comes from the two bytes after the earbud levels: 1 charging, 0 not charging,
 //!   anything else unknown. The case has no charging byte, so it is unknown.
 //! - A flag byte other than 0 or 1 is `Error(InvalidValue)`, never read as on or off.
@@ -18,11 +19,11 @@ use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, RefreshRate, SoundModes, SoundcoreHost, State,
     VolumeLimit,
 };
-use dc_protocol::soundcore::models::{Feature, Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{Flag, SoundcoreModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
-use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings};
+use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings, battery_gap};
 
 /// A reading with this reason.
 fn invalid<T>(what: &'static str, raw: u8) -> Reading<T> {
@@ -56,16 +57,22 @@ fn setting_bool(
     }
 }
 
-/// A battery level of `raw` (0 to `max`) as a reading.
-fn battery(raw: u8, max: u8, charging: Option<bool>, freshness: Freshness) -> Reading<Battery> {
-    if raw == 0 {
+/// A battery level of `raw` as a reading: `raw` and the model's offset make the steps, of `max`.
+fn battery(
+    raw: u8,
+    (offset, max): (u8, u8),
+    charging: Option<bool>,
+    freshness: Freshness,
+) -> Reading<Battery> {
+    let steps = raw.saturating_add(offset);
+    if steps == 0 {
         return Reading::Error(ReadError::NotReported);
     }
-    if raw > max {
+    if steps > max {
         return invalid("battery level", raw);
     }
     // upstream scales a level of 0..=max to a fifth of 100 per step (`batteryMaxLevel`)
-    let percent = u16::from(raw)
+    let percent = u16::from(steps)
         .saturating_mul(100)
         .checked_div(u16::from(max))
         .and_then(|p| u8::try_from(p).ok())
@@ -231,12 +238,14 @@ pub(super) fn apply_state(
     freshness: Freshness,
 ) {
     let (left, right) = state.earbuds();
+    let scale = |max| (model.battery_offset, max);
     let earbud = |part, presence, level, charge| PartReading {
         part,
         reading: match presence {
-            EarbudPresence::Present => {
-                battery(level, model.battery_max, charging(charge), freshness)
-            }
+            EarbudPresence::Present => match battery_gap(model, part) {
+                Some(reason) => gap_of(reason),
+                None => battery(level, scale(model.battery_max), charging(charge), freshness),
+            },
             EarbudPresence::NotConnected => Reading::Error(ReadError::NotReported),
             EarbudPresence::Unknown { what, raw } => invalid(what, raw),
         },
@@ -246,8 +255,13 @@ pub(super) fn apply_state(
         earbud(Part::Right, right, state.right, state.right_charging),
     ];
     let case = match state.case {
-        Some(case) => Some(battery(case, model.case_battery_max, None, freshness)),
-        None => model.unported(Feature::CaseBattery).map(gap_of),
+        Some(case) => Some(battery(
+            case,
+            scale(model.case_battery_max),
+            None,
+            freshness,
+        )),
+        None => battery_gap(model, Part::Case).map(gap_of),
     };
     parts.extend(case.map(|reading| PartReading {
         part: Part::Case,
@@ -325,7 +339,7 @@ fn visit_sound_modes(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
 fn visit_state(s: &mut DeviceSnapshot, model: &SoundcoreModel, v: &mut impl Visitor) {
     let l = &model.layout;
     for part in &mut s.battery {
-        if part.part != Part::Case || l.case_battery.is_some() {
+        if battery_gap(model, part.part).is_none() {
             v.reading(&mut part.reading);
         }
     }
@@ -384,10 +398,12 @@ impl Visitor for Invalid {
 
 /// A state whose layout is not ported: nothing in it can be read.
 pub(super) fn apply_layout_not_ported(s: &mut DeviceSnapshot, model: &SoundcoreModel, len: usize) {
-    let reason = format!(
-        "this firmware's status layout is not ported ({len} bytes, expected {})",
-        model.layout.body_len
-    );
+    let expected = model.layout.body_len;
+    let reason = if len == expected {
+        format!("this firmware's status layout is not ported (arranged differently, {len} bytes)")
+    } else {
+        format!("this firmware's status layout is not ported ({len} bytes, expected {expected})")
+    };
     visit_state(s, model, &mut Gap(reason));
 }
 

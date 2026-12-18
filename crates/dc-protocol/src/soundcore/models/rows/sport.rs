@@ -1,0 +1,43 @@
+// derived-upstream (facts only, no code): OpenSCQ30, see ../rows.rs for the commit and the files.
+
+//! The Sport series.
+
+use super::{EQUALIZER, GESTURES, HEAD, SINGLE_DOUBLE_LONG, SOUND_MODES, flag};
+use crate::soundcore::models::{
+    Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
+};
+
+/// Sport X20. The noise control cycle byte has one set for both earbuds in its low half, which is read, and
+/// one for a single earbud in its high half.
+pub(in super::super) const SPORT_X20: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::SportX20,
+    name: "Sport X20",
+    upstream_name: "Soundcore Sport X20",
+    series: Series::A,
+    code: [0x39, 0x68],
+    battery_offset: 0,
+    battery_max: 5,
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 143,
+        case_battery: Some(37),
+        dual_enabled: Some(126),
+        flags: &[
+            flag(Flag::SurroundSound, 124, [0x02, 0x86]),
+            flag(Flag::TouchTone, 127, [0x01, 0x83]),
+        ],
+        auto_power_off: Some(128),
+        ambient_cycle: Some(116),
+        ..HEAD
+    },
+    auto_power_off_minutes: &[10, 20, 30, 60],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: true,
+    button_order: SINGLE_DOUBLE_LONG,
+    unported: &[SOUND_MODES, EQUALIZER, GESTURES],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};

@@ -19,7 +19,7 @@ use thiserror::Error;
 use super::eq::{EQ_BLOCK_LENGTH, EqBlock, EqError, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
-use super::models::{Button, Flag, SoundcoreModel};
+use super::models::{Button, Flag, SoundcoreModel, StateLayout};
 
 mod values;
 
@@ -188,7 +188,8 @@ impl State {
 pub enum Message {
     /// The state (`01 01`).
     State(Box<State>),
-    /// A state body of a length this model's layout does not cover (call 4).
+    /// A state body this model's layout does not cover: another length (call 4), or another
+    /// arrangement ([`super::models::StateLayout::marker`]).
     StateLayoutNotPorted {
         /// The body length.
         len: usize,
@@ -379,6 +380,14 @@ fn decode_hosts(body: &[u8]) -> Result<Message, MessageError> {
     })
 }
 
+/// Whether `body` is the state that `layout` describes.
+fn is_the_layout(body: &[u8], layout: &StateLayout) -> bool {
+    body.len() == layout.body_len
+        && layout
+            .marker
+            .is_none_or(|(offset, value)| body.get(offset) == Some(&value))
+}
+
 /// Decodes a frame from the earbuds.
 ///
 /// # Errors
@@ -386,7 +395,7 @@ fn decode_hosts(body: &[u8]) -> Result<Message, MessageError> {
 pub fn decode(frame: &Frame, model: &SoundcoreModel) -> Result<Message, MessageError> {
     let body = frame.body.as_slice();
     match frame.command {
-        cmd::STATE if body.len() == model.layout.body_len => {
+        cmd::STATE if is_the_layout(body, &model.layout) => {
             Ok(Message::State(Box::new(decode_state(body, model)?)))
         }
         cmd::STATE => Ok(Message::StateLayoutNotPorted { len: body.len() }),

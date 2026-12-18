@@ -1,0 +1,12 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which call it a real capture)
+# model: Soundcore Liberty 4 (A3953)
+# firmware: 03.23
+# os: not stated
+# date: not stated (OpenSCQ30 names no issue)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3953.rs#L161-L171, read 2026-12-18
+# What this is: a state reply of a Liberty 4, which OpenSCQ30 calls a real capture in its tests:
+#   direction (< from the earbuds), command, body. It names no issue. Two more states there differ only in
+#   byte 121. OpenSCQ30 also says that it wrote to this model, but shows no recording of it.
+# Changed: the serial number is fictional; the HearID block (bytes 55 to 102; its status byte 54 says that it
+#   holds no hearing test) is 00.
+< 0101 01 01 05 05 00 00 30 33 2e 32 33 30 33 2e 32 33 33 39 35 33 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 00 00 ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 12 11 66 11 66 11 34 11 34 11 24 11 24 11 52 11 53 03 02 30 00 00 01 01 00 00 00 00 ff ff 01 01 00 05 00 00 00 01 02 00 01 01 01 00 01 00 00 00 00 78 ff 32 00 ff ff

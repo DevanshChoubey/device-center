@@ -152,12 +152,23 @@ the equalizer or touch controls yet. The low battery prompt is never shown: no s
 | Model | State | Capture | Batteries | Read besides firmware, link bytes and auto power off |
 | :--- | :--- | :--- | :--- | :--- |
 | P30i / R50i NC (A3959) | 91 bytes | [firmware 01.64, issue 149](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3959.rs#L154-L160) | earbuds, 0 to 10; the state has no case level | touch tone, surround sound, dual connection, noise control cycle |
+| Liberty 4 (A3953) | 158 bytes | [firmware 03.23, called a real capture; no issue named](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3953.rs#L161-L171) | not shown, see below | play and pause when worn, wearing tone, LDAC, dual connection, noise control cycle |
+| Liberty 5 (A3957) | 154 bytes | [firmware 03.90, issue 226](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3957.rs#L170-L184) | earbuds and case, 0 to 9 for 10 to 100 % | wearing tone, sound leak compensation, play and pause when worn, touch tone, gaming mode, LDAC, dual connection, volume limit, noise control cycle |
+| Sport X20 (A3968) | 143 bytes | [firmware 01.65, issue 170](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3968.rs#L143-L153) | earbuds and case, 0 to 5 | surround sound, touch tone, dual connection, noise control cycle |
 <!-- rows end -->
 
 - **P30i / R50i NC.** OpenSCQ30 also reads gaming mode (byte 78, set with `0x0187`), but only from firmware 01.60 on.
   The row cannot say that yet, so it is left out. The charging bytes are `0xff` in the capture, so charging is unknown.
   PairFree has a recording of the vendor's app with a P30i (firmware 01.65, `data/soundcore/reports/A3959_01.65.txt`,
   `46e760b`): the app asks `0x0101` and the state starts the same way.
+
+- **Liberty 4 batteries.** OpenSCQ30 takes 5 as full and says that this is an assumption: it has seen only 5 of 5, and the
+  vendor's app allows 0 to 9 ([`a3953.rs`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3953.rs#L109-L119)). So no level is shown.
+- **Liberty 4 layout.** Byte 103 is the length of the block after it, and every later field moves with it. The row reads a
+  state only when it is 18, as in the capture. PairFree reads the same fields from the vendor's app 3.3.0
+  (`SoundcoreA3953Test.kt`, `46e760b`), with 26 there and every later offset 8 higher, which agrees.
+- **Sport X20.** The high half of the noise control cycle byte is the set for a single earbud. Only the low half, for both
+  earbuds, is shown.
 
 ### Recognised, sent nothing
 
@@ -171,6 +182,8 @@ published recording shows how the model answers. The state is where OpenSCQ30 lo
 | Life Note 3S (A3945) | [`a3945`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3945.rs) | 72 bytes |
 | A20i (A3948) | [`a3948`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3948.rs) | 88 bytes |
 | P20i / P25i / R50i (A3949) | [`a3949`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3949.rs) | 88 bytes. Two packets are named after the vendor's app, not marked as recordings |
+| Life Note 3 (A3933) and Life P3 (A3939) | [`a3933`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3933.rs) | 122 or 132 bytes, one layout for both |
+| Liberty 4 Pro (A3954) | [`a3954`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3954.rs) | longer than the others; it also holds the serial number of the case, which a capture must mask |
 <!-- recognised end -->
 
 **Shared codes.** The P20i, P25i and R50i have one code (A3949), and so have the P30i and R50i NC (A3959). The UUID

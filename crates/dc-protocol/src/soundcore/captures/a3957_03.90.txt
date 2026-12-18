@@ -1,0 +1,11 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore Liberty 5 (A3957)
+# firmware: 03.90
+# os: not stated
+# date: not stated (OpenSCQ30 issue 226)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3957.rs#L170-L184, read 2026-12-18
+# What this is: the one state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+# Changed: the serial number is fictional; the age (byte 60) is ff and the HearID block (a hearing test
+#   result, bytes 61 to 108) is 00.
+< 0101 00 01 08 08 00 00 30 33 2e 39 30 30 33 2e 39 30 33 39 35 37 46 49 43 54 49 4f 4e 30 30 30 30 31 30 30 2e 30 30 02 00 00 78 78 78 78 78 78 78 78 78 78 ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0a 66 66 32 33 ff ff 44 44 33 00 50 00 00 00 00 00 33 01 01 00 01 01 02 00 5a 00 00 01 00 00 ff 01 00 00 01 01 00 01 ff ff ff 03 ff ff
