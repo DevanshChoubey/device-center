@@ -5,7 +5,7 @@
 use super::*;
 use crate::soundcore::eq::{EqBlock, EqChange, apply, encode_set};
 use crate::soundcore::messages::{Message, State, decode};
-use crate::soundcore::models::{SoundcoreModel, SoundcoreModelId};
+use crate::soundcore::models::{SoundcoreModel, SoundcoreModelId, model_of_vendor_uuid};
 
 /// A value that no capture has at the personal positions.
 const PLANTED: u8 = 0x5A;
@@ -101,15 +101,16 @@ const PERSONAL: &[Personal] = &[
         capture: include_str!("../../captures/a3062_03.37.txt"),
         at: &[(36, 29)],
     },
+    // 98 to 102 are ff in both states, like an age that is not set; no source says what they hold
     Personal {
         model: SoundcoreModelId::Space2,
         capture: include_str!("../../captures/d1402_02.59.txt"),
-        at: &[(36, 29)],
+        at: &[(36, 29), (98, 5)],
     },
     Personal {
         model: SoundcoreModelId::Space2,
         capture: include_str!("../../captures/d1402_01.59.txt"),
-        at: &[(36, 29)],
+        at: &[(36, 29), (98, 5)],
     },
 ];
 
@@ -305,4 +306,13 @@ fn a_recorded_hearing_test_write_is_masked() {
     };
     let got = scrubbed(scrubber(), Direction::HostToDevice, &other);
     assert_eq!(got, vec![0; 53]);
+}
+
+// our rule: a recording is masked by the row its vendor service names, so each row's UUID must lead back to it.
+#[test]
+fn every_vendor_service_leads_to_its_own_row() {
+    for model in SOUNDCORE_MODELS {
+        let found = model_of_vendor_uuid(&model.vendor_uuid()).map(|m| m.id);
+        assert_eq!(found, Some(model.id), "{}", model.name);
+    }
 }

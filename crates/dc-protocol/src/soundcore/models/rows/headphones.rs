@@ -225,7 +225,8 @@ pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
     case_battery_max: 10,
     layout: StateLayout {
         body_len: 103,
-        // the age, HearID with one channel of ten bands, and five last bytes that are not known
+        // the age, HearID with one channel of ten bands, and five last bytes that are not known but are ff in both
+        // captures, like an age that is not set
         personal: Personal::At(&[blank(36, 1, 0xff), blank(37, 28, 0), blank(98, 5, 0xff)]),
         ambient_cycle: Some(69),
         flags: &[

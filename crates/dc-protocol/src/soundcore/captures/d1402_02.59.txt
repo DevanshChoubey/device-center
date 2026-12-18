@@ -8,4 +8,5 @@
 #   (< from the headphones), command, body. No write to this model has been published.
 # Changed: the serial number (bytes 7 to 22) is fictional. The age (byte 36) is ff and the HearID block (bytes 37 to 64)
 #   has no hearing test and no time in the source.
+#   Bytes 98 to 102 are ff in the source.
 < 0101 02 00 30 32 2e 35 39 31 34 30 32 46 49 43 54 49 4f 4e 30 30 30 30 31 01 00 a0 82 8c 8c a0 a0 a0 8c 78 00 1e ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 00 00 06 04 07 ff 03 05 00 5f ff 00 00 01 31 00 00 00 01 01 01 01 01 00 00 5a 00 00 01 00 01 00 00 00 00 ff ff ff ff ff

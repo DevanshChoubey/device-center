@@ -217,7 +217,8 @@ and checked against the capture named here. None of them reads noise control, th
   this app reads. The report has the vendor's app asking `0x0101`, and names this model's vendor UUID, `…d6832e7b3004`.
 - **Space One Pro.** The charging byte is `0xff` in the capture, so charging is unknown.
 - **Space 2.** One of the two states had a real hearing test, with its time and the age of the user. The committed copy has
-  blank values there. Nobody knows what the last five bytes hold, so a recording blanks them too.
+  blank values there. No source says what the last five bytes hold. They are `0xff` in
+  both states, like an age that is not set, so a recording blanks them too.
 - **The low battery prompt** is read on the last two and not shown, as above.
 
 **Sent to these models:** `0x0101` only. The captures from OpenSCQ30 are packet bodies, except the Life Q30's first one,
