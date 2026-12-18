@@ -22,7 +22,7 @@ mod all_data;
 mod values;
 
 pub use values::{
-    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, TouchAndHold,
+    AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, TouchAndHold,
     Wear, WearState,
 };
 
@@ -137,6 +137,8 @@ pub enum Field<T> {
     Absent,
     /// The firmware's revision does not carry it. Checked before [`Field::Absent`].
     NotInRevision,
+    /// This model's status message has no such byte, or the sources disagree on its place.
+    NotInLayout,
     /// The device sent a byte outside this field's allowed values; there is no value.
     OutOfRange {
         /// The raw byte (for a packed byte, the offending part).
@@ -150,6 +152,7 @@ impl<T> Field<T> {
             Field::Present(v) => Field::Present(f(v)),
             Field::Absent => Field::Absent,
             Field::NotInRevision => Field::NotInRevision,
+            Field::NotInLayout => Field::NotInLayout,
             Field::OutOfRange { raw } => Field::OutOfRange { raw },
         }
     }
@@ -159,6 +162,7 @@ impl<T> Field<T> {
             Field::Present(v) => f(v),
             Field::Absent => Field::Absent,
             Field::NotInRevision => Field::NotInRevision,
+            Field::NotInLayout => Field::NotInLayout,
             Field::OutOfRange { raw } => Field::OutOfRange { raw },
         }
     }
@@ -210,12 +214,13 @@ pub struct ExtendedStatus {
     pub ambient_custom: Field<AmbientCustom>,
     /// Sidetone, byte 36, revision 9 and later.
     pub sidetone: Field<bool>,
+    /// Which parts are charging.
+    pub charging: Field<Charging>,
 }
 
 /// A battery and wear push (0x60, `_parseStatusUpdate`, `:507-524`).
 ///
-/// The charging mask (byte 7) is read upstream only on models with `charging_state`; the Pro has
-/// none, so it is not decoded.
+/// The charging byte (7) is read upstream only on models with `charging_state`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusUpdate {
     /// Left battery percent, byte 1.
@@ -224,8 +229,10 @@ pub struct StatusUpdate {
     pub right: u8,
     /// Wear state, byte 5.
     pub wear: Wear,
-    /// Case battery percent, byte 6.
-    pub case: u8,
+    /// Case battery percent, byte 6. `None` on a model whose case reports no battery.
+    pub case: Option<u8>,
+    /// Which parts are charging, byte 7. `None` on a model without `charging_state`.
+    pub charging: Option<Charging>,
 }
 
 /// A decoded message from the earbuds.
@@ -496,7 +503,8 @@ pub enum Request {
     /// Ask for the debug data (0x26), whose reply carries the firmware version. Only for models
     /// whose reply is decoded.
     AllData,
-    /// Set the noise control mode (0x78).
+    /// Set the noise control mode: 0x78 on a model with the mode byte, 0x80 (ambient sound on or
+    /// off) on the Buds and Buds+, 0x98 (noise cancelling on or off) on the Buds Live.
     SetNoiseControl(NoiseControl),
     /// Set the ambient level (0x84).
     SetAmbientLevel(u8),

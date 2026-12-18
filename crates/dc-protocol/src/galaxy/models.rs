@@ -59,7 +59,7 @@ impl GalaxyModelId {
     }
 }
 
-/// Which status-message layout a model uses. Only [`Layout::Pro`] is decoded so far.
+/// Which status-message layout a model uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     /// The original Galaxy Buds (legacy message header).
@@ -74,8 +74,11 @@ pub enum Layout {
     Buds2,
     /// Galaxy Buds2 Pro.
     Buds2Pro,
-    /// Every later model; not decoded yet.
-    Other,
+    /// Galaxy Buds FE.
+    Fe,
+    /// Galaxy Buds Core, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds4 Pro. They share the bytes up
+    /// to 33 with the Buds FE; the sources disagree on the place of the charging byte after them.
+    Later,
 }
 
 /// Features a Galaxy model has, per its upstream config `features` block. A control is shown only
@@ -143,6 +146,14 @@ pub struct GalaxyCaps {
 }
 
 impl GalaxyCaps {
+    /// Whether the model has a noise control mode to read and set, by any of its three wire forms:
+    /// the mode byte (`noise_control`), ambient sound on/off (Buds, Buds+) or noise cancelling
+    /// on/off (Buds Live).
+    #[must_use]
+    pub const fn has_noise_modes(&self) -> bool {
+        self.noise_control || self.ambient_sound || self.noise_cancellation
+    }
+
     /// No capabilities; entries start here and switch on what upstream lists.
     pub const NONE: Self = Self {
         legacy_header: false,
@@ -411,7 +422,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::BudsFe,
         name: "Galaxy Buds FE",
-        layout: Layout::Other,
+        layout: Layout::Fe,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -437,7 +448,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds3,
         name: "Galaxy Buds3",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -457,7 +468,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds3Pro,
         name: "Galaxy Buds3 Pro",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -491,7 +502,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds3Fe,
         name: "Galaxy Buds3 FE",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -522,7 +533,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::BudsCore,
         name: "Galaxy Buds Core",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -548,7 +559,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds4,
         name: "Galaxy Buds4",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -572,7 +583,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds4Pro,
         name: "Galaxy Buds4 Pro",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
