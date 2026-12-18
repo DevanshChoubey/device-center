@@ -3,6 +3,19 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- `dcx` reads and changes the 12 other Galaxy Buds models, not only the Galaxy Buds Pro: batteries
+  (with the case and the charging flag where the model reports it), noise control (the original
+  Buds and the Buds+ have ambient sound on or off, the Buds Live noise cancelling on or off, and
+  `dcx` takes the one mode the model has), and the settings each model's status carries. A reading
+  the model does not have says so, and a change counts only when the earbuds confirm it. The
+  equalizer is read only; find, low latency and the touch lock of the pinch models are not
+  supported. The app shows the models' pages as it does for the Buds Pro's data, with a note that
+  settings are in `dcx`. Not checked on a real device.
+
 ## 0.1.16
 
 ### Added

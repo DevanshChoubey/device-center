@@ -979,7 +979,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Samsung,
-            support: galaxy_support(model),
+            support: galaxy_support(),
         }),
         Kind::Cambridge => Some(Recognition::Model {
             name: crate::cambridge::MODEL,

@@ -45,9 +45,11 @@ async fn scan_lists_rows_with_hints() {
     }
 }
 
+// Rewritten from `an_unported_model_is_tagged_as_such`, which used the Galaxy Buds2 as its example
+// of a model whose controls are not ported (the mock's warn tag, :1111). Every Galaxy model has a
+// session now, and no other name hint is `NotPorted`, so the Buds2 is listed with no warning.
 #[tokio::test(start_paused = true)]
-async fn an_unported_model_is_tagged_as_such() {
-    // The mock's warn tag (:1111) and the plan's `NotPorted` support for Galaxy Buds2.
+async fn a_galaxy_model_is_not_tagged_as_unported() {
     let m = start(radio(
         vec![found(1, "Galaxy Buds2", AUDIO_VIDEO, false)],
         Vec::new(),
@@ -55,11 +57,11 @@ async fn an_unported_model_is_tagged_as_such() {
     let mut t = Fake::answering(&[]);
     scan_for(&m, 3, false, &mut t).await;
     assert!(
-        t.out
-            .contains("  Galaxy Buds2  Likely Galaxy Buds2 (controls not ported yet)\n"),
+        t.out.contains("  Galaxy Buds2  Likely Galaxy Buds2\n"),
         "{}",
         t.out
     );
+    assert!(!t.out.contains("not ported yet"), "{}", t.out);
 }
 
 #[tokio::test(start_paused = true)]

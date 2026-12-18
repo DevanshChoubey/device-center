@@ -9,14 +9,18 @@ use dc_api::{
 use crate::Failure;
 use crate::args::OnOff;
 
-/// A Galaxy Buds setting to change.
+/// A Galaxy Buds setting to change, on any Galaxy Buds model. A setting the model has no feature
+/// for, or whose change the protocol does not carry yet (the equalizer, the touch lock of a model
+/// with the advanced lock), is refused before anything is sent.
 ///
 /// Ranges that depend on the model (the ambient and noise-cancelling levels, the ambient
 /// customization values) are checked by the device API, which refuses a value the model does not
 /// accept before anything is sent.
 #[derive(Debug, Subcommand)]
 pub(crate) enum GalaxyChange {
-    /// Noise control: off, ambient sound or noise cancelling.
+    /// Noise control: off, ambient sound or noise cancelling, whichever the model has. The
+    /// Galaxy Buds and Buds+ have ambient sound only and the Buds Live noise cancelling only; a
+    /// mode the model lacks is refused and nothing is sent.
     NoiseControl {
         /// The mode.
         mode: NoiseControlArg,

@@ -16,7 +16,7 @@ use crate::{ApiError, DeviceSnapshot};
 
 /// Lists paired devices and brings the device table in line: adds and removes devices, updates
 /// names and model matches, and starts a supervisor for every connected Sony v1, Sony v2 or
-/// Galaxy device with a ported session, no supervisor yet and no refusal.
+/// Galaxy device with a session, no supervisor yet and no refusal.
 ///
 /// `recovering` is set when the previous listing failed: a listing that succeeds now clears every
 /// refusal (the user may have allowed Bluetooth meanwhile). `events_open` is whether the OS event
@@ -232,8 +232,8 @@ fn upsert(
         }
         renamed
     });
-    // No session reads this kind (not recognised, not identified yet, a Galaxy layout that is
-    // not ported, a Soundcore model turned off): the link follows the OS.
+    // No session reads this kind (not recognised, not identified yet, a Soundcore model turned
+    // off): the link follows the OS.
     let Some(session) = entry.kind.session() else {
         return follow_os_link(entry, device.connected, now);
     };

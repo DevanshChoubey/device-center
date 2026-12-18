@@ -35,7 +35,6 @@ use tracing::{debug, info, warn};
 use crate::confirm::{Confirmation, FIND_EFFECT, FORGET_EFFECT, PairConfirmation};
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap};
-use crate::galaxy_snapshot::has_session;
 use crate::oppo::{FIND_NEEDS_CONFIRMATION, FindAction, OppoSetting};
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
@@ -75,8 +74,6 @@ pub const EVENTS_CLOSED_HINT: &str = "device-center stopped receiving Bluetooth 
 const NOT_RECOGNISED: &str = "this device's model is not recognised";
 /// Why a request is refused while the OS has not read the device's identity facts.
 const NOT_IDENTIFIED: &str = "this device has not been identified yet";
-/// Refusal for a Galaxy Buds model whose protocol layout is not ported.
-const GALAXY_NOT_PORTED: &str = "this Galaxy Buds model's protocol is not ported yet";
 
 /// How the manager runs.
 #[derive(Clone, PartialEq, Eq)]
@@ -695,9 +692,6 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         }),
         Kind::NotIdentifiedYet => Err(ApiError::NotSupported {
             reason: NOT_IDENTIFIED,
-        }),
-        Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
-            reason: GALAXY_NOT_PORTED,
         }),
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })

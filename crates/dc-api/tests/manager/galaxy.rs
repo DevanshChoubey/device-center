@@ -151,35 +151,42 @@ async fn galaxy_sony_fields_are_unsupported() {
     );
 }
 
+// Rewritten from `unported_layout_is_unsupported_and_opens_no_link`: every layout is decoded now,
+// so the Buds Live has a session like the Pro. It is read and set by the CLI (the app has no screens
+// for its settings), its readings say they are not read yet rather than "not ported yet", and the
+// manager opens its link. Only what the Live lacks is `Unsupported`.
 #[tokio::test(start_paused = true)]
-async fn unported_layout_is_unsupported_and_opens_no_link() {
+async fn the_live_has_a_session_and_opens_a_link() {
     // derived-upstream: galaxyBudsDetector.js:20-78 (colour ids 0x0116..0x011C are the Buds Live),
-    // c7d169b; the layout is not ported (plan call 2)
+    // c7d169b
     let scripted = galaxy_transport(galaxy_device(0x0116, "Pocket Buds"));
     let mut h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, Some("Galaxy Buds Live"));
-    // our rule A1: no session, so neither the app nor the CLI can read or set it
-    assert_eq!(s.settings, SettingsSupport::NotSupported);
-    let copy = Some("Galaxy Buds Live support is not ported yet");
+    assert_eq!(s.settings, SettingsSupport::CliOnly);
     // derived-upstream: deviceConfigs/GalaxyBudsLive.js caseBattery, c7d169b
     assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
     assert_eq!(s.battery.len(), 3);
-    assert!(s.battery.iter().all(|b| why(&b.reading) == copy));
-    assert_eq!(why(&s.firmware), copy);
+    assert!(s.battery.iter().all(|b| why(&b.reading).is_none()));
+    assert_eq!(why(&s.firmware), None);
     let galaxy = s.galaxy.as_ref().expect("Galaxy readings");
-    assert!(galaxy_reasons(galaxy).iter().all(|r| *r == copy));
-    assert_eq!(s.link, LinkState::Connected { since: ms(0) });
-    h.at(10_000).await;
-    assert_eq!(scripted.opens(), Vec::<u128>::new(), "no link is opened");
+    // derived-upstream: deviceConfigs/GalaxyBudsLive.js features (`noiseCancellation`, `stereoPan`,
+    // no `noiseControl`, no `ambientSound`), c7d169b: the Live has a mode and a balance, nothing
+    // else of the settings
+    assert_eq!(why(&galaxy.noise_control), None);
+    assert_eq!(why(&galaxy.stereo_balance), None);
     assert_eq!(
-        h.manager()
-            .set(&s.id, Setting::Galaxy(GalaxySetting::TouchLock(true)))
-            .poll(),
-        Some(Err(ApiError::NotSupported {
-            reason: "this Galaxy Buds model's protocol is not ported yet"
-        }))
+        why(&galaxy.noise_cycle),
+        Some("not available on Galaxy Buds Live")
     );
+    assert!(
+        galaxy_reasons(galaxy)
+            .iter()
+            .all(|r| r.is_none_or(|text| text == "not available on Galaxy Buds Live")),
+        "{galaxy:?}"
+    );
+    h.at(10_000).await;
+    assert_eq!(scripted.opens().first(), Some(&0), "its link is opened");
 }
 
 // Merge of main (0.1.0) into m3: a Galaxy Buds Pro runs a session, so an open the OS refuses is
@@ -372,7 +379,7 @@ async fn galaxy_brand_is_samsung() {
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, Some("Galaxy Buds Pro"));
     assert_eq!(s.brand, Some(dc_core::Brand::Samsung));
-    // Buds Live: no session, listed without a link.
+    // Buds Live: has a session too (every layout is decoded).
     let mut h = start(galaxy_transport(galaxy_device(0x0116, "Pocket Buds")));
     let s = h.first("listing", |_| true).await;
     assert_eq!(s.model, Some("Galaxy Buds Live"));
