@@ -36,7 +36,7 @@
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqState, apply};
-use dc_protocol::soundcore::guard::Refusal;
+use dc_protocol::soundcore::guard::{Refusal, read_only};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, MessageError, NcMode, Request, SoundModes,
     SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
@@ -108,7 +108,7 @@ pub(super) struct Carry<'a> {
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a value outside the model's range, a cycle of fewer than two
 ///   modes, or a value we cannot name.
-/// - [`ApiError::NotSupported`] when the firmware does not report the setting or the earbuds
+/// - [`ApiError::NotSupported`] when the model is read only, or when the firmware does not report the setting or the earbuds
 ///   report no equalizer channel.
 /// - [`ApiError::StateUnknown`] when a reading the write is built on is stale or has no value.
 /// - [`ApiError::WritePending`] when a write to a reading it is built on waits for the device.
@@ -118,6 +118,9 @@ pub(super) fn request_for(
     carry: Carry<'_>,
     model: &SoundcoreModel,
 ) -> Result<(Request, Want), ApiError> {
+    if let Some(reason) = read_only(model) {
+        return Err(ApiError::NotSupported { reason });
+    }
     let (request, want) = match setting {
         SoundcoreSetting::Ambient(v) => (modes(readings, |m| m.ambient = v)?, Want::Ambient(v)),
         SoundcoreSetting::NcMode(v) => (modes(readings, |m| m.nc_mode = v)?, Want::NcMode(v)),
@@ -280,7 +283,9 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::Equalizer(EqError::Unknown) => ApiError::InvalidValue {
             what: "equalizer preset",
         },
-        MessageError::Refused(Refusal::Disabled { reason }) => ApiError::NotSupported { reason },
+        MessageError::Refused(
+            Refusal::Disabled { reason } | Refusal::NotForModel { reason, .. },
+        ) => ApiError::NotSupported { reason },
         MessageError::Refused(Refusal::NeverSent { .. } | Refusal::NotListed { .. }) => {
             ApiError::NotSupported {
                 reason: "this app does not send this command",

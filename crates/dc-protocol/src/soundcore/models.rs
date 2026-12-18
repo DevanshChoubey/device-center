@@ -42,7 +42,8 @@ pub fn is_vendor_uuid(uuid: &Uuid128) -> bool {
         .all(|(a, b)| a == b)
 }
 
-/// A Soundcore model, one per upstream device config.
+/// The key of a row of [`SOUNDCORE_MODELS`]. It names a row and nothing else: every behaviour is
+/// data in the row, so no code matches on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SoundcoreModelId {
     /// Soundcore Liberty 4 NC (A3947).
@@ -120,6 +121,10 @@ const fn button(press: Press, side: Side) -> Button {
 }
 
 /// Offsets into the body of the `01 01` state frame (the config's `*Offset` keys).
+///
+/// A value the model does not report, or whose format is not ported, is `None`. The model's
+/// [`SoundcoreModel::unported`] list says which of them the model has but this app cannot read
+/// yet; every other `None` is something the model does not have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StateLayout {
     /// The exact body length the offsets are valid for (`stateBodyLength`).
@@ -127,9 +132,9 @@ pub struct StateLayout {
     /// Left and right battery levels; charging flags follow (`batteryOffset`).
     pub battery: usize,
     /// The case battery level (`caseBatteryOffset`).
-    pub case_battery: usize,
-    /// The 7-byte sound modes block (`soundModesOffset`).
-    pub sound_modes: usize,
+    pub case_battery: Option<usize>,
+    /// The 7-byte sound modes block of the Liberty 4 NC (`soundModesOffset`).
+    pub sound_modes: Option<usize>,
     /// Left firmware string, offset and length (`firmware.version`).
     pub firmware_left: (usize, usize),
     /// Right firmware string, offset and length (`firmware.version2`).
@@ -138,19 +143,23 @@ pub struct StateLayout {
     /// decoded.
     pub serial: (usize, usize),
     /// The multipoint on/off byte (`dualEnabledOffset`).
-    pub dual_enabled: usize,
-    /// The one-byte settings, in upstream's order (`flags`).
-    pub flags: [FlagSlot; 8],
+    pub dual_enabled: Option<usize>,
+    /// The one-byte settings the model has, in the order of the state body (`flags`).
+    pub flags: &'static [FlagSlot],
     /// Auto power off: enabled byte, then a duration index (`autoPowerOff.offset`).
-    pub auto_power_off: usize,
+    pub auto_power_off: Option<usize>,
     /// Volume limit: enabled, dB, refresh rate (`limitHighVolume.offset`).
-    pub limit_volume: usize,
-    /// The touch gestures: 8 pairs of (enabled, action) bytes (`buttons.offset`).
-    pub buttons: usize,
+    pub limit_volume: Option<usize>,
+    /// The touch gestures: pairs of (enabled, action) bytes in [`SoundcoreModel::button_order`]
+    /// (`buttons.offset`).
+    pub buttons: Option<usize>,
     /// The noise-control cycle byte (`ambientCycleOffset`).
-    pub ambient_cycle: usize,
-    /// The 71-byte equalizer block (`equalizer.offset`).
-    pub equalizer: usize,
+    pub ambient_cycle: Option<usize>,
+    /// The 71-byte equalizer block of the Liberty 4 NC (`equalizer.offset`).
+    pub equalizer: Option<usize>,
+    /// The LDAC on/off byte, for a model that reports LDAC in its state rather than answering
+    /// `01 7f`.
+    pub ldac: Option<usize>,
 }
 
 /// When the session may send, as upstream does it.
@@ -196,31 +205,87 @@ pub struct SoundcoreModel {
     /// Where each value sits in the state body.
     pub layout: StateLayout,
     /// The auto power off durations in minutes, by index (`autoPowerOff.durations`).
-    pub auto_power_off_minutes: [u16; 4],
-    /// The editable equalizer bands (`equalizer.freqs.length`).
-    pub eq_bands: u8,
-    /// The custom equalizer range in dB, plus or minus (`equalizer.range`).
-    pub eq_range_db: u8,
-    /// The model has LDAC (`ldac`).
+    pub auto_power_off_minutes: &'static [u16],
+    /// The editable equalizer bands (`equalizer.freqs.length`). `None` while the model's equalizer
+    /// is not ported.
+    pub eq_bands: Option<u8>,
+    /// The custom equalizer range in dB, plus or minus (`equalizer.range`). `None` while the
+    /// model's equalizer is not ported.
+    pub eq_range_db: Option<u8>,
+    /// The model has LDAC (`ldac`). It is read from the state when [`StateLayout::ldac`] is set,
+    /// else asked for with `01 7f`.
     pub ldac: bool,
-    /// The model has multipoint (`dualConnection`).
+    /// The model has multipoint (`dualConnection`): the state's dual connection byte and the
+    /// host list (`0b 01`), which is asked for only when the wire guard lists it for the model.
     pub dual_connection: bool,
     /// The gestures in the order of the state body (`buttons.order`).
-    pub button_order: [Button; 8],
+    pub button_order: &'static [Button],
+    /// What the model has but this app does not read yet, with the reason shown.
+    pub unported: &'static [Unported],
+    /// The firmware versions that have the low battery prompt setting. `None`: not known, so the
+    /// setting is never shown as present (rule A1).
+    pub low_battery_firmware: Option<&'static [FirmwareRange]>,
+    /// A source shows that the earbuds answer the host list request (`0b 01`) at any time on a
+    /// link, so a missing answer means that they do not respond (rule H6). Without one the
+    /// session has no silence check.
+    pub silence_check: bool,
     /// Timing, see [`Timing`].
     pub timing: Timing,
+}
+
+/// Firmware versions from the first to the last, both included, each as (major, minor).
+pub type FirmwareRange = ((u8, u8), (u8, u8));
+
+/// A part of the state that some models have in a format this app does not decode yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Feature {
+    /// The case battery.
+    CaseBattery,
+    /// The sound modes (noise control and its sub-modes).
+    SoundModes,
+    /// The equalizer and `HearID` block.
+    Equalizer,
+    /// The touch gestures.
+    Gestures,
+}
+
+/// A feature the model has whose format is not ported (shown as `Unsupported` with `reason`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unported {
+    /// Which feature.
+    pub feature: Feature,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+impl SoundcoreModel {
+    /// Why `feature` cannot be read on this model, if the model has it in a format that is not
+    /// ported.
+    #[must_use]
+    pub fn unported(&self, feature: Feature) -> Option<&'static str> {
+        self.unported
+            .iter()
+            .find(|u| u.feature == feature)
+            .map(|u| u.reason)
+    }
+
+    /// The model's vendor UUID (see [`vendor_uuid`]).
+    #[must_use]
+    pub fn vendor_uuid(&self) -> Uuid128 {
+        vendor_uuid(self.code)
+    }
 }
 
 const LAYOUT: StateLayout = StateLayout {
     body_len: 159,
     battery: 2,
-    case_battery: 139,
-    sound_modes: 126,
+    case_battery: Some(139),
+    sound_modes: Some(126),
     firmware_left: (6, 5),
     firmware_right: (11, 5),
     serial: (16, 16),
-    dual_enabled: 147,
-    flags: [
+    dual_enabled: Some(147),
+    flags: &[
         FlagSlot {
             flag: Flag::SoundLeakCompensation,
             offset: 141,
@@ -262,14 +327,15 @@ const LAYOUT: StateLayout = StateLayout {
             command: [0x10, 0x82],
         },
     ],
-    auto_power_off: 154,
-    limit_volume: 149,
-    buttons: 109,
-    ambient_cycle: 125,
-    equalizer: 37,
+    auto_power_off: Some(154),
+    limit_volume: Some(149),
+    buttons: Some(109),
+    ambient_cycle: Some(125),
+    equalizer: Some(37),
+    ldac: None,
 };
 
-const BUTTON_ORDER: [Button; 8] = [
+const BUTTON_ORDER: &[Button] = &[
     button(Press::Single, Side::Left),
     button(Press::Single, Side::Right),
     button(Press::Double, Side::Left),
@@ -279,6 +345,13 @@ const BUTTON_ORDER: [Button; 8] = [
     button(Press::Triple, Side::Left),
     button(Press::Triple, Side::Right),
 ];
+
+/// The firmware of the Liberty 4 NC that has the low battery prompt: 03.81 to 03.99, and 04.81 or
+/// newer.
+///
+/// derived-doc: the vendor's app 5.0.35, as read by `PairFree` (`docs/soundcore/PROTOCOL.md`,
+/// "Liberty 4 NC (A3947)", 46e760b, read 2026-12-05).
+const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (u8::MAX, u8::MAX))];
 
 /// Every ported model, the Liberty 4 NC first (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`).
 /// The two configs differ only in name and model code.
@@ -291,12 +364,15 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 2] = [
         battery_max: 5,
         case_battery_max: 5,
         layout: LAYOUT,
-        auto_power_off_minutes: [10, 20, 30, 60],
-        eq_bands: 8,
-        eq_range_db: 6,
+        auto_power_off_minutes: &[10, 20, 30, 60],
+        eq_bands: Some(8),
+        eq_range_db: Some(6),
         ldac: true,
         dual_connection: true,
         button_order: BUTTON_ORDER,
+        unported: &[],
+        low_battery_firmware: Some(LOW_BATTERY_FIRMWARE),
+        silence_check: true,
         timing: TIMING,
     },
     SoundcoreModel {
@@ -307,12 +383,15 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 2] = [
         battery_max: 5,
         case_battery_max: 5,
         layout: LAYOUT,
-        auto_power_off_minutes: [10, 20, 30, 60],
-        eq_bands: 8,
-        eq_range_db: 6,
+        auto_power_off_minutes: &[10, 20, 30, 60],
+        eq_bands: Some(8),
+        eq_range_db: Some(6),
         ldac: true,
         dual_connection: true,
         button_order: BUTTON_ORDER,
+        unported: &[],
+        low_battery_firmware: Some(LOW_BATTERY_FIRMWARE),
+        silence_check: false,
         timing: TIMING,
     },
 ];
@@ -336,7 +415,7 @@ pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
         return None;
     }
     SOUNDCORE_MODELS.iter().find_map(|model| {
-        let profile = vendor_uuid(model.code);
+        let profile = model.vendor_uuid();
         facts
             .uuids
             .contains(&profile)
@@ -375,27 +454,27 @@ mod tests {
         let l = &m.layout;
         assert_eq!(l.body_len, 159);
         assert_eq!(l.battery, 2);
-        assert_eq!(l.case_battery, 139);
-        assert_eq!(l.sound_modes, 126);
+        assert_eq!(l.case_battery, Some(139));
+        assert_eq!(l.sound_modes, Some(126));
         assert_eq!(l.firmware_left, (6, 5));
         assert_eq!(l.firmware_right, (11, 5));
         assert_eq!(l.serial, (16, 16));
-        assert_eq!(l.dual_enabled, 147);
+        assert_eq!(l.dual_enabled, Some(147));
         for (slot, (command, offset, flag)) in l.flags.iter().zip(COMMANDS) {
             assert_eq!(
                 (slot.command, slot.offset, slot.flag),
                 (command, offset, flag)
             );
         }
-        assert_eq!(l.auto_power_off, 154);
-        assert_eq!(l.limit_volume, 149);
-        assert_eq!(l.buttons, 109);
-        assert_eq!(l.ambient_cycle, 125);
-        assert_eq!(l.equalizer, 37);
+        assert_eq!(l.auto_power_off, Some(154));
+        assert_eq!(l.limit_volume, Some(149));
+        assert_eq!(l.buttons, Some(109));
+        assert_eq!(l.ambient_cycle, Some(125));
+        assert_eq!(l.equalizer, Some(37));
         assert_eq!(m.battery_max, 5);
         assert_eq!(m.case_battery_max, 5);
         assert_eq!(m.auto_power_off_minutes, [10, 20, 30, 60]);
-        assert_eq!((m.eq_bands, m.eq_range_db), (8, 6));
+        assert_eq!((m.eq_bands, m.eq_range_db), (Some(8), Some(6)));
         assert!(m.ldac && m.dual_connection);
         let order: Vec<(Press, Side)> = m.button_order.iter().map(|b| (b.press, b.side)).collect();
         assert_eq!(

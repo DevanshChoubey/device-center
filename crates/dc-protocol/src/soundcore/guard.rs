@@ -8,9 +8,9 @@
 //! - [`super::frame::encode`] refuses a frame to the earbuds whose command is on [`NEVER_SENT`] or
 //!   not on [`SENT_IDS`].
 //! - [`super::messages::Request::frame`], the only way the session builds a frame, also refuses
-//!   every request to a model that is turned off ([`OFF_MODELS`]) and an equalizer preset whose
-//!   curve is disputed ([`OFF_PRESETS`]), and a switch whose command has no second source
-//!   ([`OFF_FLAGS`]).
+//!   every request to a model that is turned off ([`OFF_MODELS`]), every command a model is not
+//!   listed for ([`MODEL_SENDS`]), an equalizer preset whose curve is disputed ([`OFF_PRESETS`]),
+//!   and a switch whose command has no second source ([`OFF_FLAGS`]).
 //!
 //! Both fail closed, for reads as for writes.
 
@@ -23,7 +23,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_PRESETS, SENT_IDS};
+pub use lists::{MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_PRESETS, SENT_IDS};
 
 /// One command id we deliberately send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,35 @@ pub struct NeverSentRange {
     pub name: &'static str,
     /// What it does.
     pub what: &'static str,
+}
+
+/// What one model may be sent. A model without an entry is sent nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelSends {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// The commands it may be sent.
+    pub sends: Sends,
+}
+
+/// Which of [`SENT_IDS`] a model may be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sends {
+    /// All of them: the sources of [`SENT_IDS`] are about this model.
+    EveryListedId,
+    /// Only these, each with its sources for this model.
+    Only(&'static [ModelSend]),
+}
+
+/// One command a model may be sent, with the two sources that say so for this model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelSend {
+    /// The command id; it must be on [`SENT_IDS`] too.
+    pub id: u16,
+    /// Where the first source sends it to this model.
+    pub first: &'static str,
+    /// The second source, for this model.
+    pub second: Source,
 }
 
 /// A model that is recognised but sent nothing.
@@ -99,6 +128,14 @@ pub enum Refusal {
         /// The reason shown to the user.
         reason: &'static str,
     },
+    /// The model is not listed for the command ([`MODEL_SENDS`]). Fails closed.
+    #[error("{reason}")]
+    NotForModel {
+        /// The command id.
+        id: u16,
+        /// The reason shown to the user.
+        reason: &'static str,
+    },
     /// The id is on no list, so it is not one we send. Fails closed.
     #[error("command {id:#06x} is not one this app sends")]
     NotListed {
@@ -123,6 +160,51 @@ pub fn check(id: u16) -> Result<(), Refusal> {
     } else {
         Err(Refusal::NotListed { id })
     }
+}
+
+/// Why a command a model is not listed for is not sent to it.
+const NOT_FOR_MODEL: &str =
+    "no second source shows that this model takes this command, so this app does not send it";
+
+fn sends(model: &SoundcoreModel) -> Option<Sends> {
+    MODEL_SENDS
+        .iter()
+        .find(|m| m.model == model.id)
+        .map(|m| m.sends)
+}
+
+/// Checks that `model` is listed for the command `id`.
+///
+/// # Errors
+/// [`Refusal::NotForModel`] when it is not, or when the model has no entry at all.
+pub fn check_model(model: &SoundcoreModel, id: u16) -> Result<(), Refusal> {
+    let listed = match sends(model) {
+        Some(Sends::EveryListedId) => true,
+        Some(Sends::Only(list)) => list.iter().any(|s| s.id == id),
+        None => false,
+    };
+    if listed {
+        Ok(())
+    } else {
+        Err(Refusal::NotForModel {
+            id,
+            reason: NOT_FOR_MODEL,
+        })
+    }
+}
+
+/// Why no setting of `model` is changed, if it is not listed for any set command (bit 7 of the
+/// second byte marks one).
+#[must_use]
+pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
+    let writes = match sends(model) {
+        Some(Sends::EveryListedId) => true,
+        Some(Sends::Only(list)) => list.iter().any(|s| s.id & 0x0080 != 0),
+        None => false,
+    };
+    (!writes).then_some(
+        "this app only reads this model: no second source shows that changing its settings works",
+    )
 }
 
 /// Why nothing is sent to `model`, if it is turned off.

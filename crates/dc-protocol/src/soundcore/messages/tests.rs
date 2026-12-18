@@ -54,11 +54,11 @@ fn button(press: Press, side: Side) -> Button {
 #[test]
 fn liberty_state_decodes() {
     let s = state();
-    assert_eq!((s.left, s.right, s.case), (4, 3, 5));
+    assert_eq!((s.left, s.right, s.case), (4, 3, Some(5)));
     assert_eq!((s.left_charging, s.right_charging), (0, 1));
     assert_eq!(s.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(s.firmware_right.as_deref(), Ok("08.60"));
-    assert_eq!(s.dual_enabled, 1);
+    assert_eq!(s.dual_enabled, Some(1));
     let on: Vec<Flag> = s
         .flags
         .iter()
@@ -74,8 +74,8 @@ fn liberty_state_decodes() {
             Flag::LowBatteryPrompt
         ]
     );
-    assert_eq!(s.auto_power_off, SoundcoreAutoPowerOff::Minutes(30));
-    assert_eq!(s.volume_limit, (0, 90, 0));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
+    assert_eq!(s.volume_limit, Some((0, 90, 0)));
     let g: Vec<(GestureAction, u8)> = s.gestures.iter().map(|(_, g)| (g.action, g.raw)).collect();
     assert_eq!(
         g,
@@ -90,10 +90,10 @@ fn liberty_state_decodes() {
             (GestureAction::VoiceAssistant, 0xf5),
         ]
     );
-    assert_eq!(s.cycle, 0x33);
-    let cycle = CycleSet::from_byte(s.cycle);
+    assert_eq!(s.cycle, Some(0x33));
+    let cycle = CycleSet::from_byte(s.cycle.unwrap());
     assert!(cycle.noise_cancelling && cycle.transparency && !cycle.normal);
-    let m = s.sound_modes;
+    let m = s.sound_modes.unwrap();
     assert_eq!(m.ambient, AmbientMode::NoiseCancelling);
     assert_eq!((m.manual_level, m.adaptive_level), (3, 2));
     assert_eq!(m.transparency, TransparencyMode::Fully);
@@ -101,7 +101,7 @@ fn liberty_state_decodes() {
     assert!(!m.wind_noise && m.environment_detection);
     assert_eq!(m.transport, TransportMode::Plane);
     assert_eq!(
-        s.equalizer.state(),
+        s.equalizer.as_ref().unwrap().state(),
         Ok(crate::soundcore::eq::EqState::Preset(EqPreset::BassBooster))
     );
 }
@@ -217,7 +217,7 @@ fn check(cases: Vec<(Request, &str)>) {
 }
 
 fn modes(edit: impl FnOnce(&mut SoundModes)) -> Request {
-    let mut m = state().sound_modes;
+    let mut m = state().sound_modes.unwrap();
     edit(&mut m);
     Request::SetSoundModes(m)
 }
@@ -405,7 +405,7 @@ fn no_sensitive_request_exists() {
         Request::GetState,
         Request::GetLdac,
         Request::GetHosts,
-        Request::SetSoundModes(state().sound_modes),
+        Request::SetSoundModes(state().sound_modes.unwrap()),
         Request::SetFlag(Flag::TouchTone, true),
         Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off),
         Request::SetGesture {
@@ -421,7 +421,7 @@ fn no_sensitive_request_exists() {
             },
             current_raw: 0x00,
         },
-        Request::SetEqualizer(Box::new(state().equalizer)),
+        Request::SetEqualizer(Box::new(state().equalizer.unwrap())),
     ];
     // An exhaustive match: a new variant must be added here to compile.
     for request in &every {

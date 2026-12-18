@@ -10,8 +10,9 @@
 //! This module is the only place a front end imports Soundcore types from (`dc_api::soundcore`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::guard::model_off;
-use dc_protocol::soundcore::models::SoundcoreModel;
+use dc_protocol::soundcore::guard::{Refusal, model_off};
+use dc_protocol::soundcore::messages::{MessageError, Request};
+use dc_protocol::soundcore::models::{Feature, SoundcoreModel};
 
 pub use dc_protocol::soundcore::eq::{EqPreset, EqState, HearIdKind};
 pub use dc_protocol::soundcore::messages::{
@@ -121,11 +122,25 @@ pub enum SoundcoreSetting {
     AutoPowerOff(SoundcoreAutoPowerOff),
 }
 
-const PARTS: [Part; 3] = [Part::Left, Part::Right, Part::Case];
+const EARBUDS: [Part; 2] = [Part::Left, Part::Right];
+const EARBUDS_AND_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
 
-/// The battery parts a Soundcore model reports: both earbuds and the case.
-pub(crate) fn parts(_model: &SoundcoreModel) -> &'static [Part] {
-    &PARTS
+/// The battery parts a Soundcore model reports: both earbuds, and the case if its state has one
+/// (a case battery this app cannot read yet is still a part, with its reason).
+pub(crate) fn parts(model: &SoundcoreModel) -> &'static [Part] {
+    if model.layout.case_battery.is_some() || model.unported(Feature::CaseBattery).is_some() {
+        &EARBUDS_AND_CASE
+    } else {
+        &EARBUDS
+    }
+}
+
+/// Why the host list is not asked for on a model that has one, if the wire guard refuses it.
+pub(crate) fn hosts_off(model: &SoundcoreModel) -> Option<&'static str> {
+    match Request::GetHosts.frame(model) {
+        Err(MessageError::Refused(Refusal::NotForModel { reason, .. })) => Some(reason),
+        Ok(_) | Err(_) => None,
+    }
 }
 
 fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
@@ -144,11 +159,29 @@ fn blank<T>(model: &SoundcoreModel, why: &ReadError) -> Reading<T> {
     }
 }
 
+/// A reading of the state message: [`blank`] when the model's layout has it, else why not.
+fn field<T>(
+    model: &SoundcoreModel,
+    offset: Option<usize>,
+    feature: Option<Feature>,
+    why: &ReadError,
+) -> Reading<T> {
+    if offset.is_some() {
+        return blank(model, why);
+    }
+    match feature.and_then(|f| model.unported(f)) {
+        Some(reason) => Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+        None => unsupported(model),
+    }
+}
+
 impl SoundcoreReadings {
     /// Every reading for `why`, except those the model lacks (rule A1).
     fn for_model(model: &SoundcoreModel, why: &ReadError) -> Self {
-        let flags = model
-            .layout
+        let l = &model.layout;
+        let flags = l
             .flags
             .iter()
             .map(|slot| FlagReading {
@@ -161,24 +194,25 @@ impl SoundcoreReadings {
             .iter()
             .map(|button| GestureReading {
                 button: *button,
-                reading: blank(model, why),
+                reading: field(model, l.buttons, Some(Feature::Gestures), why),
             })
             .collect();
+        let sound = Some(Feature::SoundModes);
         Self {
-            ambient: blank(model, why),
-            nc_mode: blank(model, why),
-            manual_level: blank(model, why),
-            adaptive_level: blank(model, why),
-            transparency: blank(model, why),
-            transport: blank(model, why),
-            wind_noise: blank(model, why),
-            environment_detection: blank(model, why),
-            equalizer: blank(model, why),
+            ambient: field(model, l.sound_modes, sound, why),
+            nc_mode: field(model, l.sound_modes, sound, why),
+            manual_level: field(model, l.sound_modes, sound, why),
+            adaptive_level: field(model, l.sound_modes, sound, why),
+            transparency: field(model, l.sound_modes, sound, why),
+            transport: field(model, l.sound_modes, sound, why),
+            wind_noise: field(model, l.sound_modes, sound, why),
+            environment_detection: field(model, l.sound_modes, sound, why),
+            equalizer: field(model, l.equalizer, Some(Feature::Equalizer), why),
             gestures,
-            cycle: blank(model, why),
+            cycle: field(model, l.ambient_cycle, None, why),
             flags,
-            auto_power_off: blank(model, why),
-            volume_limit: blank(model, why),
+            auto_power_off: field(model, l.auto_power_off, None, why),
+            volume_limit: field(model, l.limit_volume, None, why),
             ldac: if model.ldac {
                 blank(model, why)
             } else {
@@ -189,10 +223,14 @@ impl SoundcoreReadings {
             } else {
                 unsupported(model)
             },
-            hosts: if model.dual_connection {
-                blank(model, why)
-            } else {
+            hosts: if !model.dual_connection {
                 unsupported(model)
+            } else if let Some(reason) = hosts_off(model) {
+                Reading::Unsupported {
+                    reason: reason.to_owned(),
+                }
+            } else {
+                blank(model, why)
             },
         }
     }
@@ -266,7 +304,13 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &SoundcoreModel, why: &ReadEr
         .iter()
         .map(|part| PartReading {
             part: *part,
-            reading: blank(model, why),
+            reading: match part {
+                Part::Case => {
+                    let offset = model.layout.case_battery;
+                    field(model, offset, Some(Feature::CaseBattery), why)
+                }
+                Part::Single | Part::Left | Part::Right => blank(model, why),
+            },
         })
         .collect();
     s.firmware = blank(model, why);

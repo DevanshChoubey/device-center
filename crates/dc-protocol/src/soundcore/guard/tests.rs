@@ -147,3 +147,44 @@ fn every_request_is_refused_early_or_encodes() {
         }
     }
 }
+
+// Rule H1: a model the guard does not list is sent nothing, whatever the other lists say. The
+// Liberty 5 Pro has no entry.
+#[test]
+fn a_model_without_an_entry_is_refused_every_id() {
+    let pro = SOUNDCORE_MODELS.get(1).unwrap();
+    assert!(MODEL_SENDS.iter().all(|m| m.model != pro.id));
+    for s in SENT_IDS {
+        assert!(
+            matches!(
+                check_model(pro, s.id),
+                Err(Refusal::NotForModel { id, .. }) if id == s.id
+            ),
+            "{:#06x}",
+            s.id
+        );
+    }
+    assert!(read_only(pro).is_some());
+    let liberty = SOUNDCORE_MODELS.first().unwrap();
+    assert!(SENT_IDS.iter().all(|s| check_model(liberty, s.id).is_ok()));
+    assert_eq!(read_only(liberty), None);
+}
+
+// Rule H2, per model: a command a model is listed for is one we send at all, is never sent to it on
+// one source, and is listed once.
+#[test]
+fn every_model_entry_has_two_sources() {
+    for (i, m) in MODEL_SENDS.iter().enumerate() {
+        assert!(MODEL_SENDS.iter().skip(i + 1).all(|o| o.model != m.model));
+        let Sends::Only(list) = m.sends else {
+            assert_eq!(m.model, SoundcoreModelId::Liberty4Nc);
+            continue;
+        };
+        for (i, s) in list.iter().enumerate() {
+            let label = format!("{:?} {:#06x}", m.model, s.id);
+            assert!(check(s.id).is_ok(), "{label}");
+            assert!(s.second.agrees_id(s.id) && !s.first.is_empty(), "{label}");
+            assert!(list.iter().skip(i + 1).all(|o| o.id != s.id), "{label}");
+        }
+    }
+}

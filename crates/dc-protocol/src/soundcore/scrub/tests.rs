@@ -101,7 +101,7 @@ fn every_flag_and_set_command_is_known() {
     // Every command a Request can send is known to the scrubber, so a recorded write is not
     // zeroed. The flag commands come from the model table, not from this module.
     let model = SOUNDCORE_MODELS.first().unwrap();
-    for slot in &model.layout.flags {
+    for slot in model.layout.flags {
         let command = u16::from_be_bytes(slot.command);
         assert_eq!(
             policy(Direction::HostToDevice, command, 1),

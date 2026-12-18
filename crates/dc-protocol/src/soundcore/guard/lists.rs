@@ -6,7 +6,7 @@
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
-use super::{NeverSentRange, OffFlag, OffModel, OffPreset, SentId};
+use super::{ModelSends, NeverSentRange, OffFlag, OffModel, OffPreset, Sends, SentId};
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::models::{Flag, SoundcoreModelId};
 use crate::wire::Source;
@@ -149,6 +149,14 @@ pub const SENT_IDS: &[SentId] = &[
         "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L112",
     ),
 ];
+
+/// What each model may be sent, on top of [`SENT_IDS`]. A model that is not here is sent nothing, so
+/// a new row of the model table is silent until its commands are listed with two sources for that
+/// model. Adding a command is a safety decision, as for [`SENT_IDS`].
+pub const MODEL_SENDS: &[ModelSends] = &[ModelSends {
+    model: SoundcoreModelId::Liberty4Nc,
+    sends: Sends::EveryListedId,
+}];
 
 /// Commands that must never be sent. Every one is in the vendor's command table except `0x0189`,
 /// which Gadgetbridge names `CMD_POWER_OFF` (`SoundcoreProtocolImplV1.java`, 87c7c32).

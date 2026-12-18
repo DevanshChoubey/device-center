@@ -8,8 +8,9 @@
 //!   for the LDAC setting (`01 7f`, models that have it) and then for the host list (`0b 01`,
 //!   models with dual connection): 100 ms after the LDAC reply, or 1500 ms after the state when
 //!   LDAC has not answered by then (`_scheduleInitialDualRequest`, `soundcoreSocket.js:162-166`
-//!   and `:125`), at once for a model without LDAC. Requests are at least one TX gap (250 ms)
-//!   apart.
+//!   and `:125`), at once for a model that has no LDAC or reports it in the state. A model the
+//!   wire guard does not list for the host list is not asked for it. Requests are at least one
+//!   TX gap (250 ms) apart.
 //! - Pushes: the sound modes (`06 01`), and a state or LDAC reply nobody asked for.
 //! - Host list pages count from 1; the list is published when its last page arrives.
 //!
@@ -39,7 +40,7 @@
 //!   confirms a write (brief amendment 3b). It ends
 //!   `NotConfirmed` when its window closes first. Owed replies never hold or refuse a write.
 //! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one host
-//!   list request.
+//!   list request, on a model known to answer it at any time (`SoundcoreModel::silence_check`).
 //! - Once the device reports a state layout that is not ported, a sound modes push does not make
 //!   its readings writable again.
 
@@ -70,7 +71,7 @@ use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::soundcore::soundcore_unreadable;
+use crate::soundcore::{hosts_off, soundcore_unreadable};
 use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// Drives one Soundcore device over `link` until the link closes or [`SessionCommand::Close`]
@@ -304,7 +305,8 @@ impl Session {
         }
         let state_at = Instant::now();
         let timing = self.model.timing;
-        if self.model.ldac {
+        // a model that reports LDAC in its state is not asked again
+        if self.model.ldac && self.model.layout.ldac.is_none() {
             let before = self.ldac_count;
             let due = self.request(&Request::GetLdac).await?;
             self.ldac_due = Some(due);
@@ -321,7 +323,7 @@ impl Session {
                     .await?;
             }
         }
-        if self.model.dual_connection {
+        if self.model.dual_connection && hosts_off(self.model).is_none() {
             let due = self.request(&Request::GetHosts).await?;
             self.hosts_due = Some(due);
         }
@@ -362,7 +364,11 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
-            let silence_due = self.watchdog.deadline();
+            // rule H6: only a model known to answer the probe at any time is asked
+            let silence_due = self
+                .watchdog
+                .deadline()
+                .filter(|_| self.model.silence_check);
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
@@ -596,8 +602,8 @@ impl Session {
                 self.state
                     .send_modify(|s| apply_state(s, model, &state, freshness));
                 // an equalizer that does not decode is not a base for a write
-                self.cycle = Some(state.cycle);
-                self.equalizer = state.equalizer.state().ok().map(|_| state.equalizer);
+                self.cycle = state.cycle;
+                self.equalizer = state.equalizer.filter(|block| block.state().is_ok());
             }
             Ok(Message::StateLayoutNotPorted { len }) => {
                 self.state_due = None;
@@ -679,7 +685,9 @@ impl Session {
             }
             _ => {}
         }
-        self.state.send_modify(|s| apply_undecodable(s, command));
+        let model = self.model;
+        self.state
+            .send_modify(|s| apply_undecodable(s, model, command));
     }
 
     /// Adds a page to the list being assembled: the whole list once its last page is in, a

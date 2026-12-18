@@ -73,18 +73,20 @@ fn states_decode() {
     assert_eq!(states.len(), 4);
     let first = states.first().unwrap();
     let last = states.last().unwrap();
-    assert_eq!((first.left, first.right, first.case), (5, 5, 5));
+    assert_eq!((first.left, first.right, first.case), (5, 5, Some(5)));
     assert_eq!(first.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(first.firmware_right.as_deref(), Ok("08.61"));
-    assert_eq!(first.sound_modes.ambient, AmbientMode::Normal);
-    assert_eq!(first.sound_modes.manual_level, 1);
-    assert_eq!(last.sound_modes.ambient, AmbientMode::Normal);
-    assert_eq!(last.sound_modes.manual_level, 5);
-    assert_eq!(last.sound_modes.nc_mode, NcMode::Transportation);
-    assert_eq!(last.sound_modes.transport, TransportMode::Car);
-    assert!(last.sound_modes.wind_noise && last.sound_modes.environment_detection);
+    assert_eq!(first.sound_modes.unwrap().ambient, AmbientMode::Normal);
+    assert_eq!(first.sound_modes.unwrap().manual_level, 1);
+    assert_eq!(last.sound_modes.unwrap().ambient, AmbientMode::Normal);
+    assert_eq!(last.sound_modes.unwrap().manual_level, 5);
+    assert_eq!(last.sound_modes.unwrap().nc_mode, NcMode::Transportation);
+    assert_eq!(last.sound_modes.unwrap().transport, TransportMode::Car);
+    assert!(
+        last.sound_modes.unwrap().wind_noise && last.sound_modes.unwrap().environment_detection
+    );
     // the last `06 82` was 33
-    assert_eq!(CycleSet::from_byte(last.cycle).mask(), 3);
+    assert_eq!(CycleSet::from_byte(last.cycle.unwrap()).mask(), 3);
     // the last `04 81` for a left triple tap was f1
     let triple = last
         .gestures
@@ -93,7 +95,7 @@ fn states_decode() {
         .unwrap();
     assert_eq!(triple.1.action, GestureAction::VolumeDown);
     // the last `03 87` was a custom curve, whose first band is 0x89
-    let Ok(EqState::Custom(bands)) = last.equalizer.state() else {
+    let Ok(EqState::Custom(bands)) = last.equalizer.as_ref().unwrap().state() else {
         panic!("not a custom curve");
     };
     assert_eq!(bands.first(), Some(&17));
@@ -118,7 +120,7 @@ fn sound_mode_writes_are_built_the_same() {
 // observed: the same capture. The curve compression (DRC) and the layout of the 93 bytes.
 #[test]
 fn equalizer_writes_are_built_the_same() {
-    let reported = states().swap_remove(0).equalizer;
+    let reported = states().swap_remove(0).equalizer.unwrap();
     let captured = bodies(0x0387);
     assert_eq!(captured.len(), 7);
     let mut presets = 0;
