@@ -5,13 +5,14 @@ it. Written 2026-12-05; the other earbuds and the headphones added 2026-12-18. T
 `MODEL_SENDS`, `NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
 checks it.
 
-**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 13 models are read only: the Space
-A40, Liberty 3 Pro, P40i, AeroClip, Liberty 2 Pro, Liberty 4, Liberty 5, P30i / R50i NC and Sport X20, and the headphones
-Life Q30 / Q30, Q20i, Space One Pro and Space 2, are sent the state
-request (`0x0101`) and nothing else. 23 more model codes have no published recording: they are recognised and sent
-nothing, and so is the Liberty 5 Pro. Touch lock (`0x0486`) and one equalizer preset (Rock) are shown but
-not set. The low battery prompt is off on firmware that does not have it. 16 ids or ranges are never sent, and any id that is on
-no list is refused. No device of ours has answered any of this: the owner has no Soundcore hardware.
+**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 3 models take some settings, each
+with two sources for that model: the Space A40, P30i / R50i NC and Q20i ("Settings that can be changed"). 10 models
+are read only: the P40i, Liberty 3 Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Q30 / Q30,
+Space One Pro and Space 2 are sent the state request (`0x0101`) and nothing else. 23 more model codes have no
+published recording: they are recognised and sent nothing, and so is the Liberty 5 Pro. Touch lock (`0x0486`) and, on
+the earbuds, one equalizer preset (Rock) are shown but not set. The low battery prompt is off on firmware that does
+not have it. 16 ids or ranges are never sent, and any id that is on no list is refused. No device of ours has answered
+any of this: the owner has no Soundcore hardware.
 
 The guard works in two steps: the id lists for every frame to the earbuds (`frame::encode`), then the
 model, preset and setting lists (`Request::frame`, which the session uses for every frame). The model list
@@ -87,7 +88,7 @@ offset is known:
 
 Most of these are read only; "Settings that can be changed" lists the others. The rows are in `crates/dc-protocol/src/soundcore/models/rows/`, one file per series.
 The layout is OpenSCQ30's, checked against one state a user of each model posted, which OpenSCQ30 keeps in
-its tests. Those three states are committed with the serial number and any hearing data replaced
+its tests. Those states are committed with the serial number and any hearing data replaced
 (`crates/dc-protocol/src/soundcore/captures/`), and `captures/states.rs` decodes them.
 
 | Model | State | Capture | How sure |

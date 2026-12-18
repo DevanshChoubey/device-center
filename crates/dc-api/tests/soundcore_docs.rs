@@ -1,0 +1,269 @@
+//! The Soundcore parts of `docs/brands.md`, `docs/devices.md` and `docs/soundcore-id-audit.md` against the model
+//! table and the wire guard: every count, every model row, and which models are changed, only shown or only recognised.
+
+// clippy's test allowances cover `#[test]` functions only; the helpers here are test code too.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use dc_protocol::soundcore::guard::{
+    MODEL_SENDS, NEVER_SENT, SENT_IDS, Sends, model_off, nothing_sent, read_only,
+};
+use dc_protocol::soundcore::models::{Body, SOUNDCORE_MODELS, SoundcoreModel, SoundcoreModelId};
+
+const BRANDS: &str = include_str!("../../../docs/brands.md");
+const DEVICES: &str = include_str!("../../../docs/devices.md");
+const AUDIT: &str = include_str!("../../../docs/soundcore-id-audit.md");
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+
+/// The models BudsLink has.
+const BUDS_LINK: [SoundcoreModelId; 2] =
+    [SoundcoreModelId::Liberty4Nc, SoundcoreModelId::Liberty5Pro];
+
+/// What this app does with a model, from the guard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Tier {
+    /// Every listed command.
+    Full,
+    /// Some settings.
+    Partly,
+    /// The state is read, and nothing is changed.
+    Shown,
+    /// Nothing is sent.
+    Recognised,
+}
+
+fn tier(m: &SoundcoreModel) -> Tier {
+    if nothing_sent(m).is_some() {
+        return Tier::Recognised;
+    }
+    if read_only(m).is_some() {
+        return Tier::Shown;
+    }
+    let sends = &MODEL_SENDS
+        .iter()
+        .find(|s| s.model == m.id)
+        .expect("an entry of the guard")
+        .sends;
+    match sends {
+        Sends::EveryListedId => Tier::Full,
+        Sends::Only(_) => Tier::Partly,
+    }
+}
+
+fn names(want: Tier) -> Vec<&'static str> {
+    SOUNDCORE_MODELS
+        .iter()
+        .filter(|m| tier(m) == want)
+        .map(|m| m.name)
+        .collect()
+}
+
+/// How many models are sent nothing for a reason of their own, and not for want of a recording.
+fn turned_off() -> usize {
+    SOUNDCORE_MODELS
+        .iter()
+        .filter(|m| model_off(m).is_some())
+        .count()
+}
+
+/// "a, b and c".
+fn list(names: &[&str]) -> String {
+    let (last, rest) = names.split_last().expect("a name");
+    if rest.is_empty() {
+        (*last).to_owned()
+    } else {
+        format!("{} and {last}", rest.join(", "))
+    }
+}
+
+/// `text` with each run of white space as one space, so a line break does not matter.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The models the audit says may never be recognised: the first cells of its table, without the model code.
+fn may_never_be_recognised() -> BTreeSet<&'static str> {
+    AUDIT
+        .split("### Nine models that may never be recognised")
+        .nth(1)
+        .and_then(|rest| rest.split("If such a model").next())
+        .expect("the section")
+        .lines()
+        .filter(|l| l.starts_with("| L"))
+        .map(|l| {
+            let cell = l.trim_start_matches("| ");
+            cell.split(" (").next().expect("a name")
+        })
+        .collect()
+}
+
+/// The cells of the Soundcore rows of devices.md, by model.
+fn device_rows() -> BTreeMap<&'static str, Vec<&'static str>> {
+    let rows: Vec<Vec<&str>> = DEVICES
+        .lines()
+        .filter(|l| l.starts_with("| "))
+        .map(|l| l.trim_matches('|').split('|').map(str::trim).collect())
+        .filter(|c: &Vec<&str>| c.get(1) == Some(&"Soundcore"))
+        .collect();
+    let count = rows.len();
+    let by_name: BTreeMap<_, _> = rows.into_iter().map(|c| (c[2], c)).collect();
+    assert_eq!(by_name.len(), count, "a model has two rows");
+    by_name
+}
+
+// our rule E2: nothing was tried on hardware, so every model is Untested with no firmware and no reporter. The expected
+// notes are the model table and the wire guard (`SOUNDCORE_MODELS`, `MODEL_SENDS`, `OFF_MODELS`).
+#[test]
+fn devices_md_has_one_true_row_per_model() {
+    let rows = device_rows();
+    assert_eq!(rows.len(), SOUNDCORE_MODELS.len());
+    let never = may_never_be_recognised();
+    for m in &SOUNDCORE_MODELS {
+        let c = rows.get(m.name).unwrap_or_else(|| panic!("{}", m.name));
+        let class = match m.body {
+            Body::Earbuds => "Earbuds",
+            Body::Headband => "Headphones",
+        };
+        assert_eq!(c[0], class, "{}", m.name);
+        assert_eq!(&c[3..8], ["🟡", "🟡", "🟡", "", ""], "{}", m.name);
+        let mut note = String::from("not tested on hardware; ");
+        note.push_str(match tier(m) {
+            Tier::Full => "settings in `dcx`, not in the app",
+            Tier::Partly => "some settings in `dcx`, not in the app",
+            Tier::Shown => "display only: `dcx` shows what it reports and changes nothing",
+            Tier::Recognised if model_off(m).is_some() => {
+                "recognised only, nothing is read: it uses a newer protocol"
+            }
+            Tier::Recognised => {
+                "recognised only, nothing is read: no recording of one is published"
+            }
+        });
+        if never.contains(m.name) {
+            note.push_str("; may never be recognised");
+        }
+        assert_eq!(c[8], note, "{}", m.name);
+    }
+}
+
+// the same two sources, for the counts and the names in the text of the docs.
+#[test]
+fn the_text_counts_what_the_table_has() {
+    let total = SOUNDCORE_MODELS.len();
+    let (full, partly) = (names(Tier::Full), names(Tier::Partly));
+    let (shown, recognised) = (names(Tier::Shown), names(Tier::Recognised));
+    let never = may_never_be_recognised();
+    println!("models {total}: all settings {full:?}; some settings {partly:?}");
+    println!("display only {}: {shown:?}", shown.len());
+    println!("recognised only {}: {recognised:?}", recognised.len());
+    println!("may never be recognised {}: {never:?}", never.len());
+    println!(
+        "sent ids {}, never sent {}",
+        SENT_IDS.len(),
+        NEVER_SENT.len()
+    );
+    assert_eq!(
+        full.len() + partly.len() + shown.len() + recognised.len(),
+        total
+    );
+    assert_eq!(never.len(), 9, "the audit says nine");
+    for name in &never {
+        assert!(SOUNDCORE_MODELS.iter().any(|m| m.name == *name), "{name}");
+    }
+
+    let row = BRANDS
+        .lines()
+        .find(|l| l.starts_with("| Soundcore |"))
+        .expect("the brand row");
+    for want in [
+        format!("{total} models"),
+        format!("**Settings in `dcx`:** {}", list(&full)),
+        format!("some settings of the {}", list(&partly)),
+        format!("**Display only** ({}): {}.", shown.len(), list(&shown)),
+        format!("**Recognised only, sent nothing** ({})", recognised.len()),
+        format!("the other {}", recognised.len() - turned_off()),
+        "Nine models may never be recognised".to_owned(),
+    ] {
+        assert!(row.contains(&want), "brands.md: {want}");
+    }
+}
+
+// the same two sources; the first two models are BudsLink's (`soundcore/deviceConfigs/`, c7d169b).
+#[test]
+fn the_brand_list_names_every_model_once() {
+    let total = SOUNDCORE_MODELS.len();
+    let section = BRANDS
+        .split("<summary>Soundcore (<code>soundcore/</code>, 2; not in BudsLink, ")
+        .nth(1)
+        .and_then(|rest| rest.split("</details>").next())
+        .expect("the model list");
+    assert!(section.starts_with(&format!("{})</summary>", total - BUDS_LINK.len())));
+    for (head, tiers) in [
+        ("Settings", &[Tier::Full, Tier::Partly][..]),
+        ("Display only", &[Tier::Shown]),
+        ("Recognised only", &[Tier::Recognised]),
+    ] {
+        let want: Vec<&str> = SOUNDCORE_MODELS
+            .iter()
+            .filter(|m| tiers.contains(&tier(m)))
+            .map(|m| m.name)
+            .collect();
+        println!("{head} ({})", want.len());
+        let line = format!("- {head} ({}): {}\n", want.len(), want.join(", "));
+        assert!(section.contains(&line), "brands.md list: {line}");
+    }
+}
+
+// the same two sources, for the audit and the changelog.
+#[test]
+fn the_audit_and_the_changelog_count_what_the_table_has() {
+    let partly = names(Tier::Partly);
+    let (shown, recognised) = (names(Tier::Shown), names(Tier::Recognised));
+    let audit = flat(AUDIT);
+    for want in [
+        format!(
+            "{} command ids are sent to the Liberty 4 NC",
+            SENT_IDS.len()
+        ),
+        format!(
+            "{} models take some settings, each with two sources for that model: the {} (",
+            partly.len(),
+            list(&partly)
+        ),
+        format!(
+            "{} models are read only: the {} are sent",
+            shown.len(),
+            list(&shown)
+        ),
+        format!("{} more model codes", recognised.len() - turned_off()),
+        format!("{} ids or ranges are never sent", NEVER_SENT.len()),
+    ] {
+        assert!(audit.contains(&want), "audit: {want}");
+    }
+
+    let changelog = flat(
+        CHANGELOG
+            .split("\n## ")
+            .nth(1)
+            .expect("the Unreleased section"),
+    );
+    let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len();
+    for want in [
+        format!("{new} more Soundcore earbuds and headphones"),
+        format!("{} are display only", shown.len()),
+        // without the Liberty 5 Pro, which 0.1.15 recognises already
+        format!(
+            "The other {} are only recognised",
+            recognised.len() - turned_off()
+        ),
+        "Nine of them may never be recognised".to_owned(),
+    ] {
+        assert!(changelog.contains(&want), "CHANGELOG: {want}");
+    }
+}

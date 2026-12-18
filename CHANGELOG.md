@@ -29,6 +29,20 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - The Realme Buds T100, T110 and T01 are read about 5.5 s after they connect: their first replies
   do not carry the request's number, so they wait until the model is known. Not checked on a real
   device.
+- 36 more Soundcore earbuds and headphones are known; every model is listed in `docs/devices.md`.
+  `dcx` changes some settings of three: noise control (the mode), touch controls, the touch tone and
+  gaming mode on the Space A40; noise control, touch controls, the touch tone, surround sound, auto
+  power off and the equalizer on the P30i / R50i NC; and noise control (the mode) and the equalizer
+  on the Q20i. Another 10 are display only: `dcx status` shows what they report, and nothing can be
+  changed (P40i, Liberty 3 Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Q30 /
+  Q30, Space One Pro and Space 2). The other 23 are only recognised: nothing is sent to them, and no
+  battery is shown. Not checked on a real device.
+- Nine of them may never be recognised, because no source shows that they announce the service this
+  app looks for: Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC, Life A2 NC, Life
+  Q30 / Q30, Life Tune, Life Q35 and Life Tune Pro. Such a device is listed as one this app does not
+  know.
+- The app shows these Soundcore devices with their connection and, where it is read, their battery.
+  It has no settings page for them.
 
 ### Changed
 
@@ -38,6 +52,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   equalizer presets, the dual connection devices and the hearing profile when it connects, one at a
   time, 200 ms apart, after the reads 0.1.15 sends (which are unchanged). The custom equalizer and
   the devices are read only where the earbuds list them. Not checked on a real device.
+- When `dcx` refuses to change a Soundcore setting, it says the real reason more often: that this
+  app cannot change it yet, or that it is not known which firmware has it, and not that the model
+  lacks it.
 
 ## 0.1.15
 
