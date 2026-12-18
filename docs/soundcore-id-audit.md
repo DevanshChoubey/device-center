@@ -126,7 +126,7 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   other earbud is connected (0 or 1):
   [`tws_status.rs`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/common/structures/tws_status.rs#L12-L58).
   A second P40i state (firmware 01.72, issue 241, `captures/a3955_01.72_one_earbud.txt`) starts `01 00`: its left
-  charging and firmware bytes are all `0xff`, while its level is still 5. The three rows read the two bytes. The battery
+  charging and firmware bytes are all `0xff`, while its level is still 5. The rows of the earbuds read the two bytes. The battery
   of an earbud that is not connected is "not reported", and the firmware is the other earbud's. OpenSCQ30 takes any
   flag but 1 as not connected; here a value other than 0 and 1 is unknown, and the level is not shown.
 - **Liberty 3 Pro capture.** The test that holds it is in `a3952.rs`, uses that file's device and has a serial
@@ -485,8 +485,8 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 - A recording of any model under "Recognised, sent nothing" turns its row into a layout.
 - Whether the earbuds answer a second `01 01` on one link, which confirms a write. In the log every one
   follows a new connection. If they do not, writes show `Not confirmed` (`docs/devices.md`, step 1).
-- An earbud that is not connected, on the Liberty 4 NC and the Liberty 5 Pro layout. Their rows do not read the two
-  link bytes (see "An earbud that is not connected"), so an absent earbud of a Liberty 4 NC would be shown at its last
-  level. That is released behaviour and needs a change of its own.
+- An earbud that is not connected, on the Liberty 4 NC. Its state starts with the same two link bytes as its siblings'
+  (OpenSCQ30 `a3947/packets/state_update.rs:89`, `b9d2bab`), and the two states users sent have values that fit (`01 01` with firmware
+  08.61, `00 01` with 04.88). No recording has one earbud alone, so what else changes in that state is not seen.
 - Older firmware may send a shorter state (PairFree infers it from the vendor's app; no recording). Every
   reading would then say the layout is not supported, and nothing would be written.

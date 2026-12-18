@@ -446,6 +446,45 @@ fn the_host_side_says_which_earbud_is_missing() {
     );
 }
 
+/// The state a Liberty 4 NC sent, with these first two bytes (host side, other earbud connected).
+fn liberty_link(host: u8, connected: u8) -> DeviceSnapshot {
+    let mut body = capture_body(LIBERTY_4_NC);
+    body[..2].copy_from_slice(&[host, connected]);
+    applied_body(liberty(), body)
+}
+
+// observed: dc-protocol captures/liberty_4_nc_08.61.txt, both earbuds at 5 of 5 (`01 01 05 05`). derived-upstream: the
+// Liberty 4 NC state starts with the same two link bytes (OpenSCQ30 a3947/packets/state_update.rs:89, b9d2bab), and the two
+// states users sent have values it defines (`01 01`, and `00 01` in PairFree A3947_04.88.txt, 46e760b). Our rule A1: the
+// level of an earbud that is not there is not shown. No recording has one earbud alone, so the flag is set by hand.
+#[test]
+fn an_absent_earbud_of_the_liberty_4_nc_is_not_reported() {
+    for (host, here, gone) in [(0, Part::Left, Part::Right), (1, Part::Right, Part::Left)] {
+        let s = liberty_link(host, 0);
+        assert_eq!(
+            part_battery(&s, gone),
+            Some(&Reading::Error(ReadError::NotReported))
+        );
+        assert_eq!(level(part_battery(&s, here)), Some(100));
+        assert_eq!(s.firmware.value().map(String::as_str), Some("08.61"));
+        // everything but the missing earbud reads as it does with both
+        let both = liberty_link(host, 1);
+        assert_eq!(s.soundcore, both.soundcore);
+        assert_eq!(
+            part_battery(&s, Part::Case),
+            part_battery(&both, Part::Case)
+        );
+        for part in [Part::Left, Part::Right] {
+            assert_eq!(level(part_battery(&both, part)), Some(100), "{part:?}");
+        }
+    }
+    let unknown = liberty_link(1, 2);
+    assert_eq!(
+        part_battery(&unknown, Part::Left),
+        Some(&bad("earbud connection", 2))
+    );
+}
+
 pub(super) fn bad<T>(what: &'static str, raw: u32) -> Reading<T> {
     Reading::Error(ReadError::InvalidValue { what, raw })
 }
@@ -480,15 +519,22 @@ fn an_undefined_link_byte_is_not_taken_as_connected() {
     }
 }
 
-// The Liberty rows do not read the two bytes: a separate change (docs/soundcore-id-audit.md).
+// The two rows with the Liberty 4 NC's layout read the two bytes too, on the fictional body of `STATE` (left 4 of 5).
 #[test]
-fn the_liberty_rows_do_not_read_the_link_bytes() {
+fn the_liberty_rows_read_the_link_bytes() {
     for model in SOUNDCORE_MODELS.iter().take(2) {
         let mut body = state_body();
-        let before = applied_body(model, body.clone());
+        let both = applied_body(model, body.clone());
+        assert_eq!(level(part_battery(&both, Part::Left)), Some(80));
         body[..2].copy_from_slice(&[1, 0]);
-        assert_eq!(applied_body(model, body), before, "{}", model.name);
-        assert_eq!(level(part_battery(&before, Part::Left)), Some(80));
+        let alone = applied_body(model, body);
+        assert_eq!(
+            part_battery(&alone, Part::Left),
+            Some(&Reading::Error(ReadError::NotReported)),
+            "{}",
+            model.name
+        );
+        assert_eq!(level(part_battery(&alone, Part::Right)), Some(60));
     }
 }
 
@@ -501,6 +547,8 @@ pub(super) fn capture_body(text: &str) -> Vec<u8> {
     )
 }
 
+const LIBERTY_4_NC: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/liberty_4_nc_08.61.txt");
 const LIBERTY_5: &str =
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3957_03.90.txt");
 const LIBERTY_4: &str =

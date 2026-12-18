@@ -460,7 +460,8 @@ const LAYOUT: StateLayout = StateLayout {
     body_len: 159,
     other_lens: &[],
     marker: None,
-    earbud_link: None,
+    // `OpenSCQ30` a3947/packets/state_update.rs:89, b9d2bab
+    earbud_link: Some(0),
     battery: 2,
     charging: Some(4),
     case_battery: Some(139),
@@ -689,6 +690,7 @@ mod tests {
     fn assert_entry(m: &SoundcoreModel) {
         let l = &m.layout;
         assert_eq!(l.body_len, 159);
+        assert_eq!(l.earbud_link, Some(0));
         assert_eq!(l.battery, 2);
         assert_eq!(l.case_battery, Some(139));
         assert_eq!(l.sound_modes, Some((126, &ModesFormat::LIBERTY_4_NC)));
