@@ -250,8 +250,8 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
     let changelog = flat(
         CHANGELOG
             .split("\n## ")
-            .nth(1)
-            .expect("the Unreleased section"),
+            .find(|section| section.contains("more Soundcore earbuds and headphones"))
+            .expect("the section that adds these models"),
     );
     let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len();
     for want in [

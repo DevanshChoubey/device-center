@@ -58,6 +58,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - When another app holds the control channel of headphones, `dcx` now says "the headphones'" and not
   "the earbuds'", also for Galaxy, Pixel, OPPO, Cambridge, Xiaomi, Sennheiser, AirPods and Edifier.
 
+### Fixed
+
+- Soundcore Liberty 4 NC: an earbud that is not connected now shows "not reported". Before, it could
+  show its last level, even 100 %. Not checked on a real device.
+
 ## 0.1.15
 
 ### Fixed
