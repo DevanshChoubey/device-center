@@ -4,8 +4,8 @@
 //! Provenance: every text is the approved mock's, `design/mock/index.html` at commit ad7aa27, at
 //! the line each test names (`derived-doc`); the sessions are the generated fixtures
 //! `fixtures/galaxy_mock_*_derived.txt` (`derived-upstream`, `gen_galaxy.py`). Nothing here is
-//! output of the code under test. The Adaptive note and the unported-off banner are our own
-//! rulings (`docs/m2-mock-gaps.md`, G55 and G56).
+//! output of the code under test. The Adaptive note is our own ruling (`docs/m2-mock-gaps.md`,
+//! G55).
 
 #![expect(
     clippy::expect_used,
@@ -131,32 +131,6 @@ fn first_read_draws_connecting() {
     for words in ["In ear", "Out of the case", "In the case"] {
         assert!(!rig.has(words), "no guessed wear state: {words}");
     }
-}
-
-#[test]
-fn unported_off_link_keeps_the_banner() {
-    // design/mock/index.html:1001; ruling 15: the freshness line of a device that is off is the
-    // normal link line, never "Connected · controls not ported yet". The replay cannot build the
-    // state (interface request pending), so the snapshot of an unported device is changed.
-    let rig = state("unported");
-    let mut device = rig.device().clone();
-    device.link = LinkState::NotConnected {
-        last_seen: Some(Timestamp::from_millis(rig.now().as_millis() - 60_000)),
-    };
-    let p = page_of(&rig, &device);
-    assert_eq!(p.status, GalaxyStatus::Unported);
-    let banner = p.banner.expect("the unported banner");
-    assert_eq!(banner.bold, "Galaxy Buds2 support is not ported yet.");
-    assert_eq!(
-        banner.rest,
-        "Device Center sees the earbuds but cannot read or change them."
-    );
-    assert!(
-        p.hero.fresh.text.starts_with("Not connected \u{b7} "),
-        "{}",
-        p.hero.fresh.text
-    );
-    assert!(!p.hero.fresh.text.contains("controls not ported yet"));
 }
 
 #[test]
@@ -296,20 +270,12 @@ fn firmware_variant_more_rows_say_not_reported() {
 fn gs_states_show_banner_about_forget_only() {
     // design/mock/index.html:998-1001 (banners), :1042 (About), G6 and ruling 13 (no buttons).
     // `unread` is built by the interface request that is pending.
-    for (variant, bold, rest, sub) in [
-        (
-            "busy",
-            "Another app is using the control channel.",
-            "The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.",
-            "Another app has the control channel",
-        ),
-        (
-            "unported",
-            "Galaxy Buds2 support is not ported yet.",
-            "Device Center sees the earbuds but cannot read or change them.",
-            "Galaxy Buds2 support is not ported yet",
-        ),
-    ] {
+    for (variant, bold, rest, sub) in [(
+        "busy",
+        "Another app is using the control channel.",
+        "The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.",
+        "Another app has the control channel",
+    )] {
         let rig = state(variant);
         assert!(rig.has(&format!("{bold} {rest}")), "{variant}");
         assert!(
@@ -623,16 +589,14 @@ mod snapshots {
     use super::*;
 
     /// Every `galaxy-device.*` id of the checklist except the ones the interface request
-    /// blocks (`device.unread`, `device.unported-off`); `amb-*` need a drag, which a step
-    /// cannot make.
-    const VARIANTS: [&str; 27] = [
+    /// blocks (`device.unread`); `amb-*` need a drag, which a step cannot make.
+    const VARIANTS: [&str; 26] = [
         "",
         "snapshot",
         "stale",
         "reconnecting",
         "connecting",
         "busy",
-        "unported",
         "one-case",
         "both-closed",
         "bud-off",
@@ -735,11 +699,6 @@ fn gs_banner_opens_every_galaxy_sub_page() {
             "connecting",
             "Connecting\u{2026}",
             "Battery and settings appear when the earbuds answer.",
-        ),
-        (
-            "unported",
-            "Galaxy Buds2 support is not ported yet.",
-            "Device Center sees the earbuds but cannot read or change them.",
         ),
     ] {
         let mut rig = state(variant);

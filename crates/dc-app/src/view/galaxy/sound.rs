@@ -6,7 +6,9 @@ use dc_api::{DeviceSnapshot, GalaxyEq, GalaxyReadings, GalaxySetting};
 use dc_core::{Timestamp, WriteState};
 
 use super::noise::stale_of;
-use super::{Cell, can_change, cell, cell_enum, out_of_range, unrecognised, value_label};
+use super::{
+    Cell, Field, can_change_field, cell, cell_enum, out_of_range, unrecognised, value_label,
+};
 use crate::writes::Writes;
 
 /// The presets in the mock's order (`EQL`, mock :932).
@@ -157,7 +159,7 @@ pub fn balance(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> 
         Cell::Value(n) if n <= BALANCE_MAX => Balance::Slider {
             value: n,
             text: value_label(&GalaxySetting::StereoBalance(n)),
-            usable: can_change(device, &g.stereo_balance, writes),
+            usable: can_change_field(device, Field::Bal, &g.stereo_balance, writes),
             stale,
         },
         Cell::Value(n) => no_value(out_of_range(u32::from(n))),

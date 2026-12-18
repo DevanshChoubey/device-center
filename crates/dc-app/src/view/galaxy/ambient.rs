@@ -2,13 +2,13 @@
 //! device's snapshot and the writes in flight, no egui. Every text is the approved mock's
 //! (`design/mock/index.html`, commit ad7aa27) at the line each item names.
 
-use dc_api::{AmbientCustom, DeviceSnapshot, GalaxyReadings, GalaxySetting};
+use dc_api::{AmbientCustom, DeviceSnapshot, GalaxyReadings, GalaxySetting, galaxy_can_set};
 use dc_core::WriteState;
 
 use super::noise::{
     GroupLine, SwitchRow, group_line, is_pending, not_confirmed, reason, stale_of, switch_row,
 };
-use super::{Cell, Field, can_change, cell, out_of_range};
+use super::{Cell, Field, WriteLine, can_change_field, cell, out_of_range};
 use crate::writes::Writes;
 
 /// The title of the first group (mock :1084).
@@ -162,7 +162,19 @@ fn custom_group(s: &DeviceSnapshot, writes: &Writes, g: &GalaxyReadings) -> Cust
         }) => requested.enabled != last_confirmed.enabled,
         Some(WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) | None => false,
     };
-    let enabled = can_change(s, r, writes);
+    let enabled = can_change_field(s, Field::Custom, r, writes);
+    // The sliders reach `SLIDER_MAX`; a model whose volumes or tone stop lower would refuse the top
+    // of them, so its sliders show the value and take no change.
+    let top = galaxy_can_set(
+        s,
+        &GalaxySetting::AmbientCustom(AmbientCustom {
+            enabled: false,
+            left: SLIDER_MAX,
+            right: SLIDER_MAX,
+            tone: SLIDER_MAX,
+        }),
+    );
+    let sliders_enabled = enabled && top.is_ok();
     let switch = SwitchRow {
         title: CUSTOM_TITLE,
         sub: reason(&c),
@@ -172,22 +184,38 @@ fn custom_group(s: &DeviceSnapshot, writes: &Writes, g: &GalaxyReadings) -> Cust
         stale: stale_of(r),
     };
     let retry = not_confirmed(r, GalaxySetting::AmbientCustom).map(|setting| (setting, enabled));
+    let mut line = group_line(s, g, writes, &[Field::Custom], retry);
+    if let (Err(refused), true) = (&top, shown.is_some())
+        && line.line == WriteLine::None
+    {
+        line.line = WriteLine::Refused(refused.reason());
+    }
     CustomGroup {
         switch,
         shown,
-        sliders: shown.map_or_else(Vec::new, |set| slider_rows(set, enabled)),
-        line: group_line(s, g, writes, &[Field::Custom], retry),
+        sliders: shown.map_or_else(Vec::new, |set| slider_rows(set, sliders_enabled)),
+        line,
     }
 }
 
 /// The Ambient Sound page of a Galaxy device, or `None` for a device that is not one.
 pub fn page(s: &DeviceSnapshot, writes: &Writes) -> Option<AmbientPage> {
     let g = s.galaxy.as_ref()?;
-    let retry = not_confirmed(&g.sidetone, GalaxySetting::Sidetone)
-        .map(|setting| (setting, can_change(s, &g.sidetone, writes)));
+    let retry = not_confirmed(&g.sidetone, GalaxySetting::Sidetone).map(|setting| {
+        (
+            setting,
+            can_change_field(s, Field::Sidetone, &g.sidetone, writes),
+        )
+    });
     Some(AmbientPage {
         custom: custom_group(s, writes, g),
-        sidetone: switch_row(s, writes, &g.sidetone, SIDETONE_TITLE, Some(SIDETONE_SUB)),
+        sidetone: switch_row(
+            s,
+            writes,
+            (Field::Sidetone, &g.sidetone),
+            SIDETONE_TITLE,
+            Some(SIDETONE_SUB),
+        ),
         sidetone_line: group_line(s, g, writes, &[Field::Sidetone], retry),
     })
 }

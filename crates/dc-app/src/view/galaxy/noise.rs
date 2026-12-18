@@ -8,8 +8,8 @@ use dc_api::{
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
 use super::{
-    Cell, Field, WriteLine, can_change, cell, cell_enum, field_of, out_of_range, unrecognised,
-    write_line,
+    Cell, Field, WriteLine, can_change_field, cell, cell_enum, field_of, out_of_range,
+    unrecognised, write_line,
 };
 use crate::writes::Writes;
 
@@ -147,7 +147,7 @@ pub fn not_confirmed<T: Clone>(
 pub fn switch_row(
     s: &DeviceSnapshot,
     writes: &Writes,
-    r: &Reading<WriteState<bool>>,
+    (field, r): (Field, &Reading<WriteState<bool>>),
     title: &'static str,
     sub: Option<&'static str>,
 ) -> SwitchRow {
@@ -165,7 +165,7 @@ pub fn switch_row(
             | Cell::Error(_) => None,
         },
         pending: is_pending(r),
-        enabled: can_change(s, r, writes),
+        enabled: can_change_field(s, field, r, writes),
         stale: stale_of(r),
     }
 }
@@ -230,7 +230,7 @@ fn timeout_row(snap: &DeviceSnapshot, writes: &Writes, galaxy: &GalaxyReadings) 
         reason,
         on,
         pending,
-        enabled: can_change(snap, read, writes),
+        enabled: can_change_field(snap, Field::Tmo, read, writes),
         note,
         stale: stale_of(read),
     }
@@ -240,24 +240,45 @@ fn timeout_row(snap: &DeviceSnapshot, writes: &Writes, galaxy: &GalaxyReadings) 
 pub fn page(s: &DeviceSnapshot, writes: &Writes) -> Option<NoisePage> {
     let g = s.galaxy.as_ref()?;
     let retry_voice = not_confirmed(&g.detect_conversations, GalaxySetting::DetectConversations)
-        .map(|setting| (setting, can_change(s, &g.detect_conversations, writes)))
+        .map(|setting| {
+            (
+                setting,
+                can_change_field(s, Field::Detect, &g.detect_conversations, writes),
+            )
+        })
         .or_else(|| {
-            not_confirmed(&g.conversation_timeout, GalaxySetting::ConversationTimeout)
-                .map(|setting| (setting, can_change(s, &g.conversation_timeout, writes)))
+            not_confirmed(&g.conversation_timeout, GalaxySetting::ConversationTimeout).map(
+                |setting| {
+                    (
+                        setting,
+                        can_change_field(s, Field::Tmo, &g.conversation_timeout, writes),
+                    )
+                },
+            )
         });
-    let retry_earbuds = not_confirmed(&g.one_earbud, GalaxySetting::OneEarbud)
-        .map(|setting| (setting, can_change(s, &g.one_earbud, writes)));
+    let retry_earbuds = not_confirmed(&g.one_earbud, GalaxySetting::OneEarbud).map(|setting| {
+        (
+            setting,
+            can_change_field(s, Field::OneBud, &g.one_earbud, writes),
+        )
+    });
     Some(NoisePage {
         detect: switch_row(
             s,
             writes,
-            &g.detect_conversations,
+            (Field::Detect, &g.detect_conversations),
             DETECT_TITLE,
             Some(DETECT_SUB),
         ),
         timeout: timeout_row(s, writes, g),
         voice_line: group_line(s, g, writes, &[Field::Detect, Field::Tmo], retry_voice),
-        one_earbud: switch_row(s, writes, &g.one_earbud, ONE_EARBUD_TITLE, None),
+        one_earbud: switch_row(
+            s,
+            writes,
+            (Field::OneBud, &g.one_earbud),
+            ONE_EARBUD_TITLE,
+            None,
+        ),
         earbuds_line: group_line(s, g, writes, &[Field::OneBud], retry_earbuds),
     })
 }

@@ -270,8 +270,6 @@ def fixtures():
     add('invalid', 'values out of range: noise cancelling level 4, balance 40 (UNREC, mock :936)', with_(b, anc=4, bal=40))
     add('nofw', 'no firmware push (m-gread nofw)', lines=session(b, firmware=False))
     add('first_read', 'connected, our 0x61 sent and no answer yet (ruling 15)', lines=[(0, 'out', REQ_STATUS)])
-    add('unported', 'a Galaxy Buds2, whose protocol is not ported: the link carries nothing (m-gmodel buds2)',
-        lines=[], model='Galaxy Buds2')
     add('busy', 'another app holds the control channel: every open is busy (m-glink busy)', lines=[],
         extra=['# replay: busy'])
     # One right-hand mode only, so unticking it is a refused cycle (:1266).

@@ -88,12 +88,12 @@ pub fn mode_line(s: &DeviceSnapshot) -> String {
     }
 }
 
-/// Whether the device is a Galaxy one whose state replaces the settings (busy, connecting,
-/// unported) on a link that is up or coming up. The mock gives it the link "unsupported": it is
+/// Whether the device is a Galaxy one whose state replaces the settings (busy, connecting) on a
+/// link that is up or coming up. The mock gives it the link "unsupported": it is
 /// listed under Connected and drawn in its own tone, not dimmed (mock :654, :849).
 pub fn undimmed(s: &DeviceSnapshot) -> bool {
     let replaces = match status(s) {
-        Some(GalaxyStatus::Busy | GalaxyStatus::Connecting | GalaxyStatus::Unported) => true,
+        Some(GalaxyStatus::Busy | GalaxyStatus::Connecting) => true,
         Some(GalaxyStatus::Ready | GalaxyStatus::Unread) | None => false,
     };
     replaces

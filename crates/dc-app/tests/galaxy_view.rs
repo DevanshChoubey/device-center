@@ -61,10 +61,6 @@ fn status_of_each_link_case() {
         status(&device("galaxy_mock_first_read_derived.txt")),
         Some(GalaxyStatus::Connecting)
     );
-    assert_eq!(
-        status(&device("galaxy_mock_unported_derived.txt")),
-        Some(GalaxyStatus::Unported)
-    );
     // The replay cannot hold a link that was never up (`NotConnected { last_seen: None }`), so
     // the snapshot of a first read is given that link by hand: still no value anywhere.
     let mut unread = device("galaxy_mock_first_read_derived.txt");
@@ -114,30 +110,8 @@ fn connected_with_nothing_read_is_connecting() {
     assert_eq!(copy.fresh_short, Some("Connecting\u{2026}"));
 }
 
-// derived-doc: design/mock/index.html:980 (unported), ruling 15 (with the link off the screen
-// draws the normal link line), commit ad7aa27.
-#[test]
-fn unported_off_link_uses_the_link_line() {
-    let mut s = device("galaxy_mock_unported_derived.txt");
-    assert!(matches!(s.link, LinkState::Connected { .. }));
-    let connected = status_copy(&s, GalaxyStatus::Unported).expect("copy");
-    assert_eq!(
-        connected.fresh_text,
-        Some("Connected \u{b7} controls not ported yet")
-    );
-    assert_eq!(connected.fresh_short, Some("Not ported yet"));
-    s.link = LinkState::NotConnected {
-        last_seen: Some(Timestamp::from_millis(1)),
-    };
-    assert_eq!(status(&s), Some(GalaxyStatus::Unported));
-    let off = status_copy(&s, GalaxyStatus::Unported).expect("copy");
-    assert_eq!(off.fresh_text, None);
-    assert_eq!(off.fresh_short, None);
-    assert_eq!(off.part_note, "not ported yet");
-    assert_eq!(off.nav_note, "Not supported yet");
-}
-
-// derived-doc: design/mock/index.html:980-983 (the four rows of `T`), commit ad7aa27.
+// derived-doc: design/mock/index.html:981-983 (the rows of `T` that remain: the "not ported yet"
+// row at :980 is gone, every Galaxy model has a session), commit ad7aa27.
 #[test]
 fn status_copy_matches_mock() {
     let mut s = base();
@@ -149,15 +123,6 @@ fn status_copy_matches_mock() {
         let c = status_copy(&s, st).expect("a row");
         (c.part_note, c.fresh_text, c.fresh_short, c.nav_note)
     };
-    assert_eq!(
-        row(GalaxyStatus::Unported),
-        (
-            "not ported yet",
-            Some("Connected \u{b7} controls not ported yet"),
-            Some("Not ported yet"),
-            "Not supported yet"
-        )
-    );
     assert_eq!(
         row(GalaxyStatus::Busy),
         (
@@ -551,6 +516,14 @@ fn cells_name_their_reason() {
         freshness: live(),
     };
     assert_eq!(wear_cell(&wear), Cell::Unrecognised(5));
+    // The 2019 Buds' one code for an earbud that is not worn is a value, not an unrecognised code.
+    // derived-doc: the task brief (a 2019 Buds earbud that is not worn; it may be in the case or
+    // out), the wording `not worn` of `dc-cli/src/render_galaxy.rs`.
+    let not_worn = Reading::Value {
+        value: WearState::Unknown(0),
+        freshness: live(),
+    };
+    assert_eq!(wear_cell(&not_worn), Cell::Value(WearState::Unknown(0)));
     assert_eq!(unrecognised(9), "Unrecognised value (9)");
     assert_eq!(out_of_range(40), "Out of range (40)");
 }
@@ -633,18 +606,6 @@ fn a_galaxy_device_takes_the_galaxy_tone_at_any_position() {
 #[test]
 fn the_about_firmware_line_of_each_state_is_the_mocks() {
     use dc_app::view::galaxy::about_firmware_sub;
-    let mut unported = device("galaxy_mock_unported_derived.txt");
-    assert_eq!(unported.model, Some("Galaxy Buds2"));
-    assert_eq!(
-        about_firmware_sub(&unported, GalaxyStatus::Unported).as_deref(),
-        Some("Galaxy Buds2 support is not ported yet")
-    );
-    unported.model = None;
-    assert_eq!(
-        about_firmware_sub(&unported, GalaxyStatus::Unported).as_deref(),
-        Some(dc_app::view::device::NOT_SUPPORTED_YET),
-        "a model that is not known is not named: the device page's own line"
-    );
     let base = base();
     assert_eq!(
         about_firmware_sub(&base, GalaxyStatus::Busy).as_deref(),
