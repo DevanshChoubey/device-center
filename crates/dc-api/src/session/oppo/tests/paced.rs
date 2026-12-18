@@ -81,6 +81,8 @@ struct Buds {
     reads: Vec<(u16, Vec<u8>)>,
     /// Requests never answered (alone or, for a read, in a batch).
     unanswered: Vec<u16>,
+    /// Reads whose reply comes in two pieces of a longer message.
+    pieced: Vec<u16>,
     /// A batch is answered in two frames, the second 20 ms after the first.
     split: bool,
     /// Frames written before this time are lost.
@@ -112,6 +114,7 @@ impl Buds {
                 (0x0112, HOSTS_LIST.to_vec()),
             ],
             unanswered: Vec::new(),
+            pieced: Vec::new(),
             split: false,
             deaf_until: 0,
             pushes: Vec::new(),
@@ -171,6 +174,10 @@ impl Buds {
                 self.reads.push((command, value));
                 reply(vec![0x00])
             }
+            command if self.pieced.contains(&command) => {
+                let payload = self.read_reply(command).unwrap();
+                pieces(&raw(command | 0x8000, w.seq, &payload))
+            }
             command => self.read_reply(command).map_or_else(Vec::new, reply),
         }
     }
@@ -203,6 +210,22 @@ impl Buds {
             vec![(10, frame(&answers))]
         }
     }
+}
+
+/// `frame` (one length byte) as two pieces of a longer message: control `01`, `00` and a piece
+/// number in front of each half (derived-private: PN-OPPO-35; the control of the last piece, `03`,
+/// is made up, as no source gives it).
+fn pieces(frame: &[u8]) -> Vec<(u64, Vec<u8>)> {
+    let message = &frame[4..];
+    let (first, last) = message.split_at(message.len() / 2);
+    [(10, 0x01, 0x00, first), (15, 0x03, 0x01, last)]
+        .into_iter()
+        .map(|(delay, control, number, data)| {
+            let body = [&[control, 0x00, number], data].concat();
+            let head = [0xAA, u8::try_from(body.len()).unwrap()];
+            (delay, [&head[..], &body].concat())
+        })
+        .collect()
 }
 
 fn after(start: Instant, ms: u64) -> Instant {
@@ -327,44 +350,32 @@ fn item(command: u16, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The batch of a paced init that asks for the switches `ids`: switches, noise, battery, gestures,
-/// version, EQ, custom EQ (the order of PN-OPPO-404), then the dual connection list, which that
-/// order does not name.
+/// The batch of a paced init: the switches `ids`, noise, battery, version, EQ.
 fn batch_of(ids: &[u8]) -> Vec<u8> {
-    let mut p = vec![0x08];
+    let mut p = vec![0x05];
     p.extend(item(0x010D, &feature_request(ids)));
     p.extend(item(0x010C, &[0x01, 0x01]));
     p.extend(item(0x0106, &[]));
-    p.extend(item(0x0108, &[]));
     p.extend(item(0x0105, &[]));
     p.extend(item(0x010F, &[]));
-    p.extend(item(0x0122, &[]));
-    p.extend(item(0x0112, &[]));
     p
 }
 
-/// The batch of the Nord Buds 4 init where the bitmap lists every read.
+/// The batch of the Nord Buds 4 init.
 fn nord4_batch() -> Vec<u8> {
     batch_of(&NORD4_IDS)
 }
 
-/// The batch with no bitmap: the custom equalizer (bit 34) and the dual connection list (bit 29)
-/// are read only where a bitmap lists them.
-fn nord4_batch_without_bitmap() -> Vec<u8> {
-    let mut p = vec![0x06];
-    p.extend(item(0x010D, &feature_request(&NORD4_IDS)));
-    p.extend(item(0x010C, &[0x01, 0x01]));
-    p.extend(item(0x0106, &[]));
-    p.extend(item(0x0108, &[]));
-    p.extend(item(0x0105, &[]));
-    p.extend(item(0x010F, &[]));
-    p
-}
-
-/// The hearing profile's read, alone 200 ms after the batch: a second `0x010D` in one batch would
-/// have the switch read's command and sequence number.
-fn hearing_after_the_batch() -> Written {
-    w(1300, 0x010D, 0x06, &HEARING_QUERY)
+/// The four reads that go one by one, 200 ms apart, the first at `at` with the counter's `seq`.
+fn one_by_one(at: u64, seq: u8) -> [Written; 4] {
+    let nth = |n: u8| (at.saturating_add(200 * u64::from(n)), seq.saturating_add(n));
+    let read = |n, command, payload| w(nth(n).0, command, nth(n).1, payload);
+    [
+        read(0, 0x0108, &[]),
+        read(1, 0x0122, &[]),
+        read(2, 0x0112, &[]),
+        read(3, 0x010D, &HEARING_QUERY),
+    ]
 }
 
 /// The head every paced init shares: 300 ms, then the handshake, product id and event codes 200 ms
@@ -420,7 +431,7 @@ async fn a_nord_by_name_gets_the_paced_init_and_one_batch() {
     nord4_read_at(&h.snapshot(), 1110);
     assert!(matches!(h.snapshot().link, LinkState::Connected { .. }));
     h.at(7000).await;
-    expected.push(hearing_after_the_batch());
+    expected.extend(one_by_one(1300, 0x06));
     assert_eq!(h.requests(), expected);
 }
 
@@ -434,13 +445,10 @@ async fn without_the_batch_bit_each_read_goes_alone_with_its_seq() {
         w(1100, 0x010D, 0x00, &feature_request(&NORD4_IDS)),
         w(1300, 0x010C, 0x05, &[0x01, 0x01]),
         w(1500, 0x0106, 0xF0, &[]),
-        w(1700, 0x0108, 0x06, &[]),
-        w(1900, 0x0105, 0x07, &[]),
-        w(2100, 0x010F, 0x08, &[]),
-        w(2300, 0x0122, 0x09, &[]),
-        w(2500, 0x0112, 0x0A, &[]),
-        w(2700, 0x010D, 0x0B, &HEARING_QUERY),
+        w(1700, 0x0105, 0x06, &[]),
+        w(1900, 0x010F, 0x07, &[]),
     ]);
+    expected.extend(one_by_one(2100, 0x08));
     assert_eq!(h.requests(), expected);
     let s = h.snapshot();
     let o = s.oppo.as_ref().unwrap();
@@ -453,10 +461,10 @@ async fn without_the_batch_bit_each_read_goes_alone_with_its_seq() {
         part_battery(&s, Part::Left),
         &value(battery(80, false), snapshot_at(1510))
     );
-    assert_eq!(s.firmware, value("1.2.3.4".to_owned(), snapshot_at(1910)));
+    assert_eq!(s.firmware, value("1.2.3.4".to_owned(), snapshot_at(1710)));
     assert_eq!(
         o.eq_preset,
-        confirmed(OppoEqPreset::Vocal, snapshot_at(2110))
+        confirmed(OppoEqPreset::Vocal, snapshot_at(1910))
     );
     assert_eq!(o.hearing_profile, confirmed(false, snapshot_at(2710)));
 }
@@ -469,7 +477,7 @@ async fn a_batch_answered_in_two_frames_counts_each_answer() {
     h.at(1200).await;
     let s = h.snapshot();
     let o = s.oppo.as_ref().unwrap();
-    // switches, noise, battery and gestures in the first frame, the rest in the second
+    // switches and noise in the first frame, the rest in the second
     assert_eq!(o.in_ear_detection, confirmed(true, snapshot_at(1110)));
     assert_eq!(
         o.noise_control,
@@ -477,7 +485,7 @@ async fn a_batch_answered_in_two_frames_counts_each_answer() {
     );
     assert_eq!(
         part_battery(&s, Part::Left),
-        &value(battery(80, false), snapshot_at(1110))
+        &value(battery(80, false), snapshot_at(1130))
     );
     assert_eq!(s.firmware, value("1.2.3.4".to_owned(), snapshot_at(1130)));
     assert_eq!(
@@ -506,13 +514,12 @@ async fn a_read_the_bitmap_leaves_out_is_not_sent_and_not_reported() {
             w(900, 0x0201, 0x06, &[0x03]),
             w(1100, 0x010D, 0x00, &feature_request(&NORD4_IDS)),
             w(1300, 0x0106, 0xF0, &[]),
-            w(1500, 0x0108, 0x07, &[]),
-            w(1700, 0x0105, 0x08, &[]),
-            w(1900, 0x010F, 0x09, &[]),
-            w(2100, 0x0122, 0x0A, &[]),
-            w(2300, 0x0112, 0x0B, &[]),
-            w(2500, 0x010D, 0x0C, &HEARING_QUERY),
+            w(1500, 0x0105, 0x07, &[]),
+            w(1700, 0x010F, 0x08, &[]),
         ]
+        .into_iter()
+        .chain(one_by_one(1900, 0x09))
+        .collect::<Vec<_>>()
     );
     let s = h.snapshot();
     assert_eq!(
@@ -538,9 +545,15 @@ async fn without_a_bitmap_reply_everything_is_allowed() {
     let h = paced(buds, NORD4, None);
     h.at(1200).await;
     let mut expected = head();
-    expected.push(w(1100, 0x012F, 0x05, &nord4_batch_without_bitmap()));
+    expected.push(w(1100, 0x012F, 0x05, &nord4_batch()));
     assert_eq!(h.requests(), expected);
     nord4_read_at(&h.snapshot(), 1110);
+    h.at(7000).await;
+    expected.extend([
+        w(1300, 0x0108, 0x06, &[]),
+        w(1500, 0x010D, 0x07, &HEARING_QUERY),
+    ]);
+    assert_eq!(h.requests(), expected);
     // what is read only where a bitmap lists it says why it is not
     let s = h.snapshot();
     let o = s.oppo.as_ref().unwrap();
@@ -627,20 +640,20 @@ async fn the_battery_is_read_again_every_5_minutes() {
         .map(|i| (i * 50_000, raw(0x0204, 0xFF, &[0x01, 0x01, 0x01, 0x46])))
         .collect();
     let h = paced(buds, NORD4, None);
-    h.at(601_400).await;
+    h.at(602_000).await;
     let polls: Vec<Written> = h
         .requests()
         .into_iter()
         .filter(|w| w.command == 0x0106)
         .collect();
-    // from the end of the init (the hearing profile's read at 1300), with the counter's seq
+    // from the end of the init (the hearing profile's read at 1900), with the counter's seq
     assert_eq!(
         polls,
-        [w(301_300, 0x0106, 0x07, &[]), w(601_300, 0x0106, 0x08, &[])]
+        [w(301_900, 0x0106, 0x0A, &[]), w(601_900, 0x0106, 0x0B, &[])]
     );
     assert_eq!(
         part_battery(&h.snapshot(), Part::Right),
-        &value(battery(75, false), snapshot_at(601_310))
+        &value(battery(75, false), snapshot_at(601_910))
     );
 }
 
@@ -743,7 +756,7 @@ async fn missing_acknowledgements_do_not_hold_up_the_init() {
     buds.unanswered = vec![0x0205];
     buds.after_write = Some((0x010C, vec![0x00, 1, 1, 0x00, 0x01]));
     let h = paced(buds, NORD4, None);
-    h.at(1400).await;
+    h.at(1600).await;
     let (tx, rx) = oneshot::channel();
     h.commands
         .send(SessionCommand::Set(
@@ -753,7 +766,7 @@ async fn missing_acknowledgements_do_not_hold_up_the_init() {
         .await
         .unwrap();
     assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.requests()[6], w(1400, 0x0404, 0x07, &[0x01, 0x01, 0x04]));
+    assert_eq!(h.requests()[7], w(1600, 0x0404, 0x08, &[0x01, 0x01, 0x04]));
 }
 
 #[tokio::test(start_paused = true)]
@@ -772,12 +785,12 @@ async fn a_write_after_the_paced_init_is_confirmed_by_its_read_back() {
         .await
         .unwrap();
     assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    let tail: Vec<Written> = h.requests().into_iter().skip(6).collect();
+    let tail: Vec<Written> = h.requests().into_iter().skip(9).collect();
     assert_eq!(
         tail,
         [
-            w(7000, 0x0404, 0x07, &[0x01, 0x01, 0x04]),
-            w(7010, 0x010C, 0x08, &[0x01, 0x01]),
+            w(7000, 0x0404, 0x0A, &[0x01, 0x01, 0x04]),
+            w(7010, 0x010C, 0x0B, &[0x01, 0x01]),
         ]
     );
     assert_eq!(

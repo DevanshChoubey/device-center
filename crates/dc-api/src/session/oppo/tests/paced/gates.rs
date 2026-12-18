@@ -27,13 +27,13 @@ fn gesture(o: &OppoReadings, side: Side, gesture: Gesture) -> Reading<WriteState
 #[tokio::test(start_paused = true)]
 async fn the_paced_init_reads_the_gestures_custom_eq_hearing_profile_and_hosts() {
     let h = paced(Buds::nord4(&BITMAP_BATCH), NORD4, None);
-    h.at(1400).await;
+    h.at(2000).await;
     let s = h.snapshot();
     let o = s.oppo.as_ref().unwrap();
     // SYNTHETIC_TABLE: left double tap 06
     assert_eq!(
         gesture(o, Side::Left, Gesture::DoubleTap),
-        confirmed(GestureAction::NextTrack, snapshot_at(1110))
+        confirmed(GestureAction::NextTrack, snapshot_at(1310))
     );
     // CUSTOM_LIST: id 4, "C"; HOSTS_LIST: "Desk Laptop"
     let Reading::Value { value: list, .. } = &o.custom_eq else {
@@ -45,8 +45,124 @@ async fn the_paced_init_reads_the_gestures_custom_eq_hearing_profile_and_hosts()
     };
     assert_eq!(hosts[0].name, "Desk Laptop");
     // its own read, its own reply: the row's switches keep the values of theirs
-    assert_eq!(o.hearing_profile, confirmed(false, snapshot_at(1310)));
+    assert_eq!(o.hearing_profile, confirmed(false, snapshot_at(1910)));
     assert_eq!(o.in_ear_detection, confirmed(true, snapshot_at(1110)));
+}
+
+/// The reading of each of the three larger reads, by command: whether it still waits, has a value,
+/// or ended with no reply.
+fn larger(o: &OppoReadings, command: u16) -> &'static str {
+    fn state<T>(reading: &Reading<T>) -> &'static str {
+        match reading {
+            Reading::Value { .. } => "value",
+            Reading::Error(ReadError::NotReadYet) => "waits",
+            Reading::Error(ReadError::NoReply) => "no reply",
+            Reading::Error(_) | Reading::Unsupported { .. } => "other",
+        }
+    }
+    match command {
+        0x0108 => state(&gesture(o, Side::Left, Gesture::DoubleTap)),
+        0x0122 => state(&o.custom_eq),
+        0x0112 => state(&o.hosts),
+        other => panic!("{other:#06x}"),
+    }
+}
+
+// The replies to 0x0108, 0x0122 and 0x0112 are the large ones. One that comes in pieces (which the
+// codec drops) or not at all costs its own reading only: the batch before it is read, the two others
+// and the hearing profile after it too.
+#[tokio::test(start_paused = true)]
+async fn a_larger_reply_in_pieces_or_missing_costs_only_its_own_reading() {
+    for (command, sent_at) in [(0x0108, 1300), (0x0122, 1500), (0x0112, 1700)] {
+        for in_pieces in [true, false] {
+            let what = format!("{command:#06x}, in pieces: {in_pieces}");
+            let mut buds = Buds::nord4(&BITMAP_BATCH);
+            if in_pieces {
+                buds.pieced = vec![command];
+            } else {
+                buds.unanswered = vec![command];
+            }
+            let h = paced(buds, NORD4, None);
+            h.at(sent_at + 4999).await;
+            assert_eq!(
+                larger(h.snapshot().oppo.as_ref().unwrap(), command),
+                "waits",
+                "{what}"
+            );
+            h.at(sent_at + 5001).await;
+            let s = h.snapshot();
+            // battery, noise control, switches, version and EQ
+            nord4_read_at(&s, 1110);
+            let o = s.oppo.as_ref().unwrap();
+            assert_eq!(o.hearing_profile, confirmed(false, snapshot_at(1910)));
+            for read in [0x0108, 0x0122, 0x0112] {
+                let expected = if read == command { "no reply" } else { "value" };
+                assert_eq!(larger(o, read), expected, "{what}: {read:#06x}");
+            }
+        }
+    }
+}
+
+// The bitmap comes after the custom equalizer and the hosts were left out for lack of it, while the
+// init still waits for a read: the two are read then, and neither says the list is missing.
+#[tokio::test(start_paused = true)]
+async fn a_bitmap_that_comes_late_in_the_init_still_reads_what_waited_for_it() {
+    let mut buds = Buds::nord4(&BITMAP_BATCH);
+    buds.bitmap = None;
+    buds.hearing = false;
+    buds.pushes = vec![(3000, raw(0x8100, 0x01, &BITMAP_BATCH))];
+    let h = paced(buds, NORD4, None);
+    h.at(2999).await;
+    let before = h.snapshot().oppo.unwrap();
+    assert_eq!(
+        before.custom_eq,
+        Reading::Unsupported {
+            reason: CUSTOM_EQ_CAPS_NOT_READ.to_owned()
+        }
+    );
+    assert_eq!(
+        before.hosts,
+        Reading::Unsupported {
+            reason: HOSTS_CAPS_NOT_READ.to_owned()
+        }
+    );
+    h.at(7000).await;
+    assert_eq!(
+        h.requests()[7..],
+        [w(3200, 0x0122, 0x08, &[]), w(3400, 0x0112, 0x09, &[])]
+    );
+    let o = h.snapshot().oppo.unwrap();
+    assert_eq!(larger(&o, 0x0122), "value");
+    assert_eq!(larger(&o, 0x0112), "value");
+    assert_eq!(o.hearing_profile, Reading::Error(ReadError::NoReply));
+}
+
+// The same with a late bitmap that does not list them: each says so, and nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn a_late_bitmap_that_does_not_list_a_read_gives_that_reason() {
+    let mut bitmap = BITMAP_BATCH;
+    bitmap[4] &= !0x20;
+    bitmap[5] &= !0x04;
+    let mut buds = Buds::nord4(&BITMAP_BATCH);
+    buds.bitmap = None;
+    buds.hearing = false;
+    buds.pushes = vec![(3000, raw(0x8100, 0x01, &bitmap))];
+    let h = paced(buds, NORD4, None);
+    h.at(7000).await;
+    assert_eq!(h.requests().len(), 7);
+    let o = h.snapshot().oppo.unwrap();
+    assert_eq!(
+        o.custom_eq,
+        Reading::Unsupported {
+            reason: CUSTOM_EQ_NOT_LISTED.to_owned()
+        }
+    );
+    assert_eq!(
+        o.hosts,
+        Reading::Unsupported {
+            reason: HOSTS_NOT_LISTED.to_owned()
+        }
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -54,12 +170,12 @@ async fn an_unanswered_hearing_profile_read_is_no_reply() {
     let mut buds = Buds::nord4(&BITMAP_BATCH);
     buds.hearing = false;
     let h = paced(buds, NORD4, None);
-    h.at(6299).await;
+    h.at(6899).await;
     assert_eq!(
         h.snapshot().oppo.as_ref().unwrap().hearing_profile,
         Reading::Error(ReadError::NotReadYet)
     );
-    h.at(6301).await;
+    h.at(6901).await;
     let s = h.snapshot();
     let o = s.oppo.as_ref().unwrap();
     assert_eq!(o.hearing_profile, Reading::Error(ReadError::NoReply));
@@ -78,13 +194,13 @@ async fn extra_reads_the_bitmap_leaves_out_are_not_sent() {
     h.at(7000).await;
     h.commands.send(SessionCommand::Refresh).await.unwrap();
     h.at(9000).await;
-    let mut batch = vec![0x05];
-    batch.extend(item(0x010D, &feature_request(&NORD4_IDS)));
-    batch.extend(item(0x010C, &[0x01, 0x01]));
-    batch.extend(item(0x0106, &[]));
-    batch.extend(item(0x0105, &[]));
-    batch.extend(item(0x010F, &[]));
-    assert_eq!(h.requests()[4], w(1100, 0x012F, 0x05, &batch));
+    assert_eq!(
+        h.requests()[4..6],
+        [
+            w(1100, 0x012F, 0x05, &nord4_batch()),
+            w(1300, 0x010D, 0x06, &HEARING_QUERY),
+        ]
+    );
     assert!(
         h.requests()
             .iter()
@@ -146,24 +262,24 @@ async fn a_gated_write_after_the_paced_init_goes_out_where_the_bitmap_lists_it()
             LEFT_DOUBLE_PLAY,
             (0x0108, gesture_reply(&table)),
             vec![
-                w(7000, 0x0401, 0x07, &[0x01, 0x01, 0x01, 0x02, 0x01]),
-                w(7010, 0x0108, 0x08, &[]),
+                w(7000, 0x0401, 0x0A, &[0x01, 0x01, 0x01, 0x02, 0x01]),
+                w(7010, 0x0108, 0x0B, &[]),
             ],
         ),
         (
             OppoSetting::Switch(Feature::DualConnection, false),
             (0x010D, feature_reply(&off)),
             vec![
-                w(7000, 0x0403, 0x07, &[0x11, 0x00]),
-                w(7010, 0x010D, 0x08, &feature_request(&NORD4_IDS)),
+                w(7000, 0x0403, 0x0A, &[0x11, 0x00]),
+                w(7010, 0x010D, 0x0B, &feature_request(&NORD4_IDS)),
                 // the list may have changed with it (bit 29)
-                w(7020, 0x0112, 0x09, &[]),
+                w(7020, 0x0112, 0x0C, &[]),
             ],
         ),
         (
             OppoSetting::Find(FindAction::Stop),
             (0x0106, BATTERY.to_vec()),
-            vec![w(7000, 0x0400, 0x07, &[0x00])],
+            vec![w(7000, 0x0400, 0x0A, &[0x00])],
         ),
     ];
     for (setting, after, expected) in cases {
@@ -173,7 +289,7 @@ async fn a_gated_write_after_the_paced_init_goes_out_where_the_bitmap_lists_it()
         h.at(7000).await;
         assert_eq!(set(&h, setting).await, Ok(WriteOutcome::Confirmed));
         h.at(9000).await;
-        let tail: Vec<Written> = h.requests().into_iter().skip(6).collect();
+        let tail: Vec<Written> = h.requests().into_iter().skip(9).collect();
         assert_eq!(tail, expected);
     }
 }
@@ -221,7 +337,7 @@ async fn without_a_bitmap_no_gated_write_goes_out_after_the_paced_init() {
         let o = h.snapshot().oppo.unwrap();
         assert_eq!(
             gesture(&o, Side::Left, Gesture::DoubleTap),
-            confirmed(GestureAction::NextTrack, snapshot_at(1110)),
+            confirmed(GestureAction::NextTrack, snapshot_at(1310)),
             "{what}"
         );
         // a status alone is an answer that lists no gesture change; for the others it says nothing

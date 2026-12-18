@@ -611,8 +611,7 @@ impl Session {
     /// not a request of ours: nothing waits for a reply, and the request in flight is untouched. A
     /// clock outside what four bytes of Unix seconds hold gives no time answer: no time is made up.
     fn answer(&self, frame: &Frame) {
-        let unix = u32::try_from(self.clock.now().as_millis().div_euclid(1000)).ok();
-        let Some(answer) = answer(frame, unix) else {
+        let Some(answer) = answer(frame, self.unix_seconds(frame)) else {
             return;
         };
         match answer.encode() {
@@ -627,6 +626,16 @@ impl Session {
             },
             Err(error) => debug!(%error, "answer not sent"),
         }
+    }
+
+    /// The clock in the whole seconds of a time answer, or `None` when four bytes do not hold it; the
+    /// log then says why a time request gets no answer.
+    fn unix_seconds(&self, frame: &Frame) -> Option<u32> {
+        let seconds = u32::try_from(self.clock.now().as_millis().div_euclid(1000)).ok();
+        if seconds.is_none() && frame.command == 0x0500 {
+            debug!("time request not answered: the clock does not fit");
+        }
+        seconds
     }
 
     /// A push: the earbuds report a value on their own.

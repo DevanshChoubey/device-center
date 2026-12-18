@@ -34,6 +34,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - An OPPO-family device whose model is not known yet is called "OPPO, OnePlus, Realme or DIZO
   earbuds".
+- OnePlus Nord Buds 4 and Nord Buds 4 Pro: their session now also reads the gestures, the custom
+  equalizer presets, the dual connection devices and the hearing profile when it connects, one at a
+  time, 200 ms apart, after the reads 0.1.15 sends (which are unchanged). The custom equalizer and
+  the devices are read only where the earbuds list them. Not checked on a real device.
 
 ## 0.1.15
 

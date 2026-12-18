@@ -74,8 +74,8 @@ pub struct InitSent {
     pub what: &'static str,
     /// Where the command and its payload come from: a `derived-private` key.
     pub source: &'static str,
-    /// A second source that gives the same id, if one was found. `None` is "one source": the owner
-    /// allowed these without one (ruling of 2026-12-17; `docs/oppo-id-audit.md`).
+    /// A second source that gives the same id; every row has one. What it does not give (a payload,
+    /// the batch layout) has one source, as `docs/oppo-id-audit.md` says. `None` is "one source".
     pub second: Option<Source>,
 }
 

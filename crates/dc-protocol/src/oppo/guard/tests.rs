@@ -729,6 +729,8 @@ fn unconfirmed_rows_add_no_noise_payload() {
 // derived-private: PN-OPPO-246). Its first source is the private notes: BudsLink never answers it.
 #[test]
 fn the_time_answer_passes_only_with_its_shape() {
+    let row = ANSWERED.iter().find(|a| a.command == Some(0x8500)).unwrap();
+    assert!(row.source.contains("PN-OPPO-246"), "{}", row.source);
     let time = [0x00, 0xBE, 0x6D, 0xEF, 0x6A];
     assert!(encode_answer(0x8500, 1, &time).is_ok());
     // One path: the request encoders refuse it, whatever its payload.
@@ -1560,9 +1562,8 @@ fn init_requests_have_their_own_list() {
     assert_eq!(listed, [0x0200, 0x0201, 0x0205, 0x012F]);
     for s in INIT_SENT {
         assert!(s.source.starts_with("derived-private: PN-OPPO-"));
-        if let Some(second) = s.second {
-            assert!(second.agrees_id(s.command), "{:#06x}", s.command);
-        }
+        let second = s.second.expect(s.what);
+        assert!(second.agrees_id(s.command), "{:#06x}", s.command);
     }
     // 0x0200, 0x0201 and 0x012F stay out of the plain request path
     for command in [0x0200, 0x0201, 0x012F] {

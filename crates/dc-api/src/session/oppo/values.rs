@@ -586,27 +586,32 @@ pub(super) fn apply_one_switch(
     }
 }
 
+/// `reading` is not read on this link, for `reason`. One that is unsupported for another cause (the
+/// model does not have it) stays as it is; `caps_not_read`, the reason of a link with no bitmap yet,
+/// gives way to what the bitmap says.
+fn not_read<T>(reading: &mut Reading<T>, caps_not_read: &str, reason: &str) {
+    let fixed =
+        matches!(reading, Reading::Unsupported { reason: before } if before != caps_not_read);
+    if !fixed {
+        *reading = Reading::Unsupported {
+            reason: reason.to_owned(),
+        };
+    }
+}
+
 /// The custom equalizer is not read on this link, for `reason` ([`CUSTOM_EQ_NOT_LISTED`] or
 /// [`CUSTOM_EQ_CAPS_NOT_READ`]); a model without it stays as it is.
 pub(super) fn custom_eq_not_read(s: &mut DeviceSnapshot, reason: &str) {
-    if let Some(o) = s.oppo.as_mut()
-        && !matches!(o.custom_eq, Reading::Unsupported { .. })
-    {
-        o.custom_eq = Reading::Unsupported {
-            reason: reason.to_owned(),
-        };
+    if let Some(o) = s.oppo.as_mut() {
+        not_read(&mut o.custom_eq, CUSTOM_EQ_CAPS_NOT_READ, reason);
     }
 }
 
 /// The dual connection list is not read on this link, for `reason` ([`HOSTS_NOT_LISTED`] or
 /// [`HOSTS_CAPS_NOT_READ`]); a model without it stays as it is.
 pub(super) fn hosts_not_read(s: &mut DeviceSnapshot, reason: &str) {
-    if let Some(o) = s.oppo.as_mut()
-        && !matches!(o.hosts, Reading::Unsupported { .. })
-    {
-        o.hosts = Reading::Unsupported {
-            reason: reason.to_owned(),
-        };
+    if let Some(o) = s.oppo.as_mut() {
+        not_read(&mut o.hosts, HOSTS_CAPS_NOT_READ, reason);
     }
 }
 
