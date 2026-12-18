@@ -160,7 +160,7 @@ fn auto_power_off_times() {
 // derived-upstream: the button order of a3936.rs, a3952.rs and a3955.rs (BUTTON_CONFIGURATION_SETTINGS),
 // b9d2bab: the P40i has its triple taps before its long presses, the other two have no triple tap.
 #[test]
-fn gestures_are_listed_but_not_read() {
+fn gestures_are_in_the_order_of_the_model() {
     use Press::{Double, Long, Single, Triple};
     for (model, capture, presses) in [
         (space_a40(), A3936, vec![Single, Double, Long]),
@@ -178,16 +178,11 @@ fn gestures_are_listed_but_not_read() {
             .collect();
         assert_eq!(order, expected, "{}", model.name);
         let s = state(model, capture);
-        assert_eq!(s.gestures, [], "{}", model.name);
+        assert_eq!(s.gestures.len(), order.len(), "{}", model.name);
         assert_eq!(s.equalizer, None);
         assert!(s.sound_modes.is_some(), "{}", model.name);
-        for feature in [Feature::Gestures, Feature::Equalizer] {
-            assert!(
-                model.unported(feature).is_some(),
-                "{} {feature:?}",
-                model.name
-            );
-        }
+        assert!(model.unported(Feature::Equalizer).is_some());
+        assert_eq!(model.unported(Feature::Gestures), None);
     }
 }
 

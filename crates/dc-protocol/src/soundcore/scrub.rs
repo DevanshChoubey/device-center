@@ -147,8 +147,8 @@ fn direction_of(byte: u8) -> Option<Direction> {
 
 impl SoundcoreScrubber {
     /// A scrubber for a stream of Soundcore frames of a model that is not known. A state is masked
-    /// for every model whose state looks like it, as far as that changes no reading of any of them;
-    /// [`Self::for_model`] needs no such compromise.
+    /// for the model its serial number names, else for every model whose state looks like it, even where
+    /// that changes a reading of one of them; [`Self::for_model`] needs no such compromise.
     #[must_use]
     pub fn new(rules: ScrubRules) -> Self {
         Self::with_model(rules, None)
@@ -273,25 +273,25 @@ impl SoundcoreScrubber {
     }
 
     /// The personal data of the state becomes what its layout says, and the serial bytes become `*`.
-    /// Two models can share a length: with no known model both are masked, except the bytes that one
-    /// of them reads. A state no layout covers becomes zeros.
+    /// Two models can share a length: with no known model the serial number says which one it is, and when
+    /// it names neither, both are masked. A state no layout covers becomes zeros.
     fn mask_state(&self, body: &mut [u8]) {
         let rows: Vec<_> = match self.model {
             Some(model) => vec![model],
             None => SOUNDCORE_MODELS.iter().collect(),
         };
-        let rows: Vec<_> = rows
+        let mut rows: Vec<_> = rows
             .into_iter()
             .filter(|model| model.layout.covers(body))
             .collect();
+        if rows.iter().any(|row| row.is_named_by_serial(body)) {
+            rows.retain(|row| row.is_named_by_serial(body));
+        }
         if rows.is_empty() {
             body.fill(0);
         }
         for model in &rows {
             for (offset, byte) in body.iter_mut().enumerate() {
-                if rows.iter().any(|row| row.reads(offset)) {
-                    continue;
-                }
                 if let Some(blank) = model.blank(offset) {
                     *byte = blank;
                 }

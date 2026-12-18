@@ -3,10 +3,10 @@
 //! The P series, with the A and R models that share its code or its protocol.
 
 use super::{
-    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank,
-    flag, recognised,
+    Body, EQUALIZER, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag,
+    recognised,
 };
-use crate::soundcore::messages::ModesFormat;
+use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
@@ -38,6 +38,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
         limit_volume: Some(136),
         ambient_cycle: Some(118),
         sound_modes: Some((119, &ModesFormat::P40I)),
+        buttons: Some((110, &ButtonFormat::ONE_BYTE)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -46,7 +47,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[EQUALIZER, GESTURES],
+    unported: &[EQUALIZER],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -76,6 +77,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(75),
         ambient_cycle: Some(63),
         sound_modes: Some((64, &ModesFormat::P30I)),
+        buttons: Some((55, &ButtonFormat::ONE_BYTE)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -84,7 +86,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[EQUALIZER, GESTURES],
+    unported: &[EQUALIZER],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

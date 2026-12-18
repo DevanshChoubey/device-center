@@ -119,8 +119,8 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 | LDAC | yes, from the state | yes, from the state | does not have it |
 | Dual connection (on or off) | yes | does not have it | yes |
 | Volume limit | | | yes |
-| Noise control | yes | yes | yes |
-| Equalizer, touch controls | not ported yet | not ported yet | not ported yet |
+| Noise control, touch controls | yes | yes | yes |
+| Equalizer | not ported yet | not ported yet | not ported yet |
 
 - **An earbud that is not connected.** The first two state bytes are the host earbud (0 left, 1 right) and whether the
   other earbud is connected (0 or 1):
@@ -156,13 +156,11 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   `…71202c`) and the Sleep A30 (D1301, `…7d1301`). Those three earbuds are not recognised: we have no row for them.
 - **Space A40 gaming mode** is set with `0x0187`, not the Liberty 4 NC's `0x1085`. `0x0187` is not on the list
   of sent ids.
-- **Touch controls.** The Space A40 and the Liberty 3 Pro have an "on" half-byte and an action for each
-  connection state, the P40i one byte per touch. Read as a Liberty 4 NC, a touch that is off would show an action.
 
 ### The other rows with a capture
 
 Read from OpenSCQ30's layout and checked against the capture named here, as above. None of them reads
-the equalizer or touch controls yet. Noise control is under "Noise control" below. The low battery prompt is never shown: no source says which firmware has it.
+the equalizer yet. Noise control and touch controls have their own sections below. The low battery prompt is never shown: no source says which firmware has it.
 
 | Model | State | Capture | Batteries | Read besides firmware, link bytes and auto power off |
 | :--- | :--- | :--- | :--- | :--- |
@@ -213,8 +211,8 @@ is refused.
 ### Headphones
 
 One battery and one firmware version; no case and no second side, so the app shows neither. Read from OpenSCQ30's layout
-and checked against the capture named here. None of them reads the equalizer or touch controls yet; noise control is
-under "Noise control" below.
+and checked against the capture named here. None of them reads the equalizer yet; noise control and
+touch controls have their own sections below.
 
 | Model | State | Capture | Battery | Read besides the firmware |
 | :--- | :--- | :--- | :--- | :--- |
@@ -263,6 +261,26 @@ and A3004, and the P40i with one earbud, OpenSCQ30 asserts nothing and the value
 - **Q20i.** OpenSCQ30 reads bytes 1 to 3 as it does the Life Q30's, PairFree (from the vendor's app) as the Space A40's. They are
   carried and the app says that it cannot read them.
 - **AeroClip and Liberty 2 Pro** have no such block in the sources.
+
+### Touch controls
+
+An action byte holds two actions: the low four bits are for both earbuds in use, the high four for one alone. The link
+flag (state byte 1) picks the half, and a flag that is neither 0 nor 1 picks none, so nothing is shown. `0xF` is "nothing". The formats
+are in `messages/buttons.rs` (`ButtonFormat`), and `captures/features.rs` decodes the gestures of every capture. It expects what OpenSCQ30 asserts
+for the same packet; for the A3936, the A3953, the one-earbud P40i and the AeroClip out of its case OpenSCQ30 asserts nothing, and the values are the
+bytes read by hand.
+
+| Model | At | Format |
+| :--- | :--- | :--- |
+| Space A40, Liberty 3 Pro | 104 | an "on" byte with the same two halves, then the action: a touch that is off still has an action. Action 9 is gaming mode, on the Space A40 only |
+| Liberty 4 | 104 | the same two bytes, with the "on" byte not used. The long press (112 to 115) is skipped: its app hides it and it does nothing |
+| P40i, Liberty 5, Sport X20 | 110 | one byte |
+| P30i / R50i NC | 55 | one byte |
+| AeroClip | 37 | one byte; double and triple press only, as its app offers. The switch for all touch controls (byte 48) is not shown |
+| Liberty 2 Pro | 31 | one byte with one action for both cases: volume, track and voice assistant |
+
+- **Not read.** The one button of the Space One Pro and the Space 2 (double press, and long press on the Space 2): this app shows a
+  touch control with a side, and these have none. The sources have no touch controls for the Life Q30 and the Q20i.
 
 ### Nine models that may never be recognised
 

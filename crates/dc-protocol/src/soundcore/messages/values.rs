@@ -4,6 +4,7 @@
 use std::fmt;
 
 use super::MessageError;
+use super::buttons::GAMING_MODE;
 use crate::soundcore::models::{Press, Side};
 
 /// The ambient sound mode (`AmbientMode`, `soundcoreConfig.js:49-53`).
@@ -156,6 +157,8 @@ pub enum GestureAction {
     VoiceAssistant,
     /// Play or pause (6).
     PlayPause,
+    /// Gaming mode on or off (9, on the models that have it).
+    GamingMode,
     /// The gesture does nothing (`0xF`, `ActionDisabled`).
     NoAction,
     /// An id the table lacks.
@@ -195,20 +198,23 @@ impl GestureAction {
             GestureAction::NoiseControl => Ok(4),
             GestureAction::VoiceAssistant => Ok(5),
             GestureAction::PlayPause => Ok(6),
+            GestureAction::GamingMode => Ok(GAMING_MODE),
             GestureAction::NoAction => Ok(ACTION_DISABLED),
             GestureAction::Unknown(raw) => Err(unknown("gesture action", raw)),
         }
     }
 }
 
-/// A gesture as reported: the action and the whole byte (its high nibble is the action when the
-/// earbuds are in the case, and is carried back unchanged by a write).
+/// A gesture as reported: the action and the whole byte. Its low nibble is the action for both
+/// earbuds in use and its high nibble the one for a single earbud, which a write carries back unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Gesture {
-    /// The action for earbuds out of the case.
+    /// The action that applies now.
     pub action: GestureAction,
     /// The whole byte as reported.
     pub raw: u8,
+    /// One earbud is in use without the other, and the action is the one for that: the high nibble.
+    pub alone: bool,
 }
 
 /// Which ambient modes the noise control gesture cycles through (`updateAmbientCycle`,

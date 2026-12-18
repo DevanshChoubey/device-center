@@ -2,10 +2,8 @@
 
 //! The Sport series.
 
-use super::{
-    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, flag,
-};
-use crate::soundcore::messages::ModesFormat;
+use super::{Body, EQUALIZER, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, flag};
+use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
@@ -38,6 +36,7 @@ pub(in super::super) const SPORT_X20: SoundcoreModel = SoundcoreModel {
         ambient_cycle: Some(116),
         cycle_by_link: true,
         sound_modes: Some((117, &ModesFormat::THREE_LEVELS)),
+        buttons: Some((110, &ButtonFormat::ONE_BYTE)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -46,7 +45,7 @@ pub(in super::super) const SPORT_X20: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_LONG,
-    unported: &[EQUALIZER, GESTURES],
+    unported: &[EQUALIZER],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

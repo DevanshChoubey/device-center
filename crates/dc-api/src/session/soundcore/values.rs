@@ -324,9 +324,19 @@ pub(super) fn apply_state(
         }
     }
     apply_flags(readings, model, state, freshness);
+    // on a model with an action for one earbud and one for two, the link flag decides which applies
+    let link = match (state.earbud_link, model.layout.buttons) {
+        (Some((_, connected)), Some((_, format))) if format.by_link => {
+            switch(connected, "earbud connection").map(drop)
+        }
+        (Some(_) | None, _) => Ok(()),
+    };
     for (button, gesture) in &state.gestures {
         if let Some(slot) = readings.gestures.iter_mut().find(|r| r.button == *button) {
-            observe(&mut slot.reading, *gesture, freshness);
+            match &link {
+                Ok(()) => observe(&mut slot.reading, *gesture, freshness),
+                Err(error) => slot.reading = Reading::Error(error.clone()),
+            }
         }
     }
     if let Some(raw) = state.cycle {

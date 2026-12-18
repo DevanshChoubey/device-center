@@ -159,7 +159,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `transparency` | `full`, `vocal` |
 | `transport` | `plane`, `train`, `bus`, `car`, `transport`, `outdoor`, `indoor` |
 | `equalizer` | One of `preset` (the name in lower case, such as `bass-booster`, `hip-hop` or `r-and-b`), `tenths_of_db`, or `hear_id` (`test-result`, `custom`, `genre`) |
-| `single_press_left` and so on: `single`, `double`, `triple` or `long`, `left` or `right` | `volume-up`, `volume-down`, `previous-track`, `next-track`, `noise-control`, `voice-assistant`, `play-pause`, `none` |
+| `single_press_left` and so on: `single`, `double`, `triple` or `long`, `left` or `right` | `volume-up`, `volume-down`, `previous-track`, `next-track`, `noise-control`, `voice-assistant`, `play-pause`, `gaming-mode`, `none` |
 | `noise_control_cycle` | `noise_cancelling`, `transparency`, `normal`, each on or off |
 | `auto_power_off` | `off`, or `after_minutes` |
 | `volume_limit` | `enabled`, `db`, `refresh` (`real-time`, `10-s`, `1-min`) |

@@ -21,9 +21,11 @@ use super::frame::Frame;
 use super::guard::{self, Refusal};
 use super::models::{Body, Button, Flag, SoundcoreModel};
 
+mod buttons;
 mod modes;
 mod values;
 
+pub use buttons::{ActionIds, ButtonFormat, OnByte};
 pub use modes::{LevelAt, ModesFormat, SOUND_MODES_LENGTH, SoundModes, WindByte};
 pub use values::{
     AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SoundcoreAutoPowerOff,
@@ -250,12 +252,14 @@ fn auto_power_off(model: &SoundcoreModel, enabled: u8, index: u8) -> SoundcoreAu
     }
 }
 
-/// The gestures of the model's button order, or none when its layout has no gestures.
+/// The gestures of the model's button order, or none when its layout has no gestures. A link flag with
+/// no known meaning picks the actions for both earbuds: the caller knows the flag ([`State::earbud_link`]).
 fn decode_gestures(
     body: &[u8],
     model: &SoundcoreModel,
+    alone: bool,
 ) -> Result<Vec<(Button, Gesture)>, MessageError> {
-    let Some(start) = model.layout.buttons else {
+    let Some((start, format)) = model.layout.buttons else {
         return Ok(Vec::new());
     };
     model
@@ -263,15 +267,15 @@ fn decode_gestures(
         .iter()
         .enumerate()
         .map(|(i, button)| {
-            let action = start.saturating_add(i.saturating_mul(2)).saturating_add(1);
-            let raw = byte_at(body, action, cmd::STATE)?;
-            Ok((
-                *button,
-                Gesture {
-                    action: GestureAction::from_byte(raw),
-                    raw,
-                },
-            ))
+            let (at, len) = format.at(i);
+            let from = start.saturating_add(at);
+            body.get(from..from.saturating_add(len))
+                .and_then(|bytes| format.decode(bytes, alone))
+                .map(|gesture| (*button, gesture))
+                .ok_or(MessageError::TooShort {
+                    command: cmd::STATE,
+                    len: body.len(),
+                })
         })
         .collect()
 }
@@ -293,7 +297,6 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         .iter()
         .map(|slot| Ok((slot.flag, at(slot.offset)?)))
         .collect::<Result<Vec<_>, MessageError>>()?;
-    let gestures = decode_gestures(body, model)?;
     let sound_modes = l
         .sound_modes
         .map(|(offset, format)| {
@@ -334,6 +337,7 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         .earbud_link
         .map(|offset| Ok::<_, MessageError>((at(offset)?, at(offset.saturating_add(1))?)))
         .transpose()?;
+    let gestures = decode_gestures(body, model, matches!(earbud_link, Some((_, 0))))?;
     Ok(State {
         earbud_link,
         left: at(l.battery)?,

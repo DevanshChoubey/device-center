@@ -57,11 +57,6 @@ const EQUALIZER: Unported = Unported {
     feature: Feature::Equalizer,
     reason: "this app cannot read the equalizer of this model yet",
 };
-const GESTURES: Unported = Unported {
-    feature: Feature::Gestures,
-    reason: "this app cannot read the touch controls of this model yet",
-};
-
 const fn flag(flag: Flag, offset: usize, command: [u8; 2]) -> FlagSlot {
     FlagSlot {
         flag,

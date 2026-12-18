@@ -16,7 +16,7 @@ mod rows;
 
 pub use personal::{Personal, PersonalRange};
 
-use super::messages::ModesFormat;
+use super::messages::{ButtonFormat, ModesFormat};
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
 /// The first 14 bytes of the vendor UUID of a model of the A series,
@@ -288,9 +288,8 @@ pub struct StateLayout {
     pub auto_power_off: Option<usize>,
     /// Volume limit: enabled, dB, refresh rate (`limitHighVolume.offset`).
     pub limit_volume: Option<usize>,
-    /// The touch gestures: pairs of (enabled, action) bytes in [`SoundcoreModel::button_order`]
-    /// (`buttons.offset`).
-    pub buttons: Option<usize>,
+    /// The touch gestures in [`SoundcoreModel::button_order`] (`buttons.offset`), and their format.
+    pub buttons: Option<(usize, &'static ButtonFormat)>,
     /// The noise-control cycle byte (`ambientCycleOffset`).
     pub ambient_cycle: Option<usize>,
     /// The cycle byte has two sets: the low half applies while both earbuds are connected, the high
@@ -510,7 +509,7 @@ const LAYOUT: StateLayout = StateLayout {
     ],
     auto_power_off: Some(154),
     limit_volume: Some(149),
-    buttons: Some(109),
+    buttons: Some((109, &ButtonFormat::LIBERTY_4_NC)),
     ambient_cycle: Some(125),
     cycle_by_link: false,
     equalizer: Some(37),
@@ -716,7 +715,7 @@ mod tests {
         }
         assert_eq!(l.auto_power_off, Some(154));
         assert_eq!(l.limit_volume, Some(149));
-        assert_eq!(l.buttons, Some(109));
+        assert_eq!(l.buttons, Some((109, &ButtonFormat::LIBERTY_4_NC)));
         assert_eq!(l.ambient_cycle, Some(125));
         assert_eq!(l.equalizer, Some(37));
         assert_eq!(m.battery_max, 5);

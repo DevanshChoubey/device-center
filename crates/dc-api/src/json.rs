@@ -243,7 +243,7 @@ words! {
     GestureAction {
         VolumeUp: "volume-up", VolumeDown: "volume-down", Previous: "previous-track",
         Next: "next-track", NoiseControl: "noise-control", VoiceAssistant: "voice-assistant",
-        PlayPause: "play-pause", NoAction: "none",
+        PlayPause: "play-pause", GamingMode: "gaming-mode", NoAction: "none",
     } Unknown;
     RefreshRate { RealTime: "real-time", Seconds10: "10-s", Minute1: "1-min" } Unknown;
     AnrMode { Off: "off", Low: "low", High: "high" } Unknown;

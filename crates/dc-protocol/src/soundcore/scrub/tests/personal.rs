@@ -79,7 +79,7 @@ const PERSONAL: &[Personal] = &[
     Personal {
         model: SoundcoreModelId::P30i,
         capture: include_str!("../../captures/a3959_01.64.txt"),
-        at: &[(32, 31), (71, 1), (79, 12)],
+        at: &[(32, 23), (71, 1), (79, 12)],
     },
     Personal {
         model: SoundcoreModelId::LifeQ30,
@@ -229,6 +229,29 @@ fn a_known_model_is_masked_by_its_own_row() {
     let x20 = SoundcoreScrubber::for_model(rules(), model_of(SoundcoreModelId::SportX20));
     let got = scrubbed(x20, Direction::DeviceToHost, &frame);
     assert_eq!(got, vec![0; frame.body.len()]);
+}
+
+// our rule D7: with no known model, the serial number says whose state it is. When it names none, what is personal in one
+// model is masked although another model of the same length has a reading there: the Liberty 3 Pro has its touch controls
+// at 104, where the P40i still has HearID.
+#[test]
+fn an_unknown_model_keeps_no_hearing_test() {
+    let p = PERSONAL
+        .iter()
+        .find(|p| p.model == SoundcoreModelId::P40i)
+        .unwrap();
+    let mut frame = Frame {
+        command: 0x0101,
+        body: planted(p),
+    };
+    for serial in [*b"3955", *b"3952", *b"0000"] {
+        frame.body[16..20].copy_from_slice(&serial);
+        let got = scrubbed(scrubber(), Direction::DeviceToHost, &frame);
+        let kept = (60..109).filter(|at| got.get(*at) == Some(&PLANTED));
+        // a serial number that says Liberty 3 Pro is believed
+        let expected = if serial == *b"3952" { 6 } else { 0 };
+        assert_eq!(kept.count(), expected, "{serial:?}");
+    }
 }
 
 // The offsets of a Liberty 4 state hold only for one value of byte 103, so with another one nothing is

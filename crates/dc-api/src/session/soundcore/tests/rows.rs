@@ -2,7 +2,7 @@
 
 use dc_core::Freshness;
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, Message, NcMode, SoundcoreAutoPowerOff, State, decode,
+    AmbientMode, CycleSet, GestureAction, Message, NcMode, SoundcoreAutoPowerOff, State, decode,
 };
 use dc_protocol::soundcore::models::{Body, Flag, StateLayout};
 
@@ -213,11 +213,7 @@ async fn a_space_a40_is_read_and_not_written() {
         unsupported(&r.volume_limit),
         Some("not available on Space A40")
     );
-    for reason in [
-        unsupported(&r.equalizer),
-        unsupported(&r.hosts),
-        r.gestures.first().and_then(|g| unsupported(&g.reading)),
-    ] {
+    for reason in [unsupported(&r.equalizer), unsupported(&r.hosts)] {
         assert!(reason.is_some_and(|text| !text.starts_with("not available")));
     }
 }
@@ -655,6 +651,7 @@ fn headphones_have_one_part() {
             charging: Some(1),
             firmware_left: Some((2, 5)),
             firmware_right: None,
+            buttons: None,
             ..row([0x39, 0x09]).layout
         },
         unported: &[],
@@ -808,4 +805,40 @@ fn a_bad_push_keeps_the_reasons() {
     let r = s.soundcore.as_ref().unwrap();
     assert!(matches!(r.ambient, Reading::Error(_)));
     assert!(unsupported(&r.nc_mode).is_some());
+}
+
+/// What each touch control does, as the snapshot has it.
+fn actions(s: &DeviceSnapshot) -> Vec<Option<GestureAction>> {
+    let r = s.soundcore.as_ref().unwrap();
+    let action = |g: &crate::soundcore::GestureReading| g.reading.value().map(|w| w.shown().action);
+    r.gestures.iter().map(action).collect()
+}
+
+// observed, second hand: the captures named here, from dc-protocol; the values its `the_touch_controls_of_each_model` has
+// with their sources. Our rule A1: a link flag with no known meaning picks neither action.
+#[tokio::test(start_paused = true)]
+async fn the_touch_controls_are_shown_for_the_link_state() {
+    use GestureAction::{Next, NoAction, NoiseControl, PlayPause};
+    let a40 = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
+    let s = read_only_session(row([0x39, 0x36]), a40).await;
+    let shown = [
+        NoAction,
+        NoAction,
+        Next,
+        PlayPause,
+        NoiseControl,
+        NoiseControl,
+    ];
+    assert_eq!(actions(&s), shown.map(Some));
+
+    let p40i = row([0x39, 0x55]);
+    let alone = one_earbud(p40i, 1, 0);
+    assert_eq!(actions(&alone).get(2), Some(&Some(PlayPause)));
+    let both = one_earbud(p40i, 1, 1);
+    assert_eq!(actions(&both).get(2), Some(&Some(Next)));
+    let unknown = one_earbud(p40i, 1, 7);
+    let r = unknown.soundcore.as_ref().unwrap();
+    for g in &r.gestures {
+        assert_eq!(g.reading, bad("earbud connection", 7));
+    }
 }

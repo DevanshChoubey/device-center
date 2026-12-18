@@ -50,7 +50,6 @@ impl SoundcoreModel {
             Body::Earbuds => 2,
             Body::Headband => 1,
         };
-        let buttons = self.button_order.len().saturating_mul(2);
         let fields = [
             l.marker.map(|(at, _)| (at, 1)),
             l.earbud_link.map(|at| (at, 2)),
@@ -63,7 +62,6 @@ impl SoundcoreModel {
             l.dual_enabled.map(|at| (at, 1)),
             l.auto_power_off.map(|at| (at, 2)),
             l.limit_volume.map(|at| (at, 3)),
-            l.buttons.map(|at| (at, buttons)),
             l.ambient_cycle.map(|at| (at, 1)),
             l.ldac.map(|at| (at, 1)),
         ];
@@ -71,12 +69,35 @@ impl SoundcoreModel {
             .equalizer
             .into_iter()
             .flat_map(|block| EQ_READ.map(|(at, len)| (block.saturating_add(at), len)));
+        let buttons = l.buttons.into_iter().flat_map(|(start, format)| {
+            (0..self.button_order.len()).map(move |i| {
+                let (at, len) = format.at(i);
+                (start.saturating_add(at), len)
+            })
+        });
         fields
             .into_iter()
             .flatten()
             .chain(l.flags.iter().map(|slot| (slot.offset, 1)))
             .chain(equalizer)
+            .chain(buttons)
             .any(|(at, len)| (at..at.saturating_add(len)).contains(&offset))
+    }
+
+    /// Whether the serial number in a state starts with this model's code, as the serial numbers of these
+    /// devices do (`PairFree` `docs/soundcore/PROTOCOL.md:118`, 46e760b, and `OpenSCQ30`'s packets).
+    #[must_use]
+    pub fn is_named_by_serial(&self, body: &[u8]) -> bool {
+        let digit =
+            |nibble: u8| char::from_digit(u32::from(nibble), 16).map(|c| c.to_ascii_uppercase());
+        let code = self
+            .code
+            .iter()
+            .flat_map(|b| [digit(b >> 4), digit(b & 0x0F)]);
+        self.layout.serial.is_some_and(|(at, _)| {
+            body.get(at..at.saturating_add(4))
+                .is_some_and(|serial| serial.iter().map(|b| Some(char::from(*b))).eq(code))
+        })
     }
 
     /// What a recording has at `offset` of this model's state instead of the byte, if the byte is

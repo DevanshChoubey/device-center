@@ -183,7 +183,8 @@ async fn a_gesture_is_confirmed_by_the_report() {
         confirmed(
             Gesture {
                 action: GestureAction::Next,
-                raw: 0x03
+                raw: 0x03,
+                alone: false
             },
             snapshot_at(1_300)
         )

@@ -38,7 +38,7 @@ use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqState, apply};
 use dc_protocol::soundcore::guard::{Refusal, read_only};
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, Gesture, MessageError, NcMode, Request, SoundModes,
+    AmbientMode, CycleSet, Gesture, GestureAction, MessageError, NcMode, Request, SoundModes,
     SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
@@ -56,6 +56,10 @@ const FEATURE_OTHER: &str = "settings of another brand";
 /// Why a reading whose layout is not ported cannot be written.
 const NOT_REPORTED: &str =
     "this firmware does not report this setting, so a change could not be confirmed";
+
+/// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
+/// the action for both, so it would not show up.
+const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a touch control";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const SOUND_MODES: &str = "noise control";
@@ -139,36 +143,7 @@ pub(super) fn request_for(
         ),
         SoundcoreSetting::EqPreset(preset) => equalizer(readings, carry, EqChange::Preset(preset))?,
         SoundcoreSetting::EqCustom(bands) => equalizer(readings, carry, EqChange::Custom(bands))?,
-        SoundcoreSetting::Gesture { button, action } => {
-            let current = usable(
-                &readings
-                    .gestures
-                    .iter()
-                    .find(|g| g.button == button)
-                    .ok_or(ApiError::FeatureNotOnModel {
-                        feature: GESTURE,
-                        model: model.name,
-                    })?
-                    .reading,
-                GESTURE,
-            )?;
-            let raw = current.shown().raw;
-            let id = action.wire().map_err(|e| refusal(&e, model.name))?;
-            (
-                Request::SetGesture {
-                    button,
-                    action,
-                    current_raw: raw,
-                },
-                Want::Gesture(
-                    button,
-                    Gesture {
-                        action,
-                        raw: (raw & 0xF0) | id,
-                    },
-                ),
-            )
-        }
+        SoundcoreSetting::Gesture { button, action } => gesture(readings, model, button, action)?,
         SoundcoreSetting::NoiseCycle(set) => {
             usable(&readings.cycle, CYCLE)?;
             let current_raw = carry
@@ -260,6 +235,46 @@ fn level_offered(level: u8, model: &SoundcoreModel) -> Result<(), ApiError> {
         });
     }
     Ok(())
+}
+
+/// A touch control request: the new action for both earbuds, with the one for a single earbud as it was.
+fn gesture(
+    r: &SoundcoreReadings,
+    model: &SoundcoreModel,
+    button: Button,
+    action: GestureAction,
+) -> Result<(Request, Want), ApiError> {
+    let current =
+        r.gestures
+            .iter()
+            .find(|g| g.button == button)
+            .ok_or(ApiError::FeatureNotOnModel {
+                feature: GESTURE,
+                model: model.name,
+            })?;
+    let Gesture { raw, alone, .. } = *usable(&current.reading, GESTURE)?.shown();
+    if alone {
+        return Err(ApiError::NotSupported {
+            reason: ONE_EARBUD_ALONE,
+        });
+    }
+    let id = action.wire().map_err(|e| refusal(&e, model.name))?;
+    let raw_after = (raw & 0xF0) | id;
+    Ok((
+        Request::SetGesture {
+            button,
+            action,
+            current_raw: raw,
+        },
+        Want::Gesture(
+            button,
+            Gesture {
+                action,
+                raw: raw_after,
+                alone,
+            },
+        ),
+    ))
 }
 
 /// An equalizer request built on the block the state carried.

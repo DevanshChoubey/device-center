@@ -233,7 +233,12 @@ impl SoundcoreReadings {
             .iter()
             .map(|button| GestureReading {
                 button: *button,
-                reading: field(model, l.buttons, Some(Feature::Gestures), why),
+                reading: field(
+                    model,
+                    l.buttons.map(|(at, _)| at),
+                    Some(Feature::Gestures),
+                    why,
+                ),
             })
             .collect();
         let format = l.sound_modes.map(|(_, format)| format);

@@ -254,6 +254,7 @@ fn action(a: GestureAction) -> String {
         GestureAction::NoiseControl => "noise control".to_owned(),
         GestureAction::VoiceAssistant => "voice assistant".to_owned(),
         GestureAction::PlayPause => "play or pause".to_owned(),
+        GestureAction::GamingMode => "gaming mode".to_owned(),
         GestureAction::NoAction => "nothing".to_owned(),
         GestureAction::Unknown(raw) => unrecognised(raw),
     }

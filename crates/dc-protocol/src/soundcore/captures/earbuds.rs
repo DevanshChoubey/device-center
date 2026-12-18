@@ -130,14 +130,14 @@ fn what_each_row_says() {
         let mut frame = state_frame(c.capture);
         assert_eq!(frame.body.len(), c.len, "{}", model.name);
         let s = state(model, c.capture);
-        assert_eq!(s.gestures, [], "{}", model.name);
-        for feature in [Feature::Gestures, Feature::Equalizer] {
-            assert!(
-                model.unported(feature).is_some(),
-                "{} {feature:?}",
-                model.name
-            );
-        }
+        let read: Vec<_> = s.gestures.iter().map(|(b, _)| *b).collect();
+        assert_eq!(read, model.button_order, "{}", model.name);
+        assert_eq!(model.unported(Feature::Gestures), None, "{}", model.name);
+        assert!(
+            model.unported(Feature::Equalizer).is_some(),
+            "{}",
+            model.name
+        );
         frame.body.push(0);
         assert_eq!(
             decode(&frame, model),
@@ -327,10 +327,11 @@ fn the_liberty_2_pro_state() {
     );
     assert_eq!(s.firmware_left, Err(FieldError::Empty));
     assert_eq!(s.firmware_right, Err(FieldError::Empty));
-    assert_eq!((s.flags, s.gestures), (vec![], vec![]));
+    assert_eq!((s.flags, s.gestures.len()), (vec![], 4));
+    assert_eq!(model.unported(Feature::Gestures), None);
     assert_eq!((s.cycle, s.auto_power_off, s.ldac), (None, None, None));
     assert_eq!((s.dual_enabled, s.volume_limit), (None, None));
-    for feature in [Feature::Firmware, Feature::Equalizer, Feature::Gestures] {
+    for feature in [Feature::Firmware, Feature::Equalizer] {
         assert!(model.unported(feature).is_some(), "{feature:?}");
     }
     let order: Vec<_> = model

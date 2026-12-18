@@ -1,9 +1,12 @@
-//! The settings with more than one format, read from a capture of each model: the noise control block.
+//! The settings with more than one format, read from a capture of each model: the noise control block and the
+//! touch controls.
 //! The expected values are what `OpenSCQ30` asserts for the same packet, else the user's bytes in its
 //! field order.
 
-use super::super::messages::{NcMode, SoundModes, TransportMode};
-use super::super::models::SoundcoreModel;
+use super::super::messages::{
+    ButtonFormat, Gesture, GestureAction, NcMode, SoundModes, TransportMode,
+};
+use super::super::models::{Button, SoundcoreModel};
 use super::states::{model_of, state};
 
 /// A capture, with the last five hex digits of the vendor UUID of its model.
@@ -143,4 +146,106 @@ fn a_value_of_another_model_is_refused() {
         ..block
     };
     assert_eq!(weak.encode().unwrap(), [0, 0x10, 1, 0, 1, 0]);
+}
+
+/// Each gesture of a state as `press side: action`, in the order of the row.
+fn gestures(index: usize) -> Vec<String> {
+    let (_, state) = captured(index);
+    let word = |(button, gesture): &(Button, Gesture)| {
+        format!("{:?} {:?}: {:?}", button.press, button.side, gesture.action)
+    };
+    state.gestures.iter().map(word).collect()
+}
+
+// observed, second hand: the captures. The values OpenSCQ30 asserts for these packets, b9d2bab: a3952.rs:329-340,
+// a3955.rs:196-207, a3957.rs:206-213, a3959.rs:178-187, a3968.rs:181-186, a3388.rs:169-172 and a3909.rs:185-188. For the A3936, the A3953,
+// the one-earbud A3955 and the A3388 out of its case it asserts nothing about them: the user's bytes, read by hand with the formats of
+// common/structures/button_configuration.rs (the bytes are in the comments).
+#[test]
+fn the_touch_controls_of_each_model() {
+    let expected: [(usize, &str); 11] = [
+        // 00 11 00 00 11 63 11 66 11 44 11 44: a single tap is off although it has an action
+        (
+            0,
+            "NoAction NoAction Next PlayPause NoiseControl NoiseControl",
+        ),
+        (
+            1,
+            "NoAction NoAction Next PlayPause NoiseControl NoiseControl",
+        ),
+        // 11 66 11 66 11 34 11 34 (11 24 11 24) 11 52 11 53
+        (
+            2,
+            "PlayPause PlayPause NoiseControl NoiseControl Previous Next",
+        ),
+        (
+            3,
+            "NoAction NoAction Next PlayPause NoiseControl NoAction NoiseControl NoiseControl",
+        ),
+        // ff ff 63 66 ff ff 44 44, one earbud alone: the high halves
+        (
+            4,
+            "NoAction NoAction PlayPause PlayPause NoAction NoAction NoiseControl NoiseControl",
+        ),
+        (
+            5,
+            "PlayPause PlayPause Previous Next NoAction NoAction NoiseControl NoiseControl",
+        ),
+        (
+            6,
+            "VolumeDown VolumeUp PlayPause PlayPause Previous Next NoiseControl NoiseControl",
+        ),
+        (
+            7,
+            "VolumeDown PlayPause VolumeUp Next NoiseControl NoiseControl",
+        ),
+        (14, "PlayPause PlayPause Previous Next"),
+        // 66 66 33 33
+        (15, "PlayPause PlayPause Next Next"),
+        (16, "Previous VolumeDown Next VolumeUp"),
+    ];
+    for (i, expected) in expected {
+        let (model, state) = captured(i);
+        let actions: Vec<_> = state
+            .gestures
+            .iter()
+            .map(|(_, g)| format!("{:?}", g.action))
+            .collect();
+        assert_eq!(actions.join(" "), expected, "{} ({i})", model.name);
+        let order: Vec<_> = state.gestures.iter().map(|(b, _)| *b).collect();
+        assert_eq!(order, model.button_order, "{}", model.name);
+    }
+    // the order of a row is the order of the bytes: one model in full
+    assert_eq!(
+        gestures(16),
+        [
+            "Double Left: Previous",
+            "Long Left: VolumeDown",
+            "Double Right: Next",
+            "Long Right: VolumeUp"
+        ]
+    );
+}
+
+// derived-upstream: OpenSCQ30 a3936.rs:103-124 and :193-199 (gaming mode is action 9, for a double or a long press), b9d2bab; the byte
+// is not in the capture. The Liberty 4 NC has no such action. Our rule A1: an on byte that is neither is not "on".
+#[test]
+fn a_gesture_byte_means_what_the_model_says() {
+    let read =
+        |format: &ButtonFormat, bytes: [u8; 2], alone| format.decode(&bytes, alone).unwrap().action;
+    let a40 = ButtonFormat::SPACE_A40;
+    assert_eq!(read(&a40, [0x11, 0x69], false), GestureAction::GamingMode);
+    assert_eq!(read(&a40, [0x11, 0x69], true), GestureAction::PlayPause);
+    assert_eq!(read(&a40, [0x10, 0x69], false), GestureAction::NoAction);
+    assert_eq!(read(&a40, [0x12, 0x69], false), GestureAction::Unknown(2));
+    let liberty = ButtonFormat::LIBERTY_4_NC;
+    assert_eq!(
+        read(&liberty, [0x00, 0x09], false),
+        GestureAction::Unknown(9)
+    );
+    assert_eq!(read(&liberty, [0x00, 0x63], true), GestureAction::Next);
+    assert_eq!(
+        read(&ButtonFormat::LIBERTY_2_PRO, [0x11, 0], false),
+        GestureAction::Unknown(0x11)
+    );
 }
