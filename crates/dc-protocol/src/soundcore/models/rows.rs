@@ -1,7 +1,8 @@
 // derived-upstream (facts only, no code): OpenSCQ30 (https://github.com/Oppzippy/OpenSCQ30),
-// lib/src/devices/soundcore/ a3936.rs, a3936/packets/state_update_packet.rs, a3952.rs,
-// a3952/packets/inbound/state_update.rs, a3955.rs, a3955/packets/inbound/state_update.rs and the
+// lib/src/devices/soundcore/: for the rows with a layout, a3388.rs, a3909.rs, a3936.rs, a3952.rs, a3953.rs,
+// a3955.rs, a3957.rs, a3959.rs, a3968.rs, the state parser in the folder of each, and the
 // structures they name in common/ (the link bytes: common/structures/tws_status.rs:12-58), commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
+// The names and codes of the other rows: README.md:30-57, same commit.
 // derived-private: PN-SC-1 to PN-SC-6.
 
 //! The rows read from `OpenSCQ30`'s model descriptions, one per model code, in one file per series.

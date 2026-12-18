@@ -266,8 +266,8 @@ fn the_sport_x20_state() {
     assert_eq!(s.volume_limit, None);
 }
 
-// derived-upstream: OpenSCQ30 a3388/packets/inbound/state_update.rs:78-99, b9d2bab; derived-private: PN-SC-1. The C50i is
-// the one model here whose UUID has `d` before its code; `b` there is another model.
+// derived-private: PN-SC-1 (the UUID); derived-upstream: OpenSCQ30 README.md:54 (the code and the name), b9d2bab. The
+// C50i is the one model here whose UUID has `d` before its code; `b` there is another model.
 #[test]
 fn the_c50i_is_recognised_by_its_own_digit() {
     assert_eq!(
