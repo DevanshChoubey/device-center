@@ -19,7 +19,7 @@ use thiserror::Error;
 use super::eq::{EqBlock, EqChange, EqError, EqLayout, Equalizer, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
-use super::models::{Body, Button, Flag, SoundcoreModel};
+use super::models::{Body, Button, Feature, Flag, SoundcoreModel};
 
 mod buttons;
 mod modes;
@@ -504,7 +504,10 @@ impl Request {
                     .flags
                     .iter()
                     .find(|slot| slot.flag == *flag)
-                    .ok_or(MessageError::NotOnModel { what: "setting" })?;
+                    .ok_or_else(|| match model.unported(Feature::Flag(*flag)) {
+                        Some(reason) => MessageError::Refused(Refusal::Disabled { reason }),
+                        None => MessageError::NotOnModel { what: "setting" },
+                    })?;
                 Ok(frame(u16::from_be_bytes(slot.command), vec![u8::from(*on)]))
             }
             Request::SetAutoPowerOff(setting) => {

@@ -448,7 +448,11 @@ impl SoundModes {
             if let NcMode::Unknown(raw) = value {
                 return Err(MessageError::Unknown { what, raw });
             }
-            put(&mut out, at, byte_of(names, &value, what)?);
+            put(
+                &mut out,
+                at,
+                byte_of(names, &value, "this noise cancelling mode")?,
+            );
         }
         if let Some((on, wind)) = placed(self.wind_noise, format.wind, "wind noise reduction")? {
             match wind {
@@ -465,7 +469,7 @@ impl SoundModes {
             if let TransportMode::Unknown(raw) = value {
                 return Err(MessageError::Unknown { what, raw });
             }
-            put(&mut out, at, byte_of(names, &value, what)?);
+            put(&mut out, at, byte_of(names, &value, "this transport mode")?);
         }
         if let Some(at) = format.unset_as_zero
             && self.raw.get(at) == Some(&0xFF)

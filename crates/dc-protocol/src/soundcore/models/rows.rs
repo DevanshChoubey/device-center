@@ -54,6 +54,15 @@ const SOUND_MODES: Unported = Unported {
     feature: Feature::SoundModes,
     reason: "this app cannot read this part of the noise control of this model yet",
 };
+
+/// A switch that a recording changes on the model, and that this app has no reading for there.
+const fn not_yet(flag: Flag) -> Unported {
+    Unported {
+        feature: Feature::Flag(flag),
+        reason: "this app does not read or change this setting on this model yet",
+    }
+}
+
 const fn flag(flag: Flag, offset: usize, command: [u8; 2]) -> FlagSlot {
     FlagSlot {
         flag,

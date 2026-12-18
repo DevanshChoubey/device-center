@@ -3,12 +3,12 @@
 
 use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
 use super::super::frame::Frame;
-use super::super::guard::MODE_FIELDS;
+use super::super::guard::{MODE_FIELDS, Refusal};
 use super::super::messages::{
-    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, ModeField, Request, SoundModes,
-    SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, Request,
+    SoundModes, SoundcoreAutoPowerOff,
 };
-use super::super::models::{Button, Press, Side, SoundcoreModel};
+use super::super::models::{Button, Flag, Press, Side, SoundcoreModel};
 use super::frames_of;
 use super::states::{model_of, state};
 
@@ -267,4 +267,54 @@ fn gaming_mode_is_not_set_as_a_touch_action() {
         current_raw: 0x66,
     };
     assert!(request.build(row(0x3936)).is_err());
+    // a Space A40 can have it on a touch (its action 9), so the reason is not that the model lacks it
+    let reason = "only one source shows how to set gaming mode as a touch control, so this app does not set it";
+    assert_eq!(
+        request.frame(row(0x3936)),
+        Err(MessageError::Refused(Refusal::Disabled { reason }))
+    );
+}
+
+// observed, second hand: the same captures. A switch that the vendor's app or PairFree's changes on a model is one that the model has:
+// this app changes it, or says why not, and never that the model lacks it (rule A1). The commands are those of the Liberty 4 NC's flags
+// (BudsLink Liberty-4-NC.js, c7d169b) and `01 87`, gaming mode on the other models (OpenSCQ30 a3936 and a3959, b9d2bab).
+#[test]
+fn a_recorded_switch_is_never_called_missing() {
+    const SWITCHES: [(u16, Flag); 9] = [
+        (0x1086, Flag::SoundLeakCompensation),
+        (0x1085, Flag::GamingMode),
+        (0x0187, Flag::GamingMode),
+        (0x0183, Flag::TouchTone),
+        (0x0286, Flag::SurroundSound),
+        (0x0181, Flag::AutoPlayPause),
+        (0x018C, Flag::WearingTone),
+        (0x0486, Flag::TouchLock),
+        (0x1082, Flag::LowBatteryPrompt),
+    ];
+    let mut not_yet = Vec::new();
+    for (code, capture) in [(0x3936, A3936), (0x3959, A3959), (0x3004, A3004)] {
+        let model = row(code);
+        for (command, flag) in SWITCHES {
+            if sent(capture, command).is_empty() {
+                continue;
+            }
+            match Request::SetFlag(flag, true).frame(model) {
+                Ok(frame) => assert_eq!(frame.command, command),
+                Err(MessageError::Refused(Refusal::Disabled { reason })) => {
+                    not_yet.push((code, flag, reason));
+                }
+                // listed for the model, and not for this command (the low battery prompt)
+                Err(MessageError::Refused(Refusal::NotForModel { .. })) => {}
+                Err(other) => panic!("{} {flag:?}: {other}", model.name),
+            }
+        }
+    }
+    let reason = "this app does not read or change this setting on this model yet";
+    assert_eq!(
+        not_yet,
+        [
+            (0x3936, Flag::SurroundSound, reason),
+            (0x3959, Flag::GamingMode, reason)
+        ]
+    );
 }

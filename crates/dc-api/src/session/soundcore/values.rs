@@ -136,12 +136,19 @@ fn earbuds_firmware(state: &State, freshness: Freshness) -> Reading<String> {
     }
 }
 
+/// Why the low battery prompt is not shown: the model's row does not say which firmware has it.
+pub(super) const PROMPT_FIRMWARE_UNKNOWN: &str =
+    "it is not known which firmware of this model has this setting";
+
+/// Why the low battery prompt is not shown: the firmware is not one that has it.
+pub(super) const NO_PROMPT: &str = "this firmware has no low battery prompt setting";
+
 /// Why the low battery prompt is not shown, if it is not: the model's row does not say which
 /// firmware has it, or an earbud reports a version outside the row's ranges
 /// (`SoundcoreModel::low_battery_firmware`). A version that is not two numbers is in no range.
 fn no_low_battery_prompt(state: &State, model: &SoundcoreModel) -> Option<&'static str> {
     let Some(ranges) = model.low_battery_firmware else {
-        return Some("it is not known which firmware of this model has this setting");
+        return Some(PROMPT_FIRMWARE_UNKNOWN);
     };
     let mut versions = [&state.firmware_left, &state.firmware_right]
         .into_iter()
@@ -159,7 +166,7 @@ fn no_low_battery_prompt(state: &State, model: &SoundcoreModel) -> Option<&'stat
                         .any(|(first, last)| (*first..=*last).contains(&v))
                 })
         });
-    (!present).then_some("this firmware has no low battery prompt setting")
+    (!present).then_some(NO_PROMPT)
 }
 
 /// Applies a sound modes field, from the state or from a `06 01` push. A field the model's format does

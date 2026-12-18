@@ -3,8 +3,8 @@
 //! The P series, with the A and R models that share its code or its protocol.
 
 use super::{
-    Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag, recognised,
-    shown,
+    Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag, not_yet,
+    recognised, shown,
 };
 use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
@@ -63,7 +63,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
 };
 
 /// P30i and R50i NC. The state has no case level. `OpenSCQ30` also reads gaming mode (byte 78), from
-/// firmware 01.60 on; a row cannot say that yet, so it is left out.
+/// firmware 01.60 on, and a recording changes it; a row cannot say that yet, so it is `unported`.
 pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::P30i,
     name: "P30i / R50i NC",
@@ -96,7 +96,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[],
+    unported: &[not_yet(Flag::GamingMode)],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

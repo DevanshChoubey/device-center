@@ -2,7 +2,9 @@
 
 //! The Space series.
 
-use super::{Body, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, flag, shown};
+use super::{
+    Body, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, flag, not_yet, shown,
+};
 use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
@@ -10,7 +12,8 @@ use crate::soundcore::models::{
 };
 
 /// Space A40. The case level is a percentage (`PairFree` `docs/soundcore/PROTOCOL.md:207`, 46e760b): `OpenSCQ30` takes it as
-/// 0 to 10, and the captured states have 85 and 15 there.
+/// 0 to 10, and the captured states have 85 and 15 there. A recording changes surround sound (`02 86`), and no source says which byte
+/// of the state holds it.
 pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::SpaceA40,
     name: "Space A40",
@@ -48,7 +51,7 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_LONG,
-    unported: &[],
+    unported: &[not_yet(Flag::SurroundSound)],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

@@ -4,6 +4,7 @@
 use std::fmt;
 
 use super::MessageError;
+use crate::soundcore::guard::Refusal;
 use crate::soundcore::models::{Press, Side};
 
 /// The ambient sound mode (`AmbientMode`, `soundcoreConfig.js:49-53`).
@@ -187,7 +188,7 @@ impl GestureAction {
     /// The action id for a set command.
     ///
     /// # Errors
-    /// [`MessageError::Unknown`] for [`GestureAction::Unknown`].
+    /// [`MessageError::Unknown`] for [`GestureAction::Unknown`], [`MessageError::Refused`] for [`GestureAction::GamingMode`].
     pub fn wire(self) -> Result<u8, MessageError> {
         match self {
             GestureAction::VolumeUp => Ok(0),
@@ -198,9 +199,9 @@ impl GestureAction {
             GestureAction::VoiceAssistant => Ok(5),
             GestureAction::PlayPause => Ok(6),
             // one source only, so it is shown and not set
-            GestureAction::GamingMode => Err(MessageError::NotOnModel {
-                what: "gaming mode as a touch control",
-            }),
+            GestureAction::GamingMode => Err(MessageError::Refused(Refusal::Disabled {
+                reason: "only one source shows how to set gaming mode as a touch control, so this app does not set it",
+            })),
             GestureAction::NoAction => Ok(ACTION_DISABLED),
             GestureAction::Unknown(raw) => Err(unknown("gesture action", raw)),
         }

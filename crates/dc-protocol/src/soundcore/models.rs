@@ -401,6 +401,8 @@ pub enum Feature {
     Equalizer,
     /// The touch gestures.
     Gestures,
+    /// An on/off setting.
+    Flag(Flag),
 }
 
 /// A feature the model has whose format is not ported (shown as `Unsupported` with `reason`).

@@ -45,6 +45,7 @@ use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
 use tracing::debug;
 
+use super::values::{NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN};
 use super::{Session, Stop};
 use crate::session::reading::{time_out, update};
 use crate::soundcore::{SoundcoreReadings, SoundcoreSetting};
@@ -53,9 +54,9 @@ use crate::{ApiError, Setting, WriteOutcome};
 /// The feature named when a Soundcore session is asked for a Sony or Galaxy setting.
 const FEATURE_OTHER: &str = "settings of another brand";
 
-/// Why a reading whose layout is not ported cannot be written.
-const NOT_REPORTED: &str =
-    "this firmware does not report this setting, so a change could not be confirmed";
+/// Why a setting of a state this app cannot read is not changed. Its reading says the length too.
+const LAYOUT_NOT_PORTED: &str =
+    "this firmware's status layout is not ported, so a change could not be confirmed";
 
 /// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
 /// the action for both, so it would not show up.
@@ -116,8 +117,8 @@ pub(super) struct Carry<'a> {
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a value outside the model's range, a cycle of fewer than two
 ///   modes, or a value we cannot name.
-/// - [`ApiError::NotSupported`] when the model is read only, or when the firmware does not report the setting or the earbuds
-///   report no equalizer channel.
+/// - [`ApiError::NotSupported`] when the model is read only, when this app cannot read the setting on the model or the state of its firmware,
+///   or when the earbuds report no equalizer channel.
 /// - [`ApiError::StateUnknown`] when a reading the write is built on is stale or has no value.
 /// - [`ApiError::WritePending`] when a write to a reading it is built on waits for the device.
 pub(super) fn request_for(
@@ -157,6 +158,7 @@ pub(super) fn request_for(
         }
         SoundcoreSetting::Gesture { button, action } => gesture(readings, model, button, action)?,
         SoundcoreSetting::NoiseCycle(set) => {
+            on_model(model.layout.ambient_cycle, CYCLE, model)?;
             usable(&readings.cycle, CYCLE)?;
             let current_raw = carry
                 .cycle
@@ -164,16 +166,11 @@ pub(super) fn request_for(
             (Request::SetCycle { set, current_raw }, Want::Cycle(set))
         }
         SoundcoreSetting::Flag(flag, on) => {
-            let slot = readings.flags.iter().find(|f| f.flag == flag).ok_or(
-                ApiError::FeatureNotOnModel {
-                    feature: FLAG,
-                    model: model.name,
-                },
-            )?;
-            usable(&slot.reading, FLAG)?;
+            usable(flag_reading(readings, model, flag)?, FLAG)?;
             (Request::SetFlag(flag, on), Want::Flag(flag, on))
         }
         SoundcoreSetting::AutoPowerOff(v) => {
+            on_model(model.layout.auto_power_off, AUTO_POWER_OFF, model)?;
             usable(&readings.auto_power_off, AUTO_POWER_OFF)?;
             (Request::SetAutoPowerOff(v), Want::AutoPowerOff(v))
         }
@@ -183,6 +180,44 @@ pub(super) fn request_for(
         .frame(model)
         .map_err(|error| refusal(&error, model.name))?;
     Ok((request, want))
+}
+
+/// Refuses a setting that the model's state has no place for, as its reading says.
+fn on_model(
+    offset: Option<usize>,
+    feature: &'static str,
+    model: &SoundcoreModel,
+) -> Result<(), ApiError> {
+    offset.map(drop).ok_or(ApiError::FeatureNotOnModel {
+        feature,
+        model: model.name,
+    })
+}
+
+/// The reading of an on/off setting. Without one the model lacks it, or its row says why this app does not read it. A low battery
+/// prompt that is not shown for its firmware is refused with the reason that its reading gives.
+fn flag_reading<'a>(
+    r: &'a SoundcoreReadings,
+    model: &SoundcoreModel,
+    flag: Flag,
+) -> Result<&'a Reading<WriteState<bool>>, ApiError> {
+    let Some(slot) = r.flags.iter().find(|f| f.flag == flag) else {
+        return Err(match model.unported(Feature::Flag(flag)) {
+            Some(reason) => ApiError::NotSupported { reason },
+            None => ApiError::FeatureNotOnModel {
+                feature: FLAG,
+                model: model.name,
+            },
+        });
+    };
+    if let Reading::Unsupported { reason: shown } = &slot.reading
+        && let Some(reason) = [PROMPT_FIRMWARE_UNKNOWN, NO_PROMPT]
+            .into_iter()
+            .find(|known| known == shown)
+    {
+        return Err(ApiError::NotSupported { reason });
+    }
+    Ok(&slot.reading)
 }
 
 /// The part of noise control a setting changes, if it is one. The guard checks the bytes of the request too, but a value the device already has
@@ -217,8 +252,12 @@ fn modes(
     change: &dyn Fn(&mut SoundModes),
 ) -> Result<Request, ApiError> {
     let Some((_, format)) = model.layout.sound_modes else {
-        return Err(ApiError::NotSupported {
-            reason: NOT_REPORTED,
+        return Err(match model.unported(Feature::SoundModes) {
+            Some(reason) => ApiError::NotSupported { reason },
+            None => ApiError::FeatureNotOnModel {
+                feature: SOUND_MODES,
+                model: model.name,
+            },
         });
     };
     usable(&r.ambient, SOUND_MODES)?;
@@ -388,7 +427,8 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
 }
 
 /// The confirmed state of a reading a write can be built on: a value the device reported on this
-/// link, with no write waiting.
+/// link, with no write waiting. The model has the setting (the callers check that), so a reading that is not supported is one of a state
+/// this app cannot read.
 fn usable<'a, T>(
     reading: &'a Reading<WriteState<T>>,
     feature: &'static str,
@@ -402,7 +442,7 @@ fn usable<'a, T>(
             },
         },
         Reading::Unsupported { .. } => Err(ApiError::NotSupported {
-            reason: NOT_REPORTED,
+            reason: LAYOUT_NOT_PORTED,
         }),
         Reading::Error(_) => Err(ApiError::StateUnknown { feature }),
     }

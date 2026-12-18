@@ -388,3 +388,120 @@ async fn a_touch_control_is_not_changed_for_one_earbud_alone() {
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+/// Why the low battery prompt is not shown.
+fn prompt_reason(s: &DeviceSnapshot) -> Option<String> {
+    let flags = &s.soundcore.as_ref()?.flags;
+    let prompt = flags.iter().find(|f| f.flag == Flag::LowBatteryPrompt)?;
+    match &prompt.reading {
+        Reading::Unsupported { reason } => Some(reason.clone()),
+        Reading::Value { .. } | Reading::Error(_) => None,
+    }
+}
+
+/// The reason a session gives for `setting` in the state `body`, and what the low battery prompt's reading says.
+async fn prompt_answers(
+    model: &'static SoundcoreModel,
+    body: Vec<u8>,
+    setting: SoundcoreSetting,
+) -> (String, String) {
+    let state = frame_hex(0x0101, body);
+    // a Liberty 4 NC is asked for more than its state
+    let text = if model.id == liberty().id {
+        init().replace(STATE, &state)
+    } else {
+        format!("# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n")
+    };
+    let mut h = start_model(model, &text, None).await;
+    let s = h.until("the state", |s| prompt_reason(s).is_some()).await;
+    let shown = prompt_reason(&s).unwrap();
+    let answer = h.set(Setting::Soundcore(setting)).await;
+    let reason = match answer.await.unwrap() {
+        Err(ApiError::NotSupported { reason }) => reason,
+        other => panic!("{setting:?}: {other:?}"),
+    };
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    (shown, reason.to_owned())
+}
+
+// our rule A1: a reading and the refusal of a change to it give the same reason. observed, second hand: the state of a P30i
+// (a3959_01.64.txt); no source says which of its firmware has the setting. derived-upstream: `STATE`, with a version (bytes 6 and 11, the
+// model's layout) below 03.81, the first one that has the setting on a Liberty 4 NC (docs/soundcore-id-audit.md, "Off").
+#[tokio::test(start_paused = true)]
+async fn the_low_battery_prompt_is_refused_for_the_reason_it_is_not_shown() {
+    let mut older = state_body();
+    older[6..11].copy_from_slice(b"03.80");
+    older[11..16].copy_from_slice(b"03.80");
+    for (model, body, expected) in [
+        (
+            row([0x39, 0x59]),
+            body_of(P30I),
+            "it is not known which firmware of this model has this setting",
+        ),
+        (
+            liberty(),
+            older,
+            "this firmware has no low battery prompt setting",
+        ),
+    ] {
+        let setting = SoundcoreSetting::Flag(Flag::LowBatteryPrompt, true);
+        let (shown, refused) = prompt_answers(model, body, setting).await;
+        assert_eq!(shown, expected, "{}", model.name);
+        assert_eq!(refused, expected, "{}", model.name);
+    }
+}
+
+// our rule A1: a state that this app cannot read does not mean that the firmware has no such setting. 158 bytes is not the length of a
+// Liberty 4 NC's state (159, docs/soundcore-id-audit.md).
+#[tokio::test(start_paused = true)]
+async fn a_state_that_cannot_be_read_is_the_reason_for_a_refusal() {
+    for setting in [
+        SoundcoreSetting::Flag(Flag::LowBatteryPrompt, true),
+        SoundcoreSetting::Flag(Flag::TouchTone, true),
+        SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Minutes(30)),
+        SoundcoreSetting::Ambient(AmbientMode::Normal),
+        SoundcoreSetting::EqPreset(EqPreset::Pop),
+    ] {
+        let (shown, refused) = prompt_answers(liberty(), vec![0; 158], setting).await;
+        assert_eq!(
+            shown,
+            "this firmware's status layout is not ported (158 bytes, expected 159)"
+        );
+        assert_eq!(
+            refused,
+            "this firmware's status layout is not ported, so a change could not be confirmed"
+        );
+    }
+}
+
+// our rule A1: the models have the setting, and it is this value that they lack. The kinds are those of `ModesFormat`: the P30i has
+// multi-scene and no transportation, and places and no vehicles (OpenSCQ30 a3959/structures/sound_modes.rs, b9d2bab).
+#[tokio::test(start_paused = true)]
+async fn a_value_the_model_lacks_is_not_called_a_missing_setting() {
+    let text = format!(
+        "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n",
+        frame_hex(0x0101, body_of(P30I))
+    );
+    let mut h = start_model(row([0x39, 0x59]), &text, None).await;
+    h.until("the state", |s| s.firmware.value().is_some()).await;
+    for (setting, feature) in [
+        (
+            SoundcoreSetting::NcMode(NcMode::Transportation),
+            "this noise cancelling mode",
+        ),
+        (
+            SoundcoreSetting::Transport(TransportMode::Plane),
+            "this transport mode",
+        ),
+    ] {
+        let answer = h.set(Setting::Soundcore(setting)).await;
+        assert_eq!(
+            answer.await.unwrap(),
+            Err(ApiError::FeatureNotOnModel {
+                feature,
+                model: "P30i / R50i NC"
+            })
+        );
+    }
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

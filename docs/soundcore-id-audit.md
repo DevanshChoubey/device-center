@@ -172,7 +172,7 @@ touch controls and the equalizer have their own sections below. The low battery 
 | Liberty 2 Pro (A3909) | 36 bytes | [firmware 01.28, issue 264](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3909.rs#L152-L155); the test names the A3957 as its device, see below | earbuds, 0 to 5; the state has no case level | nothing: it has no firmware, serial number, switches or auto power off |
 
 - **P30i / R50i NC.** OpenSCQ30 also reads gaming mode (byte 78, set with `0x0187`), but only from firmware 01.60 on.
-  The row cannot say that yet, so it is left out. The charging bytes are `0xff` in the capture, so charging is unknown.
+  The row cannot say that yet, so it is left out, and a change is refused with the reason that this app does not read or change it yet. The charging bytes are `0xff` in the capture, so charging is unknown.
   PairFree has a recording of the vendor's app with a P30i (firmware 01.65, `data/soundcore/reports/A3959_01.65.txt`,
   `46e760b`): the app asks `0x0101` and the state starts the same way.
 
@@ -316,8 +316,8 @@ state before it and gets the same bytes. Each write is sent once and confirmed b
 | `0x0481` | what a touch control does | yes | yes | no touch controls |
 | `0x0682` | the modes a touch goes through | not recorded | yes | none |
 | `0x0183` | touch tone | yes | yes | none |
-| `0x0187` | gaming mode | yes | recorded, and not read yet | none |
-| `0x0286` | surround sound | recorded, and no byte of the state is known | yes | none |
+| `0x0187` | gaming mode | yes | recorded; this app does not read or change it yet, and says so | none |
+| `0x0286` | surround sound | recorded, and no byte of the state is known; this app does not read or change it yet, and says so | yes | none |
 | `0x0186` | automatic power off | not recorded | yes | none |
 | `0x0283` | equalizer | other command | yes | yes |
 | `0x1082` | low battery prompt | none | recorded, and not shown (see above) | none |
@@ -362,6 +362,8 @@ recording changes the field. A field with one source is shown, and refused befor
 - **The reasons.** A setting whose command has one source says so. The Space A40's equalizer has two, and this app does not build its body, so it has a reason of its own.
   The read only models say only that this app cannot change their settings yet: for the Liberty 4, two sources have the noise control write (OpenSCQ30, and PairFree from the
   vendor's app, `docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md`), so a missing source is not the reason for every one of them.
+  "Not available on" is kept for what no source has on the model: a switch that a recording changes there is never answered so
+  (`a_recorded_switch_is_never_called_missing`). The low battery prompt is refused for the reason its reading gives.
 - **The other models** stay read only. For the Liberty 4, PairFree names the app's own commands and OpenSCQ30 reports writes on a real device, but neither
   publishes the recording. Find device (`0x1089`) is in the P30i's recording and on the never-sent list: it plays a loud sound, and OpenSCQ30 does not
   have it.
