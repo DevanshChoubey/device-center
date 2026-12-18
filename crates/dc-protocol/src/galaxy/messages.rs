@@ -533,7 +533,9 @@ impl Request {
                     ],
                 )
             }
-            Request::SetNoiseCycle(cycle) => (id::NOISE_CYCLE, noise::cycle_payload(model, *cycle)?),
+            Request::SetNoiseCycle(cycle) => {
+                (id::NOISE_CYCLE, noise::cycle_payload(model, *cycle)?)
+            }
             Request::SetDetectConversations(on) => {
                 disputes.voice_detect()?;
                 needs(caps.detect_conversations, "voice detection")?;
