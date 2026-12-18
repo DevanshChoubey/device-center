@@ -235,6 +235,11 @@ pub fn check(id: u16) -> Result<(), Refusal> {
 const NOT_FOR_MODEL: &str =
     "this app has no command for this setting of this model that two independent sources confirm";
 
+/// The same for the host list, which is read and not set.
+const HOSTS_NOT_FOR_MODEL: &str = "this app has no request for the paired devices of this model that two independent sources confirm";
+/// The host list request (`0b 01`).
+const GET_HOSTS: u16 = 0x0B01;
+
 /// Why a model with no entry in [`MODEL_SENDS`] is sent nothing.
 const NOT_RECORDED: &str = "no published recording shows how this model answers, so this app sends \
                             it nothing and reads nothing from it";
@@ -259,10 +264,15 @@ pub fn check_model(model: &SoundcoreModel, id: u16) -> Result<(), Refusal> {
     if listed {
         Ok(())
     } else {
+        let general = if id == GET_HOSTS {
+            HOSTS_NOT_FOR_MODEL
+        } else {
+            NOT_FOR_MODEL
+        };
         let reason = NOT_BUILT
             .iter()
             .find(|n| n.model == model.id && n.id == id)
-            .map_or(NOT_FOR_MODEL, |n| n.reason);
+            .map_or(general, |n| n.reason);
         Err(Refusal::NotForModel { id, reason })
     }
 }

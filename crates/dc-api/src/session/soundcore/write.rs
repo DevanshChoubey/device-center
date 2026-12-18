@@ -343,7 +343,7 @@ fn gesture(
             reason: SWITCHED_OFF_APART,
         });
     }
-    let id = action.wire().map_err(|e| refusal(&e, model.name))?;
+    let id = action.wire(model).map_err(|e| refusal(&e, model.name))?;
     let raw_after = (raw & 0xF0) | id;
     Ok((
         Request::SetGesture {

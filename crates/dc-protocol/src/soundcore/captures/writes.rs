@@ -8,7 +8,7 @@ use super::super::messages::{
     AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, Request,
     SoundModes, SoundcoreAutoPowerOff,
 };
-use super::super::models::{Button, Flag, Press, Side, SoundcoreModel};
+use super::super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 use super::frames_of;
 use super::states::{model_of, state};
 
@@ -272,6 +272,33 @@ fn gaming_mode_is_not_set_as_a_touch_action() {
     assert_eq!(
         request.frame(row(0x3936)),
         Err(MessageError::Refused(Refusal::Disabled { reason }))
+    );
+    // no source shows the action on any other model (OpenSCQ30 b9d2bab has it in a3936.rs alone), so there the model lacks it
+    for model in SOUNDCORE_MODELS
+        .iter()
+        .filter(|m| m.name != "Space A40" && m.layout.buttons.is_some())
+    {
+        let what = "gaming mode as a touch control";
+        assert_eq!(
+            request.build(model),
+            Err(MessageError::NotOnModel { what }),
+            "{}",
+            model.name
+        );
+    }
+}
+
+// our rule A1: the host list is read and not set, so what stands in its place does not speak of a setting. The one entry with two
+// sources is the Liberty 4 NC's (BudsLink, c7d169b, and a recording, see `guard::SENT_IDS`).
+#[test]
+fn a_host_list_that_is_not_asked_for_is_not_called_a_setting() {
+    let reason = "this app has no request for the paired devices of this model that two independent sources confirm";
+    assert_eq!(
+        Request::GetHosts.frame(row(0x3936)),
+        Err(MessageError::Refused(Refusal::NotForModel {
+            id: 0x0B01,
+            reason
+        }))
     );
 }
 

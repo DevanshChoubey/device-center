@@ -158,7 +158,8 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | --- | --- |
 | `noise_control` | `noise-cancelling`, `transparency`, `normal` |
 | `noise_cancelling_type` | `manual`, `adaptive`, `transportation`, `multi-scene`, `outdoor`, `indoor` |
-| `noise_cancelling_level`, `adaptive_level` | Number |
+| `noise_cancelling_level` | Number: 1 to 5; 1 to 3 on the Space A40, Liberty 3 Pro and Sport X20; 0 to 10 on the Life Q30 / Q30 |
+| `adaptive_level` | Number |
 | `transparency` | `full`, `vocal` |
 | `transport` | `plane`, `train`, `bus`, `car`, `transport`, `outdoor`, `indoor` |
 | `equalizer` | One of `preset` (the name in lower case, such as `bass-booster`, `hip-hop` or `r-and-b`), `tenths_of_db`, or `hear_id` (`test-result`, `custom`, `genre`) |

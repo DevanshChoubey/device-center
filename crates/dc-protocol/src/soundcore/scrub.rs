@@ -16,9 +16,9 @@
 //! - the state (`01 01` from the earbuds): the personal data of the model's row (the hearing test and
 //!   its time, the gender, the age) becomes blank values that change no reading, and the 16 serial
 //!   bytes become `0x2A`, but for the four digits of the model code on a model that is read only with them
-//!   ([`StateLayout::code_in_serial`](super::models::StateLayout::code_in_serial)); then pattern masking (the device's own address in binary in either byte
-//!   order, ASCII addresses, known device names) covers the rest. A state no layout covers is treated
-//!   as unknown;
+//!   ([`StateLayout::code_in_serial`](super::models::StateLayout::code_in_serial)); then pattern
+//!   masking (the device's own address in binary in either byte order, ASCII addresses, known device
+//!   names) covers the rest. A state no layout covers is treated as unknown;
 //! - the set equalizer command (`03 87`): the same hearing test, which it carries back, with the same
 //!   blank values, so a replay that builds the write from the masked state builds these bytes;
 //! - the hosts page (`0b 01` from the earbuds): each entry's address becomes

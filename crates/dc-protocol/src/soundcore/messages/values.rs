@@ -3,9 +3,9 @@
 
 use std::fmt;
 
-use super::MessageError;
+use super::{ActionIds, MessageError};
 use crate::soundcore::guard::Refusal;
-use crate::soundcore::models::{Press, Side};
+use crate::soundcore::models::{Press, Side, SoundcoreModel};
 
 /// The ambient sound mode (`AmbientMode`, `soundcoreConfig.js:49-53`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -185,11 +185,16 @@ impl GestureAction {
         }
     }
 
-    /// The action id for a set command.
+    /// The action id for a set command to `model`.
     ///
     /// # Errors
-    /// [`MessageError::Unknown`] for [`GestureAction::Unknown`], [`MessageError::Refused`] for [`GestureAction::GamingMode`].
-    pub fn wire(self) -> Result<u8, MessageError> {
+    /// [`MessageError::Unknown`] for [`GestureAction::Unknown`]. [`GestureAction::GamingMode`] is [`MessageError::Refused`] on a model
+    /// that has it ([`ActionIds::WithGamingMode`]) and [`MessageError::NotOnModel`] on the others.
+    pub fn wire(self, model: &SoundcoreModel) -> Result<u8, MessageError> {
+        let has_gaming_mode = model
+            .layout
+            .buttons
+            .is_some_and(|(_, format)| matches!(format.ids, ActionIds::WithGamingMode));
         match self {
             GestureAction::VolumeUp => Ok(0),
             GestureAction::VolumeDown => Ok(1),
@@ -199,9 +204,14 @@ impl GestureAction {
             GestureAction::VoiceAssistant => Ok(5),
             GestureAction::PlayPause => Ok(6),
             // one source only, so it is shown and not set
-            GestureAction::GamingMode => Err(MessageError::Refused(Refusal::Disabled {
-                reason: "only one source shows how to set gaming mode as a touch control, so this app does not set it",
-            })),
+            GestureAction::GamingMode if has_gaming_mode => {
+                Err(MessageError::Refused(Refusal::Disabled {
+                    reason: "only one source shows how to set gaming mode as a touch control, so this app does not set it",
+                }))
+            }
+            GestureAction::GamingMode => Err(MessageError::NotOnModel {
+                what: "gaming mode as a touch control",
+            }),
             GestureAction::NoAction => Ok(ACTION_DISABLED),
             GestureAction::Unknown(raw) => Err(unknown("gesture action", raw)),
         }

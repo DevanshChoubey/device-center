@@ -544,7 +544,7 @@ impl Request {
                 action,
                 current_raw,
             } => {
-                let id = action.wire()?;
+                let id = action.wire(model)?;
                 Ok(frame(
                     cmd::SET_BUTTON_ACTION,
                     vec![

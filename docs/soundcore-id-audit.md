@@ -223,6 +223,7 @@ equalizer have their own sections below.
 | Space One Pro (A3062) | 95 bytes | [firmware 03.37, issue 194](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3062.rs#L89-L103) | 0 to 9 for 10 to 100 % | LDAC, dual connection, auto power off, volume limit, noise control cycle |
 | Space 2 (D1402) | 103 bytes | [firmware 02.59](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1402.rs#L91-L98) and [01.59](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1402.rs#L100-L108), both issue 313 | 0 to 9 for 10 to 100 % | surround sound, play and pause when worn, LDAC, dual connection, auto power off, volume limit, noise control cycle |
 
+- **Battery scales.** Those of the Q20i, the Space One Pro and the Space 2 rest on OpenSCQ30 alone.
 - **Life Q30.** Only these two lengths are read. What the three more bytes of firmware 05.19 mean is not known. OpenSCQ30
   also parses a touch control switch and dual connection, and shows neither; nor do we.
 - **Q20i.** OpenSCQ30 describes 39 bytes, and PairFree reads two more as noise control (`docs/soundcore/PROTOCOL.md`,

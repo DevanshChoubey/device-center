@@ -517,7 +517,8 @@ published recordings of real devices, one or more for each model that is read):
   shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
 - A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its case
   reports. On the models whose lowest level stands for one step, level 0 is that step. An earbud that the state says is
-  not connected shows "not reported" too.
+  not connected shows "not reported" too, except on the Liberty 4 NC: this app does not read there which
+  earbuds are connected, so an absent one can show a level, even 100 %.
 - On the Liberty 4 NC the Rock equalizer preset and touch lock are shown and not set, because their sources are
   disputed, and the low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
 - On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and

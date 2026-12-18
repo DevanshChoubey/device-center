@@ -55,6 +55,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - When `dcx` refuses to change a Soundcore setting, it says the real reason more often: that this
   app cannot change it yet, or that it is not known which firmware has it, and not that the model
   lacks it.
+- When another app holds the control channel of headphones, `dcx` now says "the headphones'" and not
+  "the earbuds'", also for Galaxy, Pixel, OPPO, Cambridge, Xiaomi, Sennheiser, AirPods and Edifier.
 
 ## 0.1.15
 

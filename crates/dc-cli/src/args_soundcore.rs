@@ -29,7 +29,7 @@ pub(crate) enum SoundcoreChange {
         /// The type.
         kind: NcArg,
     },
-    /// The manual noise-cancelling level, from 1 to the highest of the model (3 or 5).
+    /// The manual noise-cancelling level, from 1 to 5. Models with another range only show theirs.
     AncLevel {
         /// The level.
         level: u8,
