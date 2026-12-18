@@ -1,7 +1,7 @@
 //! Tests for the Galaxy Buds Pro messages.
 
 use super::super::frame::{Framing, decode_frame, encode};
-use super::super::models::{GALAXY_MODELS, GalaxyModelId, Layout};
+use super::super::models::{GALAXY_MODELS, GalaxyModelId};
 use super::*;
 use crate::galaxy::guard::{NEVER_SENT_IDS, OTHER_SENT_IDS, SENT_IDS};
 
@@ -698,12 +698,6 @@ fn message_errors_display_no_payload() {
         (
             MessageError::Disabled { what: "equalizer" },
             "equalizer changes are turned off in this version while a safety fix is checked",
-        ),
-        (
-            MessageError::LayoutNotPorted {
-                layout: Layout::Pro,
-            },
-            "status layout Pro is not ported yet",
         ),
         (
             MessageError::NotAscii,

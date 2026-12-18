@@ -927,21 +927,9 @@ async fn a_held_setting_is_followed_by_the_next() {
 
 // the protocol's other errors never come from a request; each still says what it is
 #[test]
-fn a_not_ported_layout_is_not_supported() {
+fn decoding_errors_are_named_apart() {
     use super::super::write::refusal;
-    use dc_protocol::galaxy::models::Layout;
     let model = "Galaxy Buds Pro";
-    assert_eq!(
-        refusal(
-            &MessageError::LayoutNotPorted {
-                layout: Layout::Live
-            },
-            model
-        ),
-        ApiError::NotSupported {
-            reason: "this model's status layout is not ported yet"
-        }
-    );
     assert_ne!(
         refusal(&MessageError::NotAscii, model),
         refusal(&MessageError::TooShort { id: 0x61, len: 0 }, model)

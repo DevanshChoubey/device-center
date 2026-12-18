@@ -249,9 +249,6 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::Disabled { .. } | MessageError::NotSent { .. } => {
             ApiError::NotSupported { reason: DISABLED }
         }
-        MessageError::LayoutNotPorted { .. } => ApiError::NotSupported {
-            reason: "this model's status layout is not ported yet",
-        },
         // Decoding errors and encoding failures never come from a request this module builds;
         // each is still named for what it is.
         MessageError::TooShort { .. } => ApiError::InvalidValue {

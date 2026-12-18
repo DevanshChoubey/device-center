@@ -8,7 +8,7 @@
 //! Galaxy Buds messages: typed decoding of pushes and replies, and typed requests with their wire
 //! forms.
 //!
-//! Status messages (0x61, 0x60) are decoded for every [`Layout`]; the byte places of each layout are
+//! Status messages (0x61, 0x60) are decoded for every [`Layout`](super::models::Layout); the byte places of each layout are
 //! in the private `layouts` module. The debug serial (0x29) is never requested.
 //! There is no ring or find request: those ids (0xA0, 0xA1, 0xA6) are sensitive (rule A4) and
 //! need a confirmation flow first.
@@ -17,7 +17,7 @@ use thiserror::Error;
 
 use super::frame::{Frame, FrameError};
 use super::guard;
-use super::models::{GalaxyCaps, GalaxyModel, Layout};
+use super::models::{GalaxyCaps, GalaxyModel};
 
 mod all_data;
 mod layouts;
@@ -119,12 +119,6 @@ pub enum MessageError {
     NotSent {
         /// The id.
         id: u8,
-    },
-    /// Status messages of this layout are not decoded yet.
-    #[error("status layout {layout:?} is not ported yet")]
-    LayoutNotPorted {
-        /// The model's layout.
-        layout: Layout,
     },
     /// The firmware version holds a byte that is not printable ASCII.
     #[error("firmware version is not printable ASCII")]
@@ -378,7 +372,6 @@ fn uses_advanced_touch(caps: &GalaxyCaps) -> bool {
 /// [`MessageError::NotAscii`] for a firmware version with non-printable bytes.
 /// A 0x26 reply too short for its version bytes is [`MessageError::TooShort`], and one whose year,
 /// month or release is past its table is [`MessageError::OutOfRange`].
-/// [`MessageError::LayoutNotPorted`] is no longer returned: every layout is decoded.
 pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageError> {
     Ok(match frame.id {
         id::EXTENDED_STATUS => {
