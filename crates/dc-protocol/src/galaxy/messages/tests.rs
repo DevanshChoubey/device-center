@@ -1133,6 +1133,34 @@ fn second_sources_never_name_a_denied_command() {
     }
 }
 
+// The on/off forms of noise control (0x80 ambient sound, 0x98 noise cancelling) are on the send
+// list with BudsLink's names, a second source that agrees, and not on the never-send list, by
+// their own values (derived-upstream: galaxyBudsConfig.js:93 and :105, c7d169b; second source:
+// PairFree data/samsung/messages.json:37 and :56, 46e760b).
+#[test]
+fn the_on_off_noise_ids_are_sent_ids_and_not_denied() {
+    for (id, budslink, value) in [
+        (0x80, "SET_AMBIENT_MODE", 128),
+        (0x98, "SET_NOISE_REDUCTION", 152),
+    ] {
+        let sent = SENT_IDS
+            .iter()
+            .find(|sent| sent.id == id)
+            .unwrap_or_else(|| panic!("{id:#04x} is not on the send list"));
+        assert_eq!(sent.budslink, budslink);
+        assert_eq!(
+            sent.second,
+            crate::wire::Source::GalaxyBudsClient {
+                name: budslink,
+                value
+            }
+        );
+        assert!(sent.second.agrees(id, None));
+        assert!(NEVER_SENT_IDS.iter().all(|(denied, _)| *denied != id));
+        assert!(OTHER_SENT_IDS.iter().all(|other| other.id != id));
+    }
+}
+
 // observed: Galaxy Buds Pro, 2026-12-05 (`buds_pro_writes_observed.txt`): SET 78 02, answer 42 78 02.
 // The other layouts: GalaxyBudsClient AcknowledgementDecoder.cs, da9da2783f865b97c560e78c5153bc0228c72674
 // (custom ambient sound carries two more bytes; the stereo balance has no value there).
