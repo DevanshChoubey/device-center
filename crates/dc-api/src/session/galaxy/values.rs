@@ -27,7 +27,7 @@ use dc_protocol::galaxy::messages::{
     Charging, ExtendedStatus, Field, Message, NoiseControl, StatusUpdate, TouchAndHold, Wear,
     WearState,
 };
-use dc_protocol::galaxy::models::GalaxyModel;
+use dc_protocol::galaxy::models::{GalaxyModel, GalaxyModelId};
 
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::{GalaxyReadings, Has, TouchHold, parts, touch_lock_ported};
@@ -393,6 +393,47 @@ pub(super) fn touch_hold(model: &GalaxyModel, raw: TouchAndHold) -> TouchHold {
     TouchHold {
         left: model.touch.action(raw.left),
         right: model.touch.action(raw.right),
+    }
+}
+
+/// The revision a 0x61 carried, if it did.
+pub(super) fn revision_of(status: &ExtendedStatus) -> Option<u8> {
+    match status.revision {
+        Field::Present(revision) => Some(revision),
+        Field::Absent | Field::NotInRevision | Field::NotInLayout => None,
+    }
+}
+
+/// The 0x60 push with the charging byte kept only where it is known to mean charging. The push has
+/// no revision: on the Buds2 the byte means something from revision 10 and on the Buds2 Pro from
+/// revision 11 (the same gates as the 0x61 field), so with a lower revision, or none seen yet on
+/// this link, it is dropped and charging stays unknown. Other models are not gated.
+pub(super) fn trusted_charging(
+    model: &GalaxyModel,
+    revision: Option<u8>,
+    update: StatusUpdate,
+) -> StatusUpdate {
+    let first = match model.id {
+        GalaxyModelId::Buds2 => Some(10),
+        GalaxyModelId::Buds2Pro => Some(11),
+        GalaxyModelId::BudsPro
+        | GalaxyModelId::Buds
+        | GalaxyModelId::BudsPlus
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Pro
+        | GalaxyModelId::Buds3Fe
+        | GalaxyModelId::BudsCore
+        | GalaxyModelId::Buds4
+        | GalaxyModelId::Buds4Pro => None,
+    };
+    match first {
+        Some(first) if revision.is_none_or(|r| r < first) => StatusUpdate {
+            charging: None,
+            ..update
+        },
+        Some(_) | None => update,
     }
 }
 

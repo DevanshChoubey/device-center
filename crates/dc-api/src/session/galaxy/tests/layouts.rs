@@ -70,8 +70,8 @@ fn wire(model: &GalaxyModel, id: u8, payload: &[u8]) -> String {
 }
 
 /// The init exchange of `model`: our 0x61, its recorded status at 40 ms, our manager info and, for
-/// a model whose reply is decoded, our 0x26 (not for the first Buds and the Buds3 and later, whose reply is not decoded),
-/// then `tail`.
+/// a model whose reply is decoded, our 0x26 (not for the first Buds and the Buds3 and later, whose
+/// reply is not decoded), then `tail`.
 fn script(model: &GalaxyModel, status: &str, tail: &str) -> String {
     let all_data = if Request::AllData.frame(model).is_ok() {
         format!("41 out {}\n", wire(model, 0x26, &[]))
@@ -276,6 +276,30 @@ async fn a_status_without_charging_does_not_keep_or_invent_a_flag() {
     );
     assert_eq!(level(&later, Part::Right), Some(battery(100)));
     assert_eq!(level(&later, Part::Case), Some(battery(51)));
+    quiet(&h, 5_000).await;
+}
+
+// Buds2: the 0x60 push has no revision of its own, and its charging byte means something only from
+// revision 10. After a revision 9 status it is dropped and charging stays unknown.
+#[tokio::test(start_paused = true)]
+async fn a_charging_byte_is_ignored_when_the_last_status_was_an_older_revision() {
+    let mut older = payload_of(BUDS2);
+    older[0] = 9;
+    let model = model_of(GalaxyModelId::Buds2);
+    let tail = format!(
+        "900 in {}\n",
+        wire(model, 0x60, &[0, 50, 60, 0, 0, 0x11, 70, 0x14]),
+    );
+    let status = wire(model, 0x61, &older).replace(' ', "");
+    let mut h = session(GalaxyModelId::Buds2, &status, &tail).await;
+    h.init_done().await;
+    let pushed = h
+        .until("the battery push", |s| {
+            level(s, Part::Left).is_some_and(|b| b.percent == Percent::new(50).unwrap())
+        })
+        .await;
+    assert_eq!(level(&pushed, Part::Left), Some(battery(50)));
+    assert_eq!(level(&pushed, Part::Case), Some(battery(70)));
     quiet(&h, 5_000).await;
 }
 

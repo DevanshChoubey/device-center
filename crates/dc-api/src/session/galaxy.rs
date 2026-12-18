@@ -105,7 +105,8 @@ pub(crate) use self::values::{Stale, StaleKeepingWrites, visit_galaxy};
 
 use self::values::{
     NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
-    apply_status_update, apply_touch, apply_touch_lock, pushed_mode, visit,
+    apply_status_update, apply_touch, apply_touch_lock, pushed_mode, revision_of, trusted_charging,
+    visit,
 };
 use self::write::{PendingWrite, keep_slot};
 use super::sony_v1::SessionEnd;
@@ -182,6 +183,9 @@ struct Session {
     status_count: u32,
     /// The manager info went out on this link.
     manager_info_sent: bool,
+    /// The revision of the last 0x61 of this link, `None` until one carried it. The 0x60 push has
+    /// no revision of its own, and its charging byte means something only from a revision.
+    revision: Option<u8>,
     /// An extended status arrived on this link at least once.
     initialised: bool,
     /// The write in flight, if any.
@@ -224,6 +228,7 @@ impl Session {
             short_ghosts: Vec::new(),
             status_count: 0,
             manager_info_sent: false,
+            revision: None,
             initialised: false,
             write: None,
             unacknowledged: None,
@@ -502,6 +507,7 @@ impl Session {
         }
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
+        self.revision = revision_of(status);
         let model = self.model;
         let keep = self.left_alone(status, debt, old);
         if debt {
@@ -636,9 +642,11 @@ impl Session {
         match message {
             // Handled by `apply_status`.
             Message::ExtendedStatus(_) => {}
-            Message::Status(update) => self
-                .state
-                .send_modify(|s| apply_status_update(s, model, update, freshness)),
+            Message::Status(update) => {
+                let update = trusted_charging(model, self.revision, update);
+                self.state
+                    .send_modify(|s| apply_status_update(s, model, update, freshness));
+            }
             // The mode byte exists on some models only: a 0x77 from another is not read.
             Message::NoiseControl(mode) if model.caps.noise_control => self.modify(keep, |s| {
                 apply_noise_control(s, model, mode, freshness);
