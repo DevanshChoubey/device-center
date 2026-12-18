@@ -1,7 +1,7 @@
 // derived-upstream (facts only, no code): OpenSCQ30 (https://github.com/Oppzippy/OpenSCQ30),
 // lib/src/devices/soundcore/ a3936.rs, a3936/packets/state_update_packet.rs, a3952.rs,
 // a3952/packets/inbound/state_update.rs, a3955.rs, a3955/packets/inbound/state_update.rs and the
-// structures they name in common/, commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
+// structures they name in common/ (the link bytes: common/structures/tws_status.rs:12-58), commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
 // derived-private: PN-SC-1 to PN-SC-6.
 
 //! The rows read from `OpenSCQ30`'s model descriptions, one per model code.
@@ -40,6 +40,7 @@ const fn flag(flag: Flag, offset: usize, command: [u8; 2]) -> FlagSlot {
 /// the serial number. The rest is absent until a row says where it is.
 const HEAD: StateLayout = StateLayout {
     body_len: 32,
+    earbud_link: Some(0),
     battery: 2,
     case_battery: None,
     sound_modes: None,

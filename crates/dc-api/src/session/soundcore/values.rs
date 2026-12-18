@@ -15,7 +15,8 @@
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
 use dc_protocol::soundcore::messages::{
-    CycleSet, FieldError, RefreshRate, SoundModes, SoundcoreHost, State, VolumeLimit,
+    CycleSet, EarbudPresence, FieldError, RefreshRate, SoundModes, SoundcoreHost, State,
+    VolumeLimit,
 };
 use dc_protocol::soundcore::models::{Feature, Flag, SoundcoreModel};
 
@@ -105,6 +106,24 @@ fn firmware(
         (Ok(one), Err(FieldError::Empty)) | (Err(FieldError::Empty), Ok(one)) => value(one.clone()),
         (Ok(l), Ok(r)) if l == r => value(l.clone()),
         (Ok(l), Ok(r)) => value(format!("{l} / {r}")),
+    }
+}
+
+/// The firmware of the earbuds that are there (`State::earbuds`).
+fn earbuds_firmware(state: &State, freshness: Freshness) -> Reading<String> {
+    use EarbudPresence::{NotConnected, Present, Unknown};
+    let none = Err(FieldError::Empty);
+    match state.earbuds() {
+        (Present, Present) => firmware(&state.firmware_left, &state.firmware_right, freshness),
+        (Present, NotConnected | Unknown { .. }) => {
+            firmware(&state.firmware_left, &none, freshness)
+        }
+        (NotConnected | Unknown { .. }, Present) => {
+            firmware(&none, &state.firmware_right, freshness)
+        }
+        (Unknown { what, raw }, NotConnected | Unknown { .. })
+        | (NotConnected, Unknown { what, raw }) => invalid(what, raw),
+        (NotConnected, NotConnected) => Reading::Error(ReadError::NotReported),
     }
 }
 
@@ -211,25 +230,20 @@ pub(super) fn apply_state(
     state: &State,
     freshness: Freshness,
 ) {
+    let (left, right) = state.earbuds();
+    let earbud = |part, presence, level, charge| PartReading {
+        part,
+        reading: match presence {
+            EarbudPresence::Present => {
+                battery(level, model.battery_max, charging(charge), freshness)
+            }
+            EarbudPresence::NotConnected => Reading::Error(ReadError::NotReported),
+            EarbudPresence::Unknown { what, raw } => invalid(what, raw),
+        },
+    };
     let mut parts = vec![
-        PartReading {
-            part: Part::Left,
-            reading: battery(
-                state.left,
-                model.battery_max,
-                charging(state.left_charging),
-                freshness,
-            ),
-        },
-        PartReading {
-            part: Part::Right,
-            reading: battery(
-                state.right,
-                model.battery_max,
-                charging(state.right_charging),
-                freshness,
-            ),
-        },
+        earbud(Part::Left, left, state.left, state.left_charging),
+        earbud(Part::Right, right, state.right, state.right_charging),
     ];
     let case = match state.case {
         Some(case) => Some(battery(case, model.case_battery_max, None, freshness)),
@@ -240,7 +254,7 @@ pub(super) fn apply_state(
         reading,
     }));
     s.battery = parts;
-    s.firmware = firmware(&state.firmware_left, &state.firmware_right, freshness);
+    s.firmware = earbuds_firmware(state, freshness);
     if let Some(modes) = &state.sound_modes {
         apply_sound_modes(s, modes, freshness);
     }

@@ -1,4 +1,4 @@
-# provenance: observed
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
 # model: Soundcore Space A40 (A3936)
 # firmware: 05.33
 # os: not stated

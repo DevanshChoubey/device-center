@@ -2,6 +2,7 @@
 // vendorUuidForModel :13-15), soundcoreDevice.js (findModelByUuids :43-46, isSoundcore :48-54),
 // soundcoreSocket.js (TX_INTERVAL_MS :17, postConnectInitialization :40-47, :160-167, :183-195),
 // deviceConfigs/Liberty-4-NC.js and deviceConfigs/Liberty-5-Pro.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
+// The rows of models/rows.rs are from OpenSCQ30 (facts only); that file names the sources.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Soundcore model table, the state layout of a model and detection by UUID.
@@ -137,6 +138,9 @@ const fn button(press: Press, side: Side) -> Button {
 pub struct StateLayout {
     /// The exact body length the offsets are valid for (`stateBodyLength`).
     pub body_len: usize,
+    /// The link bytes: the host earbud (0 left, 1 right), then whether the other earbud is connected
+    /// to it. `None` for a model whose row does not read them yet.
+    pub earbud_link: Option<usize>,
     /// Left and right battery levels; charging flags follow (`batteryOffset`).
     pub battery: usize,
     /// The case battery level (`caseBatteryOffset`).
@@ -286,6 +290,7 @@ impl SoundcoreModel {
 
 const LAYOUT: StateLayout = StateLayout {
     body_len: 159,
+    earbud_link: None,
     battery: 2,
     case_battery: Some(139),
     sound_modes: Some(126),

@@ -8,11 +8,11 @@ use super::*;
 use crate::session::soundcore::values::apply_state;
 use crate::soundcore::{SoundcoreSetting, parts};
 
-/// The fictional state of `STATE`, read with `model`.
-fn decoded(model: &SoundcoreModel) -> State {
+/// The state in `body`, read with `model`.
+fn decoded(model: &SoundcoreModel, body: Vec<u8>) -> State {
     let frame = Frame {
         command: 0x0101,
-        body: state_body(),
+        body,
     };
     let Ok(Message::State(state)) = decode(&frame, model) else {
         panic!("not a state");
@@ -20,7 +20,12 @@ fn decoded(model: &SoundcoreModel) -> State {
     *state
 }
 
+/// The fictional state of `STATE`, applied with `model`.
 fn applied(model: &SoundcoreModel) -> DeviceSnapshot {
+    applied_body(model, state_body())
+}
+
+fn applied_body(model: &SoundcoreModel, body: Vec<u8>) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(
         DeviceId::from_bytes(ID),
         None,
@@ -31,7 +36,7 @@ fn applied(model: &SoundcoreModel) -> DeviceSnapshot {
     apply_state(
         &mut s,
         model,
-        &decoded(model),
+        &decoded(model, body),
         Freshness::Snapshot { read_at: ms(1) },
     );
     s
@@ -167,7 +172,7 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
     s
 }
 
-// observed: dc-protocol captures/a3936_05.33.txt, the values of its `the_space_a40_state`.
+// observed, second hand: dc-protocol captures/a3936_05.33.txt, the values of its `the_space_a40_state`.
 #[tokio::test(start_paused = true)]
 async fn a_space_a40_is_read_and_not_written() {
     let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
@@ -211,7 +216,7 @@ async fn a_space_a40_is_read_and_not_written() {
     }
 }
 
-// observed: dc-protocol captures/a3952_04.96.txt, the values of its `the_liberty_3_pro_state`.
+// observed, second hand: dc-protocol captures/a3952_04.96.txt, the values of its `the_liberty_3_pro_state`.
 #[tokio::test(start_paused = true)]
 async fn a_liberty_3_pro_is_read_and_not_written() {
     let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3952_04.96.txt");
@@ -246,7 +251,7 @@ async fn a_liberty_3_pro_is_read_and_not_written() {
     assert_eq!(unsupported(&r.hosts), none);
 }
 
-// observed: dc-protocol captures/a3955_01.61.txt, the values of its `the_p40i_state`. The low
+// observed, second hand: dc-protocol captures/a3955_01.61.txt, the values of its `the_p40i_state`. The low
 // battery prompt byte is on, but no source says which firmware has the setting (rule A1).
 #[tokio::test(start_paused = true)]
 async fn a_p40i_is_read_and_not_written() {
@@ -299,4 +304,110 @@ async fn a_state_of_another_length_keeps_the_reasons() {
         unsupported(&r.volume_limit),
         Some("not available on Space A40")
     );
+}
+
+const ONE_EARBUD: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3955_01.72_one_earbud.txt");
+
+/// The `ONE_EARBUD` state with these first two bytes (host side, other earbud connected).
+fn one_earbud(model: &SoundcoreModel, host: u8, connected: u8) -> DeviceSnapshot {
+    let line = ONE_EARBUD
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap();
+    let mut body = bytes_of(line);
+    body[..2].copy_from_slice(&[host, connected]);
+    applied_body(model, body)
+}
+
+fn level(reading: Option<&Reading<Battery>>) -> Option<u8> {
+    reading?.value().map(|b| b.percent.get())
+}
+
+// observed, second hand: dc-protocol captures/a3955_01.72_one_earbud.txt. derived-upstream: the first
+// byte is the host side (0 left, 1 right) and the second whether the other earbud is connected
+// (OpenSCQ30 common/structures/tws_status.rs:12-58, b9d2bab). Our rule A1: the level of 5 the state keeps
+// for the left earbud is not shown.
+#[test]
+fn an_earbud_that_is_not_connected_is_not_reported() {
+    let p40i = row([0x39, 0x55]);
+    let s = one_earbud(p40i, 1, 0);
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+    let at = snapshot_at(1);
+    for part in [Part::Right, Part::Case] {
+        assert_eq!(level(part_battery(&s, part)), Some(100), "{part:?}");
+    }
+    assert_eq!(
+        s.firmware,
+        Reading::Value {
+            value: "01.72".to_owned(),
+            freshness: at
+        }
+    );
+    let r = s.soundcore.as_ref().unwrap();
+    assert_eq!(
+        r.auto_power_off,
+        confirmed(SoundcoreAutoPowerOff::Minutes(30), at)
+    );
+    assert_eq!(r.multipoint.value(), Some(&true));
+}
+
+// The same state with the left earbud as the host: the right one is the one that is not there.
+#[test]
+fn the_host_side_says_which_earbud_is_missing() {
+    let s = one_earbud(row([0x39, 0x55]), 0, 0);
+    assert_eq!(level(part_battery(&s, Part::Left)), Some(100));
+    assert_eq!(
+        part_battery(&s, Part::Right),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+}
+
+fn bad<T>(what: &'static str, raw: u32) -> Reading<T> {
+    Reading::Error(ReadError::InvalidValue { what, raw })
+}
+
+// our rule A1: OpenSCQ30 refuses a host other than 0 and 1 (tws_status.rs:60-65) and takes every flag but
+// 1 as "not connected" (common/packet/parsing/basics.rs:9-13, b9d2bab). Only 0 and 1 were seen, so for us
+// another flag is unknown: the level is not shown either way.
+#[test]
+fn an_undefined_link_byte_is_not_taken_as_connected() {
+    let p40i = row([0x39, 0x55]);
+    let flag = one_earbud(p40i, 1, 2);
+    assert_eq!(
+        part_battery(&flag, Part::Left),
+        Some(&bad("earbud connection", 2))
+    );
+    assert_eq!(level(part_battery(&flag, Part::Right)), Some(100));
+    assert_eq!(flag.firmware.value().map(String::as_str), Some("01.72"));
+    // one earbud is missing, but the state does not say which
+    let host = one_earbud(p40i, 7, 0);
+    for part in [Part::Left, Part::Right] {
+        assert_eq!(
+            part_battery(&host, part),
+            Some(&bad("host earbud", 7)),
+            "{part:?}"
+        );
+    }
+    assert_eq!(host.firmware, bad("host earbud", 7));
+    // both are connected, whichever is the host
+    let both = one_earbud(p40i, 7, 1);
+    for part in [Part::Left, Part::Right] {
+        assert_eq!(level(part_battery(&both, part)), Some(100), "{part:?}");
+    }
+}
+
+// The Liberty rows do not read the two bytes: a separate change (docs/soundcore-id-audit.md).
+#[test]
+fn the_liberty_rows_do_not_read_the_link_bytes() {
+    for model in SOUNDCORE_MODELS.iter().take(2) {
+        let mut body = state_body();
+        let before = applied_body(model, body.clone());
+        body[..2].copy_from_slice(&[1, 0]);
+        assert_eq!(applied_body(model, body), before, "{}", model.name);
+        assert_eq!(level(part_battery(&before, Part::Left)), Some(80));
+    }
 }

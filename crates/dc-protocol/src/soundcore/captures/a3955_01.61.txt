@@ -1,4 +1,4 @@
-# provenance: observed
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
 # model: Soundcore P40i (A3955)
 # firmware: 01.61
 # os: not stated

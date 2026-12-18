@@ -79,11 +79,12 @@ fn each_code_is_recognised() {
     }
 }
 
-// observed: captures/a3936_05.33.txt. The bytes are the user's; the fields are read in the order of
+// observed, second hand: captures/a3936_05.33.txt. The bytes are the user's; the fields are read in the order of
 // OpenSCQ30 a3936/packets/state_update_packet.rs:86-135, b9d2bab.
 #[test]
 fn the_space_a40_state() {
     let s = state(space_a40(), A3936);
+    assert_eq!(s.earbud_link, Some((1, 1)));
     assert_eq!((s.left, s.right), (5, 5));
     assert_eq!((s.left_charging, s.right_charging), (1, 1));
     assert_eq!(s.firmware_left.as_deref(), Ok("05.33"));
@@ -100,10 +101,11 @@ fn the_space_a40_state() {
     assert!(space_a40().unported(Feature::CaseBattery).is_some());
 }
 
-// observed: captures/a3952_04.96.txt; the values OpenSCQ30 a3952.rs:319-352 asserts, b9d2bab.
+// observed, second hand: captures/a3952_04.96.txt; the values OpenSCQ30 a3952.rs:319-352 asserts, b9d2bab.
 #[test]
 fn the_liberty_3_pro_state() {
     let s = state(liberty_3_pro(), A3952);
+    assert_eq!(s.earbud_link, Some((1, 1)));
     assert_eq!((s.left, s.right, s.case), (4, 4, Some(4)));
     assert_eq!((s.left_charging, s.right_charging), (0, 0));
     assert_eq!(s.firmware_left.as_deref(), Ok("04.96"));
@@ -122,12 +124,13 @@ fn the_liberty_3_pro_state() {
     assert_eq!((s.dual_enabled, s.volume_limit), (None, None));
 }
 
-// observed: captures/a3955_01.61.txt; the values OpenSCQ30 a3955.rs:181-211 asserts, b9d2bab. Dual
+// observed, second hand: captures/a3955_01.61.txt; the values OpenSCQ30 a3955.rs:181-211 asserts, b9d2bab. Dual
 // connection and the cycle are not asserted there: the bytes are the user's, in the order of
 // a3955/packets/inbound/state_update.rs:80-116.
 #[test]
 fn the_p40i_state() {
     let s = state(p40i(), A3955);
+    assert_eq!(s.earbud_link, Some((0, 1)));
     assert_eq!((s.left, s.right, s.case), (5, 5, Some(3)));
     assert_eq!((s.left_charging, s.right_charging), (0, 1));
     assert_eq!(s.firmware_left.as_deref(), Ok("01.61"));

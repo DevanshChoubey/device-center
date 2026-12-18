@@ -92,7 +92,13 @@ its tests. Those three states are committed with the serial number and any heari
 | P40i (A3955) | 153 bytes | [firmware 01.61, issue 159](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955.rs#L150-L173) | OpenSCQ30's `a3955/example_bytes.txt` has the whole frame, its length and checksum agree |
 | Liberty 3 Pro (A3952) | 153 bytes | [firmware 04.96, issue 134](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3952.rs#L292-L310) | the body only: no frame to check the length against. OpenSCQ30's test names the A3959 as its device, see below |
 
-**Sent:** `0x0101` only. OpenSCQ30 sends it to each of these models, and the capture is the answer.
+**Sent:** `0x0101` only. OpenSCQ30 sends it to each of these models, and the capture is the answer. The
+Liberty 3 Pro entry is weaker than the other two: its capture is a packet body only, so no frame with the command
+id was seen, and the upstream test that holds it names the A3959. It is kept because the serial number, the length
+and the case battery (which the A3959 does not have) match the A3952.
+
+**The captures are second hand.** They come from OpenSCQ30's tests, which name the GitHub issue. We did not read the
+issues, and the operating system and the date are not stated.
 
 **Not sent, and why.** Every published capture of these models is a state. OpenSCQ30's other test frames are
 what its own code builds, so they do not count as a second source. No write has one, so the app refuses
@@ -111,6 +117,13 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 | Volume limit | | | yes |
 | Noise control, equalizer, touch controls | not ported yet | not ported yet | not ported yet |
 
+- **An earbud that is not connected.** The first two state bytes are the host earbud (0 left, 1 right) and whether the
+  other earbud is connected (0 or 1):
+  [`tws_status.rs`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/common/structures/tws_status.rs#L12-L58).
+  A second P40i state (firmware 01.72, issue 241, `captures/a3955_01.72_one_earbud.txt`) starts `01 00`: its left
+  charging and firmware bytes are all `0xff`, while its level is still 5. The three rows read the two bytes. The battery
+  of an earbud that is not connected is "not reported", and the firmware is the other earbud's. OpenSCQ30 takes any
+  flag but 1 as not connected; here a value other than 0 and 1 is unknown, and the level is not shown.
 - **Liberty 3 Pro capture.** The test that holds it is in `a3952.rs`, uses that file's device and has a serial
   number that starts with `3952`, but the model name it passes is `SoundcoreA3959`. We take that for a copying
   slip. Nobody here has read the issue itself.
@@ -164,8 +177,8 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 
 - Whether the earbuds answer a second `01 01` on one link, which confirms a write. In the log every one
   follows a new connection. If they do not, writes show `Not confirmed` (`docs/devices.md`, step 1).
-- What an earbud that is in neither the case nor the ear reports. In a second P40i state (firmware 01.72,
-  OpenSCQ30 issue 241) the left firmware and charging bytes are all `0xff` while its battery level is 5. The app
-  would show that earbud as 100 %, with the charging state unknown and the firmware as an invalid value.
+- An earbud that is not connected, on the Liberty 4 NC and the Liberty 5 Pro layout. Their rows do not read the two
+  link bytes (see "An earbud that is not connected"), so an absent earbud of a Liberty 4 NC would be shown at its last
+  level. That is released behaviour and needs a change of its own.
 - Older firmware may send a shorter state (PairFree infers it from the vendor's app; no recording). Every
   reading would then say the layout is not supported, and nothing would be written.

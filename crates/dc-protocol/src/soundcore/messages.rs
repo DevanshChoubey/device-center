@@ -97,6 +97,9 @@ pub enum FieldError {
 /// have ([`super::models::StateLayout`]) is `None`, or absent from a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
+    /// The link bytes, raw: the host earbud, then whether the other one is connected. See
+    /// [`State::earbuds`].
+    pub earbud_link: Option<(u8, u8)>,
     /// Left battery level, raw (0 to the model's maximum).
     pub left: u8,
     /// Right battery level, raw.
@@ -129,6 +132,55 @@ pub struct State {
     pub equalizer: Option<EqBlock>,
     /// The LDAC byte of a model that reports it in the state, raw (`1` is on).
     pub ldac: Option<u8>,
+}
+
+/// What a state says about one earbud being there to report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EarbudPresence {
+    /// Its values are its own.
+    Present,
+    /// The other earbud reports that this one is not connected, so its values are old or empty.
+    NotConnected,
+    /// The bytes that say it have a value with no known meaning.
+    Unknown {
+        /// Which byte.
+        what: &'static str,
+        /// The raw value.
+        raw: u8,
+    },
+}
+
+impl State {
+    /// Whether the left and the right earbud are there. The host sends the state, so it is; the
+    /// other one is only when the flag says so (`OpenSCQ30` `common/structures/tws_status.rs:12-58`,
+    /// b9d2bab: host 0 is left and 1 is right, flag 0 is not connected and 1 is connected). A model
+    /// whose row does not read the link bytes is taken to have both.
+    #[must_use]
+    pub fn earbuds(&self) -> (EarbudPresence, EarbudPresence) {
+        use EarbudPresence::{NotConnected, Present, Unknown};
+        let Some((host, connected)) = self.earbud_link else {
+            return (Present, Present);
+        };
+        let other = match connected {
+            1 => return (Present, Present),
+            0 => NotConnected,
+            raw => Unknown {
+                what: "earbud connection",
+                raw,
+            },
+        };
+        match host {
+            0 => (Present, other),
+            1 => (other, Present),
+            raw => {
+                let unknown = Unknown {
+                    what: "host earbud",
+                    raw,
+                };
+                (unknown, unknown)
+            }
+        }
+    }
 }
 
 /// A decoded message from the earbuds.
@@ -269,7 +321,12 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
             ))
         })
         .transpose()?;
+    let earbud_link = l
+        .earbud_link
+        .map(|offset| Ok::<_, MessageError>((at(offset)?, at(offset.saturating_add(1))?)))
+        .transpose()?;
     Ok(State {
+        earbud_link,
         left: at(l.battery)?,
         right: at(l.battery.saturating_add(1))?,
         case: opt(l.case_battery)?,

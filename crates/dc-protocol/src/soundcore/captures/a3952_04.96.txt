@@ -1,4 +1,4 @@
-# provenance: observed
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
 # model: Soundcore Liberty 3 Pro (A3952)
 # firmware: 04.96
 # os: not stated

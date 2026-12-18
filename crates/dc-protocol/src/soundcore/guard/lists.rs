@@ -1,7 +1,8 @@
 // derived-upstream (the BudsLink names): soundcoreConfig.js `Cmd` :21-32, `CmdDual` :34-40 and `flags` in
 // deviceConfigs/Liberty-4-NC.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources and the
 // denylist are derived-doc: the command table of the vendor's app 3.3.0 as published by PairFree, read 2026-12-05
-// (facts only). See docs/soundcore-id-audit.md.
+// (facts only). The entries of the Space A40, P40i and Liberty 3 Pro in MODEL_SENDS are from OpenSCQ30, commit
+// b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, read 2026-12-18 (facts only). See docs/soundcore-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
@@ -161,7 +162,8 @@ pub const SENT_IDS: &[SentId] = &[
 
 /// What each model may be sent, on top of [`SENT_IDS`]. A model that is not here is sent nothing, so
 /// a new row of the model table is silent until its commands are listed with two sources for that
-/// model. Adding a command is a safety decision, as for [`SENT_IDS`].
+/// model. Adding a command is a safety decision, as for [`SENT_IDS`]. The Liberty 4 NC may be sent every
+/// id of that list: one that is added there for another model needs this entry to change too.
 pub const MODEL_SENDS: &[ModelSends] = &[
     ModelSends {
         model: SoundcoreModelId::Liberty4Nc,
