@@ -9,9 +9,11 @@ use super::super::messages::{
     Message, MessageError, Request, SoundcoreAutoPowerOff, State, decode,
 };
 use super::super::models::{
-    Feature, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel, SoundcoreModelId, match_soundcore,
+    Feature, Flag, Press, SOUNDCORE_MODELS, Series, Side, SoundcoreModel, SoundcoreModelId,
+    match_soundcore,
 };
 use super::earbuds::captured_models;
+use super::headphones::captured_headphones;
 use super::{CAPTURE as LIBERTY, frames_of};
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 use crate::soundcore::frame::Frame;
@@ -218,8 +220,9 @@ fn only_the_state_is_asked_for() {
         .into_iter()
         .map(|(model, _)| model)
         .chain(captured_models())
+        .chain(captured_headphones())
         .collect();
-    assert_eq!(models.len(), 9);
+    assert_eq!(models.len(), 13);
     for model in models {
         for s in SENT_IDS {
             let allowed = check_model(model, s.id).is_ok();
@@ -267,7 +270,11 @@ fn every_capture_the_guard_names_is_committed() {
                 continue;
             };
             let text = std::fs::read_to_string(format!("{root}{capture}")).unwrap();
-            let code = format!("(A{:02x}{:02x})", row.code[0], row.code[1]);
+            let series = match row.series {
+                Series::A => 'A',
+                Series::D => 'D',
+            };
+            let code = format!("({series}{:02x}{:02x})", row.code[0], row.code[1]);
             assert!(text.contains(&code), "{capture}");
             assert!(frames_of(&text, "<").iter().any(|f| f.command == send.id));
         }

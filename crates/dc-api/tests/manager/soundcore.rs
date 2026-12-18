@@ -16,7 +16,7 @@ use dc_api::{ApiError, DeviceSnapshot, Setting, SettingsSupport};
 use dc_core::{Brand, DeviceClass, Freshness, LinkState, Part, Reading};
 use dc_protocol::model::SPP_UUID;
 use dc_protocol::soundcore::guard::{model_off, nothing_sent};
-use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
+use dc_protocol::soundcore::models::{Body, SOUNDCORE_MODELS, vendor_uuid};
 use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
 
 /// A paired Soundcore device advertising the serial port and the vendor UUID of `code`, with a
@@ -349,5 +349,35 @@ async fn read_only_models_are_recognised_by_uuid() {
         assert_eq!(s.settings, SettingsSupport::ReadingsOnly, "{model}");
         assert_eq!(s.parts, parts, "{model}");
         assert!(s.battery.iter().all(|b| b.reading.value().is_none()));
+    }
+}
+
+// our rule A1: headphones are listed as headphones with one battery, and have no case or second earbud. Those with a capture are
+// read only, the others have no settings at all.
+#[tokio::test(start_paused = true)]
+async fn headphones_are_listed_as_headphones() {
+    let read = ["Life Q30 / Q30", "Q20i", "Space One Pro", "Space 2"];
+    let all: Vec<_> = SOUNDCORE_MODELS
+        .iter()
+        .filter(|m| m.body == Body::Headband)
+        .collect();
+    assert_eq!(all.len(), 12);
+    for model in all {
+        let mut h = start(transport(PairedDevice {
+            uuids: vec![SPP_UUID, model.vendor_uuid()],
+            ..soundcore_device([0, 0])
+        }));
+        let s = h.first("listing", |_| true).await;
+        assert_eq!(s.model, Some(model.name));
+        assert_eq!(s.class, Some(DeviceClass::Headphones), "{}", model.name);
+        assert_eq!(s.parts, [Part::Single], "{}", model.name);
+        let shown: Vec<_> = s.battery.iter().map(|b| b.part).collect();
+        assert_eq!(shown, [Part::Single], "{}", model.name);
+        let settings = if read.contains(&model.name) {
+            SettingsSupport::ReadingsOnly
+        } else {
+            SettingsSupport::NotSupported
+        };
+        assert_eq!(s.settings, settings, "{}", model.name);
     }
 }

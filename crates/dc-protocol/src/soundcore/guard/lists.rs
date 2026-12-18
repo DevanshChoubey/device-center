@@ -2,7 +2,8 @@
 // deviceConfigs/Liberty-4-NC.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources and the
 // denylist are derived-doc: the command table of the vendor's app 3.3.0 as published by PairFree, read 2026-12-05
 // (facts only). The entries in MODEL_SENDS that name a capture (all but the Liberty 4 NC's) are from OpenSCQ30, commit
-// b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, read 2026-12-18 (facts only). See docs/soundcore-id-audit.md.
+// b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, read 2026-12-18 (facts only); the Q20i's capture is from PairFree, commit
+// 46e760b52cf5f172083491f3366afd7da3ee820b. See docs/soundcore-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
@@ -232,6 +233,34 @@ pub const MODEL_SENDS: &[ModelSends] = &[
         sends: Sends::Only(&[state_request(
             "OpenSCQ30 a3968.rs:34 (RequestState), b9d2bab",
             "crates/dc-protocol/src/soundcore/captures/a3968_01.65.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeQ30,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3028.rs:21 and common/device.rs:73 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3028_04.33.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Q20i,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3004.rs:20 and common/device.rs:73 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3004_05.08.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::SpaceOnePro,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3062.rs:24 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3062_03.37.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Space2,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 d1402.rs:24 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/d1402_02.59.txt",
         )]),
     },
 ];

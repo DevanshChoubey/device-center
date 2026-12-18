@@ -170,7 +170,7 @@ pub(super) async fn start_model(
         DeviceId::from_bytes(ID),
         Some("Pocket Earbuds".to_owned()),
         Some(model.name),
-        Some(dc_core::DeviceClass::Earbuds),
+        Some(crate::soundcore::class(model)),
     );
     soundcore_unreadable(&mut seed, model, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);

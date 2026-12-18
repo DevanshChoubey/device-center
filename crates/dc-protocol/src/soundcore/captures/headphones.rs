@@ -41,6 +41,13 @@ fn every_code_is_recognised_as_headphones() {
     }
 }
 
+/// The headphones with a published capture.
+pub(super) fn captured_headphones() -> Vec<&'static SoundcoreModel> {
+    [0xb_3028, 0xb_3004, 0xb_3062, 0xd_1402]
+        .map(headphones)
+        .to_vec()
+}
+
 /// What no headphones have: a second battery, a case, a second firmware version and the link bytes.
 fn assert_one_part(s: &State) {
     assert_eq!((s.right, s.right_charging, s.case), (None, None, None));
