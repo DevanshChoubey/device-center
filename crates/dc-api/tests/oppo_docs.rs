@@ -235,13 +235,18 @@ fn the_brand_rows_count_what_the_table_has() {
         assert!(cell_text.contains(want.as_str()), "{want}");
     }
     let named = read_only_confirmed(&both, true);
-    assert!(
-        cell_text.contains(&format!(
-            "Read only although confirmed: {}.",
-            named.join(", ")
-        )),
-        "{named:?}"
-    );
+    // With no such model the row must not have the sentence at all.
+    if named.is_empty() {
+        assert!(!cell_text.contains("Read only although confirmed"));
+    } else {
+        assert!(
+            cell_text.contains(&format!(
+                "Read only although confirmed: {}.",
+                named.join(", ")
+            )),
+            "{named:?}"
+        );
+    }
     let counts = BTreeSet::from([
         both.len(),
         oneplus.len(),
