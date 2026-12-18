@@ -12,10 +12,9 @@
 //!
 //! Our deviations (rule A5 and friends), not upstream:
 //! - A reply is awaited for 5 s (upstream: 500 ms). Real earbuds took up to 3.6 s.
-//! - The earbuds' time request (`0x0500`) is answered, at once and only when they send it, with the
-//!   session's clock in Unix seconds and the request's sequence number; upstream does not answer it.
-//!   Some firmwares reset the link without the answer (docs/oppo-id-audit.md). Their other
-//!   requests are not answered.
+//! - The earbuds' own requests, such as the time (`0x0500`), are answered at once with their sequence
+//!   number, on every model (derived-private: PN-OPPO-400 to PN-OPPO-402; upstream answers none). A
+//!   firmware that waits for the time answer stops answering queries without it.
 //! - One request is in flight at a time. Frames waiting on the link are handled BEFORE the next
 //!   request goes out, so nothing that arrived earlier can be taken for its reply.
 //! - A reply counts only when its command and sequence number are those of the request in
@@ -43,26 +42,35 @@
 //!   asked for and the gestures say so; a handshake answer with no bitmap byte still reads it.
 //! - The model comes from the product id reply only. An id outside the table makes every
 //!   reading `Unsupported` and nothing is written.
+//! - The Nord rows (`SessionRules::Paced`) take another session altogether, see [`paced`]
+//!   (owner ruling 2026-12-17; derived-private: PN-OPPO-404 to PN-OPPO-412). It is chosen once
+//!   when the link opens: the model an earlier link named, or a device name equal to a Nord row's
+//!   label. A Nord the product id names first finishes that link in lockstep.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
+use dc_protocol::oppo::answer::answer;
 use dc_protocol::oppo::bitmap::{CUSTOM_EQ, Capabilities, DUAL_HOSTS, GESTURES};
-use dc_protocol::oppo::frame::{Decoder, Frame, next_seq};
+use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
-use dc_protocol::oppo::messages::{Message, Request, TIME_REQUEST, decode, time_answer};
-use dc_protocol::oppo::models::{Feature, HEARING_PROFILE_QUERY, OppoModel, model_by_product_id};
+use dc_protocol::oppo::messages::{Message, Request, decode};
+use dc_protocol::oppo::models::{
+    Feature, HEARING_PROFILE_QUERY, OppoModel, SessionRules, model_by_product_id,
+};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
+mod paced;
 mod probe;
 mod values;
 mod write;
 
+use self::paced::{Outstanding, paced_by_name};
 use self::values::{
     Target, apply, apply_one_switch, custom_eq_not_read, fail, gestures_not_listed, hosts_not_read,
     identify, no_reply, read_error, restart, stale, target_of_push, target_of_request,
@@ -118,6 +126,8 @@ enum Stop {
     LinkLost,
     /// The owner asked to close, or dropped every command sender.
     Closed,
+    /// No byte came from the earbuds in the 8 s after the link opened (paced session only).
+    Silent,
 }
 
 /// What the product id reply has said on this link.
@@ -172,7 +182,8 @@ struct Session {
     /// The earbuds answered the product id at least once on this link.
     initialised: bool,
     /// The command bitmap of the handshake answer on this link; `None` until it came with a zero
-    /// status. Only this link's gates read it (`guard::write_off_on_link`).
+    /// status. This link's write gates (`guard::write_off_on_link`) and the choice of its reads
+    /// take it from here.
     caps: Option<Capabilities>,
     /// The gesture table the earbuds last reported on this link; `None` until a reply with
     /// entries came. A gesture write takes its buttons from it, and nothing else does.
@@ -182,6 +193,21 @@ struct Session {
     deferred: VecDeque<Held>,
     /// A refresh was asked for while the session was busy; it runs once the held settings have.
     refresh_due: bool,
+    /// How the session talks to the earbuds (the Nord rows: [`paced`]), decided once when the
+    /// link opens.
+    rules: SessionRules,
+    /// The model the session reads for: the remembered one, or the Nord row the name is.
+    /// Nothing shows it; only the product id reply sets the model.
+    expected: Option<&'static OppoModel>,
+    /// The event codes the earbuds offer; `None` before their reply.
+    offered: Option<Vec<u8>>,
+    /// The reads of the paced init that wait for their reply.
+    reads: Vec<Outstanding>,
+    /// When the link ends as silent if no byte has come by then (paced session only; `None` once
+    /// a byte came).
+    silent_at: Option<Instant>,
+    /// When the battery is read again (paced session, after the init).
+    battery_due: Option<Instant>,
 }
 
 impl Session {
@@ -192,6 +218,8 @@ impl Session {
         commands: mpsc::Receiver<SessionCommand>,
     ) -> Self {
         let model = model_of(&state.borrow());
+        let expected = model.or_else(|| paced_by_name(state.borrow().name.as_deref()));
+        let rules = expected.map_or(SessionRules::Lockstep, |m| m.session);
         let watchdog = Watchdog::new(Instant::now(), clock.now());
         Self {
             rx: link.rx,
@@ -215,6 +243,14 @@ impl Session {
             table: None,
             deferred: VecDeque::new(),
             refresh_due: false,
+            rules,
+            expected,
+            offered: None,
+            reads: Vec::new(),
+            silent_at: (rules == SessionRules::Paced)
+                .then(|| Instant::now().checked_add(paced::SILENT_AFTER))
+                .flatten(),
+            battery_due: None,
         }
     }
 
@@ -249,6 +285,9 @@ impl Session {
     /// The upstream init: handshake, registration, product id, version, then the readings of the
     /// model.
     async fn init(&mut self) -> Result<(), Stop> {
+        if self.rules == SessionRules::Paced {
+            return self.init_paced().await;
+        }
         self.ask(Request::Handshake, REPLY_WAIT).await?;
         self.ask(Request::RegisterNotification, REGISTER_WAIT)
             .await?;
@@ -275,19 +314,23 @@ impl Session {
         let Some(model) = self.model else {
             return Ok(());
         };
-        self.ask(Request::Battery, REPLY_WAIT).await?;
+        let mut reads = vec![Request::Battery];
         if !model.noise.is_empty() {
-            self.ask(Request::NoiseControl, REPLY_WAIT).await?;
+            reads.push(Request::NoiseControl);
         }
         if !model.features.is_empty() {
-            self.ask(Request::FeatureSwitches(model.features), REPLY_WAIT)
-                .await?;
+            reads.push(Request::FeatureSwitches(model.features));
         }
         if !model.eq_presets.is_empty() {
-            self.ask(Request::EqPreset, REPLY_WAIT).await?;
+            reads.push(Request::EqPreset);
         }
         if model.bass_level {
-            self.ask(Request::BassLevel, REPLY_WAIT).await?;
+            reads.push(Request::BassLevel);
+        }
+        // The paced session leaves out what the earbuds' bitmap does not list.
+        reads.retain(|r| self.listed(r));
+        for request in reads {
+            self.ask(request, REPLY_WAIT).await?;
         }
         if model.gestures().is_some() {
             let unlisted = self
@@ -357,6 +400,8 @@ impl Session {
                 continue;
             }
             let silence = self.silence_due();
+            let silent = self.silent_due();
+            let battery = self.battery_due;
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
@@ -364,6 +409,8 @@ impl Session {
                     None => return Err(Stop::Closed),
                 },
                 () = until(silence) => self.watchdog_due().await?,
+                () = until(silent) => return Err(Stop::Silent),
+                () = until(battery) => self.poll_battery().await?,
             }
         }
     }
@@ -373,7 +420,9 @@ impl Session {
             SessionCommand::Set(setting, reply) => self.set(setting, reply).await,
             SessionCommand::Refresh if !self.initialised => self.init().await,
             SessionCommand::Refresh => {
-                self.ask(Request::Version, REPLY_WAIT).await?;
+                if self.listed(&Request::Version) {
+                    self.ask(Request::Version, REPLY_WAIT).await?;
+                }
                 self.read_all().await
             }
             SessionCommand::Close => Err(Stop::Closed),
@@ -395,10 +444,12 @@ impl Session {
                 self.handle_frame(&frame);
                 continue;
             }
+            self.check_silent()?;
             self.expire_held();
-            let wake = self
-                .next_hold_deadline()
-                .map_or(deadline, |d| d.min(deadline));
+            let wake = [self.next_hold_deadline(), self.silent_due()]
+                .into_iter()
+                .flatten()
+                .fold(deadline, Instant::min);
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => self.hold(command)?,
@@ -464,6 +515,9 @@ impl Session {
         let Some(bytes) = chunk else {
             return Err(Stop::LinkLost);
         };
+        if !bytes.is_empty() {
+            self.silent_at = None;
+        }
         for result in self.decoder.push(&bytes) {
             match result {
                 Ok(frame) => {
@@ -504,7 +558,7 @@ impl Session {
     /// The wait also ends when the earbuds report the value of the write in flight.
     async fn exchange(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
         self.awaiting = None;
-        self.seq = next_seq(self.seq);
+        self.seq = self.next_seq();
         let seq = self.seq;
         let bytes = match request.encode(seq) {
             Ok(bytes) => bytes,
@@ -541,6 +595,7 @@ impl Session {
 
     fn handle_frame(&mut self, frame: &Frame) {
         if frame.command & 0x8000 == 0 {
+            self.answer(frame);
             self.push(frame);
             return;
         }
@@ -553,6 +608,9 @@ impl Session {
                 a.target
             }
             Some(_) | None => {
+                if self.paced_reply(frame) {
+                    return;
+                }
                 // Late, repeated or unasked for: never counted (a late reply must not confirm
                 // a later write).
                 debug!(
@@ -583,6 +641,7 @@ impl Session {
 
     /// The reply to the request in flight.
     fn reply(&mut self, frame: &Frame, target: Option<Target>) {
+        self.remember(frame);
         let now = self.clock.now();
         let model = self.model;
         if frame.command == Request::Handshake.reply_command() {
@@ -624,32 +683,31 @@ impl Session {
         }
     }
 
-    /// The earbuds asked for the time: the answer goes out at once, with their sequence number. It is
-    /// not a request of ours, so nothing waits for a reply and the request in flight is untouched.
-    /// A clock outside what four bytes of Unix seconds hold gets no answer: no time is made up.
-    fn answer_time(&self, seq: u8) {
-        let seconds = self.clock.now().as_millis().div_euclid(1000);
-        let Ok(seconds) = u32::try_from(seconds) else {
-            debug!("time request not answered: the clock does not fit");
+    /// A request of the earbuds gets its answer at once, ahead of any request of ours that follows
+    /// (derived-private: PN-OPPO-400, PN-OPPO-402). Only a frame the earbuds sent is answered. It is
+    /// not a request of ours: nothing waits for a reply, and the request in flight is untouched. A
+    /// clock outside what four bytes of Unix seconds hold gives no time answer: no time is made up.
+    fn answer(&self, frame: &Frame) {
+        let unix = u32::try_from(self.clock.now().as_millis().div_euclid(1000)).ok();
+        let Some(answer) = answer(frame, unix) else {
             return;
         };
-        match time_answer(seq, seconds) {
-            Ok(bytes) => {
-                if self.tx.try_send(bytes).is_err() {
-                    // Some earbuds drop the link when this goes unanswered, so it is a warning.
-                    warn!("time request not answered: the link is busy or closed");
-                }
-            }
-            Err(error) => debug!(%error, "time request not answered"),
+        match answer.encode() {
+            // The channel is bounded and the link task drains it; a full one drops this answer.
+            Ok(bytes) => match self.tx.try_send(bytes) {
+                Ok(()) => debug!(
+                    command = answer.command,
+                    "answered a request of the earbuds"
+                ),
+                // Some earbuds drop the link when an answer does not come, so it is a warning.
+                Err(error) => warn!(command = answer.command, %error, "answer not sent"),
+            },
+            Err(error) => debug!(%error, "answer not sent"),
         }
     }
 
     /// A push: the earbuds report a value on their own.
     fn push(&mut self, frame: &Frame) {
-        if frame.command == TIME_REQUEST {
-            self.answer_time(frame.seq);
-            return;
-        }
         let now = self.clock.now();
         let model = self.model;
         match decode(frame) {
@@ -682,8 +740,14 @@ impl Session {
     /// The session ends: every value turns stale, queued writes are refused.
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
+        if matches!(stop, Stop::Silent) {
+            warn!(
+                "no byte from the earbuds in the 8 s after the link opened: the link is silent; ending it"
+            );
+            self.state.send_modify(|s| no_reply(s, Target::Everything));
+        }
         let link = match stop {
-            Stop::LinkLost => LinkState::Lost { at: now },
+            Stop::LinkLost | Stop::Silent => LinkState::Lost { at: now },
             Stop::Closed => LinkState::NotConnected {
                 last_seen: Some(now),
             },

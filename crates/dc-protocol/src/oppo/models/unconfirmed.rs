@@ -28,6 +28,7 @@ use dc_core::Brand;
 
 use super::{
     AncLevel, Feature, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel,
+    SessionRules,
 };
 
 mod dizo;
@@ -150,6 +151,7 @@ const fn row(
         eq_presets,
         features,
         bass_level: false,
+        session: SessionRules::Lockstep,
     }
 }
 

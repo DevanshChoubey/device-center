@@ -175,24 +175,6 @@ impl Request {
     }
 }
 
-/// The earbuds' own time request: they send it on connect, and some firmwares reset the link a few
-/// seconds later when no answer comes (derived-private: PN-OPPO-21; hakimifr/realme-buds
-/// `docs/PROTOCOL.md:105-106`, b8122f9).
-pub const TIME_REQUEST: u16 = 0x0500;
-
-/// The answer to the earbuds' time request whose sequence number is `seq`: a zero status, then
-/// `unix_seconds` little-endian, under the request's command with bit `0x8000` set (the captured
-/// answer in hakimifr/realme-buds `tests/test_real_capture.py:20`, b8122f9; derived-private:
-/// PN-OPPO-246).
-///
-/// # Errors
-/// [`Refusal`] when the wire guard does not let it out.
-pub fn time_answer(seq: u8, unix_seconds: u32) -> Result<Vec<u8>, Refusal> {
-    let mut payload = vec![0x00];
-    payload.extend_from_slice(&unix_seconds.to_le_bytes());
-    guard::encode(TIME_REQUEST | 0x8000, seq, &payload)
-}
-
 /// The wire byte of a signed level (two's complement).
 const fn level_byte(level: i8) -> u8 {
     u8::from_ne_bytes(level.to_ne_bytes())

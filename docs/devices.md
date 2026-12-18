@@ -616,7 +616,7 @@ fixture.
 - Does each write confirm within 5 s (`dcx set <id> oppo game-mode on`)? Real earbuds were seen doing so
   (`docs/oppo-id-audit.md`), but never with this app.
 - Leave the earbuds connected and quiet for 10 minutes: `dcx status` must still say connected. A drop a few
-  seconds after connecting would mean that the model wants its time request (`0500`) answered.
+  seconds after connecting would mean that the model does not take our answer to its time request (`0500`).
 - Nord Buds 4 and Nord Buds 4 Pro: does `dcx status` show the noise mode, or "invalid noise control" with a
   raw value? The report width is not in the source; the raw value settles it. Does `dcx set <id> oppo
   eq-preset bass` select Bass (id 2 on the Nord Buds 4, id 1 on the Pro) and confirm?

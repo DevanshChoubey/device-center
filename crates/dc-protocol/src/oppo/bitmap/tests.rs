@@ -71,3 +71,82 @@ fn the_switch_bit_and_the_disputed_bit() {
     let buds4 = Capabilities::from_reply(&BUDS4).unwrap();
     assert!(buds4.has_bit(SWITCH_SET) && buds4.has_bit(GAME_SOUND_DISPUTED));
 }
+
+// derived-private: PN-OPPO-410, with the capture it quotes (the Buds 4's).
+#[test]
+fn the_buds4_bitmap_enables_its_commands() {
+    let b = Capabilities::from_reply(&BUDS4).unwrap();
+    for command in [
+        0x0100, 0x0103, 0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x012F,
+    ] {
+        assert!(b.allows(command), "{command:#06x}");
+    }
+    // not a command this app sends
+    assert!(!b.allows(0x0130));
+    // sent by the paced init, on no bit: the init never asks the bitmap for them
+    assert!(!b.allows(0x0200) && !b.allows(0x0201));
+}
+
+// derived-private: PN-OPPO-410 (bits 0, 8, 10, 22, 38, 56); bits 3, 5, 7, 29 and 34 as their
+// constants cite.
+#[test]
+fn bits_name_their_commands() {
+    let none = Capabilities::from_reply(&[0x00, 0x00]).unwrap();
+    assert!(none.allows(0x0106) && none.allows(0x010D) && none.allows(0x0100));
+    // byte and bit typed out: bit n is bit n % 8 of byte n / 8
+    let table: [(usize, u8, &[u16]); 11] = [
+        (0, 0, &[0x0105]),
+        (0, 3, &[0x0108, 0x0401]),
+        (0, 5, &[0x0400]),
+        (0, 7, &[0x0403]),
+        (1, 0, &[0x010C, 0x0404]),
+        (1, 2, &[0x010F, 0x0406]),
+        (2, 6, &[0x0205]),
+        (3, 5, &[0x0112]),
+        (4, 2, &[0x0122]),
+        (4, 6, &[0x0124, 0x041B]),
+        (7, 0, &[0x012F]),
+    ];
+    for (byte, bit, commands) in table {
+        let mut p = vec![0x00; 9];
+        p[byte + 1] = 1 << bit;
+        let one = Capabilities::from_reply(&p).unwrap();
+        for (_, _, others) in table {
+            for command in others {
+                assert!(!none.allows(*command), "{command:#06x}");
+                assert_eq!(
+                    one.allows(*command),
+                    commands.contains(command),
+                    "byte {byte} bit {bit}: {command:#06x}"
+                );
+            }
+        }
+    }
+    let mut p = vec![0x00; 9];
+    p[8] = 0x02;
+    assert!(!Capabilities::from_reply(&p).unwrap().allows(0x012F));
+    // a short bitmap: bits past its end are off
+    assert!(
+        !Capabilities::from_reply(&[0x00, 0xFF])
+            .unwrap()
+            .allows(0x010C)
+    );
+}
+
+// A status alone is a reply that says nothing about any bit.
+#[test]
+fn a_status_alone_covers_nothing() {
+    let caps = Capabilities::from_reply(&[0x00]).unwrap();
+    assert!(!caps.covers(0));
+    assert!(!caps.allows(0x0105) && caps.allows(0x0106));
+}
+
+// Every request this app sends is on the decoder's list, so none is ever "not listed" by mistake.
+#[test]
+fn every_sent_request_has_its_bit() {
+    let all =
+        Capabilities::from_reply(&[0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]).unwrap();
+    for s in crate::oppo::guard::SENT {
+        assert!(all.allows(s.command), "{:#06x}", s.command);
+    }
+}

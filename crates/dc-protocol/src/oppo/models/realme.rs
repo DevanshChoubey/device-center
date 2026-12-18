@@ -24,7 +24,7 @@ use super::Feature::{
 };
 use super::{
     AncLevel, NOISE_LEVELS, NOISE_NO_LEVELS, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset,
-    OppoModel, PRESETS_REALME,
+    OppoModel, PRESETS_REALME, SessionRules,
 };
 
 /// The realme levels without Smart: Off slot 0, Transparency slot 1, Light (our Low) slot 2, Deep
@@ -99,6 +99,7 @@ const fn realme(
         eq_presets,
         features,
         bass_level: false,
+        session: SessionRules::Lockstep,
     }
 }
 

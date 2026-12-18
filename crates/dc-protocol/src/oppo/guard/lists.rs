@@ -11,7 +11,7 @@
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{ByLink, Feature, Function, NeverSent, Off, Sent, Switch, Target};
+use super::{Answered, ByLink, Feature, Function, InitSent, NeverSent, Off, Sent, Switch, Target};
 use crate::wire::Source;
 
 /// A row of the command or switch tables in realme-buds-control's `buds/protocol.py`.
@@ -150,19 +150,6 @@ pub static SENT: &[Sent] = &[
         0x041B,
         "SET_BASS_ENGINE",
         rbc!("CMD_SET_BASS_ENGINE", 0x041B, "49"),
-    ),
-    // The answer to the earbuds' time request. BudsLink never sends it; first source
-    // derived-private: PN-OPPO-246 (the answer) and PN-OPPO-21 (why). Second: a captured answer
-    // (Buds Air7 Pro, 2026-11-07).
-    sent(
-        0x8500,
-        "PN-OPPO-246",
-        Source::Command {
-            name: "OUR_TIME_ANSWER (captured)",
-            id: 0x8500,
-            url: "https://github.com/hakimifr/realme-buds/blob/b8122f9f32c717f2739778e74b9f0138812c3e71/tests/test_real_capture.py#L20",
-            date: "2026-12-17",
-        },
     ),
 ];
 
@@ -333,6 +320,101 @@ pub static FIND_WRITES: &[u32] = &[
     // PN-OPPO-138, PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-254).
     0x06_1012, 0x06_2012, 0x06_3412, 0x06_3012, 0x06_5C12, 0x06_5452, 0x06_2412, 0x06_3C12,
     0x06_6452, 0x06_4812, 0x06_4C12, 0x06_6812,
+];
+
+const fn init(
+    command: u16,
+    what: &'static str,
+    source: &'static str,
+    second: Option<Source>,
+) -> InitSent {
+    InitSent {
+        command,
+        what,
+        source,
+        second,
+    }
+}
+
+/// The requests of the paced session's init (the Nord rows) that [`SENT`] does not have, or not
+/// with this payload (`super::super::init`).
+pub static INIT_SENT: &[InitSent] = &[
+    init(
+        0x0200,
+        "which event codes the earbuds offer (no payload)",
+        "derived-private: PN-OPPO-411",
+        None,
+    ),
+    init(
+        0x0201,
+        "subscribe to one of battery, wearing, noise control",
+        "derived-private: PN-OPPO-411",
+        None,
+    ),
+    init(
+        0x0205,
+        "subscribe to the offered ones of battery, wearing, noise control, count first",
+        "derived-private: PN-OPPO-411",
+        Some(pairfree!(
+            "22 | `0205`",
+            0x0205,
+            "docs/oneplus/CAPABILITIES.md",
+            "29"
+        )),
+    ),
+    init(
+        0x012F,
+        "a batch of reads this app sends one by one, in one frame",
+        "derived-private: PN-OPPO-412",
+        Some(pairfree!(
+            "56 | `012F`",
+            0x012F,
+            "docs/oneplus/CAPABILITIES.md",
+            "63"
+        )),
+    ),
+];
+
+const fn answered(command: Option<u16>, what: &'static str) -> Answered {
+    Answered {
+        command,
+        what,
+        source: "derived-private: PN-OPPO-400",
+        second: None,
+    }
+}
+
+/// Every answer we give to a request of the earbuds (`super::super::answer`). One source each but the
+/// time: the clients in our second-source set that answer the others take the table from the same
+/// source (`docs/oppo-id-audit.md`).
+pub static ANSWERED: &[Answered] = &[
+    // Also derived-private: PN-OPPO-246 (the answer) and PN-OPPO-21 (why). Second: the answer in a
+    // capture of a Buds Air7 Pro (2026-11-07).
+    Answered {
+        command: Some(0x8500),
+        what: "the time",
+        source: "derived-private: PN-OPPO-400",
+        second: Some(Source::Command {
+            name: "OUR_TIME_ANSWER (captured)",
+            id: 0x8500,
+            url: "https://github.com/hakimifr/realme-buds/blob/b8122f9f32c717f2739778e74b9f0138812c3e71/tests/test_real_capture.py#L20",
+            date: "2026-12-17",
+        }),
+    },
+    answered(
+        Some(0x850C),
+        "whether the app in front is on a list the earbuds hold",
+    ),
+    answered(Some(0x851C), "the app's capabilities"),
+    answered(Some(0x851D), "the phone's spatial audio mode"),
+    answered(
+        Some(0x8204),
+        "the connected-devices push (F2) and the diagnostic push (F4)",
+    ),
+    answered(
+        None,
+        "a command outside groups 01-05 and 0F (answered: unknown request)",
+    ),
 ];
 
 /// What must never be sent.

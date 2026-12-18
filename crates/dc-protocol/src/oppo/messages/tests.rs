@@ -644,9 +644,13 @@ fn nord_noise_reports_decode_to_modes() {
 // LE>`, the request's `Seq`, bit 15 set).
 #[test]
 fn the_time_answer_is_the_captured_frame() {
-    assert_eq!(TIME_REQUEST, 0x0500);
+    let request = crate::oppo::frame::decode_frame(&[
+        0xAA, 0x0B, 0x00, 0x00, 0x00, 0x05, 0x1B, 0x04, 0x00, 0xAC, 0x01, 0x00, 0x00,
+    ])
+    .unwrap();
+    let answer = crate::oppo::answer::answer(&request, Some(0x6AEF_6DBE)).unwrap();
     assert_eq!(
-        time_answer(0x1B, 0x6AEF_6DBE).unwrap(),
+        answer.encode().unwrap(),
         [
             0xAA, 0x0C, 0x00, 0x00, 0x00, 0x85, 0x1B, 0x05, 0x00, 0x00, 0xBE, 0x6D, 0xEF, 0x6A
         ]

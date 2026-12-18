@@ -4,7 +4,7 @@ Every command the OPPO-family port sends, checked against a second source: the n
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/oppo/guard/lists.rs` (`SENT`, `SWITCHES`, `NEVER_SENT`,
 `OFF`); that file is the authority and `oppo/guard/tests.rs` checks it.
 
-**Result.** Nineteen commands are sent (eighteen requests and the answer to the earbuds' time request), nine switches changed and eight gesture functions written, all with a second source. The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). Two switches, every
+**Result.** Eighteen commands are sent as requests, nine switches changed and eight gesture functions written, all with a second source. The earbuds' own requests are answered (section "Answers"), and the two Nord rows' init sends `0200`, `0201` and `012F` besides, and its own form of `0205`, on a list of its own (section "The Nord rows' session"); those say where they have one source. The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). Two switches, every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
 realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
@@ -53,7 +53,6 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `0404` | Change noise control | rbc L46 `CMD_SET_ANC` | `01 01`, then the bytes of a mode in the model table |
 | `0406` | Select an equalizer preset | rbc L47 `CMD_SET_EQ_PRESET` | 0 to 3 |
 | `041B` | Change the bass level | rbc L49 `CMD_SET_BASS_ENGINE` | `FB 05`, then -5 to 5 |
-| `8500` | Answer the earbuds' time request (`0500`) | hakimifr/realme-buds `tests/test_real_capture.py` L20, the answer captured from a Buds Air 7 Pro on 2026-11-07. First source: the private notes (PN-OPPO-246); BudsLink does not send it | `00`, then the time in Unix seconds, 4 bytes little-endian; the request's sequence number |
 
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
 `08` (L77), vocal enhancement `09` (L78), dual connection `11` (17, L80, "Dual device connect"; also PairFree
@@ -219,18 +218,45 @@ target, a noise control change to these earbuds is refused like every other chan
 | BudsLink's gesture configs (Buds 4, Air 7, Air 7 Pro, Air 8, Wireless 5 ANC) write voice assistant as `04` and switch device as `0A`, the switch-track byte. The private notes measured `03` for voice assistant on Buds 4 and say `04` is not an alias (PN-OPPO-249); the maker's table gives 3 and 13 (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27, L29) | Writes neither: both are read only (section "Gestures", "Disputed bytes"); a reported `0D` shows as an unnamed byte. BudsLink's gesture code is not ported: the menus come from the private notes (section "Gestures") |
 | BudsLink reads the gesture table with `02 01 02` | Reads it with no payload, as the private notes' capture and hakimifr/realme-buds do (section "Gestures") |
 
-Unlike BudsLink, the app answers the earbuds' own time request (`0500`) since 2026-12-17: at once, only when the
-earbuds send it on the link, whether or not the model is known yet, with `00` and the session's clock in Unix seconds
-(4 bytes, little-endian), under command `8500` and the request's sequence number. The shape is the answer captured
-from a Buds Air 7 Pro (hakimifr/realme-buds `tests/test_real_capture.py` L17-20, `--trace status` on 2026-11-07:
-request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00`, answer `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`, whose time is
-that day; the shape also in PN-OPPO-246). A clock that does not fit 4 bytes gets no answer. The model seen
-to drop the connection without it is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3 to 5 s after connecting
-when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be answered or some firmwares drop the
-connection. That the earbuds take the answer is not separately captured: the captured session shows only that it
-was sent. No other request of the earbuds is answered. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
-got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
-Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
+Unlike BudsLink, the app answers the earbuds' own requests (section "Answers" below). Buds Air 7 and Air 7 Pro do not
+answer `0205`, and the Air 7 Pro does not answer `0124`.
+
+## Answers
+
+Since 0.1.15 the app answers the requests the earbuds send on their own, on every model, at once and with the
+request's sequence number and bit 15 set on its command (`oppo/answer.rs`, `oppo/guard.rs` `encode_answer`, list
+`ANSWERED`), whether or not the model is known yet. This is the only path an answer goes out on: the list of requests
+(`SENT`) has none, so each request gets one answer. It answers nothing else, and never sends an answer unasked. The source is `derived-private: PN-OPPO-400`
+(the table), PN-OPPO-401 (what gets no answer), PN-OPPO-402 (why: a firmware that gets no time answer stops answering
+queries and resets the link) and PN-OPPO-403 (the `F4` rules).
+
+| From the earbuds | Answer | Second source |
+| :--- | :--- | :--- |
+| `0500` time | `00`, then the Unix time in seconds, u32 LE (also PN-OPPO-246); no answer when the clock does not fit 4 bytes | hakimifr/realme-buds `tests/test_real_capture.py` L20 (`b8122f9`): the answer captured from a Buds Air 7 Pro on 2026-11-07 (below) |
+| `050C` app list | `00 01 00` | One source |
+| `051C` app capabilities | `00 00 00` | One source |
+| `051D` phone spatial mode | `01` | One source |
+| `0204 F2` connected devices | `00 F2` | One source |
+| `0204 F4` diagnostic JSON | `00 F4 {"cmd":"<its cmd>"}`; `00 F4 {}` for JSON with no top-level `cmd` string; `00 F4` when empty; `01 F4` when not JSON | One source |
+| A command outside groups `01`-`05` and `0F` | `01` | One source |
+
+"One source": the owner ruled on 2026-12-17 that an answer whose only source is the private facts source goes out
+anyway and is marked so here and in `ANSWERED` (rule H2 relaxed for answers only: a command we start still needs a
+second source). hakimifr/realme-buds (`b8122f9`, `realmebuds/protocol.py` :250-283) gives the same ids and payloads (its
+`F4` answer differs: `01 F4` when empty or when there is no `cmd`), but its `NOTICE.md` names the same source as its
+protocol knowledge, so its table does not count as a second one. Its capture does, for the time: it is what went over
+the air. `--trace status` on 2026-11-07 shows the request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00` and the answer
+`AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`, whose time is that day. That the earbuds take the answer is not
+separately captured: the session shows only that it was sent. No other client in the second-source set answers these
+requests, and BudsLink answers none.
+
+The model seen to drop the connection without the time answer is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3
+to 5 s after connecting when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be answered or some
+firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85) got no answer on four
+connections and still answered reads: one lasted six minutes, and BudsLink's own window closed the three that ended.
+
+The push `0204` with event code `06` (the dual connection device list, section "Dual connection") is not a request: it
+is decoded and gets no answer (PN-OPPO-401). `F2` is answered and not decoded: no source gives its layout.
 
 ## Gestures
 
@@ -499,7 +525,8 @@ What `dcx` does with them:
   settles it (PN-OPPO-103; section "Changed only where the link's bitmap settles it"). The Nord Buds 4 and 4 Pro are such models, but they still write `1B`: turning it off
   there drops their approved app page (it has no read-only wording for 3D audio), so they keep writing it as shipped. The Buds
   4's captured bitmap has no `0x012A` (PN-OPPO-104), and realme rows with `spatialToggle` use `1B` whatever the bitmap
-  says (PN-OPPO-105). A model without the `1B` switch leaves it out of the
+  says (PN-OPPO-105). The bitmap also picks the reads of these two rows (section "The Nord rows' session"), not this
+  switch. A model without the `1B` switch leaves it out of the
   `0x810D` reply, and a write of it is refused with status `01`.
 
 Left out on both models, as follow-ups:
@@ -590,7 +617,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 - **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18). It is left out of the
   Buds Pro 4 (game sound). The Buds Z2's owner names low latency, but its entry has no `06`, so the row has none. Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **3D audio `1B`** is read only on all of these rows. The Buds Clip, Bullets Wireless Z3 and Nord Buds 3r have no
-  `spatialModes`, but the source still picks `0x0422` or `1B` by a bitmap the app does not read (PN-OPPO-103). The
+  `spatialModes`, but the source still picks `0x0422` or `1B` by the link's bitmap (PN-OPPO-103). The
   Buds Pro 4 has `spatialModes`, so it takes `0x0422` (PN-OPPO-98). Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **Wear detection.** The Nord Buds 2's owner line names it, but its entry has no `04` (PN-OPPO-56), so the row has
   none.
@@ -647,7 +674,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
   Air5 Pro, Buds3 Pro and X4 (game sound). It is also left out of the Enco Buds: on that product id the game-mode push
   has the state in byte 3 (PN-OPPO-102), and the push decoder reads byte 1, so a push would show a wrong value. Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **3D audio `1B`** is read only on every row that has it: on the Air3i, Air3 Pro, Air5 and Air5 Pro the source picks
-  `0x0422` or `1B` by a bitmap the app does not read (PN-OPPO-103); the X4 has `spatialModes` and the Free3's owner
+  `0x0422` or `1B` by the link's bitmap (PN-OPPO-103); the X4 has `spatialModes` and the Free3's owner
   does not name it. The Buds3 Pro's entry hides `1B` on
   purpose: it reports `1B` but no 3D audio is heard (PN-OPPO-99), so the row has none. Since 2026-12-17 a link's bitmap can settle it on some of these rows: see "Changed only where the link's bitmap settles it".
 - **High-quality audio.** The Air3 Pro and Free3 pick a codec on that row instead of switch `18` (PN-OPPO-101); `18`
@@ -953,6 +980,46 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 - **Brand `Dizo`** (`dc-core`), labelled "DIZO": the names start with that word (PN-OPPO-155), though the notes' model
   page lists them under realme (PN-OPPO-151). Battery only. The DIZO Wireless is a neckband without `oneButton`: its
   parts come from the battery reply (above).
+
+### The Nord rows' session
+
+Since 0.1.15 the two Nord rows talk to the earbuds as the derived-private source does (owner ruling 2026-12-17: the
+Nord models take that session, all of it; `SessionRules::Paced` in `oppo/models.rs`, `session/oppo/paced.rs`). Every
+other row keeps the lockstep session above.
+
+| What | The Nord rows | Source |
+| :--- | :--- | :--- |
+| When the paced session is used | The model an earlier link named, or a device name equal to a Nord row's label, decided when the link opens. A Nord the product id names first finishes that link in lockstep | the source finds the model by exact name first (PN-OPPO-404) |
+| Init | 300 ms, then `0100`, `0103`, `0200` 200 ms apart, then the subscription, then the reads 200 ms apart (or one batch), without waiting for replies | PN-OPPO-404 `[CAPTURE]` |
+| Subscription | `0205` with the offered ones of `01 02 03`; without `0205` in the bitmap, one `0201` per event, back to back; nothing when none is offered | PN-OPPO-411 |
+| Reads | `010D` (switches), `010C 01 01` (noise), `0106` (battery), `0105` (version), `010F` (preset), `0124` (bass level, no Nord row has it), each only for a model that has it and only if the bitmap lists it; a read left out is `NotReported` | PN-OPPO-404, PN-OPPO-410 |
+| Batch | with bitmap bit 56, the reads go out in one `012F`; each answer in the `812F` replies counts with the batch's sequence number | PN-OPPO-412 |
+| Bitmap | `8100` = `00` then bytes, least significant bit first; before it arrives, everything is listed | PN-OPPO-410 |
+| Sequence numbers | the init's switch read `00`, its battery read `F0`, everything else the counter `01`-`BF` | PN-OPPO-405 |
+| Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read and the product id is answered or given up (the acknowledgements of `0100`, `0200` and the subscription are not waited for); an id outside the table reads nothing; a refresh leaves out what the bitmap does not list | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
+| Battery | read again every 5 minutes after the init | PN-OPPO-407 |
+| Silent link | no byte from the earbuds 8 s after the link opened ends the link (`Lost`, readings `NoReply`, a warning in the log); the supervisor reconnects on its back-off | PN-OPPO-408 |
+| Transport | RFCOMM `079A` only, on every platform; never plain SPP `1101` | PN-OPPO-409 |
+
+Sent only by this session, on the init's own guard list (`guard::INIT_SENT`, `encode_init`):
+
+| Command | Payload | Second source |
+| :--- | :--- | :--- |
+| `0200` event codes | none | One source (PN-OPPO-411). realme-buds (`b8122f9`, `realmebuds/protocol.py` :47-50) has it but names the same source in its NOTICE |
+| `0201` subscribe to one | one of `01 02 03` | One source (PN-OPPO-411), as above |
+| `0205` subscribe | a sorted, non-empty subset of `01 02 03`, count first | PairFree `CAPABILITIES.md` :29 (bit 22) for the id; the payload is the one already sent to every model |
+| `012F` batch | count, then `<cmd LE> <len LE> <payload>` of reads `encode` lets out | PairFree `CAPABILITIES.md` :63 (bit 56) for the id; the layout is one source (PN-OPPO-412) |
+
+Not taken from that session, and why:
+
+- The reads of what this app does not show (`0130`, `0109`, `0108`, the hold cycle, the level Smart chose, `012A`,
+  `0123`, `0114`, `012B`, `0134`, `0122`, the bass bands) and `041E 00`, which is on the never-sent list.
+- The subscription to `04`, `08` and `0B`: nothing here reads those events.
+- The full switch query of each row (PN-OPPO-414): only the switches this app has are asked for.
+- `00` on a later switch read, and applying a read reply whatever its sequence number (PN-OPPO-413): a late reply
+  could then confirm a write (rule A5). Writes, their read-backs and the 60 s silence check use the counter.
+- A write counted as done on its acknowledgement: a write still counts only when the earbuds report the value.
+- The source's next try skips a silent service. Only `079A` is ever opened here, so there is nothing to skip.
 
 ## Never sent
 

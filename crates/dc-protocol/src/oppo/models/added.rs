@@ -13,7 +13,9 @@ use dc_core::Brand;
 use super::Feature::{
     DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio,
 };
-use super::{NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel};
+use super::{
+    NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel, SessionRules,
+};
 
 /// Nord Buds 3: a flat tree, noise reduction slot 0, Off slot 1, Transparency slot 2, no levels and
 /// no report children, so a report is the mode's own bit (PN-OPPO-4, PN-OPPO-13). Buds 4's Off bit
@@ -78,6 +80,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
             DynamicBass,
         ],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // PN-OPPO-1; owner line PN-OPPO-6.
     OppoModel {
@@ -96,6 +99,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
             DynamicBass,
         ],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // PN-OPPO-2; owner line PN-OPPO-7. No `1B` (PN-OPPO-19); 3D audio is `0x0422` (PN-OPPO-20).
     OppoModel {
@@ -108,6 +112,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
         eq_presets: &PRESETS_BUDS_PRO_3,
         features: &[InEarDetection, DualConnection, HighRes, DynamicBass],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // PN-OPPO-3; owner line PN-OPPO-8.
     OppoModel {
@@ -127,6 +132,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
             DynamicBass,
         ],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // PN-OPPO-4; owner line PN-OPPO-9.
     OppoModel {
@@ -139,6 +145,7 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
         eq_presets: &PRESETS_3_4_5,
         features: &[DualConnection, GameMode, SpatialAudio, DynamicBass],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
 ];
 
