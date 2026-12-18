@@ -185,8 +185,8 @@ touch controls and the equalizer have their own sections below. The low battery 
   says where (`StateLayout::personal`), from OpenSCQ30's parser of the model, and `dcx record` writes blank values
   there. For the P30i / R50i NC no source says it, so a recording keeps only the bytes this app reads. The equalizer
   write (`0x0387`) of the Liberty 4 NC carries the same test and is masked too. On the Liberty 4 NC and the Liberty 5 Pro
-  no source names byte 59, which the other rows have as the age, and a recording showed 2 there; it is masked in case it is
-  the age, with its copy in the write (body byte 25) and the gender before that copy (24). The app still carries the byte back
+  no source names byte 59, which the other rows have as the age, so it is masked in case it is
+  the age (also in the committed capture), with its copy in the write (body byte 25) and the gender before that copy (24). The app still carries the byte back
   to the earbuds as they reported it.
 - **Sport X20.** The noise control cycle byte holds two sets: the low half for both earbuds, the high half for a
   single one. The row says so (`cycle_by_link`), and the link flag picks the half, as in OpenSCQ30. Another flag
@@ -248,7 +248,7 @@ and A3004, and the P40i with one earbud, OpenSCQ30 asserts nothing and the value
 | Space A40, Liberty 3 Pro, Sport X20 | 117, 121, 117; 6 | type (manual, adaptive), levels 1 to 3, adaptive level, transparency, wind noise | byte 5: a sensitivity, or not known |
 | Liberty 4 | 121; 6 | wind noise | the rest: the vendor's app does not offer it ([`a3953/structures.rs`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3953/structures.rs)) |
 | P40i | 119; 7 | type (manual, adaptive, multi scene), levels 1 to 5, adaptive level, transparency, wind noise, scene | byte 5 |
-| P30i / R50i NC | 64; 7 | the same without transparency | byte 2; byte 5 goes back as 1 or 0, as the vendor's app does |
+| P30i / R50i NC | 64; 7 | the same without transparency | byte 2; byte 5, where `ff` goes back as 0, as recorded |
 | Liberty 5 | 119; 7 | type (manual, adaptive, transportation), levels 1 to 5, adaptive level, transparency, wind noise, plane or car | byte 5 |
 | Life Q30 / Q30 | 35; 4 | type (transportation, outdoor, indoor, manual), levels 0 to 10, transparency | |
 | Q20i | 35; 6 | wind noise | bytes 1 to 3 and 5, see below |
@@ -301,8 +301,8 @@ leaves the equalizer unknown. The formats are in `eq/shown.rs` (`EqFormat`), and
   (PairFree `eq_presets.json`; the vendor's app sends it to the Q20i). The curve behind a name can differ: the Liberty 3 Pro has 13 of its own. Only the name
   is shown. The AeroClip out of its case reports preset 30, which no source names, so the number is shown.
 - **Liberty 2 Pro.** Not read: the state has only a preset id, and it does not follow the earbuds.
-- **Recordings.** Whether HearID is on, its type and the genre are readings, so a recording keeps them, as for the Liberty 4 NC. The curves,
-  the time, the gender and the age are masked as before.
+- **Recordings.** The HearID switch, the HearID type and the favourite genre stay in a recording made with `dcx record`, on the Liberty 4 NC too: they are readings. The
+  HearID curves, their time, the gender and the age are masked.
 
 ### Settings that can be changed
 
@@ -339,16 +339,25 @@ recording changes the field. A field with one source is shown, and refused befor
 - **Space A40 fields.** PairFree is no second source for them: its `docs/soundcore/PROTOCOL.md`, section 6, says that what it has on this model is from
   OpenSCQ30, and lists only byte 0 of the block as confirmed on the owner's pair. `A3936State.kt` names and changes byte 0 alone.
 - **Q20i wind noise.** PairFree read it in the vendor's app (section 12). OpenSCQ30's `a3004` reads a block of four bytes and has no wind noise.
-- **Space A40.** The recordings of `0x0187` and of three more `0x0681` are of PairFree itself, with the earbuds' states after them. Turning a
+- **Space A40.** The recordings of `0x0187` and of five of the seven `0x0681` are of PairFree's own app, with the earbuds' states after them; the other two `0x0681`, `0x0481`
+  and `0x0183` are of the vendor's app. Turning a
   touch on or off takes `0x0483`, which is in the range this app never sends, so a touch that is off stays off.
 - **P30i noise control, byte 5.** Both recorded states have `ff` there and every recorded write has `00`, so `ff` goes back as `00`. No recording has another
   value: any other goes back as it was reported. PairFree read in the vendor's app that it is environment detection, written as 1 or 0; OpenSCQ30 calls it an
   adaptive sensitivity. It is not shown.
 - **P30i.** Automatic power off is set to a time and not turned off: the vendor's app sends `00 03` for "off", OpenSCQ30 sends `00` with the
-  index of the state, and this app would send `00 00`, which neither has. The recording has no
+  index of the state, and this app would send `00 00`, which neither has. 10, 20 and 30 minutes are recorded. 60 minutes is not set: no recording has it, and
+  its index in OpenSCQ30, 3, is the one the vendor's app sends with "off". The recording has no
   state after the last touch control writes, so only the answer `0x0481` shows that they were taken.
 - **Q20i.** The wind noise byte goes back as the switch alone, and the last byte as reported, as in the recording. Rock ends in
   +4 and +5 dB there, so it is set on this model although it is disputed for the others.
+- **Touch actions.** The ids are one table for all models. Recorded on the P30i: 0 to 6 (volume, track, noise control, voice assistant, play) and `f` (none); OpenSCQ30
+  has the same on each of its presses (`a3959.rs`, `COMMON_ACTIONS`). All are set there. On the Space A40, 1 and 3 are recorded, for a left single tap; the others are named by
+  OpenSCQ30 for this model and by the P30i's recording for the shared table. So these are set: 0, 1, 2, 3 and 6 on every press, and 4 and 5 on a double tap and a long press. These are
+  refused: 4 and 5 on a single tap (OpenSCQ30 does not offer them there), 9 (gaming mode, OpenSCQ30 only) and turning a press on or off.
+- **P30i presets.** Seven are recorded on it (0, 2, 3, 8, 10, 20, 21). For the rest the sources are OpenSCQ30's table for this model (`common_settings_type_2`, `a3959.rs:44`) and the
+  vendor's app 3.3.0 as PairFree read it, for the table of five other models, which is the same (`docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md`): they agree on 21 of 22 curves, and those are set. Rock is
+  the one they differ on, and it is refused.
 - **One earbud alone.** The write sets the action for both earbuds, so it is refused while one is used alone.
 - **The reasons.** A setting whose command has one source says so. The Space A40's equalizer has two, and this app does not build its body, so it has a reason of its own.
   The read only models say only that this app cannot change their settings yet: for the Liberty 4, two sources have the noise control write (OpenSCQ30, and PairFree from the

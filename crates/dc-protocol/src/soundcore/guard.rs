@@ -10,22 +10,24 @@
 //! - [`super::messages::Request::frame`], the only way the session builds a frame, also refuses
 //!   every request to a model that is turned off ([`OFF_MODELS`]), every command a model is not
 //!   listed for ([`MODEL_SENDS`]), an equalizer preset whose curve is disputed ([`OFF_PRESETS`]),
-//!   and a switch whose command has no second source ([`OFF_FLAGS`]).
+//!   a switch whose command has no second source ([`OFF_FLAGS`]), a part of noise control that one
+//!   source alone has ([`MODE_FIELDS`]), and a power off time or a touch action that the sources do
+//!   not confirm ([`OFF_POWER_OFF`], [`OFF_ACTIONS`]).
 //!
 //! Both fail closed, for reads as for writes.
 
 use thiserror::Error;
 
 use super::eq::{EqChange, EqPreset};
-use super::messages::{ModeField, Request, SoundcoreAutoPowerOff};
-use super::models::{Flag, SoundcoreModel, SoundcoreModelId};
+use super::messages::{GestureAction, ModeField, Request, SoundcoreAutoPowerOff};
+use super::models::{Flag, Press, SoundcoreModel, SoundcoreModelId};
 use crate::wire::Source;
 
 mod lists;
 
 pub use lists::{
-    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, NOT_BUILT, OFF_FLAGS, OFF_MODELS, OFF_POWER_OFF,
-    OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
+    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, NOT_BUILT, OFF_ACTIONS, OFF_FLAGS, OFF_MODELS,
+    OFF_POWER_OFF, OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
 };
 
 /// One command id we deliberately send.
@@ -137,11 +139,13 @@ pub struct OffFlag {
     pub reason: &'static str,
 }
 
-/// A model whose automatic power off is set to a time and not turned off.
+/// A value of automatic power off that is shown and not set on a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OffPowerOff {
     /// The model.
     pub model: SoundcoreModelId,
+    /// The value.
+    pub value: SoundcoreAutoPowerOff,
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user.
@@ -155,6 +159,21 @@ pub struct NotBuilt {
     pub model: SoundcoreModelId,
     /// The command id that this app would send for the setting.
     pub id: u16,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// Actions that no source has for one kind of press on a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffActions {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// The press.
+    pub press: Press,
+    /// The actions.
+    pub actions: &'static [GestureAction],
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user.
@@ -337,17 +356,18 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
             .into_iter()
             .find_map(|field| mode_field_off(model, field)),
         Request::SetFlag(flag, _) => flag_off(*flag),
-        Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off) => OFF_POWER_OFF
+        Request::SetAutoPowerOff(value) => OFF_POWER_OFF
             .iter()
-            .find(|o| o.model == model.id)
+            .find(|o| o.model == model.id && o.value == *value)
+            .map(|o| o.reason),
+        Request::SetGesture { button, action, .. } => OFF_ACTIONS
+            .iter()
+            .filter(|o| o.model == model.id && o.press == button.press)
+            .find(|o| o.actions.contains(action))
             .map(|o| o.reason),
         Request::GetState
         | Request::GetLdac
         | Request::GetHosts
-        | Request::SetAutoPowerOff(
-            SoundcoreAutoPowerOff::Minutes(_) | SoundcoreAutoPowerOff::Unknown { .. },
-        )
-        | Request::SetGesture { .. }
         | Request::SetCycle { .. }
         | Request::SetEqualizerDrc(EqChange::Custom(_)) => None,
     };

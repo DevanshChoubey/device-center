@@ -7,7 +7,7 @@ use crate::soundcore::messages::{
     AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, ModesFormat,
     NcMode, SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
-use crate::soundcore::models::SOUNDCORE_MODELS;
+use crate::soundcore::models::{Button, Press, SOUNDCORE_MODELS, Side};
 
 fn frame(command: u16) -> Frame {
     Frame {
@@ -151,6 +151,100 @@ fn the_disputed_power_off_byte_is_not_sent() {
             "{}",
             model.name
         );
+    }
+}
+
+// observed, second hand: captures/a3959_01.65.txt sets 10, 20 and 30 minutes (01 00 to 01 02) and never 60. OpenSCQ30 has 60 as index 3
+// (a3959.rs:53, b9d2bab), which the vendor's app sends with "off" (00 03).
+#[test]
+fn an_unrecorded_power_off_time_is_not_sent() {
+    let reason = "no recording shows this automatic power off time on this model, so this app does not set it";
+    let set = |id, minutes| {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(minutes)).frame(model)
+    };
+    for minutes in [10, 20, 30] {
+        assert!(set(SoundcoreModelId::P30i, minutes).is_ok(), "{minutes}");
+    }
+    assert_eq!(
+        set(SoundcoreModelId::P30i, 60),
+        Err(MessageError::Refused(Refusal::Disabled { reason }))
+    );
+    assert!(set(SoundcoreModelId::Liberty4Nc, 60).is_ok());
+}
+
+// derived-upstream: OpenSCQ30 a3936.rs:104, :114 and :124 with the lists of common/modules/button_configuration.rs, b9d2bab: a single tap of the
+// Space A40 has volume, track and play, and the other taps noise control and voice assistant too. observed, second hand:
+// captures/a3959_01.65.txt has all seven of the shared ids.
+#[test]
+fn an_action_no_source_has_for_a_tap_is_not_sent() {
+    use GestureAction as A;
+    let reason =
+        "no source shows this action for a single tap on this model, so this app does not set it";
+    for (id, press, action, sent) in [
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::NoiseControl,
+            false,
+        ),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::VoiceAssistant,
+            false,
+        ),
+        (SoundcoreModelId::SpaceA40, Press::Single, A::VolumeUp, true),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::VolumeDown,
+            true,
+        ),
+        (SoundcoreModelId::SpaceA40, Press::Single, A::Previous, true),
+        (SoundcoreModelId::SpaceA40, Press::Single, A::Next, true),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Single,
+            A::PlayPause,
+            true,
+        ),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Double,
+            A::NoiseControl,
+            true,
+        ),
+        (
+            SoundcoreModelId::SpaceA40,
+            Press::Long,
+            A::VoiceAssistant,
+            true,
+        ),
+        (SoundcoreModelId::P30i, Press::Single, A::NoiseControl, true),
+        (
+            SoundcoreModelId::P30i,
+            Press::Single,
+            A::VoiceAssistant,
+            true,
+        ),
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        for side in [Side::Left, Side::Right] {
+            let button = Button { press, side };
+            let request = Request::SetGesture {
+                button,
+                action,
+                current_raw: 0x11,
+            };
+            let result = request.frame(model);
+            let label = format!("{} {press:?} {action:?}", model.name);
+            assert_eq!(result.is_ok(), sent, "{label}");
+            if !sent {
+                let refused = Err(MessageError::Refused(Refusal::Disabled { reason }));
+                assert_eq!(result, refused, "{label}");
+            }
+        }
     }
 }
 

@@ -11,6 +11,9 @@ use dc_protocol::soundcore::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side
 use super::*;
 use crate::soundcore::SoundcoreSetting;
 
+/// A Space A40 whose single taps are on.
+const A40_TAPS_ON: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_06.43.txt");
 const A40: &str = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
 const P30I: &str =
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.64.txt");
@@ -299,6 +302,17 @@ async fn what_the_recordings_do_not_have_is_refused() {
     };
     let half_hour = SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Minutes(30));
     let pop = SoundcoreSetting::EqPreset(EqPreset::Pop);
+    let hour = SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Minutes(60));
+    let right_tap = |action| SoundcoreSetting::Gesture {
+        button: Button {
+            press: Press::Single,
+            side: Side::Right,
+        },
+        action,
+    };
+    let not_recorded = "no recording shows this automatic power off time on this model, so this app does not set it";
+    let not_for_a_tap =
+        "no source shows this action for a single tap on this model, so this app does not set it";
     let on_or_off =
         "this app cannot turn a touch control of this model on or off, only change what it does";
     let not_built = "this app cannot write the equalizer of this model yet, only show it";
@@ -328,6 +342,19 @@ async fn what_the_recordings_do_not_have_is_refused() {
             disputed,
         ),
         ([0x39, 0x59], P30I, never, no_off),
+        ([0x39, 0x59], P30I, hour, not_recorded),
+        (
+            [0x39, 0x36],
+            A40_TAPS_ON,
+            right_tap(GestureAction::NoiseControl),
+            not_for_a_tap,
+        ),
+        (
+            [0x39, 0x36],
+            A40_TAPS_ON,
+            right_tap(GestureAction::VoiceAssistant),
+            not_for_a_tap,
+        ),
     ] {
         refused(code, capture, setting, reason).await;
     }

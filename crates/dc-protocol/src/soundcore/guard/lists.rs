@@ -9,12 +9,12 @@
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
 use super::{
-    FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, NotBuilt, OffFlag, OffModel,
-    OffPowerOff, OffPreset, Sends, SentId,
+    FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, NotBuilt, OffActions, OffFlag,
+    OffModel, OffPowerOff, OffPreset, Sends, SentId,
 };
 use crate::soundcore::eq::EqPreset;
-use crate::soundcore::messages::ModeField;
-use crate::soundcore::models::{Flag, SoundcoreModelId};
+use crate::soundcore::messages::{GestureAction, ModeField, SoundcoreAutoPowerOff};
+use crate::soundcore::models::{Flag, Press, SoundcoreModelId};
 use crate::wire::Source;
 
 const fn sent(
@@ -221,7 +221,8 @@ pub const MODEL_SENDS: &[ModelSends] = &[
             ),
             recorded(
                 0x0681,
-                "OpenSCQ30 a3936.rs:47 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab",
+                "OpenSCQ30 a3936.rs:47 and common/modules/sound_modes_v2/state_modifier.rs:46, b9d2bab. In the recording two frames are from the \
+                 vendor's app and five from PairFree's own app",
                 A3936,
             ),
             recorded(
@@ -236,7 +237,7 @@ pub const MODEL_SENDS: &[ModelSends] = &[
             ),
             recorded(
                 0x0187,
-                "OpenSCQ30 a3936.rs:62 and common/packet/outbound.rs:43, b9d2bab",
+                "OpenSCQ30 a3936.rs:62 and common/packet/outbound.rs:43, b9d2bab. In the recording PairFree's own app sends it, not the vendor's",
                 A3936,
             ),
         ]),
@@ -565,11 +566,30 @@ pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
     reason: "only one source has the command for touch lock, so this app does not change it",
 }];
 
-/// Models whose automatic power off is not turned off, as the sources have other bytes for it than ours.
-pub const OFF_POWER_OFF: &[OffPowerOff] = &[OffPowerOff {
-    model: SoundcoreModelId::P30i,
-    others: "the vendor's app sends 00 03 (captures/a3959_01.65.txt) and OpenSCQ30 b9d2bab 00 with the index of the \
-             state (common/modules/auto_power_off/setting_handler.rs:107); we send 00 00",
-    reason: "sources disagree on how automatic power off is turned off on this model, so this app only \
-             sets a time",
+/// Values of automatic power off that are not set, as the sources have other bytes for them than ours or no recording has them.
+pub const OFF_POWER_OFF: &[OffPowerOff] = &[
+    OffPowerOff {
+        model: SoundcoreModelId::P30i,
+        value: SoundcoreAutoPowerOff::Off,
+        others: "the vendor's app sends 00 03 (captures/a3959_01.65.txt) and OpenSCQ30 b9d2bab 00 with the index of the \
+                 state (common/modules/auto_power_off/setting_handler.rs:107); we send 00 00",
+        reason: "sources disagree on how automatic power off is turned off on this model, so this app only \
+                 sets a time",
+    },
+    OffPowerOff {
+        model: SoundcoreModelId::P30i,
+        value: SoundcoreAutoPowerOff::Minutes(60),
+        others: "the recording (captures/a3959_01.65.txt) sets 10, 20 and 30 minutes, 01 00 to 01 02, and has index 3 only in 00 03 for off. \
+                 OpenSCQ30 b9d2bab has 60 minutes as index 3",
+        reason: "no recording shows this automatic power off time on this model, so this app does not set it",
+    },
+];
+
+/// Touch actions that are not set for one kind of press.
+pub const OFF_ACTIONS: &[OffActions] = &[OffActions {
+    model: SoundcoreModelId::SpaceA40,
+    press: Press::Single,
+    actions: &[GestureAction::NoiseControl, GestureAction::VoiceAssistant],
+    others: "OpenSCQ30 b9d2bab gives a single tap only volume, track and play (a3936.rs:104, COMMON_ACTIONS_MINIMAL), and PairFree follows it",
+    reason: "no source shows this action for a single tap on this model, so this app does not set it",
 }];

@@ -173,7 +173,7 @@ fn short_equalizer_writes_are_built_the_same() {
 }
 
 // observed, second hand: the same captures: touch tone and gaming mode of the Space A40, and the rest of the P30i. Its app sends
-// the next index with "off" (00 03); this app sends 00 00, as OpenSCQ30 does for a time that is not set.
+// the next index with "off" (00 03); this app does not send "off" to it (guard/lists.rs, `OFF_POWER_OFF`).
 #[test]
 fn the_other_writes_of_these_models_are_built_the_same() {
     let a40 = row(0x3936);

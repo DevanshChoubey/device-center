@@ -77,6 +77,17 @@ fn every_write_in_the_capture_was_answered() {
     }
 }
 
+// Our rule: no personal data in a fixture. Byte 59 is the age on the sibling models, and 25 is its copy in an equalizer write.
+#[test]
+fn the_capture_has_no_age() {
+    let ages = |frames: Vec<Frame>, id: u16, at: usize| -> Vec<u8> {
+        let of_id = frames.into_iter().filter(|f| f.command == id);
+        of_id.map(|f| f.body[at]).collect()
+    };
+    assert_eq!(ages(frames("<"), 0x0101, 59), [0xff; 4]);
+    assert_eq!(ages(frames(">"), 0x0387, 25), [0xff; 7]);
+}
+
 // observed: the same capture. The first and the last state, with the settings made in between.
 #[test]
 fn states_decode() {
