@@ -225,4 +225,22 @@ mod tests {
             assert!(a.encode().is_ok(), "{command:#06x} {payload:?}");
         }
     }
+
+    // Our rule, not the source's: no time is made up. A clock that four bytes of seconds cannot
+    // hold leaves the time request without an answer, and every other request keeps its own.
+    #[test]
+    fn a_clock_that_does_not_fit_gives_no_time_answer() {
+        assert_eq!(answer(&frame(0x0500, 7, &[]), None), None);
+        for (command, payload, expected) in [
+            (0x050C, &[][..], &[0x00, 0x01, 0x00][..]),
+            (0x051C, &[], &[0x00, 0x00, 0x00]),
+            (0x051D, &[0x02], &[0x01]),
+            (0x0204, &[0xF2], &[0x00, 0xF2]),
+            (0x0204, &[0xF4], &[0x00, 0xF4]),
+            (0x0601, &[], &[0x01]),
+        ] {
+            let given = answer(&frame(command, 7, payload), None).unwrap();
+            assert_eq!(given.payload, expected, "{command:#06x}");
+        }
+    }
 }
