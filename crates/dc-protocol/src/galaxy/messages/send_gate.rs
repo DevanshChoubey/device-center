@@ -1,0 +1,317 @@
+// derived-upstream: BudsLink deviceConfigs/*.js `features` and `touchOptions`, galaxyBudsSocket.js
+// (set* encoders), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5, compared with PairFree
+// (`sources/PairFree`, commit 46e760b: `data/samsung/devices.json`, `docs/samsung/PROTOCOL.md`).
+// Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
+
+//! Where the sources disagree about a model, a setting is refused, not guessed.
+//!
+//! BudsLink's capability table (`models.rs`) is one source. The rows of PairFree's
+//! `data/samsung/devices.json` hold GalaxyBudsClient's feature list and highest ambient step for
+//! every model, and PairFree's `docs/samsung/PROTOCOL.md` records where Samsung's own apps write
+//! a setting differently. Each [`Disputes`] flag below is a place where those do not agree for a
+//! model; the request then fails with [`MessageError::NotPorted`] (not `NotOnModel`: one source
+//! says the model has the setting) and nothing reaches the earbuds. The disagreements are
+//! listed per flag.
+//!
+//! The Galaxy Buds Pro has no flag: its settings are unchanged (the brief for this check covers
+//! the other twelve models). The doubts about it that this check found are in the commit message.
+//!
+//! [`disputes`] matches every [`GalaxyModelId`] without a wildcard arm, so a new model does not
+//! compile until it is looked at here.
+
+use super::MessageError;
+use super::values::{NoiseControl, NoiseCycle};
+use crate::galaxy::models::{GalaxyModel, GalaxyModelId};
+
+/// Which settings the sources disagree on for one model. `false` means "no disagreement found",
+/// not "verified": the request still goes through the model's capability gate.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per refused setting; this is a table"
+)]
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Disputes {
+    /// Ambient level (0x84), see [`Disputes::ambient_level`].
+    ambient_level: bool,
+    /// Noise cancelling level (0x83), see [`Disputes::anc_level`].
+    anc_level: bool,
+    /// Voice detection (0x7A, 0x7B).
+    voice_detect: bool,
+    /// Noise control with one earbud (0x6F).
+    one_earbud: bool,
+    /// Sidetone (0x8B).
+    sidetone: bool,
+    /// Double tap for volume (0x95).
+    double_tap: bool,
+    /// Custom ambient sound (0x82).
+    custom_ambient: bool,
+    /// Touch and hold options (0x92).
+    touch: bool,
+    /// The touch-and-hold noise cycle (0x79) is a newer layout than the one we encode.
+    cycle_layout: bool,
+    /// The legacy cycle's byte order, see [`Disputes::cycle_order`].
+    cycle_order: bool,
+    /// The ambient sound mode of the mode byte (0x78).
+    ambient_mode: bool,
+    /// The adaptive mode of the mode byte (0x78).
+    adaptive_mode: bool,
+}
+
+/// The disagreements for one model.
+pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
+    let none = Disputes::default();
+    match id {
+        // Unchanged: out of scope here.
+        GalaxyModelId::BudsPro => none,
+        // Ambient level 4 (BudsLink GalaxyBuds.js:13, PairFree devices.json:24) and 2 on the
+        // Buds+ (GalaxyBudsPlus.js:15, devices.json:65) agree.
+        GalaxyModelId::Buds | GalaxyModelId::BudsPlus => none,
+        // BudsLink has no ambient volume; GalaxyBudsClient lists the feature (highest step 0).
+        GalaxyModelId::BudsLive => Disputes {
+            ambient_level: true,
+            ..none
+        },
+        GalaxyModelId::Buds2 => Disputes {
+            // BudsLink: no ambient volume; GalaxyBudsClient: feature, highest step 2.
+            ambient_level: true,
+            // PairFree PROTOCOL.md:405: Samsung's app lists the one-earbud switch for revisions
+            // 3 and 4 only; BudsLink and GalaxyBudsClient have it from 3 on.
+            one_earbud: true,
+            cycle_order: true,
+            ..none
+        },
+        GalaxyModelId::Buds2Pro => Disputes {
+            // BudsLink: no ambient volume, highest 2; GalaxyBudsClient: no feature, highest 2;
+            // derived-private: PN-SAM (unnumbered): a real Buds2 Pro state holds 3.
+            ambient_level: true,
+            cycle_order: true,
+            ..none
+        },
+        GalaxyModelId::BudsFe => Disputes {
+            // BudsLink: no level adjustment; GalaxyBudsClient: feature.
+            anc_level: true,
+            // BudsLink: no double tap volume; GalaxyBudsClient: feature.
+            double_tap: true,
+            ..none
+        },
+        GalaxyModelId::Buds3 => Disputes {
+            // BudsLink lacks ambient volume, sidetone, one-earbud and custom ambient sound, and
+            // the ambient mode; GalaxyBudsClient lists all of them.
+            ambient_level: true,
+            sidetone: true,
+            one_earbud: true,
+            custom_ambient: true,
+            ambient_mode: true,
+            // PairFree PROTOCOL.md:188-193: the Buds3 and later use a newer cycle layout; BudsLink
+            // encodes the legacy one for this model.
+            cycle_layout: true,
+            // PairFree PROTOCOL.md:441: Samsung's app sends four bytes; BudsLink two.
+            touch: true,
+            // BudsLink: no adaptive mode on the Buds3; derived-private: PN-SAM (unnumbered) offers
+            // it from the Buds3 on, unverified.
+            adaptive_mode: true,
+            ..none
+        },
+        GalaxyModelId::Buds3Pro => Disputes {
+            // BudsLink: ambient volume up to 4, noise cancelling levels 0 to 4; GalaxyBudsClient:
+            // ambient volume not listed, highest step 2, no level adjustment.
+            ambient_level: true,
+            anc_level: true,
+            // BudsLink: adaptive mode; PairFree PROTOCOL.md:219-220: no model lists it in
+            // GalaxyBudsClient and the state has no bit for it; derived-private: PN-SAM
+            // (unnumbered): GalaxyBudsClient lists it for the Buds4 and Buds4 Pro only, and the
+            // Buds3 family is unverified. Two sources list it only for the Buds4 and Buds4 Pro.
+            adaptive_mode: true,
+            ..none
+        },
+        GalaxyModelId::Buds3Fe => Disputes {
+            // BudsLink: ambient volume up to 4; GalaxyBudsClient: not listed, highest step 2.
+            ambient_level: true,
+            // BudsLink: levels 0 to 4; PairFree PROTOCOL.md:207: two levels, 1 high and 0 low.
+            anc_level: true,
+            // BudsLink: voice detection; GalaxyBudsClient: not listed.
+            voice_detect: true,
+            // BudsLink: custom ambient sound commented out; GalaxyBudsClient: listed.
+            custom_ambient: true,
+            // PairFree PROTOCOL.md:441: Samsung's app sends four bytes; BudsLink two.
+            touch: true,
+            adaptive_mode: true,
+            ..none
+        },
+        GalaxyModelId::BudsCore => Disputes {
+            // BudsLink: no level adjustment; GalaxyBudsClient: feature.
+            anc_level: true,
+            cycle_order: true,
+            ..none
+        },
+        GalaxyModelId::Buds4 => Disputes {
+            // BudsLink: no ambient volume and no custom ambient sound; GalaxyBudsClient lists both;
+            // PairFree PROTOCOL.md:358-360: Samsung's plugin lists neither.
+            ambient_level: true,
+            custom_ambient: true,
+            // PairFree PROTOCOL.md:308-311: the Buds4 family has other option codes (volume is 6,
+            // not 3) and two more bytes.
+            touch: true,
+            // PairFree PROTOCOL.md:302-303: the Buds4 family writes the cycle as two bytes in the
+            // newer bits; BudsLink encodes the legacy form for the Buds4.
+            cycle_layout: true,
+            ..none
+        },
+        GalaxyModelId::Buds4Pro => Disputes {
+            // BudsLink: levels 0 to 4; GalaxyBudsClient: no level adjustment.
+            anc_level: true,
+            // BudsLink: double tap volume; GalaxyBudsClient: not listed.
+            double_tap: true,
+            // PairFree PROTOCOL.md:304-306: six bytes and no tone; BudsLink four with a tone.
+            custom_ambient: true,
+            touch: true,
+            ..none
+        },
+    }
+}
+
+fn refuse(disputed: bool, what: &'static str) -> Result<(), MessageError> {
+    if disputed {
+        Err(MessageError::NotPorted { what })
+    } else {
+        Ok(())
+    }
+}
+
+impl Disputes {
+    /// Ambient level (0x84): the sources give a model different maximums, or only one of them
+    /// has the setting.
+    pub(super) fn ambient_level(self) -> Result<(), MessageError> {
+        refuse(
+            self.ambient_level,
+            "ambient level of this model: the sources disagree",
+        )
+    }
+
+    /// Noise cancelling level (0x83): the sources give a model different numbers of levels, or
+    /// only one of them has the setting.
+    pub(super) fn anc_level(self) -> Result<(), MessageError> {
+        refuse(
+            self.anc_level,
+            "noise cancelling level of this model: the sources disagree",
+        )
+    }
+
+    /// Voice detection (0x7A, 0x7B).
+    pub(super) fn voice_detect(self) -> Result<(), MessageError> {
+        refuse(
+            self.voice_detect,
+            "voice detection of this model: the sources disagree",
+        )
+    }
+
+    /// Noise control with one earbud (0x6F).
+    pub(super) fn one_earbud(self) -> Result<(), MessageError> {
+        refuse(
+            self.one_earbud,
+            "noise control with one earbud on this model: the sources disagree",
+        )
+    }
+
+    /// Sidetone (0x8B).
+    pub(super) fn sidetone(self) -> Result<(), MessageError> {
+        refuse(
+            self.sidetone,
+            "sidetone of this model: the sources disagree",
+        )
+    }
+
+    /// Double tap for volume (0x95).
+    pub(super) fn double_tap(self) -> Result<(), MessageError> {
+        refuse(
+            self.double_tap,
+            "double tap for volume of this model: the sources disagree",
+        )
+    }
+
+    /// Custom ambient sound (0x82).
+    pub(super) fn custom_ambient(self) -> Result<(), MessageError> {
+        refuse(
+            self.custom_ambient,
+            "custom ambient sound of this model: the sources disagree",
+        )
+    }
+
+    /// Touch and hold options (0x92).
+    pub(super) fn touch(self) -> Result<(), MessageError> {
+        refuse(
+            self.touch,
+            "touch and hold options of this model: the sources disagree",
+        )
+    }
+
+    /// The touch-and-hold noise cycle (0x79) of a model whose layout is not the one we encode.
+    pub(super) fn cycle_layout(self) -> Result<(), MessageError> {
+        refuse(
+            self.cycle_layout,
+            "noise cycle of this model: the sources give another layout",
+        )
+    }
+
+    /// The legacy noise cycle's byte order.
+    ///
+    /// BudsLink writes each side as `[off, ambient, anc]` (`setNcCycleLegacy`,
+    /// `galaxyBudsSocket.js:794-813`); PairFree writes it as `[anc, ambient, off]`
+    /// (`SamsungSession.kt:577-585`, `PROTOCOL.md:185`). The two readings give the same bytes only
+    /// for a side whose off and anc are both in the cycle or both out of it, so any other cycle
+    /// is refused on the models that carry the flag.
+    pub(super) fn cycle_order(self, cycle: &NoiseCycle) -> Result<(), MessageError> {
+        let symmetric = |side: super::values::CycleSet| side.off == side.anc;
+        refuse(
+            self.cycle_order && !(symmetric(cycle.left) && symmetric(cycle.right)),
+            "this noise cycle: the sources give the bytes in another order",
+        )
+    }
+
+    /// A mode of the mode byte (0x78) the sources disagree on for this model.
+    pub(super) fn noise_mode(self, mode: NoiseControl) -> Result<(), MessageError> {
+        match mode {
+            NoiseControl::Ambient => refuse(
+                self.ambient_mode,
+                "ambient sound mode of this model: the sources disagree",
+            ),
+            NoiseControl::Adaptive => refuse(
+                self.adaptive_mode,
+                "adaptive noise control of this model: the sources disagree",
+            ),
+            NoiseControl::Off | NoiseControl::NoiseReduction | NoiseControl::Unknown(_) => Ok(()),
+        }
+    }
+}
+
+/// A touch-and-hold option code both BudsLink (`deviceConfigs/*.js` `touchOptions`) and PairFree
+/// (`devices.json` `touch_hold`) list for the model: 0 to 6 on the original Buds, 1 to 6 on every
+/// other model.
+///
+/// # Errors
+/// [`MessageError::OutOfRange`] for a code outside that range.
+pub(super) fn touch_option(model: &GalaxyModel, raw: u8) -> Result<u8, MessageError> {
+    let lowest: u8 = match model.id {
+        GalaxyModelId::Buds => 0,
+        GalaxyModelId::BudsPlus
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsPro
+        | GalaxyModelId::Buds2
+        | GalaxyModelId::Buds2Pro
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Pro
+        | GalaxyModelId::Buds3Fe
+        | GalaxyModelId::BudsCore
+        | GalaxyModelId::Buds4
+        | GalaxyModelId::Buds4Pro => 1,
+    };
+    if (lowest..=6).contains(&raw) {
+        Ok(raw)
+    } else {
+        Err(MessageError::OutOfRange {
+            what: "touch and hold option",
+            raw,
+        })
+    }
+}

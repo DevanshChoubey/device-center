@@ -580,10 +580,10 @@ fn unknown_values_are_not_sent() {
 // UI only offers a control the model's table lists (configureWindow.js feature checks).
 #[test]
 fn features_the_model_lacks_are_refused() {
-    // The original Buds has none of the Pro's settings.
+    // The original Buds has none of the Pro's settings. (Noise control is not one of them: it
+    // takes the on/off form 0x80, see `mode_tests.rs`; this list had it as `NotOnModel` before.)
     let buds = model(GalaxyModelId::Buds);
     for r in [
-        Request::SetNoiseControl(NoiseControl::Off),
         Request::SetAncLevel(0),
         Request::SetStereoBalance(16),
         Request::SetSidetone(true),
@@ -646,7 +646,9 @@ fn no_ring_request_exists() {
         Request::SetAmbientLevel(0),
         Request::SetAncLevel(0),
         Request::SetTouchLock(false),
-        Request::SetTouch(TouchAndHold { left: 0, right: 0 }),
+        // The Pro's option codes are 1 to 6 (BudsLink `touchOptions`, PairFree `touch_hold`): 0 is
+        // refused, so the sample is a listed code.
+        Request::SetTouch(TouchAndHold { left: 1, right: 1 }),
         Request::SetNoiseCycle(NoiseCycle {
             left: CycleSet {
                 off: true,
