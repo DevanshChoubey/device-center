@@ -6,6 +6,8 @@ use super::super::messages::{Message, SoundcoreAutoPowerOff, decode};
 use super::super::models::{Feature, Flag, Press, Side, SoundcoreModel};
 use super::states::{model_of, state, state_frame};
 
+const A3388: &str = include_str!("a3388_01.49.txt");
+const A3388_OUT: &str = include_str!("a3388_01.49_out_of_case.txt");
 const A3953: &str = include_str!("a3953_03.23.txt");
 const A3957: &str = include_str!("a3957_03.90.txt");
 const A3959: &str = include_str!("a3959_01.64.txt");
@@ -27,6 +29,13 @@ struct Captured {
 }
 
 const CAPTURED: &[Captured] = &[
+    Captured {
+        suffix: 0xb_3388,
+        capture: A3388,
+        len: 66,
+        minutes: &[],
+        presses: &[Press::Double, Press::Triple],
+    },
     Captured {
         suffix: 0xb_3953,
         capture: A3953,
@@ -62,6 +71,9 @@ const CAPTURED: &[Captured] = &[
 #[test]
 fn every_code_is_recognised() {
     for (suffix, name) in [
+        (0xb_3330, "C30i"),
+        (0xb_3388, "AeroClip"),
+        (0xb_3876, "V20i"),
         (0xb_3933, "Life Note 3"),
         (0xb_3939, "Life P3"),
         (0xb_3944, "Life P2 Mini"),
@@ -73,6 +85,7 @@ fn every_code_is_recognised() {
         (0xb_3957, "Liberty 5"),
         (0xb_3959, "P30i / R50i NC"),
         (0xb_3968, "Sport X20"),
+        (0xd_1101, "C50i"),
     ] {
         let model = earbuds(suffix);
         assert_eq!(model.name, name);
@@ -129,7 +142,7 @@ fn the_p30i_state() {
     let s = state(model, A3959);
     assert_eq!(s.earbud_link, Some((1, 1)));
     assert_eq!((s.left, s.right, s.case), (5, 6, None));
-    assert_eq!((model.battery_max, s.left_charging), (10, 0xff));
+    assert_eq!((model.battery_max, s.left_charging), (10, Some(0xff)));
     assert_eq!(s.firmware_left.as_deref(), Ok("01.64"));
     assert_eq!(s.firmware_right.as_deref(), Ok("01.64"));
     assert_eq!(s.cycle, Some(0x33));
@@ -154,7 +167,7 @@ fn the_liberty_4_state() {
     let model = earbuds(0xb_3953);
     let s = state(model, A3953);
     assert_eq!(s.earbud_link, Some((1, 1)));
-    assert_eq!((s.left_charging, s.right_charging), (0, 0));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
     assert_eq!(s.firmware_left.as_deref(), Ok("03.23"));
     assert_eq!(s.firmware_right.as_deref(), Ok("03.23"));
     assert_eq!(s.cycle, Some(3));
@@ -199,7 +212,7 @@ fn the_liberty_5_state() {
     assert_eq!((s.left, s.right, s.case), (8, 8, Some(2)));
     assert_eq!((model.battery_max, model.case_battery_max), (10, 10));
     assert_eq!(model.battery_offset, 1);
-    assert_eq!((s.left_charging, s.right_charging), (0, 0));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
     assert_eq!(s.firmware_left.as_deref(), Ok("03.90"));
     assert_eq!(s.firmware_right.as_deref(), Ok("03.90"));
     assert_eq!(s.cycle, Some(0x33));
@@ -227,7 +240,7 @@ fn the_sport_x20_state() {
     assert_eq!(s.earbud_link, Some((0, 1)));
     assert_eq!((s.left, s.right, s.case), (5, 5, Some(2)));
     assert_eq!((model.battery_max, model.case_battery_max), (5, 5));
-    assert_eq!((s.left_charging, s.right_charging), (0, 0));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
     assert_eq!(s.firmware_left.as_deref(), Ok("01.65"));
     assert_eq!(s.firmware_right.as_deref(), Ok("01.65"));
     assert_eq!(s.cycle, Some(0x37));
@@ -235,4 +248,47 @@ fn the_sport_x20_state() {
     assert_eq!((s.ldac, s.dual_enabled), (None, Some(1)));
     assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
     assert_eq!(s.volume_limit, None);
+}
+
+// derived-upstream: OpenSCQ30 a3388/packets/inbound/state_update.rs:78-99, b9d2bab; derived-private: PN-SC-1. The C50i is
+// the one model here whose UUID has `d` before its code; `b` there is another model.
+#[test]
+fn the_c50i_is_recognised_by_its_own_digit() {
+    assert_eq!(
+        model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7b_1101).map(|m| m.name),
+        None
+    );
+    assert_eq!(
+        model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7d_3947).map(|m| m.name),
+        None
+    );
+    // no source gives these their own UUID, so they are not guessed (docs/soundcore-id-audit.md)
+    for code in [0x1202, 0x1301] {
+        for series in [0xb_0000, 0xd_0000] {
+            let vendor = 0x0cf1_2d31_fac3_4553_bd80_d683_2e70_0000 | series | code;
+            assert_eq!(model_of(vendor), None, "{vendor:x}");
+        }
+    }
+}
+
+// observed, second hand: captures/a3388_01.49.txt and a3388_01.49_out_of_case.txt. OpenSCQ30 a3388.rs:232-236 and
+// :263-276 assert 10/10, 8/10, the firmware and that 0xff is no case level; the rest are the users' bytes in
+// the order of a3388/packets/inbound/state_update.rs:78-99, b9d2bab.
+#[test]
+fn the_aeroclip_states() {
+    let model = earbuds(0xb_3388);
+    let s = state(model, A3388);
+    assert_eq!(s.earbud_link, Some((0, 1)));
+    assert_eq!((s.left, s.right, s.case), (9, 9, Some(5)));
+    assert_eq!((model.battery_offset, model.battery_max), (1, 10));
+    assert_eq!((s.left_charging, s.right_charging), (None, None));
+    assert_eq!(s.firmware_left.as_deref(), Ok("01.49"));
+    assert_eq!(s.firmware_right.as_deref(), Ok("01.49"));
+    assert_eq!(s.flags, [(Flag::TouchTone, 1), (Flag::LowBatteryPrompt, 1)]);
+    assert_eq!(s.dual_enabled, Some(1));
+    assert_eq!((s.cycle, s.auto_power_off, s.ldac), (None, None, None));
+    let out = state(model, A3388_OUT);
+    assert_eq!(out.earbud_link, Some((1, 1)));
+    assert_eq!((out.left, out.right, out.case), (7, 7, Some(0xff)));
+    assert_eq!(model.layout.case_battery_none, Some(0xff));
 }

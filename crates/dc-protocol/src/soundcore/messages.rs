@@ -106,10 +106,10 @@ pub struct State {
     pub right: u8,
     /// Case battery level, raw.
     pub case: Option<u8>,
-    /// Left charging byte, raw (`1` is charging).
-    pub left_charging: u8,
+    /// Left charging byte, raw (`1` is charging). `None` when the state has none.
+    pub left_charging: Option<u8>,
     /// Right charging byte, raw.
-    pub right_charging: u8,
+    pub right_charging: Option<u8>,
     /// Left firmware version.
     pub firmware_left: Result<String, FieldError>,
     /// Right firmware version.
@@ -331,8 +331,8 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         left: at(l.battery)?,
         right: at(l.battery.saturating_add(1))?,
         case: opt(l.case_battery)?,
-        left_charging: at(l.battery.saturating_add(2))?,
-        right_charging: at(l.battery.saturating_add(3))?,
+        left_charging: opt(l.charging)?,
+        right_charging: opt(l.charging.map(|offset| offset.saturating_add(1)))?,
         firmware_left: text_field(body, l.firmware_left),
         firmware_right: text_field(body, l.firmware_right),
         dual_enabled: opt(l.dual_enabled)?,

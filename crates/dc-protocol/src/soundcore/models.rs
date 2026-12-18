@@ -113,6 +113,14 @@ pub enum SoundcoreModelId {
     LifeNote3,
     /// Soundcore Life P3 (A3939).
     LifeP3,
+    /// Soundcore `AeroClip` (A3388).
+    AeroClip,
+    /// Soundcore C30i (A3330).
+    C30i,
+    /// Soundcore V20i (A3876).
+    V20i,
+    /// Soundcore C50i (D1101).
+    C50i,
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
@@ -198,10 +206,14 @@ pub struct StateLayout {
     /// The link bytes: the host earbud (0 left, 1 right), then whether the other earbud is connected
     /// to it. `None` for a model whose row does not read them yet.
     pub earbud_link: Option<usize>,
-    /// Left and right battery levels; charging flags follow (`batteryOffset`).
+    /// Left and right battery levels (`batteryOffset`).
     pub battery: usize,
+    /// Left and right charging bytes. `None` for a model whose state has none.
+    pub charging: Option<usize>,
     /// The case battery level (`caseBatteryOffset`).
     pub case_battery: Option<usize>,
+    /// The case level that means "not available", for a model known to send one.
+    pub case_battery_none: Option<u8>,
     /// The 7-byte sound modes block of the Liberty 4 NC (`soundModesOffset`).
     pub sound_modes: Option<usize>,
     /// Left firmware string, offset and length (`firmware.version`).
@@ -363,7 +375,9 @@ const LAYOUT: StateLayout = StateLayout {
     marker: None,
     earbud_link: None,
     battery: 2,
+    charging: Some(4),
     case_battery: Some(139),
+    case_battery_none: None,
     sound_modes: Some(126),
     firmware_left: (6, 5),
     firmware_right: (11, 5),
@@ -439,7 +453,7 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 16] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 20] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -496,6 +510,10 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 16] = [
     rows::LIBERTY_4_PRO,
     rows::LIFE_NOTE_3,
     rows::LIFE_P3,
+    rows::AEROCLIP,
+    rows::C30I,
+    rows::V20I,
+    rows::C50I,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.

@@ -86,7 +86,7 @@ fn the_space_a40_state() {
     let s = state(space_a40(), A3936);
     assert_eq!(s.earbud_link, Some((1, 1)));
     assert_eq!((s.left, s.right), (5, 5));
-    assert_eq!((s.left_charging, s.right_charging), (1, 1));
+    assert_eq!((s.left_charging, s.right_charging), (Some(1), Some(1)));
     assert_eq!(s.firmware_left.as_deref(), Ok("05.33"));
     assert_eq!(s.firmware_right.as_deref(), Ok("05.33"));
     assert_eq!(s.cycle, Some(7));
@@ -107,7 +107,7 @@ fn the_liberty_3_pro_state() {
     let s = state(liberty_3_pro(), A3952);
     assert_eq!(s.earbud_link, Some((1, 1)));
     assert_eq!((s.left, s.right, s.case), (4, 4, Some(4)));
-    assert_eq!((s.left_charging, s.right_charging), (0, 0));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
     assert_eq!(s.firmware_left.as_deref(), Ok("04.96"));
     assert_eq!(s.firmware_right.as_deref(), Ok("04.96"));
     assert_eq!(s.cycle, Some(3));
@@ -132,7 +132,7 @@ fn the_p40i_state() {
     let s = state(p40i(), A3955);
     assert_eq!(s.earbud_link, Some((0, 1)));
     assert_eq!((s.left, s.right, s.case), (5, 5, Some(3)));
-    assert_eq!((s.left_charging, s.right_charging), (0, 1));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(1)));
     assert_eq!(s.firmware_left.as_deref(), Ok("01.61"));
     assert_eq!(s.firmware_right.as_deref(), Ok("01.61"));
     assert_eq!(s.cycle, Some(0x35));

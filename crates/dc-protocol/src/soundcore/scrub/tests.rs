@@ -193,3 +193,26 @@ fn a_recorded_command_we_never_send_is_masked() {
     assert!(!contains(&out.bytes, &OWN));
     assert_eq!(out.bytes.len(), raw.len());
 }
+
+// our rule D7: the serial number of the AeroClip starts two bytes earlier than in the other states, as its
+// state has no charging bytes. observed, second hand: captures/a3388_01.49.txt (the serial number is fictional).
+#[test]
+fn the_serial_of_a_shorter_head_is_masked() {
+    let capture = include_str!("../captures/a3388_01.49.txt");
+    let body = hex(capture
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap());
+    let frame = Frame {
+        command: 0x0101,
+        body: body.clone(),
+    };
+    let out = scrubber().push(&encode(Direction::DeviceToHost, &frame).unwrap());
+    let got = decode_frame(Direction::DeviceToHost, &out.bytes)
+        .unwrap()
+        .body;
+    assert!(contains(&body, b"3388FICTION00001"));
+    assert_eq!(got.get(14..30), Some(&[b'*'; 16][..]));
+    assert_eq!(got.get(..14), body.get(..14));
+    assert_eq!(got.get(30..), body.get(30..));
+}

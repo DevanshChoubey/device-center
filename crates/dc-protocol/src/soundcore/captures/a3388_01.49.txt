@@ -1,0 +1,10 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore AeroClip (A3388)
+# firmware: 01.49
+# os: not stated
+# date: not stated (OpenSCQ30 issue 349)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3388.rs#L220-L225, read 2026-12-18
+# What this is: a state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+# Changed: the serial number is fictional; bytes 30 to 34 (meaning not known; they change between reads) are 00.
+< 0101 00 01 09 09 30 31 2e 34 39 30 31 2e 34 39 33 33 38 38 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 05 07 06 06 02 03 0f 0f 31 00 01 01 01 01 01 00 00 78 78 78 78 78 78 78 78 78 78 01 00 00 ff

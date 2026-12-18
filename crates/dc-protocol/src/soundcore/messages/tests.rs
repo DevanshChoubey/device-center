@@ -55,7 +55,7 @@ fn button(press: Press, side: Side) -> Button {
 fn liberty_state_decodes() {
     let s = state();
     assert_eq!((s.left, s.right, s.case), (4, 3, Some(5)));
-    assert_eq!((s.left_charging, s.right_charging), (0, 1));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(1)));
     assert_eq!(s.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(s.firmware_right.as_deref(), Ok("08.60"));
     assert_eq!(s.dual_enabled, Some(1));

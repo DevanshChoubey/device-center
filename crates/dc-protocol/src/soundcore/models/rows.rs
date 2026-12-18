@@ -16,12 +16,14 @@
 
 mod liberty;
 mod life;
+mod open_ear;
 mod p_series;
 mod space;
 mod sport;
 
 pub(super) use liberty::{LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5};
 pub(super) use life::{LIFE_NOTE_3, LIFE_NOTE_3S, LIFE_P2_MINI, LIFE_P3};
+pub(super) use open_ear::{AEROCLIP, C30I, C50I, V20I};
 pub(super) use p_series::{A20I, P20I, P30I, P40I};
 pub(super) use space::SPACE_A40;
 pub(super) use sport::SPORT_X20;
@@ -59,7 +61,9 @@ const HEAD: StateLayout = StateLayout {
     marker: None,
     earbud_link: Some(0),
     battery: 2,
+    charging: Some(4),
     case_battery: None,
+    case_battery_none: None,
     sound_modes: None,
     firmware_left: (6, 5),
     firmware_right: (11, 5),

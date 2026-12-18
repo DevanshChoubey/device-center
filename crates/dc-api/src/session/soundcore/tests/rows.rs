@@ -490,3 +490,37 @@ fn a_battery_without_a_known_scale_is_not_shown() {
         Some(&Reading::Error(ReadError::NotReported))
     );
 }
+
+const AEROCLIP: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3388_01.49.txt");
+const AEROCLIP_OUT: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3388_01.49_out_of_case.txt");
+
+// observed, second hand: dc-protocol captures/a3388_01.49.txt and a3388_01.49_out_of_case.txt. The state has no
+// charging bytes, so charging is not known (our rule A1). derived-upstream: a case level of 0xff is "not
+// available" (OpenSCQ30 a3388.rs:239-242, b9d2bab).
+#[test]
+fn an_aeroclip_does_not_say_if_it_charges() {
+    let model = row([0x33, 0x88]);
+    let at = snapshot_at(1);
+    let s = applied_body(model, capture_body(AEROCLIP));
+    for (part, percent) in [(Part::Left, 100), (Part::Right, 100), (Part::Case, 60)] {
+        assert_eq!(
+            part_battery(&s, part),
+            Some(&Reading::Value {
+                value: battery(percent, None),
+                freshness: at
+            }),
+            "{part:?}"
+        );
+    }
+    let out = applied_body(model, capture_body(AEROCLIP_OUT));
+    assert_eq!(level(part_battery(&out, Part::Left)), Some(80));
+    assert_eq!(level(part_battery(&out, Part::Right)), Some(80));
+    assert_eq!(
+        part_battery(&out, Part::Case),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+    let r = out.soundcore.as_ref().unwrap();
+    assert_eq!(r.multipoint.value(), Some(&true));
+}

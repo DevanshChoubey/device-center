@@ -9,7 +9,8 @@
 //!   step; above the model's maximum it is `Error(InvalidValue)`. A level is shown as its share of
 //!   the model's steps (upstream: 5 steps of 20 percent), or not at all when the scale is not known.
 //! - Charging comes from the two bytes after the earbud levels: 1 charging, 0 not charging,
-//!   anything else unknown. The case has no charging byte, so it is unknown.
+//!   anything else unknown, as when the state has none. The case has no charging byte, so it is
+//!   unknown.
 //! - A flag byte other than 0 or 1 is `Error(InvalidValue)`, never read as on or off.
 //! - A reply that does not decode is a typed `InvalidValue`, never "not read yet".
 //! - A state of another length than the ported layout is `Unsupported` with the length.
@@ -229,22 +230,26 @@ fn plain_switch(raw: u8, what: &'static str, freshness: Freshness) -> Reading<bo
     }
 }
 
-/// Applies a decoded state. A value the model's layout does not have keeps the reading the
-/// model's table gave it (`Unsupported`).
-pub(super) fn apply_state(
-    s: &mut DeviceSnapshot,
+/// The battery of each part the model has: an earbud that is not there, and a level with no known
+/// scale, say so.
+fn batteries(
     model: &SoundcoreModel,
     state: &State,
     freshness: Freshness,
-) {
+) -> Vec<PartReading<Battery>> {
     let (left, right) = state.earbuds();
     let scale = |max| (model.battery_offset, max);
-    let earbud = |part, presence, level, charge| PartReading {
+    let earbud = |part, presence, level, charge: Option<u8>| PartReading {
         part,
         reading: match presence {
             EarbudPresence::Present => match battery_gap(model, part) {
                 Some(reason) => gap_of(reason),
-                None => battery(level, scale(model.battery_max), charging(charge), freshness),
+                None => battery(
+                    level,
+                    scale(model.battery_max),
+                    charge.and_then(charging),
+                    freshness,
+                ),
             },
             EarbudPresence::NotConnected => Reading::Error(ReadError::NotReported),
             EarbudPresence::Unknown { what, raw } => invalid(what, raw),
@@ -255,6 +260,9 @@ pub(super) fn apply_state(
         earbud(Part::Right, right, state.right, state.right_charging),
     ];
     let case = match state.case {
+        Some(case) if model.layout.case_battery_none == Some(case) => {
+            Some(Reading::Error(ReadError::NotReported))
+        }
         Some(case) => Some(battery(
             case,
             scale(model.case_battery_max),
@@ -267,7 +275,18 @@ pub(super) fn apply_state(
         part: Part::Case,
         reading,
     }));
-    s.battery = parts;
+    parts
+}
+
+/// Applies a decoded state. A value the model's layout does not have keeps the reading the
+/// model's table gave it (`Unsupported`).
+pub(super) fn apply_state(
+    s: &mut DeviceSnapshot,
+    model: &SoundcoreModel,
+    state: &State,
+    freshness: Freshness,
+) {
+    s.battery = batteries(model, state, freshness);
     s.firmware = earbuds_firmware(state, freshness);
     if let Some(modes) = &state.sound_modes {
         apply_sound_modes(s, modes, freshness);
