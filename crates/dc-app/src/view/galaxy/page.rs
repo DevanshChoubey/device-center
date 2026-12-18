@@ -475,7 +475,9 @@ fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AmbView 
     let enabled = can_change_field(s, Field::Amb, &g.ambient_level, writes);
     match cell(&g.ambient_level) {
         Cell::Value(value) if value <= AMBIENT_TOP => AmbView::Slider { value, enabled },
-        Cell::Value(value) => AmbView::Missing(out_of_range(u32::from(value))),
+        // A level above the slider's top is a real one: dc-protocol reads a level above the model's
+        // own highest as out of range. The slider cannot show it, so the row says it.
+        Cell::Value(value) => AmbView::Missing(format!("Level {value}")),
         Cell::Unrecognised(n) => AmbView::Missing(unrecognised(n)),
         Cell::OutOfRange(n) => AmbView::Missing(out_of_range(n)),
         Cell::Missing(why) => AmbView::Missing(why.to_owned()),
@@ -792,7 +794,7 @@ pub fn gs_banner(
 /// 4.1) has no bolt and no "charging"; one that does (dc-api: its capability table) shows the
 /// bolt and the note every other brand's battery shows, only for a current value (`batteries`).
 fn hero_batteries(s: &DeviceSnapshot, st: GalaxyStatus) -> Vec<BatteryView> {
-    let copy = status_copy(s, st);
+    let copy = status_copy(st);
     let reports_charging = dc_api::galaxy_reports_charging(s);
     batteries(s)
         .into_iter()
@@ -890,7 +892,7 @@ pub fn page(
     let g = s.galaxy.as_ref()?;
     let st = status(s)?;
     let link = hero_link(s, g);
-    let fresh = match status_copy(s, st).and_then(|c| c.fresh_text) {
+    let fresh = match status_copy(st).and_then(|c| c.fresh_text) {
         Some(text) => FreshLine {
             kind: FreshKind::Plain,
             text: text.to_owned(),

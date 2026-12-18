@@ -55,7 +55,7 @@ pub fn mode_line(s: &DeviceSnapshot) -> String {
     let Some(st) = status(s) else {
         return String::new();
     };
-    if let Some(copy) = status_copy(s, st) {
+    if let Some(copy) = status_copy(st) {
         return copy.nav_note.to_owned();
     }
     let Some(g) = s.galaxy.as_ref() else {
@@ -108,7 +108,7 @@ pub fn undimmed(s: &DeviceSnapshot) -> bool {
 /// The batteries of a card with the part note of the state in place of the reason of a part that
 /// has no value (mock :980-983, spec §3), when the state replaces the settings.
 pub fn card_batteries(s: &DeviceSnapshot, mut parts: Vec<BatteryView>) -> Vec<BatteryView> {
-    if let Some(copy) = status(s).and_then(|st| status_copy(s, st)) {
+    if let Some(copy) = status(s).and_then(status_copy) {
         for part in parts.iter_mut().filter(|p| p.percent.is_none()) {
             part.note = Some(copy.part_note.to_owned());
         }
@@ -119,7 +119,7 @@ pub fn card_batteries(s: &DeviceSnapshot, mut parts: Vec<BatteryView>) -> Vec<Ba
 /// The short freshness line of a card in a state that replaces the settings (mock :980-983).
 pub fn card_fresh_text(s: &DeviceSnapshot) -> Option<&'static str> {
     status(s)
-        .and_then(|st| status_copy(s, st))
+        .and_then(status_copy)
         .and_then(|copy| copy.fresh_short)
 }
 

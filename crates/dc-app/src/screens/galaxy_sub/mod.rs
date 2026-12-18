@@ -230,7 +230,7 @@ pub(crate) fn gs_about(
     let Some(st) = status(device).filter(|st| *st != GalaxyStatus::Ready) else {
         return false;
     };
-    let sub = about_firmware_sub(device, st);
+    let sub = about_firmware_sub(st);
     group_title(ui, "About", pal);
     group(ui, pal, |ui| {
         let model = model_label(device);

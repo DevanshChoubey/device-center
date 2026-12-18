@@ -30,7 +30,7 @@ use crate::theme::size::{
 use crate::theme::text::{self, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::sound::{
-    BALANCE_MAX, Balance, EQ_NOTE, Equalizer, balance, equalizer, retry_balance,
+    BALANCE_MAX, Balance, Equalizer, balance, eq_note, equalizer, retry_balance,
 };
 use crate::view::galaxy::{Field, can_change_field, field_of, write_line};
 use crate::view::time::{Now, clock_time};
@@ -150,7 +150,7 @@ pub fn show(
             }
         },
         (&eq_line, eq_can),
-        Some(EQ_NOTE),
+        Some(&eq_note(device)),
     );
 
     let mut released = None;

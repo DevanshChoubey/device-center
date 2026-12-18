@@ -234,3 +234,32 @@ fn charging_is_shown_only_for_a_model_that_reports_it() {
     );
     assert!(shown("Galaxy Buds2"), "the Buds2 does");
 }
+
+// dc-protocol `GalaxyCaps::ambient_volume_max` of the original Buds is 4 (BudsLink
+// `GalaxyBuds.js` `ambientVolumeMax`, c7d169b); the mock's slider stops at 3.
+#[test]
+fn a_level_above_the_slider_is_told_and_the_equalizer_note_names_the_model() {
+    let rig = base();
+    let mut device = of_model(&rig, "Galaxy Buds");
+    let galaxy = device.galaxy.as_mut().expect("a Galaxy device");
+    galaxy.noise_control = Reading::Value {
+        value: dc_core::WriteState::Confirmed(dc_api::NoiseControl::Ambient),
+        freshness: Freshness::Live {
+            received_at: rig.now(),
+        },
+    };
+    galaxy.ambient_level = Reading::Value {
+        value: dc_core::WriteState::Confirmed(4),
+        freshness: Freshness::Live {
+            received_at: rig.now(),
+        },
+    };
+    let p = page(&device, &Writes::new(), &now_of(&rig), None).expect("a Galaxy page");
+    let text = format!("{:?}", p.mode.expect("the Listening mode group"));
+    assert!(text.contains("Level 4"), "{text}");
+    assert!(!text.contains("Out of range"), "{text}");
+    assert_eq!(
+        dc_app::view::galaxy::sound::eq_note(&device),
+        "Galaxy Buds has presets only. There are no band sliders."
+    );
+}

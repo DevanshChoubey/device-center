@@ -536,7 +536,7 @@ fn galaxy_unread_banner_and_about() {
     );
     assert_eq!(banner.actions, [BannerAction::Connect]);
     assert_eq!(
-        about_firmware_sub(&device, GalaxyStatus::Unread).as_deref(),
+        about_firmware_sub(GalaxyStatus::Unread).as_deref(),
         Some("Not read yet")
     );
     assert!(p.mode.is_none() && p.more.is_empty() && p.footnote.is_none());

@@ -172,9 +172,9 @@ impl GalaxyRefusal {
             Self::NotOnModel { model, feature } => {
                 format!("{} is not available on {model}.", capital(feature))
             }
-            Self::NotSupportedYet { model } => format!(
-                "Device Center does not change this setting on {model} yet: the sources do not agree on how."
-            ),
+            Self::NotSupportedYet { model } => {
+                format!("Device Center cannot change this setting on {model} yet.")
+            }
             Self::EqualizerOff => format!("{}.", capital(GALAXY_EQ_OFF)),
             Self::NoSuchValue { what } => format!("This model does not list that {what}."),
         }

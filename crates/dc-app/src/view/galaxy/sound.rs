@@ -21,8 +21,11 @@ pub const PRESETS: [GalaxyEq; 6] = [
     GalaxyEq::TrebleBoost,
 ];
 
-/// The footnote under the equalizer group (mock :1082).
-pub const EQ_NOTE: &str = "Galaxy Buds Pro has presets only. There are no band sliders.";
+/// The footnote under the equalizer group (mock :1082), with the name of the device's model.
+pub fn eq_note(s: &DeviceSnapshot) -> String {
+    let model = s.model.unwrap_or("This model");
+    format!("{model} has presets only. There are no band sliders.")
+}
 
 /// The line under the presets while equalizer changes are off (the reason the API gives, as a
 /// sentence). The presets stay as a read-only reading of what the device reports; a click does

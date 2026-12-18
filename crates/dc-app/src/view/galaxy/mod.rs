@@ -153,7 +153,7 @@ pub struct StatusCopy {
 /// The copy of a state, or `None` for [`GalaxyStatus::Ready`].
 ///
 /// For [`GalaxyStatus::Unread`] the mock's freshness texts are empty, so there is none to draw.
-pub fn status_copy(_s: &DeviceSnapshot, st: GalaxyStatus) -> Option<StatusCopy> {
+pub fn status_copy(st: GalaxyStatus) -> Option<StatusCopy> {
     match st {
         GalaxyStatus::Ready => None,
         GalaxyStatus::Busy => Some(StatusCopy {
@@ -179,7 +179,7 @@ pub fn status_copy(_s: &DeviceSnapshot, st: GalaxyStatus) -> Option<StatusCopy> 
 
 /// The line under the Firmware row of the About group of a state that replaces the settings
 /// (mock :1042). The value is "—" in each of them. `None` for [`GalaxyStatus::Ready`].
-pub fn about_firmware_sub(_s: &DeviceSnapshot, st: GalaxyStatus) -> Option<String> {
+pub fn about_firmware_sub(st: GalaxyStatus) -> Option<String> {
     match st {
         GalaxyStatus::Ready => None,
         GalaxyStatus::Busy => Some("Another app has the control channel".to_owned()),
