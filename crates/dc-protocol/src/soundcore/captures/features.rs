@@ -8,7 +8,7 @@ use super::super::messages::{
     AmbientMode, ButtonFormat, Gesture, GestureAction, Message, NcMode, SoundModes, TransportMode,
     decode,
 };
-use super::super::models::{Button, Feature, SoundcoreModel};
+use super::super::models::{Button, Feature, SOUNDCORE_MODELS, SoundcoreModel};
 use super::states::{model_of, state};
 
 /// A capture, with the last five hex digits of the vendor UUID of its model.
@@ -117,11 +117,15 @@ fn heard_wind_is_not_sent_back() {
     assert_eq!(block.encode().unwrap(), [2, 0, 0, 0, 1, 0xfc]);
 }
 
-// our rules A1 and H2: a state is read only when its serial number starts with the code of the row. Every capture is read as it is. The
+// our rules A1 and H2: a state is read only when its serial number starts with the code of the row. Each capture is read as it is. The
 // Liberty 4 NC keeps the behaviour it was released with, and the state of the Liberty 2 Pro has no serial number (a3909.rs, b9d2bab).
 #[test]
 fn a_state_that_names_another_model_is_not_read() {
-    for (suffix, text) in CAPTURES {
+    let unchecked = [
+        (0xb_3947, include_str!("liberty_4_nc_08.61.txt")),
+        (0xb_3909, include_str!("a3909_01.28.txt")),
+    ];
+    for (suffix, text) in CAPTURES.into_iter().chain(unchecked) {
         let model = row(suffix);
         let mut frame = super::states::state_frame(text);
         assert!(matches!(decode(&frame, model), Ok(Message::State(_))));
@@ -130,9 +134,36 @@ fn a_state_that_names_another_model_is_not_read() {
             frame.body[at..at + 4].copy_from_slice(b"9999");
         }
         let read = matches!(decode(&frame, model), Ok(Message::State(_)));
-        let unchecked = ["Liberty 4 NC", "Liberty 2 Pro"].contains(&model.name);
-        assert_eq!(read, unchecked, "{}", model.name);
+        let kept = unchecked.iter().any(|(code, _)| *code == suffix);
+        assert_eq!(read, kept, "{}", model.name);
     }
+}
+
+// The codes are those of the captures above (docs/soundcore-id-audit.md, "Not settled"): each row has a place for the serial number, or
+// its state could never be read.
+#[test]
+fn twelve_models_must_be_named_by_their_state() {
+    let mut checked: Vec<_> = SOUNDCORE_MODELS
+        .iter()
+        .filter(|m| m.layout.body_len > 0 && m.layout.code_in_serial)
+        .map(|m| (m.code, m.layout.serial.is_some()))
+        .collect();
+    checked.sort_unstable();
+    let codes = [
+        [0x14, 0x02],
+        [0x30, 0x04],
+        [0x30, 0x28],
+        [0x30, 0x62],
+        [0x33, 0x88],
+        [0x39, 0x36],
+        [0x39, 0x52],
+        [0x39, 0x53],
+        [0x39, 0x55],
+        [0x39, 0x57],
+        [0x39, 0x59],
+        [0x39, 0x68],
+    ];
+    assert_eq!(checked, codes.map(|code| (code, true)));
 }
 
 // our rule A1: a byte this app does not change goes back as the device reported it. derived-upstream: bit 0 is the setting and bit 1 says
