@@ -170,6 +170,30 @@ fn a_model_without_an_entry_is_refused_every_id() {
     assert_eq!(read_only(liberty), None);
 }
 
+// Rules A1 and H1: a row without an entry gives a reason, so a new row is silent and says so without
+// being put on another list. A model that is turned off keeps its own reason.
+#[test]
+fn a_model_that_is_sent_nothing_says_why() {
+    for model in &SOUNDCORE_MODELS {
+        let listed = MODEL_SENDS.iter().any(|m| m.model == model.id);
+        assert_eq!(nothing_sent(model).is_none(), listed, "{}", model.name);
+        assert!(listed || Request::GetState.frame(model).is_err());
+    }
+    let pro = SOUNDCORE_MODELS.get(1).unwrap();
+    assert_eq!(nothing_sent(pro), model_off(pro));
+    let new = SoundcoreModel {
+        id: SoundcoreModelId::A20i,
+        ..*SOUNDCORE_MODELS.first().unwrap()
+    };
+    assert_eq!(
+        nothing_sent(&new),
+        Some(
+            "no published recording shows how this model answers, so this app sends it nothing \
+             and reads nothing from it"
+        )
+    );
+}
+
 // Rule H6: the silence check asks for the host list, so it runs only on a model listed for it.
 #[test]
 fn a_silence_check_needs_the_host_list() {

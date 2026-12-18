@@ -10,6 +10,7 @@ use super::messages::{
 };
 use super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 
+mod earbuds;
 mod states;
 
 const CAPTURE: &str = include_str!("captures/liberty_4_nc_08.61.txt");

@@ -10,7 +10,7 @@
 //! This module is the only place a front end imports Soundcore types from (`dc_api::soundcore`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::guard::{Refusal, model_off};
+use dc_protocol::soundcore::guard::{Refusal, nothing_sent};
 use dc_protocol::soundcore::messages::{MessageError, Request};
 use dc_protocol::soundcore::models::{Feature, SoundcoreModel};
 
@@ -149,9 +149,20 @@ fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
     }
 }
 
-/// A reading with no value: `why`, or the reason nothing is sent to a model that is turned off.
+/// A Soundcore reading the model's row does not have. The row of a model that is sent nothing is not
+/// checked, so it does not say what the model lacks: the reading gives that reason instead (rule A1).
+fn lacks<T>(model: &SoundcoreModel) -> Reading<T> {
+    match nothing_sent(model) {
+        Some(reason) => Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+        None => unsupported(model),
+    }
+}
+
+/// A reading with no value: `why`, or the reason nothing is sent to the model.
 fn blank<T>(model: &SoundcoreModel, why: &ReadError) -> Reading<T> {
-    match model_off(model) {
+    match nothing_sent(model) {
         Some(reason) => Reading::Unsupported {
             reason: reason.to_owned(),
         },
@@ -173,7 +184,7 @@ fn field<T>(
         Some(reason) => Reading::Unsupported {
             reason: reason.to_owned(),
         },
-        None => unsupported(model),
+        None => lacks(model),
     }
 }
 
@@ -216,15 +227,15 @@ impl SoundcoreReadings {
             ldac: if model.ldac {
                 blank(model, why)
             } else {
-                unsupported(model)
+                lacks(model)
             },
             multipoint: if model.dual_connection {
                 blank(model, why)
             } else {
-                unsupported(model)
+                lacks(model)
             },
             hosts: if !model.dual_connection {
-                unsupported(model)
+                lacks(model)
             } else if let Some(reason) = hosts_off(model) {
                 Reading::Unsupported {
                     reason: reason.to_owned(),

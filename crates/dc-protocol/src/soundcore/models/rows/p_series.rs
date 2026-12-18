@@ -1,10 +1,10 @@
 // derived-upstream (facts only, no code): OpenSCQ30, see ../rows.rs for the commit and the files.
 
-//! The P series.
+//! The P series, with the A and R models that share its code or its protocol.
 
-use super::{EQUALIZER, GESTURES, HEAD, SOUND_MODES, flag};
+use super::{EQUALIZER, GESTURES, HEAD, SINGLE_DOUBLE_TRIPLE_LONG, SOUND_MODES, flag, recognised};
 use crate::soundcore::models::{
-    Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, button,
+    Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
 
 /// P40i.
@@ -34,18 +34,62 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     eq_range_db: None,
     ldac: false,
     dual_connection: true,
-    button_order: &[
-        button(Press::Single, Side::Left),
-        button(Press::Single, Side::Right),
-        button(Press::Double, Side::Left),
-        button(Press::Double, Side::Right),
-        button(Press::Triple, Side::Left),
-        button(Press::Triple, Side::Right),
-        button(Press::Long, Side::Left),
-        button(Press::Long, Side::Right),
-    ],
+    button_order: SINGLE_DOUBLE_TRIPLE_LONG,
     unported: &[SOUND_MODES, EQUALIZER, GESTURES],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
 };
+
+/// P30i and R50i NC. The state has no case level. `OpenSCQ30` also reads gaming mode (byte 78), from
+/// firmware 01.60 on; a row cannot say that yet, so it is left out.
+pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::P30i,
+    name: "P30i / R50i NC",
+    upstream_name: "Soundcore P30i / R50i NC",
+    series: Series::A,
+    code: [0x39, 0x59],
+    battery_max: 10,
+    // not used: the layout has no case battery
+    case_battery_max: 10,
+    layout: StateLayout {
+        body_len: 91,
+        dual_enabled: Some(73),
+        flags: &[
+            flag(Flag::TouchTone, 72, [0x01, 0x83]),
+            flag(Flag::SurroundSound, 74, [0x02, 0x86]),
+            flag(Flag::LowBatteryPrompt, 77, [0x10, 0x82]),
+        ],
+        auto_power_off: Some(75),
+        ambient_cycle: Some(63),
+        ..HEAD
+    },
+    auto_power_off_minutes: &[10, 20, 30, 60],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: true,
+    button_order: SINGLE_DOUBLE_TRIPLE_LONG,
+    unported: &[SOUND_MODES, EQUALIZER, GESTURES],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
+
+/// P20i, P25i and R50i.
+pub(in super::super) const P20I: SoundcoreModel = recognised(
+    SoundcoreModelId::P20i,
+    "P20i / P25i / R50i",
+    "Soundcore P20i / P25i / R50i",
+    Series::A,
+    [0x39, 0x49],
+);
+
+/// A20i.
+pub(in super::super) const A20I: SoundcoreModel = recognised(
+    SoundcoreModelId::A20i,
+    "A20i",
+    "Soundcore A20i",
+    Series::A,
+    [0x39, 0x48],
+);

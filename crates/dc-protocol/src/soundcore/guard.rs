@@ -166,6 +166,10 @@ pub fn check(id: u16) -> Result<(), Refusal> {
 const NOT_FOR_MODEL: &str =
     "no second source shows that this model takes this command, so this app does not send it";
 
+/// Why a model with no entry in [`MODEL_SENDS`] is sent nothing.
+const NOT_RECORDED: &str = "no published recording shows how this model answers, so this app sends \
+                            it nothing and reads nothing from it";
+
 fn sends(model: &SoundcoreModel) -> Option<Sends> {
     MODEL_SENDS
         .iter()
@@ -214,6 +218,13 @@ pub fn model_off(model: &SoundcoreModel) -> Option<&'static str> {
         .iter()
         .find(|o| o.model == model.id)
         .map(|o| o.reason)
+}
+
+/// Why nothing at all is sent to `model`, reads included: it is turned off, or [`MODEL_SENDS`] has no
+/// entry for it. A session with it would wait for an answer to a question that is never asked.
+#[must_use]
+pub fn nothing_sent(model: &SoundcoreModel) -> Option<&'static str> {
+    model_off(model).or_else(|| sends(model).is_none().then_some(NOT_RECORDED))
 }
 
 /// Why `preset` is not written, if it is not.

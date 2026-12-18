@@ -25,7 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Clock, DeviceId};
-use dc_protocol::soundcore::guard::model_off;
+use dc_protocol::soundcore::guard::nothing_sent;
 use dc_transport::{BtAddr, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -664,7 +664,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Galaxy(model, _) if !has_session(model) => Err(ApiError::NotSupported {
             reason: GALAXY_NOT_PORTED,
         }),
-        Kind::Soundcore(model, _) if let Some(reason) = model_off(model) => {
+        Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
         Kind::SonyV1 { .. }

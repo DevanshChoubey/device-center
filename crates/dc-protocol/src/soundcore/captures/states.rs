@@ -21,7 +21,7 @@ const A3952: &str = include_str!("a3952_04.96.txt");
 const A3955: &str = include_str!("a3955_01.61.txt");
 
 /// The model recognised from the serial port and this vendor UUID.
-fn model_of(vendor: u128) -> Option<&'static SoundcoreModel> {
+pub(super) fn model_of(vendor: u128) -> Option<&'static SoundcoreModel> {
     let uuids = [SPP_UUID, Uuid128(vendor.to_be_bytes())];
     let facts = DeviceFacts {
         uuids: &uuids,
@@ -51,11 +51,11 @@ fn new_models() -> [(&'static SoundcoreModel, &'static str); 3] {
     ]
 }
 
-fn state_frame(capture: &str) -> Frame {
+pub(super) fn state_frame(capture: &str) -> Frame {
     frames_of(capture, "<").remove(0)
 }
 
-fn state(model: &SoundcoreModel, capture: &str) -> State {
+pub(super) fn state(model: &SoundcoreModel, capture: &str) -> State {
     let Message::State(state) = decode(&state_frame(capture), model).unwrap() else {
         panic!("not a state");
     };

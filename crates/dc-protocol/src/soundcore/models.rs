@@ -91,6 +91,16 @@ pub enum SoundcoreModelId {
     P40i,
     /// Soundcore Liberty 3 Pro (A3952).
     Liberty3Pro,
+    /// Soundcore Life P2 Mini (A3944).
+    LifeP2Mini,
+    /// Soundcore Life Note 3S (A3945).
+    LifeNote3s,
+    /// Soundcore A20i (A3948).
+    A20i,
+    /// Soundcore P20i, P25i and R50i, which share a code (A3949).
+    P20i,
+    /// Soundcore P30i and R50i NC, which share a code (A3959).
+    P30i,
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
@@ -236,7 +246,8 @@ pub const TIMING: Timing = Timing {
 pub struct SoundcoreModel {
     /// Which model.
     pub id: SoundcoreModelId,
-    /// The model's name without the brand, as the app shows it.
+    /// The model's name without the brand, as the app shows it. Models that share a code cannot be told
+    /// apart, so their row names them all.
     pub name: &'static str,
     /// The full name upstream uses (`name`).
     pub upstream_name: &'static str,
@@ -406,7 +417,7 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 5] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 10] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -450,6 +461,11 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 5] = [
     rows::SPACE_A40,
     rows::P40I,
     rows::LIBERTY_3_PRO,
+    rows::P30I,
+    rows::LIFE_P2_MINI,
+    rows::LIFE_NOTE_3S,
+    rows::A20I,
+    rows::P20I,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.

@@ -7,18 +7,27 @@
 //! The rows read from `OpenSCQ30`'s model descriptions, one per model code, in one file per series.
 //!
 //! `OpenSCQ30` describes a state as a list of fields read one after the other; an offset here is the
-//! sum of the lengths before the field. Each row is checked against a state a user of that model
-//! posted (`soundcore/captures/`). A new row is sent nothing until `guard::MODEL_SENDS` lists it.
+//! sum of the lengths before the field. Each row with a layout is checked against a state of a real
+//! device (`soundcore/captures/`). A new row is sent nothing until `guard::MODEL_SENDS` lists it.
+//!
+//! A model with no published capture is only [`recognised`]: its row has a name and a UUID. Where
+//! `OpenSCQ30` looks for its values is in `docs/soundcore-id-audit.md`, and becomes a layout when a
+//! capture can check it.
 
 mod liberty;
+mod life;
 mod p_series;
 mod space;
 
 pub(super) use liberty::LIBERTY_3_PRO;
-pub(super) use p_series::P40I;
+pub(super) use life::{LIFE_NOTE_3S, LIFE_P2_MINI};
+pub(super) use p_series::{A20I, P20I, P30I, P40I};
 pub(super) use space::SPACE_A40;
 
-use super::{Button, Feature, Flag, FlagSlot, Press, Side, StateLayout, Unported, button};
+use super::{
+    Button, Feature, Flag, FlagSlot, Press, Series, Side, SoundcoreModel, SoundcoreModelId,
+    StateLayout, TIMING, Unported, button,
+};
 
 const SOUND_MODES: Unported = Unported {
     feature: Feature::SoundModes,
@@ -70,3 +79,49 @@ const SINGLE_DOUBLE_LONG: &[Button] = &[
     button(Press::Long, Side::Left),
     button(Press::Long, Side::Right),
 ];
+
+const SINGLE_DOUBLE_TRIPLE_LONG: &[Button] = &[
+    button(Press::Single, Side::Left),
+    button(Press::Single, Side::Right),
+    button(Press::Double, Side::Left),
+    button(Press::Double, Side::Right),
+    button(Press::Triple, Side::Left),
+    button(Press::Triple, Side::Right),
+    button(Press::Long, Side::Left),
+    button(Press::Long, Side::Right),
+];
+
+/// A model that is recognised and nothing more: no published capture checks a layout for it, so none
+/// is claimed. `guard::nothing_sent` gives the reason every reading shows.
+const fn recognised(
+    id: SoundcoreModelId,
+    name: &'static str,
+    upstream_name: &'static str,
+    series: Series,
+    code: [u8; 2],
+) -> SoundcoreModel {
+    SoundcoreModel {
+        id,
+        name,
+        upstream_name,
+        series,
+        code,
+        battery_max: 0,
+        case_battery_max: 0,
+        // no state has this length, so none is ever read
+        layout: StateLayout {
+            body_len: 0,
+            ..HEAD
+        },
+        auto_power_off_minutes: &[],
+        eq_bands: None,
+        eq_range_db: None,
+        ldac: false,
+        dual_connection: false,
+        button_order: &[],
+        unported: &[],
+        low_battery_firmware: None,
+        silence_check: false,
+        timing: TIMING,
+    }
+}

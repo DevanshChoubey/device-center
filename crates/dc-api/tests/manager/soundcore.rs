@@ -15,7 +15,8 @@ use dc_api::testing::{self, ReplayOptions};
 use dc_api::{ApiError, DeviceSnapshot, Setting, SettingsSupport};
 use dc_core::{Brand, DeviceClass, Freshness, LinkState, Part, Reading};
 use dc_protocol::model::SPP_UUID;
-use dc_protocol::soundcore::models::vendor_uuid;
+use dc_protocol::soundcore::guard::{model_off, nothing_sent};
+use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
 use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
 
 /// A paired Soundcore device advertising the serial port and the vendor UUID of `code`, with a
@@ -111,6 +112,57 @@ async fn the_liberty_5_pro_is_listed_with_its_reason_and_sent_nothing() {
     );
     // the fixture is empty, so any frame sent would be a mismatch
     assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// our rules A1 and H1: a model the wire guard lists nothing for is listed as connected, every reading gives
+// the reason, a setting is refused with it, and no link is opened. No reading says that the model
+// lacks something: nobody here knows.
+#[tokio::test(start_paused = true)]
+async fn a_model_without_a_guard_entry_is_listed_with_its_reason_and_sent_nothing() {
+    let silent = || {
+        SOUNDCORE_MODELS
+            .iter()
+            .filter(|m| model_off(m).is_none())
+            .filter_map(|m| nothing_sent(m).map(|reason| (m, reason)))
+    };
+    assert!(silent().count() > 0);
+    for (model, reason) in silent() {
+        let transport = transport(PairedDevice {
+            uuids: vec![SPP_UUID, model.vendor_uuid()],
+            ..soundcore_device([0, 0])
+        });
+        let mut h = start(transport.clone());
+        let s = h.first("listing", |_| true).await;
+        h.at(70_000).await;
+        assert_eq!(s.model, Some(model.name));
+        assert!(matches!(s.link, LinkState::Connected { .. }));
+        assert_eq!(s.settings, SettingsSupport::NotSupported);
+        assert!(s.battery.iter().all(|b| why(&b.reading) == Some(reason)));
+        assert_eq!(why(&s.firmware), Some(reason));
+        let r = s.soundcore.as_ref().expect("Soundcore readings");
+        // a row for a model with a capture already says what is not ported yet
+        if model.unported.is_empty() {
+            for text in [why(&r.ambient), why(&r.equalizer), why(&r.cycle)] {
+                assert_eq!(text, Some(reason), "{}", model.name);
+            }
+            let rest = [
+                why(&r.auto_power_off),
+                why(&r.volume_limit),
+                why(&r.ldac),
+                why(&r.multipoint),
+                why(&r.hosts),
+            ];
+            assert_eq!(rest, [Some(reason); 5], "{}", model.name);
+        }
+        let setting = Setting::Soundcore(SoundcoreSetting::Flag(Flag::TouchTone, true));
+        let ticket = h.manager().set(&s.id, setting);
+        assert_eq!(
+            answer(&ticket).await,
+            Err(ApiError::NotSupported { reason })
+        );
+        // the fixture is empty, so any frame sent would be a mismatch
+        assert_eq!(transport.mismatches(), Vec::<String>::new());
+    }
 }
 
 #[tokio::test(start_paused = true)]

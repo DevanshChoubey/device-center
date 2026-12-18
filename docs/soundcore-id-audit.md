@@ -144,6 +144,38 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 - **Touch controls.** The Space A40 and the Liberty 3 Pro have an "on" half-byte and an action for each
   connection state, the P40i one byte per touch. Read as a Liberty 4 NC, a touch that is off would show an action.
 
+### The other rows with a capture
+
+Read from OpenSCQ30's layout and checked against the capture named here, as above. None of them reads noise control,
+the equalizer or touch controls yet. The low battery prompt is never shown: no source says which firmware has it.
+
+| Model | State | Capture | Batteries | Read besides firmware, link bytes and auto power off |
+| :--- | :--- | :--- | :--- | :--- |
+| P30i / R50i NC (A3959) | 91 bytes | [firmware 01.64, issue 149](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3959.rs#L154-L160) | earbuds, 0 to 10; the state has no case level | touch tone, surround sound, dual connection, noise control cycle |
+<!-- rows end -->
+
+- **P30i / R50i NC.** OpenSCQ30 also reads gaming mode (byte 78, set with `0x0187`), but only from firmware 01.60 on.
+  The row cannot say that yet, so it is left out. The charging bytes are `0xff` in the capture, so charging is unknown.
+  PairFree has a recording of the vendor's app with a P30i (firmware 01.65, `data/soundcore/reports/A3959_01.65.txt`,
+  `46e760b`): the app asks `0x0101` and the state starts the same way.
+
+### Recognised, sent nothing
+
+OpenSCQ30 has these models, but no packet in its tests is marked as a recording of one. A packet its own code builds is
+not a second source. So they are recognised by UUID and nothing else: no link is opened, and every reading says that no
+published recording shows how the model answers. The state is where OpenSCQ30 looks for it; it is not in our table.
+
+| Model | OpenSCQ30 | State |
+| :--- | :--- | :--- |
+| Life P2 Mini (A3944) | [`a3944`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3944.rs) | 88 bytes |
+| Life Note 3S (A3945) | [`a3945`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3945.rs) | 72 bytes |
+| A20i (A3948) | [`a3948`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3948.rs) | 88 bytes |
+| P20i / P25i / R50i (A3949) | [`a3949`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3949.rs) | 88 bytes. Two packets are named after the vendor's app, not marked as recordings |
+<!-- recognised end -->
+
+**Shared codes.** The P20i, P25i and R50i have one code (A3949), and so have the P30i and R50i NC (A3959). The UUID
+cannot tell them apart, so the row and the app name them all.
+
 ## Off
 
 | What | Why |

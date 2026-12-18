@@ -15,7 +15,7 @@ use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model
 use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::sennheiser::models::is_sennheiser;
-use dc_protocol::soundcore::guard::{model_off, read_only};
+use dc_protocol::soundcore::guard::{nothing_sent, read_only};
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_protocol::xiaomi::models::is_xiaomi;
 use dc_transport::PairedDevice;
@@ -239,12 +239,12 @@ impl Kind {
 
     /// The session a supervisor runs for a device of this kind, or `None` when no session can
     /// run (not recognised, not identified yet, a Galaxy layout that is not ported, or a
-    /// Soundcore model that is turned off).
+    /// Soundcore model that is sent nothing).
     pub(super) fn session(self) -> Option<SessionKind> {
         Some(match self {
             Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => return None,
             Self::Galaxy(model, _) if !has_session(model) => return None,
-            Self::Soundcore(model, _) if model_off(model).is_some() => return None,
+            Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -490,7 +490,7 @@ fn soundcore_listed(
         DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
     s.brand = Some(Brand::Soundcore);
     soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
-    s.settings = if model_off(model).is_some() {
+    s.settings = if nothing_sent(model).is_some() {
         // Without a session nothing else follows the link.
         s.link = link;
         SettingsSupport::NotSupported

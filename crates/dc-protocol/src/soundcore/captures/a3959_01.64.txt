@@ -1,0 +1,10 @@
+# provenance: observed, second hand (from OpenSCQ30's tests, which name the issue; we did not read it)
+# model: Soundcore P30i / R50i NC (A3959)
+# firmware: 01.64
+# os: not stated
+# date: not stated (OpenSCQ30 issue 149)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3959.rs#L154-L160, read 2026-12-18
+# What this is: a state reply a user posted in that issue, as OpenSCQ30 keeps it in its tests:
+#   direction (< from the earbuds), command, body. No write to this model has been published.
+# Changed: the serial number is fictional.
+< 0101 01 01 05 06 ff ff 30 31 2e 36 34 30 31 2e 36 34 33 39 35 39 46 49 43 54 49 4f 4e 30 30 30 30 31 fe fe 65 78 a1 ab ab 98 90 b3 78 78 00 00 00 00 00 00 00 00 00 00 0a f1 f0 66 66 f2 f3 44 44 33 00 55 00 00 01 ff 01 31 01 01 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00
