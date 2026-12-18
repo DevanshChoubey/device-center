@@ -23,6 +23,14 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - OPPO Enco Buds: `dcx` changes its gestures (its owner's newer report names them), on a link whose
   capabilities list gesture changes. Its low latency and find my earbuds stay unsupported. Not
   checked on a real device.
+- `dcx` reads and changes the 12 other Galaxy Buds models, not only the Galaxy Buds Pro: batteries
+  (with the case and the charging flag where the model reports it), noise control (the original
+  Buds and the Buds+ have ambient sound on or off, the Buds Live noise cancelling on or off, and
+  `dcx` takes the one mode the model has), and the settings each model's status carries. A reading
+  the model does not have says so, and a change counts only when the earbuds confirm it. The
+  equalizer is read only; find, low latency and the touch lock of the pinch models are not
+  supported. Where the sources disagree about a setting on a model, the change is refused and nothing
+  is sent. The app shows these models' pages from the same readings. Not checked on a real device.
 
 ### Fixed
 

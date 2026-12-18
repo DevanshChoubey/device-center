@@ -19,7 +19,6 @@ use tracing::debug;
 
 use crate::ApiError;
 use crate::device_id::device_id;
-use crate::galaxy_snapshot::has_session;
 use crate::manager::{Shared, cancelled};
 
 /// The major device class of audio/video devices (bits 8 to 12 of the Class of Device).
@@ -47,13 +46,10 @@ pub struct Hint {
     pub support: Support,
 }
 
-/// What the app can do with a Galaxy model: a session exists only for the layouts that are decoded.
-pub(crate) fn galaxy_support(model: &dc_protocol::galaxy::models::GalaxyModel) -> Support {
-    if has_session(model) {
-        Support::InApp
-    } else {
-        Support::NotPorted
-    }
+/// What the app can do with a Galaxy model: every layout is decoded, so every model has a session,
+/// and the app has its Galaxy pages for it.
+pub(crate) fn galaxy_support() -> Support {
+    Support::InApp
 }
 
 /// What the app can do with a Sony model of this family: v2 is read and written by the command
@@ -68,14 +64,14 @@ pub(crate) fn sony_support(family: Family) -> Support {
 /// The model a device name points at, with what the app can do with it, or `None`.
 ///
 /// Support follows the model's family, not `SettingsSupport`: Sony v1 and a Galaxy model with a
-/// session are `InApp`, Sony v2 is `CliOnly`, other Galaxy models are `NotPorted`.
+/// session are `InApp` (every Galaxy model has one), Sony v2 is `CliOnly`.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<Hint> {
     match dc_protocol::hint::likely_model_by_name(name)? {
         NameMatch::Galaxy(model) => Some(Hint {
             model: model.name,
             brand: Brand::Samsung,
-            support: galaxy_support(model),
+            support: galaxy_support(),
         }),
         NameMatch::Nothing(model) => Some(Hint {
             model: model.name,

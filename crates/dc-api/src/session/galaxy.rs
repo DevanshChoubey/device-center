@@ -2,7 +2,12 @@
 // :142-218, postConnectInitialization :220-222, _sendManagerInfo :692-696), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The Galaxy Buds Pro session: init, reads, pushes, confirmed writes, stale on drop.
+//! The Galaxy Buds session, for every model: init, reads, pushes, confirmed writes, stale on drop.
+//!
+//! Every layout is decoded (`dc_protocol::galaxy::messages::decode`), so the session is the same
+//! for all 13 models; what differs is what the model's status carries (a field it does not carry
+//! is `Unsupported`, see `values`) and which form of noise control it has (the mode byte, ambient
+//! sound on/off, or noise cancelling on/off, see below). Not tested on hardware except the Buds Pro.
 //!
 //! Behaviour ported from upstream:
 //! - The one request at connect is the extended status, 0x61 with an empty payload
@@ -11,11 +16,16 @@
 //! - Not upstream: right after the manager info we ask once for the debug data, 0x26 with an
 //!   empty payload, whose reply carries the firmware version (`GalaxyBudsClient` and Budsy ask for
 //!   it on connect; see `dc_protocol::galaxy::guard::OTHER_SENT_IDS`). Its reply is a snapshot.
+//!   `Request::frame` refuses it for a model whose reply is not decoded (the first Buds and the
+//!   Buds3 and later, which do not answer it); it is then not sent, the manager info still is, and
+//!   the firmware stays "not reported" unless a 0x68 push brings it.
 //! - Pushes: 0x60 (battery and wear), 0x68 (firmware), 0x77 (noise control), 0x84 (ambient
 //!   level), 0x90 (touch lock), 0x92 (touch options), and a 0x61 nobody asked for.
-//! - 0x81 and 0x9B are handled upstream only for models without combined noise control
-//!   (`_processAmbientMode`, `_processNCOnOff`); the Pro has it and no such model is ported, so
-//!   they are decoded and ignored.
+//! - 0x81 and 0x9B are handled upstream only for models without the mode byte
+//!   (`_processAmbientMode`, `_processNCOnOff`): ambient sound on/off on the Buds and Buds+,
+//!   noise cancelling on/off on the Buds Live. There they set the mode reading (on is that mode, off
+//!   is Off) like a 0x77 does on the other models; on every other model they change nothing. A 0x77
+//!   on a model without the mode byte changes nothing either.
 //!
 //! Our deviations (rule A5 and friends), not upstream:
 //! - No silence check, unlike the other sessions (see `watchdog`): the Buds Pro never answer a 0x61
@@ -95,7 +105,8 @@ pub(crate) use self::values::{Stale, StaleKeepingWrites, visit_galaxy};
 
 use self::values::{
     NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
-    apply_status_update, apply_touch, apply_touch_lock, visit,
+    apply_status_update, apply_touch, apply_touch_lock, pushed_mode, revision_of, trusted_charging,
+    visit,
 };
 use self::write::{PendingWrite, keep_slot};
 use super::sony_v1::SessionEnd;
@@ -172,6 +183,9 @@ struct Session {
     status_count: u32,
     /// The manager info went out on this link.
     manager_info_sent: bool,
+    /// The revision of the last 0x61 of this link, `None` until one carried it. The 0x60 push has
+    /// no revision of its own, and its charging byte means something only from a revision.
+    revision: Option<u8>,
     /// An extended status arrived on this link at least once.
     initialised: bool,
     /// The write in flight, if any.
@@ -214,6 +228,7 @@ impl Session {
             short_ghosts: Vec::new(),
             status_count: 0,
             manager_info_sent: false,
+            revision: None,
             initialised: false,
             write: None,
             unacknowledged: None,
@@ -492,6 +507,7 @@ impl Session {
         }
         self.status_count = self.status_count.wrapping_add(1);
         self.initialised = true;
+        self.revision = revision_of(status);
         let model = self.model;
         let keep = self.left_alone(status, debt, old);
         if debt {
@@ -610,7 +626,7 @@ impl Session {
         let keep = self
             .pending_request()
             .filter(|_| self.holds_pushes() && is_held_push(&message));
-        if let Some(request) = pushed_setting(&message) {
+        if let Some(request) = pushed_setting(self.model, &message) {
             self.note_newer(request);
         }
         self.apply_message(message, keep.as_slice());
@@ -622,15 +638,20 @@ impl Session {
             received_at: self.clock.now(),
         };
         let model = self.model;
+        let pushed = pushed_mode(model, &message);
         match message {
             // Handled by `apply_status`.
             Message::ExtendedStatus(_) => {}
-            Message::Status(update) => self
-                .state
-                .send_modify(|s| apply_status_update(s, model, update, freshness)),
-            Message::NoiseControl(mode) => self.modify(keep, |s| {
+            Message::Status(update) => {
+                let update = trusted_charging(model, self.revision, update);
+                self.state
+                    .send_modify(|s| apply_status_update(s, model, update, freshness));
+            }
+            // The mode byte exists on some models only: a 0x77 from another is not read.
+            Message::NoiseControl(mode) if model.caps.noise_control => self.modify(keep, |s| {
                 apply_noise_control(s, model, mode, freshness);
             }),
+            Message::NoiseControl(_) => debug!("noise control push of a model without it ignored"),
             Message::AmbientLevel(level) => self.modify(keep, |s| {
                 apply_ambient_level(s, model, level, freshness);
             }),
@@ -648,9 +669,12 @@ impl Session {
                 };
                 self.state.send_modify(|s| apply_firmware(s, version, read));
             }
-            Message::AmbientOn(_) | Message::NoiseReduction(_) => {
-                debug!("on/off push of a model without combined noise control ignored");
-            }
+            Message::AmbientOn(_) | Message::NoiseReduction(_) => match pushed {
+                Some(mode) => self.modify(keep, |s| {
+                    apply_noise_control(s, model, mode, freshness);
+                }),
+                None => debug!("on/off push of a model with the mode byte ignored"),
+            },
             // Only the id is logged.
             Message::Ack { id, value } => {
                 let taken = self.acknowledge(id, &value, freshness);
@@ -700,23 +724,30 @@ fn is_held_push(message: &Message) -> bool {
     matches!(
         message,
         Message::NoiseControl(_)
+            | Message::AmbientOn(_)
+            | Message::NoiseReduction(_)
             | Message::AmbientLevel(_)
             | Message::TouchLock(_)
             | Message::Touch(_)
     )
 }
 
-/// The setting a push reports, as the request that writes it.
-fn pushed_setting(message: &Message) -> Option<Request> {
+/// The setting a push reports, as the request that writes it. An on/off push (0x81, 0x9B) reports
+/// the noise control mode only on a model whose noise control it is (see [`pushed_mode`]).
+fn pushed_setting(model: &GalaxyModel, message: &Message) -> Option<Request> {
     match message {
-        Message::NoiseControl(mode) => Some(Request::SetNoiseControl(*mode)),
+        Message::NoiseControl(mode) if model.caps.noise_control => {
+            Some(Request::SetNoiseControl(*mode))
+        }
+        Message::AmbientOn(_) | Message::NoiseReduction(_) => {
+            pushed_mode(model, message).map(Request::SetNoiseControl)
+        }
         Message::AmbientLevel(level) => Some(Request::SetAmbientLevel(*level)),
         Message::TouchLock(locked) => Some(Request::SetTouchLock(*locked)),
         Message::Touch(raw) => Some(Request::SetTouch(*raw)),
-        Message::ExtendedStatus(_)
+        Message::NoiseControl(_)
+        | Message::ExtendedStatus(_)
         | Message::Status(_)
-        | Message::AmbientOn(_)
-        | Message::NoiseReduction(_)
         | Message::Firmware(_)
         | Message::FirmwareRead(_)
         | Message::Ack { .. }

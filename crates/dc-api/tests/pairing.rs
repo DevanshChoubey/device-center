@@ -272,11 +272,12 @@ async fn rows_have_hints_and_paired_flag() {
             support,
         })
     };
-    // ruling 16 (support by family)
+    // ruling 16 (support by family); every Galaxy model has a session now, so the Buds2 is read
+    // and set like the Pro (it was `NotPorted` while only the Pro layout was decoded)
     assert_eq!(hint(BUDS), samsung("Galaxy Buds Pro", Support::InApp));
     assert_eq!(
         hint("Galaxy Buds2"),
-        samsung("Galaxy Buds2", Support::NotPorted)
+        samsung("Galaxy Buds2", Support::InApp)
     );
     assert_eq!(hint("WH-1000XM5"), sony("WH-1000XM5", Support::CliOnly));
     assert_eq!(hint("WH-1000XM4"), sony("WH-1000XM4", Support::InApp));
@@ -322,24 +323,18 @@ async fn hint_support_by_family() {
     for m in &GALAXY_MODELS {
         // derived-upstream: galaxyBudsDetector.js:82-112 has no name rule for the original
         // Galaxy Buds, which is found by its legacy UUID only (c7d169b). A name gives no hint.
-        let hint = if m.id == GalaxyModelId::Buds {
+        if m.id == GalaxyModelId::Buds {
             assert_eq!(likely_model_by_name(m.name), None);
-            None
         } else {
             let hint =
                 likely_model_by_name(m.name).unwrap_or_else(|| panic!("no hint for {}", m.name));
             assert_eq!(hint.model, m.name);
             assert_eq!(hint.brand, Brand::Samsung);
-            // ruling 16: only the Buds Pro has a session.
-            let want = if m.name == "Galaxy Buds Pro" {
-                Support::InApp
-            } else {
-                Support::NotPorted
-            };
-            assert_eq!(hint.support, want, "{}", m.name);
-            Some(hint)
-        };
-        // ... and a model hinted NotPorted is exactly one whose snapshot is NotSupported.
+            // ruling 16, changed when every layout was decoded: every Galaxy model has a session,
+            // so none is `NotPorted` (only the Buds Pro had one before).
+            assert_eq!(hint.support, Support::InApp, "{}", m.name);
+        }
+        // ... and every Galaxy model's snapshot says its settings are read and set by the CLI.
         let text = format!("# address: 02:00:00:00:00:01\n# model: {}\n", m.name);
         let transport = testing::recorded(&text, ReplayOptions::default()).unwrap();
         let mut h = start(transport);
@@ -349,12 +344,7 @@ async fn hint_support_by_family() {
         }
         let devices = h.manager.devices();
         let snapshot = devices.first().unwrap();
-        assert_eq!(
-            snapshot.settings == SettingsSupport::NotSupported,
-            hint.is_none_or(|h| h.support == Support::NotPorted),
-            "{}",
-            m.name
-        );
+        assert_eq!(snapshot.settings, SettingsSupport::CliOnly, "{}", m.name);
         drop(std::mem::replace(&mut h.manager, dead_manager()));
     }
     for m in &SONY_MODELS {

@@ -11,16 +11,23 @@
 //! - A byte outside the field's allowed values is `Error(InvalidValue)`, never clamped.
 //! - A bud at level 0, or a case at 0 or above 100, is `Error(NotReported)` (upstream treats
 //!   both as disconnected, `_processBattery`). A bud above 100 is `Error(InvalidValue)`.
-//! - Charging is unknown: the Pro has no charging state.
+//! - A field the model's status message does not carry (`Field::NotInLayout`) is `Unsupported`
+//!   with [`NOT_IN_LAYOUT`], which does not blame the firmware; it never replaces a value a push
+//!   delivered, and a write waiting on it is left to its own window.
+//! - Charging is what the message that carries the battery says (`Battery.charging`): a message
+//!   without a charging byte gives `None` (unknown), never `Some(false)`. The battery of a part is
+//!   replaced as a whole by each message, so a charging flag from an older message is never kept
+//!   beside a newer percentage (it would carry the newer time, rule A2).
 //! - A model without the feature keeps the `Unsupported` it started with.
 
 use dc_core::{
     Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState,
 };
 use dc_protocol::galaxy::messages::{
-    ExtendedStatus, Field, NoiseControl, StatusUpdate, TouchAndHold, Wear, WearState,
+    Charging, ExtendedStatus, Field, Message, NoiseControl, StatusUpdate, TouchAndHold, Wear,
+    WearState,
 };
-use dc_protocol::galaxy::models::GalaxyModel;
+use dc_protocol::galaxy::models::{GalaxyModel, GalaxyModelId};
 
 use crate::DeviceSnapshot;
 use crate::galaxy_snapshot::{GalaxyReadings, Has, TouchHold, parts, touch_lock_ported};
@@ -28,6 +35,9 @@ use crate::session::reading::{observe, time_out, update};
 
 /// Why a field has no reading when the firmware does not send it.
 const NOT_REPORTED_BY_FIRMWARE: &str = "not reported by this firmware";
+/// Why a field has no reading when the model's status message has no byte for it (or the sources
+/// disagree on its place). It says nothing about the firmware.
+pub(crate) const NOT_IN_LAYOUT: &str = "this model's status does not carry it";
 
 /// The field's value, or the reading that says why there is none.
 fn lacks<T, U>(field: Field<T>, what: &'static str) -> Result<T, Reading<U>> {
@@ -35,6 +45,9 @@ fn lacks<T, U>(field: Field<T>, what: &'static str) -> Result<T, Reading<U>> {
         Field::Present(value) => Ok(value),
         Field::Absent | Field::NotInRevision => Err(Reading::Unsupported {
             reason: NOT_REPORTED_BY_FIRMWARE.to_owned(),
+        }),
+        Field::NotInLayout => Err(Reading::Unsupported {
+            reason: NOT_IN_LAYOUT.to_owned(),
         }),
         Field::OutOfRange { raw } => Err(Reading::Error(ReadError::InvalidValue {
             what,
@@ -72,23 +85,31 @@ fn setting<T, U: PartialEq>(
     if !has {
         return;
     }
+    if matches!(field, Field::NotInLayout) {
+        // This status says nothing about the setting: a value a push delivered (or a write
+        // waiting on one) stays as it is; with none, the reading says why this message has none.
+        if !matches!(reading, Reading::Value { .. }) {
+            *reading = Reading::Unsupported {
+                reason: NOT_IN_LAYOUT.to_owned(),
+            };
+        }
+        return;
+    }
     match lacks(field, what) {
         Ok(value) => observe(reading, map(value), freshness),
         Err(gap) => *reading = gap,
     }
 }
 
-/// A bud's battery: 0 is not connected, above 100 is not a percentage.
-fn bud_level(level: u8, freshness: Freshness) -> Reading<Battery> {
+/// A bud's battery: 0 is not connected, above 100 is not a percentage. `charging` is what the
+/// same message said about this bud, `None` when it said nothing.
+fn bud_level(level: u8, charging: Option<bool>, freshness: Freshness) -> Reading<Battery> {
     if level == 0 {
         return Reading::Error(ReadError::NotReported);
     }
     match Percent::new(level) {
         Some(percent) => Reading::Value {
-            value: Battery {
-                percent,
-                charging: None,
-            },
+            value: Battery { percent, charging },
             freshness,
         },
         None => Reading::Error(ReadError::InvalidValue {
@@ -99,26 +120,54 @@ fn bud_level(level: u8, freshness: Freshness) -> Reading<Battery> {
 }
 
 /// The case's battery: 0 is no case, above 100 is "no reading" (upstream defaults it to 255).
-fn case_level(level: u8, freshness: Freshness) -> Reading<Battery> {
+/// `charging` is what the same message said about the case, `None` when it said nothing.
+fn case_level(level: u8, charging: Option<bool>, freshness: Freshness) -> Reading<Battery> {
     match Percent::new(level) {
         Some(percent) if level != 0 => Reading::Value {
-            value: Battery {
-                percent,
-                charging: None,
-            },
+            value: Battery { percent, charging },
             freshness,
         },
         Some(_) | None => Reading::Error(ReadError::NotReported),
     }
 }
 
+/// What a battery of one part says about charging, from the charging byte of the message it came
+/// in, if the message had one.
+struct ChargingOf(Option<Charging>);
+
+impl ChargingOf {
+    /// From a status field: only a byte that was read counts; every other field is "unknown".
+    fn of_field(field: Field<Charging>) -> Self {
+        match field {
+            Field::Present(charging) => Self(Some(charging)),
+            Field::Absent
+            | Field::NotInRevision
+            | Field::NotInLayout
+            | Field::OutOfRange { .. } => Self(None),
+        }
+    }
+
+    fn left(&self) -> Option<bool> {
+        self.0.map(|c| c.left)
+    }
+
+    fn right(&self) -> Option<bool> {
+        self.0.map(|c| c.right)
+    }
+
+    fn case(&self) -> Option<bool> {
+        self.0.map(|c| c.case)
+    }
+}
+
 fn battery_field(
     field: Field<u8>,
+    charging: Option<bool>,
     freshness: Freshness,
-    level: fn(u8, Freshness) -> Reading<Battery>,
+    level: fn(u8, Option<bool>, Freshness) -> Reading<Battery>,
 ) -> Reading<Battery> {
     match lacks(field, "battery level") {
-        Ok(value) => level(value, freshness),
+        Ok(value) => level(value, charging, freshness),
         Err(reading) => reading,
     }
 }
@@ -143,18 +192,20 @@ fn set_wear(g: &mut GalaxyReadings, part: Part, reading: Reading<WearState>) {
     }
 }
 
-/// The batteries of both buds and (on a model with a case) the case.
+/// The batteries of both buds and, on a model with a case battery, the case. A model without one
+/// never gets a case part, whatever the message says. `case` is `None` when the message has no
+/// case byte: the case keeps the reading it has, with the time it was read (rule A2).
 fn set_batteries(
     s: &mut DeviceSnapshot,
     model: &GalaxyModel,
     left: Reading<Battery>,
     right: Reading<Battery>,
-    case: Reading<Battery>,
+    case: Option<Reading<Battery>>,
 ) {
     let order = parts(model);
     set_part(&mut s.battery, order, Part::Left, left);
     set_part(&mut s.battery, order, Part::Right, right);
-    if order.contains(&Part::Case) {
+    if let Some(case) = case.filter(|_| order.contains(&Part::Case)) {
         set_part(&mut s.battery, order, Part::Case, case);
     }
 }
@@ -192,13 +243,15 @@ pub(super) fn apply_extended(
         one_earbud,
         ambient_custom,
         sidetone,
+        charging,
     } = *status;
+    let charging = ChargingOf::of_field(charging);
     set_batteries(
         s,
         model,
-        battery_field(left, freshness, bud_level),
-        battery_field(right, freshness, bud_level),
-        battery_field(case, freshness, case_level),
+        battery_field(left, charging.left(), freshness, bud_level),
+        battery_field(right, charging.right(), freshness, bud_level),
+        Some(battery_field(case, charging.case(), freshness, case_level)),
     );
     // The device answers, but firmware comes only from a 0x68 push or the reply to the 0x26 we
     // send after the first status: until one arrives it was not reported, which is not "no reply"
@@ -343,6 +396,47 @@ pub(super) fn touch_hold(model: &GalaxyModel, raw: TouchAndHold) -> TouchHold {
     }
 }
 
+/// The revision a 0x61 carried, if it did.
+pub(super) fn revision_of(status: &ExtendedStatus) -> Option<u8> {
+    match status.revision {
+        Field::Present(revision) => Some(revision),
+        Field::Absent | Field::NotInRevision | Field::NotInLayout => None,
+    }
+}
+
+/// The 0x60 push with the charging byte kept only where it is known to mean charging. The push has
+/// no revision: on the Buds2 the byte means something from revision 10 and on the Buds2 Pro from
+/// revision 11 (the same gates as the 0x61 field), so with a lower revision, or none seen yet on
+/// this link, it is dropped and charging stays unknown. Other models are not gated.
+pub(super) fn trusted_charging(
+    model: &GalaxyModel,
+    revision: Option<u8>,
+    update: StatusUpdate,
+) -> StatusUpdate {
+    let first = match model.id {
+        GalaxyModelId::Buds2 => Some(10),
+        GalaxyModelId::Buds2Pro => Some(11),
+        GalaxyModelId::BudsPro
+        | GalaxyModelId::Buds
+        | GalaxyModelId::BudsPlus
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Pro
+        | GalaxyModelId::Buds3Fe
+        | GalaxyModelId::BudsCore
+        | GalaxyModelId::Buds4
+        | GalaxyModelId::Buds4Pro => None,
+    };
+    match first {
+        Some(first) if revision.is_none_or(|r| r < first) => StatusUpdate {
+            charging: None,
+            ..update
+        },
+        Some(_) | None => update,
+    }
+}
+
 /// A battery and wear push (0x60): the three batteries and both wear states, as pushed.
 pub(super) fn apply_status_update(
     s: &mut DeviceSnapshot,
@@ -355,13 +449,15 @@ pub(super) fn apply_status_update(
         right,
         wear,
         case,
+        charging,
     } = update;
+    let charging = ChargingOf(charging);
     set_batteries(
         s,
         model,
-        bud_level(left, freshness),
-        bud_level(right, freshness),
-        case_level(case, freshness),
+        bud_level(left, charging.left(), freshness),
+        bud_level(right, charging.right(), freshness),
+        case.map(|level| case_level(level, charging.case(), freshness)),
     );
     if let Some(g) = s.galaxy.as_mut() {
         set_wear(
@@ -392,6 +488,43 @@ pub(super) fn apply_noise_control(
 ) {
     if let Some(g) = s.galaxy.as_mut().filter(|_| Has::of(model).noise_control) {
         observe(&mut g.noise_control, mode, freshness);
+    }
+}
+
+/// The mode an on/off push (0x81 ambient sound, 0x9B noise cancelling) reports, on a model whose
+/// only form of noise control it is: ambient sound on the Buds and Buds+, noise cancelling on the
+/// Buds Live. On every other model, and for every other message, `None`: nothing is applied.
+///
+/// derived-upstream: galaxyBudsSocket.js `_processAmbientMode` :328-340 (`ambientSound` and not
+/// `noiseControl`), `_processNCOnOff` :359-371 (`noiseCancellation` and not `noiseControl`), c7d169b;
+/// PairFree `docs/samsung/PROTOCOL.md` section 3 (129 for the Buds and Buds+, 155 for the Live), 46e760b.
+pub(super) fn pushed_mode(model: &GalaxyModel, message: &Message) -> Option<NoiseControl> {
+    let caps = &model.caps;
+    match message {
+        Message::AmbientOn(on) if caps.ambient_sound && !caps.noise_control => Some(if *on {
+            NoiseControl::Ambient
+        } else {
+            NoiseControl::Off
+        }),
+        Message::NoiseReduction(on) if caps.noise_cancellation && !caps.noise_control => {
+            Some(if *on {
+                NoiseControl::NoiseReduction
+            } else {
+                NoiseControl::Off
+            })
+        }
+        Message::ExtendedStatus(_)
+        | Message::Status(_)
+        | Message::NoiseControl(_)
+        | Message::AmbientOn(_)
+        | Message::AmbientLevel(_)
+        | Message::NoiseReduction(_)
+        | Message::TouchLock(_)
+        | Message::Touch(_)
+        | Message::Firmware(_)
+        | Message::FirmwareRead(_)
+        | Message::Ack { .. }
+        | Message::Unknown { .. } => None,
     }
 }
 

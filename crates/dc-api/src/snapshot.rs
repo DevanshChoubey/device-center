@@ -78,14 +78,15 @@ pub enum SettingsSupport {
     /// (a model that is not recognised).
     Full,
     /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, but that
-    /// the app has no screens for yet (a Galaxy Buds Pro, and Sony protocol v2: the approved mock
-    /// has no v2 screens or mode list). A front end draws the readings and no control.
+    /// the app has no screens for yet (every Galaxy Buds model, and Sony protocol v2: the approved
+    /// mock has no v2 screens or mode list). A front end draws the readings and no control.
     CliOnly,
     /// A model whose session reads its battery and firmware and has no setting to change yet, in the
     /// app or the CLI (four of the Bose models, a Fast Pair device that has not reported noise
     /// control, and a Soundcore model with no confirmed set command).
     ReadingsOnly,
-    /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
+    /// A model that is recognised but has no session: nothing reads or sets it yet. No Galaxy
+    /// model is this any more.
     NotSupported,
 }
 
