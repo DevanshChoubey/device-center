@@ -98,10 +98,14 @@ fn the_space_a40_state() {
     assert_eq!(s.dual_enabled, Some(1));
     assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
     assert_eq!(s.volume_limit, None);
-    // the case level byte is 0x55, which the 0 to 10 scale of a3936.rs:65 does not cover
-    assert_eq!(state_frame(A3936).body.get(124), Some(&0x55));
-    assert_eq!(s.case, None);
-    assert!(space_a40().unported(Feature::CaseBattery).is_some());
+    // a percentage, not the 0 to 10 of a3936.rs:65: PairFree saw 15 here while Google Fast Pair showed the case
+    // at 15 % (docs/soundcore/PROTOCOL.md:207, 46e760b), and its recording of firmware 06.43 has that 15
+    assert_eq!(s.case, Some(0x55));
+    assert_eq!(space_a40().case_battery_max, 100);
+    assert_eq!(space_a40().layout.case_battery_none, Some(0xff));
+    let recorded = state(space_a40(), include_str!("a3936_06.43.txt"));
+    assert_eq!(recorded.case, Some(15));
+    assert!(space_a40().unported(Feature::CaseBattery).is_none());
 }
 
 // observed, second hand: captures/a3952_04.96.txt; the values OpenSCQ30 a3952.rs:319-352 asserts, b9d2bab.

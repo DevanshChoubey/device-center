@@ -203,8 +203,11 @@ async fn a_space_a40_is_read_and_not_written() {
         );
     }
     assert_eq!(
-        part_battery(&s, Part::Case).and_then(unsupported),
-        Some("the scale of this model's case battery level is not known")
+        part_battery(&s, Part::Case),
+        Some(&Reading::Value {
+            value: battery(85, None),
+            freshness: at
+        })
     );
     assert_eq!(s.firmware.value().map(String::as_str), Some("05.33"));
     let r = s.soundcore.as_ref().unwrap();
@@ -309,7 +312,7 @@ async fn a_state_of_another_length_keeps_the_reasons() {
     );
     assert_eq!(
         part_battery(&s, Part::Case).and_then(unsupported),
-        Some("the scale of this model's case battery level is not known")
+        Some(layout)
     );
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(unsupported(&r.auto_power_off), Some(layout));

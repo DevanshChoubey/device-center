@@ -6,11 +6,11 @@ use super::{Body, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, fl
 use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
-    Feature, Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported,
+    Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
 
-/// Space A40. The case level is not read: `OpenSCQ30` takes it as 0 to 10, and the captured state
-/// has 85 there.
+/// Space A40. The case level is a percentage (`PairFree` `docs/soundcore/PROTOCOL.md:207`, 46e760b): `OpenSCQ30` takes it as
+/// 0 to 10, and the captured states have 85 and 15 there.
 pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::SpaceA40,
     name: "Space A40",
@@ -20,14 +20,15 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     body: Body::Earbuds,
     battery_offset: 0,
     battery_max: 5,
-    // not used while the layout has no case battery
-    case_battery_max: 10,
+    case_battery_max: 100,
     layout: StateLayout {
         body_len: 143,
         personal: Personal::At(&{
             let [age, curves, time, custom] = age_and_hear_id(54);
             [age, curves, time, custom, blank(131, 12, 0xff)]
         }),
+        case_battery: Some(124),
+        case_battery_none: Some(0xff),
         dual_enabled: Some(127),
         flags: &[
             flag(Flag::TouchTone, 123, [0x01, 0x83]),
@@ -47,10 +48,7 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_LONG,
-    unported: &[Unported {
-        feature: Feature::CaseBattery,
-        reason: "the scale of this model's case battery level is not known",
-    }],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

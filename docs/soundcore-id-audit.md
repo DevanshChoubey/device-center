@@ -83,9 +83,9 @@ offset is known:
 - **Never seen changing:** the eight on/off bytes and the touch controls. In the log each was set back before
   the next state. If an offset were wrong, the write would show `Not confirmed`.
 
-## The read-only models
+## The models BudsLink does not have
 
-BudsLink does not have these models. The rows are in `crates/dc-protocol/src/soundcore/models/rows/`, one file per series.
+Most of these are read only; "Settings that can be changed" lists the others. The rows are in `crates/dc-protocol/src/soundcore/models/rows/`, one file per series.
 The layout is OpenSCQ30's, checked against one state a user of each model posted, which OpenSCQ30 keeps in
 its tests. Those three states are committed with the serial number and any hearing data replaced
 (`crates/dc-protocol/src/soundcore/captures/`), and `captures/states.rs` decodes them.
@@ -112,7 +112,7 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 | Read | Space A40 | Liberty 3 Pro | P40i |
 | :--- | :--- | :--- | :--- |
 | Earbud batteries, firmware | yes | yes | yes |
-| Case battery | no, see below | yes | yes |
+| Case battery | yes, a percentage | yes | yes |
 | Touch tone, auto power off, noise control cycle | yes | yes | yes |
 | Other switches | gaming mode | play and pause when worn, wearing tone | |
 | Low battery prompt | | | no: no source says which firmware has it |
@@ -131,8 +131,9 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 - **Liberty 3 Pro capture.** The test that holds it is in `a3952.rs`, uses that file's device and has a serial
   number that starts with `3952`, but the model name it passes is `SoundcoreA3959`. We take that for a copying
   slip. Nobody here has read the issue itself.
-- **Space A40 case battery.** OpenSCQ30 reads the byte as 0 to 10. The captured state has `0x55` (85) there,
-  which may be a percentage. One sample cannot settle it, so the level is not shown.
+- **Space A40 case battery.** OpenSCQ30 reads the byte as 0 to 10. The captured state has `0x55` (85) there.
+  PairFree saw 15 while Google Fast Pair showed the case at 15 % (`docs/soundcore/PROTOCOL.md`, `46e760b`), and its recording has that 15. So
+  it is a percentage, and is shown as one. `0xff` is "not reported".
 - **Space A40 vendor UUID.** This app uses the prefix and the model code, `…d6832e7b3936` (PN-SC-1). The same
   source has a second constant for this model, `…d6832e7e6b2c`, which does not follow that scheme (PN-SC-2).
   It is not used. Settled on 2026-12-18: a recording of the vendor's app with a Space A40 opens `…d6832e7b3936`
