@@ -158,6 +158,10 @@ pub enum SoundcoreModelId {
     Life2Neo,
     /// Soundcore Vortex (A3031).
     Vortex,
+    /// Soundcore Q20i (A3004).
+    Q20i,
+    /// Soundcore Q11i (A3005).
+    Q11i,
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
@@ -522,7 +526,7 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 32] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 34] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -597,6 +601,8 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 32] = [
     rows::LIFE_TUNE_PRO,
     rows::LIFE_2_NEO,
     rows::VORTEX,
+    rows::Q20I,
+    rows::Q11I,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.

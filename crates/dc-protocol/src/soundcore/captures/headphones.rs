@@ -4,6 +4,7 @@ use super::super::messages::{Message, SoundcoreAutoPowerOff, State, decode};
 use super::super::models::{Body, Feature, SoundcoreModel};
 use super::states::{model_of, state, state_frame};
 
+const A3004: &str = include_str!("a3004_05.08.txt");
 const A3028: &str = include_str!("a3028_04.33.txt");
 const A3028_LONGER: &str = include_str!("a3028_05.19.txt");
 
@@ -23,6 +24,8 @@ fn every_code_is_recognised_as_headphones() {
         (0xb_3030, "Life Tune Pro"),
         (0xb_3033, "Life 2 Neo"),
         (0xb_3031, "Vortex"),
+        (0xb_3004, "Q20i"),
+        (0xb_3005, "Q11i"),
     ] {
         let model = headphones(suffix);
         assert_eq!(model.name, name);
@@ -77,6 +80,26 @@ fn the_life_q30_states() {
         assert_eq!((s.flags, s.volume_limit), (vec![], None));
         assert_exact_length(model, capture);
     }
+    for feature in [Feature::SoundModes, Feature::Equalizer] {
+        assert!(model.unported(feature).is_some(), "{feature:?}");
+    }
+}
+
+// observed, second hand: captures/a3004_05.08.txt; the level, the firmware and the equalizer preset of the report in the
+// order of OpenSCQ30 a3004/packets/state_update_packet.rs, b9d2bab (5 steps: a3004.rs). PairFree's PROTOCOL.md
+// section 12 (46e760b) says that the rest of the state is read by neither.
+#[test]
+fn the_q20i_state() {
+    let model = headphones(0xb_3004);
+    assert_eq!((model.battery_offset, model.battery_max), (0, 5));
+    assert_eq!(state_frame(A3004).body.len(), 61);
+    let s = state(model, A3004);
+    assert_one_part(&s);
+    assert_eq!((s.left, s.left_charging), (2, Some(0)));
+    assert_eq!(s.firmware_left.as_deref(), Ok("05.08"));
+    assert_eq!((s.cycle, s.ldac, s.dual_enabled), (None, None, None));
+    assert_eq!((s.auto_power_off, s.volume_limit), (None, None));
+    assert_exact_length(model, A3004);
     for feature in [Feature::SoundModes, Feature::Equalizer] {
         assert!(model.unported(feature).is_some(), "{feature:?}");
     }

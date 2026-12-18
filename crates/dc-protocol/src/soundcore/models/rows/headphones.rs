@@ -113,3 +113,42 @@ pub(in super::super) const VORTEX: SoundcoreModel = headphones(
     Series::A,
     [0x30, 0x31],
 );
+
+/// Q20i. `OpenSCQ30` describes the first 39 bytes of its state; a real one has 61, and no source says what the rest
+/// holds, so a recording keeps only what is read here.
+pub(in super::super) const Q20I: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::Q20i,
+    name: "Q20i",
+    upstream_name: "Soundcore Q20i",
+    series: Series::A,
+    code: [0x30, 0x04],
+    body: Body::Headband,
+    battery_offset: 0,
+    battery_max: 5,
+    // not used: headphones have no case
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 61,
+        personal: Personal::NotMapped,
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: &[],
+    unported: &[SOUND_MODES, EQUALIZER],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
+
+/// Q11i.
+pub(in super::super) const Q11I: SoundcoreModel = headphones(
+    SoundcoreModelId::Q11i,
+    "Q11i",
+    "Soundcore Q11i",
+    Series::A,
+    [0x30, 0x05],
+);

@@ -90,6 +90,12 @@ const PERSONAL: &[Personal] = &[
         capture: include_str!("../../captures/a3028_05.19.txt"),
         at: &[(12, 23)],
     },
+    // no source says what the last bytes hold, so nothing unread is kept
+    Personal {
+        model: SoundcoreModelId::Q20i,
+        capture: include_str!("../../captures/a3004_05.08.txt"),
+        at: &[(23, 38)],
+    },
 ];
 
 fn model_of(id: SoundcoreModelId) -> &'static SoundcoreModel {
