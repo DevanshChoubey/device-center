@@ -876,12 +876,13 @@ mod tests {
         let mut connecting = studio_cans(72);
         connecting.link = LinkState::Connecting;
         connecting.make_stale(at("2026-11-25T14:29:00Z"));
-        let devices = [
+        let devices = vec![
             gym_buds(),
             reconnecting(studio_cans(72)),
             lost(commute_buds()),
             connecting,
-        ];
+        ]
+        .into_boxed_slice();
         let h = home(&devices, &now());
         let standings: Vec<Standing> = h.not_connected.iter().map(|c| c.standing).collect();
         assert_eq!(
@@ -915,12 +916,13 @@ mod tests {
         // derived-doc: design/mock/index.html:870 `cBtn` on `off` and `stale` only (New features,
         // approved 2026-12-05); NOTES.md P0-3 "Reconnecting and Connecting have no button".
         let h = home(
-            &[
+            &vec![
                 studio_cans(72),
                 lost(commute_buds()),
                 reconnecting(studio_cans(72)),
                 gym_buds(),
-            ],
+            ]
+            .into_boxed_slice(),
             &now(),
         );
         let offers: Vec<(Standing, Option<CardAction>)> = h
@@ -1176,7 +1178,7 @@ mod tests {
         };
         let mut gone = lost(studio_cans(72));
         gone.id = DeviceId::from_bytes([8; 16]);
-        let devices = [commute_buds(), unconfirmed, gone, studio_cans(12)];
+        let devices = vec![commute_buds(), unconfirmed, gone, studio_cans(12)].into_boxed_slice();
         let kinds: Vec<AlertKind> = home(&devices, &now())
             .alerts
             .iter()
@@ -1198,12 +1200,13 @@ mod tests {
         // derived-doc: design/mock/index.html `linkUp()` and `groups()`, commit 49b3c2b (UX review
         // P0-2: Lost and Reconnecting are Not connected, sorted Lost first), NOTES.md ("a device
         // that is not live drops to grey"); tones by position (plan call 7).
-        let devices = [
+        let devices = vec![
             studio_cans(72),
             lost(commute_buds()),
             gym_buds(),
             reconnecting(studio_cans(72)),
-        ];
+        ]
+        .into_boxed_slice();
         let h = home(&devices, &now());
         assert_eq!(h.connected.len(), 1);
         assert_eq!(h.not_connected.len(), 3);

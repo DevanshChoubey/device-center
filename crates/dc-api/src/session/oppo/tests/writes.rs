@@ -94,11 +94,12 @@ async fn air7_transparency_confirms_on_read_back() {
     let script = Script::air7()
         .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
         .push_step(noise_get(Some(&[0, 1, 1, 2])));
-    // derived-upstream: opoBudsSocket.js noise setter :761-856; SET payload [01 01 02] with seq 9
+    // derived-upstream: opoBudsSocket.js noise setter :761-856; SET payload [01 01 02] with seq 10
+    // (the init's ninth request is our gesture table read, derived-private: PN-OPPO-248)
     assert!(
         script
             .text()
-            .contains("out aa 0a 00 00 04 04 09 03 00 01 01 02")
+            .contains("out aa 0a 00 00 04 04 0a 03 00 01 01 02")
     );
     let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
@@ -275,7 +276,7 @@ async fn feature_write_reads_back_model_list() {
 
 #[tokio::test(start_paused = true)]
 async fn spatial_sends_the_switch_alone() {
-    // observed: a Realme Buds Air 7 Pro takes 0x0403 [1b v] alone (QuickBuds issue 9, 2026-10-07); upstream
+    // observed: a Realme Buds Air 7 Pro takes 0x0403 [1b v] alone (derived-private: PN-OPPO-24, 2026-10-07); upstream
     // also sends 0x041E (opoBudsSocket.js :954-961)
     let mut script = Script::air7();
     let (request, reply) = air7_features(1, 0);
@@ -288,6 +289,86 @@ async fn spatial_sends_the_switch_alone() {
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
     assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1030)));
     h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// The Air 7's feature GET with these switches as given and the rest on.
+fn air7_switches(given: &[(u8, u8)]) -> (Vec<u8>, Vec<u8>) {
+    let pairs: Vec<(u8, u8)> = AIR7_IDS
+        .iter()
+        .map(|id| {
+            let on = given.iter().find(|(g, _)| g == id).map_or(1, |(_, v)| *v);
+            (*id, on)
+        })
+        .collect();
+    (feature_request(&AIR7_IDS), feature_reply(&pairs))
+}
+
+/// An Air 7 whose init reports 3D audio `1B` off and high-res `18` on; then `0403 [1b 01]` at
+/// 1000, acknowledged with `ack`, and, if acknowledged with 0, the switch read answered with
+/// `back`.
+fn spatial_on_then(ack: u8, back: &[(u8, u8)]) -> Script {
+    let mut script = Script::air7();
+    let (_, reply) = air7_switches(&[(0x06, 0), (0x1b, 0)]);
+    script.reply(0x010D, &reply);
+    let script = script.push_step(set_step(0x0403, &[0x1b, 1], &[ack], Some(1000)));
+    if ack != 0 {
+        return script;
+    }
+    let (request, reply) = air7_switches(back);
+    script.push_step(step(0x010D, &request, &reply))
+}
+
+// High-res `18` and 3D audio `1B` may exclude each other, and the earbuds decide that, not
+// this app. A write of `1B` reads every switch of the model back (`010D` with the model's list), so
+// `18` is shown as the earbuds report it after the change: here they turned it off. The answer is
+// synthetic; that some earbuds turn one off when the other goes on is derived-private: PN-OPPO-422.
+#[tokio::test(start_paused = true)]
+async fn spatial_on_shows_high_res_as_the_earbuds_report_it() {
+    let script = spatial_on_then(0, &[(0x06, 0), (0x1b, 1), (0x18, 0)]);
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1030)));
+    assert_eq!(oppo(&s).high_res, confirmed(false, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Earbuds that keep both on are shown with both on: this app does not turn either off itself.
+#[tokio::test(start_paused = true)]
+async fn spatial_and_high_res_both_on_are_shown_as_reported() {
+    let script = spatial_on_then(0, &[(0x06, 0), (0x1b, 1), (0x18, 1)]);
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(true, snapshot_at(1030)));
+    assert_eq!(oppo(&s).high_res, confirmed(true, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Earbuds that refuse `1B` with status `02` (the status codec-list models refuse `18 01` with,
+// derived-private: PN-OPPO-423; for `1B` the frame is synthetic): a refusal, nothing read back or
+// sent again, and high-res keeps the value of the init.
+#[tokio::test(start_paused = true)]
+async fn a_refused_spatial_write_leaves_high_res_as_read() {
+    let script = spatial_on_then(2, &[]);
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, true)).await;
+    assert!(
+        matches!(&outcome, Err(ApiError::Refused { reason }) if *reason == "the earbuds refused the change"),
+        "{outcome:?}"
+    );
+    assert!(
+        matches!(
+            &oppo(&s).high_res,
+            Reading::Value {
+                value: WriteState::Confirmed(true),
+                ..
+            }
+        ),
+        "{:?}",
+        oppo(&s).high_res
+    );
+    h.at(9000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -506,7 +587,7 @@ async fn late_reply_does_not_confirm_a_later_write() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for (i, mut s) in again.into_iter().enumerate() {
@@ -660,7 +741,7 @@ async fn a_refresh_asked_during_a_write_runs_after_it() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for mut s in again {

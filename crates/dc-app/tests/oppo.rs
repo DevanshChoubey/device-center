@@ -10,8 +10,8 @@
 //! A `OnePlus` Nord Buds 4: the settings page of the approved mock (design/mock/index.html
 //! `pageOppo`, approved by the owner on 2026-12-16 as drawn in a8fd67f; gap G105). Its sessions
 //! are `fixtures/oppo_nord4_*_derived.txt`, laid out by hand from the Nord Buds 4 script of
-//! `crates/dc-api/src/session/oppo/tests/nord.rs` (derived-upstream, `spizganed/QuickBuds`
-//! 3f8e25c; the values are the mock's Trail Buds, synthetic). Every expected text is the mock's;
+//! `crates/dc-api/src/session/oppo/tests/nord.rs` (derived-private, PN-OPPO-27 and
+//! PN-OPPO-28; the values are the mock's Trail Buds, synthetic). Every expected text is the mock's;
 //! every other expectation is our rules A1, A5 and A10, not output of the app.
 
 mod rig;
@@ -19,6 +19,7 @@ mod rig;
 use dc_api::testing::ReplayOptions;
 use dc_app::view::labels::ModeStatus;
 use dc_core::LinkState;
+use egui::accesskit::Role;
 use rig::{Rig, Screen, ThemeMode};
 
 /// What a CLI-only page says in place of the settings.
@@ -185,4 +186,81 @@ fn nord_buds_4_transparency_waits_for_the_earbuds() {
     assert_eq!(rig.selected("Transparency"), Some(true));
     assert!(!rig.has("Noise cancelling level"));
     assert!(!rig.disabled("Vocal"));
+}
+
+/// The footnote of a model no owner has confirmed (design/mock/index.html `pageOppoMore`,
+/// readOnly "unconfirmed", scene `oppo-unconf`; approved by the owner on 2026-12-17, G125).
+fn unconfirmed_note(model: &str, brand: &str) -> String {
+    format!(
+        "These settings are not confirmed on the {model} yet, so Device Center only shows them. Change them in the {brand} app."
+    )
+}
+
+/// The footnote of the Buds Wireless 3, which an unconfirmed model never shows.
+const W3_WORDS: &str = "nothing shows how they confirm a change";
+
+/// Every text the last frame painted.
+fn painted(rig: &Rig) -> Vec<String> {
+    rig.painted_texts().into_iter().map(|t| t.0).collect()
+}
+
+fn unconfirmed(fixture: &str) -> Rig {
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+    rig.at("14:28:02");
+    rig.show(Screen::Device);
+    rig
+}
+
+// `oppo-unconf`: an OPPO Enco Free4 (derived-private: PN-OPPO-200; the session's values are the
+// fixture's synthetic inputs: Adaptive, game mode on, the other switches off). Each value is a row
+// with no control, its equalizer (presets not ported yet) is no row, and the footnote says why.
+#[test]
+fn an_unconfirmed_oppo_model_shows_its_values_only() {
+    let rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
+    assert!(rig.has("Studio Cans"));
+    assert!(rig.has("OPPO Enco Free4"), "the model, with its brand");
+    assert!(!rig.has(NOTICE), "the values in place of the notice");
+    assert!(rig.has(&unconfirmed_note("Enco Free4", "OPPO")));
+    assert!(!rig.has(W3_WORDS));
+    let shown = painted(&rig);
+    for text in ["Noise control", "Adaptive", "Game mode", "On", "Off"] {
+        assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
+    }
+    assert!(
+        !shown.iter().any(|t| t == "EQ preset"),
+        "an equalizer that is not read"
+    );
+    // no control: no strip, slider or switch
+    assert_eq!(rig.drawn_mode_status(), None);
+    assert_eq!(rig.sliders().len(), 0);
+    for title in ["Game mode", "In-ear detection", "Spatial audio"] {
+        assert_eq!(rig.count_with_role(Role::CheckBox, title), 0, "{title}");
+    }
+    assert!(rig.has("About"));
+}
+
+// A DIZO GoPods (derived-private: PN-OPPO-240): no setting data, so the page has its battery and
+// the footnote, and no setting row.
+#[test]
+fn an_unconfirmed_model_with_no_data_shows_its_battery_and_the_footnote() {
+    let rig = unconfirmed("oppo_gopods_unconfirmed_derived.txt");
+    assert!(rig.has("DIZO GoPods"));
+    assert!(!rig.has(NOTICE));
+    assert!(rig.has(&unconfirmed_note("GoPods", "DIZO")));
+    // the levels the fixture replays (synthetic: 80, 75, 60)
+    let shown = painted(&rig);
+    for (value, part) in [("80", "Left"), ("75", "Right"), ("60", "Case")] {
+        assert!(shown.iter().any(|t| t == value), "{value}: {shown:?}");
+        assert!(shown.iter().any(|t| t == part), "{part}: {shown:?}");
+    }
+    for text in [
+        "Noise control",
+        "EQ preset",
+        "Sound",
+        "Controls",
+        "Settings",
+    ] {
+        assert!(!shown.iter().any(|t| t == text), "{text} is on the page");
+    }
+    assert!(rig.has("About"));
 }

@@ -1669,6 +1669,460 @@ fn dc_status_on_oppo_air7_fixture() {
     }
 }
 
+// The fixture's synthetic gesture table (layout derived-private: PN-OPPO-248): double tap next,
+// triple tap previous, hold the noise cycle; the Air 7 has no single tap (PN-OPPO-301).
+#[test]
+fn dc_status_shows_oppo_gestures() {
+    let env = Env::new();
+    let fixture = env.fixture("air7.txt", OPPO_AIR7);
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Left double tap", "next track"),
+        ("Right triple tap", "previous track"),
+        ("Right long press", "noise control cycle"),
+        ("Left single tap", "—  not on Buds Air 7"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+}
+
+/// The Air 7 exchange with the realme Buds Air7 Pro's captured handshake answer (bit 3 set;
+/// hakimifr/realme-buds tests/test_real_capture.py:17-19, b8122f9), then the left double tap set
+/// to play/pause at 1 s (`0401 01 01 01 02 01`, PN-OPPO-248), acknowledged, and the table read back
+/// with it (synthetic values).
+fn air7_gesture_set(read_back_left_double: &str) -> String {
+    format!(
+        "{}1000 out aa 0c 00 00 01 04 0c 05 00 01 01 01 02 01\n\
+         1010 in aa 08 00 00 01 84 0c 01 00 00\n\
+         1020 out aa 07 00 00 08 01 0d 00 00\n\
+         1030 in aa 29 00 00 08 81 0d 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
+         01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08\n",
+        air7_with_bitmap()
+    )
+}
+
+/// The Air 7 fixture with the realme Buds Air7 Pro's captured handshake answer (hakimifr/realme-buds
+/// tests/test_real_capture.py:17-19, b8122f9), used for its bits 3 (gesture changes) and 34 (custom
+/// curves). With bit 34 the custom equalizer list is read after the gestures (`0122`, no payload,
+/// seq `0a`; derived-private: PN-OPPO-368, BudsLink opoBudsSocket.js:706-708, the Air 7's
+/// `customEqSupport` at RealmeBudsAir7.js:17). Its answer is synthetic in the layout of PN-OPPO-368:
+/// one preset, id 4, "C", not selected, `FA 06`, 62 Hz -6 and 16000 Hz +6. With bit 29 the dual
+/// connection list is read last (`0112`, no payload, seq `0b`; derived-private: PN-OPPO-415,
+/// PN-OPPO-418). Its answer is synthetic in the layout of PN-OPPO-415: one device,
+/// 02:00:00:00:00:21 written reversed, connected, this computer, "Desk Laptop".
+fn air7_with_bitmap() -> String {
+    let handshake = "10 in aa 10 00 00 00 81 01 09 00 00 bf 4f 5a e6 65 dc 40 04";
+    let custom = "180 out aa 07 00 00 22 01 0a 00 00\n\
+                  190 in aa 16 00 00 22 81 0a 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n\
+                  200 out aa 07 00 00 12 01 0b 00 00\n\
+                  210 in aa 1e 00 00 12 81 0b 17 00 00 01 21 00 00 00 00 02 0e 02 01 0b 44 65 73 6b \
+                  20 4c 61 70 74 6f 70\n";
+    OPPO_AIR7
+        .lines()
+        .map(|l| {
+            if l.starts_with("10 in ") {
+                format!("{handshake}\n")
+            } else if l.starts_with("170 in ") {
+                format!("{l}\n{custom}")
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect()
+}
+
+// The dual connection list as the earbuds reported it (the synthetic answer of
+// `air7_with_bitmap`): a count line and one line per device, with no address.
+#[test]
+fn dc_status_shows_the_dual_connection_devices() {
+    let env = Env::new();
+    let fixture = env.fixture("hosts.txt", &air7_with_bitmap());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        galaxy_line(&text, "Dual connection devices").starts_with("1 device  "),
+        "{text}"
+    );
+    assert!(
+        galaxy_line(&text, "Dual connection device 1")
+            .starts_with("\"Desk Laptop\", connected, this computer  "),
+        "{text}"
+    );
+    assert!(!text.contains("02:00:00:00:00:21"), "{text}");
+}
+
+// The custom equalizer list as the earbuds reported it: a count line and one line per preset, in
+// the earbuds' own steps with their range. The Air 7's hearing profile is not ported yet
+// (PN-OPPO-252, PN-OPPO-373).
+#[test]
+fn dc_status_shows_the_custom_equalizer_list() {
+    let env = Env::new();
+    let fixture = env.fixture("custom.txt", &air7_with_bitmap());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let line = |label: &str| {
+        text.lines()
+            .find(|l| l.trim_start().starts_with(label))
+            .unwrap_or_else(|| panic!("no {label} in {text}"))
+            .to_owned()
+    };
+    assert!(line("Custom EQ ").contains("1 custom preset"), "{text}");
+    assert!(
+        line("Custom EQ 4").contains("\"C\", steps -6 to 6: 62 Hz -6, 16000 Hz +6"),
+        "{text}"
+    );
+    assert!(
+        line("Hearing profile").contains("—  not ported yet"),
+        "{text}"
+    );
+}
+
+// A custom curve is refused before anything is sent, with the reason: no owner confirmation names
+// custom curves. The fixture has no SET for it.
+#[test]
+fn dc_set_oppo_eq_custom_is_refused_and_sends_nothing() {
+    let env = Env::new();
+    let fixture = env.fixture("custom.txt", &air7_with_bitmap());
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "eq-custom",
+        "4",
+        "-6",
+        "6",
+    ]);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("only reads them"), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
+    // A gain outside the range the earbuds reported is named as such.
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "eq-custom",
+        "4",
+        "-7",
+        "6",
+    ]);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("custom equalizer gain"), "{text}");
+}
+
+// The Air 7's owner line names a hearing profile (PN-OPPO-252) but its entry does not ask `0B`
+// (PN-OPPO-373): not ported yet, refused before anything is sent.
+#[test]
+fn dc_set_oppo_hearing_profile_is_refused_where_the_model_lacks_it() {
+    let env = Env::new();
+    let fixture = env.fixture("custom.txt", &air7_with_bitmap());
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "hearing-profile",
+        "on",
+    ]);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("not ported yet"), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
+}
+
+// Dual connection off on the Air 7, whose owner line names it (derived-private: PN-OPPO-252), on a
+// link whose bitmap lists switch changes (bit 7 of the Air7 Pro's capture): `0403 [11 00]` at 1 s
+// (realme-buds-control protocol.py L45, L80), acknowledged, the switch read gives `11` off, then the
+// dual connection list is read again. The answers are synthetic.
+#[test]
+fn dc_set_oppo_dual_connection_is_confirmed_by_the_switch_read() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "dual.txt",
+        &format!(
+            "{}1000 out aa 09 00 00 03 04 0c 02 00 11 00\n\
+             1010 in aa 08 00 00 03 84 0c 01 00 00\n\
+             1020 out aa 11 00 00 0d 01 0d 0a 00 09 04 06 11 1a 09 1b 18 1d 08\n\
+             1030 in aa 1b 00 00 0d 81 0d 14 00 00 09 04 01 06 00 11 00 1a 01 09 01 1b 01 18 01 1d 01 \
+             08 01\n\
+             1040 out aa 07 00 00 12 01 0e 00 00\n\
+             1050 in aa 1e 00 00 12 81 0e 17 00 00 01 21 00 00 00 00 02 0e 00 01 0b 44 65 73 6b 20 4c \
+             61 70 74 6f 70\n",
+            air7_with_bitmap()
+        ),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "dual-connection",
+        "off",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+// Find my earbuds, stop: `0400 00`, both buds, sent once and confirmed by the acknowledgement
+// `8400 00` (derived-private: PN-OPPO-420; `PairFree` docs/oneplus/PROTOCOL.md L122). The Air 7's
+// owner line names it (PN-OPPO-252) and the bitmap of `air7_with_bitmap` has bit 5 (PN-OPPO-421).
+#[test]
+fn dc_set_oppo_find_stop_is_confirmed_by_the_acknowledgement() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "find.txt",
+        &format!(
+            "{}1000 out aa 08 00 00 00 04 0c 01 00 00\n\
+             1010 in aa 08 00 00 00 84 0c 01 00 00\n",
+            air7_with_bitmap()
+        ),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "find",
+        "stop",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+// A start asks first (rule A4): with no terminal it is refused before the device manager starts,
+// so nothing is sent; the replay would answer a start, which shows it was never asked for.
+#[test]
+fn dc_set_oppo_find_start_needs_a_terminal() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "find.txt",
+        &format!(
+            "{}1000 out aa 08 00 00 00 04 0c 01 00 01\n\
+             1010 in aa 08 00 00 00 84 0c 01 00 00\n",
+            air7_with_bitmap()
+        ),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Studio Cans",
+        "oppo",
+        "find",
+        "start",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        stderr(&out).trim_end(),
+        "dcx set … oppo find start needs a terminal to confirm; nothing was sent"
+    );
+    assert_eq!(stdout(&out), "");
+}
+
+// One earbud cannot be rung alone: the command has no side byte (derived-private: PN-OPPO-420).
+// Refused as a usage error, start or stop, before anything is sent.
+#[test]
+fn dc_set_oppo_find_for_one_earbud_is_refused() {
+    let env = Env::new();
+    let fixture = env.fixture("find.txt", &air7_with_bitmap());
+    for action in ["start", "stop"] {
+        let out = env.run(&[
+            "--replay",
+            path(&fixture),
+            "set",
+            "Studio Cans",
+            "oppo",
+            "find",
+            action,
+            "--part",
+            "left",
+        ]);
+        assert_eq!(out.status.code(), Some(2), "{action}");
+        assert!(
+            stderr(&out).contains("these earbuds have no command to ring only one"),
+            "{}",
+            stderr(&out)
+        );
+    }
+}
+
+#[test]
+fn dc_set_oppo_gesture_is_confirmed_by_the_table() {
+    let env = Env::new();
+    let fixture = env.fixture("gesture.txt", &air7_gesture_set("01"));
+    let set = [
+        "set",
+        "Studio Cans",
+        "oppo",
+        "gesture",
+        "left",
+        "double-tap",
+        "play-pause",
+    ];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+// An action the Air 7's double tap does not offer (581 has no volume, PN-OPPO-301) is refused
+// before anything is sent: the fixture has no SET for it.
+#[test]
+fn dc_set_oppo_gesture_refuses_what_the_model_does_not_offer() {
+    let env = Env::new();
+    let fixture = env.fixture("gesture.txt", &air7_gesture_set("01"));
+    let set = [
+        "set",
+        "Studio Cans",
+        "oppo",
+        "gesture",
+        "left",
+        "double-tap",
+        "volume-up",
+    ];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
+}
+
+// Voice assistant is on the Air 7's double tap (581 has bit 1, PN-OPPO-301) and is still refused
+// before anything is sent, with the reason: its byte is disputed (BudsLink writes `04`,
+// the capture and the maker's table `03`, docs/oppo-id-audit.md "Disputed bytes").
+#[test]
+fn dc_set_oppo_gesture_refuses_voice_assistant_as_disputed() {
+    let env = Env::new();
+    let fixture = env.fixture("gesture.txt", &air7_gesture_set("01"));
+    let set = [
+        "set",
+        "Studio Cans",
+        "oppo",
+        "gesture",
+        "left",
+        "double-tap",
+        "voice-assistant",
+    ];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("sources disagree"), "{text}");
+    assert!(!text.contains("Confirmed"), "{text}");
+}
+
+/// An OPPO Enco W11 (derived-private: PN-OPPO-180), an unconfirmed model whose row gives nothing to
+/// read: the Air 7 fixture's exchange up to the battery read, with the product id reply `00 10 10
+/// 06` (PN-OPPO-11). Nothing else is asked.
+fn enco_w11() -> String {
+    let id = "50 in aa 0b 00 00 03 81 03 04 00 00 10 10 06\n";
+    OPPO_AIR7
+        .lines()
+        .filter(|l| {
+            l.starts_with('#')
+                || l.split(' ')
+                    .next()
+                    .and_then(|t| t.parse::<u32>().ok())
+                    .is_some_and(|t| t <= 90)
+        })
+        .map(|l| {
+            if l.starts_with("50 in ") {
+                id.to_owned()
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect()
+}
+
+// Every setting of a model with no data reads "no data for this model yet", never "not on" it,
+// and a change is refused as not confirmed.
+#[test]
+fn an_unconfirmed_model_with_no_data_says_so() {
+    let env = Env::new();
+    let fixture = env.fixture("w11.txt", &enco_w11());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("Studio Cans (OPPO Enco W11)"), "{text}");
+    for label in [
+        "Noise control",
+        "EQ preset",
+        "Bass level",
+        "Game mode",
+        "In-ear detection",
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert_eq!(shown, "—  no data for this model yet", "{label}");
+    }
+    assert!(!text.contains("not on"), "{text}");
+
+    let set = ["set", "Studio Cans", "oppo", "game-mode", "on"];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("not confirmed on this model yet"), "{text}");
+}
+
+/// A realme Buds Wireless 2S (derived-private: PN-OPPO-217), an unconfirmed neckband without
+/// `oneButton` and with no setting data: the Air 7 fixture's exchange up to the battery read, with
+/// the product id reply `00 12 04 05` (PN-OPPO-11) and a battery reply of one entry, part 1 at 30
+/// (`00 01 01 1E`, the layout of PN-OPPO-241 and PN-OPPO-243; no capture of this model).
+fn wireless_2s() -> String {
+    enco_w11()
+        .replace(
+            "50 in aa 0b 00 00 03 81 03 04 00 00 10 10 06",
+            "50 in aa 0b 00 00 03 81 03 04 00 00 12 04 05",
+        )
+        .replace(
+            "90 in aa 0f 00 00 06 81 05 08 00 00 03 01 48 02 c1 03 28",
+            "90 in aa 0b 00 00 06 81 05 04 00 00 01 01 1e",
+        )
+}
+
+// A neckband whose parts come from its reply shows one battery line, never a case, and never
+// "model not recognised" before or after the reply.
+#[test]
+fn a_neckband_shows_the_one_battery_its_reply_carries() {
+    let env = Env::new();
+    let fixture = env.fixture("wireless2s.txt", &wireless_2s());
+    let out = env.run(&["--replay", path(&fixture), "status", "Studio Cans"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("Studio Cans (Realme Buds Wireless 2S)"),
+        "{text}"
+    );
+    assert!(galaxy_line(&text, "Battery").starts_with("30%"), "{text}");
+    assert!(!text.contains("case"), "{text}");
+    assert!(!text.contains("not recognised"), "{text}");
+    assert_eq!(
+        galaxy_line(&text, "Noise control"),
+        "—  no data for this model yet"
+    );
+}
+
 // ---- Cambridge Audio Melomania A100 --------------------------------------------------------------
 
 /// A battery message and the mono answer of a real A100 (see the fixture header).

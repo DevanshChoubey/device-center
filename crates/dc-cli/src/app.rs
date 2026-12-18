@@ -528,12 +528,14 @@ mod tests {
         assert!(!battery_text(&now).contains("stale"));
         // 65.26 s after the link opened: judged not answering since the last frame, at 260 ms.
         run(&rt, 40_000);
-        for shown in [
+        for shown in vec![
             app.device(id).unwrap(),
             app.devices().into_iter().next().unwrap(),
             app.wait_for(Duration::ZERO, |_| true).0.remove(0),
             crate::find(&app, "Studio Cans").unwrap(),
-        ] {
+        ]
+        .into_boxed_slice()
+        {
             let header = render::header(&shown);
             assert!(
                 header.contains("not responding (no reply since"),

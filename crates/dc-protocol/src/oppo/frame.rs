@@ -393,8 +393,8 @@ mod tests {
     }
 
     // observed: a Realme Buds Air 7 Pro (firmware 1.1.0.84, Windows, 2026-10-07) sent a 195-byte reply as
-    // `AA CA 01 …` (QuickBuds issue 9, read 2026-12-05); the payload is zeroed here. `AA 81 02` for 250
-    // bytes: spizganed/QuickBuds docs/OPPO-PROTOCOL.md at 3f8e25c1fc, marked as captured there.
+    // `AA CA 01 …` (derived-private: PN-OPPO-24, read 2026-12-05); the payload is zeroed here. `AA 81 02`
+    // for 250 bytes: derived-private: PN-OPPO-35, marked as captured there.
     #[test]
     fn long_frames_have_a_two_byte_length() {
         for (length, len) in [([0xca, 0x01], 195_u16), ([0x81, 0x02], 250)] {
@@ -411,8 +411,7 @@ mod tests {
         }
     }
 
-    // derived-doc: spizganed/QuickBuds docs/OPPO-PROTOCOL.md at 3f8e25c1fc, "Slicing": control 01 is a first
-    // piece, followed by `00` and a piece number.
+    // derived-private: PN-OPPO-35: control 01 is a first piece, followed by `00` and a piece number.
     #[test]
     fn a_piece_of_a_message_is_skipped_whole() {
         let mut bytes = vec![0xaa, 0x05, 0x01, 0x00, 0x00, 0xaa, 0x07];
@@ -424,7 +423,7 @@ mod tests {
     }
 
     // observed: Realme Buds Wireless 5 ANC (BudsLink issue 85's companion log, 2026-08-30): pushes carry control
-    // 08 with nothing after the payload. derived-doc: OPPO-PROTOCOL.md at 3f8e25c1fc says two more bytes can follow.
+    // 08 with nothing after the payload. derived-private: PN-OPPO-47 says two more bytes can follow.
     #[test]
     fn control_08_may_add_two_bytes() {
         let push = [

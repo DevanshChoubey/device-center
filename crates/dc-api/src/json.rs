@@ -127,7 +127,7 @@ words! {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
         CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
-        Edifier: "edifier",
+        Edifier: "edifier", Oppo: "oppo", Dizo: "dizo",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -245,6 +245,12 @@ words! {
         Next: "next-track", NoiseControl: "noise-control", VoiceAssistant: "voice-assistant",
         PlayPause: "play-pause", GamingMode: "gaming-mode", NoAction: "none",
     } Unknown;
+    crate::oppo::GestureAction {
+        None: "none", PlayPause: "play-pause", VoiceAssistant: "voice-assistant",
+        PreviousTrack: "previous-track", NextTrack: "next-track",
+        NoiseControlCycle: "noise-control-cycle", VolumeUp: "volume-up", VolumeDown: "volume-down",
+        GameMode: "game-mode",
+    } Unknown;
     RefreshRate { RealTime: "real-time", Seconds10: "10-s", Minute1: "1-min" } Unknown;
     AnrMode { Off: "off", Low: "low", High: "high" } Unknown;
     SpatialMode { Off: "off", Still: "still", Motion: "motion" } Unknown;
@@ -298,6 +304,19 @@ values! {
         "off": v.off, "ambient": v.ambient, "noise_cancelling": v.anc,
     });
     NoiseCycle: |v| json!({ "left": v.left.json(), "right": v.right.json() });
+    crate::oppo::CustomPreset: |v| json!({
+        "id": v.id, "name": v.name, "selected": v.selected, "min": v.min, "max": v.max,
+        "bands": v.bands.iter().map(|b| json!({ "hz": b.hz, "gain": b.gain })).collect::<Vec<_>>(),
+    });
+    crate::oppo::Host: |v| json!({
+        "name": v.name, "state": v.state.json(), "this_device": v.this_device,
+        "main_audio": v.main_audio, "playing": v.playing,
+    });
+    crate::oppo::HostState: |v| match v {
+        crate::oppo::HostState::Connected => json!("connected"),
+        crate::oppo::HostState::NotConnected => json!("not-connected"),
+        crate::oppo::HostState::Unknown(raw) => json!({ "unknown": raw }),
+    };
     TouchHold: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     crate::TouchFunctions: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     AmbientCustom: |v| json!({
@@ -561,6 +580,22 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     r.setting("in_ear_detection", &o.in_ear_detection);
     r.setting("dual_connection", &o.dual_connection);
     r.setting("auto_answer", &o.auto_answer);
+    r.setting("hearing_profile", &o.hearing_profile);
+    r.value("custom_equalizer", &o.custom_eq);
+    r.value("dual_connection_devices", &o.hosts);
+    for (side, gesture, reading) in o.gestures.all() {
+        let side = match side {
+            crate::oppo::Side::Left => "left",
+            crate::oppo::Side::Right => "right",
+        };
+        let gesture = match gesture {
+            crate::oppo::Gesture::SingleTap => "single_tap",
+            crate::oppo::Gesture::DoubleTap => "double_tap",
+            crate::oppo::Gesture::TripleTap => "triple_tap",
+            crate::oppo::Gesture::LongPress => "long_press",
+        };
+        r.setting(format!("gesture_{side}_{gesture}"), reading);
+    }
 }
 
 fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
@@ -681,4 +716,80 @@ fn soundcore(r: &mut Readings, c: &SoundcoreReadings) {
     r.value("ldac", &c.ldac);
     r.value("multipoint", &c.multipoint);
     r.value("paired_devices", &c.hosts);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Json;
+    use serde_json::json;
+
+    // Switch device's byte `0D` is disputed, so it has no word: it is the raw byte
+    // (docs/json.md, `gesture_*` rows; docs/oppo-id-audit.md "Disputed bytes").
+    #[test]
+    fn a_disputed_gesture_byte_is_unknown_in_json() {
+        assert_eq!(
+            crate::oppo::GestureAction::Unknown(0x0D).json(),
+            json!({ "unknown": 13 })
+        );
+    }
+
+    // A device of the dual connection list as the earbuds reported it (layout derived-private:
+    // PN-OPPO-415 to PN-OPPO-417; synthetic names): no address; a state the sources disagree on is
+    // the raw byte (docs/json.md, `dual_connection_devices`).
+    #[test]
+    fn a_dual_connection_device_is_its_reported_fields() {
+        use crate::oppo::{Host, HostState};
+        let hosts = vec![
+            Host {
+                name: "Desk Laptop".to_owned(),
+                state: HostState::Connected,
+                this_device: true,
+                main_audio: false,
+                playing: true,
+            },
+            Host {
+                name: "Pocket Phone".to_owned(),
+                state: HostState::Unknown(1),
+                this_device: false,
+                main_audio: true,
+                playing: false,
+            },
+        ];
+        assert_eq!(
+            hosts.json(),
+            json!([
+                { "name": "Desk Laptop", "state": "connected", "this_device": true,
+                  "main_audio": false, "playing": true },
+                { "name": "Pocket Phone", "state": { "unknown": 1 }, "this_device": false,
+                  "main_audio": true, "playing": false },
+            ])
+        );
+        assert_eq!(HostState::NotConnected.json(), json!("not-connected"));
+    }
+
+    // A custom preset as the earbuds reported it (the Custom1 list of derived-private: PN-OPPO-376,
+    // first two bands): gains in the earbuds' own steps, with the preset's range (docs/json.md,
+    // `custom_equalizer`).
+    #[test]
+    fn a_custom_preset_is_its_reported_fields() {
+        use crate::oppo::{CustomBand, CustomPreset};
+        let preset = CustomPreset {
+            id: 4,
+            name: "Custom1".to_owned(),
+            selected: true,
+            min: -6,
+            max: 6,
+            bands: vec![
+                CustomBand { hz: 62, gain: -6 },
+                CustomBand { hz: 250, gain: 0 },
+            ],
+        };
+        assert_eq!(
+            vec![preset].json(),
+            json!([{
+                "id": 4, "name": "Custom1", "selected": true, "min": -6, "max": 6,
+                "bands": [{ "hz": 62, "gain": -6 }, { "hz": 250, "gain": 0 }],
+            }])
+        );
+    }
 }

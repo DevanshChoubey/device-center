@@ -52,7 +52,9 @@ and any later upstream.
    - `derived-upstream`: read from an upstream project's source (BudsLink or another listed in
      `docs/upstream-sync.md`; file path and commit), with the reasoning written in the test; or
    - `derived-doc`: read from a published specification (Bluetooth SIG, a vendor document; URL
-     and date read).
+     and date read); or
+   - `derived-private`: from the owner's private source notes, kept outside the repo; key
+     `PN-<BRAND>-<n>`.
    Expected values never come from running our own code and copying the output. A case without
    provenance is `pending`, and the feature it covers counts as unverified.
 7. Results are deterministic: same input, same output, regardless of thread count, hash seed,

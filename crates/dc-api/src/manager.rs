@@ -32,10 +32,11 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
-use crate::confirm::{Confirmation, FORGET_EFFECT, PairConfirmation};
+use crate::confirm::{Confirmation, FIND_EFFECT, FORGET_EFFECT, PairConfirmation};
 use crate::events::{DeviceEvent, Hub};
 use crate::frames::{FrameSink, PROTOCOL_GFPS, PROTOCOL_V2, Tap};
 use crate::galaxy_snapshot::has_session;
+use crate::oppo::{FIND_NEEDS_CONFIRMATION, FindAction, OppoSetting};
 use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
@@ -465,7 +466,41 @@ impl DeviceManager {
     /// or protocol not ported), [`ApiError::ControlChannelBusy`], [`ApiError::NotConnected`]
     /// (also while connecting or reconnecting), [`ApiError::TooManyRequests`], and the
     /// session's own refusals (for example [`ApiError::FeatureNotOnModel`]).
+    ///
+    /// A start of find my earbuds is refused here before anything is sent
+    /// ([`crate::oppo::FIND_NEEDS_CONFIRMATION`]): it is a sensitive action, made only by
+    /// [`DeviceManager::find_earbuds`]. Stopping it is not refused.
     pub fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
+        if setting == Setting::Oppo(OppoSetting::Find(FindAction::Start)) {
+            return Ticket::ready(Err(ApiError::NotSupported {
+                reason: FIND_NEEDS_CONFIRMATION,
+            }));
+        }
+        self.send_setting(id, setting)
+    }
+
+    /// Makes both earbuds of an OPPO-family device play a tone (find my earbuds), a sensitive action
+    /// (rule A4): it needs a [`Confirmation`] made by [`Confirmation::shown`] once the user has seen
+    /// a dialog naming the device, its model and [`FIND_EFFECT`]. The start is sent once and never
+    /// again; the ticket answers [`WriteOutcome::Confirmed`] when the earbuds acknowledge it, an
+    /// [`ApiError::Refused`] when they refuse it, and [`WriteOutcome::NotConfirmed`] with no answer.
+    /// Stop it with [`DeviceManager::set`] and [`crate::oppo::FindAction::Stop`].
+    ///
+    /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
+    /// another device or an effect other than [`FIND_EFFECT`], before anything else; then those of
+    /// [`DeviceManager::set`].
+    pub fn find_earbuds(&self, id: &DeviceId, confirmation: Confirmation) -> Ticket<WriteOutcome> {
+        let effect_is_find = confirmation.effect() == FIND_EFFECT;
+        if confirmation.consume() != *id || !effect_is_find {
+            return Ticket::ready(Err(ApiError::InvalidValue {
+                what: "confirmation",
+            }));
+        }
+        self.send_setting(id, Setting::Oppo(OppoSetting::Find(FindAction::Start)))
+    }
+
+    /// Hands `setting` to the device's session.
+    fn send_setting(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
         let devices = self.shared.devices();
         let sender = match session_of(devices.get(id)) {
             Ok(sender) => sender,

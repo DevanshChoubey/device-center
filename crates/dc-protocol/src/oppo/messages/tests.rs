@@ -1,6 +1,7 @@
 //! Tests for the OPPO message codec.
 
 use super::*;
+use crate::oppo::gestures::{Gesture, GestureEntry, Side};
 use crate::oppo::models::{OPPO_MODELS, model_by_product_id};
 use proptest::prelude::*;
 
@@ -203,8 +204,8 @@ fn noise_push() {
 }
 
 // observed: Realme Buds Air 7, firmware 1.1.0.62 (BudsLink issue 85, 2026-08-30): `04 01 10` follows the push of
-// mode 20 (Auto) and is the strength it chose, not a mode. derived-doc: spizganed/QuickBuds
-// docs/OPPO-PROTOCOL.md at 3f8e25c1fc, section 14, for `01 02` and `02`.
+// mode 20 (Auto) and is the strength it chose, not a mode. derived-private: PN-OPPO-37, for `01 02`
+// and `02`.
 #[test]
 fn other_noise_pushes_are_not_the_mode() {
     for payload in [[3, 4, 1, 0x10], [3, 1, 2, 5], [3, 2, 1, 3]] {
@@ -246,7 +247,7 @@ fn what_an_air_7_sent() {
     );
 }
 
-// observed: Realme Buds Air 7 Pro, firmware 1.1.0.84, Windows, 2026-10-07 (QuickBuds issue 9, log read 2026-12-05).
+// observed: Realme Buds Air 7 Pro, firmware 1.1.0.84, Windows, 2026-10-07 (derived-private: PN-OPPO-24, log read 2026-12-05).
 // The answer to `0x010D` after vocal enhancement (09) was turned on. It is padded with zeros.
 #[test]
 fn what_an_air_7_pro_answered() {
@@ -487,8 +488,8 @@ fn set_eq() {
 }
 
 // derived-upstream: opoBudsSocket.js `_parseNotificationEvent` GAME_MODE (:436-439), c7d169b. Upstream reads 0x0F
-// (:453-456) and 0x10 (:458-461) as spatial and high-res audio; spizganed/QuickBuds docs/OPPO-PROTOCOL.md at
-// 3f8e25c1fc, section 10, reads them as something else, and no capture has them. So they say nothing.
+// (:453-456) and 0x10 (:458-461) as spatial and high-res audio; the private protocol notes
+// (derived-private: PN-OPPO-36) read them as something else, and no capture has them. So they say nothing.
 #[test]
 fn game_mode_event() {
     assert_eq!(msg(0x0204, &[0x05, 0x01]), Ok(Message::GameMode(true)));
@@ -524,10 +525,12 @@ fn write_ack() {
 // derived-upstream: opoBudsSocket.js `_parseData` default (:413-416), c7d169b (rule A9).
 #[test]
 fn unknown_command_is_unknown() {
+    // A reply this app never asks for and does not decode (`0x8117`, the earphone identity, never
+    // sent). This test used `0x8112` before this app decoded it as the dual connection list.
     assert_eq!(
-        msg(0x8112, &[1, 2, 3]),
+        msg(0x8117, &[1, 2, 3]),
         Ok(Message::Unknown {
-            command: 0x8112,
+            command: 0x8117,
             len: 3
         })
     );
@@ -566,8 +569,8 @@ proptest! {
     }
 }
 
-// derived-upstream: QuickBuds, 3f8e25c. Product id reply `00 <id, 3 bytes LE>`
-// (OPPO-PROTOCOL.md:316, [CAPTURE]) for models.json :140 (067014) and :136 (066814), [VENDOR].
+// derived-private: PN-OPPO-28. Product id reply `00 <id, 3 bytes LE>` ([CAPTURE]) for
+// PN-OPPO-27 (067014) and PN-OPPO-26 (066814), [VENDOR].
 #[test]
 fn nord_product_id_reply() {
     assert_eq!(
@@ -580,9 +583,9 @@ fn nord_product_id_reply() {
     );
 }
 
-// derived-upstream: the 0x010D read `<count> <ids>` (QuickBuds core/src/cmd.rs `features` :75)
-// with the ids of models.json `statusQuery` ([VENDOR]) we handle, in order (see models.rs), seq 7,
-// typed out; the frame layout is [CAPTURE] (OPPO-PROTOCOL.md section 2).
+// derived-private: the 0x010D read `<count> <ids>` (PN-OPPO-30) with the ids of the models' switch
+// lists (PN-OPPO-26, PN-OPPO-27, [VENDOR]) we handle, in order (see models.rs), seq 7, typed out;
+// the frame layout is [CAPTURE] (PN-OPPO-28).
 #[test]
 fn nord_feature_requests() {
     assert_eq!(
@@ -604,8 +607,8 @@ fn nord_feature_requests() {
     );
 }
 
-// derived-upstream: OPPO-PROTOCOL.md:657 (reply `00 01 01 <mode LE>`) and :482 (push `03`,
-// `01 01 <mode LE, 1-4 bytes>`); report bits :690-700; all [CAPTURE] on Buds 4. Decoded and then named by the Nord table.
+// derived-private: PN-OPPO-28 (reply `00 01 01 <mode LE>`, push `03`, `01 01 <mode LE, 1-4
+// bytes>`, report bits); all [CAPTURE] on Buds 4. Decoded and then named by the Nord table.
 #[test]
 fn nord_noise_reports_decode_to_modes() {
     let nord = model_by_product_id(0x06_7014).unwrap();
@@ -630,5 +633,194 @@ fn nord_noise_reports_decode_to_modes() {
         Some(crate::oppo::models::NoiseMode::NoiseCancelling {
             level: Some(crate::oppo::models::AncLevel::Auto)
         })
+    );
+}
+
+// observed by a third party: a realme Buds Air7 Pro asked for the time and the host answered, in
+// hakimifr/realme-buds tests/test_real_capture.py:17-20 (b8122f9), captured 2026-11-07 with
+// `--trace status`: the request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00`, the answer
+// `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A` (time 0x6AEF6DBE, 2026-11-07 18:28:14 UTC). The
+// answer echoes the request's sequence number. derived-private: PN-OPPO-246 (`00 <Unix seconds u32
+// LE>`, the request's `Seq`, bit 15 set).
+#[test]
+fn the_time_answer_is_the_captured_frame() {
+    let request = crate::oppo::frame::decode_frame(&[
+        0xAA, 0x0B, 0x00, 0x00, 0x00, 0x05, 0x1B, 0x04, 0x00, 0xAC, 0x01, 0x00, 0x00,
+    ])
+    .unwrap();
+    let answer = crate::oppo::answer::answer(&request, Some(0x6AEF_6DBE)).unwrap();
+    assert_eq!(
+        answer.encode().unwrap(),
+        [
+            0xAA, 0x0C, 0x00, 0x00, 0x00, 0x85, 0x1B, 0x05, 0x00, 0x00, 0xBE, 0x6D, 0xEF, 0x6A
+        ]
+    );
+}
+
+// derived-private: PN-OPPO-248: the gesture table is read with `0x0108` and no payload.
+#[test]
+fn the_gesture_read_has_no_payload() {
+    assert_eq!(Request::Gestures.command(), 0x0108);
+    assert_eq!(Request::Gestures.reply_command(), 0x8108);
+    assert_eq!(Request::Gestures.payload(), Vec::<u8>::new());
+    assert!(Request::Gestures.encode(1).is_ok());
+}
+
+// observed by a third party: the frame HeyMelody 117.6.6 sent to set the left double tap to next
+// track, `aa0c000001041105000101010206` (Omega-Destroyer/PairFree
+// `data/oneplus/emulator_vectors.json:114-117`, 46e760b): command `0x0401`, sequence `0x11`.
+#[test]
+fn a_gesture_write_is_the_makers_frame() {
+    let left_double_next = Request::SetGesture {
+        side: Side::Left,
+        gesture: Gesture::DoubleTap,
+        buttons: 0b10,
+        function: 0x06,
+    };
+    assert_eq!(left_double_next.command(), 0x0401);
+    assert_eq!(
+        left_double_next.encode(0x11).unwrap(),
+        [
+            0xaa, 0x0c, 0x00, 0x00, 0x01, 0x04, 0x11, 0x05, 0x00, 0x01, 0x01, 0x01, 0x02, 0x06
+        ]
+    );
+    // Local design: one entry per button of the gesture, in button order.
+    let right_double_on_two = Request::SetGesture {
+        side: Side::Right,
+        gesture: Gesture::DoubleTap,
+        buttons: 0b1100,
+        function: 0x05,
+    };
+    assert_eq!(
+        right_double_on_two.payload(),
+        [0x02, 0x02, 0x02, 0x02, 0x05, 0x02, 0x03, 0x02, 0x05]
+    );
+}
+
+// derived-private: PN-OPPO-248: the realme Buds Air Pro's captured reply `00 05` and five entries
+// `02 01 02 05`, `01 01 03 06`, `02 01 03 06`, `01 01 04 08`, `02 01 04 08`.
+#[test]
+fn a_gesture_table_reply() {
+    let reply = [
+        0x00, 0x05, 0x02, 0x01, 0x02, 0x05, 0x01, 0x01, 0x03, 0x06, 0x02, 0x01, 0x03, 0x06, 0x01,
+        0x01, 0x04, 0x08, 0x02, 0x01, 0x04, 0x08,
+    ];
+    let entry = |dev, button, act, function| GestureEntry {
+        dev,
+        button,
+        act,
+        function,
+    };
+    assert_eq!(
+        msg(0x8108, &reply),
+        Ok(Message::Gestures(vec![
+            entry(2, 1, 2, 5),
+            entry(1, 1, 3, 6),
+            entry(2, 1, 3, 6),
+            entry(1, 1, 4, 8),
+            entry(2, 1, 4, 8),
+        ]))
+    );
+    // The same earbuds answer an empty read with `00 00` (PN-OPPO-248): no entry.
+    assert_eq!(
+        msg(0x8108, &[0x00, 0x00]),
+        Ok(Message::Gestures(Vec::new()))
+    );
+    // Local design (as for the battery): fewer entries than the count is too short; a non-zero
+    // status is the earbuds' refusal.
+    assert_eq!(
+        msg(0x8108, &reply[..21]),
+        Err(MessageError::TooShort { command: 0x8108 })
+    );
+    assert_eq!(
+        msg(0x8108, &[0x00]),
+        Err(MessageError::TooShort { command: 0x8108 })
+    );
+    assert_eq!(
+        msg(0x8108, &[0x02, 0x00]),
+        Err(MessageError::Status {
+            command: 0x8108,
+            status: 0x02
+        })
+    );
+    // The answer to a gesture write is an acknowledgement (PN-OPPO-248: `0x8401 00`).
+    assert_eq!(
+        msg(0x8401, &[0x00]),
+        Ok(Message::WriteAck {
+            command: 0x0401,
+            status: Some(0x00)
+        })
+    );
+}
+
+// derived-private: PN-OPPO-368 (`0x0122` → `8122 00 <count> <presets>`), with a one-preset list of
+// PN-OPPO-376 written out by hand: id 4, "C", not selected, `FA 06`, one band 62 Hz at +3.
+#[test]
+fn custom_eq_list_reply() {
+    assert_eq!(Request::CustomEqList.command(), 0x0122);
+    assert_eq!(Request::CustomEqList.reply_command(), 0x8122);
+    assert_eq!(Request::CustomEqList.payload(), Vec::<u8>::new());
+    let one = [
+        0x00, 0x01, 0x00, 0xFA, 0x06, 0x04, 0x01, b'C', 0x01, 0x3E, 0x00, 0x03,
+    ];
+    let Ok(Message::CustomEq(list)) = msg(0x8122, &one) else {
+        panic!("no list");
+    };
+    assert_eq!(list.len(), 1);
+    assert_eq!((list[0].id, list[0].name.as_str()), (4, "C"));
+    assert_eq!((list[0].bands[0].hz, list[0].bands[0].gain), (62, 3));
+    assert_eq!(
+        msg(0x8122, &[0x01]),
+        Err(MessageError::Status {
+            command: 0x8122,
+            status: 0x01
+        })
+    );
+    assert_eq!(
+        msg(0x8122, &[]),
+        Err(MessageError::TooShort { command: 0x8122 })
+    );
+}
+
+// The dual connection device list: the reply `0x8112` after a zero status and the push `0x0204` with
+// code 06 carry the same list (derived-private: PN-OPPO-415; BudsLink opoBudsSocket.js
+// `_parseMultiConnectInfo` :1000-1065, c7d169b, reads both). One entry by hand: address
+// 02:00:00:00:00:21 reversed, len 04, state 02, flags 01, name "A".
+#[test]
+fn dual_connection_list_reply_and_push() {
+    assert_eq!(Request::Hosts.command(), 0x0112);
+    assert_eq!(Request::Hosts.reply_command(), 0x8112);
+    assert_eq!(Request::Hosts.payload(), Vec::<u8>::new());
+    assert!(Request::Hosts.encode(1).is_ok());
+    let entry = [
+        0x21, 0x00, 0x00, 0x00, 0x00, 0x02, 0x04, 0x02, 0x01, 0x01, b'A',
+    ];
+    let mut reply = vec![0x00, 0x01];
+    reply.extend(entry);
+    let mut push = vec![0x06, 0x01];
+    push.extend(entry);
+    for (command, payload) in [(0x8112, reply), (0x0204, push)] {
+        let Ok(Message::Hosts(list)) = msg(command, &payload) else {
+            panic!("no list: {command:#06x}");
+        };
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "A");
+        assert_eq!(list[0].state, crate::oppo::hosts::HostState::Connected);
+        assert!(list[0].this_device && !list[0].main_audio && !list[0].playing);
+    }
+    assert_eq!(
+        msg(0x8112, &[0x01]),
+        Err(MessageError::Status {
+            command: 0x8112,
+            status: 0x01
+        })
+    );
+    assert_eq!(
+        msg(0x8112, &[]),
+        Err(MessageError::TooShort { command: 0x8112 })
+    );
+    assert_eq!(
+        msg(0x0204, &[0x06]),
+        Err(MessageError::TooShort { command: 0x0204 })
     );
 }

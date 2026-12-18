@@ -3,6 +3,60 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Many more OPPO, OnePlus and Realme earbuds are recognised, and DIZO earbuds too: every model is
+  listed in `docs/devices.md`. A model is either confirmed (an owner reported its settings
+  working) or not. On a confirmed model `dcx` changes the settings that report names, and reads
+  the rest; a model that is not confirmed is read and never changed, and the app shows its values
+  with a note saying so. Not checked on a real device.
+- `dcx` reads and changes more settings on the confirmed models, each only where the model's owner
+  names it and the earbuds list the command in the capabilities they report when they connect:
+  game mode and 3D audio on more models, the gestures of each earbud (voice assistant is read
+  only), the hearing profile switch, and dual connection. It also reads the custom equalizer
+  presets the earbuds keep (never changed) and the devices the earbuds hold for dual connection.
+  Changing dual connection can disconnect your other device; the app's page still shows it read
+  only. Not checked on a real device.
+- `dcx set <device> oppo find start` asks both earbuds to play a tone, after it names the device,
+  model and effect and you confirm; `find stop` stops it. The earbuds only acknowledge it, so
+  `dcx` says so, not that they ring. While Device Center runs, the start is refused. One earbud cannot ring alone: the
+  earbuds have no such command. Not checked on a real device.
+- After 3D audio is changed, high-res audio is read back and shown as the earbuds report it.
+  High-res audio itself stays read only: an accepted change restarts the connection, so nothing
+  could confirm it. Not checked on a real device.
+- The Realme Buds T100, T110 and T01 are read about 5.5 s after they connect: their first replies
+  do not carry the request's number, so they wait until the model is known. Not checked on a real
+  device.
+
+### Changed
+
+- An OPPO-family device whose model is not known yet is called "OPPO, OnePlus, Realme or DIZO
+  earbuds".
+- OnePlus Nord Buds 4 and Nord Buds 4 Pro: their session now also reads the gestures, the custom
+  equalizer presets, the dual connection devices and the hearing profile when it connects, one at a
+  time, 200 ms apart, after the reads 0.1.15 sends (which are unchanged). The custom equalizer and
+  the devices are read only where the earbuds list them. Not checked on a real device.
+
+## 0.1.15
+
+### Fixed
+
+- OnePlus, OPPO and Realme earbuds: the earbuds' own requests are answered at once, with their
+  sequence number: the time they ask for on connect (`0500`), and five more (`050C`, `051C`,
+  `051D`, the `F2` and `F4` reports, and `01` for a request of an unknown group). Some firmwares
+  stop answering every read when the time request goes unanswered; a OnePlus Nord Buds 4 on macOS
+  with 0.1.14 answered the product id and the version, then no read. Nothing is answered that the
+  earbuds did not ask for. One source each (`docs/oppo-id-audit.md`). Not checked on a real device.
+- OnePlus Nord Buds 4 and Nord Buds 4 Pro: a session of their own. The app waits 300 ms after the link
+  opens, then sends one frame every 200 ms without waiting for replies, reads only what the earbuds
+  list in their handshake reply, and sends the reads in one batch when they list it. The battery is
+  read again every 5 minutes. A link where the earbuds send no byte for 8 s is ended as silent, and
+  the app connects again. It applies when the earbuds' name is the model's name, or once a link has
+  named the model; other OPPO, OnePlus and Realme models are unchanged. Not checked on a real
+  device.
+
 ## 0.1.14
 
 ### Added
@@ -67,8 +121,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   transparency, noise cancelling auto, low, medium, high), the equalizer preset, in-ear detection
   and spatial audio, and on the Pro dynamic bass; it reads dual connection, high-res audio (Pro)
   and dynamic bass (Nord Buds 4) without changing them. Game mode and the bass level are not
-  offered on these two. The model data comes from QuickBuds (`spizganed/QuickBuds`, commit
-  `3f8e25c`). Not checked on a real device.
+  offered on these two. The model data comes from private protocol notes (owner-held). Not
+  checked on a real device.
 
 - Galaxy Buds+ to Buds Core: the firmware version is read at connect. The app asks once with the
   same request the Galaxy Buds Client and Budsy send, and shows only the version from the reply

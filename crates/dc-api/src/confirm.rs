@@ -10,6 +10,12 @@ use std::fmt;
 // derived-doc: design/mock/index.html:830 (the Forget dialog's Effect fact), commit 2428585.
 pub const FORGET_EFFECT: &str = "Unpaired from this computer only";
 
+/// The effect a find-my-earbuds confirmation names, and the only one
+/// [`DeviceManager::find_earbuds`](crate::DeviceManager::find_earbuds) accepts a [`Confirmation`]
+/// for. Ours (no mock shows this dialog; the app has no find screen yet).
+pub const FIND_EFFECT: &str =
+    "Both earbuds play a loud tone until you stop it. Take them out of your ears first.";
+
 /// Proof that the user was shown a confirmation naming one device, its model and the effect of
 /// the action, and agreed.
 ///

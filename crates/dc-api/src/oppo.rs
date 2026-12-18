@@ -17,8 +17,12 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::guard::write_off;
 use dc_protocol::oppo::messages::Request;
 
+pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
+pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
+pub use dc_protocol::oppo::hosts::{Host, HostState};
 pub use dc_protocol::oppo::models::{
     AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
+    model_by_product_id, unconfirmed_models,
 };
 
 use crate::DeviceSnapshot;
@@ -55,6 +59,29 @@ pub struct OppoReadings {
     pub dynamic_bass: Reading<WriteState<bool>>,
     /// Auto answer on or off.
     pub auto_answer: Reading<WriteState<bool>>,
+    /// The hearing profile on or off: whether the earbuds apply the hearing record they hold.
+    /// Missing in a snapshot saved before it was read: then "not read yet".
+    #[serde(default = "not_read_yet")]
+    pub hearing_profile: Reading<WriteState<bool>>,
+    /// The custom equalizer presets the earbuds keep, as their list read on the link says. Read
+    /// only: no change of a curve is sent. Missing in a snapshot saved before it was read: then
+    /// "not read yet".
+    #[serde(default = "not_read_yet")]
+    pub custom_eq: Reading<Vec<CustomPreset>>,
+    /// The devices the earbuds list for dual connection, in their order, as the list read on the
+    /// link or their last push says. No address is kept. Read only. Missing in a snapshot saved
+    /// before it was read: then "not read yet".
+    #[serde(default = "not_read_yet")]
+    pub hosts: Reading<Vec<Host>>,
+    /// What each gesture of each bud does, as the gesture table read on this link says. Missing
+    /// in a snapshot saved before gestures were read: then every gesture is "not read yet".
+    #[serde(default)]
+    pub gestures: OppoGestures,
+    /// The product id of the model's row, once the earbuds have named their model: two models can
+    /// share a name, so the model is found by this id. `None` while the model is not known, and in a
+    /// snapshot saved before the id was kept.
+    #[serde(default)]
+    pub product_id: Option<u32>,
 }
 
 /// An OPPO-family setting a front end can ask the device to change. One variant per writable
@@ -69,19 +96,301 @@ pub enum OppoSetting {
     BassLevel(i8),
     /// Turn an on/off feature on or off.
     Switch(Feature, bool),
+    /// Make one bud's gesture do an action the model offers for it.
+    Gesture(Side, Gesture, GestureAction),
+    /// Give a custom equalizer preset the earbuds reported these gains. Always refused before any
+    /// byte is sent ([`CUSTOM_EQ_NOT_NAMED`]): no owner confirmation names custom curves. A preset
+    /// that is not in the list read on the link, a band count other than the preset's or a gain
+    /// outside its range is refused as such first.
+    CustomEq(CustomCurve),
+    /// Find my earbuds: make both buds play a tone, or stop it. It has no reading: the earbuds'
+    /// acknowledgement is the confirmation, and nothing is sent again. A start is a sensitive action
+    /// (rule A4): [`crate::DeviceManager::set`] refuses it ([`FIND_NEEDS_CONFIRMATION`]) and only
+    /// [`crate::DeviceManager::find_earbuds`] sends it. Sent only where an owner line names it
+    /// ([`dc_protocol::oppo::guard::FIND_NOT_NAMED`]) and the link's bitmap lists it.
+    Find(FindAction),
+}
+
+/// What find my earbuds does. The command has no side byte, so both buds always ring together
+/// (derived-private: PN-OPPO-420).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FindAction {
+    /// Both buds start playing a tone.
+    Start,
+    /// Both buds stop it.
+    Stop,
+}
+
+/// Why [`crate::DeviceManager::set`] does not start find my earbuds: a start needs the user's
+/// confirmation, through [`crate::DeviceManager::find_earbuds`].
+pub const FIND_NEEDS_CONFIRMATION: &str =
+    "ringing the earbuds needs a confirmation; nothing was sent";
+
+/// The most bands a custom curve has (the ten-band models, derived-private: PN-OPPO-371).
+pub const MAX_CUSTOM_BANDS: usize = 10;
+
+/// The gains asked for one custom equalizer preset, band by band in the earbuds' order, in the
+/// earbuds' own steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CustomCurve {
+    preset: u8,
+    gains: [i8; MAX_CUSTOM_BANDS],
+    bands: u8,
+}
+
+impl CustomCurve {
+    /// The curve of preset `preset` with `gains`, one per band; `None` for no band or more than
+    /// [`MAX_CUSTOM_BANDS`].
+    #[must_use]
+    pub fn new(preset: u8, gains: &[i8]) -> Option<Self> {
+        let bands = u8::try_from(gains.len()).ok()?;
+        if gains.is_empty() || gains.len() > MAX_CUSTOM_BANDS {
+            return None;
+        }
+        let mut all = [0; MAX_CUSTOM_BANDS];
+        for (slot, gain) in all.iter_mut().zip(gains) {
+            *slot = *gain;
+        }
+        Some(Self {
+            preset,
+            gains: all,
+            bands,
+        })
+    }
+
+    /// The preset's id.
+    #[must_use]
+    pub const fn preset(&self) -> u8 {
+        self.preset
+    }
+
+    /// The gains, one per band.
+    #[must_use]
+    pub fn gains(&self) -> &[i8] {
+        self.gains.get(..usize::from(self.bands)).unwrap_or(&[])
+    }
+}
+
+/// Why a custom equalizer curve is never changed: no owner's confirmation names custom curves (the
+/// confirmations name the equalizer, and their test only selects presets), and saving a curve also
+/// selects it, which one source denies (`docs/oppo-id-audit.md`, "Custom equalizer").
+pub const CUSTOM_EQ_NOT_NAMED: &str = "no owner confirmation names custom equalizer curves on these earbuds, so this app only reads them";
+
+/// Why the custom equalizer is not read on a link whose command bitmap does not list it (bit 34).
+/// The next link reads it again where its bitmap allows.
+pub const CUSTOM_EQ_NOT_LISTED: &str =
+    "the earbuds do not list custom equalizer curves in their capabilities, so they are not read";
+
+/// Why the custom equalizer is not read on a link where no command bitmap says anything of it (no
+/// answer, another status, or too few bytes): the source reads it only where the bitmap lists it,
+/// so nothing is asked without one.
+pub const CUSTOM_EQ_CAPS_NOT_READ: &str =
+    "the earbuds' capabilities are not read yet, so custom equalizer curves are not read";
+
+/// Why the dual connection device list is not read on a link whose command bitmap does not list it
+/// (bit 29). The next link reads it again where its bitmap allows.
+pub const HOSTS_NOT_LISTED: &str = "the earbuds do not list their dual connection devices in their capabilities, so they are not read";
+
+/// Why the dual connection device list is not read on a link where no command bitmap says anything
+/// of it: the source reads it only where the bitmap lists it, so nothing is asked without one.
+pub const HOSTS_CAPS_NOT_READ: &str =
+    "the earbuds' capabilities are not read yet, so their dual connection devices are not read";
+
+fn not_read_yet<T>() -> Reading<T> {
+    Reading::Error(ReadError::NotReadYet)
+}
+
+/// The gestures of one bud.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BudGestures {
+    /// One tap.
+    pub single_tap: Reading<WriteState<GestureAction>>,
+    /// Two taps.
+    pub double_tap: Reading<WriteState<GestureAction>>,
+    /// Three taps.
+    pub triple_tap: Reading<WriteState<GestureAction>>,
+    /// Touch and hold.
+    pub long_press: Reading<WriteState<GestureAction>>,
+}
+
+/// The gestures of both buds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OppoGestures {
+    /// The left bud.
+    pub left: BudGestures,
+    /// The right bud.
+    pub right: BudGestures,
+}
+
+impl Default for OppoGestures {
+    /// Every gesture "not read yet": nothing has been read, and nothing stands in for it.
+    fn default() -> Self {
+        Self::each(|_, _| Reading::Error(ReadError::NotReadYet))
+    }
+}
+
+impl OppoGestures {
+    /// Every gesture of both buds from `make`, called left bud first, in [`Gesture::ALL`] order.
+    pub fn each(mut make: impl FnMut(Side, Gesture) -> Reading<WriteState<GestureAction>>) -> Self {
+        let mut bud = |side| BudGestures {
+            single_tap: make(side, Gesture::SingleTap),
+            double_tap: make(side, Gesture::DoubleTap),
+            triple_tap: make(side, Gesture::TripleTap),
+            long_press: make(side, Gesture::LongPress),
+        };
+        Self {
+            left: bud(Side::Left),
+            right: bud(Side::Right),
+        }
+    }
+
+    /// The reading of `side`'s `gesture`.
+    #[must_use]
+    pub fn get(&self, side: Side, gesture: Gesture) -> &Reading<WriteState<GestureAction>> {
+        let bud = match side {
+            Side::Left => &self.left,
+            Side::Right => &self.right,
+        };
+        match gesture {
+            Gesture::SingleTap => &bud.single_tap,
+            Gesture::DoubleTap => &bud.double_tap,
+            Gesture::TripleTap => &bud.triple_tap,
+            Gesture::LongPress => &bud.long_press,
+        }
+    }
+
+    /// Every reading with its bud and gesture, left bud first, in [`Gesture::ALL`] order.
+    pub fn all(
+        &self,
+    ) -> impl Iterator<Item = (Side, Gesture, &Reading<WriteState<GestureAction>>)> {
+        Side::ALL.into_iter().flat_map(move |side| {
+            Gesture::ALL
+                .into_iter()
+                .map(move |gesture| (side, gesture, self.get(side, gesture)))
+        })
+    }
+
+    /// The reading of `side`'s `gesture`, mutably.
+    pub(crate) fn get_mut(
+        &mut self,
+        side: Side,
+        gesture: Gesture,
+    ) -> &mut Reading<WriteState<GestureAction>> {
+        let bud = match side {
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
+        };
+        match gesture {
+            Gesture::SingleTap => &mut bud.single_tap,
+            Gesture::DoubleTap => &mut bud.double_tap,
+            Gesture::TripleTap => &mut bud.triple_tap,
+            Gesture::LongPress => &mut bud.long_press,
+        }
+    }
+
+    /// Every reading, mutably, with its bud and gesture.
+    pub(crate) fn each_mut(
+        &mut self,
+        mut each: impl FnMut(Side, Gesture, &mut Reading<WriteState<GestureAction>>),
+    ) {
+        for side in Side::ALL {
+            for gesture in Gesture::ALL {
+                each(side, gesture, self.get_mut(side, gesture));
+            }
+        }
+    }
+}
+
+/// Whether a model has a gesture of ours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GestureGap {
+    /// The model has it.
+    Has,
+    /// The model has no such gesture.
+    NotOnModel,
+    /// The source lists it and this app leaves it out on purpose: a neckband's one button, the Buds
+    /// Air Pro's table, a hold for both buds at once ([`NOT_PORTED`]).
+    NotPorted,
+}
+
+/// Whether `model` has `gesture`.
+pub(crate) fn gesture_gap(model: &OppoModel, gesture: Gesture) -> GestureGap {
+    if model.gestures_not_ported() {
+        return GestureGap::NotPorted;
+    }
+    let Some(row) = model.gestures() else {
+        return GestureGap::NotOnModel;
+    };
+    if row.has(gesture) {
+        return GestureGap::Has;
+    }
+    match (gesture, row.hold) {
+        (Gesture::LongPress, Hold::BothBuds) => GestureGap::NotPorted,
+        (
+            Gesture::SingleTap | Gesture::DoubleTap | Gesture::TripleTap | Gesture::LongPress,
+            Hold::None | Hold::Options(_) | Hold::NoiseCycle | Hold::PerBud(_) | Hold::BothBuds,
+        ) => GestureGap::NotOnModel,
+    }
+}
+
+/// The request that would change `side`'s `gesture` to `action` on `model`, with the buttons of a
+/// table yet to be read (one button: the guard's checks do not depend on which); `None` where the
+/// model does not offer it.
+pub(crate) fn gesture_request(
+    model: &OppoModel,
+    side: Side,
+    gesture: Gesture,
+    action: GestureAction,
+    buttons: u8,
+) -> Option<Request> {
+    let row = model.gestures()?;
+    if model.gestures_not_ported() || !row.offered(gesture).contains(&action) {
+        return None;
+    }
+    Some(Request::SetGesture {
+        side,
+        gesture,
+        buttons,
+        function: action.byte(model.old_track_bytes()),
+    })
 }
 
 const WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
+const LEFT_RIGHT: [Part; 2] = [Part::Left, Part::Right];
+const LEFT_CASE: [Part; 2] = [Part::Left, Part::Case];
+const RIGHT_CASE: [Part; 2] = [Part::Right, Part::Case];
 const SINGLE: [Part; 1] = [Part::Single];
 const NONE: [Part; 0] = [];
 
 /// The battery parts of a model: both earbuds and the case, or one battery; none while the model
-/// is not known.
+/// is not known. A model whose parts come from its battery reply starts as one battery, a reading
+/// with no value until the reply names its parts ([`parts_carried`]).
 pub(crate) fn parts(model: Option<&OppoModel>) -> &'static [Part] {
     match model {
         None => &NONE,
+        Some(m) if m.parts_from_reply() => &SINGLE,
         Some(m) if m.left_right_case => &WITH_CASE,
         Some(_) => &SINGLE,
+    }
+}
+
+/// The parts of a model whose parts come from its battery reply, once a battery list has named
+/// `carried` (left, right, case): the named parts shown so far and those carried, in left, right,
+/// case order. While at most one part has been named it stays one battery. The parts only grow: a
+/// part a later list leaves out stays, and reads as that list says.
+pub(crate) fn parts_carried(shown: &[Part], carried: [bool; 3]) -> &'static [Part] {
+    let [left, right, case] = carried;
+    let has = |part: Part, now: bool| now || shown.contains(&part);
+    match (
+        has(Part::Left, left),
+        has(Part::Right, right),
+        has(Part::Case, case),
+    ) {
+        (true, true, true) => &WITH_CASE,
+        (true, true, false) => &LEFT_RIGHT,
+        (true, false, true) => &LEFT_CASE,
+        (false, true, true) => &RIGHT_CASE,
+        (true | false, false, false) | (false, true, false) | (false, false, true) => &SINGLE,
     }
 }
 
@@ -90,7 +399,12 @@ pub(crate) fn parts(model: Option<&OppoModel>) -> &'static [Part] {
 pub(crate) fn model_of(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     let brand = s.brand?;
     let name = s.model?;
-    model_by_label(brand, name)
+    match s.oppo.as_ref().and_then(|o| o.product_id) {
+        // The id names the row; a row of another name means the snapshot is not that model.
+        Some(id) => model_by_product_id(id).filter(|m| m.brand == brand && m.name == name),
+        // No id kept: the name, which finds nothing when two rows share it.
+        None => model_by_label(brand, name),
+    }
 }
 
 /// The OPPO-family model of a device, once its earbuds have said which they are; `None` before
@@ -120,10 +434,26 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
         OppoSetting::Switch(feature, on) if model.has(feature) => {
             Request::SetFeatureSwitch(feature, on)
         }
-        // A bass level or a switch the model does not have.
-        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) => return false,
+        OppoSetting::Find(action) => Request::Find(action == FindAction::Start),
+        OppoSetting::Gesture(side, gesture, action) => {
+            // The guard also refuses a function byte it does not send (voice assistant).
+            return gesture_request(model, side, gesture, action, 0b10)
+                .is_some_and(|r| write_off(model, &r).is_none() && r.encode(0).is_ok());
+        }
+        // A bass level or a switch the model does not have, and a custom curve: none is ever
+        // written (`CUSTOM_EQ_NOT_NAMED`).
+        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) | OppoSetting::CustomEq(_) => {
+            return false;
+        }
     };
     write_off(model, &request).is_none()
+}
+
+/// Why this app does not ring `model` (find my earbuds), or `None` where an owner line names it.
+/// The link's bitmap is checked when it is sent: a `None` here can still be refused then.
+#[must_use]
+pub fn find_refusal(model: &OppoModel) -> Option<&'static str> {
+    write_off(model, &Request::Find(true))
 }
 
 /// Whether this app changes `feature` on `model`, either way. `false` for a switch it only reads.
@@ -133,8 +463,28 @@ pub fn changes_switch(model: &OppoModel, feature: Feature) -> bool {
         && changes(model, OppoSetting::Switch(feature, false))
 }
 
-/// Whether this app only reads every setting of `model` (the Buds Wireless 3): no change of any
-/// kind is sent to it.
+/// Whether this app changes `side`'s `gesture` on `model` to any action. `false` where it only reads
+/// it (the bitmap read on a link can still refuse it there).
+#[must_use]
+pub fn changes_gesture(model: &OppoModel, side: Side, gesture: Gesture) -> bool {
+    offered(model, gesture)
+        .iter()
+        .any(|a| changes(model, OppoSetting::Gesture(side, gesture, *a)))
+}
+
+/// The actions `model` offers for `gesture`, in the source's order; none where it has no such
+/// gesture or its gestures are not ported.
+#[must_use]
+pub fn offered(model: &OppoModel, gesture: Gesture) -> Vec<GestureAction> {
+    match model.gestures() {
+        Some(row) if !model.gestures_not_ported() => row.offered(gesture),
+        Some(_) | None => Vec::new(),
+    }
+}
+
+/// Whether this app only reads every setting of `model` the app's page shows (the Buds Wireless 3):
+/// no change of any of them is sent to it. Gestures are not counted: the page does not show them
+/// ([`changes_gesture`] says whether they are changed).
 #[must_use]
 pub fn reads_only(model: &OppoModel) -> bool {
     let noise = model
@@ -154,9 +504,57 @@ fn error<T>(why: &ReadError) -> Reading<T> {
     Reading::Error(why.clone())
 }
 
+/// Why a setting of an unconfirmed model whose row gives nothing to read is not read: nothing
+/// says the model lacks it, so it is not called missing (rule A1).
+pub(crate) const NO_DATA: &str = "no data for this model yet";
+
 fn unsupported<T>(model: &OppoModel) -> Reading<T> {
-    Reading::Unsupported {
-        reason: format!("not on {}", model.name),
+    let reason = if model.has_no_data() {
+        NO_DATA.to_owned()
+    } else {
+        format!("not on {}", model.name)
+    };
+    Reading::Unsupported { reason }
+}
+
+/// Why the gestures are not read on a link whose bitmap has bit 3 (gestures) clear. The next link
+/// reads them again where its bitmap allows.
+pub(crate) const GESTURES_NOT_LISTED: &str =
+    "the earbuds do not list gestures in their capabilities, so they are not read";
+
+/// Why a setting the source lists for a model, and this app leaves out on purpose, is neither read
+/// nor changed ([`OppoModel::switch_not_ported`], [`OppoModel::bass_level_not_ported`]). It is not
+/// called missing: the source says the model has it (rule A1).
+pub(crate) const NOT_PORTED: &str = "not ported yet";
+
+/// `Unsupported` as not ported where `out` says the model's setting is left out on purpose, else
+/// as [`gate_by`].
+fn not_ported_or<T>(
+    model: Option<&OppoModel>,
+    why: &ReadError,
+    out: impl FnOnce(&OppoModel) -> bool,
+    has: impl FnOnce(&OppoModel) -> bool,
+) -> Reading<T> {
+    match model {
+        Some(m) if out(m) => Reading::Unsupported {
+            reason: NOT_PORTED.to_owned(),
+        },
+        _ => gate_by(model, why, has),
+    }
+}
+
+/// Why the equalizer of a model whose presets have no name of ours yet is neither read nor
+/// changed. It is not called missing: the model has one (rule A1).
+pub(crate) const EQ_NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
+
+/// The equalizer reading of a model: `error`, `Unsupported` as not ported where the model has an
+/// equalizer with no preset of ours, or as not on the model.
+fn eq_gated<T>(model: Option<&OppoModel>, why: &ReadError) -> Reading<T> {
+    match model {
+        Some(m) if m.eq_not_ported() => Reading::Unsupported {
+            reason: EQ_NOT_PORTED.to_owned(),
+        },
+        _ => gate_by(model, why, |m| !m.eq_presets.is_empty()),
     }
 }
 
@@ -184,14 +582,17 @@ fn stale<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end_writes: 
 }
 
 impl OppoReadings {
-    /// Every reading for `why`, except those the model lacks (rule A1); with no model, every
-    /// reading is `why`.
+    /// Every reading for `why`, except those the model lacks or whose setting is not ported yet
+    /// (rule A1); with no model, every reading is `why`.
     pub(crate) fn for_model(model: Option<&OppoModel>, why: &ReadError) -> Self {
-        let switch = |f: Feature| gate_by(model, why, |m| m.has(f));
+        let switch =
+            |f: Feature| not_ported_or(model, why, |m| m.switch_not_ported(f), |m| m.has(f));
         Self {
             noise_control: gate_by(model, why, |m| !m.noise.is_empty()),
-            eq_preset: gate_by(model, why, |m| !m.eq_presets.is_empty()),
-            bass_level: gate_by(model, why, |m| m.bass_level),
+            eq_preset: eq_gated(model, why),
+            bass_level: not_ported_or(model, why, OppoModel::bass_level_not_ported, |m| {
+                m.bass_level
+            }),
             in_ear_detection: switch(Feature::InEarDetection),
             game_mode: switch(Feature::GameMode),
             dual_connection: switch(Feature::DualConnection),
@@ -201,6 +602,20 @@ impl OppoReadings {
             high_res: switch(Feature::HighRes),
             dynamic_bass: switch(Feature::DynamicBass),
             auto_answer: switch(Feature::AutoAnswer),
+            hearing_profile: switch(Feature::HearingProfile),
+            custom_eq: gate_by(model, why, OppoModel::has_custom_eq),
+            hosts: gate_by(model, why, |m| m.has(Feature::DualConnection)),
+            gestures: OppoGestures::each(|_, gesture| match model {
+                None => error(why),
+                Some(m) => match gesture_gap(m, gesture) {
+                    GestureGap::Has => error(why),
+                    GestureGap::NotOnModel => unsupported(m),
+                    GestureGap::NotPorted => Reading::Unsupported {
+                        reason: NOT_PORTED.to_owned(),
+                    },
+                },
+            }),
+            product_id: model.map(|m| m.product_id),
         }
     }
 
@@ -221,6 +636,11 @@ impl OppoReadings {
             high_res: Reading::Unsupported { reason: no() },
             dynamic_bass: Reading::Unsupported { reason: no() },
             auto_answer: Reading::Unsupported { reason: no() },
+            hearing_profile: Reading::Unsupported { reason: no() },
+            custom_eq: Reading::Unsupported { reason: no() },
+            hosts: Reading::Unsupported { reason: no() },
+            gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
+            product_id: None,
         }
     }
 
@@ -237,6 +657,7 @@ impl OppoReadings {
             Feature::HighRes => &self.high_res,
             Feature::DynamicBass => &self.dynamic_bass,
             Feature::AutoAnswer => &self.auto_answer,
+            Feature::HearingProfile => &self.hearing_profile,
         }
     }
 
@@ -252,6 +673,7 @@ impl OppoReadings {
             Feature::HighRes => &mut self.high_res,
             Feature::DynamicBass => &mut self.dynamic_bass,
             Feature::AutoAnswer => &mut self.auto_answer,
+            Feature::HearingProfile => &mut self.hearing_profile,
         }
     }
 
@@ -264,6 +686,12 @@ impl OppoReadings {
         for feature in Feature::ALL {
             stale(self.switch_mut(feature), since, end_writes);
         }
+        let curves = std::mem::replace(&mut self.custom_eq, Reading::Error(ReadError::LinkDropped));
+        self.custom_eq = curves.make_stale(since);
+        let hosts = std::mem::replace(&mut self.hosts, Reading::Error(ReadError::LinkDropped));
+        self.hosts = hosts.make_stale(since);
+        self.gestures
+            .each_mut(|_, _, reading| stale(reading, since, end_writes));
     }
 }
 

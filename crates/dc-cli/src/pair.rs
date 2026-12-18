@@ -194,6 +194,8 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
         dc_core::Brand::Sennheiser => "Sennheiser",
         dc_core::Brand::Apple => "Apple",
         dc_core::Brand::Edifier => "Edifier",
+        dc_core::Brand::Oppo => "OPPO",
+        dc_core::Brand::Dizo => "DIZO",
     }
 }
 
@@ -405,7 +407,7 @@ fn facts(row: &NearbyRow) -> String {
     )
 }
 
-fn yes(line: &str) -> bool {
+pub(crate) fn yes(line: &str) -> bool {
     let line = line.trim();
     line.eq_ignore_ascii_case("y") || line.eq_ignore_ascii_case("yes")
 }

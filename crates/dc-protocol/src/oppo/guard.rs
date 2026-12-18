@@ -4,12 +4,20 @@
 
 //! The OPPO-family wire guard: which requests this app may send, and which it must never send.
 //!
-//! [`encode`] is the only way a session builds bytes to send. It refuses a command that is not on
-//! [`SENT`], and one whose payload is not a payload this app builds for it. [`write_off`] says
-//! which changes are not made on a model. Both fail closed.
+//! [`encode`] is the only way a session builds a request to send. It refuses a command that is not
+//! on [`SENT`], and one whose payload is not a payload this app builds for it. [`encode_init`] adds
+//! the init requests of the paced session ([`INIT_SENT`]): the event codes, the subscription to a
+//! part of battery, wearing and noise control, and a batch of reads [`encode`] lets out.
+//! [`encode_answer`] is the only way it builds an answer to a request of the earbuds: only the
+//! answers on [`ANSWERED`], with the payloads listed there. [`write_off`] says which changes are
+//! not made on a model. All of them fail closed.
 
 use thiserror::Error;
 
+use super::bitmap::{
+    BUDS_RENDER_3D, Capabilities, FIND, GAME_SOUND, GAME_SOUND_DISPUTED, GESTURES, SPATIAL_TYPE,
+    SWITCH_SET,
+};
 use super::frame;
 use super::messages::Request;
 use super::models::{Feature, OppoModel, all_models};
@@ -17,14 +25,18 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, OFF, SENT, SWITCHES};
+pub use lists::{
+    ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES,
+    INIT_SENT, NEVER_SENT, OFF, SENT, SWITCHES,
+};
 
 /// A command we send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
     /// The command.
     pub command: u16,
-    /// BudsLink's name for it (first source).
+    /// The first source: BudsLink's name for it, or, for a command BudsLink does not send, the key
+    /// of the private notes that give it (`PN-OPPO-<n>`).
     pub budslink: &'static str,
     /// The second source that gives the same number.
     pub second: Source,
@@ -40,6 +52,51 @@ pub struct Switch {
     /// The second source that gives the same number.
     pub second: Source,
 }
+
+/// A gesture function we write with command `0x0401`: the byte that says what a gesture does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Function {
+    /// The function byte.
+    pub function: u8,
+    /// The first source: the key of the private notes that give it (`PN-OPPO-<n>`). BudsLink's
+    /// bytes disagree for some functions (`docs/oppo-id-audit.md`).
+    pub first: &'static str,
+    /// The second source that gives the same byte.
+    pub second: Source,
+}
+
+/// A request of the paced session's init that [`SENT`] does not have (`super::init`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InitSent {
+    /// The command.
+    pub command: u16,
+    /// What it asks.
+    pub what: &'static str,
+    /// Where the command and its payload come from: a `derived-private` key.
+    pub source: &'static str,
+    /// A second source that gives the same id; every row has one. What it does not give (a payload,
+    /// the batch layout) has one source, as `docs/oppo-id-audit.md` says. `None` is "one source".
+    pub second: Option<Source>,
+}
+
+/// An answer to a request the earbuds send on their own (`super::answer`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Answered {
+    /// The answer's command (the request's with bit 15 set); `None` for the answer `01` to every
+    /// command outside groups `01`-`05` and `0F`.
+    pub command: Option<u16>,
+    /// What the earbuds ask.
+    pub what: &'static str,
+    /// Where the answer comes from: a `derived-private` key.
+    pub source: &'static str,
+    /// The second source, if one was found. `None` is "one source": the owner allowed these
+    /// answers without one (ruling of 2026-12-17; `docs/oppo-id-audit.md`).
+    pub second: Option<Source>,
+}
+
+/// The command groups (high byte) whose requests are not answered with `01`
+/// (derived-private: PN-OPPO-400).
+pub(crate) const KNOWN_GROUPS: [u16; 6] = [0x01, 0x02, 0x03, 0x04, 0x05, 0x0F];
 
 /// Commands that must never be sent: `first` to `last`, both included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,10 +116,39 @@ pub struct NeverSent {
 pub struct Off {
     /// The product ids; empty for every model.
     pub models: &'static [u32],
-    /// The switch; `None` for every setting of the model.
-    pub feature: Option<Feature>,
+    /// What is not changed.
+    pub what: Target,
     /// The reason shown to the user.
     pub reason: &'static str,
+}
+
+/// A switch that is read only on some models unless the command bitmap read on the link settles
+/// it ([`write_off_on_link`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByLink {
+    /// The product ids.
+    pub models: &'static [u32],
+    /// The switch.
+    pub feature: Feature,
+    /// The reason shown where no link is at hand (the app's page): the switch is read only.
+    pub reason: &'static str,
+}
+
+/// What an [`Off`] row turns off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Every setting of the model.
+    Every,
+    /// One feature switch.
+    Switch(Feature),
+    /// The equalizer preset.
+    Equalizer,
+    /// The noise control mode.
+    NoiseControl,
+    /// Every gesture.
+    Gestures,
+    /// Find my earbuds, start and stop.
+    Find,
 }
 
 /// Why the guard refused a request.
@@ -99,12 +185,15 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
         return Err(Refusal::NotListed(command));
     }
     let known = match (command, payload) {
-        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x010F | 0x0124, [])
+        (0x0100 | 0x0103 | 0x0105 | 0x0106 | 0x0108 | 0x010F | 0x0112 | 0x0122 | 0x0124, [])
+        // Find my earbuds: start or stop, both buds; nothing else (no side byte exists).
+        | (0x0400, [0x00 | 0x01])
         | (0x010C, [0x01, 0x01])
         | (0x0205, [0x03, 0x01, 0x02, 0x03]) => true,
         (0x010D, [count, ids @ ..]) => {
             usize::from(*count) == ids.len() && ids.iter().all(|id| Feature::from_id(*id).is_some())
         }
+        (0x0401, [count, entries @ ..]) => one_gesture(*count, entries),
         (0x0403, [id, 0x00 | 0x01]) => SWITCHES.iter().any(|s| s.feature.id() == *id),
         (0x0404, [0x01, 0x01, mode @ ..]) => {
             all_models().flat_map(|m| m.noise).any(|n| n.set == mode)
@@ -120,12 +209,316 @@ fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
     }
 }
 
-/// Why `request` is not sent to `model`, if it changes something and is not.
+/// Whether `entries` are `count` gesture entries `<dev> <button> <act> <fn>` that set one gesture of
+/// one bud: the same bud (`01` left, `02` right) and tap or hold (`01` to `04`) and a function of
+/// [`FUNCTIONS`] in each, each on its own button, never the on-call group (`06`).
+fn one_gesture(count: u8, entries: &[u8]) -> bool {
+    let (entries, rest) = entries.as_chunks::<4>();
+    let Some([dev, _, act, function]) = entries.first() else {
+        return false;
+    };
+    let mut buttons = 0_u8;
+    let one_button_each = entries.iter().all(|[_, button, ..]| {
+        let bit = (1_u8 << button.min(&7)) & 0b0011_1110;
+        let fresh = bit != 0 && buttons & bit == 0;
+        buttons |= bit;
+        fresh
+    });
+    rest.is_empty()
+        && usize::from(count) == entries.len()
+        && matches!(dev, 0x01 | 0x02)
+        && (0x01..=0x04).contains(act)
+        && FUNCTIONS.iter().any(|f| f.function == *function)
+        && one_button_each
+        && entries
+            .iter()
+            .all(|[d, _, a, f]| d == dev && a == act && f == function)
+}
+
+/// Why no change is sent to a model no owner has confirmed ([`OppoModel::is_unconfirmed`]): it
+/// is read, never written.
+pub const NOT_CONFIRMED: &str =
+    "changes are not confirmed on this model yet, so this app only reads its settings";
+
+/// Why a switch of a [`BY_LINK`] row is not changed on a link where the command bitmap was not
+/// read.
+pub const CAPS_NOT_READ: &str =
+    "the earbuds' capabilities are not read yet, so this app only reads it";
+
+/// Why no gesture is changed on a confirmed model that is not on [`GESTURE_WRITES`]: its owner's
+/// confirmation does not name gestures.
+pub const GESTURES_NOT_NAMED: &str =
+    "no owner confirmation names gestures on these earbuds, so this app only reads them";
+
+/// Why the hearing profile is not changed on a confirmed model that is not on [`HEARING_WRITES`]:
+/// its owner's confirmation does not name it.
+pub const HEARING_NOT_NAMED: &str =
+    "no owner confirmation names the hearing profile on these earbuds, so this app only reads it";
+
+/// Why dual connection is not changed on a confirmed model that is not on [`DUAL_WRITES`]: no owner
+/// confirmation names it.
+pub const DUAL_NOT_NAMED: &str =
+    "no owner confirmation names dual connection on these earbuds, so this app only reads it";
+
+/// Why find my earbuds is not sent to a confirmed model that is not on [`FIND_WRITES`]: no owner
+/// confirmation names it, or its owner says it plays no tone.
+pub const FIND_NOT_NAMED: &str =
+    "no owner confirmation names find my earbuds on these earbuds, so this app does not ring them";
+
+/// Why find my earbuds is not sent where the bitmap does not list it (`0x0400`, bit 5).
+pub const NO_FIND: &str =
+    "the earbuds do not list find my earbuds in their capabilities, so this app does not ring them";
+
+/// Why no gesture is changed where the bitmap does not list gesture changes (`0x0401`, bit 3).
+pub const NO_GESTURE_SET: &str =
+    "the earbuds do not list gesture changes in their capabilities, so this app only reads them";
+
+/// Why game mode is not changed where a bit whose meaning the sources dispute is set (bit 41 or 49,
+/// [`super::bitmap`]): the earbuds may turn it with another switch.
+pub const CAPS_DISPUTED: &str =
+    "the earbuds' capability bit is disputed, so this app only reads it";
+
+/// Why a switch of a [`BY_LINK`] row is not changed where the bitmap does not list switch changes
+/// (`0x0403`, bit 7).
+pub const NO_SWITCH_SET: &str =
+    "the earbuds do not list switch changes in their capabilities, so this app only reads it";
+
+/// Why 3D audio is not changed where the bitmap lists 3D audio by type (`0x0422`, not sent).
+pub const SPATIAL_BY_TYPE: &str =
+    "these earbuds switch 3D audio another way than this app does, so it only reads it";
+
+/// Why 3D audio is not changed where the bitmap says the earbuds do not make the effect.
+pub const PHONE_3D: &str = "these earbuds leave 3D audio to the phone, so this app only reads it";
+
+/// The frame of a request of the paced session's init: a read [`encode`] lets out, or one on
+/// [`INIT_SENT`] with the payload listed there.
+///
+/// # Errors
+/// [`Refusal`] for anything else.
+pub fn encode_init(command: u16, seq: u8, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
+    check_init(command, payload)?;
+    frame::assemble(command, seq, payload).map_err(|_| Refusal::Payload(command))
+}
+
+/// The events the paced session may subscribe to: battery, wearing, noise control.
+const EVENTS: [u8; 3] = [0x01, 0x02, 0x03];
+
+fn check_init(command: u16, payload: &[u8]) -> Result<(), Refusal> {
+    if let Some(never) = NEVER_SENT
+        .iter()
+        .find(|n| (n.first..=n.last).contains(&command))
+    {
+        return Err(Refusal::NeverSent(never.name));
+    }
+    if !INIT_SENT.iter().any(|s| s.command == command) {
+        // Reads only (group `01`): no change, and no ring, goes out on the init's path.
+        if command >> 8 != 0x01 {
+            return Err(Refusal::NotListed(command));
+        }
+        return check(command, payload);
+    }
+    let known = match (command, payload) {
+        (0x0200, []) => true,
+        (0x0201, [code]) => EVENTS.contains(code),
+        (0x0205, [count, codes @ ..]) => {
+            usize::from(*count) == codes.len()
+                && !codes.is_empty()
+                && codes.iter().all(|c| EVENTS.contains(c))
+                && codes.windows(2).all(|w| matches!(w, [a, b] if a < b))
+        }
+        (0x012F, [count, reads @ ..]) => batch_reads(reads) == Some(usize::from(*count)),
+        _ => false,
+    };
+    if known {
+        Ok(())
+    } else {
+        Err(Refusal::Payload(command))
+    }
+}
+
+/// The number of reads in a batch payload, if each is a read (`0x01xx`) [`check`] lets out and
+/// nothing is left over.
+fn batch_reads(mut rest: &[u8]) -> Option<usize> {
+    let mut n = 0usize;
+    while !rest.is_empty() {
+        let [c0, c1, l0, l1, tail @ ..] = rest else {
+            return None;
+        };
+        let command = u16::from_le_bytes([*c0, *c1]);
+        let len = usize::from(u16::from_le_bytes([*l0, *l1]));
+        let payload = tail.get(..len)?;
+        if command >> 8 != 0x01 || check(command, payload).is_err() {
+            return None;
+        }
+        rest = tail.get(len..)?;
+        n = n.checked_add(1)?;
+    }
+    Some(n)
+}
+
+/// The frame of an answer to a request of the earbuds, if it is one on [`ANSWERED`].
+///
+/// # Errors
+/// [`Refusal::NotListed`] for a command that is not an answer on the list,
+/// [`Refusal::Payload`] for a payload that is not the listed one, or too long for a frame.
+pub fn encode_answer(command: u16, seq: u8, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
+    check_answer(command, payload)?;
+    frame::assemble(command, seq, payload).map_err(|_| Refusal::Payload(command))
+}
+
+/// Whether this is an answer [`encode_answer`] lets out: the recording keeps exactly those.
+pub(super) fn is_answer(command: u16, payload: &[u8]) -> bool {
+    check_answer(command, payload).is_ok()
+}
+
+fn check_answer(command: u16, payload: &[u8]) -> Result<(), Refusal> {
+    let request = command & 0x7FFF;
+    if let Some(never) = NEVER_SENT
+        .iter()
+        .find(|n| (n.first..=n.last).contains(&request))
+    {
+        return Err(Refusal::NeverSent(never.name));
+    }
+    let unknown_group = command & 0x8000 != 0 && !KNOWN_GROUPS.contains(&(request >> 8));
+    let listed = ANSWERED.iter().any(|a| match a.command {
+        Some(c) => c == command,
+        None => unknown_group,
+    });
+    if !listed {
+        return Err(Refusal::NotListed(command));
+    }
+    let known = match (command, payload) {
+        (0x8500, [0x00, _, _, _, _])
+        | (0x850C, [0x00, 0x01, 0x00])
+        | (0x851C, [0x00, 0x00, 0x00])
+        | (0x851D, [0x01])
+        | (0x8204, [0x00, 0xF2] | [0x00 | 0x01, 0xF4]) => true,
+        (0x8204, [0x00, 0xF4, text @ ..]) => {
+            text == b"{}"
+                || (text.starts_with(b"{\"cmd\":\"")
+                    && matches!(super::json::cmd_of(text), super::json::Scan::Cmd(_)))
+        }
+        (_, [0x01]) => unknown_group,
+        _ => false,
+    };
+    if known {
+        Ok(())
+    } else {
+        Err(Refusal::Payload(command))
+    }
+}
+
+/// Why `request` is not sent to `model`, if it changes something and is not: [`NOT_CONFIRMED`] on
+/// an unconfirmed model, else [`GESTURES_NOT_NAMED`] for a gesture of a model not on
+/// [`GESTURE_WRITES`], else [`HEARING_NOT_NAMED`] for the hearing profile of a model not on
+/// [`HEARING_WRITES`], else [`DUAL_NOT_NAMED`] for dual connection on a model not on
+/// [`DUAL_WRITES`], else the reason of the first [`OFF`] row that covers it, else that of a
+/// [`BY_LINK`] row (no link is at hand here). The bitmap gate of a gesture, the hearing profile or
+/// dual connection needs a link: only [`write_off_on_link`] has it.
 #[must_use]
 pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
-    let feature = match request {
-        Request::SetFeatureSwitch(feature, _) => Some(*feature),
-        Request::SetNoiseControl(_) | Request::SetEqPreset(_) | Request::SetBassLevel(_) => None,
+    off_in(OFF, model, request).or_else(|| by_link(model, request).map(|row| row.reason))
+}
+
+/// [`write_off`] on a link where `link` is the command bitmap read on it (`None`: not read). A
+/// [`BY_LINK`] row's switch answers differently: it is changed where the bitmap settles it, and
+/// refused with [`CAPS_NOT_READ`], [`NO_SWITCH_SET`], [`CAPS_DISPUTED`], [`SPATIAL_BY_TYPE`] or
+/// [`PHONE_3D`] where it does not; game mode also with [`CAPS_NOT_READ`] where the bitmap has no
+/// byte for bit 41 or 49. A gesture is changed only where the bitmap lists gesture changes
+/// (bit 3), else refused with [`CAPS_NOT_READ`] or [`NO_GESTURE_SET`]. The hearing profile is
+/// changed only where it lists switch changes (bit 7: the source sends no command whose bit is
+/// clear, derived-private: PN-OPPO-369), else refused with [`CAPS_NOT_READ`] (no bitmap, or none
+/// that reaches bit 7) or [`NO_SWITCH_SET`]; dual connection too.
+#[must_use]
+pub fn write_off_on_link(
+    model: &OppoModel,
+    request: &Request,
+    link: Option<&Capabilities>,
+) -> Option<&'static str> {
+    if let Some(reason) = off_in(OFF, model, request) {
+        return Some(reason);
+    }
+    if let Request::Find(_) = request {
+        // A handshake answer with no byte for bit 5 says nothing about it: no bitmap.
+        return match link.filter(|caps| caps.covers(FIND)) {
+            None => Some(CAPS_NOT_READ),
+            Some(caps) if !caps.has_bit(FIND) => Some(NO_FIND),
+            Some(_) => None,
+        };
+    }
+    if let Request::SetGesture { .. } = request {
+        return match link {
+            None => Some(CAPS_NOT_READ),
+            Some(caps) if !caps.has_bit(GESTURES) => Some(NO_GESTURE_SET),
+            Some(_) => None,
+        };
+    }
+    if let Request::SetFeatureSwitch(Feature::HearingProfile | Feature::DualConnection, _) = request
+    {
+        // A handshake answer with no byte for bit 7 says nothing about it: no bitmap.
+        return match link.filter(|caps| caps.covers(SWITCH_SET)) {
+            None => Some(CAPS_NOT_READ),
+            Some(caps) if !caps.has_bit(SWITCH_SET) => Some(NO_SWITCH_SET),
+            Some(_) => None,
+        };
+    }
+    let row = by_link(model, request)?;
+    let Some(caps) = link else {
+        return Some(CAPS_NOT_READ);
+    };
+    if !caps.has_bit(SWITCH_SET) {
+        return Some(NO_SWITCH_SET);
+    }
+    match row.feature {
+        // `06` is the source's id where `0x0423` is absent; both readings of the bit must agree. An
+        // answer with no byte for either bit says nothing about it: not read, never clear.
+        Feature::GameMode => {
+            if !caps.covers(GAME_SOUND) || !caps.covers(GAME_SOUND_DISPUTED) {
+                Some(CAPS_NOT_READ)
+            } else {
+                (caps.has_bit(GAME_SOUND) || caps.has_bit(GAME_SOUND_DISPUTED))
+                    .then_some(CAPS_DISPUTED)
+            }
+        }
+        Feature::SpatialAudio => {
+            if caps.has_bit(SPATIAL_TYPE) {
+                Some(SPATIAL_BY_TYPE)
+            } else if caps.has_bit(BUDS_RENDER_3D) {
+                None
+            } else {
+                Some(PHONE_3D)
+            }
+        }
+        // No other switch is settled by the bitmap.
+        Feature::InEarDetection
+        | Feature::DualConnection
+        | Feature::WindNoise
+        | Feature::VocalEnhancement
+        | Feature::HighRes
+        | Feature::DynamicBass
+        | Feature::AutoAnswer
+        | Feature::HearingProfile => Some(row.reason),
+    }
+}
+
+/// The [`BY_LINK`] row of the switch `request` changes on `model`, if any.
+fn by_link(model: &OppoModel, request: &Request) -> Option<&'static ByLink> {
+    let Request::SetFeatureSwitch(feature, _) = request else {
+        return None;
+    };
+    BY_LINK
+        .iter()
+        .find(|row| row.feature == *feature && row.models.contains(&model.product_id))
+}
+
+/// [`write_off`] over the rows `offs`.
+fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static str> {
+    let target = match request {
+        Request::SetFeatureSwitch(feature, _) => Some(Target::Switch(*feature)),
+        Request::SetEqPreset(_) => Some(Target::Equalizer),
+        Request::SetNoiseControl(_) => Some(Target::NoiseControl),
+        Request::SetBassLevel(_) => None,
+        Request::SetGesture { .. } => Some(Target::Gestures),
         Request::Handshake
         | Request::RegisterNotification
         | Request::ProductId
@@ -134,12 +527,35 @@ pub fn write_off(model: &OppoModel, request: &Request) -> Option<&'static str> {
         | Request::NoiseControl
         | Request::FeatureSwitches(_)
         | Request::EqPreset
-        | Request::BassLevel => return None,
+        | Request::BassLevel
+        | Request::Gestures
+        | Request::CustomEqList
+        | Request::Hosts => return None,
+        Request::Find(_) => Some(Target::Find),
     };
-    OFF.iter()
+    if model.is_unconfirmed() {
+        return Some(NOT_CONFIRMED);
+    }
+    if target == Some(Target::Gestures) && !GESTURE_WRITES.contains(&model.product_id) {
+        return Some(GESTURES_NOT_NAMED);
+    }
+    if target == Some(Target::Switch(Feature::HearingProfile))
+        && !HEARING_WRITES.contains(&model.product_id)
+    {
+        return Some(HEARING_NOT_NAMED);
+    }
+    if target == Some(Target::Find) && !FIND_WRITES.contains(&model.product_id) {
+        return Some(FIND_NOT_NAMED);
+    }
+    if target == Some(Target::Switch(Feature::DualConnection))
+        && !DUAL_WRITES.contains(&model.product_id)
+    {
+        return Some(DUAL_NOT_NAMED);
+    }
+    offs.iter()
         .find(|o| {
             (o.models.is_empty() || o.models.contains(&model.product_id))
-                && (o.feature.is_none() || o.feature == feature)
+                && (o.what == Target::Every || Some(o.what) == target)
         })
         .map(|o| o.reason)
 }

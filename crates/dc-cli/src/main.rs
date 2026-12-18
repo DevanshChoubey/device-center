@@ -24,6 +24,7 @@ mod args_sennheiser;
 mod args_soundcore;
 mod args_xiaomi;
 mod connect;
+mod find;
 mod follow;
 mod oppo;
 mod pair;
@@ -147,6 +148,11 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     {
         return Err(Failure::new(USAGE, pair::NEEDS_TERMINAL));
     }
+    // The same for find my earbuds: nothing is sent without a person to confirm (rule A4).
+    let find_start = find::start_of(&cli.command);
+    if find_start.is_some() && !pair::Terminal::is_tty(&pair::StdTerminal::default()) {
+        return Err(Failure::new(USAGE, find::NEEDS_TERMINAL));
+    }
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
@@ -157,6 +163,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     let result = match &cli.command {
         Command::List => list(&app, cli.json),
         Command::Status { device } => status(&app, device, cli.json),
+        Command::Set { .. } if let Some(device) = find_start => find::start(&app, device),
         Command::Set { device, change } => set(&app, device, change),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
@@ -414,7 +421,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Soundcore { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Bose(change) => change.setting(),
         Change::FastPair { change } => change.setting(),
-        Change::Oppo { change } => Ok(change.setting()),
+        Change::Oppo { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Cambridge { change } => Ok(change.setting()),
         Change::Xiaomi { change } => Ok(change.setting()),
         Change::Sennheiser { change } => Ok(change.setting()),
@@ -732,6 +739,39 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Studio Cans (WH-1000XM4)"), "{text}");
+    }
+
+    // An OPPO-family change has no gate of its own here: `setting` passes it on as given, and the
+    // session's refusal of a model no owner has confirmed (the reason as the protocol crate's
+    // `guard::NOT_CONFIRMED` words it) reaches the user whole, before any byte is sent.
+    #[test]
+    fn an_unconfirmed_oppo_model_refuses_as_not_confirmed() {
+        use dc_api::oppo::{NoiseMode, OppoSetting};
+        let mut s = DeviceSnapshot::not_connected(
+            DeviceId::from_bytes([1; 16]),
+            Some("Studio Cans".to_owned()),
+            Some("Enco Free4"),
+            None,
+        );
+        s.brand = Some(dc_core::Brand::Oppo);
+        let off = OppoSetting::NoiseControl(NoiseMode::Off);
+        let change = crate::oppo::OppoChange::NoiseControl {
+            mode: crate::oppo::NoiseArg::Off,
+        };
+        assert_eq!(
+            setting(&s, &Change::Oppo { change }).ok(),
+            Some(Setting::Oppo(off))
+        );
+        let reason =
+            "changes are not confirmed on this model yet, so this app only reads its settings";
+        let text = api_error(&s, &ApiError::NotSupported { reason });
+        assert_eq!(
+            text,
+            format!(
+                "device-center cannot change {}: {reason}.",
+                render::device(&s)
+            )
+        );
     }
 
     // The reconnect check: a silent device keeps its link, so `dcx set` must not say its value
