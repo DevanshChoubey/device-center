@@ -8,7 +8,7 @@ checks it.
 **Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 3 models take some settings, each
 with two sources for that model: the Space A40, P30i / R50i NC and Q20i ("Settings that can be changed"). 10 models
 are read only: the P40i, Liberty 3 Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Q30 / Q30,
-Space One Pro and Space 2 are sent the state request (`0x0101`) and nothing else. 23 more model codes have no
+Space One Pro and Space 2 are sent the state request (`0x0101`) and nothing else. 26 more model codes have no
 published recording: they are recognised and sent nothing, and so is the Liberty 5 Pro. Touch lock (`0x0486`) and, on
 the earbuds, one equalizer preset (Rock) are shown but not set. The low battery prompt is off on firmware that does
 not have it. 16 ids or ranges are never sent, and any id that is on no list is refused. No device of ours has answered
@@ -154,8 +154,34 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   the product does not settle it: PairFree's `docs/soundcore/PROTOCOL.md` (`46e760b`, line 831) gives a D series
   charging case, the D1204-Box, `…d6832e7b395d`. So a D series model is recognised only when a source gives its own UUID. For the Space 2 (D1402) that is a device file of
   OpenSCQ30's simulator ([`d1402.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/d1402.toml#L3), `…d6832e7d1402`). It is weak: the file also has a made-up address, and
-  no recording shows the UUID. The same folder has files for the P31i (D1202, `…7d1202`), the R60i NC (D1202C,
-  `…71202c`) and the Sleep A30 (D1301, `…7d1301`). Those three earbuds are not recognised: we have no row for them.
+  no recording shows the UUID. The same folder has files for three more earbuds, which are recognised and sent nothing, as the Space 2 was first:
+  [`d1202.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/d1202.toml#L3)
+  (P31i, `0CF12D31-FAC3-4553-BD80-D6832E7D1202`),
+  [`d1202c.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/d1202c.toml#L3)
+  (R60i NC, `…D6832E71202C`) and
+  [`d1301.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/d1301.toml#L3)
+  (Sleep A30, `…D6832E7D1301`). How strong this is, honestly:
+  - Each UUID has one source, a device simulator, as the Space 2's. All three files have a made-up address and a state the
+    simulator answers with. No recording of the vendor's app, and no PairFree report, shows any of the three UUIDs. PairFree
+    (`data/soundcore/devices.json`, `docs/soundcore/PROTOCOL.md` section 14, `46e760b`) names the three models and reads the
+    P31i / R60i NC sound mode block from the vendor's app 5.0.35, and gives no UUID for them. The private clone lists the
+    three models and no UUID (derived-private: PN-SC-8), and its two demo states are copies of OpenSCQ30's (PN-SC-9), so it is
+    not a second source.
+  - The rule "the last five hex digits name the model" holds for the three: `d1202` and `d1301` are `d` and the code. The R60i NC's
+    are `1202c`: the code and its letter, with no `d` in front (`d1202c` would be six digits). So byte 13 of its UUID is `0x71`, not `0x7b`
+    or `0x7d`, and the row says so (`Series::NoLetter`, code bytes `20 2c`). Its UUID is not the P31i's, and no `d` or `b`
+    row can match it, since a row matches only its own full UUID. `is_vendor_uuid` keeps the high half of byte 13 (`0x7`) and
+    leaves the low half open, so it lets `0x71` through: nothing drops it, and a link on it is recorded with the Soundcore scrubber.
+  - A row is recognised only. OpenSCQ30's states for these models are not recordings we can use. The P31i's state
+    (`d1202.rs`, its tests) and the simulator's are the same bytes, with a serial number and firmware 01.83; its
+    test is called `settings_match_soundcore_app` and no source says that a device sent it. The R60i NC's simulator state is
+    empty. The Sleep A30 has three states that its parser's test file calls captured from a device on firmware 01.91
+    (`d1301/packets/inbound/state_update.rs`), and the test of `d1301.rs` has another one that is made up (serial
+    `1301000000000000`, firmware 81.00). The three captured ones are the only real state of the three models, they
+    differ in a few bytes only (150 bytes each), and they were not committed here: they hold a real serial number, and no source says which
+    other bytes of the state are personal. So none of the three has a
+    layout, a display-only row or a capture file, and a follow-up that commits the Sleep A30 states with a scrubbed serial number could
+    make it display only. No command id is new and nothing is written.
 - **Space A40 gaming mode** is set with `0x0187`, not the Liberty 4 NC's `0x1085`. `0x0187` is not on the list
   of sent ids.
 
@@ -416,6 +442,8 @@ published recording shows how the model answers. The state is where OpenSCQ30 lo
 | C30i (A3330) | [`a3330`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3330.rs) | starts as the AeroClip's |
 | V20i (A3876) | [`a3876`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3876.rs) | starts as the AeroClip's. One test packet is called known, not a recording |
 | C50i (D1101) | [`d1101`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1101.rs) | starts as the AeroClip's |
+| P31i (D1202) and R60i NC (D1202C) | [`d1202`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1202.rs) | one module for both; its test state is 152 bytes and no source says a device sent it |
+| Sleep A30 (D1301) | [`d1301`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1301.rs) | three states are called captured on firmware 01.91; it also reads alarms and a sleep timer with other commands |
 | Liberty 2 Pro+ (A3930) | [`a3930`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3930.rs) | 82 or 84 bytes, no firmware or serial number. OpenSCQ30 opens the plain serial port for it, not the vendor service, so a recording has to show which one answers |
 | Liberty Air 2 Pro (A3951) | [`a3951`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3951.rs) | 84, 86 or 88 bytes, no firmware or serial number |
 | Life Dot 2S (A3926) | [`a3926`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3926.rs) | 59 bytes, no firmware or serial number |

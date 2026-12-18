@@ -3,6 +3,24 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- 39 more Soundcore earbuds and headphones are known (three more than in 0.1.16: the P31i, the R60i NC
+  and the Sleep A30); every model is listed in `docs/devices.md`. `dcx` changes some settings of
+  three: noise control (the mode), touch controls, the touch tone and gaming mode on the Space A40;
+  noise control, touch controls, the touch tone, surround sound, auto power off and the equalizer on
+  the P30i / R50i NC; and noise control (the mode) and the equalizer on the Q20i. Another 10 are
+  display only: `dcx status` shows what they report, and nothing can be changed (P40i, Liberty 3
+  Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Q30 / Q30, Space One Pro and
+  Space 2). The other 26 are only recognised: nothing is sent to them, and no battery is shown. The
+  three new ones are known from one source each, a device simulator. Not checked on a real device.
+- Nine of them may never be recognised, because no source shows that they announce the service this
+  app looks for: Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC, Life A2 NC, Life
+  Q30 / Q30, Life Tune, Life Q35 and Life Tune Pro. Such a device is listed as one this app does not
+  know.
+
 ## 0.1.16
 
 ### Added

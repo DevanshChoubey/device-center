@@ -70,6 +70,10 @@ pub enum Series {
     A,
     /// `D1101`: the UUID ends in `d1101`.
     D,
+    /// `D1202C`: the UUID ends in `1202c`. The five last hex digits are the digits of the code and its
+    /// letter, with no `d` in front, so byte 13 holds `7` and the first digit (`0x71`) and the code
+    /// bytes are the two after it (`[0x20, 0x2c]`). Only the R60i NC has this shape.
+    NoLetter,
 }
 
 impl Series {
@@ -78,6 +82,7 @@ impl Series {
         match self {
             Self::A => 0x7b,
             Self::D => 0x7d,
+            Self::NoLetter => 0x71,
         }
     }
 }
@@ -172,6 +177,12 @@ pub enum SoundcoreModelId {
     SpaceOnePro,
     /// Soundcore Space 2 (D1402).
     Space2,
+    /// Soundcore P31i (D1202).
+    P31i,
+    /// Soundcore R60i NC (D1202C).
+    R60iNc,
+    /// Soundcore Sleep A30 (D1301).
+    SleepA30,
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
@@ -544,7 +555,7 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 38] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 41] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -625,6 +636,9 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 38] = [
     rows::SPACE_Q45,
     rows::SPACE_ONE_PRO,
     rows::SPACE_2,
+    rows::P31I,
+    rows::R60I_NC,
+    rows::SLEEP_A30,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.
@@ -659,6 +673,9 @@ pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
             .then_some(SoundcoreMatch { model, profile })
     })
 }
+
+#[cfg(test)]
+mod d_series_tests;
 
 #[cfg(test)]
 mod tests {

@@ -8,7 +8,8 @@
 // data/soundcore/reports/A3004_05.08.txt and docs/soundcore/PROTOCOL.md section 12, commit
 // 46e760b52cf5f172083491f3366afd7da3ee820b, GPL-3.0: the Q20i.
 // The vendor UUID of the Space 2: tools/soundcore-device-faker/devices/d1402.toml:3, same commit.
-// derived-private: PN-SC-1 to PN-SC-6.
+// The vendor UUIDs of the P31i, the R60i NC and the Sleep A30: d1202.toml:3, d1202c.toml:3 and d1301.toml:3 in the same folder, same commit.
+// derived-private: PN-SC-1 to PN-SC-6, PN-SC-8 and PN-SC-9.
 
 //! The rows read from `OpenSCQ30`'s model descriptions, one per model code, in one file per series.
 //!
@@ -20,6 +21,7 @@
 //! `OpenSCQ30` looks for its values is in `docs/soundcore-id-audit.md`, and becomes a layout when a
 //! capture can check it.
 
+mod d_series;
 mod headphones;
 mod liberty;
 mod life;
@@ -28,6 +30,7 @@ mod p_series;
 mod space;
 mod sport;
 
+pub(super) use d_series::{P31I, R60I_NC, SLEEP_A30};
 pub(super) use headphones::{
     LIFE_2_NEO, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO, Q11I, Q20I, SPACE_2, SPACE_ONE,
     SPACE_ONE_PRO, SPACE_Q45, VORTEX,
