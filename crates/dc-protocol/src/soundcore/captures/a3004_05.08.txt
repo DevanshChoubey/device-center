@@ -7,6 +7,6 @@
 # What this is: the state reply of that report: direction (< from the headphones), command, body. The same file has a
 #   recording of the vendor's app, which asks 0101 and gets a state of the same length. The report names the vendor
 #   service, 0cf12d31-fac3-4553-bd80-d6832e7b3004.
-# Changed: the serial number (bytes 7 to 22) is fictional; the source has it masked. Nothing else. What bytes 39 to
+# Changed: the serial number (bytes 7 to 22) is fictional; the source has it masked. Nothing else. What bytes 41 to
 #   60 mean is not known.
 < 0101 02 00 30 35 2e 30 38 33 30 30 34 46 49 43 54 49 4f 4e 30 30 30 30 31 11 00 96 8c 6e 6e 82 96 a0 aa 78 78 01 00 00 00 01 fc 01 00 01 00 03 04 07 00 00 00 00 00 00 00 00 00 00 00 00 00

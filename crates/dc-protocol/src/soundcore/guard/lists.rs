@@ -170,8 +170,8 @@ pub const MODEL_SENDS: &[ModelSends] = &[
         model: SoundcoreModelId::Liberty4Nc,
         sends: Sends::EveryListedId,
     },
-    // The others are read only: the captures are state replies, and no capture of a write to one of
-    // them is published.
+    // The others are read only: the captures are state replies. A user's report for the Q20i also has the vendor app's
+    // equalizer and noise control writes, which this app does not have for it yet.
     ModelSends {
         model: SoundcoreModelId::SpaceA40,
         sends: Sends::Only(&[state_request(

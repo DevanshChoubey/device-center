@@ -116,8 +116,8 @@ pub(in super::super) const VORTEX: SoundcoreModel = headphones(
     [0x30, 0x31],
 );
 
-/// Q20i. `OpenSCQ30` describes the first 39 bytes of its state; a real one has 61, and no source says what the rest
-/// holds, so a recording keeps only what is read here.
+/// Q20i. `OpenSCQ30` describes the first 39 bytes of its state, and `PairFree` adds two bytes of noise control after them. A
+/// real state has 61, and no source says what the rest holds, so a recording keeps only what is read here.
 pub(in super::super) const Q20I: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::Q20i,
     name: "Q20i",
