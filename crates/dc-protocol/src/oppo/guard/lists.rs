@@ -5,7 +5,7 @@
 
 //! The OPPO guard's lists. They are data; [`super`] checks them.
 
-use super::{Feature, NeverSent, Off, Sent, Switch};
+use super::{Answered, Feature, InitSent, NeverSent, Off, Sent, Switch};
 use crate::wire::Source;
 
 /// A row of the command or switch tables in the protocol notes of `QuickBuds`.
@@ -142,6 +142,89 @@ pub static SWITCHES: &[Switch] = &[
         Feature::DynamicBass,
         "DYNAMIC_BASS",
         second!("BassWave", 0x1D, "862"),
+    ),
+];
+
+const fn init(
+    command: u16,
+    what: &'static str,
+    source: &'static str,
+    second: Option<Source>,
+) -> InitSent {
+    InitSent {
+        command,
+        what,
+        source,
+        second,
+    }
+}
+
+/// The requests of the paced session's init (the Nord rows) that [`SENT`] does not have, or not
+/// with this payload (`super::super::init`).
+pub static INIT_SENT: &[InitSent] = &[
+    init(
+        0x0200,
+        "which event codes the earbuds offer (no payload)",
+        "derived-private: PN-OPPO-411",
+        None,
+    ),
+    init(
+        0x0201,
+        "subscribe to one of battery, wearing, noise control",
+        "derived-private: PN-OPPO-411",
+        None,
+    ),
+    init(
+        0x0205,
+        "subscribe to the offered ones of battery, wearing, noise control, count first",
+        "derived-private: PN-OPPO-411",
+        Some(Source::Command {
+            name: "22 | `0205`",
+            id: 0x0205,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/oneplus/CAPABILITIES.md#L29",
+            date: "2026-12-17",
+        }),
+    ),
+    init(
+        0x012F,
+        "a batch of reads this app sends one by one, in one frame",
+        "derived-private: PN-OPPO-412",
+        Some(Source::Command {
+            name: "56 | `012F`",
+            id: 0x012F,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/oneplus/CAPABILITIES.md#L63",
+            date: "2026-12-17",
+        }),
+    ),
+];
+
+const fn answered(command: Option<u16>, what: &'static str) -> Answered {
+    Answered {
+        command,
+        what,
+        source: "derived-private: PN-OPPO-400",
+        second: None,
+    }
+}
+
+/// Every answer we give to a request of the earbuds (`super::super::answer`). One source each: the
+/// clients in our second-source set that answer them take the table from the same source
+/// (`docs/oppo-id-audit.md`).
+pub static ANSWERED: &[Answered] = &[
+    answered(Some(0x8500), "the time"),
+    answered(
+        Some(0x850C),
+        "whether the app in front is on a list the earbuds hold",
+    ),
+    answered(Some(0x851C), "the app's capabilities"),
+    answered(Some(0x851D), "the phone's spatial audio mode"),
+    answered(
+        Some(0x8204),
+        "the connected-devices push (F2) and the diagnostic push (F4)",
+    ),
+    answered(
+        None,
+        "a command outside groups 01-05 and 0F (answered: unknown request)",
     ),
 ];
 

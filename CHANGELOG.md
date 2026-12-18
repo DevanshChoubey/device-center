@@ -3,6 +3,24 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Fixed
+
+- OnePlus, OPPO and Realme earbuds: the earbuds' own requests are answered at once, with their
+  sequence number: the time they ask for on connect (`0500`), and five more (`050C`, `051C`,
+  `051D`, the `F2` and `F4` reports, and `01` for a request of an unknown group). Some firmwares
+  stop answering every read when the time request goes unanswered; a OnePlus Nord Buds 4 on macOS
+  with 0.1.14 answered the product id and the version, then no read. Nothing is answered that the
+  earbuds did not ask for. One source each (`docs/oppo-id-audit.md`). Not checked on a real device.
+- OnePlus Nord Buds 4 and Nord Buds 4 Pro: a session of their own. The app waits 300 ms after the link
+  opens, then sends one frame every 200 ms without waiting for replies, reads only what the earbuds
+  list in their handshake reply, and sends the reads in one batch when they list it. The battery is
+  read again every 5 minutes. A link where the earbuds send no byte for 8 s is ended as silent, and
+  the app connects again. It applies when the earbuds' name is the model's name, or once a link has
+  named the model; other OPPO, OnePlus and Realme models are unchanged. Not checked on a real
+  device.
+
 ## 0.1.14
 
 ### Added

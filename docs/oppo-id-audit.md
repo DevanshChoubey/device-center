@@ -93,11 +93,33 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, QuickBuds for something else | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 
-Like BudsLink, the app does not answer the earbuds' own time request (`0500`). The only model seen to drop the
-connection over that is the Nord Buds 3 Pro, which is not supported. hakimifr's notes, from a Buds Air 7 Pro, say it
-must be answered or some firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85)
-got no answer on four connections. One lasted six minutes, and BudsLink's own window closed the three that ended. Buds
-Air 7 and Air 7 Pro do not answer `0205`, and the Air 7 Pro does not answer `0124`.
+Unlike BudsLink, the app answers the earbuds' own requests (section "Answers" below). Buds Air 7 and Air 7 Pro do not
+answer `0205`, and the Air 7 Pro does not answer `0124`.
+
+## Answers
+
+Since 0.1.15 the app answers the requests the earbuds send on their own, on every model, at once and with the
+request's sequence number and bit 15 set on its command (`oppo/answer.rs`, `oppo/guard.rs` `encode_answer`, list
+`ANSWERED`). It answers nothing else, and never sends an answer unasked. The source is `derived-private: PN-OPPO-400`
+(the table), PN-OPPO-401 (what gets no answer), PN-OPPO-402 (why: a firmware that gets no time answer stops answering
+queries and resets the link) and PN-OPPO-403 (the `F4` rules).
+
+| From the earbuds | Answer | Second source |
+| :--- | :--- | :--- |
+| `0500` time | `00`, then the Unix time in seconds, u32 LE | One source |
+| `050C` app list | `00 01 00` | One source |
+| `051C` app capabilities | `00 00 00` | One source |
+| `051D` phone spatial mode | `01` | One source |
+| `0204 F2` connected devices | `00 F2` | One source |
+| `0204 F4` diagnostic JSON | `00 F4 {"cmd":"<its cmd>"}`; `00 F4 {}` for JSON with no top-level `cmd` string; `00 F4` when empty; `01 F4` when not JSON | One source |
+| A command outside groups `01`-`05` and `0F` | `01` | One source |
+
+"One source": the owner ruled on 2026-12-17 that these answers may go out without a second source (rule H2 relaxed
+for this hotfix). hakimifr/realme-buds (`b8122f9`, `realmebuds/protocol.py` :250-283) gives the same ids and payloads
+(its `F4` answer differs: `01 F4` when empty or when there is no `cmd`), but its `NOTICE.md` names the same source as
+its protocol knowledge, so it does not count as a second one. No other client in the second-source set answers them.
+BudsLink answers none. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85) got no answer on four connections
+and still answered reads.
 
 ## OnePlus Nord Buds 4 and Nord Buds 4 Pro
 
@@ -136,7 +158,7 @@ What `dcx` does with them:
   through QuickBuds and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
   model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
 - **Spatial audio:** QuickBuds sends `0x0422` instead of `1B` when the `0x0100` bitmap has `0x012A`
-  (`OPPO-PROTOCOL.md` section 18). We do not read the bitmap. A model without the `1B` switch leaves it out of the
+  (`OPPO-PROTOCOL.md` section 18). The bitmap picks the Nord rows' reads (below), not this switch. A model without the `1B` switch leaves it out of the
   `0x810D` reply, and a write of it is refused with status `01`.
 
 Left out on both models, as follow-ups:
@@ -149,6 +171,46 @@ Left out on both models, as follow-ups:
 - Hearing profile `0B`, game sound `27`, Swift Pair `37`, log collection `1E`, gestures, the ANC hold cycle, the level
   Smart chose, custom EQ, codecs, the dual connection device list. Our family code has none of them.
 - Find my earbuds: owner ruling 3.
+
+### The Nord rows' session
+
+Since 0.1.15 the two Nord rows talk to the earbuds as the derived-private source does (owner ruling 2026-12-17: the
+Nord models take that session, all of it; `SessionRules::Paced` in `oppo/models.rs`, `session/oppo/paced.rs`). Every
+other row keeps the lockstep session above.
+
+| What | The Nord rows | Source |
+| :--- | :--- | :--- |
+| When the paced session is used | The model an earlier link named, or a device name equal to a Nord row's label, decided when the link opens. A Nord the product id names first finishes that link in lockstep | the source finds the model by exact name first (PN-OPPO-404) |
+| Init | 300 ms, then `0100`, `0103`, `0200` 200 ms apart, then the subscription, then the reads 200 ms apart (or one batch), without waiting for replies | PN-OPPO-404 `[CAPTURE]` |
+| Subscription | `0205` with the offered ones of `01 02 03`; without `0205` in the bitmap, one `0201` per event, back to back; nothing when none is offered | PN-OPPO-411 |
+| Reads | `010D` (switches), `010C 01 01` (noise), `0106` (battery), `0105` (version), `010F` (preset), `0124` (bass level, no Nord row has it), each only for a model that has it and only if the bitmap lists it; a read left out is `NotReported` | PN-OPPO-404, PN-OPPO-410 |
+| Batch | with bitmap bit 56, the reads go out in one `012F`; each answer in the `812F` replies counts with the batch's sequence number | PN-OPPO-412 |
+| Bitmap | `8100` = `00` then bytes, least significant bit first; before it arrives, everything is listed | PN-OPPO-410 |
+| Sequence numbers | the init's switch read `00`, its battery read `F0`, everything else the counter `01`-`BF` | PN-OPPO-405 |
+| Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read and the product id is answered or given up (the acknowledgements of `0100`, `0200` and the subscription are not waited for); an id outside the table reads nothing; a refresh leaves out what the bitmap does not list | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
+| Battery | read again every 5 minutes after the init | PN-OPPO-407 |
+| Silent link | no byte from the earbuds 8 s after the link opened ends the link (`Lost`, readings `NoReply`, a warning in the log); the supervisor reconnects on its back-off | PN-OPPO-408 |
+| Transport | RFCOMM `079A` only, on every platform; never plain SPP `1101` | PN-OPPO-409 |
+
+Sent only by this session, on the init's own guard list (`guard::INIT_SENT`, `encode_init`):
+
+| Command | Payload | Second source |
+| :--- | :--- | :--- |
+| `0200` event codes | none | One source (PN-OPPO-411). realme-buds (`b8122f9`, `realmebuds/protocol.py` :47-50) has it but names the same source in its NOTICE |
+| `0201` subscribe to one | one of `01 02 03` | One source (PN-OPPO-411), as above |
+| `0205` subscribe | a sorted, non-empty subset of `01 02 03`, count first | PairFree `CAPABILITIES.md` :29 (bit 22) for the id; the payload is the one already sent to every model |
+| `012F` batch | count, then `<cmd LE> <len LE> <payload>` of reads `encode` lets out | PairFree `CAPABILITIES.md` :63 (bit 56) for the id; the layout is one source (PN-OPPO-412) |
+
+Not taken from that session, and why:
+
+- The reads of what this app does not show (`0130`, `0109`, `0108`, the hold cycle, the level Smart chose, `012A`,
+  `0123`, `0114`, `012B`, `0134`, `0122`, the bass bands) and `041E 00`, which is on the never-sent list.
+- The subscription to `04`, `08` and `0B`: nothing here reads those events.
+- The full switch query of each row (PN-OPPO-414): only the switches this app has are asked for.
+- `00` on a later switch read, and applying a read reply whatever its sequence number (PN-OPPO-413): a late reply
+  could then confirm a write (rule A5). Writes, their read-backs and the 60 s silence check use the counter.
+- A write counted as done on its acknowledgement: a write still counts only when the earbuds report the value.
+- The source's next try skips a silent service. Only `079A` is ever opened here, so there is nothing to skip.
 
 ## Never sent
 

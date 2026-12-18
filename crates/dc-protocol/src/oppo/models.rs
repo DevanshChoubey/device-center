@@ -190,6 +190,22 @@ pub struct OppoModel {
     pub features: &'static [Feature],
     /// The model has the bass level control (`dynamicBassOpo`).
     pub bass_level: bool,
+    /// How the session talks to the model.
+    pub session: SessionRules,
+}
+
+/// How the session talks to a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionRules {
+    /// BudsLink's: one request at a time, each waiting for its reply.
+    Lockstep,
+    /// The paced session of the Nord rows (owner ruling 2026-12-17; derived-private:
+    /// PN-OPPO-404 to PN-OPPO-408): 300 ms before the first frame and 200 ms between the init's
+    /// frames, without waiting for replies; the event codes and the command bitmap decide what is
+    /// subscribed and read; the reads go out in one batch when the bitmap lists it; the switch
+    /// read uses sequence number `00` and the init's battery read `F0`; the battery is read again
+    /// every 5 minutes; a link with no byte from the earbuds for 8 s after it opens is ended.
+    Paced,
 }
 
 impl OppoModel {
@@ -411,6 +427,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             AutoAnswer,
         ],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsAir7Pro.js
     OppoModel {
@@ -433,6 +450,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             AutoAnswer,
         ],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsAir8.js: `volumeEnhancer: false`, no `dynamicBass`.
     OppoModel {
@@ -453,6 +471,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             AutoAnswer,
         ],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsWireless3.js
     OppoModel {
@@ -465,6 +484,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
         eq_presets: &PRESETS_REALME,
         features: &[GameMode, SpatialAudio, DynamicBass],
         bass_level: true,
+        session: SessionRules::Lockstep,
     },
     // deviceConfigs/RealmeBudsWireless5ANC.js
     OppoModel {
@@ -485,6 +505,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             AutoAnswer,
         ],
         bass_level: false,
+        session: SessionRules::Lockstep,
     },
     // deviceConfigs/OnePlusBuds4.js
     OppoModel {
@@ -504,6 +525,7 @@ pub const OPPO_MODELS: [OppoModel; 6] = [
             DynamicBass,
         ],
         bass_level: true,
+        session: SessionRules::Lockstep,
     },
 ];
 
@@ -531,6 +553,7 @@ pub const QUICKBUDS_MODELS: [OppoModel; 2] = [
             DynamicBass,
         ],
         bass_level: false,
+        session: SessionRules::Paced,
     },
     // models.json :140; MODELS.md :35, confirmed by its owner on Windows.
     OppoModel {
@@ -543,6 +566,7 @@ pub const QUICKBUDS_MODELS: [OppoModel; 2] = [
         eq_presets: &PRESETS_BUDS4,
         features: &[InEarDetection, DualConnection, SpatialAudio, DynamicBass],
         bass_level: false,
+        session: SessionRules::Paced,
     },
 ];
 

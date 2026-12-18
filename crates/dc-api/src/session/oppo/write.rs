@@ -325,7 +325,7 @@ impl Session {
         // on this write.
         if let Err(stop) = self.drain() {
             let _ = reply.send(Err(match stop {
-                Stop::LinkLost => ApiError::NotConnected,
+                Stop::LinkLost | Stop::Silent => ApiError::NotConnected,
                 Stop::Closed => ApiError::Shutdown,
             }));
             return Err(stop);
