@@ -4,6 +4,7 @@
 # address: 02:00:00:00:00:01
 # name: Studio Cans
 # note: levels, firmware and settings are synthetic inputs (L72 R65 charging case 40, firmware 1.2.3.4, noise cancelling high, EQ deep bass, game mode off and the other eight on); push seq 00 and reply payload status 00 are synthetic; then a battery push L71
+# gestures: the gesture table read (0108, no payload) at the end of the init is ours, not upstream; its reply has the layout of derived-private: PN-OPPO-248 and synthetic functions
 0 out aa 07 00 00 00 01 01 00 00
 10 in aa 08 00 00 00 81 01 01 00 00
 20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
@@ -20,4 +21,6 @@
 130 in aa 1b 00 00 0d 81 07 14 00 00 09 04 01 06 00 11 01 1a 01 09 01 1b 01 18 01 1d 01 08 01
 140 out aa 07 00 00 0f 01 08 00 00
 150 in aa 09 00 00 0f 81 08 02 00 00 01
+160 out aa 07 00 00 08 01 09 00 00
+170 in aa 29 00 00 08 81 09 22 00 00 08 01 01 01 01 01 01 02 06 01 01 03 05 01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08
 900 in aa 0b 00 00 04 02 00 04 00 01 01 01 47

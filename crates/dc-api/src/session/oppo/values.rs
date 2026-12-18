@@ -6,11 +6,19 @@ use dc_core::{
     WriteState,
 };
 use dc_protocol::oppo::frame::Frame;
+use dc_protocol::oppo::gestures::{
+    Gesture, GestureAction, GestureEntry, Side, TableValue, value_in,
+};
 use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
-use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, OppoEqPreset, OppoModel};
+use dc_protocol::oppo::models::{
+    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoEqPreset, OppoModel,
+};
 
 use crate::DeviceSnapshot;
-use crate::oppo::{OppoReadings, fill_sony_fields, oppo_unreadable, parts};
+use crate::oppo::{
+    CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, GESTURES_NOT_LISTED, HOSTS_CAPS_NOT_READ,
+    HOSTS_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
+};
 use crate::session::reading::{observe, time_out, update};
 
 /// The readings a request, or a push, is about.
@@ -22,7 +30,7 @@ pub(super) enum Target {
     Battery,
     /// The noise control mode.
     Noise,
-    /// Every feature switch of the model.
+    /// Every feature switch of the model's row (not the hearing profile, read on its own).
     Features,
     /// One feature switch.
     Feature(Feature),
@@ -30,6 +38,12 @@ pub(super) enum Target {
     Eq,
     /// The bass level.
     Bass,
+    /// Every gesture.
+    Gestures,
+    /// The custom equalizer presets.
+    CustomEq,
+    /// The dual connection device list.
+    Hosts,
     /// Every OPPO reading (the model is not known).
     Everything,
 }
@@ -40,16 +54,24 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         Request::Version => Some(Target::Firmware),
         Request::Battery => Some(Target::Battery),
         Request::NoiseControl => Some(Target::Noise),
+        Request::FeatureSwitches(features) if *features == HEARING_PROFILE_QUERY.as_slice() => {
+            Some(Target::Feature(Feature::HearingProfile))
+        }
         Request::FeatureSwitches(_) => Some(Target::Features),
+        Request::CustomEqList => Some(Target::CustomEq),
+        Request::Hosts => Some(Target::Hosts),
         Request::EqPreset => Some(Target::Eq),
         Request::BassLevel => Some(Target::Bass),
+        Request::Gestures => Some(Target::Gestures),
         Request::ProductId => Some(Target::Everything),
         Request::Handshake
         | Request::RegisterNotification
         | Request::SetNoiseControl(_)
         | Request::SetFeatureSwitch(..)
         | Request::SetEqPreset(_)
-        | Request::SetBassLevel(_) => None,
+        | Request::SetBassLevel(_)
+        | Request::SetGesture { .. }
+        | Request::Find(_) => None,
     }
 }
 
@@ -62,6 +84,7 @@ pub(super) fn target_of_push(frame: &Frame) -> Option<Target> {
         (0x0204, Some(0x01)) => Some(Target::Battery),
         (0x0204, Some(0x03)) => Some(Target::Noise),
         (0x0204, Some(0x05)) => Some(Target::Feature(Feature::GameMode)),
+        (0x0204, Some(0x06)) => Some(Target::Hosts),
         _ => None,
     }
 }
@@ -86,6 +109,9 @@ const fn status_what(target: Target) -> &'static str {
         Target::Features | Target::Feature(_) => "feature switch status",
         Target::Eq => "equalizer status",
         Target::Bass => "bass level status",
+        Target::Gestures => "gesture table status",
+        Target::CustomEq => "custom equalizer status",
+        Target::Hosts => "dual connection list status",
         Target::Everything => "product id status",
     }
 }
@@ -130,6 +156,27 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
         for feature in Feature::ALL {
             restart_write(o.switch_mut(feature), now);
         }
+        // An earlier link's bitmap said nothing about this one's.
+        if matches!(&o.custom_eq, Reading::Unsupported { reason }
+            if reason == CUSTOM_EQ_NOT_LISTED || reason == CUSTOM_EQ_CAPS_NOT_READ)
+        {
+            o.custom_eq = Reading::Error(ReadError::NotReadYet);
+        }
+        restart_plain(&mut o.custom_eq, now);
+        // The same for the dual connection list (bit 29).
+        if matches!(&o.hosts, Reading::Unsupported { reason }
+            if reason == HOSTS_NOT_LISTED || reason == HOSTS_CAPS_NOT_READ)
+        {
+            o.hosts = Reading::Error(ReadError::NotReadYet);
+        }
+        restart_plain(&mut o.hosts, now);
+        o.gestures.each_mut(|_, _, reading| {
+            // An earlier link's bitmap said nothing about this one's.
+            if matches!(reading, Reading::Unsupported { reason } if reason == GESTURES_NOT_LISTED) {
+                *reading = Reading::Error(ReadError::NotReadYet);
+            }
+            restart_write(reading, now);
+        });
     }
 }
 
@@ -238,8 +285,11 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
         }
         Target::Features => {
             if let Some(o) = s.oppo.as_mut() {
+                // The hearing profile has its own read.
                 for feature in Feature::ALL {
-                    v.write(o.switch_mut(feature));
+                    if feature != Feature::HearingProfile {
+                        v.write(o.switch_mut(feature));
+                    }
                 }
             }
         }
@@ -258,6 +308,21 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 v.write(&mut o.bass_level);
             }
         }
+        Target::Gestures => {
+            if let Some(o) = s.oppo.as_mut() {
+                visit_gestures(o, v);
+            }
+        }
+        Target::CustomEq => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.plain(&mut o.custom_eq);
+            }
+        }
+        Target::Hosts => {
+            if let Some(o) = s.oppo.as_mut() {
+                v.plain(&mut o.hosts);
+            }
+        }
         Target::Everything => {
             if let Some(o) = s.oppo.as_mut() {
                 v.write(&mut o.noise_control);
@@ -266,7 +331,18 @@ fn visit(s: &mut DeviceSnapshot, target: Target, v: &mut impl Visit) {
                 for feature in Feature::ALL {
                     v.write(o.switch_mut(feature));
                 }
+                v.plain(&mut o.custom_eq);
+                v.plain(&mut o.hosts);
+                visit_gestures(o, v);
             }
+        }
+    }
+}
+
+fn visit_gestures(o: &mut OppoReadings, v: &mut impl Visit) {
+    for side in Side::ALL {
+        for gesture in Gesture::ALL {
+            v.write(o.gestures.get_mut(side, gesture));
         }
     }
 }
@@ -336,7 +412,7 @@ pub(super) fn apply(
         return;
     };
     match message {
-        Message::Battery(entries) => apply_battery(s, entries, freshness, reply),
+        Message::Battery(entries) => apply_battery(s, model, entries, freshness, reply),
         Message::NoiseControl { event } => {
             if let Some(o) = s.oppo.as_mut() {
                 match model.mode_of_event(event) {
@@ -370,6 +446,32 @@ pub(super) fn apply(
             }
         }
         Message::GameMode(on) => flag(s, model, Feature::GameMode, *on, freshness),
+        Message::Gestures(entries) => {
+            if let Some(o) = s.oppo.as_mut() {
+                apply_gestures(o, model, entries, freshness, reply);
+            }
+        }
+        Message::CustomEq(presets) => {
+            if let Some(o) = s.oppo.as_mut()
+                && model.has_custom_eq()
+            {
+                o.custom_eq = Reading::Value {
+                    value: presets.clone(),
+                    freshness,
+                };
+            }
+        }
+        // The list as the earbuds report it, read or pushed; no address is in it.
+        Message::Hosts(hosts) => {
+            if let Some(o) = s.oppo.as_mut()
+                && model.has(Feature::DualConnection)
+            {
+                o.hosts = Reading::Value {
+                    value: hosts.clone(),
+                    freshness,
+                };
+            }
+        }
         // Nothing to show: the answer to a request of ours is matched by the session, and the
         // product id is handled when it arrives.
         Message::Version { .. }
@@ -426,6 +528,107 @@ fn apply_features(
     }
 }
 
+/// The gesture table: each gesture of each bud the model has is what its entries say. A gesture the
+/// table has no entry for is not reported; entries of one gesture that disagree are no value.
+fn apply_gestures(
+    o: &mut OppoReadings,
+    model: &OppoModel,
+    entries: &[GestureEntry],
+    freshness: Freshness,
+    reply: bool,
+) {
+    let old_track = model.old_track_bytes();
+    for side in Side::ALL {
+        for gesture in Gesture::ALL {
+            let reading = o.gestures.get_mut(side, gesture);
+            match value_in(entries, side, gesture) {
+                TableValue::One(byte) => {
+                    seen(
+                        reading,
+                        GestureAction::from_byte(byte, old_track),
+                        freshness,
+                    );
+                }
+                TableValue::Disagree => {
+                    let bytes: Vec<u8> = entries
+                        .iter()
+                        // the on-call group's button (`06`) is not the gesture's
+                        .filter(|e| {
+                            e.dev == side.dev() && e.act == gesture.act() && e.button != 0x06
+                        })
+                        .map(|e| e.function)
+                        .collect();
+                    invalid(reading, "gesture (its buttons disagree)", raw_of(&bytes));
+                }
+                TableValue::Missing if reply => put(reading, &ReadError::NotReported),
+                TableValue::Missing => {}
+            }
+        }
+    }
+}
+
+/// The answer to the read of one switch alone (the hearing profile's own `0x010D`): what it carries
+/// is applied as a push would be, and the switch is "not reported" when the answer lacks it. The
+/// row's other switches are not touched.
+pub(super) fn apply_one_switch(
+    s: &mut DeviceSnapshot,
+    model: Option<&'static OppoModel>,
+    feature: Feature,
+    message: &Message,
+    freshness: Freshness,
+) {
+    apply(s, model, message, freshness, false);
+    if let Message::FeatureSwitches(pairs) = message
+        && !pairs.iter().any(|(id, _)| *id == feature.id())
+        && let Some(o) = s.oppo.as_mut()
+    {
+        put(o.switch_mut(feature), &ReadError::NotReported);
+    }
+}
+
+/// `reading` is not read on this link, for `reason`. One that is unsupported for another cause (the
+/// model does not have it) stays as it is; `caps_not_read`, the reason of a link with no bitmap yet,
+/// gives way to what the bitmap says.
+fn not_read<T>(reading: &mut Reading<T>, caps_not_read: &str, reason: &str) {
+    let fixed =
+        matches!(reading, Reading::Unsupported { reason: before } if before != caps_not_read);
+    if !fixed {
+        *reading = Reading::Unsupported {
+            reason: reason.to_owned(),
+        };
+    }
+}
+
+/// The custom equalizer is not read on this link, for `reason` ([`CUSTOM_EQ_NOT_LISTED`] or
+/// [`CUSTOM_EQ_CAPS_NOT_READ`]); a model without it stays as it is.
+pub(super) fn custom_eq_not_read(s: &mut DeviceSnapshot, reason: &str) {
+    if let Some(o) = s.oppo.as_mut() {
+        not_read(&mut o.custom_eq, CUSTOM_EQ_CAPS_NOT_READ, reason);
+    }
+}
+
+/// The dual connection list is not read on this link, for `reason` ([`HOSTS_NOT_LISTED`] or
+/// [`HOSTS_CAPS_NOT_READ`]); a model without it stays as it is.
+pub(super) fn hosts_not_read(s: &mut DeviceSnapshot, reason: &str) {
+    if let Some(o) = s.oppo.as_mut() {
+        not_read(&mut o.hosts, HOSTS_CAPS_NOT_READ, reason);
+    }
+}
+
+/// The bitmap read on this link has bit 3 clear: every gesture the model has says the gestures are
+/// not read (one it lacks stays as it is).
+pub(super) fn gestures_not_listed(s: &mut DeviceSnapshot) {
+    if let Some(o) = s.oppo.as_mut() {
+        o.gestures.each_mut(|_, _, reading| {
+            if !matches!(reading, Reading::Unsupported { .. }) {
+                *reading = Reading::Unsupported {
+                    reason: GESTURES_NOT_LISTED.to_owned(),
+                };
+            }
+        });
+    }
+}
+
 /// The component id of a battery part.
 const fn component_of(part: Part) -> Option<u8> {
     match part {
@@ -436,12 +639,44 @@ const fn component_of(part: Part) -> Option<u8> {
     }
 }
 
+/// A model whose parts come from its battery reply takes the parts `entries` carry
+/// ([`parts_carried`]); a part new to the snapshot starts "not read yet" and the list then fills
+/// it. Every other model keeps its row's parts.
+fn reshape(s: &mut DeviceSnapshot, model: &OppoModel, entries: &[BatteryEntry]) {
+    if !model.parts_from_reply() {
+        return;
+    }
+    let carried = [Part::Left, Part::Right, Part::Case].map(|part| {
+        entries
+            .iter()
+            .any(|e| Some(e.component) == component_of(part))
+    });
+    let parts = parts_carried(s.parts, carried);
+    if parts == s.parts {
+        return;
+    }
+    let old = std::mem::take(&mut s.battery);
+    s.parts = parts;
+    s.battery = parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: old
+                .iter()
+                .find(|p| p.part == *part)
+                .map_or(Reading::Error(ReadError::NotReadYet), |p| p.reading.clone()),
+        })
+        .collect();
+}
+
 fn apply_battery(
     s: &mut DeviceSnapshot,
+    model: &OppoModel,
     entries: &[BatteryEntry],
     freshness: Freshness,
     reply: bool,
 ) {
+    reshape(s, model, entries);
     for part in &mut s.battery {
         let entry = match component_of(part.part) {
             Some(component) => entries.iter().find(|e| e.component == component),

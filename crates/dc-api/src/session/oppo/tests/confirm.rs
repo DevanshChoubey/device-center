@@ -1,7 +1,7 @@
 //! How real earbuds confirm a change (rule H5), and when quiet earbuds are shown as not answering (rule H6).
 //!
 //! The order and values of the frames are observed: Realme Buds Air 7, firmware 1.1.0.62 (BudsLink issues 85 and 94,
-//! 2026-08-30 and 31) and Realme Buds Air 7 Pro, firmware 1.1.0.84 (`QuickBuds` issue 9, 2026-10-07), both read
+//! 2026-08-30 and 31) and Realme Buds Air 7 Pro, firmware 1.1.0.84 (derived-private: PN-OPPO-24, 2026-10-07), both read
 //! 2026-12-05. `docs/oppo-id-audit.md` has the details. Times are shortened to fit the scripts.
 
 use dc_protocol::oppo::models::{Feature, NoiseMode, OppoEqPreset};
@@ -157,7 +157,8 @@ fn quiet() -> Script {
 
 #[tokio::test(start_paused = true)]
 async fn earbuds_that_never_answered_a_probe_stay_connected() {
-    let script = quiet().push_step(unanswered(60_150));
+    // The init's last frame is the gesture table reply at 170, so the probe goes out at 60 170.
+    let script = quiet().push_step(unanswered(60_170));
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
     h.at(300_000).await;
@@ -169,8 +170,8 @@ async fn earbuds_that_never_answered_a_probe_stay_connected() {
 #[tokio::test(start_paused = true)]
 async fn earbuds_that_answered_one_probe_and_ignore_the_next_are_not_responding() {
     let mut script = quiet()
-        .push_step(at(switches(0), 60_150))
-        .push_step(unanswered(120_160));
+        .push_step(at(switches(0), 60_170))
+        .push_step(unanswered(120_180));
     script
         .pushes
         .push((200_000, raw(0x0204, 1, &[1, 1, 1, 0x47])));
@@ -179,7 +180,7 @@ async fn earbuds_that_answered_one_probe_and_ignore_the_next_are_not_responding(
     h.at(125_000).await;
     assert_eq!(h.state.borrow().silence, Silence::Answering);
     h.at(126_000).await;
-    let last_frame = ms(60_160);
+    let last_frame = ms(60_180);
     assert_eq!(h.state.borrow().silence, Silence::Silent { last_frame });
     h.at(200_100).await;
     assert_eq!(h.state.borrow().silence, Silence::Answering);

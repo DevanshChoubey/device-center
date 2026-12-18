@@ -1,6 +1,4 @@
-//! Expected values: derived-private PN-OPPO-405, PN-OPPO-410, PN-OPPO-411 and PN-OPPO-412, laid
-//! out by hand; the Buds 4 bitmap bytes are the ones PN-OPPO-410 quotes (`00 FF 77 5A EA 67 0E 20
-//! 07`).
+//! Expected values: derived-private PN-OPPO-405, PN-OPPO-411 and PN-OPPO-412, laid out by hand.
 
 use super::*;
 use crate::oppo::models::Feature;
@@ -17,49 +15,6 @@ fn the_counter_runs_from_01_to_bf() {
         seq = next_paced_seq(seq);
         assert!((0x01..=0xBF).contains(&seq));
     }
-}
-
-#[test]
-fn the_buds4_bitmap() {
-    let b = Bitmap::parse(&[0x00, 0xFF, 0x77, 0x5A, 0xEA, 0x67, 0x0E, 0x20, 0x07]).unwrap();
-    for command in [
-        0x0100, 0x0103, 0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0124, 0x0205, 0x012F,
-    ] {
-        assert!(b.allows(command), "{command:#06x}");
-    }
-    // not a command this app sends
-    assert!(!b.allows(0x0200) && !b.allows(0x0201) && !b.allows(0x0130));
-}
-
-#[test]
-fn bits_name_their_commands() {
-    // byte 1 bit 0 (8), byte 1 bit 2 (10), byte 2 bit 6 (22), byte 4 bit 6 (38), byte 7 bit 0 (56)
-    let none = Bitmap::parse(&[0x00, 0x00]).unwrap();
-    assert!(none.allows(0x0106) && none.allows(0x010D) && none.allows(0x0100));
-    for command in [0x0105, 0x010C, 0x010F, 0x0205, 0x0124, 0x012F] {
-        assert!(!none.allows(command), "{command:#06x}");
-    }
-    let one = |byte: usize, bit: u8| {
-        let mut p = vec![0x00; 9];
-        p[byte + 1] = 1 << bit;
-        Bitmap::parse(&p).unwrap()
-    };
-    assert!(one(0, 0).allows(0x0105));
-    assert!(one(1, 0).allows(0x010C));
-    assert!(one(1, 2).allows(0x010F));
-    assert!(one(2, 6).allows(0x0205));
-    assert!(one(4, 6).allows(0x0124));
-    assert!(one(7, 0).allows(0x012F));
-    assert!(!one(7, 1).allows(0x012F));
-    // a short bitmap: bits past its end are off
-    assert!(!Bitmap::parse(&[0x00, 0xFF]).unwrap().allows(0x010C));
-}
-
-#[test]
-fn a_bitmap_reply_without_status_or_bytes_is_none() {
-    assert_eq!(Bitmap::parse(&[]), None);
-    assert_eq!(Bitmap::parse(&[0x00]), None);
-    assert_eq!(Bitmap::parse(&[0x01, 0xFF]), None);
 }
 
 #[test]

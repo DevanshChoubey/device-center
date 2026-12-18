@@ -507,7 +507,7 @@ owner on 2026-12-16: the screen may now be built from it (rule F7), matching it 
 the items under "Left open for the owner" are not part of the approval.
 
 **What it draws, and why only that.** Exactly what `OppoReadings` (`crates/dc-api/src/oppo.rs`) holds for the Nord Buds 4 row
-(`QUICKBUDS_MODELS`, `crates/dc-protocol/src/oppo/models.rs`). A setting the model does not have gets no row.
+(`NORD4_MODELS`, `crates/dc-protocol/src/oppo/models.rs`). A setting the model does not have gets no row.
 - **Noise control:** the approved three-segment strip (Off, Transparency, Noise Cancelling) with its status line
   ("… · confirmed by the device"), and under it, only while noise cancelling is on or asked for, a **Noise cancelling level**
   row with chips Auto, Low, Mid, High (`NOISE_NORD4`). Choosing Noise Cancelling from another mode asks for Auto.
@@ -561,9 +561,25 @@ Drawn and built together in one pull request; the new rows and copy below were a
 States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adaptive`, `oppo-buds4-bass-wait`, `oppo-buds4-nodyn`,
 `oppo-air7`, `oppo-w3`; the other states are the Nord Buds 4's.
 
+## OnePlus, OPPO, Realme and DIZO: models not confirmed yet (proposed 2026-12-17, G125, approved by the owner 2026-12-17, "Approve as drawn")
+
+Most OPPO-family models are recognised from the maker's model data, but no owner has confirmed on real earbuds that a
+change works (`docs/oppo-id-audit.md`, the unconfirmed tier). dc-api reads their values and refuses every change with
+"not confirmed on this model yet", before any byte is sent. Today the app reuses the Buds Wireless 3 page, whose footnote
+gives the wrong reason ("nothing shows how they confirm a change").
+- **Proposed:** the same values-only page (each value as a row, no control), with its own footnote: "These settings are
+  not confirmed on the {model} yet, so Device Center only shows them. Change them in the {brand} app." `{model}` is the
+  name without the brand ("Enco Air3"); `{brand}` is OnePlus, OPPO, Realme or DIZO.
+- Only the rows the model reports are shown. A model with no data beyond its battery shows the battery and the footnote,
+  and no setting row.
+- **New copy in this proposal:** the footnote, and the brand words "OPPO" and "DIZO" (the mock has only "OnePlus" and
+  "Realme").
+
+State (`#scene=`): `oppo-unconf` (OPPO Enco Air3).
+
 **Left open for the owner.**
 - The tray popover and Home card show no listening-mode buttons for this device yet (as for Walk Buds). Whether the tray should
   offer Off / Transparency / Noise Cancelling for it is a separate decision.
 - Whether the OPPO session really takes one write at a time (assumed from the Sony touch page) must be checked when the screen is
   built.
-- Not checked on real earbuds: the Nord Buds 4 rows come from QuickBuds (`docs/devices.md`).
+- Not checked on real earbuds: the Nord Buds 4 rows come from private protocol notes, owner-held (`docs/devices.md`).

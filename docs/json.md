@@ -18,7 +18,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -100,7 +100,10 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `noise_control` | `off`, `transparency`, `adaptive`, `noise-cancelling`, or `noise-cancelling-` with `auto`, `low`, `mid` or `high` |
 | `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass` |
 | `bass_level` | Number, below zero for less bass |
-| `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer` | On or off |
+| `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer`, `hearing_profile` | On or off (`hearing_profile`: whether the earbuds apply the hearing record they hold; added 2026-12-17) |
+| `custom_equalizer` | Read only (added 2026-12-17). The custom presets the earbuds keep, in their order: a list of `{"id": n, "name": "…", "selected": true or false, "min": n, "max": n, "bands": [{"hz": n, "gain": n}, …]}`. Gains are the earbuds' own steps between `min` and `max`, not dB. `unsupported` with a reason where the link's capabilities do not list it or were not read |
+| `dual_connection_devices` | Read only (added 2026-12-17). The devices the earbuds list for dual connection, in their order: a list of `{"name": "…", "state": "connected" or "not-connected" or {"unknown": n}, "this_device": true or false, "main_audio": true or false, "playing": true or false}`. No address. `this_device` is the device asking (this computer). State `01` is `{"unknown": 1}`: the sources disagree on it. `unsupported` with a reason where the link's capabilities do not list it or were not read |
+| `gesture_left_single_tap`, `gesture_left_double_tap`, `gesture_left_triple_tap`, `gesture_left_long_press`, and the same with `right` | What the gesture does: `none`, `play-pause`, `voice-assistant`, `previous-track`, `next-track`, `noise-control-cycle`, `volume-up`, `volume-down`, `game-mode`, or `{"unknown": n}` (switch device, whose byte is disputed, is `{"unknown": 13}`) |
 
 ### Cambridge Audio
 

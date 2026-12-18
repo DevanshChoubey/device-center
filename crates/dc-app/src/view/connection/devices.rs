@@ -141,7 +141,9 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Xiaomi
             | Brand::Sennheiser
             | Brand::Apple
-            | Brand::Edifier,
+            | Brand::Edifier
+            | Brand::Oppo
+            | Brand::Dizo,
         ) => DevicesGroup::NotOnModel(format!(
             "Device Center cannot change this on {}.",
             model_label(device)

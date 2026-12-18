@@ -1,12 +1,10 @@
-//! `OnePlus` Nord Buds 4 and Nord Buds 4 Pro: the two rows taken from `QuickBuds`.
+//! `OnePlus` Nord Buds 4 and Nord Buds 4 Pro: the two rows from the private protocol notes.
 //!
-//! derived-upstream: `spizganed/QuickBuds`, commit 3f8e25c1fc953fd3683fa88a00d6a5ba7d28bf08,
-//! app/src/main/assets/models.json :136 (066814) and :140 (067014) ([VENDOR]: ids, `ancModes`,
-//! `eqPresets`, `statusQuery`), docs/OPPO-PROTOCOL.md (frame layout section 2, product id :316,
-//! noise reply :657 and push :482, report bits :690-700, all [CAPTURE] on Buds 4; the 0x0406 preset
-//! id :966, [VENDOR]; the Pro's noise bits :687 and switch ids :917, [FIRMWARE]) and core/src/cmd.rs
-//! (`anc_set` :84-91, `eq_select` :108, `features` :75). The replies are laid out by hand from
-//! those; no byte was copied from our encoder.
+//! derived-private: PN-OPPO-26 (066814) and PN-OPPO-27 (067014) ([VENDOR]: ids, noise modes,
+//! presets, switch list), PN-OPPO-28 (frame layout, product id, noise reply and push, report bits,
+//! all [CAPTURE] on Buds 4), PN-OPPO-29 (the 0x0406 preset id, [VENDOR]; the Pro's noise bits and
+//! switch ids, [FIRMWARE]) and PN-OPPO-30 (the noise SET, preset select and switch read). The
+//! replies are laid out by hand from those; no byte was copied from our encoder.
 
 use dc_core::ReadError;
 use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
@@ -40,7 +38,8 @@ impl Script {
                 &feature_request(&NORD4_IDS),
                 &feature_reply(&pairs),
             ))
-            .push_step(step(0x010F, &[], &[0x00, 0x01]));
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures();
         script
             .pushes
             .push((900, raw(0x0204, 0, &[3, 1, 1, 0x80, 0x00])));
@@ -60,6 +59,7 @@ impl Script {
                 &feature_reply(&pairs),
             ))
             .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures()
     }
 }
 
@@ -100,7 +100,7 @@ async fn nord4_reads() {
     let o = oppo(&s);
     // report bit 3 (Off's child) in one byte
     assert_eq!(o.noise_control, confirmed(NoiseMode::Off, snapshot_at(110)));
-    // preset id 1 is Clear Vocals on this model (models.json :140 {mode 14, slot 1})
+    // preset id 1 is Clear Vocals on this model (derived-private: PN-OPPO-27 {mode 14, slot 1})
     assert_eq!(
         o.eq_preset,
         confirmed(OppoEqPreset::Vocal, snapshot_at(150))
@@ -109,9 +109,13 @@ async fn nord4_reads() {
     assert_eq!(o.spatial_audio, confirmed(true, snapshot_at(130)));
     assert_eq!(o.dynamic_bass, confirmed(true, snapshot_at(130)));
     assert_eq!(o.dual_connection, confirmed(true, snapshot_at(130)));
-    assert!(unsupported(&o.game_mode, "not on Nord Buds 4"));
+    // Game mode (`06` with game sound) and the bass level (`bassEngine`) are in the entry
+    // (derived-private: PN-OPPO-27, PN-OPPO-39, PN-OPPO-244) and left out on purpose, so they are not
+    // ported yet, not missing (since 2026-12-17; it read "not on Nord Buds 4" before). High-res `18` is not in
+    // the entry's `statusQuery`: it stays "not on".
+    assert!(unsupported(&o.game_mode, "not ported yet"));
     assert!(unsupported(&o.high_res, "not on Nord Buds 4"));
-    assert!(unsupported(&o.bass_level, "not on Nord Buds 4"));
+    assert!(unsupported(&o.bass_level, "not ported yet"));
     // the push at 900: Smart (bit 7) in two bytes
     let s = h
         .until("the noise push", |s| {
@@ -148,10 +152,12 @@ async fn nord4_pro_reads() {
         o.noise_control,
         confirmed(NoiseMode::Transparency, snapshot_at(110))
     );
-    // preset id 1 is Bass on the Pro (models.json :136 {mode 12, slot 1})
+    // preset id 1 is Bass on the Pro (derived-private: PN-OPPO-26 {mode 12, slot 1})
     assert_eq!(o.eq_preset, confirmed(OppoEqPreset::Bass, snapshot_at(150)));
     assert_eq!(o.high_res, confirmed(false, snapshot_at(130)));
-    assert!(unsupported(&o.game_mode, "not on Nord Buds 4 Pro"));
+    // `06` with game sound is in the entry (derived-private: PN-OPPO-26, PN-OPPO-39), left out on
+    // purpose: not ported yet (since 2026-12-17; it read "not on Nord Buds 4 Pro" before).
+    assert!(unsupported(&o.game_mode, "not ported yet"));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -173,9 +179,9 @@ async fn nord4_transparency_confirms_on_the_reported_bit() {
 
 #[tokio::test(start_paused = true)]
 async fn nord4_read_back_of_the_set_bit_is_not_a_confirmation() {
-    // Local design: [04] is the SET bit (Transparency's parent slot). QuickBuds would read it as
-    // Transparency (AncModes.kt :64); this table names only the report children OPPO-PROTOCOL.md
-    // :690-700 lists, so it is an invalid value and the write is not confirmed.
+    // Local design: [04] is the SET bit (Transparency's parent slot). The source would read it as
+    // Transparency (derived-private: PN-OPPO-32); this table names only the report children that
+    // PN-OPPO-28 lists, so it is an invalid value and the write is not confirmed.
     let script = Script::nord4()
         .push_step(set_at(0x0404, &[1, 1, 4], &[0], 1000))
         .push_step(step(0x010C, &[1, 1], &[0, 1, 1, 4]));
@@ -213,11 +219,12 @@ async fn nord4_game_mode_and_bass_switch_are_not_written() {
         OppoSetting::Switch(Feature::GameMode, true),
     )
     .await;
+    // Game mode is in the entry and left out on purpose (derived-private: PN-OPPO-27,
+    // PN-OPPO-39): refused as not ported yet (since 2026-12-17; it was `FeatureNotOnModel` before).
     assert_eq!(
         outcome,
-        Err(ApiError::FeatureNotOnModel {
-            feature: "game mode",
-            model: "Nord Buds 4"
+        Err(ApiError::NotSupported {
+            reason: "not ported yet"
         })
     );
     h.at(3000).await;

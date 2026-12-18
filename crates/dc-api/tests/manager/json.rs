@@ -192,6 +192,36 @@ fn a_device_not_identified_yet_is_never_called_unrecognised() {
     );
 }
 
+// The maker word of an OPPO-branded device is this format's own (docs/json.md).
+#[test]
+fn an_oppo_device_has_the_maker_oppo() {
+    let mut s = DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([1; 16]),
+        Some("Studio Cans".to_owned()),
+        Some("Enco X"),
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Oppo);
+    let device = parsed(&s);
+    check(&device);
+    assert_eq!(device["device"]["maker"], json!("oppo"));
+}
+
+// The maker word of a DIZO device is this format's own (docs/json.md).
+#[test]
+fn a_dizo_device_has_the_maker_dizo() {
+    let mut s = DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([1; 16]),
+        Some("Studio Cans".to_owned()),
+        Some("GoPods"),
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Dizo);
+    let device = parsed(&s);
+    check(&device);
+    assert_eq!(device["device"]["maker"], json!("dizo"));
+}
+
 // derived-upstream: the values are those of the session test
 // init_reads_every_pro_reading_as_snapshot, on the same status frame.
 #[tokio::test(start_paused = true)]
@@ -339,7 +369,10 @@ async fn oppo_readings() {
         &r,
         "battery_left battery_right battery_case firmware noise_control equalizer bass_level \
          dynamic_bass vocal_enhancement wind_noise_reduction spatial_audio high_res_audio \
-         game_mode in_ear_detection dual_connection auto_answer",
+         game_mode in_ear_detection dual_connection auto_answer hearing_profile \
+         custom_equalizer dual_connection_devices gesture_left_single_tap gesture_left_double_tap gesture_left_triple_tap \
+         gesture_left_long_press gesture_right_single_tap gesture_right_double_tap \
+         gesture_right_triple_tap gesture_right_long_press",
     );
     assert_values(
         &r,
@@ -349,7 +382,22 @@ async fn oppo_readings() {
             "battery_right": { "percent": 65, "charging": true },
             "firmware": "1.2.3.4", "noise_control": "noise-cancelling-high",
             "equalizer": "deep-bass", "game_mode": false,
+            // the fixture's synthetic gesture table: double tap next, triple tap previous, hold
+            // the noise cycle
+            "gesture_left_double_tap": "next-track", "gesture_right_triple_tap": "previous-track",
+            "gesture_right_long_press": "noise-control-cycle",
         }),
+    );
+    // The Air 7 has no single tap (derived-private: PN-OPPO-301).
+    assert_eq!(r["gesture_left_single_tap"]["state"], json!("unsupported"));
+    // The Air 7's hearing profile is not ported (no `0B` in its entry, PN-OPPO-373); its handshake
+    // answer carries no bitmap, so
+    // its custom curves (BudsLink RealmeBudsAir7.js:17) are not read, and the reason says so.
+    assert_eq!(r["hearing_profile"]["state"], json!("unsupported"));
+    assert_eq!(r["custom_equalizer"]["state"], json!("unsupported"));
+    assert_eq!(
+        r["custom_equalizer"]["reason"],
+        json!(dc_api::oppo::CUSTOM_EQ_CAPS_NOT_READ)
     );
 }
 

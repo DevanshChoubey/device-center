@@ -1,14 +1,14 @@
 //! Every expected text is the approved mock's (design/mock/index.html `pageOppo`, `opNoise`,
 //! `opTog`, `opRO`, `OP_NC`, `OP_LEVELS`, `OP_EQ`, `ST_LINE`; approved by the owner on 2026-12-16
 //! as drawn in a8fd67f), and each test names the mock state it checks. The Nord Buds 4's modes,
-//! presets and switches are derived-upstream (`spizganed/QuickBuds` models.json :140, 3f8e25c, as
-//! dc-protocol's `oppo::models` records them); its read-only switches are the guard's list
+//! presets and switches are derived-private (PN-OPPO-27, as dc-protocol's `oppo::models` records
+//! them); its read-only switches are the guard's list
 //! (`docs/oppo-id-audit.md`). The other models' rows (`pageOppo` with `OP_MODELS`, drawn at the
 //! owner's request on 2026-12-16) are checked against dc-protocol's `oppo::models` the same way.
 
 use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
-    model_by_label,
+    model_by_label, model_by_product_id,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting, SettingsSupport};
 use dc_core::{
@@ -100,8 +100,25 @@ fn trail() -> DeviceSnapshot {
         high_res: not_on_model(),
         dynamic_bass: live(false),
         auto_answer: not_on_model(),
+        // the hearing profile and custom curves are not on this page (no screen for them yet)
+        hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        // gestures are not on this page (no gesture screen yet)
+        gestures: dc_api::oppo::OppoGestures::default(),
+        // found by its name, as a snapshot saved before the product id was kept
+        product_id: None,
     });
     s
+}
+
+/// The row of a label. Two rows share the name "Buds Wireless 3"; these tests mean BudsLink's
+/// (`200005`, deviceConfigs/RealmeBudsWireless3.js, c7d169b), found by its id.
+fn by_label(brand: Brand, label: &str) -> Option<&'static OppoModel> {
+    if brand == Brand::Realme && label == "Buds Wireless 3" {
+        return model_by_product_id(0x20_0005);
+    }
+    model_by_label(brand, label)
 }
 
 /// Every model of the table.
@@ -109,7 +126,7 @@ fn table_models() -> Vec<&'static OppoModel> {
     let mut models = Vec::new();
     for brand in [Brand::OnePlus, Brand::Realme] {
         for name in MODEL_NAMES {
-            models.extend(model_by_label(brand, name));
+            models.extend(by_label(brand, name));
         }
     }
     models
@@ -131,7 +148,7 @@ const MODEL_NAMES: [&str; 8] = [
 /// mode (noise cancelling auto when it has it), its first preset, bass level +2, dynamic bass on
 /// and every other switch off.
 fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
-    let model = model_by_label(brand, label).expect("in the table");
+    let model = by_label(brand, label).expect("in the table");
     let mut s = trail();
     s.brand = Some(brand);
     s.model = Some(label);
@@ -165,6 +182,13 @@ fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         high_res: switch(Feature::HighRes, false),
         dynamic_bass: switch(Feature::DynamicBass, true),
         auto_answer: switch(Feature::AutoAnswer, false),
+        // the hearing profile and custom curves are not on this page (no screen for them yet)
+        hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
+        // gestures are not on this page (no gesture screen yet)
+        gestures: dc_api::oppo::OppoGestures::default(),
+        product_id: Some(model.product_id),
     });
     s
 }
@@ -208,8 +232,9 @@ fn groups(p: &OppoPage) -> &Groups {
 
 fn strip(g: &Groups) -> &NoiseStrip {
     match &g.noise {
-        Noise::Strip(s) => s,
-        Noise::Dash(line) | Noise::Value(line) => panic!("a strip expected, got {line}"),
+        Some(Noise::Strip(s)) => s,
+        Some(Noise::Dash(line) | Noise::Value(line)) => panic!("a strip expected, got {line}"),
+        None => panic!("a strip expected, got no noise control"),
     }
 }
 
@@ -848,7 +873,7 @@ fn the_buds_wireless_3_page_has_values_only() {
     readings(&mut s).noise_control = live(NoiseMode::NoiseCancelling { level: None });
     let p = page_of(&s);
     let g = groups(&p);
-    assert_eq!(g.noise, Noise::Value("Noise cancelling".to_owned()));
+    assert_eq!(g.noise, Some(Noise::Value("Noise cancelling".to_owned())));
     let value = |title: &'static str, value: &str| Control::ReadOnly {
         title,
         line: None,
@@ -865,4 +890,50 @@ fn the_buds_wireless_3_page_has_values_only() {
     );
     assert_eq!(g.controls, [value("Game mode", "Off")]);
     assert_eq!(g.note, W3_NOTE);
+}
+
+/// The rows of `docs/devices.md` for the family's brands: brand, model cell, and the last cell.
+fn devices_md_rows() -> Vec<(Brand, &'static str, &'static str)> {
+    const DEVICES: &str = include_str!("../../../../../docs/devices.md");
+    DEVICES
+        .lines()
+        .filter_map(|l| {
+            let cells: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
+            let brand = match *cells.get(1)? {
+                "OnePlus" => Brand::OnePlus,
+                "OPPO" => Brand::Oppo,
+                "Realme" => Brand::Realme,
+                "DIZO" => Brand::Dizo,
+                _ => return None,
+            };
+            Some((brand, *cells.get(2)?, *cells.last()?))
+        })
+        .collect()
+}
+
+// Each row of `docs/devices.md` says where the model's settings are as this page draws them: a
+// confirmed model the page covers has them in the app (G105, or read only there when it changes
+// none), any other confirmed model points at `dcx`, and every unconfirmed model has its values
+// page (G125). Which rows change something is checked in dc-api (`tests/oppo_docs.rs`).
+#[test]
+fn devices_md_says_which_models_have_their_settings_in_the_app() {
+    let rows = devices_md_rows();
+    assert_ne!(rows.len(), 0);
+    for (brand, cell, note) in rows {
+        // A model cell gives the product id (`` (`200005`) ``) where two rows share the name.
+        let model = match cell.split_once(" (`") {
+            Some((_, id)) => model_by_product_id(
+                u32::from_str_radix(id.trim_end_matches("`)"), 16).expect("a hex id"),
+            ),
+            None => model_by_label(brand, cell),
+        }
+        .unwrap_or_else(|| panic!("{cell} is not in the table"));
+        assert_eq!(model.brand, brand, "{cell}");
+        let in_app = note.contains("settings in the app (G105)")
+            || note.contains("the app and `dcx` read its");
+        let not_in_app = note.ends_with("not in the app");
+        assert_ne!(in_app, not_in_app, "{cell}: {note}");
+        let drawn = model.is_unconfirmed() || page_covers(model, brand_label(model.brand));
+        assert_eq!(in_app, drawn, "{cell}: {note}");
+    }
 }

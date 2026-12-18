@@ -99,7 +99,7 @@ pub const LOG_TARGETS: &[&str] = &[
 ];
 
 pub use address::BluetoothAddress;
-pub use confirm::{Confirmation, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
+pub use confirm::{Confirmation, FIND_EFFECT, FORGET_EFFECT, PAIR_EFFECT, PairConfirmation};
 pub use console::attach_parent_console;
 /// The reason of [`ApiError::NotSupported`] when Windows refuses to connect or disconnect a device
 /// that is not an audio device; front ends compare against it to show their own copy.

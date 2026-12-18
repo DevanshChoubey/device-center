@@ -355,7 +355,7 @@ async fn reply_with_wrong_seq_is_not_matched() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// observed: a Realme Buds Air 7 Pro answered this request after 3.2 s (QuickBuds issue 9, 2026-10-07).
+// observed: a Realme Buds Air 7 Pro answered this request after 3.2 s (derived-private: PN-OPPO-24, 2026-10-07).
 #[tokio::test(start_paused = true)]
 async fn a_reply_after_three_seconds_counts() {
     let mut script = Script::air7();
@@ -464,7 +464,7 @@ async fn refresh_reads_again() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for (i, mut s) in again.into_iter().enumerate() {
@@ -680,4 +680,77 @@ async fn noise_reply_with_an_unknown_action_is_invalid_value() {
             raw: 2
         })
     );
+}
+
+/// The Air 7 exchange with the earbuds' time request arriving in the chunk of the handshake reply,
+/// as captured from a realme Buds Air7 Pro (hakimifr/realme-buds tests/test_real_capture.py:17-18,
+/// b8122f9: request `0x0500`, seq `1B`, payload `AC 01 00 00`), and the answer the session must
+/// write before its next request.
+fn air7_with_time_request(answer: &[u8]) -> String {
+    let reply = hex_of(&raw(0x8100, 1, &[0x00]));
+    let request = hex_of(&raw(0x0500, 0x1B, &[0xAC, 0x01, 0x00, 0x00]));
+    let mut out = String::new();
+    for line in Script::air7().text().lines() {
+        if line.ends_with(&format!("in {reply}")) {
+            let t = line.split(' ').next().unwrap();
+            let _ = writeln!(out, "{line} {request}");
+            let _ = writeln!(out, "{t} out {}", hex_of(answer));
+        } else {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    out
+}
+
+// The earbuds' time request is answered on this link, before the model is known: the answer
+// echoes the request's sequence number and carries a zero status and the time in Unix seconds,
+// little-endian (the captured answer `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`,
+// test_real_capture.py:20; derived-private: PN-OPPO-246). The time is the session's clock: this
+// test's clock starts at 0 ms, so 10 ms in, it is 0 s. Lockstep: no other frame goes out, and the
+// rest of the init is unchanged.
+#[tokio::test(start_paused = true)]
+async fn the_time_request_is_answered_with_the_clock() {
+    let answer = raw(0x8500, 0x1B, &[0x00, 0x00, 0x00, 0x00, 0x00]);
+    let mut h = start(&air7_with_time_request(&answer), None).await;
+    let s = h.init_done().await;
+    h.at(2000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert_eq!(s.model, Some("Buds Air 7"));
+}
+
+// Never unprompted: the plain Air 7 exchange has no time request, and nothing beyond its requests
+// goes out (the same lockstep check, kept here beside the answered case).
+#[tokio::test(start_paused = true)]
+async fn no_time_answer_goes_out_unasked() {
+    let mut h = start(&Script::air7().text(), None).await;
+    h.init_done().await;
+    h.at(2000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// A time request while the session is idle is answered too, with the clock at that moment: 2500 ms
+// into this test's clock is 2 s, `02 00 00 00` (shape: test_real_capture.py:20; derived-private:
+// PN-OPPO-246). The Nord Buds 3 Pro sends its request with payload `00 00 00 00` (PN-OPPO-21).
+#[tokio::test(start_paused = true)]
+async fn an_idle_time_request_is_answered_with_the_clock_then() {
+    let mut script = Script::air7();
+    let request = raw(0x0500, 0x40, &[0x00, 0x00, 0x00, 0x00]);
+    script.pushes.push((2500, request.clone()));
+    let answer = raw(0x8500, 0x40, &[0x00, 0x02, 0x00, 0x00, 0x00]);
+    let pushed = format!("in {}", hex_of(&request));
+    let mut text = String::new();
+    for line in script.text().lines() {
+        let _ = writeln!(text, "{line}");
+        if line.ends_with(&pushed) {
+            let _ = writeln!(text, "2500 out {}", hex_of(&answer));
+        }
+    }
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(4000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    assert!(matches!(
+        h.state.borrow().link,
+        dc_core::LinkState::Connected { .. }
+    ));
 }

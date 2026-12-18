@@ -1,13 +1,10 @@
-// Our code. The rules it follows are derived-private: PN-OPPO-405, PN-OPPO-410, PN-OPPO-411 and
-// PN-OPPO-412.
+// Our code. The rules it follows are derived-private: PN-OPPO-405, PN-OPPO-411 and PN-OPPO-412.
 
 //! What the paced session (the Nord rows, [`super::models::SessionRules::Paced`]) needs beyond the
-//! requests of [`super::messages`]: the command bitmap of the handshake reply, the event codes the
-//! earbuds offer, the batch read and its replies, and the sequence numbers.
+//! requests of [`super::messages`]: the event codes the earbuds offer, the batch read and its
+//! replies, and the sequence numbers. The command bitmap it picks its reads by is
+//! [`super::bitmap`]'s, as for every session.
 //!
-//! - The handshake reply (`0x8100`) is `00`, then bytes read least significant bit first; bit `n`
-//!   enables a fixed list of commands, and a few commands are always enabled (PN-OPPO-410). Before
-//!   the reply every command counts as enabled.
 //! - `0x0200` asks which event codes the earbuds offer; the reply (`0x8200`) is
 //!   `00 <count> <codes>` (PN-OPPO-411).
 //! - A batch read (`0x012F`, bitmap bit 56) carries `<count>`, then `<cmd LE> <len u16 LE>
@@ -26,8 +23,6 @@ use super::messages::Request;
 pub const BATCH: u16 = 0x012F;
 /// The batch reply.
 pub const BATCH_REPLY: u16 = 0x812F;
-/// The handshake reply, which carries the bitmap.
-pub const BITMAP_REPLY: u16 = 0x8100;
 /// The reply to [`InitRequest::BroadcastCodes`].
 pub const OFFERED_REPLY: u16 = 0x8200;
 /// The sequence number of the switch read `0x010D`.
@@ -42,59 +37,6 @@ pub const fn next_paced_seq(seq: u8) -> u8 {
         0x01
     } else {
         seq.saturating_add(1)
-    }
-}
-
-/// Commands every bitmap enables.
-const ALWAYS: [u16; 11] = [
-    0x0100, 0x0101, 0x0102, 0x0103, 0x0104, 0x0106, 0x010B, 0x010D, 0x0F00, 0x0F03, 0x0F04,
-];
-
-/// The bits that enable the commands this app sends, and what each enables (the other bits enable
-/// nothing this app sends).
-const BITS: [(usize, &[u16]); 6] = [
-    (0, &[0x0105]),
-    (8, &[0x010C, 0x0404]),
-    (10, &[0x0406, 0x010F]),
-    (22, &[0x0205]),
-    (38, &[0x0124, 0x041B]),
-    (56, &[BATCH]),
-];
-
-/// The commands the earbuds' handshake reply enables.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bitmap {
-    commands: Vec<u16>,
-}
-
-impl Bitmap {
-    /// The bitmap of a handshake reply payload; `None` for one that is not `00` and at least one
-    /// byte.
-    #[must_use]
-    pub fn parse(payload: &[u8]) -> Option<Self> {
-        let [0x00, bytes @ ..] = payload else {
-            return None;
-        };
-        if bytes.is_empty() {
-            return None;
-        }
-        let mut commands = ALWAYS.to_vec();
-        for (bit, enabled) in BITS {
-            let set = bytes
-                .get(bit / 8)
-                .is_some_and(|b| (b >> (bit % 8)) & 1 == 1);
-            if set {
-                commands.extend_from_slice(enabled);
-            }
-        }
-        Some(Self { commands })
-    }
-
-    /// Whether the bitmap enables `command`. Only the commands this app sends are known: any other
-    /// is not enabled.
-    #[must_use]
-    pub fn allows(&self, command: u16) -> bool {
-        self.commands.contains(&command)
     }
 }
 

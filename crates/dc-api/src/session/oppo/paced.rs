@@ -7,10 +7,16 @@
 //! - The init waits 300 ms, then sends the handshake, the product id and the event codes 200 ms
 //!   apart, then the subscription, then the reads 200 ms apart, without waiting for replies. A
 //!   read the command bitmap does not list is not sent (its reading is `NotReported`); with the
-//!   batch bit every read goes out in one `0x012F`. Before the bitmap arrives every command counts
-//!   as listed.
-//! - The switch read of the init carries sequence number `00`, its battery read `F0`; everything
-//!   else, and every request after the init, the counter `01`-`BF`.
+//!   batch bit these reads go out in one `0x012F`. Before the bitmap arrives every command counts as
+//!   listed.
+//! - Then four reads go one at a time, 200 ms apart and never in the batch: the gesture table, the
+//!   custom equalizer list, the dual connection list (each behind [`Session::admit`]) and the
+//!   hearing profile's own switch read. The replies of the first three are the large ones, and a
+//!   batch reply the earbuds cut into pieces would be lost whole, battery and noise control with it.
+//!   The second and third are sent only with their bit; a bitmap that comes late, while the init
+//!   still waits for a reply, sends them then.
+//! - The switch read of the init carries sequence number `00` (the hearing profile's does not), its
+//!   battery read `F0`; everything else, and every request after the init, the counter `01`-`BF`.
 //! - The init ends when every read is answered or its 5 s are over (`NoReply`). A reply counts only
 //!   with the command and sequence number of a read that waits.
 //! - The battery is read again every 5 minutes after the init.
@@ -25,11 +31,13 @@ use std::time::Duration;
 use dc_core::ReadError;
 use dc_protocol::oppo::frame::{Frame, next_seq};
 use dc_protocol::oppo::init::{
-    BATCH, BATCH_REPLY, Bitmap, INIT_BATTERY_SEQ, InitRequest, OFFERED_REPLY, STATUS_SEQ,
-    next_paced_seq, offered_codes, unbatch,
+    BATCH, BATCH_REPLY, INIT_BATTERY_SEQ, InitRequest, OFFERED_REPLY, STATUS_SEQ, next_paced_seq,
+    offered_codes, unbatch,
 };
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{OppoModel, SessionRules, all_models};
+use dc_protocol::oppo::models::{
+    Feature, HEARING_PROFILE_QUERY, OppoModel, SessionRules, all_models,
+};
 use tokio::time::Instant;
 use tracing::debug;
 
@@ -48,6 +56,21 @@ pub(super) const SILENT_AFTER: Duration = Duration::from_secs(8);
 
 /// The events the session subscribes to: battery, wearing, noise control.
 const EVENTS: [u8; 3] = [0x01, 0x02, 0x03];
+
+/// A read that goes alone after the others, and whether a model has it.
+type AloneRead = (Request, fn(&OppoModel) -> bool);
+
+/// The reads that go alone, in this order. The hearing profile's has the switch read's command, and
+/// two of one command in a batch share a sequence number, so their answers could not be told apart;
+/// the replies of the others are large, and one cut into pieces is lost whole.
+const ALONE: [AloneRead; 4] = [
+    (Request::Gestures, |m| m.gestures().is_some()),
+    (Request::CustomEqList, OppoModel::has_custom_eq),
+    (Request::Hosts, |m| m.has(Feature::DualConnection)),
+    (Request::FeatureSwitches(&HEARING_PROFILE_QUERY), |m| {
+        m.has(Feature::HearingProfile)
+    }),
+];
 
 /// A read of the paced init that waits for its reply.
 #[derive(Debug)]
@@ -86,9 +109,14 @@ impl Session {
         }
     }
 
-    /// Whether the bitmap lists `command`; before it arrives, every command is listed.
+    /// Whether the bitmap lists `command`; before it arrives, or when the reply has no bitmap byte,
+    /// every command is listed (derived-private: PN-OPPO-410). For the choice of reads only: a write
+    /// gate never counts a missing bitmap as leave.
     fn allows(&self, command: u16) -> bool {
-        self.bitmap.as_ref().is_none_or(|b| b.allows(command))
+        self.caps
+            .as_ref()
+            .filter(|caps| caps.covers(0))
+            .is_none_or(|caps| caps.allows(command))
     }
 
     /// Whether `request` may go out after the init: on the paced session only what the bitmap
@@ -113,6 +141,21 @@ impl Session {
         at = later(at);
         self.wait_until(at).await?;
         self.subscribe().await?;
+        at = self.send_reads(at).await?;
+        let unread = self.send_alone(&ALONE, at).await?;
+        let now = Instant::now();
+        self.battery_due = Some(now.checked_add(BATTERY_POLL).unwrap_or(now));
+        self.settle_reads(unread).await?;
+        if self.model.is_none() && self.identity == Identity::Unknown {
+            debug!("no product id reply");
+            self.state.send_modify(|s| no_reply(s, Target::Everything));
+        }
+        Ok(())
+    }
+
+    /// Sends the reads of the init, the first one spacing after `at`: in one batch when the bitmap
+    /// lists it, else one by one. Returns when the last one went out.
+    async fn send_reads(&mut self, mut at: Instant) -> Result<Instant, Stop> {
         let reads = self.paced_reads();
         if self.allows(BATCH) && !reads.is_empty() {
             at = later(at);
@@ -126,14 +169,33 @@ impl Session {
                 self.send_read(request, seq).await?;
             }
         }
-        let now = Instant::now();
-        self.battery_due = Some(now.checked_add(BATTERY_POLL).unwrap_or(now));
-        self.settle_reads().await?;
-        if self.model.is_none() && self.identity == Identity::Unknown {
-            debug!("no product id reply");
-            self.state.send_modify(|s| no_reply(s, Target::Everything));
+        Ok(at)
+    }
+
+    /// Sends those of `reads` the model has and the bitmap lets out, one at a time, the first one
+    /// spacing after `at`. Both are asked when a read is due, not before. Returns the reads held
+    /// back while this link has no bitmap.
+    async fn send_alone(
+        &mut self,
+        reads: &[AloneRead],
+        mut at: Instant,
+    ) -> Result<Vec<AloneRead>, Stop> {
+        let mut unread = Vec::new();
+        for read in reads {
+            let (request, wanted) = read;
+            let due = later(at).max(Instant::now());
+            self.wait_until(due).await?;
+            if !self.paced_model().is_some_and(wanted) {
+                continue;
+            }
+            if self.admit(request) {
+                at = due;
+                self.send_read(*request, None).await?;
+            } else if self.caps.is_none() {
+                unread.push(*read);
+            }
         }
-        Ok(())
+        Ok(unread)
     }
 
     /// Handles frames until `at`; a command meanwhile is held.
@@ -161,18 +223,21 @@ impl Session {
         Ok(())
     }
 
-    /// The reads of the model, in the source's order, with the fixed sequence number of each when
-    /// it goes alone. A read the bitmap does not list is left out and its readings are
-    /// `NotReported`.
-    fn paced_reads(&mut self) -> Vec<(Request, Option<u8>)> {
-        // The name or an earlier link only stands in until the product id answers; an id outside
-        // the table reads nothing, as in lockstep.
-        let model = match self.identity {
+    /// The model the paced init reads for. The name or an earlier link only stands in until the
+    /// product id answers; an id outside the table reads nothing, as in lockstep.
+    fn paced_model(&self) -> Option<&'static OppoModel> {
+        match self.identity {
             Identity::Unknown => self.model.or(self.expected),
             Identity::Known => self.model,
             Identity::NotInTable => None,
-        };
-        let Some(model) = model else {
+        }
+    }
+
+    /// The reads of the model that may share a batch, in the source's order, with the fixed sequence
+    /// number of each when it goes alone. A read the bitmap does not list is left out and its
+    /// readings are `NotReported`. The other reads are in [`ALONE`].
+    fn paced_reads(&mut self) -> Vec<(Request, Option<u8>)> {
+        let Some(model) = self.paced_model() else {
             return Vec::new();
         };
         let mut wanted: Vec<(Request, Option<u8>)> = Vec::new();
@@ -290,15 +355,22 @@ impl Session {
     }
 
     /// Waits until every read of the init is answered or given up; an acknowledgement still
-    /// missing then is not waited for any more.
-    async fn settle_reads(&mut self) -> Result<(), Stop> {
+    /// missing then is not waited for any more. `unread` was held back for lack of a bitmap: if the
+    /// bitmap comes meanwhile, it decides, so no reading goes on saying that it is missing.
+    async fn settle_reads(&mut self, mut unread: Vec<AloneRead>) -> Result<(), Stop> {
         let settled = |s: &Self| s.reads.iter().all(|r| !r.settles);
         while !settled(self) {
             let Some(first) = self.reads.iter().map(|r| r.deadline).min() else {
                 break;
             };
-            self.pump_until(first, settled).await?;
+            let bitmap_wanted = !unread.is_empty();
+            self.pump_until(first, |s| settled(s) || (bitmap_wanted && s.caps.is_some()))
+                .await?;
             self.expire_reads();
+            if bitmap_wanted && self.caps.is_some() {
+                let late = std::mem::take(&mut unread);
+                self.send_alone(&late, Instant::now()).await?;
+            }
         }
         self.reads.clear();
         Ok(())
@@ -347,12 +419,10 @@ impl Session {
         true
     }
 
-    /// What the paced init keeps from a reply: the bitmap and the offered event codes.
+    /// What the paced init keeps from a reply besides the bitmap: the offered event codes.
     pub(super) fn remember(&mut self, frame: &Frame) {
-        match frame.command {
-            0x8100 => self.bitmap = Bitmap::parse(&frame.payload),
-            OFFERED_REPLY => self.offered = offered_codes(&frame.payload),
-            _ => {}
+        if frame.command == OFFERED_REPLY {
+            self.offered = offered_codes(&frame.payload);
         }
     }
 

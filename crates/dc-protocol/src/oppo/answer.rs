@@ -55,9 +55,10 @@ impl Answer {
 }
 
 /// The answer `frame` needs, if it is a request of the earbuds; `unix_seconds` is this machine's
-/// clock.
+/// clock, `None` when it does not fit: then the time request gets no answer (no time is made up) and
+/// every other request still gets its own.
 #[must_use]
-pub fn answer(frame: &Frame, unix_seconds: u32) -> Option<Answer> {
+pub fn answer(frame: &Frame, unix_seconds: Option<u32>) -> Option<Answer> {
     let command = frame.command;
     if command & 0x8000 != 0 {
         return None;
@@ -65,7 +66,7 @@ pub fn answer(frame: &Frame, unix_seconds: u32) -> Option<Answer> {
     let payload = match command {
         0x0500 => {
             let mut p = vec![0x00];
-            p.extend_from_slice(&unix_seconds.to_le_bytes());
+            p.extend_from_slice(&unix_seconds?.to_le_bytes());
             p
         }
         0x050C => vec![0x00, 0x01, 0x00],
@@ -115,7 +116,8 @@ mod tests {
     }
 
     fn answered(command: u16, seq: u8, payload: &[u8]) -> Option<(u16, u8, Vec<u8>)> {
-        answer(&frame(command, seq, payload), 0x6512_3456).map(|a| (a.command, a.seq, a.payload))
+        answer(&frame(command, seq, payload), Some(0x6512_3456))
+            .map(|a| (a.command, a.seq, a.payload))
     }
 
     #[test]
@@ -219,8 +221,26 @@ mod tests {
             (0x0601, &[]),
             (0x0014, &[]),
         ] {
-            let a = answer(&frame(command, 7, payload), 1).unwrap();
+            let a = answer(&frame(command, 7, payload), Some(1)).unwrap();
             assert!(a.encode().is_ok(), "{command:#06x} {payload:?}");
+        }
+    }
+
+    // Our rule, not the source's: no time is made up. A clock that four bytes of seconds cannot
+    // hold leaves the time request without an answer, and every other request keeps its own.
+    #[test]
+    fn a_clock_that_does_not_fit_gives_no_time_answer() {
+        assert_eq!(answer(&frame(0x0500, 7, &[]), None), None);
+        for (command, payload, expected) in [
+            (0x050C, &[][..], &[0x00, 0x01, 0x00][..]),
+            (0x051C, &[], &[0x00, 0x00, 0x00]),
+            (0x051D, &[0x02], &[0x01]),
+            (0x0204, &[0xF2], &[0x00, 0xF2]),
+            (0x0204, &[0xF4], &[0x00, 0xF4]),
+            (0x0601, &[], &[0x01]),
+        ] {
+            let given = answer(&frame(command, 7, payload), None).unwrap();
+            assert_eq!(given.payload, expected, "{command:#06x}");
         }
     }
 }

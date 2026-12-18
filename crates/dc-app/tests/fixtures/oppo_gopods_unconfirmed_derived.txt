@@ -1,0 +1,17 @@
+# provenance: derived-private
+# upstream: derived-private: PN-OPPO-240 (DIZO GoPods, id C70A70, no setting data), PN-OPPO-151 (not confirmed by an owner), PN-OPPO-11 (product id); BudsLink opoBudsSocket.js postConnectInitialization (:41-84), c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5
+# model: DIZO GoPods
+# address: 02:00:00:00:00:01
+# name: Studio Cans
+# derived-from: crates/dc-app/tests/fixtures/oppo_air7_init_derived.txt (handshake, subscribe, version) and the DIZO GoPods script of crates/dc-api/src/session/oppo/tests/unconfirmed.rs (product id, battery), laid out by hand
+# note: levels and firmware are synthetic inputs (L80 R75 case 60, firmware 1.2.3.4); the row has no setting data, so only the battery is read
+0 out aa 07 00 00 00 01 01 00 00
+10 in aa 08 00 00 00 81 01 01 00 00
+20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
+30 in aa 08 00 00 05 82 02 01 00 00
+40 out aa 07 00 00 03 01 03 00 00
+50 in aa 0b 00 00 03 81 03 04 00 00 70 0a c7
+60 out aa 07 00 00 05 01 04 00 00
+70 in aa 14 00 00 05 81 04 0d 00 00 00 42 54 2c 31 2e 32 2e 33 2e 34 00
+80 out aa 07 00 00 06 01 05 00 00
+90 in aa 0f 00 00 06 81 05 08 00 00 03 01 50 02 4b 03 3c

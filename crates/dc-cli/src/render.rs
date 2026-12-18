@@ -533,6 +533,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
     match s.brand {
         Some(Brand::OnePlus) => format!("OnePlus {model}"),
         Some(Brand::Realme) => format!("Realme {model}"),
+        Some(Brand::Oppo) => format!("OPPO {model}"),
+        Some(Brand::Dizo) => format!("DIZO {model}"),
         Some(
             Brand::Sony
             | Brand::Samsung
@@ -934,6 +936,9 @@ mod tests {
     fn family_label_shows_before_connect() {
         let mut s = snapshot();
         s.model = Some(dc_api::oppo::FAMILY_LABEL);
-        assert_eq!(device(&s), "Studio Cans (OPPO, OnePlus or Realme earbuds)");
+        assert_eq!(
+            device(&s),
+            "Studio Cans (OPPO, OnePlus, Realme or DIZO earbuds)"
+        );
     }
 }

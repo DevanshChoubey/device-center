@@ -27,17 +27,22 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::guard::write_off;
+use dc_protocol::oppo::bitmap::{Capabilities, DUAL_HOSTS};
+use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
+use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{FAMILY_LABEL, OppoModel};
+use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Identity, Session, Stop};
-use crate::oppo::{OppoReadings, OppoSetting};
+use crate::oppo::{
+    CUSTOM_EQ_NOT_NAMED, CustomCurve, FindAction, GestureGap, OppoReadings, OppoSetting,
+    gesture_gap, gesture_request,
+};
 use crate::session::reading::{time_out, update};
-use crate::{ApiError, Setting, WriteOutcome};
+use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
 /// How long the device has to report the new value (the window Galaxy uses; owner ruling 5).
 pub(super) const CONFIRM_WINDOW: Duration = Duration::from_secs(5);
@@ -63,6 +68,8 @@ const NOT_WORN: &str = "the earbuds change noise control only while one of them 
 const NOT_THERE: &str = "these earbuds do not have this setting";
 /// Any other refusal.
 const REFUSED: &str = "the earbuds refused the change";
+/// Why find my earbuds did not ring: the earbuds answered with a status other than 0.
+const FIND_REFUSED: &str = "the earbuds refused to play the tone";
 /// Why the bass level is refused while dynamic bass is off.
 const BASS_NEEDS_DYNAMIC: &str = "the bass level can only be changed while dynamic bass is on";
 
@@ -71,6 +78,19 @@ const NOISE_CONTROL: &str = "noise control";
 const EQUALIZER: &str = "equalizer";
 const BASS_LEVEL: &str = "bass level";
 const DYNAMIC_BASS: &str = "dynamic bass";
+const CUSTOM_EQ: &str = "custom equalizer";
+
+/// Why the hold of a model whose hold cycles noise control is not changed: which modes it cycles is
+/// another command, not sent.
+const HOLD_CYCLES: &str =
+    "this hold cycles noise control; which modes it cycles is not ported yet, so it is only read";
+/// Why voice assistant is never written: the sources disagree on its byte (`03` in the capture and
+/// the maker's table, `04` in BudsLink), and a disputed byte is never written.
+const VOICE_ASSISTANT_DISPUTED: &str =
+    "the sources disagree on which value sets the voice assistant, so this app only reads it";
+/// Why a gesture is not changed while the gesture table has not been read on this link: the write
+/// takes its buttons from it.
+const NO_TABLE: &str = "gestures";
 
 /// The range the bass level is written in (`setBassLevel` always sends -5 and 5, :633-634).
 const BASS_RANGE: std::ops::RangeInclusive<i8> = -5..=5;
@@ -120,9 +140,13 @@ fn dynamic_bass_on(current: &OppoReadings) -> Result<(), ApiError> {
     }
 }
 
-/// Checks that `request` may be sent to `model`.
-fn allowed(model: &OppoModel, request: &Request) -> Result<(), ApiError> {
-    if let Some(reason) = write_off(model, request) {
+/// Checks that `request` may be sent to `model` on a link whose command bitmap is `link`.
+fn allowed(
+    model: &OppoModel,
+    request: &Request,
+    link: Option<&Capabilities>,
+) -> Result<(), ApiError> {
+    if let Some(reason) = write_off_on_link(model, request, link) {
         return Err(ApiError::NotSupported { reason });
     }
     match request.encode(0) {
@@ -131,23 +155,36 @@ fn allowed(model: &OppoModel, request: &Request) -> Result<(), ApiError> {
     }
 }
 
-/// Checks `setting` against the model and the readings and builds the SET request. Nothing is sent
-/// and nothing is changed.
+/// Checks `setting` against the model, the readings, the command bitmap read on this link (`link`)
+/// and the gesture table read on it (`table`), and builds the SET request. Nothing is sent and
+/// nothing is changed.
 ///
 /// # Errors
+/// - [`ApiError::NotSupported`] with [`NOT_CONFIRMED`], first, on a model no owner has confirmed:
+///   nothing is sent to it, whatever the setting.
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a noise mode or EQ preset the model's table does not list,
-///   or a bass level outside -5 to 5.
-/// - [`ApiError::NotSupported`] when the change is not made on this model, the bass level is asked for while dynamic bass is off, or
+///   a bass level outside -5 to 5, or a gesture action the model does not offer for that gesture.
+/// - [`ApiError::NotSupported`] when the change is not made on this model, the setting is not
+///   ported yet, the bass level is asked for while dynamic bass is off, or
 ///   the model does not report the setting.
 /// - [`ApiError::StateUnknown`] when the reading (or dynamic bass, for the bass level) is stale
-///   or has no value.
+///   or has no value, or no gesture table read on this link names the gesture's buttons.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
+///
+/// A custom equalizer curve is always refused ([`custom_eq_refusal`]).
 pub(crate) fn request_for(
     setting: OppoSetting,
     model: &'static OppoModel,
     current: &OppoReadings,
+    link: Option<&Capabilities>,
+    table: Option<&[GestureEntry]>,
 ) -> Result<Request, ApiError> {
+    if model.is_unconfirmed() {
+        return Err(ApiError::NotSupported {
+            reason: NOT_CONFIRMED,
+        });
+    }
     let not_on_model = |feature: &'static str| ApiError::FeatureNotOnModel {
         feature,
         model: model.name,
@@ -161,11 +198,16 @@ pub(crate) fn request_for(
                 what: "noise control mode",
             })?;
             let request = Request::SetNoiseControl(bytes.set);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(&current.noise_control, NOISE_CONTROL)?;
             Ok(request)
         }
         OppoSetting::EqPreset(preset) => {
+            if model.eq_not_ported() {
+                return Err(ApiError::NotSupported {
+                    reason: crate::oppo::EQ_NOT_PORTED,
+                });
+            }
             if model.eq_presets.is_empty() {
                 return Err(not_on_model(EQUALIZER));
             }
@@ -173,11 +215,16 @@ pub(crate) fn request_for(
                 what: "equalizer preset",
             })?;
             let request = Request::SetEqPreset(id);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(&current.eq_preset, EQUALIZER)?;
             Ok(request)
         }
         OppoSetting::BassLevel(level) => {
+            if model.bass_level_not_ported() {
+                return Err(ApiError::NotSupported {
+                    reason: crate::oppo::NOT_PORTED,
+                });
+            }
             if !model.bass_level {
                 return Err(not_on_model(BASS_LEVEL));
             }
@@ -186,21 +233,144 @@ pub(crate) fn request_for(
                 return Err(ApiError::InvalidValue { what: BASS_LEVEL });
             }
             let request = Request::SetBassLevel(level);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(&current.bass_level, BASS_LEVEL)?;
             dynamic_bass_on(current)?;
             Ok(request)
         }
         OppoSetting::Switch(feature, on) => {
+            if model.switch_not_ported(feature) {
+                return Err(ApiError::NotSupported {
+                    reason: crate::oppo::NOT_PORTED,
+                });
+            }
             if !model.has(feature) {
                 return Err(not_on_model(feature.name()));
             }
             let request = Request::SetFeatureSwitch(feature, on);
-            allowed(model, &request)?;
+            allowed(model, &request, link)?;
             usable(current.switch(feature), feature.name())?;
             Ok(request)
         }
+        OppoSetting::Gesture(side, gesture, action) => {
+            gesture_for(model, current, link, table, (side, gesture, action))
+        }
+        OppoSetting::CustomEq(curve) => Err(custom_eq_refusal(model, current, curve)),
+        OppoSetting::Find(action) => find_for(model, link, action),
     }
+}
+
+/// [`request_for`] of find my earbuds: only the guard on this link decides; it has no reading.
+fn find_for(
+    model: &OppoModel,
+    link: Option<&Capabilities>,
+    action: FindAction,
+) -> Result<Request, ApiError> {
+    let request = Request::Find(action == FindAction::Start);
+    allowed(model, &request, link)?;
+    Ok(request)
+}
+
+/// Why a custom equalizer curve is not written, checked in this order: the model has no custom
+/// curves ([`ApiError::FeatureNotOnModel`]); no list was read on this link
+/// ([`ApiError::StateUnknown`]); the preset is not in the list, or the curve's band count is not
+/// the preset's, or a gain is outside the range the preset reported ([`ApiError::InvalidValue`]);
+/// else [`CUSTOM_EQ_NOT_NAMED`], as no curve is ever written. Nothing is sent.
+fn custom_eq_refusal(
+    model: &'static OppoModel,
+    current: &OppoReadings,
+    curve: CustomCurve,
+) -> ApiError {
+    if !model.has_custom_eq() {
+        return ApiError::FeatureNotOnModel {
+            feature: CUSTOM_EQ,
+            model: model.name,
+        };
+    }
+    let presets = match &current.custom_eq {
+        Reading::Value {
+            value,
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+        } => value,
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
+            return ApiError::StateUnknown { feature: CUSTOM_EQ };
+        }
+    };
+    let Some(preset) = presets.iter().find(|p| p.id == curve.preset()) else {
+        return ApiError::InvalidValue {
+            what: "custom equalizer preset",
+        };
+    };
+    if preset.bands.len() != curve.gains().len() {
+        return ApiError::InvalidValue {
+            what: "custom equalizer band count",
+        };
+    }
+    if curve
+        .gains()
+        .iter()
+        .any(|gain| !(preset.min..=preset.max).contains(gain))
+    {
+        return ApiError::InvalidValue {
+            what: "custom equalizer gain",
+        };
+    }
+    ApiError::NotSupported {
+        reason: CUSTOM_EQ_NOT_NAMED,
+    }
+}
+
+/// [`request_for`] of a gesture: the gesture and the action must be the model's, the change must
+/// pass the guard on this link, the reading must be a value, and the table read on this link must
+/// name the gesture's buttons, in that order.
+fn gesture_for(
+    model: &'static OppoModel,
+    current: &OppoReadings,
+    link: Option<&Capabilities>,
+    table: Option<&[GestureEntry]>,
+    (side, gesture, action): (Side, Gesture, GestureAction),
+) -> Result<Request, ApiError> {
+    match gesture_gap(model, gesture) {
+        GestureGap::Has => {}
+        GestureGap::NotOnModel => {
+            return Err(ApiError::FeatureNotOnModel {
+                feature: gesture.name(),
+                model: model.name,
+            });
+        }
+        GestureGap::NotPorted => {
+            return Err(ApiError::NotSupported {
+                reason: crate::oppo::NOT_PORTED,
+            });
+        }
+    }
+    if gesture == Gesture::LongPress
+        && model
+            .gestures()
+            .is_some_and(|row| row.hold == Hold::NoiseCycle)
+    {
+        return Err(ApiError::NotSupported {
+            reason: HOLD_CYCLES,
+        });
+    }
+    // An action the model's list does not offer is refused before anything of the link is looked at.
+    let not_offered = ApiError::InvalidValue {
+        what: "gesture action",
+    };
+    let probe = gesture_request(model, side, gesture, action, 0b10).ok_or(not_offered.clone())?;
+    if action == GestureAction::VoiceAssistant {
+        return Err(ApiError::NotSupported {
+            reason: VOICE_ASSISTANT_DISPUTED,
+        });
+    }
+    allowed(model, &probe, link)?;
+    usable(current.gestures.get(side, gesture), gesture.name())?;
+    let buttons = table
+        .and_then(|t| buttons_of(t, side, gesture))
+        .ok_or(ApiError::StateUnknown { feature: NO_TABLE })?;
+    let request = gesture_request(model, side, gesture, action, buttons).ok_or(not_offered)?;
+    allowed(model, &request, link)?;
+    Ok(request)
 }
 
 /// Why the earbuds refused a change, by the status of their answer.
@@ -211,18 +381,27 @@ const fn refusal(setting: OppoSetting, status: u8) -> &'static str {
         OppoSetting::NoiseControl(_)
         | OppoSetting::EqPreset(_)
         | OppoSetting::BassLevel(_)
-        | OppoSetting::Switch(..) => REFUSED,
+        | OppoSetting::Switch(..)
+        | OppoSetting::Gesture(..)
+        | OppoSetting::CustomEq(_) => REFUSED,
+        OppoSetting::Find(_) => FIND_REFUSED,
     }
 }
 
-/// The GET that reads `setting` back.
-fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Request {
-    match setting {
+/// The GET that reads `setting` back; `None` for find my earbuds, which has no reading.
+fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Option<Request> {
+    Some(match setting {
         OppoSetting::NoiseControl(_) => Request::NoiseControl,
         OppoSetting::EqPreset(_) => Request::EqPreset,
         OppoSetting::BassLevel(_) => Request::BassLevel,
+        OppoSetting::Switch(Feature::HearingProfile, _) => {
+            Request::FeatureSwitches(&HEARING_PROFILE_QUERY)
+        }
         OppoSetting::Switch(..) => Request::FeatureSwitches(model.features),
-    }
+        OppoSetting::Gesture(..) => Request::Gestures,
+        OppoSetting::CustomEq(_) => Request::CustomEqList,
+        OppoSetting::Find(_) => return None,
+    })
 }
 
 /// The reading a setting writes, with the value a report must show to confirm it.
@@ -292,6 +471,29 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
     }
 }
 
+/// The slot of a custom curve, which is never written ([`request_for`] refuses it first), and of
+/// find my earbuds, which has no reading ([`Session::find`] sends it without a slot): it never
+/// starts, so nothing waits on it.
+struct NeverWritten;
+
+impl Slot for NeverWritten {
+    fn start(&mut self, _now: Timestamp) -> Result<(), ApiError> {
+        Err(ApiError::NotSupported {
+            reason: CUSTOM_EQ_NOT_NAMED,
+        })
+    }
+
+    fn is_pending(&self) -> bool {
+        false
+    }
+
+    fn is_confirmed(&self) -> bool {
+        false
+    }
+
+    fn end(&mut self, _reported: bool) {}
+}
+
 /// The reading `setting` writes.
 fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
     fn target<'a, T: Clone + PartialEq + 'a>(
@@ -310,6 +512,10 @@ fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
         OppoSetting::EqPreset(preset) => target(&mut o.eq_preset, preset, EQUALIZER),
         OppoSetting::BassLevel(level) => target(&mut o.bass_level, level, BASS_LEVEL),
         OppoSetting::Switch(feature, on) => target(o.switch_mut(feature), on, feature.name()),
+        OppoSetting::Gesture(side, gesture, action) => {
+            target(o.gestures.get_mut(side, gesture), action, gesture.name())
+        }
+        OppoSetting::CustomEq(_) | OppoSetting::Find(_) => Box::new(NeverWritten),
     }
 }
 
@@ -337,6 +543,9 @@ impl Session {
                 return Ok(());
             }
         };
+        if let OppoSetting::Find(action) = setting {
+            return self.find(action, reply).await;
+        }
         let (model, request) = match self.begin(setting) {
             Ok(begun) => begun,
             Err(error) => {
@@ -361,14 +570,76 @@ impl Session {
             return Ok(());
         }
         let mut reported = false;
-        while !self.settled() && Instant::now() < due {
+        while let Some(back) = read_back(setting, model)
+            && !self.settled()
+            && Instant::now() < due
+        {
             let left = due.saturating_duration_since(Instant::now());
-            reported |= self.ask(read_back(setting, model), left).await?;
+            reported |= self.ask(back, left).await?;
             let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
             self.pump_until(again.min(due), Self::settled).await?;
         }
         self.conclude(reported, None);
+        // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
+        // read again where this link reads it (bit 29), after the write is answered.
+        if let OppoSetting::Switch(Feature::DualConnection, _) = setting
+            && self.caps.as_ref().is_some_and(|c| c.has_bit(DUAL_HOSTS))
+        {
+            self.ask(Request::Hosts, REPLY_WAIT).await?;
+        }
         Ok(())
+    }
+
+    /// Find my earbuds: refused before any byte where it may not be sent, else sent once. Only the
+    /// earbuds' acknowledgement with status 0 confirms it; another status refuses it; no answer, or
+    /// one with no status byte, leaves it not confirmed. Nothing is sent again and no reading
+    /// changes.
+    async fn find(
+        &mut self,
+        action: FindAction,
+        reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+    ) -> Result<(), Stop> {
+        let setting = OppoSetting::Find(action);
+        let request = match self.find_request(setting) {
+            Ok(request) => request,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        self.refused = None;
+        self.ack_status = None;
+        let answered = self.exchange(request, ACK_WAIT).await?;
+        self.refused = None;
+        let outcome = match self.ack_status.take().filter(|_| answered) {
+            Some(0) => Ok(WriteOutcome::Confirmed),
+            Some(status) => Err(ApiError::Refused {
+                reason: refusal(setting, status),
+            }),
+            None => Ok(WriteOutcome::NotConfirmed),
+        };
+        debug!(?outcome, "find finished");
+        let _ = reply.send(outcome);
+        Ok(())
+    }
+
+    /// The request of find my earbuds, checked as [`Self::begin`] checks a write; nothing is marked.
+    fn find_request(&self, setting: OppoSetting) -> Result<Request, ApiError> {
+        let Some(model) = self.model else {
+            return Err(match self.identity {
+                Identity::NotInTable => ApiError::NotSupported {
+                    reason: NOT_IN_TABLE,
+                },
+                Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
+            });
+        };
+        let state = self.state.borrow();
+        let Some(o) = state.oppo.as_ref() else {
+            return Err(ApiError::StateUnknown {
+                feature: "settings",
+            });
+        };
+        request_for(setting, model, o, self.caps.as_ref(), None)
     }
 
     /// The OPPO setting inside `setting`; another brand's is refused.
@@ -428,10 +699,12 @@ impl Session {
             let Some(o) = s.oppo.as_mut() else {
                 return false;
             };
-            result = request_for(setting, model, o).and_then(|request| {
-                slot(o, setting).start(now)?;
-                Ok((model, request))
-            });
+            let table = self.table.as_deref();
+            result =
+                request_for(setting, model, o, self.caps.as_ref(), table).and_then(|request| {
+                    slot(o, setting).start(now)?;
+                    Ok((model, request))
+                });
             result.is_ok()
         });
         debug!(ok = result.is_ok(), "write requested");

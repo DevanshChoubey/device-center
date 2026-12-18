@@ -20,8 +20,11 @@
 
 use thiserror::Error;
 
+use super::custom_eq::{self, CustomPreset};
 use super::frame::Frame;
+use super::gestures::{Gesture, GestureEntry, Side};
 use super::guard::{self, Refusal};
+use super::hosts::{self, Host};
 use super::models::Feature;
 
 /// The events we subscribe to: battery, wearing and noise control, as the maker's app does. Upstream's
@@ -50,6 +53,15 @@ pub enum Request {
     EqPreset,
     /// `0x0124`.
     BassLevel,
+    /// `0x0108`: the gesture table (derived-private: PN-OPPO-248).
+    Gestures,
+    /// `0x0122`: the custom equalizer presets (derived-private: PN-OPPO-368).
+    CustomEqList,
+    /// `0x0112`: the dual connection device list (derived-private: PN-OPPO-415).
+    Hosts,
+    /// `0x0400 [01|00]`: find my earbuds, start (`true`) or stop, both buds; no side byte exists
+    /// (derived-private: PN-OPPO-420).
+    Find(bool),
     /// `0x0404 [01 01, set bytes…]`.
     SetNoiseControl(&'static [u8]),
     /// `0x0403 [id, on]`.
@@ -58,6 +70,18 @@ pub enum Request {
     SetEqPreset(u8),
     /// `0x041B [fb 05 level]`.
     SetBassLevel(i8),
+    /// `0x0401 [count, (dev, button, act, function)…]`: `side`'s `gesture` does `function`, one
+    /// entry for each button in `buttons` (bit `n` for button `n`, ascending; PN-OPPO-248).
+    SetGesture {
+        /// The bud.
+        side: Side,
+        /// The gesture.
+        gesture: Gesture,
+        /// The buttons that hold the gesture in the table read on the link.
+        buttons: u8,
+        /// The function byte.
+        function: u8,
+    },
 }
 
 impl Request {
@@ -69,11 +93,16 @@ impl Request {
             Request::ProductId => 0x0103,
             Request::Version => 0x0105,
             Request::Battery => 0x0106,
+            Request::Gestures => 0x0108,
             Request::NoiseControl => 0x010C,
             Request::FeatureSwitches(_) => 0x010D,
+            Request::Hosts => 0x0112,
             Request::EqPreset => 0x010F,
+            Request::CustomEqList => 0x0122,
             Request::BassLevel => 0x0124,
             Request::RegisterNotification => 0x0205,
+            Request::Find(_) => 0x0400,
+            Request::SetGesture { .. } => 0x0401,
             Request::SetFeatureSwitch(..) => 0x0403,
             Request::SetNoiseControl(_) => 0x0404,
             Request::SetEqPreset(_) => 0x0406,
@@ -96,7 +125,10 @@ impl Request {
             | Request::Version
             | Request::Battery
             | Request::EqPreset
-            | Request::BassLevel => Vec::new(),
+            | Request::BassLevel
+            | Request::Gestures
+            | Request::CustomEqList
+            | Request::Hosts => Vec::new(),
             Request::RegisterNotification => {
                 let mut p = vec![u8::try_from(BROADCAST_EVENTS.len()).unwrap_or(0)];
                 p.extend_from_slice(&BROADCAST_EVENTS);
@@ -115,7 +147,22 @@ impl Request {
             }
             Request::SetFeatureSwitch(feature, on) => vec![feature.id(), u8::from(*on)],
             Request::SetEqPreset(id) => vec![*id],
+            Request::Find(on) => vec![u8::from(*on)],
             Request::SetBassLevel(level) => vec![BASS_MIN_BYTE, BASS_MAX_BYTE, level_byte(*level)],
+            Request::SetGesture {
+                side,
+                gesture,
+                buttons,
+                function,
+            } => {
+                let entries: Vec<u8> = (0..8_u8)
+                    .filter(|b| buttons >> b & 1 == 1)
+                    .flat_map(|button| [side.dev(), button, gesture.act(), *function])
+                    .collect();
+                let mut p = vec![u8::try_from(entries.len() / 4).unwrap_or(0)];
+                p.extend(entries);
+                p
+            }
         }
     }
 
@@ -187,6 +234,13 @@ pub enum Message {
     },
     /// Game mode changed (event `05`).
     GameMode(bool),
+    /// The gesture table (`0x8108`), in the earbuds' order (PN-OPPO-248).
+    Gestures(Vec<GestureEntry>),
+    /// The custom equalizer presets (`0x8122`), in the earbuds' order (PN-OPPO-368).
+    CustomEq(Vec<CustomPreset>),
+    /// The other devices listed for dual connection (`0x8112`, or event `06`), in the earbuds'
+    /// order, without their addresses (derived-private: PN-OPPO-415).
+    Hosts(Vec<Host>),
     /// The response to a SET (`0x84xx`): a status, 0 when the earbuds took it. Upstream does not read
     /// it.
     WriteAck {
@@ -289,6 +343,11 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
             [0x00, id, ..] | [id, ..] => Ok(Message::EqPreset(*id)),
         },
         0x8124 | 0x0508 => bass(command, payload),
+        0x8108 => gestures(command, after_status(command, payload)?),
+        0x8122 => {
+            custom_eq::presets(command, after_status(command, payload)?).map(Message::CustomEq)
+        }
+        0x8112 => hosts::hosts(command, after_status(command, payload)?).map(Message::Hosts),
         0x0204 => event(command, payload),
         _ if command & 0xFF00 == 0x8400 => Ok(Message::WriteAck {
             command: command & 0x7FFF,
@@ -416,6 +475,30 @@ fn feature_pairs(command: u16, bytes: &[u8]) -> Result<Message, MessageError> {
     Ok(Message::FeatureSwitches(list))
 }
 
+/// Gesture entries; the first byte is the count.
+fn gestures(command: u16, bytes: &[u8]) -> Result<Message, MessageError> {
+    let [count, entries @ ..] = bytes else {
+        return Err(MessageError::TooShort { command });
+    };
+    let want = usize::from(*count);
+    let list: Vec<GestureEntry> = entries
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .take(want)
+        .map(|[dev, button, act, function]| GestureEntry {
+            dev: *dev,
+            button: *button,
+            act: *act,
+            function: *function,
+        })
+        .collect();
+    if list.len() < want {
+        return Err(MessageError::TooShort { command });
+    }
+    Ok(Message::Gestures(list))
+}
+
 fn bass(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
     // opoBudsSocket.js:613: `offset = len >= 4 && payload[0] === 0 ? 1 : 0`.
     let bytes = match payload {
@@ -475,6 +558,7 @@ fn event(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
             }),
             [] => Err(MessageError::TooShort { command }),
         },
+        0x06 => hosts::hosts(command, data).map(Message::Hosts),
         _ => Ok(Message::Unknown {
             command,
             len: payload.len(),

@@ -14,7 +14,9 @@
 //! A control is on only when the earbuds confirmed that value, and a write is applied only when
 //! they confirm it (rule A5). One write at a time: while one waits, every other control is off.
 
-use dc_api::oppo::{AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoSetting};
+use dc_api::oppo::{
+    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
+};
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 
@@ -219,7 +221,8 @@ fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
         | Feature::WindNoise
         | Feature::VocalEnhancement
         | Feature::SpatialAudio
-        | Feature::AutoAnswer => None,
+        | Feature::AutoAnswer
+        | Feature::HearingProfile => None,
     }
 }
 
@@ -244,11 +247,12 @@ fn page_covers(model: &OppoModel, brand: &str) -> bool {
 }
 
 /// The model of a device whose page has the OPPO settings, with its brand's name. `None` for
-/// every other device.
+/// every other device. A model no owner has confirmed always has its page: its values, as far as
+/// its row says, and the footnote (G125).
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
     let model = dc_api::oppo::model(s)?;
     let brand = brand_label(model.brand);
-    page_covers(model, brand).then_some((model, brand))
+    (model.is_unconfirmed() || page_covers(model, brand)).then_some((model, brand))
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
@@ -277,7 +281,7 @@ pub enum OppoPage {
 /// The rows of the reading page, by group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Skeleton {
-    /// The strip has this many segments.
+    /// The strip has this many segments; none when the page has no noise control.
     pub segments: usize,
     /// "Sound": each row's title and its value's width.
     pub sound: Vec<(&'static str, f32)>,
@@ -288,8 +292,8 @@ pub struct Skeleton {
 /// The page with values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Groups {
-    /// "Noise control".
-    pub noise: Noise,
+    /// "Noise control"; `None` on a model no owner has confirmed whose noise control is not read.
+    pub noise: Option<Noise>,
     /// "Sound": the EQ preset and its switches.
     pub sound: Vec<Control>,
     /// "Controls".
@@ -498,8 +502,10 @@ fn stale<T>(r: &Reading<T>) -> bool {
 /// The readings the page draws, as (in flight, no value, stale) facts.
 struct Drawn<'a> {
     model: &'static OppoModel,
-    noise: &'a Reading<WriteState<NoiseMode>>,
-    eq: &'a Reading<WriteState<OppoEqPreset>>,
+    /// Noise control; `None` on a model no owner has confirmed that does not read it.
+    noise: Option<&'a Reading<WriteState<NoiseMode>>>,
+    /// The EQ preset, likewise.
+    eq: Option<&'a Reading<WriteState<OppoEqPreset>>>,
     /// The bass level, on a model that has one.
     bass: Option<&'a Reading<WriteState<i8>>>,
     /// Dynamic bass, which the bass level needs on.
@@ -507,17 +513,40 @@ struct Drawn<'a> {
     switches: Vec<(Feature, &'a Reading<WriteState<bool>>)>,
 }
 
-impl Drawn<'_> {
+impl<'a> Drawn<'a> {
+    /// The readings of `model`'s page. On a model no owner has confirmed, a setting dc-api does not
+    /// read (`Unsupported`: not on the model, not ported yet, no data) is no row (G125).
+    fn of(model: &'static OppoModel, readings: &'a OppoReadings) -> Self {
+        let unconfirmed = model.is_unconfirmed();
+        Self {
+            model,
+            noise: unconfirmed::kept(unconfirmed, &readings.noise_control),
+            eq: unconfirmed::kept(unconfirmed, &readings.eq_preset),
+            bass: model
+                .bass_level
+                .then(|| unconfirmed::kept(unconfirmed, &readings.bass_level))
+                .flatten(),
+            dynamic_bass: &readings.dynamic_bass,
+            switches: SWITCHES
+                .iter()
+                .filter(|(f, ..)| model.has(*f))
+                .filter_map(|(f, ..)| {
+                    unconfirmed::kept(unconfirmed, readings.switch(*f)).map(|r| (*f, r))
+                })
+                .collect(),
+        }
+    }
+
     fn any(&self, f: impl Fn(&dyn Fact) -> bool) -> bool {
-        f(self.noise)
-            || f(self.eq)
+        self.noise.is_some_and(|r| f(r))
+            || self.eq.is_some_and(|r| f(r))
             || self.bass.is_some_and(|r| f(r))
             || self.switches.iter().any(|(_, r)| f(*r))
     }
 
     fn all(&self, f: impl Fn(&dyn Fact) -> bool) -> bool {
-        f(self.noise)
-            && f(self.eq)
+        self.noise.is_none_or(|r| f(r))
+            && self.eq.is_none_or(|r| f(r))
             && self.bass.is_none_or(|r| f(r))
             && self.switches.iter().all(|(_, r)| f(*r))
     }
@@ -604,41 +633,17 @@ struct Ctx<'a> {
 /// The OPPO settings of `s`, or `None` for a device without them ([`has_page`]).
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> {
     let (model, brand) = drawn_model(s)?;
-    let readings = s.oppo.as_ref()?;
-    let drawn = Drawn {
-        model,
-        noise: &readings.noise_control,
-        eq: &readings.eq_preset,
-        bass: model.bass_level.then_some(&readings.bass_level),
-        dynamic_bass: &readings.dynamic_bass,
-        switches: SWITCHES
-            .iter()
-            .filter(|(f, ..)| model.has(*f))
-            .map(|(f, ..)| (*f, readings.switch(*f)))
-            .collect(),
-    };
+    let drawn = Drawn::of(model, s.oppo.as_ref()?);
     if drawn.any(|r| r.in_flight(s, now)) {
         return Some(OppoPage::Reading(skeleton(&drawn)));
     }
-    let unrecognised = matches!(drawn.noise, Reading::Error(ReadError::InvalidValue { .. }));
-    if !link_is_connected(s) || (drawn.all(|r| !r.has_value()) && !unrecognised) {
-        let mut rows = vec![
-            (NOISE_GROUP, no_value_line(s, drawn.noise)),
-            (EQ_ROW, no_value_line(s, drawn.eq)),
-        ];
-        if let Some(bass) = drawn.bass {
-            rows.push((BASS_ROW, no_value_line(s, bass)));
-        }
-        for feature in LINES_ORDER {
-            let title = SWITCHES.iter().find(|(f, ..)| *f == feature).map(|w| w.2);
-            if let (Some(title), Some((_, r))) =
-                (title, drawn.switches.iter().find(|(f, _)| *f == feature))
-            {
-                rows.push((title, no_value_line(s, *r)));
-            }
-        }
-        let note = (!link_is_connected(s)).then_some(OFF_NOTE);
-        return Some(OppoPage::Lines { rows, note });
+    let unrecognised = drawn
+        .noise
+        .is_some_and(|r| matches!(r, Reading::Error(ReadError::InvalidValue { .. })));
+    // A model no owner has confirmed has its footnote even when nothing was read (G125).
+    let nothing_read = !model.is_unconfirmed() && drawn.all(|r| !r.has_value()) && !unrecognised;
+    if !link_is_connected(s) || nothing_read {
+        return Some(lines(s, &drawn));
     }
     let ctx = Ctx {
         s,
@@ -650,11 +655,23 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
         free: !writes.pending(s.id) && !drawn.any(|r| r.waits()),
     };
     let stale = drawn.any(|r| r.stale());
-    if dc_api::oppo::reads_only(model) {
-        return Some(OppoPage::Groups(values_only(&ctx, &drawn, stale)));
+    if model.is_unconfirmed() {
+        let note = unconfirmed::note(model, brand);
+        return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));
     }
-    let noise = noise_group(&ctx, drawn.noise);
-    let mut sound = vec![eq_control(&ctx, drawn.eq)];
+    if dc_api::oppo::reads_only(model) {
+        let note = if stale {
+            EARLIER_NOTE.to_owned()
+        } else {
+            format!(
+                "Device Center only reads the settings of the {}: nothing shows how they confirm a change. Change them in the {} app.",
+                model.name, brand
+            )
+        };
+        return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));
+    }
+    let noise = drawn.noise.map(|r| noise_group(&ctx, r));
+    let mut sound: Vec<Control> = drawn.eq.map(|r| eq_control(&ctx, r)).into_iter().collect();
     if let Some(bass) = drawn.bass {
         sound.push(bass_control(&ctx, bass, drawn.dynamic_bass));
     }
@@ -678,9 +695,34 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
     }))
 }
 
-/// The page of a model this app only reads (the Buds Wireless 3): each setting's value, and one
-/// footnote that says why none can be changed.
-fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, stale: bool) -> Groups {
+/// Nothing can be read (`!live` and `ST_LINE`): the row of each setting the page draws, with why
+/// it has no value.
+fn lines(s: &DeviceSnapshot, drawn: &Drawn<'_>) -> OppoPage {
+    let mut rows = Vec::new();
+    if let Some(noise) = drawn.noise {
+        rows.push((NOISE_GROUP, no_value_line(s, noise)));
+    }
+    if let Some(eq) = drawn.eq {
+        rows.push((EQ_ROW, no_value_line(s, eq)));
+    }
+    if let Some(bass) = drawn.bass {
+        rows.push((BASS_ROW, no_value_line(s, bass)));
+    }
+    for feature in LINES_ORDER {
+        let title = SWITCHES.iter().find(|(f, ..)| *f == feature).map(|w| w.2);
+        if let (Some(title), Some((_, r))) =
+            (title, drawn.switches.iter().find(|(f, _)| *f == feature))
+        {
+            rows.push((title, no_value_line(s, *r)));
+        }
+    }
+    let note = (!link_is_connected(s)).then_some(OFF_NOTE);
+    OppoPage::Lines { rows, note }
+}
+
+/// The page of a model this app only reads (the Buds Wireless 3, and every model no owner has
+/// confirmed): each setting's value, and one footnote, `note`, that says why none can be changed.
+fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, note: String) -> Groups {
     let s = ctx.s;
     let value_or_dash = |title: &'static str, value: Option<String>, line: String| match value {
         Some(value) => Control::ReadOnly {
@@ -690,17 +732,23 @@ fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, stale: bool) -> Groups {
         },
         None => Control::Dash { title, line },
     };
-    let noise = match drawn.noise {
+    let noise = drawn.noise.map(|r| match r {
         Reading::Value { value, .. } => Noise::Value(noise_words(*value.shown()).to_owned()),
-        Reading::Unsupported { .. } | Reading::Error(_) => {
-            Noise::Dash(no_value_line(s, drawn.noise))
-        }
-    };
-    let mut sound = vec![value_or_dash(
-        EQ_ROW,
-        drawn.eq.value().map(|v| preset_words(*v.shown())),
-        no_value_line(s, drawn.eq),
-    )];
+        Reading::Unsupported { .. } | Reading::Error(_) => Noise::Dash(no_value_line(s, r)),
+    });
+    let mut sound: Vec<Control> = drawn
+        .eq
+        .map(|eq| match eq.value() {
+            // Never a raw preset id on the page of a model no owner has confirmed (G125).
+            Some(v) if ctx.model.is_unconfirmed() => unconfirmed::eq_row(ctx, *v.shown()),
+            Some(_) | None => value_or_dash(
+                EQ_ROW,
+                eq.value().map(|v| preset_words(*v.shown())),
+                no_value_line(s, eq),
+            ),
+        })
+        .into_iter()
+        .collect();
     if let Some(bass) = drawn.bass {
         sound.push(value_or_dash(
             BASS_ROW,
@@ -723,14 +771,6 @@ fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, stale: bool) -> Groups {
             Group::Controls => controls.push(c),
         }
     }
-    let note = if stale {
-        EARLIER_NOTE.to_owned()
-    } else {
-        format!(
-            "Device Center only reads the settings of the {}: nothing shows how they confirm a change. Change them in the {} app.",
-            ctx.model.name, ctx.brand
-        )
-    };
     Groups {
         noise,
         sound,
@@ -800,11 +840,19 @@ fn bass_control(
 }
 
 fn skeleton(drawn: &Drawn<'_>) -> Skeleton {
-    let segments = FAMILIES
-        .iter()
-        .filter(|f| drawn.model.noise.iter().any(|n| family(n.mode) == **f))
-        .count();
-    let mut sound = vec![(EQ_ROW, EQ_SKELETON)];
+    let segments = if drawn.noise.is_some() {
+        FAMILIES
+            .iter()
+            .filter(|f| drawn.model.noise.iter().any(|n| family(n.mode) == **f))
+            .count()
+    } else {
+        0
+    };
+    let mut sound: Vec<(&'static str, f32)> = drawn
+        .eq
+        .map(|_| (EQ_ROW, EQ_SKELETON))
+        .into_iter()
+        .collect();
     if drawn.bass.is_some() {
         sound.push((BASS_ROW, EQ_SKELETON));
     }
@@ -980,6 +1028,13 @@ fn levels(
     Levels { chips, enabled }
 }
 
+/// The line of a preset the model does not list (`oppo-eq-unknown`).
+fn unknown_preset_line(id: u8, brand: &str) -> String {
+    format!(
+        "The earbuds use preset {id}, which is not in this model's list (a custom EQ set in the {brand} app). No option is selected."
+    )
+}
+
 /// "Still on Balanced" words of a preset; a preset the model does not list by its id.
 fn preset_words(p: OppoEqPreset) -> String {
     match (eq_label(p), p) {
@@ -1024,9 +1079,7 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         })
         .collect();
     let unknown = match shown {
-        OppoEqPreset::Unknown(id) => Some(format!(
-            "The earbuds use preset {id}, which is not in this model's list (a custom EQ set in the {brand} app). No option is selected."
-        )),
+        OppoEqPreset::Unknown(id) => Some(unknown_preset_line(id, brand)),
         OppoEqPreset::Balanced
         | OppoEqPreset::DeepBass
         | OppoEqPreset::Vocal
@@ -1129,3 +1182,4 @@ fn switch_control(
 
 #[cfg(test)]
 mod tests;
+mod unconfirmed;
