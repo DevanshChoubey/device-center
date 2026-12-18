@@ -584,7 +584,11 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.edifier.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
-            "Another app is using the earbuds' control channel; close it and try again".to_owned()
+            let what = match s.class {
+                Some(dc_core::DeviceClass::Headphones) => "headphones",
+                Some(_) | None => "earbuds",
+            };
+            format!("Another app is using the {what}' control channel; close it and try again")
         }
         (None, Some(_)) => format!(
             "Another app is using the control channel of {}. Close it and try again.",
@@ -615,6 +619,48 @@ mod tests {
             Some("WH-1000XM4"),
             Some(DeviceClass::Headphones),
         )
+    }
+
+    fn unread_soundcore() -> dc_api::soundcore::SoundcoreReadings {
+        fn unread<T>() -> Reading<T> {
+            Reading::Error(dc_core::ReadError::ControlChannelBusy)
+        }
+        dc_api::soundcore::SoundcoreReadings {
+            ambient: unread(),
+            nc_mode: unread(),
+            manual_level: unread(),
+            adaptive_level: unread(),
+            transparency: unread(),
+            transport: unread(),
+            wind_noise: unread(),
+            environment_detection: unread(),
+            equalizer: unread(),
+            gestures: vec![],
+            cycle: unread(),
+            flags: vec![],
+            auto_power_off: unread(),
+            volume_limit: unread(),
+            ldac: unread(),
+            multipoint: unread(),
+            hosts: unread(),
+        }
+    }
+
+    // derived-doc: the review of the Soundcore headphones (M2, 2026-12-18): headphones are not earbuds.
+    #[test]
+    fn a_busy_soundcore_device_is_called_what_it_is() {
+        let mut s = snapshot();
+        s.soundcore = Some(unread_soundcore());
+        for (class, what) in [
+            (DeviceClass::Headphones, "headphones"),
+            (DeviceClass::Earbuds, "earbuds"),
+        ] {
+            s.class = Some(class);
+            assert_eq!(
+                busy(&s),
+                format!("Another app is using the {what}' control channel; close it and try again")
+            );
+        }
     }
 
     // A connected device that stopped answering reads "not responding" with its last frame time,
