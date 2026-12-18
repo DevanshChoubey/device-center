@@ -5,10 +5,11 @@
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Galaxy Buds messages for the Buds Pro layout: typed decoding of pushes and replies, and typed
-//! requests with their wire forms.
+//! Galaxy Buds messages: typed decoding of pushes and replies, and typed requests with their wire
+//! forms.
 //!
-//! Only [`Layout::Pro`] status messages are decoded. The debug serial (0x29) is never requested.
+//! Status messages (0x61, 0x60) are decoded for every [`Layout`]; the byte places of each layout are
+//! in the private `layouts` module. The debug serial (0x29) is never requested.
 //! There is no ring or find request: those ids (0xA0, 0xA1, 0xA6) are sensitive (rule A4) and
 //! need a confirmation flow first.
 
@@ -19,11 +20,12 @@ use super::guard;
 use super::models::{GalaxyCaps, GalaxyModel, Layout};
 
 mod all_data;
+mod layouts;
 mod values;
 
 pub use values::{
-    AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, TouchAndHold,
-    Wear, WearState,
+    AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle,
+    TouchAndHold, Wear, WearState,
 };
 
 /// Message ids (`GalaxyBudsMsgIds`, `galaxyBudsConfig.js:82-112`).
@@ -168,11 +170,14 @@ impl<T> Field<T> {
     }
 }
 
-/// The extended status of a Buds Pro (`_parseExtendedStatusUpdate`, Pro branch, `:526-690`).
+/// The extended status of one model (`_parseExtendedStatusUpdate`, `:526-690`). The byte places
+/// quoted on the fields are the Buds Pro's; the other layouts have their own places.
 ///
 /// Every field is a [`Field`]: [`Field::NotInRevision`] when the firmware revision does not carry
-/// it, [`Field::Absent`] when the payload is too short to hold it, [`Field::OutOfRange`] when the
-/// byte is outside the field's allowed values or the model's caps (never clamped).
+/// it, [`Field::NotInLayout`] when this model's status has no such byte (or the sources disagree
+/// on its place), [`Field::Absent`] when the payload is too short to hold it,
+/// [`Field::OutOfRange`] when the byte is outside the field's allowed values or the model's caps
+/// (never clamped).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtendedStatus {
     /// Firmware revision, byte 0.
@@ -214,13 +219,15 @@ pub struct ExtendedStatus {
     pub ambient_custom: Field<AmbientCustom>,
     /// Sidetone, byte 36, revision 9 and later.
     pub sidetone: Field<bool>,
-    /// Which parts are charging.
+    /// Which parts are charging. Not on the Pro (no byte).
     pub charging: Field<Charging>,
 }
 
 /// A battery and wear push (0x60, `_parseStatusUpdate`, `:507-524`).
 ///
-/// The charging byte (7) is read upstream only on models with `charging_state`.
+/// The charging byte (7) is read upstream only on models with `charging_state`. This message has
+/// no revision: on a Buds2 (charging from revision 10) and Buds2 Pro (from 11) the caller must
+/// check the revision it knows from the last 0x61 before it trusts [`StatusUpdate::charging`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusUpdate {
     /// Left battery percent, byte 1.
@@ -304,13 +311,6 @@ fn nibbles(b: u8) -> TouchAndHold {
     }
 }
 
-fn cycle_from_byte(b: u8) -> NoiseCycle {
-    NoiseCycle {
-        left: CycleSet::from_bits((b >> 4) & 7),
-        right: CycleSet::from_bits(b & 7),
-    }
-}
-
 /// 0 is off, 1 is on, anything else is no reading (rule A1). Upstream reads `=== 1`.
 fn on_off(b: u8) -> Field<bool> {
     match b {
@@ -329,55 +329,6 @@ fn at_most(b: u8, max: u8) -> Field<u8> {
     }
 }
 
-fn ambient_custom(payload: &[u8], caps: &GalaxyCaps) -> Field<AmbientCustom> {
-    let max = caps.ambient_customize_volume;
-    byte(payload, 33).and_then(on_off).and_then(|enabled| {
-        byte(payload, 34).and_then(|vol| {
-            at_most(vol >> 4, max).and_then(|left| {
-                at_most(vol & 0x0F, max).and_then(|right| {
-                    byte(payload, 35)
-                        .and_then(|tone| at_most(tone, TONE_MAX))
-                        .map(|tone| AmbientCustom {
-                            enabled,
-                            left,
-                            right,
-                            tone,
-                        })
-                })
-            })
-        })
-    })
-}
-
-fn extended_status(p: &[u8], caps: &GalaxyCaps) -> ExtendedStatus {
-    let revision = byte(p, 0);
-    ExtendedStatus {
-        revision,
-        left: byte(p, 2),
-        right: byte(p, 3),
-        wear: byte(p, 6).map(wear_pair),
-        case: byte(p, 7),
-        eq: byte(p, 9).map(GalaxyEq::from_wire),
-        touch_lock: byte(p, 10).and_then(on_off),
-        touch: byte(p, 11).map(nibbles),
-        noise_control: byte(p, 12).map(NoiseControl::from_code),
-        noise_cycle: byte(p, 21).map(cycle_from_byte),
-        ambient_level: byte(p, 23).and_then(|b| at_most(b, caps.ambient_volume_max)),
-        anc_level: byte(p, 24).and_then(|b| at_most(b, caps.noise_reduction_levels)),
-        detect_conversations: byte(p, 26).and_then(on_off),
-        conversation_timeout: byte(p, 27).map(ConversationTimeout::from_code),
-        stereo_balance: since(
-            revision,
-            5,
-            byte(p, 29).and_then(|b| at_most(b, STEREO_MAX)),
-        ),
-        outside_double_tap: since(revision, 7, byte(p, 31).and_then(on_off)),
-        one_earbud: since(revision, 8, byte(p, 32).and_then(on_off)),
-        ambient_custom: since(revision, 8, ambient_custom(p, caps)),
-        sidetone: since(revision, 9, byte(p, 36).and_then(on_off)),
-    }
-}
-
 fn require(frame: &Frame, i: usize) -> Result<u8, MessageError> {
     frame.payload.get(i).copied().ok_or(MessageError::TooShort {
         id: frame.id,
@@ -391,15 +342,6 @@ fn flag(frame: &Frame, what: &'static str) -> Result<bool, MessageError> {
         1 => Ok(true),
         raw => Err(MessageError::OutOfRange { what, raw }),
     }
-}
-
-fn status_update(frame: &Frame) -> Result<StatusUpdate, MessageError> {
-    Ok(StatusUpdate {
-        left: require(frame, 1)?,
-        right: require(frame, 2)?,
-        wear: wear_pair(require(frame, 5)?),
-        case: require(frame, 6)?,
-    })
 }
 
 fn firmware(frame: &Frame) -> Result<String, MessageError> {
@@ -424,32 +366,21 @@ fn uses_advanced_touch(caps: &GalaxyCaps) -> bool {
 /// [`Message::Unknown`] for the others.
 ///
 /// # Errors
-/// [`MessageError::LayoutNotPorted`] for status messages (0x60, 0x61) on a layout other than
-/// [`Layout::Pro`]; [`MessageError::TooShort`] when a payload cannot hold its message;
-/// [`MessageError::OutOfRange`] for an on/off byte that is neither 0 nor 1;
+/// [`MessageError::TooShort`] when a payload cannot hold its message (a 0x61 never fails this way:
+/// a field its payload cannot hold is [`Field::Absent`]);
+/// [`MessageError::OutOfRange`] for an on/off byte that is neither 0 nor 1, or a legacy wear byte
+/// that is not 0, 1, 16 or 17 in a 0x60;
 /// [`MessageError::NotPorted`] for a touch-lock push on a model with the advanced touch lock;
 /// [`MessageError::NotAscii`] for a firmware version with non-printable bytes.
 /// A 0x26 reply too short for its version bytes is [`MessageError::TooShort`], and one whose year,
 /// month or release is past its table is [`MessageError::OutOfRange`].
+/// [`MessageError::LayoutNotPorted`] is no longer returned: every layout is decoded.
 pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageError> {
-    let pro_only = |layout| match layout {
-        Layout::Pro => Ok(()),
-        Layout::Legacy
-        | Layout::Plus
-        | Layout::Live
-        | Layout::Buds2
-        | Layout::Buds2Pro
-        | Layout::Other => Err(MessageError::LayoutNotPorted { layout }),
-    };
     Ok(match frame.id {
         id::EXTENDED_STATUS => {
-            pro_only(model.layout)?;
-            Message::ExtendedStatus(extended_status(&frame.payload, &model.caps))
+            Message::ExtendedStatus(layouts::extended_status(&frame.payload, model))
         }
-        id::STATUS => {
-            pro_only(model.layout)?;
-            Message::Status(status_update(frame)?)
-        }
+        id::STATUS => Message::Status(layouts::status_update(frame, model)?),
         id::NOISE_CONTROL_UPDATE => {
             Message::NoiseControl(NoiseControl::from_code(require(frame, 0)?))
         }

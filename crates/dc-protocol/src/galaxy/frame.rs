@@ -398,7 +398,7 @@ mod tests {
     }
 
     // derived-upstream: galaxyBudsSocket.js _encode/_checksum (:54-60, :118-135), c7d169b, computed by hand from the algorithm (independent script).
-    // The legacy row is NOT what upstream sends: it follows plan call 3 and upstream's _isLegacy branch (:122-123), which is dead code at c7d169b (`_isLegacy` is never assigned). Unobserved.
+    // The legacy row is NOT what upstream sends: it follows plan call 3 and upstream's _isLegacy branch (:122-123), which is dead code at c7d169b (`_isLegacy` is never assigned). Not sent by us on hardware yet; the earbuds' reply in this header form is observed (PairFree data/samsung/test_vectors.json SM-R170, 46e760b; see messages/layouts/tests/recorded.rs).
     #[test]
     fn encodes_reference_frames() {
         let cases: [(Framing, Frame, &[u8]); 6] = [
@@ -466,7 +466,7 @@ mod tests {
         );
     }
 
-    // Legacy header `[type, size]` follows plan call 3 and upstream's _decode _isLegacy branch (:88-90), dead code at c7d169b (`_isLegacy` is never assigned); unobserved.
+    // Legacy header `[type, size]` follows plan call 3 and upstream's _decode _isLegacy branch (:88-90), dead code at c7d169b (`_isLegacy` is never assigned); a recorded reply decodes with it (PairFree test vector SM-R170, 46e760b; messages/layouts/tests/recorded.rs).
     #[test]
     fn legacy_decodes_with_size_in_second_header_byte() {
         let raw = [0xfe, 0x00, 0x03, 0x61, 0x87, 0x7c, 0xee];
