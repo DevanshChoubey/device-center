@@ -39,6 +39,8 @@ mod id {
     pub(super) const NOISE_CYCLE: u8 = 0x79;
     pub(super) const DETECT_CONVERSATIONS: u8 = 0x7A;
     pub(super) const CONVERSATION_TIMEOUT: u8 = 0x7B;
+    /// Ambient sound on or off, Buds and Buds+ (`SET_AMBIENT_MODE`, `galaxyBudsConfig.js:93`).
+    pub(super) const SET_AMBIENT_MODE: u8 = 0x80;
     pub(super) const AMBIENT_ON: u8 = 0x81;
     pub(super) const AMBIENT_CUSTOM: u8 = 0x82;
     pub(super) const ANC_LEVEL: u8 = 0x83;
@@ -49,6 +51,8 @@ mod id {
     pub(super) const TOUCH_LOCK: u8 = 0x90;
     pub(super) const TOUCH: u8 = 0x92;
     pub(super) const OUTSIDE_DOUBLE_TAP: u8 = 0x95;
+    /// Noise cancelling on or off, Buds Live (`SET_NOISE_REDUCTION`, `galaxyBudsConfig.js:105`).
+    pub(super) const SET_NOISE_REDUCTION: u8 = 0x98;
     pub(super) const NOISE_REDUCTION: u8 = 0x9B;
     // There is no EQUALIZER id on purpose. BudsLink's `EQUALIZER: 0x56` is Samsung's RF test-mode
     // command (GalaxyBudsClient `RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); sending it renamed
@@ -481,44 +485,6 @@ fn within(what: &'static str, raw: u8, max: u8) -> Result<u8, MessageError> {
     }
 }
 
-fn mode_needs(caps: &GalaxyCaps, mode: NoiseControl) -> Result<(), MessageError> {
-    needs(caps.noise_control, "noise control")?;
-    match mode {
-        NoiseControl::Off => Ok(()),
-        NoiseControl::NoiseReduction => needs(caps.noise_cancellation, "noise cancelling"),
-        NoiseControl::Ambient => needs(caps.ambient_sound, "ambient sound"),
-        NoiseControl::Adaptive => needs(caps.adaptive_noise_control, "adaptive noise control"),
-        NoiseControl::Unknown(raw) => Err(MessageError::Unknown {
-            what: "noise control",
-            raw,
-        }),
-    }
-}
-
-fn cycle_payload(caps: &GalaxyCaps, cycle: NoiseCycle) -> Result<Vec<u8>, MessageError> {
-    needs(caps.noise_control, "noise control")?;
-    if caps.noise_touch_and_hold_new_version {
-        return Err(MessageError::NotPorted {
-            what: "noise cycle of this model's newer touch-and-hold",
-        });
-    }
-    if !caps.noise_control_dual_side {
-        return Err(MessageError::NotPorted {
-            what: "single-side noise cycle",
-        });
-    }
-    if cycle.left.is_empty() || cycle.right.is_empty() {
-        return Err(MessageError::OutOfRange {
-            what: "noise cycle with no mode on a side",
-            raw: 0,
-        });
-    }
-    let mut out = Vec::with_capacity(6);
-    out.extend_from_slice(&cycle.left.bytes());
-    out.extend_from_slice(&cycle.right.bytes());
-    Ok(out)
-}
-
 impl Request {
     /// The frame for this request on `model`, after checking it against the model's capabilities.
     ///
@@ -526,24 +492,26 @@ impl Request {
     /// [`MessageError::NotOnModel`] when the model lacks the feature;
     /// [`MessageError::OutOfRange`] for a level outside the model's range or a noise cycle that
     /// leaves a side with no mode; [`MessageError::Unknown`] for an `Unknown(raw)` value;
-    /// [`MessageError::NotPorted`] for a wire form that is not ported yet;
+    /// [`MessageError::NotPorted`] for a wire form that is not ported yet, and for a setting on a
+    /// model where BudsLink, GalaxyBudsClient's data in PairFree and Samsung's own apps disagree
+    /// (`send_gate.rs` lists each case);
     /// [`MessageError::Disabled`] for the equalizer, which is never encoded.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
+        let disputes = send_gate::disputes(model.id);
         let (id, payload) = match self {
             Request::ExtendedStatus => (id::EXTENDED_STATUS, Vec::new()),
             Request::ManagerInfo => (id::MANAGER_INFO, MANAGER_INFO_PAYLOAD.to_vec()),
             Request::AllData => (all_data::ALL_DATA, all_data::request(model.id)?),
-            Request::SetNoiseControl(mode) => {
-                mode_needs(caps, *mode)?;
-                (id::NOISE_CONTROL, vec![mode.code()])
-            }
+            Request::SetNoiseControl(mode) => noise::noise_frame(model, *mode)?,
             Request::SetAmbientLevel(level) => {
+                disputes.ambient_level()?;
                 needs(caps.ambient_sound_volume, "ambient sound volume")?;
                 let level = within("ambient level", *level, caps.ambient_volume_max)?;
                 (id::AMBIENT_LEVEL, vec![level])
             }
             Request::SetAncLevel(level) => {
+                disputes.anc_level()?;
                 needs(caps.noise_reduction_adjustments, "noise cancelling level")?;
                 let level = within(
                     "noise cancelling level",
@@ -562,13 +530,24 @@ impl Request {
                 }
                 (id::TOUCH_LOCK, vec![u8::from(*lock)])
             }
-            Request::SetTouch(touch) => (id::TOUCH, vec![touch.left, touch.right]),
-            Request::SetNoiseCycle(cycle) => (id::NOISE_CYCLE, cycle_payload(caps, *cycle)?),
+            Request::SetTouch(touch) => {
+                disputes.touch()?;
+                (
+                    id::TOUCH,
+                    vec![
+                        send_gate::touch_option(model, touch.left)?,
+                        send_gate::touch_option(model, touch.right)?,
+                    ],
+                )
+            }
+            Request::SetNoiseCycle(cycle) => (id::NOISE_CYCLE, noise::cycle_payload(model, *cycle)?),
             Request::SetDetectConversations(on) => {
+                disputes.voice_detect()?;
                 needs(caps.detect_conversations, "voice detection")?;
                 (id::DETECT_CONVERSATIONS, vec![u8::from(*on)])
             }
             Request::SetConversationTimeout(timeout) => {
+                disputes.voice_detect()?;
                 needs(caps.detect_conversations, "voice detection")?;
                 (id::CONVERSATION_TIMEOUT, vec![timeout.code()?])
             }
@@ -580,10 +559,12 @@ impl Request {
                 )
             }
             Request::SetSidetone(on) => {
+                disputes.sidetone()?;
                 needs(caps.ambient_sidetone, "sidetone")?;
                 (id::SIDETONE, vec![u8::from(*on)])
             }
             Request::SetOneEarbud(on) => {
+                disputes.one_earbud()?;
                 needs(
                     caps.noise_controls_with_one_earbud,
                     "noise control with one earbud",
@@ -591,10 +572,12 @@ impl Request {
                 (id::ONE_EARBUD, vec![u8::from(*on)])
             }
             Request::SetOutsideDoubleTap(on) => {
+                disputes.double_tap()?;
                 needs(caps.double_tap_volume, "double tap for volume")?;
                 (id::OUTSIDE_DOUBLE_TAP, vec![u8::from(*on)])
             }
             Request::SetAmbientCustom(custom) => {
+                disputes.custom_ambient()?;
                 needs(caps.ambient_customize, "custom ambient sound")?;
                 let max = caps.ambient_customize_volume;
                 (
@@ -619,6 +602,12 @@ impl Request {
     /// other settings the value's place is `GalaxyBudsClient`'s `AcknowledgementDecoder`, commit
     /// da9da2783f865b97c560e78c5153bc0228c72674, which reads none for the stereo balance, so an
     /// acknowledgement does not confirm that one.
+    ///
+    /// The Buds Live's noise cancelling (0x98) is read from the acknowledgement's value, 1 on and
+    /// 0 off (PairFree `SamsungSession.kt:691`, which lists the settings that decoder reads). The
+    /// Buds and Buds+ ambient sound (0x80) is not on that list and no other source says what its
+    /// acknowledgement holds, so an acknowledgement alone never confirms it: only the push
+    /// (0x81) or the next extended status can.
     #[must_use]
     pub fn acknowledged_by(&self, model: &GalaxyModel, id: u8, value: &[u8]) -> bool {
         match self {
@@ -634,7 +623,10 @@ impl Request {
             | Request::SetOneEarbud(_)
             | Request::SetOutsideDoubleTap(_)
             | Request::SetAmbientCustom(_) => self.frame(model).is_ok_and(|sent| {
-                sent.id == id && !sent.payload.is_empty() && value.starts_with(&sent.payload)
+                sent.id == id
+                    && sent.id != id::SET_AMBIENT_MODE
+                    && !sent.payload.is_empty()
+                    && value.starts_with(&sent.payload)
             }),
             Request::ExtendedStatus
             | Request::ManagerInfo
@@ -654,5 +646,10 @@ fn check_sent(id: u8) -> Result<(), MessageError> {
     }
 }
 
+mod noise;
+mod send_gate;
+
+#[cfg(test)]
+mod mode_tests;
 #[cfg(test)]
 mod tests;

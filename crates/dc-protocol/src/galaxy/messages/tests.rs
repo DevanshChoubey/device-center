@@ -542,10 +542,10 @@ fn unknown_values_are_not_sent() {
 // UI only offers a control the model's table lists (configureWindow.js feature checks).
 #[test]
 fn features_the_model_lacks_are_refused() {
-    // The original Buds has none of the Pro's settings.
+    // The original Buds has none of the Pro's settings. (Noise control is not one of them: it
+    // takes the on/off form 0x80, see `mode_tests.rs`; this list had it as `NotOnModel` before.)
     let buds = model(GalaxyModelId::Buds);
     for r in [
-        Request::SetNoiseControl(NoiseControl::Off),
         Request::SetAncLevel(0),
         Request::SetStereoBalance(16),
         Request::SetSidetone(true),
@@ -608,7 +608,9 @@ fn no_ring_request_exists() {
         Request::SetAmbientLevel(0),
         Request::SetAncLevel(0),
         Request::SetTouchLock(false),
-        Request::SetTouch(TouchAndHold { left: 0, right: 0 }),
+        // The Pro's option codes are 1 to 6 (BudsLink `touchOptions`, PairFree `touch_hold`): 0 is
+        // refused, so the sample is a listed code.
+        Request::SetTouch(TouchAndHold { left: 1, right: 1 }),
         Request::SetNoiseCycle(NoiseCycle {
             left: CycleSet {
                 off: true,
@@ -1092,6 +1094,34 @@ fn second_sources_never_name_a_denied_command() {
             other.name,
             other.id
         );
+    }
+}
+
+// The on/off forms of noise control (0x80 ambient sound, 0x98 noise cancelling) are on the send
+// list with BudsLink's names, a second source that agrees, and not on the never-send list, by
+// their own values (derived-upstream: galaxyBudsConfig.js:93 and :105, c7d169b; second source:
+// PairFree data/samsung/messages.json:37 and :56, 46e760b).
+#[test]
+fn the_on_off_noise_ids_are_sent_ids_and_not_denied() {
+    for (id, budslink, value) in [
+        (0x80, "SET_AMBIENT_MODE", 128),
+        (0x98, "SET_NOISE_REDUCTION", 152),
+    ] {
+        let sent = SENT_IDS
+            .iter()
+            .find(|sent| sent.id == id)
+            .unwrap_or_else(|| panic!("{id:#04x} is not on the send list"));
+        assert_eq!(sent.budslink, budslink);
+        assert_eq!(
+            sent.second,
+            crate::wire::Source::GalaxyBudsClient {
+                name: budslink,
+                value
+            }
+        );
+        assert!(sent.second.agrees(id, None));
+        assert!(NEVER_SENT_IDS.iter().all(|(denied, _)| *denied != id));
+        assert!(OTHER_SENT_IDS.iter().all(|other| other.id != id));
     }
 }
 

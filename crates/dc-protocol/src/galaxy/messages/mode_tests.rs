@@ -1,0 +1,505 @@
+//! Tests for the requests on every Galaxy model: the noise control wire forms (0x78, 0x80,
+//! 0x98), the acknowledgement rules, and the settings refused where the sources disagree.
+//!
+//! Sources of the expected values: BudsLink `galaxyBudsSocket.js:703-900` and
+//! `galaxyBudsDevice.js:877-882` (which form a model gets), `deviceConfigs/*.js` (c7d169b);
+//! PairFree (46e760b) `data/samsung/devices.json` and `docs/samsung/PROTOCOL.md` for the
+//! disagreements listed in `send_gate.rs`. Each frame's CRC was computed by a separate script
+//! (CRC-16/XMODEM over the id and payload, checked first against the observed
+//! `fd 04 00 78 01 d1 91 dd`). Nothing here has been run against a device.
+
+use super::*;
+use crate::galaxy::frame::{Framing, encode};
+use crate::galaxy::models::{GALAXY_MODELS, GalaxyModelId as M};
+
+fn model(id: M) -> &'static GalaxyModel {
+    GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
+}
+
+fn hex(s: &str) -> Vec<u8> {
+    s.split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+#[derive(Debug)]
+enum Want {
+    Frame(u8, &'static [u8]),
+    NotPorted,
+    NotOnModel,
+    OutOfRange(u8),
+    Unknown(u8),
+}
+use Want::{Frame as Sent, NotOnModel, NotPorted, OutOfRange, Unknown};
+
+fn expect(id: M, request: Request, want: Want) {
+    let got = request.frame(model(id));
+    let matched = match (&want, &got) {
+        (Want::Frame(wid, payload), Ok(f)) => f.id == *wid && f.payload == *payload,
+        (Want::NotPorted, Err(MessageError::NotPorted { .. }))
+        | (Want::NotOnModel, Err(MessageError::NotOnModel { .. })) => true,
+        (Want::OutOfRange(r), Err(MessageError::OutOfRange { raw, .. }))
+        | (Want::Unknown(r), Err(MessageError::Unknown { raw, .. })) => raw == r,
+        _ => false,
+    };
+    assert!(matched, "{id:?} {request:?}: wanted {want:?}, got {got:?}");
+}
+
+fn mode(m: NoiseControl) -> Request {
+    Request::SetNoiseControl(m)
+}
+
+const OFF: NoiseControl = NoiseControl::Off;
+const NC: NoiseControl = NoiseControl::NoiseReduction;
+const AMBIENT: NoiseControl = NoiseControl::Ambient;
+const ADAPTIVE: NoiseControl = NoiseControl::Adaptive;
+
+// ---- noise control: which wire form a model gets ----------------------------------------------
+
+#[test]
+fn buds_and_buds_plus_set_ambient_sound_with_0x80() {
+    for id in [M::Buds, M::BudsPlus] {
+        expect(id, mode(OFF), Sent(0x80, &[0]));
+        expect(id, mode(AMBIENT), Sent(0x80, &[1]));
+        // Noise cancelling and adaptive do not exist on these models.
+        expect(id, mode(NC), NotOnModel);
+        expect(id, mode(ADAPTIVE), NotOnModel);
+        expect(id, mode(NoiseControl::Unknown(9)), Unknown(9));
+    }
+}
+
+#[test]
+fn buds_live_sets_noise_cancelling_with_0x98() {
+    expect(M::BudsLive, mode(OFF), Sent(0x98, &[0]));
+    expect(M::BudsLive, mode(NC), Sent(0x98, &[1]));
+    expect(M::BudsLive, mode(AMBIENT), NotOnModel);
+    expect(M::BudsLive, mode(ADAPTIVE), NotOnModel);
+    expect(M::BudsLive, mode(NoiseControl::Unknown(9)), Unknown(9));
+}
+
+// The standard-framing bytes of the on/off forms. The Buds (2019) uses the legacy framing, whose
+// bytes are not asserted here (unobserved, see frame.rs).
+#[test]
+fn on_off_noise_control_frames_have_these_bytes() {
+    let bytes = |id: M, m: NoiseControl| {
+        let frame = mode(m).frame(model(id)).unwrap();
+        encode(Framing::Standard, &frame).unwrap()
+    };
+    assert_eq!(bytes(M::BudsPlus, OFF), hex("fd 04 00 80 00 98 1b dd"));
+    assert_eq!(bytes(M::BudsPlus, AMBIENT), hex("fd 04 00 80 01 b9 0b dd"));
+    assert_eq!(bytes(M::BudsLive, OFF), hex("fd 04 00 98 00 42 91 dd"));
+    assert_eq!(bytes(M::BudsLive, NC), hex("fd 04 00 98 01 63 81 dd"));
+    // The mode byte is unchanged where the model has it.
+    assert_eq!(bytes(M::BudsPro, NC), hex("fd 04 00 78 01 d1 91 dd"));
+    assert_eq!(bytes(M::Buds4, ADAPTIVE), hex("fd 04 00 78 03 93 b1 dd"));
+}
+
+// 0x80 reaches only the models with ambient sound and no mode byte, 0x98 only the one with
+// noise cancelling and neither.
+#[test]
+fn the_noise_control_forms_reach_only_their_models() {
+    for m in &GALAXY_MODELS {
+        for control in [OFF, NC, AMBIENT, ADAPTIVE] {
+            let Ok(frame) = mode(control).frame(m) else {
+                continue;
+            };
+            let want_id = if m.caps.noise_control {
+                0x78
+            } else if m.caps.ambient_sound {
+                0x80
+            } else {
+                0x98
+            };
+            assert_eq!(frame.id, want_id, "{} {control:?}", m.name);
+            match frame.id {
+                0x80 => assert!(matches!(m.id, M::Buds | M::BudsPlus), "{} got 0x80", m.name),
+                0x98 => assert_eq!(m.id, M::BudsLive, "{} got 0x98", m.name),
+                _ => assert!(m.caps.noise_control, "{}", m.name),
+            }
+            assert_eq!(frame.payload.len(), 1, "{} {control:?}", m.name);
+        }
+    }
+}
+
+#[test]
+fn the_mode_byte_models_keep_0x78() {
+    for id in [M::BudsPro, M::Buds2, M::Buds2Pro, M::BudsFe, M::BudsCore] {
+        expect(id, mode(OFF), Sent(0x78, &[0]));
+        expect(id, mode(NC), Sent(0x78, &[1]));
+        expect(id, mode(AMBIENT), Sent(0x78, &[2]));
+        expect(id, mode(ADAPTIVE), NotOnModel);
+        expect(id, mode(NoiseControl::Unknown(9)), Unknown(9));
+    }
+    // Buds3: BudsLink has no ambient sound for it and no adaptive; PairFree lists ambient, and
+    // adaptive is unverified: both refused as a disagreement, off and noise cancelling are not.
+    expect(M::Buds3, mode(OFF), Sent(0x78, &[0]));
+    expect(M::Buds3, mode(NC), Sent(0x78, &[1]));
+    expect(M::Buds3, mode(AMBIENT), NotPorted);
+    expect(M::Buds3, mode(ADAPTIVE), NotPorted);
+    // Adaptive: BudsLink has it for four models; only the Buds4 and Buds4 Pro are left after the
+    // comparison with PairFree and the notes of the private clone.
+    expect(M::Buds3Pro, mode(AMBIENT), Sent(0x78, &[2]));
+    expect(M::Buds3Pro, mode(ADAPTIVE), NotPorted);
+    expect(M::Buds3Fe, mode(AMBIENT), Sent(0x78, &[2]));
+    expect(M::Buds3Fe, mode(ADAPTIVE), NotPorted);
+    for id in [M::Buds4, M::Buds4Pro] {
+        expect(id, mode(AMBIENT), Sent(0x78, &[2]));
+        expect(id, mode(ADAPTIVE), Sent(0x78, &[3]));
+    }
+}
+
+// ---- acknowledgements --------------------------------------------------------------------------
+
+// 0x98: PairFree `SamsungSession.kt:691` reads the acknowledgement's value, 1 on and 0 off.
+#[test]
+fn an_acknowledgement_confirms_noise_cancelling_on_the_buds_live() {
+    let live = model(M::BudsLive);
+    let on = mode(NC);
+    assert!(on.acknowledged_by(live, 0x98, &[1]));
+    assert!(on.acknowledged_by(live, 0x98, &[1, 0]));
+    assert!(!on.acknowledged_by(live, 0x98, &[0]));
+    assert!(!on.acknowledged_by(live, 0x98, &[]));
+    assert!(!on.acknowledged_by(live, 0x78, &[1]));
+    assert!(!on.acknowledged_by(live, 0x80, &[1]));
+    let off = mode(OFF);
+    assert!(off.acknowledged_by(live, 0x98, &[0]));
+    assert!(!off.acknowledged_by(live, 0x98, &[1]));
+    // A mode the model lacks is never confirmed.
+    assert!(!mode(AMBIENT).acknowledged_by(live, 0x98, &[1]));
+}
+
+// 0x80: no source says what its acknowledgement holds (it is not on PairFree's list of the
+// settings GalaxyBudsClient's decoder reads), so no acknowledgement confirms it, whatever it holds.
+#[test]
+fn no_acknowledgement_alone_confirms_ambient_sound_on_the_buds_and_buds_plus() {
+    for id in [M::Buds, M::BudsPlus] {
+        let m = model(id);
+        for control in [OFF, AMBIENT] {
+            let request = mode(control);
+            let values: [&[u8]; 5] = [&[], &[0], &[1], &[0, 1], &[1, 0]];
+            for ack_id in 0..=u8::MAX {
+                for value in values {
+                    assert!(
+                        !request.acknowledged_by(m, ack_id, value),
+                        "{id:?} {control:?}: ack {ack_id:#04x} {value:?} confirmed it"
+                    );
+                }
+            }
+        }
+    }
+}
+
+// The mode byte keeps its rule (observed on the Buds Pro: `42 78 02`), on the other models too.
+#[test]
+fn an_acknowledgement_confirms_the_mode_byte_on_other_models() {
+    for id in [M::BudsPro, M::Buds2Pro, M::Buds4Pro] {
+        let m = model(id);
+        assert!(mode(AMBIENT).acknowledged_by(m, 0x78, &[2]));
+        assert!(!mode(AMBIENT).acknowledged_by(m, 0x78, &[1]));
+        assert!(!mode(AMBIENT).acknowledged_by(m, 0x80, &[1]));
+    }
+    // A request the model refuses is not confirmed by anything.
+    assert!(!mode(AMBIENT).acknowledged_by(model(M::Buds3), 0x78, &[2]));
+    assert!(!mode(ADAPTIVE).acknowledged_by(model(M::Buds3Pro), 0x78, &[3]));
+}
+
+// ---- the other settings, per model ------------------------------------------------------------
+
+#[test]
+fn ambient_level_per_model() {
+    // Buds 0 to 4 (BudsLink GalaxyBuds.js:13; PairFree max_ambient_volume 4), Buds+ 0 to 2, Buds
+    // Pro 0 to 3, Buds4 Pro 0 to 4: the sources agree.
+    for (id, max) in [
+        (M::Buds, 4),
+        (M::BudsPlus, 2),
+        (M::BudsPro, 3),
+        (M::Buds4Pro, 4),
+    ] {
+        let payload: &'static [u8] = match max {
+            2 => &[2],
+            3 => &[3],
+            _ => &[4],
+        };
+        expect(id, Request::SetAmbientLevel(max), Sent(0x84, payload));
+        expect(id, Request::SetAmbientLevel(0), Sent(0x84, &[0]));
+        expect(id, Request::SetAmbientLevel(max + 1), OutOfRange(max + 1));
+    }
+    // The sources give these models different maximums, or only one has the setting.
+    for id in [
+        M::BudsLive,
+        M::Buds2,
+        M::Buds2Pro,
+        M::Buds3,
+        M::Buds3Pro,
+        M::Buds3Fe,
+        M::Buds4,
+    ] {
+        expect(id, Request::SetAmbientLevel(0), NotPorted);
+        expect(id, Request::SetAmbientLevel(2), NotPorted);
+    }
+    // Neither source has it.
+    for id in [M::BudsFe, M::BudsCore] {
+        expect(id, Request::SetAmbientLevel(0), NotOnModel);
+    }
+}
+
+#[test]
+fn ambient_level_frame_bytes() {
+    let frame = Request::SetAmbientLevel(4)
+        .frame(model(M::Buds4Pro))
+        .unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 04 00 84 04 d8 97 dd")
+    );
+}
+
+#[test]
+fn noise_cancelling_level_per_model() {
+    // Only the Buds Pro: BudsLink gives it 0 to 1 and PairFree says two levels, 1 high, 0 low.
+    expect(M::BudsPro, Request::SetAncLevel(1), Sent(0x83, &[1]));
+    expect(M::BudsPro, Request::SetAncLevel(2), OutOfRange(2));
+    for id in [M::BudsFe, M::Buds3Pro, M::Buds3Fe, M::BudsCore, M::Buds4Pro] {
+        expect(id, Request::SetAncLevel(0), NotPorted);
+        expect(id, Request::SetAncLevel(1), NotPorted);
+    }
+    for id in [
+        M::Buds,
+        M::BudsPlus,
+        M::BudsLive,
+        M::Buds2,
+        M::Buds2Pro,
+        M::Buds3,
+        M::Buds4,
+    ] {
+        expect(id, Request::SetAncLevel(0), NotOnModel);
+    }
+    let frame = Request::SetAncLevel(1).frame(model(M::BudsPro)).unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 04 00 83 01 ea 5e dd")
+    );
+}
+
+#[test]
+fn voice_detection_per_model() {
+    for id in [M::Buds2Pro, M::Buds3Pro, M::Buds4Pro] {
+        expect(id, Request::SetDetectConversations(true), Sent(0x7A, &[1]));
+        expect(
+            id,
+            Request::SetConversationTimeout(ConversationTimeout::Seconds10),
+            Sent(0x7B, &[1]),
+        );
+    }
+    // BudsLink lists it for the Buds3 FE, GalaxyBudsClient does not.
+    expect(M::Buds3Fe, Request::SetDetectConversations(true), NotPorted);
+    expect(
+        M::Buds3Fe,
+        Request::SetConversationTimeout(ConversationTimeout::Seconds5),
+        NotPorted,
+    );
+    for id in [
+        M::Buds,
+        M::BudsPlus,
+        M::BudsLive,
+        M::Buds2,
+        M::Buds3,
+        M::Buds4,
+    ] {
+        expect(id, Request::SetDetectConversations(true), NotOnModel);
+    }
+}
+
+#[test]
+fn stereo_balance_per_model() {
+    for m in &GALAXY_MODELS {
+        let want = |bal: u8| -> Want {
+            if m.caps.stereo_pan {
+                if bal <= 32 {
+                    match bal {
+                        0 => Sent(0x8F, &[0]),
+                        16 => Sent(0x8F, &[16]),
+                        _ => Sent(0x8F, &[32]),
+                    }
+                } else {
+                    OutOfRange(bal)
+                }
+            } else {
+                NotOnModel
+            }
+        };
+        for bal in [0, 16, 32, 33] {
+            expect(m.id, Request::SetStereoBalance(bal), want(bal));
+        }
+    }
+    let frame = Request::SetStereoBalance(16)
+        .frame(model(M::BudsLive))
+        .unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 04 00 8f 10 97 19 dd")
+    );
+}
+
+#[test]
+fn one_earbud_sidetone_and_double_tap_per_model() {
+    // One earbud: BudsLink and GalaxyBudsClient agree, except Samsung's own Buds2 app (listed
+    // for revisions 3 and 4 only) and the Buds3 (BudsLink has none).
+    for id in [M::BudsPro, M::Buds2Pro, M::BudsFe, M::Buds3Pro, M::Buds4Pro] {
+        expect(id, Request::SetOneEarbud(true), Sent(0x6F, &[1]));
+    }
+    for id in [M::Buds2, M::Buds3] {
+        expect(id, Request::SetOneEarbud(true), NotPorted);
+    }
+    expect(M::BudsLive, Request::SetOneEarbud(true), NotOnModel);
+    // Sidetone: the Buds3 only is disputed.
+    for id in [M::BudsPlus, M::Buds2, M::BudsCore, M::Buds3Pro, M::Buds4] {
+        expect(id, Request::SetSidetone(false), Sent(0x8B, &[0]));
+    }
+    expect(M::Buds3, Request::SetSidetone(true), NotPorted);
+    expect(M::Buds, Request::SetSidetone(true), NotOnModel);
+    // Double tap for volume: the Buds FE and Buds4 Pro are disputed.
+    for id in [M::BudsPlus, M::Buds2, M::Buds3, M::Buds3Fe, M::Buds4] {
+        expect(id, Request::SetOutsideDoubleTap(true), Sent(0x95, &[1]));
+    }
+    expect(M::BudsFe, Request::SetOutsideDoubleTap(true), NotPorted);
+    expect(M::Buds4Pro, Request::SetOutsideDoubleTap(true), NotPorted);
+    expect(M::Buds, Request::SetOutsideDoubleTap(true), NotOnModel);
+}
+
+#[test]
+fn custom_ambient_sound_per_model() {
+    let custom = |left, right, tone| {
+        Request::SetAmbientCustom(AmbientCustom {
+            enabled: true,
+            left,
+            right,
+            tone,
+        })
+    };
+    // Volumes 0 to 2 on these (BudsLink ambientCustomizeVolume 2), 0 to 4 on the Buds3 Pro.
+    for id in [M::Buds2, M::Buds2Pro, M::BudsFe, M::BudsCore] {
+        expect(id, custom(2, 1, 4), Sent(0x82, &[1, 2, 1, 4]));
+        expect(id, custom(3, 1, 0), OutOfRange(3));
+        expect(id, custom(1, 1, 5), OutOfRange(5));
+    }
+    expect(M::Buds3Pro, custom(4, 4, 0), Sent(0x82, &[1, 4, 4, 0]));
+    expect(M::Buds3Pro, custom(5, 4, 0), OutOfRange(5));
+    // Disputed: BudsLink lacks it and GalaxyBudsClient has it (Buds3, Buds3 FE, Buds4), or
+    // Samsung's plugin writes six bytes with no tone (Buds4 and Buds4 Pro).
+    for id in [M::Buds3, M::Buds3Fe, M::Buds4, M::Buds4Pro] {
+        expect(id, custom(1, 1, 0), NotPorted);
+    }
+    for id in [M::Buds, M::BudsPlus, M::BudsLive] {
+        expect(id, custom(1, 1, 0), NotOnModel);
+    }
+}
+
+#[test]
+fn touch_and_hold_per_model() {
+    let touch = |left, right| Request::SetTouch(TouchAndHold { left, right });
+    // Both BudsLink (`touchOptions`) and PairFree (`touch_hold`) list 0 to 6 on the Buds and 1 to
+    // 6 on the other models.
+    expect(M::Buds, touch(0, 6), Sent(0x92, &[0, 6]));
+    expect(M::Buds, touch(7, 1), OutOfRange(7));
+    for id in [
+        M::BudsPlus,
+        M::BudsLive,
+        M::BudsPro,
+        M::Buds2,
+        M::Buds2Pro,
+        M::BudsFe,
+        M::Buds3Pro,
+        M::BudsCore,
+    ] {
+        expect(id, touch(2, 3), Sent(0x92, &[2, 3]));
+        expect(id, touch(0, 3), OutOfRange(0));
+        expect(id, touch(2, 7), OutOfRange(7));
+    }
+    // Samsung's apps send four bytes for the Buds3 and Buds3 FE, and the Buds4 family has other
+    // codes: the sources disagree.
+    for id in [M::Buds3, M::Buds3Fe, M::Buds4, M::Buds4Pro] {
+        expect(id, touch(2, 3), NotPorted);
+    }
+    let frame = touch(2, 3).frame(model(M::Buds2)).unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 05 00 92 02 03 58 40 dd")
+    );
+}
+
+#[test]
+fn touch_lock_per_model() {
+    for m in &GALAXY_MODELS {
+        let want = if m.caps.advanced_touch_lock || m.caps.advanced_touch_is_pinch {
+            NotPorted
+        } else {
+            Sent(0x90, &[1])
+        };
+        expect(m.id, Request::SetTouchLock(true), want);
+    }
+}
+
+#[test]
+fn noise_cycle_per_model() {
+    let side = |off, ambient, anc| CycleSet { off, ambient, anc };
+    let cycle = |left, right| Request::SetNoiseCycle(NoiseCycle { left, right });
+    // Off and noise cancelling, and all three, read the same in both byte orders.
+    let anc_off = side(true, false, true);
+    let all = side(true, true, true);
+    // Ambient with one of them reads differently: BudsLink [off, ambient, anc], PairFree
+    // [anc, ambient, off].
+    let ambient_off = side(true, true, false);
+    let anc_ambient = side(false, true, true);
+    for id in [M::Buds2, M::Buds2Pro, M::BudsCore] {
+        expect(id, cycle(anc_off, anc_off), Sent(0x79, &[1, 0, 1, 1, 0, 1]));
+        expect(id, cycle(all, anc_off), Sent(0x79, &[1, 1, 1, 1, 0, 1]));
+        expect(id, cycle(ambient_off, anc_off), NotPorted);
+        expect(id, cycle(anc_off, anc_ambient), NotPorted);
+        // An empty side is refused first.
+        expect(id, cycle(side(false, false, false), anc_off), OutOfRange(0));
+    }
+    // A newer layout than the one we encode.
+    for id in [
+        M::BudsFe,
+        M::Buds3,
+        M::Buds3Pro,
+        M::Buds3Fe,
+        M::Buds4,
+        M::Buds4Pro,
+    ] {
+        expect(id, cycle(anc_off, anc_off), NotPorted);
+    }
+    for id in [M::Buds, M::BudsPlus, M::BudsLive] {
+        expect(id, cycle(anc_off, anc_off), NotOnModel);
+    }
+}
+
+// The Buds Pro keeps every behaviour it had for the settings above (the check covers the other
+// twelve models); its noise cycle byte-order doubt is in the commit message.
+#[test]
+fn the_buds_pro_still_encodes_what_it_did() {
+    let pro = M::BudsPro;
+    expect(pro, Request::SetAmbientLevel(3), Sent(0x84, &[3]));
+    expect(pro, Request::SetAncLevel(1), Sent(0x83, &[1]));
+    expect(pro, Request::SetSidetone(true), Sent(0x8B, &[1]));
+    expect(pro, Request::SetOneEarbud(true), Sent(0x6F, &[1]));
+    expect(pro, Request::SetOutsideDoubleTap(true), Sent(0x95, &[1]));
+    expect(pro, Request::SetDetectConversations(true), Sent(0x7A, &[1]));
+    expect(
+        pro,
+        Request::SetNoiseCycle(NoiseCycle {
+            left: CycleSet {
+                off: false,
+                ambient: true,
+                anc: true,
+            },
+            right: CycleSet {
+                off: true,
+                ambient: true,
+                anc: false,
+            },
+        }),
+        Sent(0x79, &[0, 1, 1, 1, 1, 0]),
+    );
+}
