@@ -81,7 +81,7 @@ offset is known:
 
 ## The read-only models
 
-BudsLink does not have these models. The rows are in `crates/dc-protocol/src/soundcore/models/rows.rs`.
+BudsLink does not have these models. The rows are in `crates/dc-protocol/src/soundcore/models/rows/`, one file per series.
 The layout is OpenSCQ30's, checked against one state a user of each model posted, which OpenSCQ30 keeps in
 its tests. Those three states are committed with the serial number and any hearing data replaced
 (`crates/dc-protocol/src/soundcore/captures/`), and `captures/states.rs` decodes them.
