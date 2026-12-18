@@ -5,7 +5,7 @@
 use super::*;
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::frame::{Direction, decode_frame, encode};
-use crate::soundcore::models::{Press, SOUNDCORE_MODELS, Side};
+use crate::soundcore::models::{Body, Press, SOUNDCORE_MODELS, Side, StateLayout};
 
 const STATE: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d4";
 
@@ -54,7 +54,7 @@ fn button(press: Press, side: Side) -> Button {
 #[test]
 fn liberty_state_decodes() {
     let s = state();
-    assert_eq!((s.left, s.right, s.case), (4, 3, Some(5)));
+    assert_eq!((s.left, s.right, s.case), (4, Some(3), Some(5)));
     assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(1)));
     assert_eq!(s.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(s.firmware_right.as_deref(), Ok("08.60"));
@@ -489,4 +489,68 @@ fn touch_lock_is_not_written() {
         Request::SetFlag(Flag::TouchLock, true).frame(model()),
         Err(MessageError::Refused(Refusal::Disabled { .. }))
     ));
+}
+
+/// Headphones with two known state lengths: level, charging, firmware, then bytes that are not read.
+fn headphones() -> SoundcoreModel {
+    SoundcoreModel {
+        body: Body::Headband,
+        layout: StateLayout {
+            body_len: 8,
+            other_lens: &[10],
+            earbud_link: None,
+            battery: 0,
+            charging: Some(1),
+            case_battery: None,
+            sound_modes: None,
+            firmware_left: Some((2, 5)),
+            firmware_right: None,
+            serial: None,
+            dual_enabled: None,
+            flags: &[],
+            auto_power_off: None,
+            limit_volume: None,
+            buttons: None,
+            ambient_cycle: None,
+            equalizer: None,
+            ..model().layout
+        },
+        ..*model()
+    }
+}
+
+// our rule A1: headphones have one battery, so the bytes after its level and its charging byte are not
+// taken for a second one.
+#[test]
+fn headphones_have_one_battery() {
+    let body = [4, 1, b'0', b'1', b'.', b'2', b'3', 9];
+    let frame = Frame {
+        command: 0x0101,
+        body: body.to_vec(),
+    };
+    let Ok(Message::State(state)) = decode(&frame, &headphones()) else {
+        panic!("not a state");
+    };
+    assert_eq!((state.left, state.right), (4, None));
+    assert_eq!((state.left_charging, state.right_charging), (Some(1), None));
+    assert_eq!(state.firmware_left.as_deref(), Ok("01.23"));
+    assert_eq!(state.firmware_right, Err(FieldError::Empty));
+    let reads: Vec<_> = (0..8).filter(|at| headphones().reads(*at)).collect();
+    assert_eq!(reads, [0, 1, 2, 3, 4, 5, 6]);
+}
+
+// our rule A1: a state is read at the lengths a capture has, and at no length between them.
+#[test]
+fn a_layout_can_have_more_than_one_length() {
+    for (len, read) in [(7, false), (8, true), (9, false), (10, true), (11, false)] {
+        let frame = Frame {
+            command: 0x0101,
+            body: vec![b'0'; len],
+        };
+        let got = decode(&frame, &headphones()).unwrap();
+        assert_eq!(matches!(got, Message::State(_)), read, "{len}");
+        if !read {
+            assert_eq!(got, Message::StateLayoutNotPorted { len });
+        }
+    }
 }

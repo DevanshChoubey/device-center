@@ -9,10 +9,10 @@
 //!
 //! This module is the only place a front end imports Soundcore types from (`dc_api::soundcore`).
 
-use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::guard::{Refusal, nothing_sent};
 use dc_protocol::soundcore::messages::{MessageError, Request};
-use dc_protocol::soundcore::models::{Feature, SoundcoreModel};
+use dc_protocol::soundcore::models::{Body, Feature, SoundcoreModel};
 
 pub use dc_protocol::soundcore::eq::{EqPreset, EqState, HearIdKind};
 pub use dc_protocol::soundcore::messages::{
@@ -122,13 +122,26 @@ pub enum SoundcoreSetting {
     AutoPowerOff(SoundcoreAutoPowerOff),
 }
 
+const HEADPHONES: [Part; 1] = [Part::Single];
 const EARBUDS: [Part; 2] = [Part::Left, Part::Right];
 const EARBUDS_AND_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
 
-/// The battery parts a Soundcore model reports: both earbuds, and the case if its state has one
-/// (a case battery this app cannot read yet is still a part, with its reason).
+/// What a Soundcore model is.
+pub(crate) fn class(model: &SoundcoreModel) -> DeviceClass {
+    match model.body {
+        Body::Earbuds => DeviceClass::Earbuds,
+        Body::Headband => DeviceClass::Headphones,
+    }
+}
+
+/// The battery parts a Soundcore model reports: headphones are one part; earbuds are two, and the
+/// case if the state has one (a case battery this app cannot read yet is still a part, with its
+/// reason).
 pub(crate) fn parts(model: &SoundcoreModel) -> &'static [Part] {
-    if model.layout.case_battery.is_some() || model.unported(Feature::CaseBattery).is_some() {
+    if model.body == Body::Headband {
+        &HEADPHONES
+    } else if model.layout.case_battery.is_some() || model.unported(Feature::CaseBattery).is_some()
+    {
         &EARBUDS_AND_CASE
     } else {
         &EARBUDS

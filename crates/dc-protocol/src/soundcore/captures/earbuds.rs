@@ -157,7 +157,7 @@ fn the_p30i_state() {
     let model = earbuds(0xb_3959);
     let s = state(model, A3959);
     assert_eq!(s.earbud_link, Some((1, 1)));
-    assert_eq!((s.left, s.right, s.case), (5, 6, None));
+    assert_eq!((s.left, s.right, s.case), (5, Some(6), None));
     assert_eq!((model.battery_max, s.left_charging), (10, Some(0xff)));
     assert_eq!(s.firmware_left.as_deref(), Ok("01.64"));
     assert_eq!(s.firmware_right.as_deref(), Ok("01.64"));
@@ -225,7 +225,7 @@ fn the_liberty_5_state() {
     let model = earbuds(0xb_3957);
     let s = state(model, A3957);
     assert_eq!(s.earbud_link, Some((0, 1)));
-    assert_eq!((s.left, s.right, s.case), (8, 8, Some(2)));
+    assert_eq!((s.left, s.right, s.case), (8, Some(8), Some(2)));
     assert_eq!((model.battery_max, model.case_battery_max), (10, 10));
     assert_eq!(model.battery_offset, 1);
     assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
@@ -254,7 +254,7 @@ fn the_sport_x20_state() {
     let model = earbuds(0xb_3968);
     let s = state(model, A3968);
     assert_eq!(s.earbud_link, Some((0, 1)));
-    assert_eq!((s.left, s.right, s.case), (5, 5, Some(2)));
+    assert_eq!((s.left, s.right, s.case), (5, Some(5), Some(2)));
     assert_eq!((model.battery_max, model.case_battery_max), (5, 5));
     assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
     assert_eq!(s.firmware_left.as_deref(), Ok("01.65"));
@@ -295,7 +295,7 @@ fn the_aeroclip_states() {
     let model = earbuds(0xb_3388);
     let s = state(model, A3388);
     assert_eq!(s.earbud_link, Some((0, 1)));
-    assert_eq!((s.left, s.right, s.case), (9, 9, Some(5)));
+    assert_eq!((s.left, s.right, s.case), (9, Some(9), Some(5)));
     assert_eq!((model.battery_offset, model.battery_max), (1, 10));
     assert_eq!((s.left_charging, s.right_charging), (None, None));
     assert_eq!(s.firmware_left.as_deref(), Ok("01.49"));
@@ -305,7 +305,7 @@ fn the_aeroclip_states() {
     assert_eq!((s.cycle, s.auto_power_off, s.ldac), (None, None, None));
     let out = state(model, A3388_OUT);
     assert_eq!(out.earbud_link, Some((1, 1)));
-    assert_eq!((out.left, out.right, out.case), (7, 7, Some(0xff)));
+    assert_eq!((out.left, out.right, out.case), (7, Some(7), Some(0xff)));
     assert_eq!(model.layout.case_battery_none, Some(0xff));
 }
 
@@ -318,7 +318,7 @@ fn the_liberty_2_pro_state() {
     let model = earbuds(0xb_3909);
     let s = state(model, A3909);
     assert_eq!(s.earbud_link, Some((1, 0)));
-    assert_eq!((s.left, s.right, s.case), (0xff, 5, None));
+    assert_eq!((s.left, s.right, s.case), (0xff, Some(5), None));
     assert_eq!((model.battery_offset, model.battery_max), (0, 5));
     assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
     assert_eq!(

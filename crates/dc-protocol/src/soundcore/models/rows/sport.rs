@@ -3,8 +3,8 @@
 //! The Sport series.
 
 use super::{
-    EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SOUND_MODES, age_and_hear_id, blank,
-    flag,
+    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SOUND_MODES, age_and_hear_id,
+    blank, flag,
 };
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -18,6 +18,7 @@ pub(in super::super) const SPORT_X20: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore Sport X20",
     series: Series::A,
     code: [0x39, 0x68],
+    body: Body::Earbuds,
     battery_offset: 0,
     battery_max: 5,
     case_battery_max: 5,

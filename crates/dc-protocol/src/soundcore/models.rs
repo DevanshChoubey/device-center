@@ -80,6 +80,16 @@ impl Series {
     }
 }
 
+/// What the model is, which says what its state has: earbuds have two batteries, two firmware
+/// versions and maybe a case, headphones have one battery and one firmware version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Body {
+    /// Two earbuds.
+    Earbuds,
+    /// Headphones, on or over the ears.
+    Headband,
+}
+
 /// The key of a row of [`SOUNDCORE_MODELS`]. It names a row and nothing else: every behaviour is
 /// data in the row, so no code matches on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -215,15 +225,18 @@ const fn button(press: Press, side: Side) -> Button {
 pub struct StateLayout {
     /// The exact body length the offsets are valid for (`stateBodyLength`).
     pub body_len: usize,
+    /// Other lengths a real device was seen to send with the same offsets: another firmware adds
+    /// bytes at the end. Each is the length of a committed capture.
+    pub other_lens: &'static [usize],
     /// A byte that must have this value for the offsets to hold, for a model whose state says itself
     /// how it is arranged. A state with another value is not read.
     pub marker: Option<(usize, u8)>,
     /// The link bytes: the host earbud (0 left, 1 right), then whether the other earbud is connected
     /// to it. `None` for a model whose row does not read them yet.
     pub earbud_link: Option<usize>,
-    /// Left and right battery levels (`batteryOffset`).
+    /// Left and right battery levels (`batteryOffset`); the one level of headphones.
     pub battery: usize,
-    /// Left and right charging bytes. `None` for a model whose state has none.
+    /// Left and right charging bytes; the one byte of headphones. `None` for a model whose state has none.
     pub charging: Option<usize>,
     /// The case battery level (`caseBatteryOffset`).
     pub case_battery: Option<usize>,
@@ -231,7 +244,8 @@ pub struct StateLayout {
     pub case_battery_none: Option<u8>,
     /// The 7-byte sound modes block of the Liberty 4 NC (`soundModesOffset`).
     pub sound_modes: Option<usize>,
-    /// Left firmware string, offset and length (`firmware.version`). `None` for a model that gives its
+    /// Left firmware string, offset and length (`firmware.version`); the one version of headphones.
+    /// `None` for a model that gives its
     /// firmware in another reply.
     pub firmware_left: Option<(usize, usize)>,
     /// Right firmware string, offset and length (`firmware.version2`).
@@ -303,6 +317,8 @@ pub struct SoundcoreModel {
     pub series: Series,
     /// The digits of the model code as two bytes (`modelCode`, `3947` is `[0x39, 0x47]`).
     pub code: [u8; 2],
+    /// Earbuds or headphones.
+    pub body: Body,
     /// What a battery level of 0 stands for, in steps: 0, or 1 on a model whose lowest level is one
     /// step and not empty. It is added to every level of the earbuds and the case.
     pub battery_offset: u8,
@@ -410,6 +426,7 @@ const PERSONAL: &[PersonalRange] = &[
 
 const LAYOUT: StateLayout = StateLayout {
     body_len: 159,
+    other_lens: &[],
     marker: None,
     earbud_link: None,
     battery: 2,
@@ -500,6 +517,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 26] = [
         upstream_name: "Soundcore Liberty 4 NC",
         series: Series::A,
         code: [0x39, 0x47],
+        body: Body::Earbuds,
         battery_offset: 0,
         battery_max: 5,
         case_battery_max: 5,
@@ -521,6 +539,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 26] = [
         upstream_name: "Soundcore Liberty 5 Pro",
         series: Series::A,
         code: [0x39, 0x56],
+        body: Body::Earbuds,
         battery_offset: 0,
         battery_max: 5,
         case_battery_max: 5,

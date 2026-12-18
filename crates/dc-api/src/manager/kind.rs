@@ -486,8 +486,12 @@ fn soundcore_listed(
     model: &SoundcoreModel,
     link: LinkState,
 ) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    let mut s = DeviceSnapshot::not_connected(
+        id,
+        name,
+        Some(model.name),
+        Some(crate::soundcore::class(model)),
+    );
     s.brand = Some(Brand::Soundcore);
     soundcore_unreadable(&mut s, model, &ReadError::NotConnected);
     s.settings = if nothing_sent(model).is_some() {

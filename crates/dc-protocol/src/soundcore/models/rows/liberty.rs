@@ -3,7 +3,7 @@
 //! The Liberty series.
 
 use super::{
-    EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG,
+    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG,
     SOUND_MODES, age_and_hear_id, blank, flag, recognised,
 };
 use crate::soundcore::models::{
@@ -18,6 +18,7 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore Liberty 3 Pro",
     series: Series::A,
     code: [0x39, 0x52],
+    body: Body::Earbuds,
     battery_offset: 0,
     battery_max: 5,
     case_battery_max: 5,
@@ -62,6 +63,7 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore Liberty 4",
     series: Series::A,
     code: [0x39, 0x53],
+    body: Body::Earbuds,
     battery_offset: 0,
     // not used while the scale is not known
     battery_max: 5,
@@ -129,6 +131,7 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore Liberty 5",
     series: Series::A,
     code: [0x39, 0x57],
+    body: Body::Earbuds,
     battery_offset: 1,
     battery_max: 10,
     case_battery_max: 10,
@@ -183,6 +186,7 @@ pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore Liberty 2 Pro",
     series: Series::A,
     code: [0x39, 0x09],
+    body: Body::Earbuds,
     battery_offset: 0,
     battery_max: 5,
     // not used: the layout has no case battery

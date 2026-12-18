@@ -3,8 +3,8 @@
 //! The P series, with the A and R models that share its code or its protocol.
 
 use super::{
-    EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, SOUND_MODES, age_and_hear_id,
-    blank, flag, recognised,
+    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, SOUND_MODES,
+    age_and_hear_id, blank, flag, recognised,
 };
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -17,6 +17,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore P40i",
     series: Series::A,
     code: [0x39, 0x55],
+    body: Body::Earbuds,
     battery_offset: 0,
     battery_max: 5,
     case_battery_max: 5,
@@ -57,6 +58,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore P30i / R50i NC",
     series: Series::A,
     code: [0x39, 0x59],
+    body: Body::Earbuds,
     battery_offset: 0,
     battery_max: 10,
     // not used: the layout has no case battery

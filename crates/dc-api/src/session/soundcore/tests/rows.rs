@@ -2,11 +2,11 @@
 
 use dc_core::Freshness;
 use dc_protocol::soundcore::messages::{CycleSet, Message, SoundcoreAutoPowerOff, State, decode};
-use dc_protocol::soundcore::models::{Flag, StateLayout};
+use dc_protocol::soundcore::models::{Body, Flag, StateLayout};
 
 use super::*;
 use crate::session::soundcore::values::apply_state;
-use crate::soundcore::{SoundcoreSetting, parts};
+use crate::soundcore::{SoundcoreSetting, class, parts};
 
 /// The state in `body`, read with `model`.
 fn decoded(model: &SoundcoreModel, body: Vec<u8>) -> State {
@@ -638,5 +638,42 @@ fn another_model_has_one_cycle() {
             Some(3),
             "{connected}"
         );
+    }
+}
+
+// our rule A1: headphones have one battery and one firmware version. The case and the earbud link are absent:
+// not zero, and not "not reported". A charging byte with no known meaning says nothing.
+#[test]
+fn headphones_have_one_part() {
+    let headphones = SoundcoreModel {
+        body: Body::Headband,
+        layout: StateLayout {
+            body_len: 7,
+            earbud_link: None,
+            battery: 0,
+            charging: Some(1),
+            firmware_left: Some((2, 5)),
+            firmware_right: None,
+            ..row([0x39, 0x09]).layout
+        },
+        unported: &[],
+        ..*row([0x39, 0x09])
+    };
+    assert_eq!(parts(&headphones), [Part::Single]);
+    assert_eq!(class(&headphones), dc_core::DeviceClass::Headphones);
+    assert_eq!(class(liberty()), dc_core::DeviceClass::Earbuds);
+    for (byte, charging) in [(0, Some(false)), (1, Some(true)), (0xff, None)] {
+        let s = applied_body(&headphones, vec![3, byte, b'0', b'1', b'.', b'2', b'3']);
+        assert_eq!(
+            s.battery,
+            [dc_core::PartReading {
+                part: Part::Single,
+                reading: Reading::Value {
+                    value: battery(60, charging),
+                    freshness: snapshot_at(1)
+                }
+            }]
+        );
+        assert_eq!(s.firmware.value().map(String::as_str), Some("01.23"));
     }
 }

@@ -2,7 +2,7 @@
 
 //! The open earbuds: the `AeroClip` and the C and V series.
 
-use super::{EQUALIZER, GESTURES, HEAD, Personal, blank, flag, recognised};
+use super::{Body, EQUALIZER, GESTURES, HEAD, Personal, blank, flag, recognised};
 use crate::soundcore::models::{
     Button, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
     button,
@@ -23,6 +23,7 @@ pub(in super::super) const AEROCLIP: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore AeroClip",
     series: Series::A,
     code: [0x33, 0x88],
+    body: Body::Earbuds,
     battery_offset: 1,
     battery_max: 10,
     case_battery_max: 10,

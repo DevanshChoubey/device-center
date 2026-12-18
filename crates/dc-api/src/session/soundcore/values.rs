@@ -20,7 +20,7 @@ use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, RefreshRate, SoundModes, SoundcoreHost, State,
     VolumeLimit,
 };
-use dc_protocol::soundcore::models::{Feature, Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{Body, Feature, Flag, SoundcoreModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
@@ -230,7 +230,8 @@ fn plain_switch(raw: u8, what: &'static str, freshness: Freshness) -> Reading<bo
     }
 }
 
-/// The battery of each part the model has: an earbud that is not there, and a level with no known
+/// The battery of each part the model has (headphones have their one level where earbuds have the
+/// left one): an earbud that is not there, and a level with no known
 /// scale, say so.
 fn batteries(
     model: &SoundcoreModel,
@@ -255,10 +256,16 @@ fn batteries(
             EarbudPresence::Unknown { what, raw } => invalid(what, raw),
         },
     };
-    let mut parts = vec![
-        earbud(Part::Left, left, state.left, state.left_charging),
-        earbud(Part::Right, right, state.right, state.right_charging),
-    ];
+    let first = match model.body {
+        Body::Earbuds => Part::Left,
+        Body::Headband => Part::Single,
+    };
+    let mut parts = vec![earbud(first, left, state.left, state.left_charging)];
+    parts.extend(
+        state
+            .right
+            .map(|level| earbud(Part::Right, right, level, state.right_charging)),
+    );
     let case = match state.case {
         Some(case) if model.layout.case_battery_none == Some(case) => {
             Some(Reading::Error(ReadError::NotReported))
@@ -429,8 +436,13 @@ impl Visitor for Invalid {
 
 /// A state whose layout is not ported: nothing in it can be read.
 pub(super) fn apply_layout_not_ported(s: &mut DeviceSnapshot, model: &SoundcoreModel, len: usize) {
-    let expected = model.layout.body_len;
-    let reason = if len == expected {
+    let layout = &model.layout;
+    let expected = std::iter::once(&layout.body_len)
+        .chain(layout.other_lens)
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let reason = if len == layout.body_len || layout.other_lens.contains(&len) {
         format!("this firmware's status layout is not ported (arranged differently, {len} bytes)")
     } else {
         format!("this firmware's status layout is not ported ({len} bytes, expected {expected})")

@@ -35,8 +35,8 @@ pub(super) use space::SPACE_A40;
 pub(super) use sport::SPORT_X20;
 
 use super::{
-    Button, Feature, Flag, FlagSlot, Personal, PersonalRange, Press, Series, Side, SoundcoreModel,
-    SoundcoreModelId, StateLayout, TIMING, Unported, blank, button,
+    Body, Button, Feature, Flag, FlagSlot, Personal, PersonalRange, Press, Series, Side,
+    SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported, blank, button,
 };
 
 const SOUND_MODES: Unported = Unported {
@@ -65,6 +65,7 @@ const fn flag(flag: Flag, offset: usize, command: [u8; 2]) -> FlagSlot {
 /// data is, a recording keeps only the bytes that the row reads.
 const HEAD: StateLayout = StateLayout {
     body_len: 32,
+    other_lens: &[],
     marker: None,
     earbud_link: Some(0),
     battery: 2,
@@ -132,6 +133,7 @@ const fn recognised(
         upstream_name,
         series,
         code,
+        body: Body::Earbuds,
         battery_offset: 0,
         battery_max: 0,
         case_battery_max: 0,

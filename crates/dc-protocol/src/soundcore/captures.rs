@@ -81,7 +81,7 @@ fn states_decode() {
     assert_eq!(states.len(), 4);
     let first = states.first().unwrap();
     let last = states.last().unwrap();
-    assert_eq!((first.left, first.right, first.case), (5, 5, Some(5)));
+    assert_eq!((first.left, first.right, first.case), (5, Some(5), Some(5)));
     assert_eq!(first.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(first.firmware_right.as_deref(), Ok("08.61"));
     assert_eq!(first.sound_modes.unwrap().ambient, AmbientMode::Normal);

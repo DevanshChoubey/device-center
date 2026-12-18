@@ -19,7 +19,7 @@ use thiserror::Error;
 use super::eq::{EQ_BLOCK_LENGTH, EqBlock, EqError, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
-use super::models::{Button, Flag, SoundcoreModel};
+use super::models::{Body, Button, Flag, SoundcoreModel};
 
 mod values;
 
@@ -100,17 +100,17 @@ pub struct State {
     /// The link bytes, raw: the host earbud, then whether the other one is connected. See
     /// [`State::earbuds`].
     pub earbud_link: Option<(u8, u8)>,
-    /// Left battery level, raw (0 to the model's maximum).
+    /// Left battery level, raw (0 to the model's maximum); the one level of headphones.
     pub left: u8,
-    /// Right battery level, raw.
-    pub right: u8,
+    /// Right battery level, raw. `None` for headphones.
+    pub right: Option<u8>,
     /// Case battery level, raw.
     pub case: Option<u8>,
-    /// Left charging byte, raw (`1` is charging). `None` when the state has none.
+    /// Left charging byte, raw (`1` is charging); the one byte of headphones. `None` when the state has none.
     pub left_charging: Option<u8>,
-    /// Right charging byte, raw.
+    /// Right charging byte, raw. `None` for headphones too.
     pub right_charging: Option<u8>,
-    /// Left firmware version; [`FieldError::Empty`] when the state has none.
+    /// Left firmware version, or the one of headphones; [`FieldError::Empty`] when the state has none.
     pub firmware_left: Result<String, FieldError>,
     /// Right firmware version.
     pub firmware_right: Result<String, FieldError>,
@@ -276,6 +276,10 @@ fn decode_gestures(
 
 fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageError> {
     let l = &model.layout;
+    let second = |offset: usize| match model.body {
+        Body::Earbuds => Some(offset.saturating_add(1)),
+        Body::Headband => None,
+    };
     let at = |offset: usize| byte_at(body, offset, cmd::STATE);
     let opt = |offset: Option<usize>| offset.map(at).transpose();
     let too_short = MessageError::TooShort {
@@ -331,10 +335,10 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
     Ok(State {
         earbud_link,
         left: at(l.battery)?,
-        right: at(l.battery.saturating_add(1))?,
+        right: opt(second(l.battery))?,
         case: opt(l.case_battery)?,
         left_charging: opt(l.charging)?,
-        right_charging: opt(l.charging.map(|offset| offset.saturating_add(1)))?,
+        right_charging: opt(l.charging.and_then(second))?,
         firmware_left: text_field(body, l.firmware_left),
         firmware_right: text_field(body, l.firmware_right),
         dual_enabled: opt(l.dual_enabled)?,

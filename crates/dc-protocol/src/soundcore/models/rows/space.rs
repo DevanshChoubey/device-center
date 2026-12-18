@@ -3,8 +3,8 @@
 //! The Space series.
 
 use super::{
-    EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SOUND_MODES, age_and_hear_id, blank,
-    flag,
+    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SOUND_MODES, age_and_hear_id,
+    blank, flag,
 };
 use crate::soundcore::models::{
     Feature, Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported,
@@ -18,6 +18,7 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     upstream_name: "Soundcore Space A40",
     series: Series::A,
     code: [0x39, 0x36],
+    body: Body::Earbuds,
     battery_offset: 0,
     battery_max: 5,
     // not used while the layout has no case battery

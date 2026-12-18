@@ -1,7 +1,7 @@
 //! Which bytes of a state are personal, as data of each row, and which ones the app reads. The
 //! scrubber (`soundcore/scrub.rs`) is the only user.
 
-use super::{SoundcoreModel, StateLayout};
+use super::{Body, SoundcoreModel, StateLayout};
 use crate::soundcore::eq::EQ_BLOCK_LENGTH;
 use crate::soundcore::messages::SOUND_MODES_LENGTH;
 
@@ -34,7 +34,7 @@ impl StateLayout {
     /// Whether `body` is a state this layout describes.
     #[must_use]
     pub fn covers(&self, body: &[u8]) -> bool {
-        body.len() == self.body_len
+        (body.len() == self.body_len || self.other_lens.contains(&body.len()))
             && self
                 .marker
                 .is_none_or(|(offset, value)| body.get(offset) == Some(&value))
@@ -46,12 +46,16 @@ impl SoundcoreModel {
     #[must_use]
     pub fn reads(&self, offset: usize) -> bool {
         let l = &self.layout;
+        let batteries = match self.body {
+            Body::Earbuds => 2,
+            Body::Headband => 1,
+        };
         let buttons = self.button_order.len().saturating_mul(2);
         let fields = [
             l.marker.map(|(at, _)| (at, 1)),
             l.earbud_link.map(|at| (at, 2)),
-            Some((l.battery, 2)),
-            l.charging.map(|at| (at, 2)),
+            Some((l.battery, batteries)),
+            l.charging.map(|at| (at, batteries)),
             l.case_battery.map(|at| (at, 1)),
             l.sound_modes.map(|at| (at, SOUND_MODES_LENGTH)),
             l.firmware_left,
