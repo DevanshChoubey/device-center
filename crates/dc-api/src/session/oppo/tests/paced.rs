@@ -21,6 +21,7 @@ use super::*;
 use crate::oppo::{CUSTOM_EQ_CAPS_NOT_READ, HOSTS_CAPS_NOT_READ, OppoSetting};
 
 mod gates;
+mod recording;
 
 /// The Buds 4 bitmap (bit 56, the batch, set).
 const BITMAP_BATCH: [u8; 9] = [0x00, 0xFF, 0x77, 0x5A, 0xEA, 0x67, 0x0E, 0x20, 0x07];
@@ -208,8 +209,13 @@ fn after(start: Instant, ms: u64) -> Instant {
     start.checked_add(Duration::from_millis(ms)).unwrap()
 }
 
+/// A frame on the link: time, direction (0 out, 1 in), bytes.
+type WireLine = (u64, u8, Vec<u8>);
+
 struct Paced {
     writes: Arc<Mutex<Vec<Written>>>,
+    /// Every frame on the link, in the order a recording has them.
+    wire: Arc<Mutex<Vec<WireLine>>>,
     state: watch::Receiver<DeviceSnapshot>,
     commands: mpsc::Sender<SessionCommand>,
     start: Instant,
@@ -223,23 +229,31 @@ fn paced(buds: Buds, name: &str, earlier: Option<DeviceSnapshot>) -> Paced {
     let start = Instant::now();
     let writes = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&writes);
+    let wire = Arc::new(Mutex::new(Vec::new()));
     let mut device = buds;
     for (at, bytes) in device.pushes.clone() {
         let to_host = to_host.clone();
+        let wire = Arc::clone(&wire);
         tokio::spawn(async move {
             sleep_until(after(start, at)).await;
+            wire.lock().unwrap().push((at, 1, bytes.clone()));
             let _ = to_host.send(bytes).await;
         });
     }
+    let tap = Arc::clone(&wire);
     tokio::spawn(async move {
         while let Some(bytes) = from_host.recv().await {
             let at = u64::try_from(start.elapsed().as_millis()).unwrap();
+            tap.lock().unwrap().push((at, 0, bytes.clone()));
             let w = parse_written(at, &bytes);
             recorded.lock().unwrap().push(w.clone());
             for (delay, frame) in device.respond(&w) {
                 let to_host = to_host.clone();
+                let tap = Arc::clone(&tap);
                 tokio::spawn(async move {
-                    sleep_until(after(start, at.saturating_add(delay))).await;
+                    let due = at.saturating_add(delay);
+                    sleep_until(after(start, due)).await;
+                    tap.lock().unwrap().push((due, 1, frame.clone()));
                     let _ = to_host.send(frame).await;
                 });
             }
@@ -263,6 +277,7 @@ fn paced(buds: Buds, name: &str, earlier: Option<DeviceSnapshot>) -> Paced {
     let task = tokio::spawn(run_oppo(Link { rx, tx }, clock, state_tx, commands_rx));
     Paced {
         writes,
+        wire,
         state,
         commands,
         start,

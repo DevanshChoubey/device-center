@@ -412,12 +412,250 @@ fn every_command_we_send_and_every_set_acknowledgement_replays_as_it_was() {
     let commands = crate::oppo::guard::SENT
         .iter()
         .map(|s| s.command)
-        .chain(sets);
+        .chain(sets)
+        // the paced init's own requests, the batch among them
+        .chain(crate::oppo::guard::INIT_SENT.iter().map(|s| s.command));
     for command in commands {
         let [low, high] = command.to_le_bytes();
         let frame = [SOF, 0x08, 0x00, 0x00, low, high, 0x01, 0x01, 0x00, 0x05];
         let out = OppoScrubber::new(rules()).push(&frame);
         assert_eq!(out.bytes, frame, "{command:04x}");
         assert_eq!((out.masked, out.unmasked), (0, 0), "{command:04x}");
+    }
+}
+
+/// A frame with a one-byte length: `aa`, `7 + len`, `00 00`, command and length little-endian.
+fn framed(command: u16, seq: u8, payload: &[u8]) -> Vec<u8> {
+    let len = u8::try_from(payload.len()).unwrap();
+    assert!(len < 121, "one-byte length only");
+    let [low, high] = command.to_le_bytes();
+    let mut out = vec![SOF, len.wrapping_add(7), 0, 0, low, high, seq, len, 0];
+    out.extend_from_slice(payload);
+    out
+}
+
+fn scrubbed(command: u16, payload: &[u8]) -> Vec<u8> {
+    let out = OppoScrubber::new(rules()).push(&framed(command, 0x21, payload));
+    assert_eq!(out.unmasked, 0);
+    out.bytes
+}
+
+// The answers the session gives (derived-private: PN-OPPO-400; payloads typed out) hold nothing of
+// the user's but the echo of the diagnostic push, so each replays as it was.
+#[test]
+fn every_answer_we_send_replays_as_it_was() {
+    let cases: [(u16, &[u8]); 10] = [
+        (0x8500, &[0x00, 0xBE, 0x6D, 0xEF, 0x6A]),
+        (0x850C, &[0x00, 0x01, 0x00]),
+        (0x851C, &[0x00, 0x00, 0x00]),
+        (0x851D, &[0x01]),
+        (0x8204, &[0x00, 0xF2]),
+        (0x8204, &[0x00, 0xF4]),
+        (0x8204, &[0x01, 0xF4]),
+        (0x8204, b"\x00\xF4{}"),
+        (0x8601, &[0x01]),
+        (0x8014, &[0x01]),
+    ];
+    for (command, payload) in cases {
+        assert_eq!(
+            scrubbed(command, payload),
+            framed(command, 0x21, payload),
+            "{command:#06x} {payload:02x?}"
+        );
+    }
+    for a in crate::oppo::guard::ANSWERED {
+        assert!(
+            a.command
+                .is_none_or(|c| cases.iter().any(|(command, _)| *command == c)),
+            "{}",
+            a.what
+        );
+    }
+    // not one of our answers: nothing in it is known
+    assert_eq!(
+        scrubbed(0x8601, &[0x01, 0x02]),
+        framed(0x8601, 0x21, &[0x00, 0x00])
+    );
+}
+
+// The connected devices push (`F2`): no source gives its layout, and its name says it may hold
+// addresses and names. The code stays, or a replay would not ask for the answer; the rest is zeros.
+#[test]
+fn the_connected_devices_push_keeps_only_its_code() {
+    assert_eq!(
+        scrubbed(0x0204, b"\xF2\x01\xcc\xbb\xaa\x00\x00\x02Desk Laptop"),
+        framed(0x0204, 0x21, &{
+            let mut p = [0x00; 19];
+            p[0] = 0xF2;
+            p
+        })
+    );
+}
+
+// The diagnostic push (`F4`) is JSON of the earbuds' own making, so it can name anything. Only that
+// it is JSON with a `cmd`, and how long that is, stays.
+#[test]
+fn the_diagnostic_push_and_its_echo_keep_no_text() {
+    let cases: [(&[u8], &[u8]); 6] = [
+        (
+            b"\xF4{\"cmd\":\"log\",\"mac\":\"AA:BB:CC:DD:EE:FF\",\"user\":\"Min\"}",
+            b"\xF4{\"cmd\":\"***\"}",
+        ),
+        // an escaped quote is two characters of the echo
+        (b"\xF4{\"cmd\":\"a\\\"b\"}", b"\xF4{\"cmd\":\"****\"}"),
+        (b"\xF4{\"cmd\":\"\"}", b"\xF4{\"cmd\":\"\"}"),
+        (b"\xF4{\"user\":\"Min\"}", b"\xF4{}"),
+        (b"\xF4Min's", b"\xF4\x00\x00\x00\x00\x00"),
+        (b"\xF4", b"\xF4"),
+    ];
+    for (push, kept) in cases {
+        assert_eq!(scrubbed(0x0204, push), framed(0x0204, 0x21, kept));
+    }
+    assert_eq!(
+        scrubbed(0x8204, b"\x00\xF4{\"cmd\":\"Min\"}"),
+        framed(0x8204, 0x21, b"\x00\xF4{\"cmd\":\"***\"}")
+    );
+}
+
+// What makes a recording replay: the answer to the masked request is the masked answer, for every
+// kind of request.
+#[test]
+fn the_answer_to_a_masked_request_is_the_masked_answer() {
+    let requests: [(u16, &[u8]); 13] = [
+        (0x0500, &[0xAC, 0x01, 0x00, 0x00]),
+        (0x050C, &[0x07]),
+        (0x051C, &[]),
+        (0x051D, &[0x02]),
+        (0x0204, &[0xF2, 0x01, 0x02]),
+        (0x0204, b"\xF4{\"cmd\":\"log\",\"n\":[1,2]}"),
+        (0x0204, b"\xF4{\"cmd\":\"a\\\"\\\\b\"}"),
+        // the dual connection list: decoded, never answered
+        (0x0204, &[0x06, 0x00]),
+        (0x0204, &[0xF3, 0x00]),
+        (0x0204, b"\xF4{\"a\":1}"),
+        (0x0204, b"\xF4{cmd"),
+        (0x0204, &[0xF4]),
+        (0x0601, &[0x09]),
+    ];
+    let answer_to = |bytes: &[u8]| {
+        let frame = decode_frame(bytes).unwrap();
+        crate::oppo::answer::answer(&frame, Some(1)).map(|a| a.encode().unwrap())
+    };
+    for (command, payload) in requests {
+        let request = framed(command, 0x21, payload);
+        let expected = answer_to(&request).map(|a| OppoScrubber::new(rules()).push(&a).bytes);
+        assert_eq!(
+            answer_to(&scrubbed(command, payload)),
+            expected,
+            "{command:#06x} {payload:02x?}"
+        );
+    }
+    // the diagnostic codes do get an answer, so the loop above compares more than `None`
+    assert!(answer_to(&scrubbed(0x0204, &[0xF2])).is_some());
+}
+
+// The paced init's event codes: numbers only (derived-private: PN-OPPO-411).
+#[test]
+fn the_offered_event_codes_replay_as_they_were() {
+    for (command, payload) in [
+        (0x8200, &[0x00, 0x03, 0x01, 0x02, 0xF2][..]),
+        (0x8201, &[0x00]),
+        (0x8205, &[0x00]),
+    ] {
+        assert_eq!(scrubbed(command, payload), framed(command, 0x21, payload));
+    }
+}
+
+/// One answer of a batch: command and length little-endian, then the reply's payload.
+fn answer_item(command: u16, payload: &[u8]) -> Vec<u8> {
+    let mut out = command.to_le_bytes().to_vec();
+    out.extend_from_slice(&u16::try_from(payload.len()).unwrap().to_le_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+fn batch(count: u8, items: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = vec![0x00, count];
+    out.extend(items.concat());
+    out
+}
+
+// A batch reply (0x812F, derived-private: PN-OPPO-412) is the replies it carries: each is masked as
+// it is alone, and its length follows the version that is cut short.
+#[test]
+fn each_answer_of_a_batch_is_masked_as_it_is_alone() {
+    // `VERSION`, `HOSTS` (one device) and `CUSTOM_EQ_LIST` above, and a battery reply
+    let version = b"\x00\x00BT,1.2.3.4\x00\x00";
+    let hosts = b"\x00\x01\x21\x00\x00\x00\x00\x02\x0e\x02\x05\x0bDesk Laptop";
+    let custom = b"\x00\x01\x01\xfa\x06\x04\x03Min\x01\x3e\x00\x02";
+    let battery = [0x00, 0x01, 0x01, 0x48];
+    let given = batch(
+        5,
+        &[
+            answer_item(0x0106, &battery),
+            answer_item(0x0105, version),
+            answer_item(0x0122, custom),
+            answer_item(0x0112, hosts),
+            // a command we do not read
+            answer_item(0x0130, &[0x00, 0x05]),
+        ],
+    );
+    let kept = batch(
+        5,
+        &[
+            answer_item(0x0106, &battery),
+            answer_item(0x0105, b"\x00\x001.2.3.4"),
+            answer_item(0x0122, b"\x00\x01\x01\xfa\x06\x04\x03***\x01\x3e\x00\x02"),
+            answer_item(
+                0x0112,
+                b"\x00\x01\x01\x00\x00\x00\x00\x02\x0e\x02\x05\x0b***********",
+            ),
+            answer_item(0x0130, &[0x00, 0x00]),
+        ],
+    );
+    assert_eq!(scrubbed(0x812F, &given), framed(0x812F, 0x21, &kept));
+}
+
+// What a batch holds outside the answers it counts is not known: zeros. The frame still reads as the
+// same answers.
+#[test]
+fn a_broken_batch_keeps_nothing_unknown() {
+    let battery = answer_item(0x0106, &[0x00, 0x01, 0x01, 0x48]);
+    let cases: [(Vec<u8>, Vec<u8>); 5] = [
+        // bytes after the last counted answer
+        (
+            [batch(1, std::slice::from_ref(&battery)), b"Min".to_vec()].concat(),
+            [batch(1, std::slice::from_ref(&battery)), vec![0; 3]].concat(),
+        ),
+        // an answer that runs past the end keeps its command and length
+        (
+            [
+                batch(2, std::slice::from_ref(&battery)),
+                b"\x22\x01\x40\x00Min".to_vec(),
+            ]
+            .concat(),
+            [
+                batch(2, std::slice::from_ref(&battery)),
+                b"\x22\x01\x40\x00\x00\x00\x00".to_vec(),
+            ]
+            .concat(),
+        ),
+        // a batch in a batch
+        (
+            batch(1, &[answer_item(0x012F, b"\x00\x01Min")]),
+            batch(1, &[answer_item(0x012F, &[0; 5])]),
+        ),
+        // another status
+        (b"\x01\x01Min".to_vec(), vec![0x01, 0, 0, 0, 0]),
+        (vec![0x00], vec![0x00]),
+    ];
+    for (given, kept) in cases {
+        let before = decode_frame(&framed(0x812F, 0x21, &given)).unwrap();
+        let out = scrubbed(0x812F, &given);
+        assert_eq!(out, framed(0x812F, 0x21, &kept));
+        assert_eq!(
+            crate::oppo::init::unbatch(&decode_frame(&out).unwrap()).len(),
+            crate::oppo::init::unbatch(&before).len()
+        );
     }
 }

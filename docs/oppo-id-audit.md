@@ -258,6 +258,10 @@ to 5 s after connecting when no answer comes). hakimifr's notes, from a Buds Air
 firmwares drop the connection. In the log of BudsLink issue 112, Buds Air 7 Pro (1.1.0.85) got no answer on four
 connections and still answered reads: one lasted six minutes, and BudsLink's own window closed the three that ended.
 
+In a recording (`dcx record`, `oppo/scrub.rs`) every answer stays, so a replay is true. The `F2` push keeps only its code.
+The `F4` text is the earbuds' own JSON and can name anything, so only a `cmd` of `*` as long as the one echoed stays, the
+same in the push and in its answer. The time answer is the clock's: it replays true only on the clock of the recording.
+
 The push `0204` with event code `06` (the dual connection device list, section "Dual connection") is not a request: it
 is decoded and gets no answer (PN-OPPO-401). `F2` is answered and not decoded: no source gives its layout.
 

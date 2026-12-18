@@ -366,6 +366,11 @@ pub fn encode_answer(command: u16, seq: u8, payload: &[u8]) -> Result<Vec<u8>, R
     frame::assemble(command, seq, payload).map_err(|_| Refusal::Payload(command))
 }
 
+/// Whether this is an answer [`encode_answer`] lets out: the recording keeps exactly those.
+pub(super) fn is_answer(command: u16, payload: &[u8]) -> bool {
+    check_answer(command, payload).is_ok()
+}
+
 fn check_answer(command: u16, payload: &[u8]) -> Result<(), Refusal> {
     let request = command & 0x7FFF;
     if let Some(never) = NEVER_SENT
