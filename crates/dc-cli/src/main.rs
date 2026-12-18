@@ -742,7 +742,7 @@ mod tests {
     }
 
     // An OPPO-family change has no gate of its own here: `setting` passes it on as given, and the
-    // session's refusal of a model no owner has confirmed (the reason as `dc_protocol`'s
+    // session's refusal of a model no owner has confirmed (the reason as the protocol crate's
     // `guard::NOT_CONFIRMED` words it) reaches the user whole, before any byte is sent.
     #[test]
     fn an_unconfirmed_oppo_model_refuses_as_not_confirmed() {
