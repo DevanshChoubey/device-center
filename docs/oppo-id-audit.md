@@ -235,7 +235,7 @@ queries and resets the link) and PN-OPPO-403 (the `F4` rules).
 
 | From the earbuds | Answer | Second source |
 | :--- | :--- | :--- |
-| `0500` time | `00`, then the Unix time in seconds, u32 LE (also PN-OPPO-246); no answer when the clock does not fit 4 bytes | hakimifr/realme-buds `tests/test_real_capture.py` L20 (`b8122f9`): the answer captured from a Buds Air 7 Pro on 2026-11-07 (below) |
+| `0500` time | `00`, then the Unix time in seconds, u32 LE (also PN-OPPO-246); no answer when the clock does not fit 4 bytes | One source (its capture, below, is not a second one) |
 | `050C` app list | `00 01 00` | One source |
 | `051C` app capabilities | `00 00 00` | One source |
 | `051D` phone spatial mode | `01` | One source |
@@ -247,11 +247,11 @@ queries and resets the link) and PN-OPPO-403 (the `F4` rules).
 anyway and is marked so here and in `ANSWERED` (rule H2 relaxed for answers only: a command we start still needs a
 second source). hakimifr/realme-buds (`b8122f9`, `realmebuds/protocol.py` :250-283) gives the same ids and payloads (its
 `F4` answer differs: `01 F4` when empty or when there is no `cmd`), but its `NOTICE.md` names the same source as its
-protocol knowledge, so its table does not count as a second one. Its capture does, for the time: it is what went over
-the air. `--trace status` on 2026-11-07 shows the request `AA 0B 00 00 00 05 1B 04 00 AC 01 00 00` and the answer
-`AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`, whose time is that day. That the earbuds take the answer is not
-separately captured: the session shows only that it was sent. No other client in the second-source set answers these
-requests, and BudsLink answers none.
+protocol knowledge, so it does not count as a second one. Neither does its capture of the time answer
+(`tests/test_real_capture.py` L17-20, `--trace status` on 2026-11-07, a Buds Air 7 Pro): the request
+`AA 0B 00 00 00 05 1B 04 00 AC 01 00 00` is the earbuds' own, but the answer `AA 0C 00 00 00 85 1B 05 00 00 BE 6D EF 6A`
+was sent by that client, from the same table. It shows the bytes on the air, not that the earbuds take them. No other
+client in the second-source set answers these requests, and BudsLink answers none.
 
 The model seen to drop the connection without the time answer is the Nord Buds 3 Pro (PN-OPPO-21: it resets the link 3
 to 5 s after connecting when no answer comes). hakimifr's notes, from a Buds Air 7 Pro, say it must be answered or some

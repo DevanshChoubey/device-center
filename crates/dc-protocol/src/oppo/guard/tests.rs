@@ -1469,8 +1469,7 @@ fn find_needs_bit_5_and_goes_out_as_one_byte() {
     }
 }
 
-// The answers to the earbuds' own requests: their own path and list, one source each but the time,
-// whose second source is the captured answer.
+// The answers to the earbuds' own requests: their own path and list, one source each.
 #[test]
 fn answers_have_their_own_list_and_say_one_source() {
     let listed: Vec<Option<u16>> = ANSWERED.iter().map(|a| a.command).collect();
@@ -1487,15 +1486,8 @@ fn answers_have_their_own_list_and_say_one_source() {
     );
     for a in ANSWERED {
         assert!(a.source.starts_with("derived-private: PN-OPPO-"));
+        assert!(a.second.is_none(), "{}", a.what);
         assert_ne!(a.what, "");
-        if a.command == Some(0x8500) {
-            let Some(second @ Source::Command { url, .. }) = a.second else {
-                panic!("the time answer has its captured second source");
-            };
-            assert!(second.agrees_id(0x8500) && url.contains("test_real_capture.py#L20"));
-        } else {
-            assert!(a.second.is_none(), "{}", a.what);
-        }
     }
     // none of them is a request this app sends
     for a in ANSWERED.iter().filter_map(|a| a.command) {

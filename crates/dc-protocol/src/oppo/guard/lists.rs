@@ -1,8 +1,7 @@
 // derived-upstream (the BudsLink names): opoBudsConfig.js `Cmd` :19-101 and `FeatureId` :118-129, commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources are derived-doc: utkarshhxd/realme-buds-control
 // buds/protocol.py at e095201 and Omega-Destroyer/PairFree docs/oneplus/PROTOCOL.md and
-// data/oneplus/commands.json at 46e760b, and hakimifr/realme-buds tests/test_real_capture.py at
-// b8122f9 (a captured answer to the time request), Omega-Destroyer/PairFree
+// data/oneplus/commands.json at 46e760b, Omega-Destroyer/PairFree
 // docs/oneplus/CATALOG_MAPPING.md at 46e760b (the gesture function bytes), and OP22007/Sony-Sound-Studio
 // src-tauri/src/oneplus_models.json at c089ec8 (`BY_LINK` game mode ids), read 2026-12-17 (facts
 // only). The denylist is
@@ -384,23 +383,14 @@ const fn answered(command: Option<u16>, what: &'static str) -> Answered {
     }
 }
 
-/// Every answer we give to a request of the earbuds (`super::super::answer`). One source each but the
-/// time: the clients in our second-source set that answer the others take the table from the same
-/// source (`docs/oppo-id-audit.md`).
+/// Every answer we give to a request of the earbuds (`super::super::answer`). One source each: the
+/// clients in our second-source set that answer them take the table from the same source
+/// (`docs/oppo-id-audit.md`).
 pub static ANSWERED: &[Answered] = &[
-    // Also derived-private: PN-OPPO-246 (the answer) and PN-OPPO-21 (why). Second: the answer in a
-    // capture of a Buds Air7 Pro (2026-11-07).
-    Answered {
-        command: Some(0x8500),
-        what: "the time",
-        source: "derived-private: PN-OPPO-400",
-        second: Some(Source::Command {
-            name: "OUR_TIME_ANSWER (captured)",
-            id: 0x8500,
-            url: "https://github.com/hakimifr/realme-buds/blob/b8122f9f32c717f2739778e74b9f0138812c3e71/tests/test_real_capture.py#L20",
-            date: "2026-12-17",
-        }),
-    },
+    // Also derived-private: PN-OPPO-246 (the answer) and PN-OPPO-21 (why). A capture shows it on the
+    // air (hakimifr/realme-buds tests/test_real_capture.py:20), but that client sent it from the same
+    // table, so it is not a second source.
+    answered(Some(0x8500), "the time"),
     answered(
         Some(0x850C),
         "whether the app in front is on a list the earbuds hold",
