@@ -568,3 +568,6 @@ fn event(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod air5_tests;

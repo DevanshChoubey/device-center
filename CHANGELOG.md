@@ -20,6 +20,15 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   app looks for: Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC, Life A2 NC, Life
   Q30 / Q30, Life Tune, Life Q35 and Life Tune Pro. Such a device is listed as one this app does not
   know.
+- OPPO Enco Buds: `dcx` changes its gestures (its owner's newer report names them), on a link whose
+  capabilities list gesture changes. Its low latency and find my earbuds stay unsupported. Not
+  checked on a real device.
+
+### Fixed
+
+- OPPO Enco Air5: an Off or Transparency report of the noise control was read as an invalid value,
+  because the row expected the Buds 4's report bytes. The buds report each mode with the byte it
+  was set with (its owner's test); the row now says so. Not checked on a real device.
 
 ## 0.1.16
 

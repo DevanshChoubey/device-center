@@ -140,13 +140,50 @@ fn air3_pro_row() {
 }
 
 // derived-private: PN-OPPO-62 (`statusQuery` "05 04 0B 11 06 1B 1E 27 28 37"; `gameSoundFx`, so
-// `06` is left out, PN-OPPO-18; `eqPresets` 26/0, 28/1, 29/2, none of ours, PN-OPPO-95).
+// `06` is left out, PN-OPPO-18; `eqPresets` 26/0, 28/1, 29/2, none of ours, PN-OPPO-95). `28` and
+// `37` are asked by the source and read and written on the buds (PN-OPPO-427), but this app has no
+// setting for either, so the row lists none of them.
 #[test]
 fn air5_row() {
     let m = model(AIR5);
-    assert_buds4_style_tree(m);
+    assert_eq!(m.noise.len(), 6);
     assert_eq!(m.eq_presets, []);
     assert_eq!(ids(m), vec![0x04, 0x11, 0x1b]);
+}
+
+// derived-private: PN-OPPO-426 (owner-tested on firmware `116.116.101`): SET and the `0x0204 03 01
+// 01` push use the same one-byte mask: Off `01`, Transparency `04`, Deep `10`, Medium `20`, Light
+// `40`, Smart `80`. The tree is the Buds 4 style tree (PN-OPPO-62), but the reports are not its
+// report children (`08`, `00 01`): those bytes do not come back on these buds.
+#[test]
+fn air5_reports_each_mode_with_the_byte_it_was_set_with() {
+    let m = model(AIR5);
+    assert_eq!(row(m, NoiseMode::Off), (vec![0x01], vec![0x01]));
+    assert_eq!(row(m, NoiseMode::Transparency), (vec![0x04], vec![0x04]));
+    assert_eq!(row(m, level(AncLevel::High)), (vec![0x10], vec![0x10]));
+    assert_eq!(row(m, level(AncLevel::Mid)), (vec![0x20], vec![0x20]));
+    assert_eq!(row(m, level(AncLevel::Low)), (vec![0x40], vec![0x40]));
+    assert_eq!(row(m, level(AncLevel::Auto)), (vec![0x80], vec![0x80]));
+    assert!(m.noise_of(NoiseMode::Adaptive).is_none());
+    assert_eq!(m.mode_of_event(&[0x01]), Some(NoiseMode::Off));
+    assert_eq!(m.mode_of_event(&[0x04]), Some(NoiseMode::Transparency));
+    assert_eq!(m.mode_of_event(&[0x10]), Some(level(AncLevel::High)));
+    assert_eq!(m.mode_of_event(&[0x20]), Some(level(AncLevel::Mid)));
+    assert_eq!(m.mode_of_event(&[0x40]), Some(level(AncLevel::Low)));
+    assert_eq!(m.mode_of_event(&[0x80]), Some(level(AncLevel::Auto)));
+    // The Buds 4's report bytes, and a byte that is no mode, are not read as one.
+    assert_eq!(m.mode_of_event(&[0x08]), None);
+    assert_eq!(m.mode_of_event(&[0x00, 0x01]), None);
+    assert_eq!(m.mode_of_event(&[0x02]), None);
+}
+
+// The Enco Air3 Pro, Air5 Pro, Free3 and X4 keep the Buds 4 style bytes: no owner report says
+// otherwise (PN-OPPO-61, PN-OPPO-63, PN-OPPO-69, PN-OPPO-70).
+#[test]
+fn the_other_buds_4_style_rows_keep_the_buds_4_report_bytes() {
+    for id in [AIR3_PRO, AIR5_PRO, FREE3, X4] {
+        assert_buds4_style_tree(model(id));
+    }
 }
 
 // derived-private: PN-OPPO-63 (`statusQuery` "05 04 0B 11 18 06 1B 1D 27 28 37"; `gameSoundFx`;

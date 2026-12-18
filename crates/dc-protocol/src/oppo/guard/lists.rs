@@ -247,10 +247,11 @@ pub static GESTURE_WRITES: &[u32] = &[
     // PN-OPPO-256).
     0x06_1014, 0x06_E410, 0x06_7814, 0x06_3414, 0x06_3C14, 0x06_4014, 0x06_2414, 0x06_2C14,
     0x06_5014, 0x06_4414, 0x06_5854, 0x06_7014, 0x06_6814,
-    // OPPO: Enco Air2 Pro, Air3i, Air3 Pro, Air5, Air5 Pro, Buds2, Buds2 Pro, Buds3 Pro, Free2,
-    // Free3, X (PN-OPPO-82 to PN-OPPO-86, PN-OPPO-88 to PN-OPPO-92, PN-OPPO-94).
-    0x06_3810, 0x06_7010, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_4810, 0x06_8010, 0x06_A850,
-    0x06_2010, 0x06_6010, 0x06_1410,
+    // OPPO: Enco Air2 Pro, Air3i, Air3 Pro, Air5, Air5 Pro, Buds, Buds2, Buds2 Pro, Buds3 Pro,
+    // Free2, Free3, X (PN-OPPO-82 to PN-OPPO-86, PN-OPPO-425 for the Buds, PN-OPPO-88 to
+    // PN-OPPO-92, PN-OPPO-94).
+    0x06_3810, 0x06_7010, 0x06_5C10, 0x06_D810, 0x06_C410, 0x06_2410, 0x06_4810, 0x06_8010,
+    0x06_A850, 0x06_2010, 0x06_6010, 0x06_1410,
     // realme: Buds Air 3S, Air 5, Air6, Air6 Pro, Air7, Air7 Pro, Air8, Air8 Pro, Clip, T01, T110,
     // T200, T200x, T300, T310, T500, T500 Pro (PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129,
     // PN-OPPO-252, PN-OPPO-253, PN-OPPO-254, PN-OPPO-130, PN-OPPO-131, PN-OPPO-132, PN-OPPO-134 to
@@ -298,9 +299,11 @@ pub static DUAL_WRITES: &[u32] = &[
 ];
 
 /// The confirmed rows whose owner line names find my earbuds, and only those, are rung.
-/// Not the OPPO Enco Buds (its owner says it plays no sound yet, derived-private: PN-OPPO-87), the
-/// realme Buds T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or T200x (not named;
-/// both play no tone, PN-OPPO-420), nor the `OnePlus` Buds 4 (names no feature, PN-OPPO-257). The
+/// Not the OPPO Enco Buds: its owner's older line said it plays no sound (derived-private:
+/// PN-OPPO-87) and the newer line names find my earbuds (PN-OPPO-425), but this app does not ring
+/// that model; left out on purpose, so no tone is sent to it. Not the realme Buds T200 Lite
+/// ("every feature except find my earbuds", PN-OPPO-137) or T200x (not named; both play no tone,
+/// PN-OPPO-420), nor the `OnePlus` Buds 4 (names no feature, PN-OPPO-257). The
 /// bitmap read on the link must also list it (bit 5; [`super::write_off_on_link`]). Start is sent
 /// only after a confirmation (rule A4, `dc_api::DeviceManager::find_earbuds`).
 pub static FIND_WRITES: &[u32] = &[
