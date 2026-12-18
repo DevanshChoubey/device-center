@@ -3,12 +3,12 @@
 // b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0; PairFree, data/soundcore/eq_presets.json, commit
 // 46e760b52cf5f172083491f3366afd7da3ee820b, GPL-3.0.
 
-//! The equalizer of the models that show it and do not carry it back: the preset, the bands, and whether
-//! `HearID` is on.
+//! The equalizer of the models that do not carry it back: the preset, the bands, and whether `HearID` is on; and
+//! the short command that sets it on some of them.
 
 use super::{
-    EDITABLE, EQ_ABSENT, EQ_BANDS, EQ_MIN, EqBlock, EqError, EqPreset, EqState, HearIdKind,
-    PRESET_CUSTOM,
+    Channel, EDITABLE, EQ_ABSENT, EQ_BANDS, EQ_MIN, EqBlock, EqChange, EqError, EqPreset, EqState,
+    HearIdKind, PRESET_CUSTOM, band_byte, drc_channel,
 };
 
 /// Where the `HearID` bytes are, from the start of the equalizer.
@@ -78,6 +78,53 @@ impl EqFormat {
         bass_booster: 2,
     };
 
+    /// The id of a preset on this model; `None` for an unknown one.
+    #[must_use]
+    pub fn id_of(&self, preset: EqPreset) -> Option<u16> {
+        if matches!(preset, EqPreset::Unknown(_)) {
+            return None;
+        }
+        Some(if preset == EqPreset::BassBooster {
+            self.bass_booster
+        } else {
+            preset.id()
+        })
+    }
+
+    /// The body of the short set command (`02 83`) for one channel: the preset, the bands, and the bands after
+    /// compression.
+    #[must_use]
+    pub fn body(id: u16, channel: &Channel) -> Vec<u8> {
+        let mut out = id.to_le_bytes().to_vec();
+        out.extend_from_slice(channel);
+        out.extend_from_slice(&drc_channel(channel));
+        out
+    }
+
+    /// The body of the short set command for a change. The two bands that are not shown are 0 and -12 dB with a
+    /// preset, and 0 with a custom curve, as the vendor's app sends them (`PairFree`
+    /// `data/soundcore/reports/A3004_05.08.txt`, 46e760b).
+    ///
+    /// # Errors
+    /// [`EqError::Unknown`] for an unknown preset, [`EqError::OutOfRange`] for a band outside -6..=6 dB.
+    pub fn set_body(&self, change: EqChange) -> Result<Vec<u8>, EqError> {
+        let flat = band_byte(0);
+        let mut channel = [flat; EQ_BANDS];
+        for (slot, tenths) in channel.iter_mut().zip(change.tenths()?) {
+            *slot = band_byte(tenths);
+        }
+        let id = match change {
+            EqChange::Preset(preset) => {
+                if let Some(last) = channel.last_mut() {
+                    *last = 0;
+                }
+                self.id_of(preset).ok_or(EqError::Unknown)?
+            }
+            EqChange::Custom(_) => PRESET_CUSTOM,
+        };
+        Ok(Self::body(id, &channel))
+    }
+
     /// The bytes read, as offset and length.
     pub(in crate::soundcore) fn read(&self) -> impl Iterator<Item = (usize, usize)> {
         let bands = self.bands.saturating_mul(self.channels);
@@ -140,7 +187,7 @@ impl EqFormat {
 pub enum EqLayout {
     /// The 71-byte block of the Liberty 4 NC, kept whole because a write carries it back.
     Block,
-    /// Shown only.
+    /// Read field by field. A write needs nothing of it.
     Shown(&'static EqFormat),
 }
 

@@ -4,7 +4,6 @@
 use std::fmt;
 
 use super::MessageError;
-use super::buttons::GAMING_MODE;
 use crate::soundcore::models::{Press, Side};
 
 /// The ambient sound mode (`AmbientMode`, `soundcoreConfig.js:49-53`).
@@ -198,7 +197,10 @@ impl GestureAction {
             GestureAction::NoiseControl => Ok(4),
             GestureAction::VoiceAssistant => Ok(5),
             GestureAction::PlayPause => Ok(6),
-            GestureAction::GamingMode => Ok(GAMING_MODE),
+            // one source only, so it is shown and not set
+            GestureAction::GamingMode => Err(MessageError::NotOnModel {
+                what: "gaming mode as a touch control",
+            }),
             GestureAction::NoAction => Ok(ACTION_DISABLED),
             GestureAction::Unknown(raw) => Err(unknown("gesture action", raw)),
         }

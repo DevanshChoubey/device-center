@@ -138,4 +138,4 @@ impl ButtonFormat {
 }
 
 /// The id of gaming mode, on the models that have it as an action.
-pub(super) const GAMING_MODE: u8 = 9;
+const GAMING_MODE: u8 = 9;

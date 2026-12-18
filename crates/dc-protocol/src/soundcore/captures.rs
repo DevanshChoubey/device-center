@@ -14,6 +14,7 @@ mod earbuds;
 mod features;
 mod headphones;
 mod states;
+mod writes;
 
 const CAPTURE: &str = include_str!("captures/liberty_4_nc_08.61.txt");
 

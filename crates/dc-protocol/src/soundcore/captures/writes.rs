@@ -1,0 +1,194 @@
+//! What the vendor's app sent to three models, and that this app builds the same bytes from what the device
+//! reported before.
+
+use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
+use super::super::frame::Frame;
+use super::super::messages::{CycleSet, GestureAction, Request, SoundModes, SoundcoreAutoPowerOff};
+use super::super::models::{Button, Press, Side, SoundcoreModel};
+use super::frames_of;
+use super::states::{model_of, state};
+
+const A3936: &str = include_str!("a3936_06.43.txt");
+const A3959: &str = include_str!("a3959_01.65.txt");
+const A3004: &str = include_str!("a3004_05.08_app.txt");
+
+fn row(suffix: u128) -> &'static SoundcoreModel {
+    model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7b_0000 | suffix).expect("recognised")
+}
+
+/// Every frame of a capture in its order: whether the app sent it, and the frame.
+fn in_order(capture: &str) -> Vec<(bool, Frame)> {
+    capture
+        .lines()
+        .filter(|line| line.starts_with(['>', '<']))
+        .map(|line| {
+            let sent = line.starts_with('>');
+            let dir = if sent { ">" } else { "<" };
+            (sent, frames_of(line, dir).remove(0))
+        })
+        .collect()
+}
+
+fn sent(capture: &str, command: u16) -> Vec<Vec<u8>> {
+    frames_of(capture, ">")
+        .into_iter()
+        .filter(|f| f.command == command)
+        .map(|f| f.body)
+        .collect()
+}
+
+fn built(model: &SoundcoreModel, request: &Request) -> (u16, Vec<u8>) {
+    let frame = request.build(model).unwrap();
+    (frame.command, frame.body)
+}
+
+// observed, second hand: the captures named in the constants. Each write is built as this app does it: the block the device
+// last reported, with the fields that the app changed. The wind noise byte of the Q20i (8d) goes back as 01.
+#[test]
+fn noise_control_writes_are_built_the_same() {
+    for (suffix, capture, count) in [(0x3936, A3936, 7), (0x3959, A3959, 25), (0x3004, A3004, 3)] {
+        let model = row(suffix);
+        let (_, format) = model.layout.sound_modes.unwrap();
+        let mut last = state(model, capture).sound_modes.unwrap();
+        let mut seen = 0;
+        for (sent, frame) in in_order(capture) {
+            match (sent, frame.command) {
+                (false, 0x0601) => last = SoundModes::decode(&frame.body, format).unwrap(),
+                (true, 0x0681) => {
+                    let wanted = SoundModes::decode(&frame.body, format).unwrap();
+                    let mut next = SoundModes {
+                        raw: last.raw,
+                        ..wanted
+                    };
+                    // the level that adaptive noise cancelling has is the device's
+                    next.adaptive_level = last.adaptive_level;
+                    let request = Request::SetSoundModes(next);
+                    assert_eq!(
+                        built(model, &request),
+                        (0x0681, frame.body),
+                        "{}",
+                        model.name
+                    );
+                    last = wanted;
+                    seen += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(seen, count, "{}", model.name);
+    }
+}
+
+// observed, second hand: the same captures. The high half of the action byte is the one of the state: it is kept.
+#[test]
+fn touch_control_writes_are_built_the_same() {
+    for (suffix, capture, count) in [(0x3936, A3936, 2), (0x3959, A3959, 24)] {
+        let model = row(suffix);
+        let gestures = state(model, capture).gestures;
+        let writes = sent(capture, 0x0481);
+        assert_eq!(writes.len(), count, "{}", model.name);
+        for body in writes {
+            let [side, press, raw] = body[..] else {
+                panic!("{body:?}");
+            };
+            let (button, reported) = gestures
+                .iter()
+                .find(|(b, _)| (b.side.wire(), b.press.wire()) == (side, press))
+                .unwrap();
+            let request = Request::SetGesture {
+                button: *button,
+                action: GestureAction::from_byte(raw & 0x0F),
+                current_raw: reported.raw,
+            };
+            assert_eq!(built(model, &request), (0x0481, body), "{}", model.name);
+        }
+    }
+}
+
+/// The preset or the curve a recorded equalizer write sets.
+fn check_equalizer(model: &SoundcoreModel, format: &EqFormat, body: &[u8]) -> Option<EqPreset> {
+    let id = u16::from_le_bytes([body[0], body[1]]);
+    let channel: Channel = body[2..12].try_into().unwrap();
+    assert_eq!(EqFormat::body(id, &channel), body, "{id:#06x}");
+    let preset = PRESETS.into_iter().find(|p| format.id_of(*p) == Some(id))?;
+    let request = Request::SetEqualizerDrc(EqChange::Preset(preset));
+    assert_eq!(
+        built(model, &request),
+        (0x0283, body.to_vec()),
+        "{preset:?}"
+    );
+    Some(preset)
+}
+
+// observed, second hand: the same captures: every preset of the Q20i, Rock with +4 and +5 dB and Bass Booster as 7e7e
+// among them, and seven of the P30i. The curves the users made have fractions of a dB, which this app does not set.
+#[test]
+fn short_equalizer_writes_are_built_the_same() {
+    for (suffix, capture, format, presets) in [
+        (0x3959, A3959, &EqFormat::ONE_CHANNEL, 7),
+        (0x3004, A3004, &EqFormat::Q20I, 22),
+    ] {
+        let model = row(suffix);
+        let mut seen = Vec::new();
+        for body in sent(capture, 0x0283) {
+            if let Some(preset) = check_equalizer(model, format, &body)
+                && !seen.contains(&preset)
+            {
+                seen.push(preset);
+            }
+        }
+        assert_eq!(seen.len(), presets, "{} {seen:?}", model.name);
+    }
+    let flat = Request::SetEqualizerDrc(EqChange::Custom([0; 8]));
+    assert_eq!(built(row(0x3004), &flat).1, sent(A3004, 0x0283)[0]);
+}
+
+// observed, second hand: the same captures: touch tone and gaming mode of the Space A40, and the rest of the P30i. Its app sends
+// the next index with "off" (00 03); this app sends 00 00, as OpenSCQ30 does for a time that is not set.
+#[test]
+fn the_other_writes_of_these_models_are_built_the_same() {
+    let a40 = row(0x3936);
+    let p30i = row(0x3959);
+    for (model, capture, command) in [
+        (a40, A3936, 0x0183),
+        (a40, A3936, 0x0187),
+        (p30i, A3959, 0x0183),
+        (p30i, A3959, 0x0286),
+    ] {
+        let slot = |f: &&super::super::models::FlagSlot| u16::from_be_bytes(f.command) == command;
+        let flag = model.layout.flags.iter().find(slot).unwrap().flag;
+        let writes = sent(capture, command);
+        assert!(writes.contains(&vec![0]) && writes.contains(&vec![1]));
+        for body in writes {
+            let request = Request::SetFlag(flag, body == [1]);
+            assert_eq!(built(model, &request), (command, body));
+        }
+    }
+    for (minutes, body) in [(10, [1, 0]), (20, [1, 1]), (30, [1, 2])] {
+        assert!(sent(A3959, 0x0186).contains(&body.to_vec()));
+        let request = Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(minutes));
+        assert_eq!(built(p30i, &request).1, body);
+    }
+    let reported = state(p30i, A3959).cycle.unwrap();
+    for body in sent(A3959, 0x0682) {
+        let request = Request::SetCycle {
+            set: CycleSet::from_byte(body[0]),
+            current_raw: reported,
+        };
+        assert_eq!(built(p30i, &request), (0x0682, body));
+    }
+}
+
+// Only OpenSCQ30 has gaming mode as a touch action, so it is shown and not set.
+#[test]
+fn gaming_mode_is_not_set_as_a_touch_action() {
+    let request = Request::SetGesture {
+        button: Button {
+            press: Press::Double,
+            side: Side::Left,
+        },
+        action: GestureAction::GamingMode,
+        current_raw: 0x66,
+    };
+    assert!(request.build(row(0x3936)).is_err());
+}

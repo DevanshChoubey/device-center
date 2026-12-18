@@ -156,8 +156,8 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
         assert_eq!(
             reply.await.unwrap(),
             Err(ApiError::NotSupported {
-                reason: "this app only reads this model: no second source shows that changing its \
-                         settings works"
+                reason: "this app only reads this model: it has no command to change its settings \
+                         that two independent sources confirm"
             }),
             "{} {setting:?}",
             model.name

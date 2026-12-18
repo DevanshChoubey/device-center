@@ -44,9 +44,9 @@ use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, 
 
 /// Commands the app sends to the earbuds (`Cmd`, `CmdDual.GET_DEVICES`, the flag commands of the
 /// models), whose bodies hold no personal data.
-const HOST_COMMANDS: [u16; 14] = [
+const HOST_COMMANDS: [u16; 16] = [
     0x0101, 0x017F, 0x0B01, 0x0681, 0x0186, 0x0481, 0x0682, 0x1086, 0x1085, 0x0183, 0x0286, 0x0181,
-    0x018C, 0x0486,
+    0x018C, 0x0486, 0x0187, 0x0283,
 ];
 /// A further flag command (`low-battery-prompt`).
 const LOW_BATTERY_PROMPT: u16 = 0x1082;

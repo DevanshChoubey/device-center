@@ -16,7 +16,7 @@
 
 use thiserror::Error;
 
-use super::eq::EqPreset;
+use super::eq::{EqChange, EqPreset};
 use super::messages::Request;
 use super::models::{Flag, SoundcoreModel, SoundcoreModelId};
 use crate::wire::Source;
@@ -164,7 +164,7 @@ pub fn check(id: u16) -> Result<(), Refusal> {
 
 /// Why a command a model is not listed for is not sent to it.
 const NOT_FOR_MODEL: &str =
-    "no second source shows that this model takes this command, so this app does not send it";
+    "this app has no command for this setting of this model that two independent sources confirm";
 
 /// Why a model with no entry in [`MODEL_SENDS`] is sent nothing.
 const NOT_RECORDED: &str = "no published recording shows how this model answers, so this app sends \
@@ -207,7 +207,8 @@ pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
         None => false,
     };
     (!writes).then_some(
-        "this app only reads this model: no second source shows that changing its settings works",
+        "this app only reads this model: it has no command to change its settings that two \
+         independent sources confirm",
     )
 }
 
@@ -250,6 +251,7 @@ pub fn flag_off(flag: Flag) -> Option<&'static str> {
 pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Refusal> {
     let off = match request {
         Request::SetEqualizer(block) => preset_off(EqPreset::from_id(block.preset_id)),
+        Request::SetEqualizerDrc(EqChange::Preset(preset)) => preset_off(*preset),
         Request::SetFlag(flag, _) => flag_off(*flag),
         Request::GetState
         | Request::GetLdac
@@ -257,7 +259,8 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
         | Request::SetSoundModes(_)
         | Request::SetAutoPowerOff(_)
         | Request::SetGesture { .. }
-        | Request::SetCycle { .. } => None,
+        | Request::SetCycle { .. }
+        | Request::SetEqualizerDrc(EqChange::Custom(_)) => None,
     };
     match model_off(model).or(off) {
         Some(reason) => Err(Refusal::Disabled { reason }),

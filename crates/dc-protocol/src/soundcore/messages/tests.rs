@@ -5,7 +5,9 @@
 use super::*;
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::frame::{Direction, decode_frame, encode};
-use crate::soundcore::models::{Body, Press, SOUNDCORE_MODELS, Side, StateLayout};
+use crate::soundcore::models::{
+    Body, Press, SOUNDCORE_MODELS, Side, SoundcoreModelId, StateLayout,
+};
 
 const STATE: &str = "09 ff 00 00 01 01 01 a9 00 00 00 04 03 00 01 30 38 2e 36 31 30 38 2e 36 30 33 39 34 37 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 00 00 00 02 00 a0 96 82 78 78 78 78 78 78 00 ff ff ff ff ff ff ff ff ff ff 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 00 00 00 01 06 01 06 01 03 01 02 01 04 01 04 01 0f 01 f5 33 00 32 00 01 00 01 00 00 00 00 00 00 00 05 00 01 00 00 01 00 00 01 00 00 5a 00 01 00 01 02 00 01 00 d4";
 
@@ -426,7 +428,12 @@ fn no_sensitive_request_exists() {
             current_raw: 0x00,
         },
         Request::SetEqualizer(Box::new(state().equalizer.unwrap().into_block().unwrap())),
+        Request::SetEqualizerDrc(EqChange::Custom([0; 8])),
     ];
+    let p30i = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::P30i)
+        .unwrap();
     // An exhaustive match: a new variant must be added here to compile.
     for request in &every {
         match request {
@@ -438,9 +445,16 @@ fn no_sensitive_request_exists() {
             | Request::SetAutoPowerOff(_)
             | Request::SetGesture { .. }
             | Request::SetCycle { .. }
-            | Request::SetEqualizer(_) => {}
+            | Request::SetEqualizer(_)
+            | Request::SetEqualizerDrc(_) => {}
         }
-        let frame = request.frame(model()).expect("frame");
+        // the Liberty 4 NC has another equalizer command
+        let frame = if matches!(request, Request::SetEqualizerDrc(_)) {
+            request.build(p30i)
+        } else {
+            request.frame(model())
+        }
+        .expect("frame");
         assert!(!forbidden.contains(&frame.command), "{request:?}");
     }
 }

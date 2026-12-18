@@ -355,6 +355,37 @@ pub enum EqChange {
     Custom([i8; EDITABLE]),
 }
 
+impl EqChange {
+    /// The eight bands in tenths of dB.
+    fn tenths(self) -> Result<[i16; EDITABLE], EqError> {
+        match self {
+            Self::Preset(preset) => preset.bands_tenths().ok_or(EqError::Unknown),
+            Self::Custom(bands) => {
+                let mut tenths = [0i16; EDITABLE];
+                for (slot, db) in tenths.iter_mut().zip(bands.iter()) {
+                    if db.unsigned_abs() > RANGE_DB {
+                        return Err(EqError::OutOfRange);
+                    }
+                    *slot = i16::from(*db).saturating_mul(10);
+                }
+                Ok(tenths)
+            }
+        }
+    }
+
+    /// What the device reports once it has this change.
+    ///
+    /// # Errors
+    /// [`EqError::Unknown`] for an unknown preset, [`EqError::OutOfRange`] for a band outside -6..=6 dB.
+    pub fn state(self) -> Result<EqState, EqError> {
+        let tenths = self.tenths()?;
+        Ok(match self {
+            Self::Preset(preset) => EqState::Preset(preset),
+            Self::Custom(_) => EqState::Custom(tenths),
+        })
+    }
+}
+
 /// Replaces the editable bands of a channel with `tenths`; the two bands past them stay as the
 /// earbuds reported them (`withBands`, `:376-380`).
 fn with_bands(channel: Option<Channel>, tenths: &[i16; EDITABLE]) -> Option<Channel> {
@@ -381,18 +412,10 @@ pub fn apply(block: &EqBlock, change: EqChange) -> Result<EqBlock, EqError> {
     if block.first_channel().is_none() {
         return Err(EqError::NoChannel);
     }
-    let (preset_id, tenths) = match change {
-        EqChange::Preset(preset) => (preset.id(), preset.bands_tenths().ok_or(EqError::Unknown)?),
-        EqChange::Custom(bands) => {
-            let mut tenths = [0i16; EDITABLE];
-            for (slot, db) in tenths.iter_mut().zip(bands.iter()) {
-                if db.unsigned_abs() > RANGE_DB {
-                    return Err(EqError::OutOfRange);
-                }
-                *slot = i16::from(*db).saturating_mul(10);
-            }
-            (PRESET_CUSTOM, tenths)
-        }
+    let tenths = change.tenths()?;
+    let preset_id = match change {
+        EqChange::Preset(preset) => preset.id(),
+        EqChange::Custom(_) => PRESET_CUSTOM,
     };
     let mut next = block.clone();
     next.hear_enabled = false;

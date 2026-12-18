@@ -16,7 +16,7 @@
 
 use thiserror::Error;
 
-use super::eq::{EqBlock, EqError, Equalizer, encode_set};
+use super::eq::{EqBlock, EqChange, EqError, EqLayout, Equalizer, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
 use super::models::{Body, Button, Flag, SoundcoreModel};
@@ -43,6 +43,7 @@ mod cmd {
     pub(super) const SET_BUTTON_ACTION: u16 = 0x0481;
     pub(super) const SET_AMBIENT_CYCLE: u16 = 0x0682;
     pub(super) const SET_EQUALIZER: u16 = 0x0387;
+    pub(super) const SET_EQUALIZER_DRC: u16 = 0x0283;
 }
 
 /// Why a message could not be decoded, or a request could not be encoded.
@@ -463,6 +464,8 @@ pub enum Request {
     },
     /// Set the equalizer (`03 87`), from a block built by [`super::eq::apply`].
     SetEqualizer(Box<EqBlock>),
+    /// Set the equalizer of a model with one channel and no `HearID` (`02 83`).
+    SetEqualizerDrc(EqChange),
 }
 
 fn frame(command: u16, body: Vec<u8>) -> Frame {
@@ -486,7 +489,8 @@ impl Request {
         Ok(frame)
     }
 
-    fn build(&self, model: &SoundcoreModel) -> Result<Frame, MessageError> {
+    /// The frame, before the guard has checked the model and the command.
+    pub(super) fn build(&self, model: &SoundcoreModel) -> Result<Frame, MessageError> {
         match self {
             Request::GetState => Ok(frame(cmd::STATE, Vec::new())),
             Request::GetLdac => Ok(frame(cmd::LDAC, Vec::new())),
@@ -550,6 +554,12 @@ impl Request {
                 Ok(frame(cmd::SET_AMBIENT_CYCLE, body))
             }
             Request::SetEqualizer(block) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
+            Request::SetEqualizerDrc(change) => {
+                let Some((_, EqLayout::Shown(format))) = model.layout.equalizer else {
+                    return Err(MessageError::NotOnModel { what: "equalizer" });
+                };
+                Ok(frame(cmd::SET_EQUALIZER_DRC, format.set_body(*change)?))
+            }
         }
     }
 }

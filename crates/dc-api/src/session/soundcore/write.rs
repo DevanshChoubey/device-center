@@ -35,11 +35,11 @@
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqState, apply};
+use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqLayout, EqState, apply};
 use dc_protocol::soundcore::guard::{Refusal, read_only};
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, Gesture, GestureAction, MessageError, NcMode, Request, SoundModes,
-    SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
+    AmbientMode, CycleSet, Gesture, GestureAction, MessageError, NcMode, OnByte, Request,
+    SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
@@ -60,6 +60,11 @@ const NOT_REPORTED: &str =
 /// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
 /// the action for both, so it would not show up.
 const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a touch control";
+
+/// Why a touch control is not turned on or off on a model with a byte for that: the command for the byte is
+/// one this app never sends.
+const SWITCHED_OFF_APART: &str =
+    "this app cannot turn a touch control of this model on or off, only change what it does";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const SOUND_MODES: &str = "noise control";
@@ -141,8 +146,12 @@ pub(super) fn request_for(
             sound(&|m| m.environment_detection = Some(v))?,
             Want::EnvironmentDetection(v),
         ),
-        SoundcoreSetting::EqPreset(preset) => equalizer(readings, carry, EqChange::Preset(preset))?,
-        SoundcoreSetting::EqCustom(bands) => equalizer(readings, carry, EqChange::Custom(bands))?,
+        SoundcoreSetting::EqPreset(preset) => {
+            equalizer(readings, carry, model, EqChange::Preset(preset))?
+        }
+        SoundcoreSetting::EqCustom(bands) => {
+            equalizer(readings, carry, model, EqChange::Custom(bands))?
+        }
         SoundcoreSetting::Gesture { button, action } => gesture(readings, model, button, action)?,
         SoundcoreSetting::NoiseCycle(set) => {
             usable(&readings.cycle, CYCLE)?;
@@ -252,10 +261,24 @@ fn gesture(
                 feature: GESTURE,
                 model: model.name,
             })?;
-    let Gesture { raw, alone, .. } = *usable(&current.reading, GESTURE)?.shown();
+    let Gesture {
+        action: now,
+        raw,
+        alone,
+    } = *usable(&current.reading, GESTURE)?.shown();
     if alone {
         return Err(ApiError::NotSupported {
             reason: ONE_EARBUD_ALONE,
+        });
+    }
+    let switched = model
+        .layout
+        .buttons
+        .is_some_and(|(_, format)| format.on == OnByte::Used);
+    let off = |action| matches!(action, GestureAction::NoAction | GestureAction::Unknown(_));
+    if switched && (off(now) || off(action)) {
+        return Err(ApiError::NotSupported {
+            reason: SWITCHED_OFF_APART,
         });
     }
     let id = action.wire().map_err(|e| refusal(&e, model.name))?;
@@ -277,13 +300,20 @@ fn gesture(
     ))
 }
 
-/// An equalizer request built on the block the state carried.
+/// An equalizer request: built on the block the state carried, or on nothing where the model needs none of it.
 fn equalizer(
     r: &SoundcoreReadings,
     carry: Carry<'_>,
+    model: &SoundcoreModel,
     change: EqChange,
 ) -> Result<(Request, Want), ApiError> {
     usable(&r.equalizer, EQUALIZER)?;
+    if let Some((_, EqLayout::Shown(_))) = model.layout.equalizer {
+        let want = change
+            .state()
+            .map_err(|e| refusal(&MessageError::Equalizer(e), model.name))?;
+        return Ok((Request::SetEqualizerDrc(change), Want::Equalizer(want)));
+    }
     let block = carry
         .equalizer
         .ok_or(ApiError::StateUnknown { feature: EQUALIZER })?;
