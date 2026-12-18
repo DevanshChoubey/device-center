@@ -152,19 +152,22 @@ pub(crate) fn hosts_off(model: &SoundcoreModel) -> Option<&'static str> {
     }
 }
 
-fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
+/// A reading with no value for `reason`.
+pub(crate) fn gap_of<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {
-        reason: format!("not available on {}", model.name),
+        reason: reason.to_owned(),
     }
+}
+
+fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
+    gap_of(&format!("not available on {}", model.name))
 }
 
 /// A Soundcore reading the model's row does not have. The row of a model that is sent nothing is not
 /// checked, so it does not say what the model lacks: the reading gives that reason instead (rule A1).
 fn lacks<T>(model: &SoundcoreModel) -> Reading<T> {
     match nothing_sent(model) {
-        Some(reason) => Reading::Unsupported {
-            reason: reason.to_owned(),
-        },
+        Some(reason) => gap_of(reason),
         None => unsupported(model),
     }
 }
@@ -172,9 +175,7 @@ fn lacks<T>(model: &SoundcoreModel) -> Reading<T> {
 /// A reading with no value: `why`, or the reason nothing is sent to the model.
 fn blank<T>(model: &SoundcoreModel, why: &ReadError) -> Reading<T> {
     match nothing_sent(model) {
-        Some(reason) => Reading::Unsupported {
-            reason: reason.to_owned(),
-        },
+        Some(reason) => gap_of(reason),
         None => Reading::Error(why.clone()),
     }
 }
@@ -190,9 +191,7 @@ fn field<T>(
         return blank(model, why);
     }
     match feature.and_then(|f| model.unported(f)) {
-        Some(reason) => Reading::Unsupported {
-            reason: reason.to_owned(),
-        },
+        Some(reason) => gap_of(reason),
         None => lacks(model),
     }
 }
@@ -246,9 +245,7 @@ impl SoundcoreReadings {
             hosts: if !model.dual_connection {
                 lacks(model)
             } else if let Some(reason) = hosts_off(model) {
-                Reading::Unsupported {
-                    reason: reason.to_owned(),
-                }
+                gap_of(reason)
             } else {
                 blank(model, why)
             },
@@ -325,17 +322,13 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &SoundcoreModel, why: &ReadEr
         .map(|part| PartReading {
             part: *part,
             reading: match nothing_sent(model).or_else(|| battery_gap(model, *part)) {
-                Some(reason) => Reading::Unsupported {
-                    reason: reason.to_owned(),
-                },
+                Some(reason) => gap_of(reason),
                 None => blank(model, why),
             },
         })
         .collect();
     s.firmware = match nothing_sent(model).or_else(|| model.unported(Feature::Firmware)) {
-        Some(reason) => Reading::Unsupported {
-            reason: reason.to_owned(),
-        },
+        Some(reason) => gap_of(reason),
         None => blank(model, why),
     };
     s.soundcore = Some(SoundcoreReadings::for_model(model, why));

@@ -24,7 +24,7 @@ use dc_protocol::soundcore::models::{Feature, Flag, SoundcoreModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
-use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings, battery_gap};
+use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings, battery_gap, gap_of};
 
 /// A reading with this reason.
 fn invalid<T>(what: &'static str, raw: u8) -> Reading<T> {
@@ -334,12 +334,6 @@ pub(super) fn apply_state(
     }
     if let Some(ldac) = state.ldac {
         readings.ldac = plain_switch(ldac, "LDAC", freshness);
-    }
-}
-
-fn gap_of<T>(reason: &str) -> Reading<T> {
-    Reading::Unsupported {
-        reason: reason.to_owned(),
     }
 }
 
