@@ -274,12 +274,13 @@ fn the_c50i_is_recognised_by_its_own_digit() {
         model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7d_3947).map(|m| m.name),
         None
     );
-    // no source gives these their own UUID, so they are not guessed (docs/soundcore-id-audit.md)
-    for code in [0x1202, 0x1301] {
-        for series in [0xb_0000, 0xd_0000] {
-            let vendor = 0x0cf1_2d31_fac3_4553_bd80_d683_2e70_0000 | series | code;
-            assert_eq!(model_of(vendor), None, "{vendor:x}");
-        }
+    // The P31i (D1202) and the Sleep A30 (D1301) have a UUID of their own with `d`, from OpenSCQ30's simulator files
+    // (docs/soundcore-id-audit.md); with `b` nothing is guessed. Changed on 2026-12-18, when the two were
+    // recognised: before, this loop asserted that neither letter gave a model.
+    for (code, name) in [(0x1202, "P31i"), (0x1301, "Sleep A30")] {
+        let vendor = 0x0cf1_2d31_fac3_4553_bd80_d683_2e70_0000 | code;
+        assert_eq!(model_of(vendor | 0xb_0000), None, "{vendor:x}");
+        assert_eq!(model_of(vendor | 0xd_0000).map(|m| m.name), Some(name));
     }
 }
 
