@@ -23,7 +23,7 @@ mod p_series;
 mod space;
 mod sport;
 
-pub(super) use headphones::{LIFE_2_NEO, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO};
+pub(super) use headphones::{LIFE_2_NEO, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO, VORTEX};
 pub(super) use liberty::{
     LIBERTY_2_PRO, LIBERTY_2_PRO_PLUS, LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5,
     LIBERTY_AIR_2_PRO,

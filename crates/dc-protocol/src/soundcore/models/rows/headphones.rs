@@ -103,3 +103,13 @@ pub(in super::super) const LIFE_2_NEO: SoundcoreModel = headphones(
     Series::A,
     [0x30, 0x33],
 );
+
+/// Vortex. `OpenSCQ30` reads its state as that of two earbuds, with two levels, although these are headphones: a
+/// capture has to show what the second level is.
+pub(in super::super) const VORTEX: SoundcoreModel = headphones(
+    SoundcoreModelId::Vortex,
+    "Vortex",
+    "Soundcore Vortex",
+    Series::A,
+    [0x30, 0x31],
+);

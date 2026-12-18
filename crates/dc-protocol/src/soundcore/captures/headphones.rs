@@ -22,6 +22,7 @@ fn every_code_is_recognised_as_headphones() {
         (0xb_3029, "Life Tune"),
         (0xb_3030, "Life Tune Pro"),
         (0xb_3033, "Life 2 Neo"),
+        (0xb_3031, "Vortex"),
     ] {
         let model = headphones(suffix);
         assert_eq!(model.name, name);
