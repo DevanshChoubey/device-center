@@ -359,7 +359,7 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
 }
 
 // our rule A1: headphones are listed as headphones with one battery, and have no case or second earbud. Those with a capture are
-// read only, the others have no settings at all.
+// read only but for the Q20i, the others have no settings at all.
 #[tokio::test(start_paused = true)]
 async fn headphones_are_listed_as_headphones() {
     let read = ["Life Q30 / Q30", "Q20i", "Space One Pro", "Space 2"];

@@ -102,6 +102,7 @@ fn the_space_a40_state() {
     // at 15 % (docs/soundcore/PROTOCOL.md:207, 46e760b), and its recording of firmware 06.43 has that 15
     assert_eq!(s.case, Some(0x55));
     assert_eq!(space_a40().case_battery_max, 100);
+    // PairFree: a level outside 0 to the maximum (ff) is a part that is away (PROTOCOL.md:141, 46e760b)
     assert_eq!(space_a40().layout.case_battery_none, Some(0xff));
     let recorded = state(space_a40(), include_str!("a3936_06.43.txt"));
     assert_eq!(recorded.case, Some(15));

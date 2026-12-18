@@ -476,7 +476,15 @@ impl SoundcoreChange {
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
     use super::*;
+
+    #[derive(Debug, Parser)]
+    struct Words {
+        #[command(subcommand)]
+        change: SoundcoreChange,
+    }
 
     #[test]
     fn power_off_times_parse() {
@@ -498,5 +506,28 @@ mod tests {
     fn a_cycle_names_each_mode_once() {
         let set = cycle(&[CycleArg::Normal, CycleArg::Normal, CycleArg::Transparency]);
         assert!(!set.noise_cancelling && set.transparency && set.normal);
+    }
+
+    // the words `docs/json.md` gives for these values, but for `transport`, which the command line spells out
+    #[test]
+    fn the_noise_cancelling_words_are_read() {
+        let anc = Words::try_parse_from(["dcx", "anc-type", "multi-scene"]).unwrap();
+        assert!(matches!(
+            anc.change,
+            SoundcoreChange::AncType {
+                kind: NcArg::MultiScene
+            }
+        ));
+        for (word, mode) in [
+            ("public-transport", TransportMode::Transport),
+            ("outdoor", TransportMode::Outdoor),
+            ("indoor", TransportMode::Indoor),
+        ] {
+            let words = Words::try_parse_from(["dcx", "transport", word]).unwrap();
+            let SoundcoreChange::Transport { way } = words.change else {
+                panic!("{word}");
+            };
+            assert_eq!(way.mode(), mode, "{word}");
+        }
     }
 }

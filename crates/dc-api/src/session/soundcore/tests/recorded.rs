@@ -2,7 +2,9 @@
 //! the state, and refused where two sources do not agree.
 
 use dc_protocol::soundcore::eq::{EqPreset, EqState};
-use dc_protocol::soundcore::messages::{AmbientMode, GestureAction, SoundcoreAutoPowerOff};
+use dc_protocol::soundcore::messages::{
+    AmbientMode, CycleSet, GestureAction, SoundcoreAutoPowerOff,
+};
 use dc_protocol::soundcore::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 
 use super::*;
@@ -153,6 +155,61 @@ async fn a_p30i_and_a_q20i_take_what_their_recordings_have() {
         .unwrap();
     let preset = SoundcoreSetting::EqPreset(EqPreset::Rock);
     written(q20i, Q20I, preset, &to_device("02 83", body), (23, rock)).await;
+}
+
+// observed, second hand: dc-protocol captures/a3959_01.65.txt: 06 81 with byte 5 as 00 where the state has ff, 04 81 with the high half
+// of the byte kept, 06 82 with 37 and 01 83 with 00. The states are those of a3959_01.64.txt with the changed byte.
+#[tokio::test(start_paused = true)]
+async fn a_p30i_takes_noise_control_and_touch_controls() {
+    let p30i = row([0x39, 0x59]);
+    let all = CycleSet {
+        noise_cancelling: true,
+        transparency: true,
+        normal: true,
+    };
+    let double_left = SoundcoreSetting::Gesture {
+        button: Button {
+            press: Press::Double,
+            side: Side::Left,
+        },
+        action: GestureAction::Previous,
+    };
+    let normal = SoundcoreSetting::Ambient(AmbientMode::Normal);
+    let wind = SoundcoreSetting::WindNoise(false);
+    let tone = SoundcoreSetting::Flag(Flag::TouchTone, false);
+    for (setting, command, body, after) in [
+        (
+            normal,
+            "06 81",
+            "02 55 00 00 01 00 01",
+            (64, "02 55 00 00 01 ff 01"),
+        ),
+        (
+            wind,
+            "06 81",
+            "00 55 00 00 00 00 01",
+            (64, "00 55 00 00 00 ff 01"),
+        ),
+        (double_left, "04 81", "00 00 62", (57, "62")),
+        (SoundcoreSetting::NoiseCycle(all), "06 82", "37", (63, "37")),
+        (tone, "01 83", "00", (72, "00")),
+    ] {
+        written(p30i, P30I, setting, &to_device(command, body), after).await;
+    }
+}
+
+// derived-upstream: wind noise reduction is bit 0 of byte 4 (OpenSCQ30 common/structures/sound_modes_v2, b9d2bab). observed, second hand: the
+// recordings of these two models have the command and carry this bit, and none of them changes it.
+#[tokio::test(start_paused = true)]
+async fn wind_noise_reduction_is_written_as_one_bit() {
+    let on = "01 30 00 00 01 00";
+    let set = to_device("06 81", on);
+    let setting = SoundcoreSetting::WindNoise(true);
+    written(row([0x39, 0x36]), A40, setting, &set, (117, on)).await;
+    let off = "01 00 00 00 00 fc";
+    let set = to_device("06 81", off);
+    let setting = SoundcoreSetting::WindNoise(false);
+    written(row([0x30, 0x04]), Q20I, setting, &set, (35, off)).await;
 }
 
 // Rules H1 and H2: no command that two sources do not have for the model, and a true reason. A tap that is off on the Space A40

@@ -136,10 +136,41 @@ fn read_at(s: &DeviceSnapshot, at: Freshness) -> bool {
         || matches!(part_battery(s, Part::Right), Some(Reading::Value { freshness, .. }) if *freshness == at)
 }
 
-/// A session with a model that is read only: the state is asked for once and shown, a setting is
+/// What each model answers to the three settings [`read_session`] tries, written out here. `None` is a setting it takes, which
+/// `recorded.rs` writes and confirms.
+fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiError> {
+    let tone = matches!(setting, SoundcoreSetting::Flag(..));
+    let power = matches!(setting, SoundcoreSetting::AutoPowerOff(_));
+    let reason = match (model.name, tone, power) {
+        ("Space A40", _, true) => {
+            "this app has no command for this setting of this model that two independent sources confirm"
+        }
+        ("P30i / R50i NC", _, true) => {
+            "sources disagree on how automatic power off is turned off on this model, so this app only \
+             sets a time"
+        }
+        ("Q20i", true, _) => {
+            return Some(ApiError::FeatureNotOnModel {
+                feature: "setting",
+                model: model.name,
+            });
+        }
+        ("Q20i", _, true) => {
+            "this firmware does not report this setting, so a change could not be confirmed"
+        }
+        ("Space A40" | "P30i / R50i NC" | "Q20i", _, _) => return None,
+        _ => {
+            "this app only reads this model: it has no command to change its settings that two \
+             independent sources confirm"
+        }
+    };
+    Some(ApiError::NotSupported { reason })
+}
+
+/// A session with a model that is asked for its state alone: the state is asked for once and shown, a setting the model does not take is
 /// refused before anything is sent, a refresh asks for the state alone, and 10 quiet minutes ask for
 /// nothing and end in no verdict. An extra frame would be a mismatch.
-async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> DeviceSnapshot {
+async fn read_session(model: &'static SoundcoreModel, capture: &str) -> DeviceSnapshot {
     let state = captured(capture);
     let text = format!(
         "# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n\
@@ -147,25 +178,18 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
     );
     let mut h = start_model(model, &text, None).await;
     let s = h.until("the state", |s| read_at(s, snapshot_at(140))).await;
-    // the models that take some settings have their own tests in `recorded.rs`
-    let read_only = dc_protocol::soundcore::guard::read_only(model).is_some();
-    let writable = ["Space A40", "P30i / R50i NC", "Q20i"].contains(&model.name);
-    assert_ne!(read_only, writable, "{}", model.name);
     for setting in [
         SoundcoreSetting::Flag(Flag::TouchTone, true),
         SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off),
         SoundcoreSetting::WindNoise(true),
-    ]
-    .into_iter()
-    .filter(|_| read_only)
-    {
+    ] {
+        let Some(refused) = refusal_of(model, setting) else {
+            continue;
+        };
         let reply = h.set(Setting::Soundcore(setting)).await;
         assert_eq!(
             reply.await.unwrap(),
-            Err(ApiError::NotSupported {
-                reason: "this app only reads this model: it has no command to change its settings \
-                         that two independent sources confirm"
-            }),
+            Err(refused),
             "{} {setting:?}",
             model.name
         );
@@ -189,9 +213,9 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
 
 // observed, second hand: dc-protocol captures/a3936_05.33.txt, the values of its `the_space_a40_state`.
 #[tokio::test(start_paused = true)]
-async fn a_space_a40_is_read_and_not_written() {
+async fn a_space_a40_is_read() {
     let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
-    let s = read_only_session(row([0x39, 0x36]), capture).await;
+    let s = read_session(row([0x39, 0x36]), capture).await;
     let at = snapshot_at(140);
     for part in [Part::Left, Part::Right] {
         assert_eq!(
@@ -236,7 +260,7 @@ async fn a_space_a40_is_read_and_not_written() {
 #[tokio::test(start_paused = true)]
 async fn a_liberty_3_pro_is_read_and_not_written() {
     let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3952_04.96.txt");
-    let s = read_only_session(row([0x39, 0x52]), capture).await;
+    let s = read_session(row([0x39, 0x52]), capture).await;
     let at = snapshot_at(140);
     for (part, charging) in [
         (Part::Left, Some(false)),
@@ -272,7 +296,7 @@ async fn a_liberty_3_pro_is_read_and_not_written() {
 #[tokio::test(start_paused = true)]
 async fn a_p40i_is_read_and_not_written() {
     let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3955_01.61.txt");
-    let s = read_only_session(row([0x39, 0x55]), capture).await;
+    let s = read_session(row([0x39, 0x55]), capture).await;
     let at = snapshot_at(140);
     for (part, percent, charging) in [
         (Part::Left, 100, Some(false)),
@@ -577,10 +601,10 @@ fn a_state_without_a_firmware_version_says_where_it_is() {
 }
 
 // observed, second hand: the captures named here, from dc-protocol. Each model is asked for its state and
-// nothing else, shows it, and refuses every setting (rules H1 and H3). The levels are those of the tests above
+// nothing else, shows it, and refuses what it does not take (rules H1 and H3). The levels are those of the tests above
 // and of OpenSCQ30's for the same packets (a3959.rs:167-168, a3968.rs:163-179), b9d2bab.
 #[tokio::test(start_paused = true)]
-async fn every_other_model_with_a_capture_is_read_and_not_written() {
+async fn every_other_model_with_a_capture_is_read() {
     const P30I: &str =
         include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.64.txt");
     const SPORT_X20: &str =
@@ -598,7 +622,7 @@ async fn every_other_model_with_a_capture_is_read_and_not_written() {
         ),
     ] {
         let model = row(code);
-        let s = read_only_session(model, capture).await;
+        let s = read_session(model, capture).await;
         let read: Vec<_> = s.battery.iter().map(|p| level(Some(&p.reading))).collect();
         assert_eq!(read, levels, "{}", model.name);
         let r = s.soundcore.as_ref().unwrap();
@@ -694,7 +718,7 @@ fn headphones_have_one_part() {
 // byte of ten (OpenSCQ30 a3062.rs:115 and d1402.rs:130 and :158, b9d2bab). Only the level and the firmware
 // version of one part are shown.
 #[tokio::test(start_paused = true)]
-async fn headphones_are_read_and_not_written() {
+async fn headphones_are_read() {
     const Q30: &str =
         include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_04.33.txt");
     const Q30_LONGER: &str =
@@ -738,7 +762,7 @@ async fn headphones_are_read_and_not_written() {
         ),
     ] {
         let model = row(code);
-        let s = read_only_session(model, capture).await;
+        let s = read_session(model, capture).await;
         assert_eq!(s.class, Some(dc_core::DeviceClass::Headphones));
         assert_eq!(
             s.battery,
@@ -766,7 +790,7 @@ async fn headphones_are_read_and_not_written() {
 async fn headphones_show_what_their_row_reads() {
     let at = snapshot_at(140);
     let space_2 = include_str!("../../../../../dc-protocol/src/soundcore/captures/d1402_01.59.txt");
-    let s = read_only_session(row([0x14, 0x02]), space_2).await;
+    let s = read_session(row([0x14, 0x02]), space_2).await;
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(
         r.auto_power_off,
@@ -778,7 +802,7 @@ async fn headphones_show_what_their_row_reads() {
     assert_eq!(r.multipoint.value(), Some(&true));
     assert!(unsupported(low_battery(&s)).is_some());
     let q30 = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_04.33.txt");
-    let s = read_only_session(row([0x30, 0x28]), q30).await;
+    let s = read_session(row([0x30, 0x28]), q30).await;
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(
         r.auto_power_off,
@@ -789,7 +813,7 @@ async fn headphones_show_what_their_row_reads() {
         Some("not available on Life Q30 / Q30")
     );
     let q20i = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
-    let s = read_only_session(row([0x30, 0x04]), q20i).await;
+    let s = read_session(row([0x30, 0x04]), q20i).await;
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(
         unsupported(&r.auto_power_off),
@@ -804,7 +828,7 @@ async fn headphones_show_what_their_row_reads() {
 async fn the_noise_control_is_shown_as_the_model_has_it() {
     let at = snapshot_at(140);
     let a40 = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
-    let s = read_only_session(row([0x39, 0x36]), a40).await;
+    let s = read_session(row([0x39, 0x36]), a40).await;
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(r.ambient, confirmed(AmbientMode::Transparency, at));
     assert_eq!(r.nc_mode, confirmed(NcMode::Manual, at));
@@ -816,7 +840,7 @@ async fn the_noise_control_is_shown_as_the_model_has_it() {
     assert_eq!(unsupported(&r.environment_detection), none);
 
     let q20i = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
-    let s = read_only_session(row([0x30, 0x04]), q20i).await;
+    let s = read_session(row([0x30, 0x04]), q20i).await;
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(r.ambient, confirmed(AmbientMode::Transparency, at));
     assert_eq!(r.wind_noise, confirmed(true, at));
@@ -826,7 +850,7 @@ async fn the_noise_control_is_shown_as_the_model_has_it() {
     assert_eq!(r.manual_level_max, None);
 
     let aeroclip = row([0x33, 0x88]);
-    let s = read_only_session(aeroclip, AEROCLIP).await;
+    let s = read_session(aeroclip, AEROCLIP).await;
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(unsupported(&r.ambient), Some("not available on AeroClip"));
 }
@@ -856,7 +880,7 @@ fn actions(s: &DeviceSnapshot) -> Vec<Option<GestureAction>> {
 async fn the_touch_controls_are_shown_for_the_link_state() {
     use GestureAction::{Next, NoAction, NoiseControl, PlayPause};
     let a40 = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
-    let s = read_only_session(row([0x39, 0x36]), a40).await;
+    let s = read_session(row([0x39, 0x36]), a40).await;
     let shown = [
         NoAction,
         NoAction,
