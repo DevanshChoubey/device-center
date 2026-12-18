@@ -29,6 +29,8 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::soundcore::soundcore_unreadable;
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
+mod controls;
+mod headphones;
 mod other_model;
 mod reads;
 mod recorded;
