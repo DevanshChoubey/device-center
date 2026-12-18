@@ -2,8 +2,10 @@
 
 //! The headphones. Each has one battery and one firmware version, and no case or link bytes.
 
-use super::{Body, EQUALIZER, HEAD, Personal, SOUND_MODES, blank, recognised};
-use crate::soundcore::models::{Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING};
+use super::{Body, EQUALIZER, HEAD, Personal, SOUND_MODES, blank, flag, recognised};
+use crate::soundcore::models::{
+    Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
+};
 
 /// Headphones that are only [`recognised`].
 const fn headphones(
@@ -152,3 +154,58 @@ pub(in super::super) const Q11I: SoundcoreModel = headphones(
     Series::A,
     [0x30, 0x05],
 );
+
+/// Space One.
+pub(in super::super) const SPACE_ONE: SoundcoreModel = headphones(
+    SoundcoreModelId::SpaceOne,
+    "Space One",
+    "Soundcore Space One",
+    Series::A,
+    [0x30, 0x35],
+);
+
+/// Space Q45.
+pub(in super::super) const SPACE_Q45: SoundcoreModel = headphones(
+    SoundcoreModelId::SpaceQ45,
+    "Space Q45",
+    "Soundcore Space Q45",
+    Series::A,
+    [0x30, 0x40],
+);
+
+/// Space One Pro. A level of 0 is one step of ten. Its state also has Dolby Audio (byte 77), side tone (85) and the
+/// noise control voice prompt (86), which the app has no reading for.
+pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::SpaceOnePro,
+    name: "Space One Pro",
+    upstream_name: "Soundcore Space One Pro",
+    series: Series::A,
+    code: [0x30, 0x62],
+    body: Body::Headband,
+    battery_offset: 1,
+    battery_max: 10,
+    // not used: headphones have no case
+    case_battery_max: 10,
+    layout: StateLayout {
+        body_len: 95,
+        // the age in the Space 2's state, which starts the same; then HearID with one channel of ten bands
+        personal: Personal::At(&[blank(36, 1, 0xff), blank(37, 28, 0)]),
+        ambient_cycle: Some(68),
+        flags: &[flag(Flag::LowBatteryPrompt, 76, [0x10, 0x82])],
+        ldac: Some(78),
+        dual_enabled: Some(79),
+        auto_power_off: Some(80),
+        limit_volume: Some(82),
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[30, 60, 90, 120],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: true,
+    dual_connection: true,
+    button_order: &[],
+    unported: &[SOUND_MODES, EQUALIZER],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};

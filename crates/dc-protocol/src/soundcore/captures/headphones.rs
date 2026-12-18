@@ -1,12 +1,13 @@
 //! The headphones of `OpenSCQ30`: recognition of every one, and the state of those with a published capture.
 
 use super::super::messages::{Message, SoundcoreAutoPowerOff, State, decode};
-use super::super::models::{Body, Feature, SoundcoreModel};
+use super::super::models::{Body, Feature, Flag, SoundcoreModel};
 use super::states::{model_of, state, state_frame};
 
 const A3004: &str = include_str!("a3004_05.08.txt");
 const A3028: &str = include_str!("a3028_04.33.txt");
 const A3028_LONGER: &str = include_str!("a3028_05.19.txt");
+const A3062: &str = include_str!("a3062_03.37.txt");
 
 /// The vendor UUID that ends in these five hex digits.
 fn headphones(suffix: u128) -> &'static SoundcoreModel {
@@ -26,6 +27,9 @@ fn every_code_is_recognised_as_headphones() {
         (0xb_3031, "Vortex"),
         (0xb_3004, "Q20i"),
         (0xb_3005, "Q11i"),
+        (0xb_3035, "Space One"),
+        (0xb_3040, "Space Q45"),
+        (0xb_3062, "Space One Pro"),
     ] {
         let model = headphones(suffix);
         assert_eq!(model.name, name);
@@ -103,4 +107,26 @@ fn the_q20i_state() {
     for feature in [Feature::SoundModes, Feature::Equalizer] {
         assert!(model.unported(feature).is_some(), "{feature:?}");
     }
+}
+
+// observed, second hand: captures/a3062_03.37.txt; the values OpenSCQ30 a3062.rs:109-132 asserts (5/10, 60 minutes, limit
+// off at 90 dB in real time, noise cancelling and transparency in the cycle), b9d2bab. LDAC is not asserted there:
+// the byte is the user's, in the order of a3062/packets/inbound/state_update.rs:49-72. The charging byte is
+// 0xff, which has no known meaning.
+#[test]
+fn the_space_one_pro_state() {
+    let model = headphones(0xb_3062);
+    assert_eq!((model.battery_offset, model.battery_max), (1, 10));
+    assert_eq!(model.auto_power_off_minutes, [30, 60, 90, 120]);
+    assert_eq!(state_frame(A3062).body.len(), 95);
+    let s = state(model, A3062);
+    assert_one_part(&s);
+    assert_eq!((s.left, s.left_charging), (4, Some(0xff)));
+    assert_eq!(s.firmware_left.as_deref(), Ok("03.37"));
+    assert_eq!(s.cycle, Some(3));
+    assert_eq!(s.flags, [(Flag::LowBatteryPrompt, 1)]);
+    assert_eq!((s.ldac, s.dual_enabled), (Some(0), Some(1)));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(60)));
+    assert_eq!(s.volume_limit, Some((0, 90, 0)));
+    assert_exact_length(model, A3062);
 }
