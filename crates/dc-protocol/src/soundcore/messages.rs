@@ -201,6 +201,9 @@ pub enum Message {
         /// The body length.
         len: usize,
     },
+    /// A state whose serial number starts with another code than the model's ([`SoundcoreModel::names_another`]).
+    /// It has no data: the serial number is not kept.
+    StateOfAnotherModel,
     /// The LDAC reply (`01 7f`): the first byte, `1` is on.
     Ldac(u8),
     /// The sound modes push (`06 01`).
@@ -402,6 +405,9 @@ fn decode_hosts(body: &[u8]) -> Result<Message, MessageError> {
 pub fn decode(frame: &Frame, model: &SoundcoreModel) -> Result<Message, MessageError> {
     let body = frame.body.as_slice();
     match frame.command {
+        cmd::STATE if model.layout.covers(body) && model.names_another(body) => {
+            Ok(Message::StateOfAnotherModel)
+        }
         cmd::STATE if model.layout.covers(body) => {
             Ok(Message::State(Box::new(decode_state(body, model)?)))
         }

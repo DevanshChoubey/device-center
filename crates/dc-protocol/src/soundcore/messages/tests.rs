@@ -37,6 +37,7 @@ fn state() -> State {
     match message(STATE) {
         Message::State(s) => *s,
         Message::StateLayoutNotPorted { .. }
+        | Message::StateOfAnotherModel
         | Message::Ldac(_)
         | Message::SoundModes(_)
         | Message::HostsPage { .. }
@@ -129,6 +130,7 @@ fn sound_modes_push_decodes() {
         Message::SoundModes(m) => m,
         Message::State(_)
         | Message::StateLayoutNotPorted { .. }
+        | Message::StateOfAnotherModel
         | Message::Ldac(_)
         | Message::HostsPage { .. }
         | Message::Unknown { .. } => panic!("not sound modes"),

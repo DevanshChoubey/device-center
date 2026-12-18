@@ -466,6 +466,15 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 
 ## Not settled
 
+- **The model code in the state.** The serial number in a state starts with the model code (PairFree
+  `docs/soundcore/PROTOCOL.md:118`, `46e760b`, for the Space A40; the packets in OpenSCQ30's tests, `b9d2bab`, for that model and
+  ten others). A state that starts it with another code is not read, and nothing is written, as two models can have states of one
+  length (the P40i and the Liberty 3 Pro, 153 bytes). This holds for 12 of the 13 models with a recorded state that BudsLink does not have.
+  - **Q20i:** the code itself is not seen. Its one report has the 16 characters masked, so only their place is known (after the firmware, as
+    OpenSCQ30's order has it). If its serial number starts otherwise, every reading says that the device reports another model number.
+  - **Liberty 2 Pro:** its state has no serial number, so there is nothing to check. It is only shown.
+  - **Liberty 4 NC:** it is not checked. That is released behaviour, and it would need a change of its own.
+  - A recording keeps the four digits of the code and masks the rest of the serial number: without them it could not be read again.
 - The vendor UUIDs of the models added on 2026-12-18 follow from the scheme. Only the Space A40's, the AeroClip's and the
   Q20i's (PairFree's reports) and the C50i's (PN-SC-1) were seen written out by a source of a real device or the vendor's
   app. OpenSCQ30's simulator files (`tools/soundcore-device-faker/devices/`) have the same ones for many of the others,

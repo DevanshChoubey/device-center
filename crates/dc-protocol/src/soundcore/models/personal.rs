@@ -1,5 +1,5 @@
-//! Which bytes of a state are personal, as data of each row, and which ones the app reads. The
-//! scrubber (`soundcore/scrub.rs`) is the only user.
+//! Which bytes of a state are personal, as data of each row, and which ones the app reads, for the
+//! scrubber (`soundcore/scrub.rs`); and whether a state names the model it is read as.
 
 use super::{Body, SoundcoreModel, StateLayout};
 use crate::soundcore::eq::{EQ_BLOCK_LENGTH, EqLayout};
@@ -102,6 +102,12 @@ impl SoundcoreModel {
             body.get(at..at.saturating_add(4))
                 .is_some_and(|serial| serial.iter().map(|b| Some(char::from(*b))).eq(code))
         })
+    }
+
+    /// Whether a state of this model's length names another model: it must not be read or written to as this one.
+    #[must_use]
+    pub fn names_another(&self, body: &[u8]) -> bool {
+        self.layout.code_in_serial && !self.is_named_by_serial(body)
     }
 
     /// What a recording has at `offset` of this model's state instead of the byte, if the byte is

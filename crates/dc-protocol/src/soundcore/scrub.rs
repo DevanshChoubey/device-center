@@ -15,7 +15,8 @@
 //!
 //! - the state (`01 01` from the earbuds): the personal data of the model's row (the hearing test and
 //!   its time, the gender, the age) becomes blank values that change no reading, and the 16 serial
-//!   bytes become `0x2A`; then pattern masking (the device's own address in binary in either byte
+//!   bytes become `0x2A`, but for the four digits of the model code on a model that is read only with them
+//!   ([`StateLayout::code_in_serial`](super::models::StateLayout::code_in_serial)); then pattern masking (the device's own address in binary in either byte
 //!   order, ASCII addresses, known device names) covers the rest. A state no layout covers is treated
 //!   as unknown;
 //! - the set equalizer command (`03 87`): the same hearing test, which it carries back, with the same
@@ -290,6 +291,15 @@ impl SoundcoreScrubber {
         if rows.is_empty() {
             body.fill(0);
         }
+        // without it the recording would name another model, and none of it would be read
+        let code = rows
+            .iter()
+            .find(|row| row.layout.code_in_serial && row.is_named_by_serial(body))
+            .and_then(|row| row.layout.serial)
+            .and_then(|(offset, _)| {
+                let digits = body.get(offset..)?.first_chunk::<4>()?;
+                Some((offset, *digits))
+            });
         for model in &rows {
             for (offset, byte) in body.iter_mut().enumerate() {
                 if let Some(blank) = model.blank(offset) {
@@ -301,6 +311,11 @@ impl SoundcoreScrubber {
             if let Some(serial) = body.get_mut(offset..offset.saturating_add(len)) {
                 serial.fill(SERIAL_MASK);
             }
+        }
+        if let Some((offset, digits)) = code
+            && let Some(kept) = body.get_mut(offset..offset.saturating_add(digits.len()))
+        {
+            kept.copy_from_slice(&digits);
         }
     }
 

@@ -488,6 +488,14 @@ pub(super) fn apply_layout_not_ported(s: &mut DeviceSnapshot, model: &SoundcoreM
     visit_state(s, model, &mut Gap(reason));
 }
 
+/// Why nothing is read from a state that names another model. A refused write gives the same reason.
+pub(super) const ANOTHER_MODEL: &str = "this device reports another model number than its Bluetooth service, so this app does not read or change it";
+
+/// A state that names another model than the one the device was recognised as: nothing in it is shown.
+pub(super) fn apply_another_model(s: &mut DeviceSnapshot, model: &SoundcoreModel) {
+    visit_state(s, model, &mut Gap(ANOTHER_MODEL.to_owned()));
+}
+
 /// Applies the LDAC reply.
 pub(super) fn apply_ldac(s: &mut DeviceSnapshot, raw: u8, freshness: Freshness) {
     let Some(r) = s.soundcore.as_mut() else {

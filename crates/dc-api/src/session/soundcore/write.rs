@@ -45,7 +45,7 @@ use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
 use tracing::debug;
 
-use super::values::{NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN};
+use super::values::{ANOTHER_MODEL, NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN};
 use super::{Session, Stop};
 use crate::session::reading::{time_out, update};
 use crate::soundcore::{SoundcoreReadings, SoundcoreSetting};
@@ -441,8 +441,12 @@ fn usable<'a, T>(
                 WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => Ok(value),
             },
         },
-        Reading::Unsupported { .. } => Err(ApiError::NotSupported {
-            reason: LAYOUT_NOT_PORTED,
+        Reading::Unsupported { reason } => Err(ApiError::NotSupported {
+            reason: if reason == ANOTHER_MODEL {
+                ANOTHER_MODEL
+            } else {
+                LAYOUT_NOT_PORTED
+            },
         }),
         Reading::Error(_) => Err(ApiError::StateUnknown { feature }),
     }

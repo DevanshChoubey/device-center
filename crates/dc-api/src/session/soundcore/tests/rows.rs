@@ -948,6 +948,8 @@ async fn the_touch_controls_are_shown_for_the_link_state() {
 fn an_unknown_hearing_switch_is_not_a_preset() {
     let a40 = row([0x39, 0x36]);
     let mut body = vec![0; a40.layout.body_len];
+    // the model code that its serial number starts with (a3936_05.33.txt)
+    body[16..20].copy_from_slice(b"3936");
     body[55] = 7;
     let s = applied_body(a40, body);
     let r = s.soundcore.as_ref().unwrap();

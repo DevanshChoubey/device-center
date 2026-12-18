@@ -221,7 +221,8 @@ fn the_serial_of_a_shorter_head_is_masked() {
         .unwrap()
         .body;
     assert!(contains(&body, b"3388FICTION00001"));
-    assert_eq!(got.get(14..30), Some(&[b'*'; 16][..]));
+    // the digits of the model code stay, or the recording could not be read again; the rest is the number of one device
+    assert_eq!(got.get(14..30), Some(&b"3388************"[..]));
     assert_eq!(got.get(..14), body.get(..14));
     assert_eq!(got.get(30..), body.get(30..));
 }

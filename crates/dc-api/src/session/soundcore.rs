@@ -51,7 +51,9 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::soundcore::eq::{EqBlock, Equalizer};
 use dc_protocol::soundcore::frame::{Decoder, Direction, Frame, encode};
-use dc_protocol::soundcore::messages::{Message, Request, SoundModes, SoundcoreHost, decode};
+use dc_protocol::soundcore::messages::{
+    Message, Request, SoundModes, SoundcoreHost, State, decode,
+};
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -63,9 +65,9 @@ mod values;
 mod write;
 
 use self::values::{
-    NoReply, NotBusy, apply_hosts, apply_hosts_discarded, apply_hosts_no_reply,
-    apply_layout_not_ported, apply_ldac, apply_ldac_no_reply, apply_sound_modes, apply_state,
-    apply_undecodable, visit,
+    NoReply, NotBusy, apply_another_model, apply_hosts, apply_hosts_discarded,
+    apply_hosts_no_reply, apply_layout_not_ported, apply_ldac, apply_ldac_no_reply,
+    apply_sound_modes, apply_state, apply_undecodable, visit,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -184,7 +186,7 @@ struct Session {
     next_send_at: Instant,
     /// A state arrived on this link at least once.
     initialised: bool,
-    /// The last state had a layout that is not ported: a push does not make it readable.
+    /// The last state had a layout that is not ported, or named another model: a push does not make it readable.
     layout_not_ported: bool,
     /// The sound modes of the last state or push that decoded, which a noise control write is built on.
     sound_modes: Option<SoundModes>,
@@ -591,49 +593,59 @@ impl Session {
         }
     }
 
+    /// A state came that this app reads: it is shown, and is the base of the next write.
+    fn state_read(&mut self, state: State) {
+        let freshness = self.freshness(self.state_due);
+        self.state_due = None;
+        self.state_count = self.state_count.wrapping_add(1);
+        self.pay_off();
+        self.initialised = true;
+        self.layout_not_ported = false;
+        let model = self.model;
+        self.state
+            .send_modify(|s| apply_state(s, model, &state, freshness));
+        // an equalizer that does not decode is not a base for a write
+        self.cycle = state.cycle;
+        self.sound_modes = state.sound_modes;
+        self.equalizer = state
+            .equalizer
+            .and_then(Equalizer::into_block)
+            .filter(|block| block.state().is_ok());
+    }
+
+    /// A state came that this app does not read: nothing it holds is a base for a write, nor is a later push.
+    fn state_not_readable(&mut self) {
+        self.state_due = None;
+        self.state_count = self.state_count.wrapping_add(1);
+        self.pay_off();
+        self.initialised = true;
+        self.layout_not_ported = true;
+        self.sound_modes = None;
+        self.equalizer = None;
+        self.cycle = None;
+    }
+
     fn handle_frame(&mut self, frame: &Frame) {
         self.heard();
         let model = self.model;
         match decode(frame, model) {
-            Ok(Message::State(state)) => {
-                let freshness = self.freshness(self.state_due);
-                self.state_due = None;
-                self.state_count = self.state_count.wrapping_add(1);
-                self.pay_off();
-                self.initialised = true;
-                self.layout_not_ported = false;
-                self.state
-                    .send_modify(|s| apply_state(s, model, &state, freshness));
-                // an equalizer that does not decode is not a base for a write
-                self.cycle = state.cycle;
-                self.sound_modes = state.sound_modes;
-                self.equalizer = state
-                    .equalizer
-                    .and_then(Equalizer::into_block)
-                    .filter(|block| block.state().is_ok());
-            }
+            Ok(Message::State(state)) => self.state_read(*state),
             Ok(Message::StateLayoutNotPorted { len }) => {
-                self.state_due = None;
-                self.state_count = self.state_count.wrapping_add(1);
-                self.pay_off();
-                self.initialised = true;
-                self.layout_not_ported = true;
-                self.sound_modes = None;
-                self.equalizer = None;
-                self.cycle = None;
+                self.state_not_readable();
                 self.state
                     .send_modify(|s| apply_layout_not_ported(s, model, len));
+            }
+            Ok(Message::StateOfAnotherModel) => {
+                // never what it names: the serial number is the device's
+                debug!("the state names another model than the service: not read");
+                self.state_not_readable();
+                self.state.send_modify(|s| apply_another_model(s, model));
             }
             Ok(Message::Ldac(raw)) => {
                 let freshness = self.freshness(self.ldac_due);
                 self.ldac_due = None;
                 self.ldac_count = self.ldac_count.wrapping_add(1);
                 self.state.send_modify(|s| apply_ldac(s, raw, freshness));
-            }
-            Ok(Message::SoundModes(_)) if self.layout_not_ported => {
-                // the readings were never decoded on this layout: a push cannot make them a
-                // base for a write
-                debug!("sound modes push ignored: the state layout is not ported");
             }
             Ok(Message::SoundModes(pushed)) => self.apply_push(&pushed),
             Ok(Message::HostsPage {
@@ -662,8 +674,14 @@ impl Session {
     }
 
     /// A sound-modes push: it updates the readings and, when it settles the write in flight,
-    /// counts as that write's confirmation (or refusal).
+    /// counts as that write's confirmation (or refusal). Without a state that was read it does neither: the
+    /// readings were never decoded, or no state has named the model yet, so it is no base for a write.
     fn apply_push(&mut self, pushed: &SoundModes) {
+        let unnamed = self.model.layout.code_in_serial && !self.initialised;
+        if self.layout_not_ported || unnamed {
+            debug!(unnamed, "sound modes push ignored: no state was read");
+            return;
+        }
         let freshness = Freshness::Live {
             received_at: self.clock.now(),
         };

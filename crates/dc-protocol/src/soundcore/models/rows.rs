@@ -87,6 +87,7 @@ const HEAD: StateLayout = StateLayout {
     firmware_left: Some((6, 5)),
     firmware_right: Some((11, 5)),
     serial: Some((16, 16)),
+    code_in_serial: true,
     personal: Personal::NotMapped,
     dual_enabled: None,
     flags: &[],

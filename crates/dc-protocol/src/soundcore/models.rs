@@ -276,9 +276,12 @@ pub struct StateLayout {
     pub firmware_left: Option<(usize, usize)>,
     /// Right firmware string, offset and length (`firmware.version2`).
     pub firmware_right: Option<(usize, usize)>,
-    /// The serial number, offset and length (`serial`). Kept only for the scrubber: it is never
-    /// decoded. `None` when the state has none.
+    /// The serial number, offset and length (`serial`). For the scrubber and [`Self::code_in_serial`]: it is never
+    /// a value. `None` when the state has none.
     pub serial: Option<(usize, usize)>,
+    /// A state is read only when its serial number starts with the code of the row ([`SoundcoreModel::names_another`]).
+    /// `false` for a state without one, and for the Liberty 4 NC, which was released without the check.
+    pub code_in_serial: bool,
     /// The personal data besides the serial number. Kept only for the scrubber.
     pub personal: Personal,
     /// The multipoint on/off byte (`dualEnabledOffset`).
@@ -466,6 +469,7 @@ const LAYOUT: StateLayout = StateLayout {
     firmware_left: Some((6, 5)),
     firmware_right: Some((11, 5)),
     serial: Some((16, 16)),
+    code_in_serial: false,
     personal: Personal::At(PERSONAL),
     dual_enabled: Some(147),
     flags: &[

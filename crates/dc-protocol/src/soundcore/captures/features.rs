@@ -117,6 +117,24 @@ fn heard_wind_is_not_sent_back() {
     assert_eq!(block.encode().unwrap(), [2, 0, 0, 0, 1, 0xfc]);
 }
 
+// our rules A1 and H2: a state is read only when its serial number starts with the code of the row. Every capture is read as it is. The
+// Liberty 4 NC keeps the behaviour it was released with, and the state of the Liberty 2 Pro has no serial number (a3909.rs, b9d2bab).
+#[test]
+fn a_state_that_names_another_model_is_not_read() {
+    for (suffix, text) in CAPTURES {
+        let model = row(suffix);
+        let mut frame = super::states::state_frame(text);
+        assert!(matches!(decode(&frame, model), Ok(Message::State(_))));
+        if let Some((at, _)) = model.layout.serial {
+            // no model has this code
+            frame.body[at..at + 4].copy_from_slice(b"9999");
+        }
+        let read = matches!(decode(&frame, model), Ok(Message::State(_)));
+        let unchecked = ["Liberty 4 NC", "Liberty 2 Pro"].contains(&model.name);
+        assert_eq!(read, unchecked, "{}", model.name);
+    }
+}
+
 // our rule A1: a byte this app does not change goes back as the device reported it. derived-upstream: bit 0 is the setting and bit 1 says
 // that wind is heard, and OpenSCQ30 sends the second one back (common/structures/wind_noise.rs:29-31, b9d2bab). 03 and ff are in no recording
 // of these two models. The other bytes are those of a recorded state (a3936_05.33.txt, a3959_01.64.txt), the sixth of the P30i as

@@ -208,6 +208,7 @@ pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
         firmware_left: None,
         firmware_right: None,
         serial: None,
+        code_in_serial: false,
         buttons: Some((31, &ButtonFormat::LIBERTY_2_PRO)),
         ..HEAD
     },
