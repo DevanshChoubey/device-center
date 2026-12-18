@@ -170,8 +170,9 @@ the equalizer or touch controls yet. The low battery prompt is never shown: no s
 - **Liberty 4 layout.** Byte 103 is the length of the block after it, and every later field moves with it. The row reads a
   state only when it is 18, as in the capture. PairFree reads the same fields from the vendor's app 3.3.0
   (`SoundcoreA3953Test.kt`, `46e760b`), with 26 there and every later offset 8 higher, which agrees.
-- **Sport X20.** The high half of the noise control cycle byte is the set for a single earbud. Only the low half, for both
-  earbuds, is shown.
+- **Sport X20.** The noise control cycle byte holds two sets: the low half for both earbuds, the high half for a
+  single one. The row says so (`cycle_by_link`), and the link flag picks the half, as in OpenSCQ30. Another flag
+  value picks neither, and the cycle is not shown.
 
 - **AeroClip.** The case level is `0xff` while the earbuds are out of the case, shown as "not reported". OpenSCQ30 also
   reads a switch for all touch controls (byte 48), and calls byte 49 a bass mode it does not use. Neither is shown: we

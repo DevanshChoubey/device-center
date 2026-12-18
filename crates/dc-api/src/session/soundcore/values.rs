@@ -278,6 +278,17 @@ fn batteries(
     parts
 }
 
+/// The half of the cycle byte that applies now, in the low bits. On a model with a set for one
+/// earbud and a set for two, the link flag decides; a flag with no known meaning decides nothing.
+fn cycle_half(raw: u8, model: &SoundcoreModel, state: &State) -> Result<u8, ReadError> {
+    match state.earbud_link {
+        Some((_, connected)) if model.layout.cycle_by_link => {
+            switch(connected, "earbud connection").map(|both| if both { raw } else { raw >> 4 })
+        }
+        Some(_) | None => Ok(raw),
+    }
+}
+
 /// Applies a decoded state. A value the model's layout does not have keeps the reading the
 /// model's table gave it (`Unsupported`).
 pub(super) fn apply_state(
@@ -308,8 +319,11 @@ pub(super) fn apply_state(
             observe(&mut slot.reading, *gesture, freshness);
         }
     }
-    if let Some(cycle) = state.cycle {
-        observe(&mut readings.cycle, CycleSet::from_byte(cycle), freshness);
+    if let Some(raw) = state.cycle {
+        match cycle_half(raw, model, state) {
+            Ok(half) => observe(&mut readings.cycle, CycleSet::from_byte(half), freshness),
+            Err(error) => readings.cycle = Reading::Error(error),
+        }
     }
     if let Some(auto_power_off) = state.auto_power_off {
         observe(&mut readings.auto_power_off, auto_power_off, freshness);

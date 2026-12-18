@@ -249,6 +249,9 @@ pub struct StateLayout {
     pub buttons: Option<usize>,
     /// The noise-control cycle byte (`ambientCycleOffset`).
     pub ambient_cycle: Option<usize>,
+    /// The cycle byte has two sets: the low half applies while both earbuds are connected, the high
+    /// half while one is. `false`: one set, in the low half.
+    pub cycle_by_link: bool,
     /// The 71-byte equalizer block of the Liberty 4 NC (`equalizer.offset`).
     pub equalizer: Option<usize>,
     /// The LDAC on/off byte, for a model that reports LDAC in its state rather than answering
@@ -444,6 +447,7 @@ const LAYOUT: StateLayout = StateLayout {
     limit_volume: Some(149),
     buttons: Some(109),
     ambient_cycle: Some(125),
+    cycle_by_link: false,
     equalizer: Some(37),
     ldac: None,
 };

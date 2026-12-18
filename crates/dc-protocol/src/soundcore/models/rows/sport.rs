@@ -7,8 +7,8 @@ use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
 
-/// Sport X20. The noise control cycle byte has one set for both earbuds in its low half, which is read, and
-/// one for a single earbud in its high half.
+/// Sport X20. The noise control cycle byte has one set for both earbuds in its low half and one for a single
+/// earbud in its high half.
 pub(in super::super) const SPORT_X20: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::SportX20,
     name: "Sport X20",
@@ -28,6 +28,7 @@ pub(in super::super) const SPORT_X20: SoundcoreModel = SoundcoreModel {
         ],
         auto_power_off: Some(128),
         ambient_cycle: Some(116),
+        cycle_by_link: true,
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],

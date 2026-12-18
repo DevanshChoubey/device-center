@@ -80,6 +80,7 @@ const HEAD: StateLayout = StateLayout {
     limit_volume: None,
     buttons: None,
     ambient_cycle: None,
+    cycle_by_link: false,
     equalizer: None,
     ldac: None,
 };

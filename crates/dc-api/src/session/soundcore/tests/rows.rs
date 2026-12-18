@@ -1,7 +1,7 @@
 //! What the model table decides in the session: a row that says less shows less, never a guess.
 
 use dc_core::Freshness;
-use dc_protocol::soundcore::messages::{Message, SoundcoreAutoPowerOff, State, decode};
+use dc_protocol::soundcore::messages::{CycleSet, Message, SoundcoreAutoPowerOff, State, decode};
 use dc_protocol::soundcore::models::{Flag, StateLayout};
 
 use super::*;
@@ -596,5 +596,47 @@ async fn every_other_model_with_a_capture_is_read_and_not_written() {
             let shown = flag.reading.value().is_some();
             assert_eq!(shown, flag.flag != Flag::LowBatteryPrompt, "{}", model.name);
         }
+    }
+}
+
+const SPORT_X20: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3968_01.65.txt");
+
+// observed, second hand: dc-protocol captures/a3968_01.65.txt (the cycle byte is 0x37). derived-upstream: its low half
+// is the set with both earbuds connected and its high half the set with one (OpenSCQ30
+// common/structures/ambient_sound_mode_cycle.rs and
+// common/modules/ambient_sound_mode_cycle_tws/setting_handler.rs:46-50, b9d2bab). Our rule A1: a link flag other
+// than 0 and 1 does not say which half applies, so neither is shown.
+#[test]
+fn the_sport_x20_cycle_follows_the_earbud_link() {
+    let model = row([0x39, 0x68]);
+    let cycle = |connected: u8| {
+        let mut body = capture_body(SPORT_X20);
+        assert_eq!((body[1], body[116]), (1, 0x37));
+        body[1] = connected;
+        applied_body(model, body).soundcore.unwrap().cycle
+    };
+    let set = |normal| CycleSet {
+        noise_cancelling: true,
+        transparency: true,
+        normal,
+    };
+    assert_eq!(cycle(1), confirmed(set(true), snapshot_at(1)));
+    assert_eq!(cycle(0), confirmed(set(false), snapshot_at(1)));
+    assert_eq!(cycle(2), bad("earbud connection", 2));
+}
+
+// derived-upstream: every other model has one set (ambient_sound_mode_cycle in its file, b9d2bab), whatever the
+// link flag says: the P40i's byte is 0x33 in this capture, with one earbud.
+#[test]
+fn another_model_has_one_cycle() {
+    let model = row([0x39, 0x55]);
+    for connected in [0, 1, 2] {
+        let r = one_earbud(model, 1, connected).soundcore.unwrap();
+        assert_eq!(
+            r.cycle.value().map(|w| w.shown().mask()),
+            Some(3),
+            "{connected}"
+        );
     }
 }
