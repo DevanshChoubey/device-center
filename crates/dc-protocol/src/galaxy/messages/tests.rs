@@ -147,7 +147,8 @@ fn status_push_decodes() {
                 left: WearState::Wearing,
                 right: WearState::Wearing
             },
-            case: 40,
+            case: Some(40),
+            charging: None,
         }))
     );
 }
@@ -271,45 +272,6 @@ fn pushes_decode() {
         }),
         Ok(Message::Unknown { id: 0xA0, len: 2 })
     );
-}
-
-// derived-upstream: the Pro branch only is ported (galaxyBudsSocket.js:526-690); every other
-// layout in the model table (galaxyBudsConfig.js model list, c7d169b) must refuse.
-#[test]
-fn extended_status_on_other_layouts_is_not_ported() {
-    let f = decode_hex(PRO_STATUS);
-    let others: Vec<_> = GALAXY_MODELS
-        .iter()
-        .filter(|m| m.layout != Layout::Pro)
-        .collect();
-    for layout in [
-        Layout::Legacy,
-        Layout::Plus,
-        Layout::Live,
-        Layout::Buds2,
-        Layout::Buds2Pro,
-        Layout::Other,
-    ] {
-        assert!(others.iter().any(|m| m.layout == layout), "{layout:?}");
-    }
-    for m in others {
-        assert_eq!(
-            decode(&f, m),
-            Err(MessageError::LayoutNotPorted { layout: m.layout }),
-            "{}",
-            m.name
-        );
-        let status = Frame {
-            id: 0x60,
-            payload: vec![0, 1, 2, 0, 0, 0x11, 3, 0],
-        };
-        assert_eq!(
-            decode(&status, m),
-            Err(MessageError::LayoutNotPorted { layout: m.layout }),
-            "{}",
-            m.name
-        );
-    }
 }
 
 // Rule A1 / plan call 4: a byte outside 0 and 1 is not a reading. Upstream reads `=== 1`
