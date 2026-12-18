@@ -101,6 +101,16 @@ const PERSONAL: &[Personal] = &[
         capture: include_str!("../../captures/a3062_03.37.txt"),
         at: &[(36, 29)],
     },
+    Personal {
+        model: SoundcoreModelId::Space2,
+        capture: include_str!("../../captures/d1402_02.59.txt"),
+        at: &[(36, 29)],
+    },
+    Personal {
+        model: SoundcoreModelId::Space2,
+        capture: include_str!("../../captures/d1402_01.59.txt"),
+        at: &[(36, 29)],
+    },
 ];
 
 fn model_of(id: SoundcoreModelId) -> &'static SoundcoreModel {

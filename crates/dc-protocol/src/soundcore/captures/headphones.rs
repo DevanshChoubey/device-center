@@ -8,6 +8,8 @@ const A3004: &str = include_str!("a3004_05.08.txt");
 const A3028: &str = include_str!("a3028_04.33.txt");
 const A3028_LONGER: &str = include_str!("a3028_05.19.txt");
 const A3062: &str = include_str!("a3062_03.37.txt");
+const D1402: &str = include_str!("d1402_02.59.txt");
+const D1402_OLDER: &str = include_str!("d1402_01.59.txt");
 
 /// The vendor UUID that ends in these five hex digits.
 fn headphones(suffix: u128) -> &'static SoundcoreModel {
@@ -30,6 +32,7 @@ fn every_code_is_recognised_as_headphones() {
         (0xb_3035, "Space One"),
         (0xb_3040, "Space Q45"),
         (0xb_3062, "Space One Pro"),
+        (0xd_1402, "Space 2"),
     ] {
         let model = headphones(suffix);
         assert_eq!(model.name, name);
@@ -129,4 +132,47 @@ fn the_space_one_pro_state() {
     assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(60)));
     assert_eq!(s.volume_limit, Some((0, 90, 0)));
     assert_exact_length(model, A3062);
+}
+
+// observed, second hand: captures/d1402_02.59.txt and d1402_01.59.txt; the values OpenSCQ30 d1402.rs:126-180 asserts (3/10
+// and 5/10, the times, the limit, LDAC, dual connection, play and pause), b9d2bab.
+#[test]
+fn the_space_2_states() {
+    let model = headphones(0xd_1402);
+    assert_eq!((model.battery_offset, model.battery_max), (1, 10));
+    assert_eq!(model.auto_power_off_minutes, [30, 60, 180, 300]);
+    for (capture, level, firmware, minutes, limit, ldac, play_pause) in [
+        (D1402, 2, "02.59", 30, 0, 1, 1),
+        (D1402_OLDER, 4, "01.59", 300, 1, 0, 0),
+    ] {
+        assert_eq!(state_frame(capture).body.len(), 103);
+        let s = state(model, capture);
+        assert_one_part(&s);
+        assert_eq!((s.left, s.left_charging), (level, Some(0)));
+        assert_eq!(s.firmware_left.as_deref(), Ok(firmware));
+        assert_eq!(s.cycle, Some(3));
+        assert_eq!(
+            s.flags,
+            [
+                (Flag::SurroundSound, 0),
+                (Flag::LowBatteryPrompt, 1),
+                (Flag::AutoPlayPause, play_pause)
+            ]
+        );
+        assert_eq!((s.ldac, s.dual_enabled), (Some(ldac), Some(1)));
+        assert_eq!(
+            s.auto_power_off,
+            Some(SoundcoreAutoPowerOff::Minutes(minutes))
+        );
+        assert_eq!(s.volume_limit, Some((limit, 90, 0)));
+        assert_exact_length(model, capture);
+    }
+}
+
+// derived-upstream: OpenSCQ30 tools/soundcore-device-faker/devices/d1402.toml:3, b9d2bab (the UUID ends in `d1402`). With
+// `b` before the code it is another model.
+#[test]
+fn the_space_2_is_recognised_by_its_own_digit() {
+    let other = 0x0cf1_2d31_fac3_4553_bd80_d683_2e7b_1402;
+    assert_eq!(model_of(other).map(|m| m.name), None);
 }

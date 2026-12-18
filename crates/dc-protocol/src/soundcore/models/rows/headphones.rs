@@ -209,3 +209,44 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
     silence_check: false,
     timing: TIMING,
 };
+
+/// Space 2. A level of 0 is one step of ten. Its state also has the long press of the button (byte 70), the noise control
+/// voice prompt (81) and the wake word (94), which the app has no reading for.
+pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::Space2,
+    name: "Space 2",
+    upstream_name: "Soundcore Space 2",
+    series: Series::D,
+    code: [0x14, 0x02],
+    body: Body::Headband,
+    battery_offset: 1,
+    battery_max: 10,
+    // not used: headphones have no case
+    case_battery_max: 10,
+    layout: StateLayout {
+        body_len: 103,
+        // the age, HearID with one channel of ten bands, and five last bytes that are not known
+        personal: Personal::At(&[blank(36, 1, 0xff), blank(37, 28, 0), blank(98, 5, 0xff)]),
+        ambient_cycle: Some(69),
+        flags: &[
+            flag(Flag::SurroundSound, 78, [0x02, 0x86]),
+            flag(Flag::LowBatteryPrompt, 82, [0x10, 0x82]),
+            flag(Flag::AutoPlayPause, 93, [0x01, 0x81]),
+        ],
+        ldac: Some(83),
+        dual_enabled: Some(84),
+        auto_power_off: Some(85),
+        limit_volume: Some(87),
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[30, 60, 180, 300],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: true,
+    dual_connection: true,
+    button_order: &[],
+    unported: &[SOUND_MODES, EQUALIZER],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};

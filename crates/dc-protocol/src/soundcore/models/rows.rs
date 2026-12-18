@@ -1,12 +1,13 @@
 // derived-upstream (facts only, no code): OpenSCQ30 (https://github.com/Oppzippy/OpenSCQ30),
 // lib/src/devices/soundcore/: for the rows with a layout, a3388.rs, a3909.rs, a3936.rs, a3952.rs, a3953.rs,
-// a3955.rs, a3957.rs, a3959.rs, a3968.rs, and of the headphones a3004.rs, a3028.rs and
-// a3062.rs; the state parser in the folder of each, and the
+// a3955.rs, a3957.rs, a3959.rs, a3968.rs, and of the headphones a3004.rs, a3028.rs,
+// a3062.rs and d1402.rs; the state parser in the folder of each, and the
 // structures they name in common/ (the link bytes: common/structures/tws_status.rs:12-58), commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
 // The names and codes of the other rows: README.md:18-58, same commit.
 // derived-upstream (facts only, no code): PairFree (https://github.com/Omega-Destroyer/PairFree),
 // data/soundcore/reports/A3004_05.08.txt and docs/soundcore/PROTOCOL.md section 12, commit
 // 46e760b52cf5f172083491f3366afd7da3ee820b, GPL-3.0: the Q20i.
+// The vendor UUID of the Space 2: tools/soundcore-device-faker/devices/d1402.toml:3, same commit.
 // derived-private: PN-SC-1 to PN-SC-6.
 
 //! The rows read from `OpenSCQ30`'s model descriptions, one per model code, in one file per series.
@@ -28,8 +29,8 @@ mod space;
 mod sport;
 
 pub(super) use headphones::{
-    LIFE_2_NEO, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO, Q11I, Q20I, SPACE_ONE, SPACE_ONE_PRO,
-    SPACE_Q45, VORTEX,
+    LIFE_2_NEO, LIFE_Q30, LIFE_Q35, LIFE_TUNE, LIFE_TUNE_PRO, Q11I, Q20I, SPACE_2, SPACE_ONE,
+    SPACE_ONE_PRO, SPACE_Q45, VORTEX,
 };
 pub(super) use liberty::{
     LIBERTY_2_PRO, LIBERTY_2_PRO_PLUS, LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5,
