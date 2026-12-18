@@ -15,11 +15,15 @@ fn frame(command: u16) -> Frame {
     }
 }
 
+fn every_sent_id() -> impl Iterator<Item = &'static SentId> {
+    SENT_IDS.iter().chain(OTHER_SENT_IDS)
+}
+
 // Rule H2: every id we send has a second source besides BudsLink that gives the same id: a pinned
 // file and line with the date it was read.
 #[test]
 fn every_sent_id_has_a_second_source_that_agrees() {
-    for s in SENT_IDS {
+    for s in every_sent_id() {
         let label = format!("{:#06x} {}", s.id, s.budslink);
         assert!(!s.budslink.is_empty(), "{label}");
         assert!(s.second.agrees_id(s.id), "{label}");
@@ -39,7 +43,7 @@ fn every_sent_id_has_a_second_source_that_agrees() {
 #[test]
 fn encode_sends_only_the_listed_ids() {
     for id in 0..=u16::MAX {
-        let sent = SENT_IDS.iter().any(|s| s.id == id);
+        let sent = every_sent_id().any(|s| s.id == id);
         let result = encode(Direction::HostToDevice, &frame(id));
         assert_eq!(result.is_ok(), sent, "{id:#06x}");
     }
@@ -47,8 +51,8 @@ fn encode_sends_only_the_listed_ids() {
 
 #[test]
 fn no_id_is_on_both_lists_and_each_is_listed_once() {
-    for (i, s) in SENT_IDS.iter().enumerate() {
-        assert!(SENT_IDS.iter().skip(i + 1).all(|o| o.id != s.id));
+    for (i, s) in every_sent_id().enumerate() {
+        assert!(every_sent_id().skip(i + 1).all(|o| o.id != s.id));
         assert!(
             !NEVER_SENT
                 .iter()
@@ -109,6 +113,22 @@ fn only_the_disputed_preset_is_refused() {
     }
 }
 
+// observed, second hand: captures/a3004_05.08_app.txt has Rock with +4 and +5 dB, so it is not disputed for the Q20i. For the P30i no
+// recording has it.
+#[test]
+fn the_disputed_preset_is_sent_where_a_recording_has_it() {
+    for (id, sent) in [
+        (SoundcoreModelId::Q20i, true),
+        (SoundcoreModelId::P30i, false),
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        let rock = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Rock));
+        assert_eq!(rock.frame(model).is_ok(), sent, "{}", model.name);
+        let pop = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Pop));
+        assert!(pop.frame(model).is_ok(), "{}", model.name);
+    }
+}
+
 // A request is refused when its frame is built, before a write is marked pending, or not at all.
 #[test]
 fn every_request_is_refused_early_or_encodes() {
@@ -154,7 +174,7 @@ fn every_request_is_refused_early_or_encodes() {
 fn a_model_without_an_entry_is_refused_every_id() {
     let pro = SOUNDCORE_MODELS.get(1).unwrap();
     assert!(MODEL_SENDS.iter().all(|m| m.model != pro.id));
-    for s in SENT_IDS {
+    for s in every_sent_id() {
         assert!(
             matches!(
                 check_model(pro, s.id),
@@ -167,6 +187,12 @@ fn a_model_without_an_entry_is_refused_every_id() {
     assert!(read_only(pro).is_some());
     let liberty = SOUNDCORE_MODELS.first().unwrap();
     assert!(SENT_IDS.iter().all(|s| check_model(liberty, s.id).is_ok()));
+    // the ids that only other models have are refused
+    assert!(
+        OTHER_SENT_IDS
+            .iter()
+            .all(|s| check_model(liberty, s.id).is_err())
+    );
     assert_eq!(read_only(liberty), None);
 }
 

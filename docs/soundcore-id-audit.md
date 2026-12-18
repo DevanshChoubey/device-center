@@ -96,7 +96,7 @@ its tests. Those three states are committed with the serial number and any heari
 | P40i (A3955) | 153 bytes | [firmware 01.61, issue 159](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955.rs#L150-L173) | OpenSCQ30's `a3955/example_bytes.txt` has the whole frame, its length and checksum agree |
 | Liberty 3 Pro (A3952) | 153 bytes | [firmware 04.96, issue 134](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3952.rs#L292-L310) | the body only: no frame to check the length against. OpenSCQ30's test names the A3959 as its device, see below |
 
-**Sent:** `0x0101` only. OpenSCQ30 sends it to each of these models, and the capture is the answer. The
+**Sent:** `0x0101`, and to the Space A40 also what "Settings that can be changed" lists. OpenSCQ30 sends `0x0101` to each of these models, and the capture is the answer. The
 Liberty 3 Pro entry is weaker than the other two: its capture is a packet body only, so no frame with the command
 id was seen, and the upstream test that holds it names the A3959. It is kept because the serial number, the length
 and the case battery (which the A3959 does not have) match the A3952.
@@ -202,10 +202,10 @@ touch controls and the equalizer have their own sections below. The low battery 
 - **Liberty 2 Pro firmware.** It is in the reply to `0x0105`, which is not on the list of sent ids. The app says so. The
   equalizer preset in the state does not follow the earbuds, OpenSCQ30's changelog says.
 
-**Sent to these models:** `0x0101` only, for the reasons given for the first three. OpenSCQ30 sends it to each of them,
+**Sent to these models:** `0x0101`, for the reasons given for the first three, and to the P30i also what "Settings that can be changed" lists. OpenSCQ30 sends it to each of them,
 and the capture is the answer; PairFree's reports show the AeroClip and the P30i answering it too. These captures are
-packet bodies, so no frame with the command id was seen for the other four. No write has a recording, so every setting
-is refused.
+packet bodies, so no frame with the command id was seen for the other four. For the others no write has a recording, so
+every setting is refused.
 
 ### Headphones
 
@@ -231,10 +231,9 @@ equalizer have their own sections below.
   both states, like an age that is not set, so a recording blanks them too.
 - **The low battery prompt** is read on the last two and not shown, as above.
 
-**Sent to these models:** `0x0101` only. The captures from OpenSCQ30 are packet bodies, except the Life Q30's first one,
-which is a whole frame with a checksum that agrees. For three of them no write has a recording. The Q20i's report has
-two from the vendor's app, the equalizer (`0x0283`) and noise control (`0x0681`, six bytes); this app has neither for that
-model yet. So every setting is refused.
+**Sent to these models:** `0x0101`, and to the Q20i also what "Settings that can be changed" lists. The captures from OpenSCQ30 are packet
+bodies, except the Life Q30's first one, which is a whole frame with a checksum that agrees. For the other three no write has a
+recording, so every setting is refused.
 
 ### Noise control
 
@@ -303,6 +302,36 @@ leaves the equalizer unknown. The formats are in `eq/shown.rs` (`EqFormat`), and
 - **Liberty 2 Pro.** Not read: the state has only a preset id, and it does not follow the earbuds.
 - **Recordings.** Whether HearID is on, its type and the genre are readings, so a recording keeps them, as for the Liberty 4 NC. The curves,
   the time, the gender and the age are masked as before.
+
+### Settings that can be changed
+
+Three models have a recording of the vendor's app changing their settings, published by PairFree (46e760b, `data/soundcore/reports/`).
+That is a source of its own, and OpenSCQ30's commands are the other. `captures/writes.rs` builds every recorded write that this app has from the
+state before it and gets the same bytes. Each write is sent once and confirmed by the state, or shown as not confirmed.
+
+| Command | Setting | Space A40 | P30i / R50i NC | Q20i |
+| :--- | :--- | :--- | :--- | :--- |
+| `0x0681` | noise control | yes | yes | yes |
+| `0x0481` | what a touch control does | yes | yes | no touch controls |
+| `0x0682` | the modes a touch goes through | not recorded | yes | none |
+| `0x0183` | touch tone | yes | yes | none |
+| `0x0187` | gaming mode | yes | recorded, and not read yet | none |
+| `0x0286` | surround sound | recorded, and no byte of the state is known | yes | none |
+| `0x0186` | automatic power off | not recorded | yes | none |
+| `0x0283` | equalizer | other command | yes | yes |
+| `0x1082` | low battery prompt | none | recorded, and not shown (see above) | none |
+| `0x0387` | equalizer with HearID | recorded, 92 bytes; not built yet | other command | other command |
+
+- **Space A40.** The recordings of `0x0187` and of three more `0x0681` are of PairFree itself, with the earbuds' states after them. Turning a
+  touch on or off takes `0x0483`, which is in the range this app never sends, so a touch that is off stays off.
+- **P30i.** The app sends `00 03` for automatic power off "off" after 30 minutes was set; this app sends `00 00`. The recording has no
+  state after the last touch control writes, so only the answer `0x0481` shows that they were taken.
+- **Q20i.** The wind noise byte goes back as the switch alone, and the last byte as reported, as in the recording. Rock ends in
+  +4 and +5 dB there, so it is set on this model although it is disputed for the others.
+- **One earbud alone.** The write sets the action for both earbuds, so it is refused while one is used alone.
+- **The other models** stay read only. For the Liberty 4, PairFree names the app's own commands and OpenSCQ30 reports writes on a real device, but neither
+  publishes the recording. Find device (`0x1089`) is in the P30i's recording and on the never-sent list: it plays a loud sound, and OpenSCQ30 does not
+  have it.
 
 ### Nine models that may never be recognised
 

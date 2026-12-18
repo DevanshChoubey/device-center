@@ -6,7 +6,7 @@
 //!
 //! The lists are checked in production, not only in tests, at two places on the way out:
 //! - [`super::frame::encode`] refuses a frame to the earbuds whose command is on [`NEVER_SENT`] or
-//!   not on [`SENT_IDS`].
+//!   not on [`SENT_IDS`] or [`OTHER_SENT_IDS`].
 //! - [`super::messages::Request::frame`], the only way the session builds a frame, also refuses
 //!   every request to a model that is turned off ([`OFF_MODELS`]), every command a model is not
 //!   listed for ([`MODEL_SENDS`]), an equalizer preset whose curve is disputed ([`OFF_PRESETS`]),
@@ -23,14 +23,16 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_PRESETS, SENT_IDS};
+pub use lists::{
+    MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
+};
 
 /// One command id we deliberately send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SentId {
     /// The command id.
     pub id: u16,
-    /// BudsLink's name for it (first source).
+    /// BudsLink's name for it (first source); `OpenSCQ30`'s on [`OTHER_SENT_IDS`].
     pub budslink: &'static str,
     /// The second source that agrees on the same id.
     pub second: Source,
@@ -70,7 +72,7 @@ pub enum Sends {
 /// One command a model may be sent, with the two sources that say so for this model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelSend {
-    /// The command id; it must be on [`SENT_IDS`] too.
+    /// The command id; it must be on [`SENT_IDS`] or [`OTHER_SENT_IDS`] too.
     pub id: u16,
     /// Where the first source sends it to this model.
     pub first: &'static str,
@@ -94,6 +96,8 @@ pub struct OffModel {
 pub struct OffPreset {
     /// The preset.
     pub preset: EqPreset,
+    /// The models for which a recording of the vendor's app has this curve, so it is not disputed for them.
+    pub recorded_for: &'static [SoundcoreModelId],
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user.
@@ -155,7 +159,7 @@ pub fn check(id: u16) -> Result<(), Refusal> {
             name: never.name,
         });
     }
-    if SENT_IDS.iter().any(|s| s.id == id) {
+    if SENT_IDS.iter().chain(OTHER_SENT_IDS).any(|s| s.id == id) {
         Ok(())
     } else {
         Err(Refusal::NotListed { id })
@@ -183,7 +187,7 @@ fn sends(model: &SoundcoreModel) -> Option<Sends> {
 /// [`Refusal::NotForModel`] when it is not, or when the model has no entry at all.
 pub fn check_model(model: &SoundcoreModel, id: u16) -> Result<(), Refusal> {
     let listed = match sends(model) {
-        Some(Sends::EveryListedId) => true,
+        Some(Sends::EveryListedId) => SENT_IDS.iter().any(|s| s.id == id),
         Some(Sends::Only(list)) => list.iter().any(|s| s.id == id),
         None => false,
     };
@@ -251,7 +255,10 @@ pub fn flag_off(flag: Flag) -> Option<&'static str> {
 pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Refusal> {
     let off = match request {
         Request::SetEqualizer(block) => preset_off(EqPreset::from_id(block.preset_id)),
-        Request::SetEqualizerDrc(EqChange::Preset(preset)) => preset_off(*preset),
+        Request::SetEqualizerDrc(EqChange::Preset(preset)) => OFF_PRESETS
+            .iter()
+            .find(|o| o.preset == *preset && !o.recorded_for.contains(&model.id))
+            .map(|o| o.reason),
         Request::SetFlag(flag, _) => flag_off(*flag),
         Request::GetState
         | Request::GetLdac

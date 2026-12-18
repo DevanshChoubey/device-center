@@ -325,10 +325,10 @@ async fn soundcore_session_reads_then_goes_stale_and_recovers() {
     assert!(matches!(r.ambient, Reading::Value { freshness, .. } if freshness == stale));
 }
 
-// derived-upstream: the model codes of OpenSCQ30 (its README), b9d2bab. These models
-// are read only, and say so (our rule A1).
+// derived-upstream: the model codes of OpenSCQ30 (its README), b9d2bab. Most of
+// these models are read only, and say so (our rule A1).
 #[tokio::test(start_paused = true)]
-async fn read_only_models_are_recognised_by_uuid() {
+async fn models_with_a_capture_are_recognised_by_uuid() {
     let both = &[Part::Left, Part::Right][..];
     let with_case = &[Part::Left, Part::Right, Part::Case][..];
     for (code, model, parts) in [
@@ -346,7 +346,13 @@ async fn read_only_models_are_recognised_by_uuid() {
         let s = h.first("listing", |_| true).await;
         assert_eq!(s.model, Some(model));
         assert_eq!(s.brand, Some(Brand::Soundcore));
-        assert_eq!(s.settings, SettingsSupport::ReadingsOnly, "{model}");
+        // a recording of the vendor's app changes settings of these two (guard::MODEL_SENDS)
+        let settings = if ["Space A40", "P30i / R50i NC"].contains(&model) {
+            SettingsSupport::CliOnly
+        } else {
+            SettingsSupport::ReadingsOnly
+        };
+        assert_eq!(s.settings, settings, "{model}");
         assert_eq!(s.parts, parts, "{model}");
         assert!(s.battery.iter().all(|b| b.reading.value().is_none()));
     }
@@ -373,7 +379,9 @@ async fn headphones_are_listed_as_headphones() {
         assert_eq!(s.parts, [Part::Single], "{}", model.name);
         let shown: Vec<_> = s.battery.iter().map(|b| b.part).collect();
         assert_eq!(shown, [Part::Single], "{}", model.name);
-        let settings = if read.contains(&model.name) {
+        let settings = if model.name == "Q20i" {
+            SettingsSupport::CliOnly
+        } else if read.contains(&model.name) {
             SettingsSupport::ReadingsOnly
         } else {
             SettingsSupport::NotSupported

@@ -147,11 +147,18 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
     );
     let mut h = start_model(model, &text, None).await;
     let s = h.until("the state", |s| read_at(s, snapshot_at(140))).await;
+    // the models that take some settings have their own tests in `recorded.rs`
+    let read_only = dc_protocol::soundcore::guard::read_only(model).is_some();
+    let writable = ["Space A40", "P30i / R50i NC", "Q20i"].contains(&model.name);
+    assert_ne!(read_only, writable, "{}", model.name);
     for setting in [
         SoundcoreSetting::Flag(Flag::TouchTone, true),
         SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off),
         SoundcoreSetting::WindNoise(true),
-    ] {
+    ]
+    .into_iter()
+    .filter(|_| read_only)
+    {
         let reply = h.set(Setting::Soundcore(setting)).await;
         assert_eq!(
             reply.await.unwrap(),

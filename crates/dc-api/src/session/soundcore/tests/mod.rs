@@ -30,6 +30,7 @@ use crate::soundcore::soundcore_unreadable;
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod reads;
+mod recorded;
 mod rows;
 mod silence;
 mod writes;

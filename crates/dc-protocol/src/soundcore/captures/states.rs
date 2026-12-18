@@ -3,7 +3,7 @@
 //! `OpenSCQ30` asserts for the same packet, or what the user of the issue reported.
 
 use super::super::guard::{
-    MODEL_SENDS, OFF_FLAGS, Refusal, SENT_IDS, Sends, check_model, read_only,
+    MODEL_SENDS, OFF_FLAGS, OTHER_SENT_IDS, Refusal, SENT_IDS, Sends, check_model, read_only,
 };
 use super::super::messages::{
     Message, MessageError, Request, SoundcoreAutoPowerOff, State, decode,
@@ -208,10 +208,25 @@ fn a_state_of_another_length_is_not_read() {
     }
 }
 
+/// The commands each model may be sent, written out here: the state, and what a recording of the vendor's app has.
+fn listed(model: &SoundcoreModel) -> &'static [u16] {
+    if model.id == SoundcoreModelId::SpaceA40 {
+        &[0x0101, 0x0681, 0x0481, 0x0183, 0x0187]
+    } else if model.id == SoundcoreModelId::P30i {
+        &[
+            0x0101, 0x0681, 0x0481, 0x0682, 0x0183, 0x0286, 0x0186, 0x0283,
+        ]
+    } else if model.id == SoundcoreModelId::Q20i {
+        &[0x0101, 0x0681, 0x0283]
+    } else {
+        &[0x0101]
+    }
+}
+
 // Rules H1 and H3: the one command with a capture of the model answering it is sent, and no other.
 // The flags come from the row, so a flag whose command is listed for another model is covered.
 #[test]
-fn only_the_state_is_asked_for() {
+fn only_what_two_sources_have_is_sent() {
     let models: Vec<_> = new_models()
         .into_iter()
         .map(|(model, _)| model)
@@ -220,34 +235,43 @@ fn only_the_state_is_asked_for() {
         .collect();
     assert_eq!(models.len(), 13);
     for model in models {
-        for s in SENT_IDS {
+        let listed = listed(model);
+        for s in SENT_IDS.iter().chain(OTHER_SENT_IDS) {
             let allowed = check_model(model, s.id).is_ok();
-            assert_eq!(allowed, s.id == 0x0101, "{} {:#06x}", model.name, s.id);
+            assert_eq!(
+                allowed,
+                listed.contains(&s.id),
+                "{} {:#06x}",
+                model.name,
+                s.id
+            );
         }
-        assert!(read_only(model).is_some(), "{}", model.name);
+        assert_eq!(read_only(model).is_some(), listed == [0x0101]);
         assert!(Request::GetState.frame(model).is_ok());
-        let mut refused = vec![
-            Request::GetLdac,
-            Request::GetHosts,
-            Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off),
+        let mut requests = vec![
+            (0x017F, Request::GetLdac),
+            (0x0B01, Request::GetHosts),
+            (0x0186, Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off)),
         ];
-        refused.extend(
+        requests.extend(
             model
                 .layout
                 .flags
                 .iter()
                 .filter(|slot| OFF_FLAGS.iter().all(|off| off.flag != slot.flag))
-                .map(|slot| Request::SetFlag(slot.flag, true)),
+                .map(|slot| {
+                    let id = u16::from_be_bytes(slot.command);
+                    (id, Request::SetFlag(slot.flag, true))
+                }),
         );
-        for request in refused {
-            assert!(
-                matches!(
-                    request.frame(model),
-                    Err(MessageError::Refused(Refusal::NotForModel { .. }))
-                ),
-                "{} {request:?}",
-                model.name
+        for (id, request) in requests {
+            let result = request.frame(model);
+            let refused = matches!(
+                result,
+                Err(MessageError::Refused(Refusal::NotForModel { .. }))
             );
+            assert_eq!(result.is_ok(), listed.contains(&id), "{}", model.name);
+            assert_ne!(result.is_ok(), refused, "{} {request:?}", model.name);
         }
         // rule H6: no source shows that these models answer the probe at any time
         assert!(!model.silence_check, "{}", model.name);
