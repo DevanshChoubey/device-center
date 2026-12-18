@@ -6,7 +6,7 @@
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
-use super::{ModelSends, NeverSentRange, OffFlag, OffModel, OffPreset, Sends, SentId};
+use super::{ModelSend, ModelSends, NeverSentRange, OffFlag, OffModel, OffPreset, Sends, SentId};
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::models::{Flag, SoundcoreModelId};
 use crate::wire::Source;
@@ -27,6 +27,15 @@ const fn sent(
             url,
             date: "2026-12-05",
         },
+    }
+}
+
+/// The state request (`01 01`): who sends it to the model, and the committed state it answered.
+const fn state_request(first: &'static str, capture: &'static str) -> ModelSend {
+    ModelSend {
+        id: 0x0101,
+        first,
+        second: Source::Observed { capture },
     }
 }
 
@@ -153,10 +162,35 @@ pub const SENT_IDS: &[SentId] = &[
 /// What each model may be sent, on top of [`SENT_IDS`]. A model that is not here is sent nothing, so
 /// a new row of the model table is silent until its commands are listed with two sources for that
 /// model. Adding a command is a safety decision, as for [`SENT_IDS`].
-pub const MODEL_SENDS: &[ModelSends] = &[ModelSends {
-    model: SoundcoreModelId::Liberty4Nc,
-    sends: Sends::EveryListedId,
-}];
+pub const MODEL_SENDS: &[ModelSends] = &[
+    ModelSends {
+        model: SoundcoreModelId::Liberty4Nc,
+        sends: Sends::EveryListedId,
+    },
+    // The others are read only: the captures are state replies, and no capture of a write to one of
+    // them is published.
+    ModelSends {
+        model: SoundcoreModelId::SpaceA40,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3936.rs:32 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3936_05.33.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::P40i,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3955.rs:27 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3955_01.61.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty3Pro,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3952.rs:36 and common/device.rs:73 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3952_04.96.txt",
+        )]),
+    },
+];
 
 /// Commands that must never be sent. Every one is in the vendor's command table except `0x0189`,
 /// which Gadgetbridge names `CMD_POWER_OFF` (`SoundcoreProtocolImplV1.java`, 87c7c32).

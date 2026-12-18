@@ -1,17 +1,19 @@
 # Soundcore command id audit
 
 Every command the Soundcore port sends, checked against a second source: the id, and the bytes after
-it. Written 2026-12-05. The lists are in `crates/dc-protocol/src/soundcore/guard/lists.rs` (`SENT_IDS`,
-`NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
+it. Written 2026-12-05; the Space A40, Liberty 3 Pro and P40i added 2026-12-18. The lists are in `crates/dc-protocol/src/soundcore/guard/lists.rs` (`SENT_IDS`,
+`MODEL_SENDS`, `NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
 checks it.
 
-**Result.** 15 command ids are sent, to the Liberty 4 NC only, all with a second source. The Liberty 5
-Pro is recognised and sent nothing. Touch lock (`0x0486`) and one equalizer preset (Rock) are shown but
+**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. The Space A40, the
+Liberty 3 Pro and the P40i are read only: they are sent the state request (`0x0101`) and nothing else.
+The Liberty 5 Pro is recognised and sent nothing. Touch lock (`0x0486`) and one equalizer preset (Rock) are shown but
 not set. The low battery prompt is off on firmware that does not have it. 16 ids or ranges are never sent, and any id that is on
 no list is refused. No device of ours has answered any of this: the owner has no Soundcore hardware.
 
 The guard works in two steps: the id lists for every frame to the earbuds (`frame::encode`), then the
-model, preset and setting lists (`Request::frame`, which the session uses for every frame). Only the recording
+model, preset and setting lists (`Request::frame`, which the session uses for every frame). The model list
+(`MODEL_SENDS`) fails closed: a model that is not on it is sent nothing. Only the recording
 scrubber builds frames without the id lists (`frame::assemble`): it must be able to mask a recorded
 command that we never send.
 
@@ -27,6 +29,8 @@ others were read on 2026-12-05. Only names, values and captured frames were take
 | A published log of a Liberty 4 NC, firmware 08.61, Linux, 2026-10-13 ([file](https://github.com/user-attachments/files/33368475/runtime-soundcore-liberty4nc-raw.log), from [BudsLink pull request 130](https://github.com/maniacx/BudsLink/pull/130)) | | | A real device's answers. BudsLink sent the commands, so it shows what the earbuds accept, not what else they might |
 | Gadgetbridge (Codeberg) `SoundcoreProtocolImplV1.java`, `SoundcoreLiberty4NCProtocol.java` | `87c7c32` | AGPL-3.0 | Appears so |
 | OpenSCQ30 `lib/src/devices/soundcore/a3947*` | `c395747` | GPL-3.0 | **No** for the equalizer: BudsLink's is ported from it. Used only to find contradictions |
+| OpenSCQ30 `lib/src/devices/soundcore/a3936*`, `a3952*`, `a3955*` | `b9d2bab` | GPL-3.0 | Not from BudsLink, which does not have these models. Read 2026-12-18 |
+| `derived-private: PN-SC-1` to `PN-SC-6` | | | **No** for the byte layouts: it takes them from OpenSCQ30. Used to look for contradictions |
 | chaika1h/DeskHub, gauss256/soundcore-easychat-pause | `27befc9`, `7bab934` | AGPL-3.0, none stated | Used only for the Liberty 5 Pro |
 
 A masked excerpt of the log is committed as
@@ -75,6 +79,48 @@ offset is known:
 - **Never seen changing:** the eight on/off bytes and the touch controls. In the log each was set back before
   the next state. If an offset were wrong, the write would show `Not confirmed`.
 
+## The read-only models
+
+BudsLink does not have these models. The rows are in `crates/dc-protocol/src/soundcore/models/rows.rs`.
+The layout is OpenSCQ30's, checked against one state a user of each model posted, which OpenSCQ30 keeps in
+its tests. Those three states are committed with the serial number and any hearing data replaced
+(`crates/dc-protocol/src/soundcore/captures/`), and `captures/states.rs` decodes them.
+
+| Model | State | Capture | How sure |
+| :--- | :--- | :--- | :--- |
+| Space A40 (A3936) | 143 bytes | [firmware 05.33, issue 157](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3936/packets/state_update_packet.rs#L226-L236) | a whole frame, its length and checksum agree |
+| P40i (A3955) | 153 bytes | [firmware 01.61, issue 159](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955.rs#L150-L173) | OpenSCQ30's `a3955/example_bytes.txt` has the whole frame, its length and checksum agree |
+| Liberty 3 Pro (A3952) | 153 bytes | [firmware 04.96, issue 134](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3952.rs#L292-L310) | the body only: no frame to check the length against |
+
+**Sent:** `0x0101` only. OpenSCQ30 sends it to each of these models, and the capture is the answer.
+
+**Not sent, and why.** Every published capture of these models is a state. OpenSCQ30's other test frames are
+what its own code builds, so they do not count as a second source. No write has one, so the app refuses
+every setting before anything is sent. The same goes for the host list (`0x0B01`) and the LDAC request
+(`0x017F`). As no request is known to be answered at any time, there is no silence check either (rule H6).
+
+| Read | Space A40 | Liberty 3 Pro | P40i |
+| :--- | :--- | :--- | :--- |
+| Earbud batteries, firmware | yes | yes | yes |
+| Case battery | no, see below | yes | yes |
+| Touch tone, auto power off, noise control cycle | yes | yes | yes |
+| Other switches | gaming mode | play and pause when worn, wearing tone | |
+| Low battery prompt | | | no: no source says which firmware has it |
+| LDAC | yes, from the state | yes, from the state | does not have it |
+| Dual connection (on or off) | yes | does not have it | yes |
+| Volume limit | | | yes |
+| Noise control, equalizer, touch controls | not ported yet | not ported yet | not ported yet |
+
+- **Space A40 case battery.** OpenSCQ30 reads the byte as 0 to 10. The captured state has `0x55` (85) there,
+  which may be a percentage. One sample cannot settle it, so the level is not shown.
+- **Space A40 vendor UUID.** This app uses the prefix and the model code, `…d6832e7b3936` (PN-SC-1). The same
+  source has a second constant for this model, `…d6832e7e6b2c`, which does not follow that scheme (PN-SC-2).
+  It is not used. If it is the right one, the earbuds are listed as not recognised.
+- **Space A40 gaming mode** is set with `0x0187`, not the Liberty 4 NC's `0x1085`. `0x0187` is not on the list
+  of sent ids.
+- **Touch controls.** The Space A40 and the Liberty 3 Pro have an "on" half-byte and an action for each
+  connection state, the P40i one byte per touch. Read as a Liberty 4 NC, a touch that is off would show an action.
+
 ## Off
 
 | What | Why |
@@ -113,5 +159,8 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 
 - Whether the earbuds answer a second `01 01` on one link, which confirms a write. In the log every one
   follows a new connection. If they do not, writes show `Not confirmed` (`docs/devices.md`, step 1).
+- What an earbud that is in neither the case nor the ear reports. In a second P40i state (firmware 01.72,
+  OpenSCQ30 issue 241) the left firmware and charging bytes are all `0xff` while its battery level is 5. The app
+  would show that earbud as 100 %, with the charging state unknown and the firmware as an invalid value.
 - Older firmware may send a shorter state (PairFree infers it from the vendor's app; no recording). Every
   reading would then say the layout is not supported, and nothing would be written.

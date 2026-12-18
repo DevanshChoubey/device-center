@@ -15,7 +15,7 @@ use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model
 use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::sennheiser::models::is_sennheiser;
-use dc_protocol::soundcore::guard::model_off;
+use dc_protocol::soundcore::guard::{model_off, read_only};
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_protocol::xiaomi::models::is_xiaomi;
 use dc_transport::PairedDevice;
@@ -494,6 +494,8 @@ fn soundcore_listed(
         // Without a session nothing else follows the link.
         s.link = link;
         SettingsSupport::NotSupported
+    } else if read_only(model).is_some() {
+        SettingsSupport::ReadingsOnly
     } else {
         SettingsSupport::CliOnly
     };

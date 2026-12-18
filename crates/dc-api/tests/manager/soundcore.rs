@@ -272,3 +272,22 @@ async fn soundcore_session_reads_then_goes_stale_and_recovers() {
     let r = s.soundcore.as_ref().unwrap();
     assert!(matches!(r.ambient, Reading::Value { freshness, .. } if freshness == stale));
 }
+
+// derived-upstream: the model codes of OpenSCQ30 (a3936.rs, a3952.rs, a3955.rs), b9d2bab. These models
+// are read only, and say so (our rule A1).
+#[tokio::test(start_paused = true)]
+async fn read_only_models_are_recognised_by_uuid() {
+    for (code, model) in [
+        ([0x39, 0x36], "Space A40"),
+        ([0x39, 0x52], "Liberty 3 Pro"),
+        ([0x39, 0x55], "P40i"),
+    ] {
+        let mut h = start(transport(soundcore_device(code)));
+        let s = h.first("listing", |_| true).await;
+        assert_eq!(s.model, Some(model));
+        assert_eq!(s.brand, Some(Brand::Soundcore));
+        assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
+        assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+        assert!(s.battery.iter().all(|b| b.reading.value().is_none()));
+    }
+}

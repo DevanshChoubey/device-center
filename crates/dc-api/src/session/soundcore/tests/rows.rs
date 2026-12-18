@@ -1,12 +1,12 @@
 //! What the model table decides in the session: a row that says less shows less, never a guess.
 
 use dc_core::Freshness;
-use dc_protocol::soundcore::messages::{Message, State, decode};
+use dc_protocol::soundcore::messages::{Message, SoundcoreAutoPowerOff, State, decode};
 use dc_protocol::soundcore::models::{Flag, StateLayout};
 
 use super::*;
 use crate::session::soundcore::values::apply_state;
-use crate::soundcore::parts;
+use crate::soundcore::{SoundcoreSetting, parts};
 
 /// The fictional state of `STATE`, read with `model`.
 fn decoded(model: &SoundcoreModel) -> State {
@@ -99,4 +99,191 @@ fn a_value_the_layout_lacks_is_not_available() {
     assert_eq!(r.auto_power_off, Reading::Unsupported { reason: reason() });
     assert_eq!(r.cycle, Reading::Unsupported { reason: reason() });
     assert_eq!(r.flags, Vec::new());
+}
+
+/// The state a user of a model posted, from the protocol crate's committed captures, as a frame.
+fn captured(text: &str) -> String {
+    let line = text
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap();
+    frame_hex(0x0101, bytes_of(line))
+}
+
+fn row(code: [u8; 2]) -> &'static SoundcoreModel {
+    SOUNDCORE_MODELS.iter().find(|m| m.code == code).unwrap()
+}
+
+fn unsupported<T>(reading: &Reading<T>) -> Option<&str> {
+    match reading {
+        Reading::Unsupported { reason } => Some(reason),
+        Reading::Value { .. } | Reading::Error(_) => None,
+    }
+}
+
+/// A session with a model that is read only: the state is asked for once and shown, a setting is
+/// refused before anything is sent, and 10 quiet minutes ask for nothing and end in no verdict. An
+/// extra frame would be a mismatch.
+async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> DeviceSnapshot {
+    let state = captured(capture);
+    let text = format!("# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n");
+    let mut h = start_model(model, &text, None).await;
+    let s = h.until("the state", |s| s.firmware.value().is_some()).await;
+    for setting in [
+        SoundcoreSetting::Flag(Flag::TouchTone, true),
+        SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off),
+        SoundcoreSetting::WindNoise(true),
+    ] {
+        let reply = h.set(Setting::Soundcore(setting)).await;
+        assert_eq!(
+            reply.await.unwrap(),
+            Err(ApiError::NotSupported {
+                reason: "this app only reads this model: no second source shows that changing its \
+                         settings works"
+            }),
+            "{} {setting:?}",
+            model.name
+        );
+    }
+    assert_eq!(*h.state.borrow(), s, "a refused setting changes nothing");
+    h.at(600_000).await;
+    let quiet = h.state.borrow().clone();
+    assert_eq!(quiet.silence, crate::Silence::Answering, "{}", model.name);
+    assert!(matches!(quiet.link, dc_core::LinkState::Connected { .. }));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    s
+}
+
+// observed: dc-protocol captures/a3936_05.33.txt, the values of its `the_space_a40_state`.
+#[tokio::test(start_paused = true)]
+async fn a_space_a40_is_read_and_not_written() {
+    let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
+    let s = read_only_session(row([0x39, 0x36]), capture).await;
+    let at = snapshot_at(140);
+    for part in [Part::Left, Part::Right] {
+        assert_eq!(
+            part_battery(&s, part),
+            Some(&Reading::Value {
+                value: battery(100, Some(true)),
+                freshness: at
+            })
+        );
+    }
+    assert_eq!(
+        part_battery(&s, Part::Case).and_then(unsupported),
+        Some("the scale of this model's case battery level is not known")
+    );
+    assert_eq!(s.firmware.value().map(String::as_str), Some("05.33"));
+    let r = s.soundcore.as_ref().unwrap();
+    let flags: Vec<_> = r.flags.iter().map(|f| (f.flag, &f.reading)).collect();
+    let off = confirmed(false, at);
+    assert_eq!(flags, [(Flag::TouchTone, &off), (Flag::GamingMode, &off)]);
+    assert_eq!(
+        r.auto_power_off,
+        confirmed(SoundcoreAutoPowerOff::Minutes(30), at)
+    );
+    assert_eq!(r.ldac.value(), Some(&false));
+    assert_eq!(r.multipoint.value(), Some(&true));
+    assert_eq!(
+        unsupported(&r.volume_limit),
+        Some("not available on Space A40")
+    );
+    for reason in [
+        unsupported(&r.ambient),
+        unsupported(&r.equalizer),
+        unsupported(&r.hosts),
+        r.gestures.first().and_then(|g| unsupported(&g.reading)),
+    ] {
+        assert!(reason.is_some_and(|text| !text.starts_with("not available")));
+    }
+}
+
+// observed: dc-protocol captures/a3952_04.96.txt, the values of its `the_liberty_3_pro_state`.
+#[tokio::test(start_paused = true)]
+async fn a_liberty_3_pro_is_read_and_not_written() {
+    let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3952_04.96.txt");
+    let s = read_only_session(row([0x39, 0x52]), capture).await;
+    let at = snapshot_at(140);
+    for (part, charging) in [
+        (Part::Left, Some(false)),
+        (Part::Right, Some(false)),
+        (Part::Case, None),
+    ] {
+        assert_eq!(
+            part_battery(&s, part),
+            Some(&Reading::Value {
+                value: battery(80, charging),
+                freshness: at
+            })
+        );
+    }
+    let r = s.soundcore.as_ref().unwrap();
+    let flags: Vec<_> = r.flags.iter().map(|f| (f.flag, &f.reading)).collect();
+    let (on, off) = (confirmed(true, at), confirmed(false, at));
+    assert_eq!(
+        flags,
+        [
+            (Flag::TouchTone, &on),
+            (Flag::AutoPlayPause, &on),
+            (Flag::WearingTone, &off)
+        ]
+    );
+    let none = Some("not available on Liberty 3 Pro");
+    assert_eq!(unsupported(&r.multipoint), none);
+    assert_eq!(unsupported(&r.hosts), none);
+}
+
+// observed: dc-protocol captures/a3955_01.61.txt, the values of its `the_p40i_state`. The low
+// battery prompt byte is on, but no source says which firmware has the setting (rule A1).
+#[tokio::test(start_paused = true)]
+async fn a_p40i_is_read_and_not_written() {
+    let capture = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3955_01.61.txt");
+    let s = read_only_session(row([0x39, 0x55]), capture).await;
+    let at = snapshot_at(140);
+    for (part, percent, charging) in [
+        (Part::Left, 100, Some(false)),
+        (Part::Right, 100, Some(true)),
+        (Part::Case, 60, None),
+    ] {
+        assert_eq!(
+            part_battery(&s, part),
+            Some(&Reading::Value {
+                value: battery(percent, charging),
+                freshness: at
+            })
+        );
+    }
+    assert!(unsupported(low_battery(&s)).is_some());
+    let r = s.soundcore.as_ref().unwrap();
+    let limit = r.volume_limit.value().unwrap();
+    assert_eq!((limit.enabled, limit.db), (true, 95));
+    assert_eq!(unsupported(&r.ldac), Some("not available on P40i"));
+    assert_eq!(r.multipoint.value(), Some(&true));
+}
+
+// our rule A1: a state this app cannot decode leaves the readings the model lacks with their reason.
+#[tokio::test(start_paused = true)]
+async fn a_state_of_another_length_keeps_the_reasons() {
+    let state = frame_hex(0x0101, vec![0; 150]);
+    let text = format!("# provenance: derived-upstream\n100 out {OUT_STATE}\n140 in {state}\n");
+    let mut h = start_model(row([0x39, 0x36]), &text, None).await;
+    let s = h
+        .until("the state", |s| unsupported(&s.firmware).is_some())
+        .await;
+    let layout = "this firmware's status layout is not ported (150 bytes, expected 143)";
+    assert_eq!(unsupported(&s.firmware), Some(layout));
+    assert_eq!(
+        part_battery(&s, Part::Left).and_then(unsupported),
+        Some(layout)
+    );
+    assert_eq!(
+        part_battery(&s, Part::Case).and_then(unsupported),
+        Some("the scale of this model's case battery level is not known")
+    );
+    let r = s.soundcore.as_ref().unwrap();
+    assert_eq!(unsupported(&r.auto_power_off), Some(layout));
+    assert_eq!(
+        unsupported(&r.volume_limit),
+        Some("not available on Space A40")
+    );
 }

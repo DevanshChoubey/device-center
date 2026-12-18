@@ -10,15 +10,22 @@ use super::messages::{
 };
 use super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 
+mod states;
+
 const CAPTURE: &str = include_str!("captures/liberty_4_nc_08.61.txt");
 
 fn model() -> &'static SoundcoreModel {
     SOUNDCORE_MODELS.first().unwrap()
 }
 
-/// The frames in one direction (`>` to the earbuds, `<` from them), in order.
+/// The frames of the Liberty 4 NC capture in one direction, in order.
 fn frames(dir: &str) -> Vec<Frame> {
-    CAPTURE
+    frames_of(CAPTURE, dir)
+}
+
+/// The frames of a capture in one direction (`>` to the earbuds, `<` from them), in order.
+fn frames_of(capture: &str, dir: &str) -> Vec<Frame> {
+    capture
         .lines()
         .filter_map(|line| line.strip_prefix(dir))
         .map(|line| {

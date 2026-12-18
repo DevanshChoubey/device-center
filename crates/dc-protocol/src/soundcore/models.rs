@@ -10,6 +10,8 @@
 //! UUID and the model's vendor UUID. The name is never used. A vendor UUID with a model code that
 //! is not in the table is not recognised; upstream's fall-back to the first model is not ported.
 
+mod rows;
+
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
 /// The first 14 bytes of every Soundcore vendor UUID, `0cf12d31-fac3-4553-bd80-d6832e7b`
@@ -50,6 +52,12 @@ pub enum SoundcoreModelId {
     Liberty4Nc,
     /// Soundcore Liberty 5 Pro (A3956).
     Liberty5Pro,
+    /// Soundcore Space A40 (A3936).
+    SpaceA40,
+    /// Soundcore P40i (A3955).
+    P40i,
+    /// Soundcore Liberty 3 Pro (A3952).
+    Liberty3Pro,
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
@@ -353,9 +361,9 @@ const BUTTON_ORDER: &[Button] = &[
 /// "Liberty 4 NC (A3947)", 46e760b, read 2026-12-05).
 const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (u8::MAX, u8::MAX))];
 
-/// Every ported model, the Liberty 4 NC first (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`).
-/// The two configs differ only in name and model code.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 2] = [
+/// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
+/// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 5] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -394,6 +402,9 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 2] = [
         silence_check: false,
         timing: TIMING,
     },
+    rows::SPACE_A40,
+    rows::P40I,
+    rows::LIBERTY_3_PRO,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.

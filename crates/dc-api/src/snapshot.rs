@@ -82,7 +82,8 @@ pub enum SettingsSupport {
     /// has no v2 screens or mode list). A front end draws the readings and no control.
     CliOnly,
     /// A model whose session reads its battery and firmware and has no setting to change yet, in the
-    /// app or the CLI (four of the Bose models, and a Fast Pair device that has not reported noise control).
+    /// app or the CLI (four of the Bose models, a Fast Pair device that has not reported noise
+    /// control, and a Soundcore model with no confirmed set command).
     ReadingsOnly,
     /// A Galaxy model that is recognised but has no session: nothing reads or sets it yet.
     NotSupported,

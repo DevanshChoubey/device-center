@@ -15,9 +15,9 @@ use std::time::Duration;
 use dc_core::{
     Battery, Clock, DeviceId, Freshness, Part, Percent, ReadError, Reading, Timestamp, WriteState,
 };
-use dc_protocol::model::{SPP_UUID, Uuid128};
+use dc_protocol::model::SPP_UUID;
 use dc_protocol::soundcore::frame::{Direction, Frame, decode_frame, encode};
-use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, SoundcoreModel, vendor_uuid};
+use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, SoundcoreModel};
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -126,10 +126,6 @@ pub(super) fn part_battery(s: &DeviceSnapshot, part: Part) -> Option<&Reading<Ba
         .map(|p| &p.reading)
 }
 
-fn vendor() -> Uuid128 {
-    vendor_uuid(liberty().code)
-}
-
 pub(super) struct Harness {
     pub(super) transport: RecordedTransport,
     pub(super) state: watch::Receiver<DeviceSnapshot>,
@@ -139,12 +135,21 @@ pub(super) struct Harness {
 }
 
 pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
-    let model = liberty();
+    start_model(liberty(), text, disconnect_ms).await
+}
+
+/// [`start`] for a model of the table.
+pub(super) async fn start_model(
+    model: &'static SoundcoreModel,
+    text: &str,
+    disconnect_ms: Option<u64>,
+) -> Harness {
+    let vendor = model.vendor_uuid();
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Pocket Earbuds".to_owned()),
         modalias: None,
-        uuids: vec![SPP_UUID, vendor()],
+        uuids: vec![SPP_UUID, vendor],
         connected: true,
         identity_known: true,
     };
@@ -157,7 +162,7 @@ pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
         Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
     }));
     let link = transport
-        .open(ADDR, LinkProfile::Rfcomm { service: vendor() })
+        .open(ADDR, LinkProfile::Rfcomm { service: vendor })
         .await
         .unwrap();
     // seeded as the manager seeds a Soundcore device before its first link
