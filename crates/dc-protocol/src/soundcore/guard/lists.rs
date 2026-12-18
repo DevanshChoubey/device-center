@@ -481,7 +481,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
         model: SoundcoreModelId::SpaceA40,
         fields: &[field(
             ModeField::Ambient,
-            "OpenSCQ30 a3936/structures/sound_modes.rs, b9d2bab",
+            "OpenSCQ30 a3936/structures/sound_modes.rs:21, b9d2bab",
             A3936,
         )],
     },
@@ -541,7 +541,7 @@ const fn a40_equalizer(id: u16) -> NotBuilt {
     NotBuilt {
         model: SoundcoreModelId::SpaceA40,
         id,
-        others: "OpenSCQ30 (a3936.rs:48, b9d2bab) and the vendor's app in PairFree's recording (A3936_06.43.txt, 46e760b) write it with 03 87 and 92 \
+        others: "OpenSCQ30 (a3936.rs:49, b9d2bab) and the vendor's app in PairFree's recording (A3936_06.43.txt, 46e760b) write it with 03 87 and 92 \
                  bytes, which hold the hearing test. This app builds neither that body nor, for this model, 02 83",
         reason: "this app cannot write the equalizer of this model yet, only show it",
     }

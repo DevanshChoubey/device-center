@@ -3,8 +3,10 @@
 
 use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
 use super::super::frame::Frame;
+use super::super::guard::MODE_FIELDS;
 use super::super::messages::{
-    AmbientMode, CycleSet, GestureAction, Request, SoundModes, SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, ModeField, Request, SoundModes,
+    SoundcoreAutoPowerOff,
 };
 use super::super::models::{Button, Press, Side, SoundcoreModel};
 use super::frames_of;
@@ -78,6 +80,51 @@ fn noise_control_writes_are_built_the_same() {
             }
         }
         assert_eq!(seen, count, "{}", model.name);
+    }
+}
+
+// observed, second hand: the same captures. The fields that differ between the recorded noise control writes, which is the second source of
+// each entry. The adaptive level of the P30i differs too (15 and 51), and this app has no setting for it.
+#[test]
+fn the_guard_lists_only_noise_control_fields_a_recording_changes() {
+    use ModeField as F;
+    let p30i = [
+        F::Ambient,
+        F::NcMode,
+        F::ManualLevel,
+        F::AdaptiveLevel,
+        F::Transport,
+        F::WindNoise,
+    ];
+    for (code, capture, expected) in [
+        (0x3936, A3936, &[F::Ambient][..]),
+        (0x3959, A3959, &p30i[..]),
+        (0x3004, A3004, &[F::Ambient][..]),
+    ] {
+        let model = row(code);
+        let (_, format) = model.layout.sound_modes.unwrap();
+        let writes = sent(capture, 0x0681);
+        let first = SoundModes::decode(&writes[0], format).unwrap();
+        let mut differ = Vec::new();
+        for body in &writes {
+            let next = SoundModes::decode(body, format).unwrap();
+            differ.extend(
+                SoundModes {
+                    raw: first.raw,
+                    ..next
+                }
+                .changed(),
+            );
+        }
+        differ.sort_by_key(|field| MODE_FIELD_NAMES.iter().position(|name| name == field));
+        differ.dedup();
+        assert_eq!(differ, expected, "{}", model.name);
+        let listed = MODE_FIELDS.iter().find(|m| m.model == model.id).unwrap();
+        assert!(
+            listed.fields.iter().all(|f| differ.contains(&f.field)),
+            "{}",
+            model.name
+        );
     }
 }
 
