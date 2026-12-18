@@ -135,7 +135,9 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   which may be a percentage. One sample cannot settle it, so the level is not shown.
 - **Space A40 vendor UUID.** This app uses the prefix and the model code, `…d6832e7b3936` (PN-SC-1). The same
   source has a second constant for this model, `…d6832e7e6b2c`, which does not follow that scheme (PN-SC-2).
-  It is not used. If it is the right one, the earbuds are listed as not recognised.
+  It is not used. Settled on 2026-12-18: a recording of the vendor's app with a Space A40 opens `…d6832e7b3936`
+  (PairFree `data/soundcore/reports/A3936_06.43.txt`, `46e760b`), and PairFree's `docs/soundcore/PROTOCOL.md` section 1
+  says the same.
 - **P30i / R50i NC vendor UUIDs.** Two are recognised: `…d6832e7b3959`, which follows the scheme, and `…d6832e7b395b`. The
   second comes from OpenSCQ30's simulator alone
   ([`a3959.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/a3959.toml#L3)),
@@ -183,7 +185,10 @@ the equalizer or touch controls yet. The low battery prompt is never shown: no s
 - **Personal data.** Besides the serial number a state can hold a hearing test with its time, a gender and an age. Each row
   says where (`StateLayout::personal`), from OpenSCQ30's parser of the model, and `dcx record` writes blank values
   there. For the P30i / R50i NC no source says it, so a recording keeps only the bytes this app reads. The equalizer
-  write (`0x0387`) of the Liberty 4 NC carries the same test and is masked too.
+  write (`0x0387`) of the Liberty 4 NC carries the same test and is masked too. On the Liberty 4 NC and the Liberty 5 Pro
+  no source names byte 59, which the other rows have as the age, and a recording showed 2 there; it is masked in case it is
+  the age, with its copy in the write (body byte 25) and the gender before that copy (24). The app still carries the byte back
+  to the earbuds as they reported it.
 - **Sport X20.** The noise control cycle byte holds two sets: the low half for both earbuds, the high half for a
   single one. The row says so (`cycle_by_link`), and the link flag picks the half, as in OpenSCQ30. Another flag
   value picks neither, and the cycle is not shown.
@@ -232,9 +237,30 @@ which is a whole frame with a checksum that agrees. For three of them no write h
 two from the vendor's app, the equalizer (`0x0283`) and noise control (`0x0681`, six bytes); this app has neither for that
 model yet. So every setting is refused.
 
-**The vendor service may be missing.** PairFree read in the vendor's app that it opens the standard serial port, not the
-vendor service, for the A3027 to the A3030 (`docs/soundcore/PROTOCOL.md:30-42`). This app recognises a Soundcore device by
-the vendor UUID. If these headphones do not offer it, they are not recognised, and nothing is sent.
+### Nine models that may never be recognised
+
+This app recognises a Soundcore device by its vendor UUID. For nine rows that UUID is only the scheme (prefix and code): no
+source shows it. PairFree read in the vendor's app that it opens the standard serial port for them, not a vendor service
+(`docs/soundcore/PROTOCOL.md:22-42`, `46e760b`), and for five of them OpenSCQ30's simulator files have the serial port too
+(`tools/soundcore-device-faker/devices/`, b9d2bab).
+
+| Model | Standard serial port, says | In this app |
+| :--- | :--- | :--- |
+| Liberty 2 Pro (A3909) | PairFree, OpenSCQ30 | state read |
+| Liberty 2 Pro+ (A3930) | PairFree, OpenSCQ30 | recognised, sent nothing |
+| Life Dot 2 NC (A3931) | PairFree, OpenSCQ30 | recognised, sent nothing |
+| Life A2 NC (A3935) | PairFree | recognised, sent nothing |
+| Liberty Air 2 Pro (A3951) | PairFree, OpenSCQ30 | recognised, sent nothing |
+| Life Q35 (A3027) | PairFree | recognised, sent nothing |
+| Life Q30 / Q30 (A3028) | PairFree, OpenSCQ30 | state read |
+| Life Tune (A3029) | PairFree | recognised, sent nothing |
+| Life Tune Pro (A3030) | PairFree | recognised, sent nothing |
+
+If such a model does not list the vendor UUID, it is never recognised: it is listed as a device this app does not know, no
+link is opened, nothing is sent, and the two rows that read a state never read one. So these nine must not be called
+supported until someone with one of them shows its list of services. The serial port UUID alone is not used, as devices of
+every brand have it and it does not name the model. PairFree also has two variants with an id of their own, `392B` (of the
+A3926) and `393C` (the A3935W): they are not matched.
 
 ### Recognised, sent nothing
 
@@ -304,11 +330,11 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 
 ## Not settled
 
-- The vendor UUIDs of the models added on 2026-12-18 follow from the scheme. Only the Space A40's, the C50i's (PN-SC-1),
-  the AeroClip's and the Q20i's (PairFree's reports) were seen written out by a source of a real device or the vendor's
+- The vendor UUIDs of the models added on 2026-12-18 follow from the scheme. Only the Space A40's, the AeroClip's and the
+  Q20i's (PairFree's reports) and the C50i's (PN-SC-1) were seen written out by a source of a real device or the vendor's
   app. OpenSCQ30's simulator files (`tools/soundcore-device-faker/devices/`) have the same ones for many of the others,
-  but for the P30i / R50i NC they have `…d6832e7b395b`, which is recognised too, and the standard serial port for the Life Q30 and Q20i. A wrong
-  one means that the device is not recognised.
+  but for the P30i / R50i NC they have `…d6832e7b395b`, which is recognised too, and the standard serial port for the Q20i, whose report names the vendor UUID, and for
+  five of the nine models above. A wrong one means that the device is not recognised.
 - What full is on the Liberty 4: a state with a battery that is not full would show it.
 - A recording of any model under "Recognised, sent nothing" turns its row into a layout.
 - Whether the earbuds answer a second `01 01` on one link, which confirms a write. In the log every one
