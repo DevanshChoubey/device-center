@@ -9,8 +9,8 @@
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
 use super::{
-    FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, OffFlag, OffModel, OffPowerOff,
-    OffPreset, Sends, SentId,
+    FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, NotBuilt, OffFlag, OffModel,
+    OffPowerOff, OffPreset, Sends, SentId,
 };
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::messages::ModeField;
@@ -532,6 +532,19 @@ pub const OFF_MODELS: &[OffModel] = &[OffModel {
              and other sound mode bytes",
     reason: "this model uses a newer Soundcore protocol that this app does not have yet",
 }];
+
+/// Settings whose command two sources have for the model, and that this app does not build.
+pub const NOT_BUILT: &[NotBuilt] = &[a40_equalizer(0x0283), a40_equalizer(0x0387)];
+
+const fn a40_equalizer(id: u16) -> NotBuilt {
+    NotBuilt {
+        model: SoundcoreModelId::SpaceA40,
+        id,
+        others: "OpenSCQ30 (a3936.rs:48, b9d2bab) and the vendor's app in PairFree's recording (A3936_06.43.txt, 46e760b) write it with 03 87 and 92 \
+                 bytes, which hold the hearing test. This app builds neither that body nor, for this model, 02 83",
+        reason: "this app cannot write the equalizer of this model yet, only show it",
+    }
+}
 
 /// Equalizer presets that are shown but not written.
 pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {

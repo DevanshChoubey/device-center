@@ -301,13 +301,14 @@ async fn what_the_recordings_do_not_have_is_refused() {
     let pop = SoundcoreSetting::EqPreset(EqPreset::Pop);
     let on_or_off =
         "this app cannot turn a touch control of this model on or off, only change what it does";
+    let not_built = "this app cannot write the equalizer of this model yet, only show it";
     let disputed = "sources disagree on this preset's curve, so this app does not set it";
     let never = SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off);
     let no_off = "sources disagree on how automatic power off is turned off on this model, so this \
                   app only sets a time";
     for (code, capture, setting, reason) in [
         ([0x39, 0x36], A40, half_hour, NO_COMMAND),
-        ([0x39, 0x36], A40, pop, NO_COMMAND),
+        ([0x39, 0x36], A40, pop, not_built),
         (
             [0x39, 0x36],
             A40,

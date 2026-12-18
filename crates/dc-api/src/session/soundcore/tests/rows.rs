@@ -3,7 +3,8 @@
 use dc_core::Freshness;
 use dc_protocol::soundcore::eq::{EqPreset, EqState};
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, GestureAction, Message, NcMode, SoundcoreAutoPowerOff, State, decode,
+    AmbientMode, CycleSet, GestureAction, Message, NcMode, SoundcoreAutoPowerOff, State,
+    TransparencyMode, TransportMode, decode,
 };
 use dc_protocol::soundcore::models::{Body, Flag, StateLayout};
 
@@ -139,34 +140,63 @@ fn read_at(s: &DeviceSnapshot, at: Freshness) -> bool {
 /// Why a part of noise control is shown and not changed.
 const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so this app only shows it";
 
-/// What each model answers to the three settings [`read_session`] tries, written out here. `None` is a setting it takes, which
-/// `recorded.rs` writes and confirms.
+/// The settings [`read_session`] tries on every model: each kind of command and each part of noise control.
+const TRIED: [SoundcoreSetting; 11] = [
+    SoundcoreSetting::Flag(Flag::TouchTone, true),
+    SoundcoreSetting::Flag(Flag::GamingMode, true),
+    SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off),
+    SoundcoreSetting::NcMode(NcMode::Manual),
+    SoundcoreSetting::ManualLevel(1),
+    SoundcoreSetting::Transparency(TransparencyMode::Fully),
+    SoundcoreSetting::Transport(TransportMode::Outdoor),
+    SoundcoreSetting::WindNoise(true),
+    SoundcoreSetting::EqPreset(EqPreset::Pop),
+    SoundcoreSetting::EqCustom([0; 8]),
+    SoundcoreSetting::NoiseCycle(CycleSet {
+        noise_cancelling: true,
+        transparency: true,
+        normal: false,
+    }),
+];
+
+/// What each model answers to [`TRIED`], written out here. `None` is a setting it takes, which `recorded.rs` writes and confirms.
 fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiError> {
-    let tone = matches!(setting, SoundcoreSetting::Flag(..));
-    let power = matches!(setting, SoundcoreSetting::AutoPowerOff(_));
-    let reason = match (model.name, tone, power) {
-        ("Space A40", _, true) => {
-            "this app has no command for this setting of this model that two independent sources confirm"
+    use SoundcoreSetting as S;
+    const NO_COMMAND: &str = "this app has no command for this setting of this model that two independent sources confirm";
+    const NOT_REPORTED: &str =
+        "this firmware does not report this setting, so a change could not be confirmed";
+    let lacks = |feature| {
+        Some(ApiError::FeatureNotOnModel {
+            feature,
+            model: model.name,
+        })
+    };
+    let reason = match (model.name, setting) {
+        ("Space A40", S::Flag(..)) => return None,
+        ("Space A40", S::AutoPowerOff(_) | S::NoiseCycle(_)) => NO_COMMAND,
+        ("Space A40", S::Transport(_)) => return lacks("transport mode"),
+        // two sources have the command, which this app does not build
+        ("Space A40", S::EqPreset(_) | S::EqCustom(_)) => {
+            "this app cannot write the equalizer of this model yet, only show it"
         }
-        ("P30i / R50i NC", _, true) => {
+        ("Space A40", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
+        ("P30i / R50i NC", S::AutoPowerOff(_)) => {
             "sources disagree on how automatic power off is turned off on this model, so this app only \
              sets a time"
         }
-        ("Q20i", true, _) => {
-            return Some(ApiError::FeatureNotOnModel {
-                feature: "setting",
-                model: model.name,
-            });
+        ("P30i / R50i NC", S::Flag(Flag::GamingMode, _)) | ("Q20i", S::Flag(..)) => {
+            return lacks("setting");
         }
-        ("Q20i", _, true) => {
-            "this firmware does not report this setting, so a change could not be confirmed"
+        ("P30i / R50i NC", S::Transparency(_)) => {
+            return lacks("transparency mode");
         }
-        ("Space A40" | "Q20i", false, false) => ONE_SOURCE,
-        ("Space A40" | "P30i / R50i NC", _, _) => return None,
-        _ => {
-            "this app only reads this model: it has no command to change its settings that two \
-             independent sources confirm"
+        // the sources read bytes 1 to 3 in two ways, so they are carried (docs/soundcore-id-audit.md)
+        ("Q20i", S::NcMode(_) | S::ManualLevel(_) | S::Transparency(_) | S::Transport(_)) => {
+            "this app cannot read this part of the noise control of this model yet"
         }
+        ("Q20i", S::AutoPowerOff(_) | S::NoiseCycle(_)) => NOT_REPORTED,
+        ("P30i / R50i NC" | "Q20i", _) => return None,
+        _ => "this app only shows this model: it cannot change its settings yet",
     };
     Some(ApiError::NotSupported { reason })
 }
@@ -182,11 +212,7 @@ async fn read_session(model: &'static SoundcoreModel, capture: &str) -> DeviceSn
     );
     let mut h = start_model(model, &text, None).await;
     let s = h.until("the state", |s| read_at(s, snapshot_at(140))).await;
-    for setting in [
-        SoundcoreSetting::Flag(Flag::TouchTone, true),
-        SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off),
-        SoundcoreSetting::WindNoise(true),
-    ] {
+    for setting in TRIED {
         let Some(refused) = refusal_of(model, setting) else {
             continue;
         };

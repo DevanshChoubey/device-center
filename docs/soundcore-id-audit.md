@@ -350,6 +350,9 @@ recording changes the field. A field with one source is shown, and refused befor
 - **Q20i.** The wind noise byte goes back as the switch alone, and the last byte as reported, as in the recording. Rock ends in
   +4 and +5 dB there, so it is set on this model although it is disputed for the others.
 - **One earbud alone.** The write sets the action for both earbuds, so it is refused while one is used alone.
+- **The reasons.** A setting whose command has one source says so. The Space A40's equalizer has two, and this app does not build its body, so it has a reason of its own.
+  The read only models say only that this app cannot change their settings yet: for the Liberty 4, two sources have the noise control write (OpenSCQ30, and PairFree from the
+  vendor's app, `docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md`), so a missing source is not the reason for every one of them.
 - **The other models** stay read only. For the Liberty 4, PairFree names the app's own commands and OpenSCQ30 reports writes on a real device, but neither
   publishes the recording. Find device (`0x1089`) is in the P30i's recording and on the never-sent list: it plays a loud sound, and OpenSCQ30 does not
   have it.

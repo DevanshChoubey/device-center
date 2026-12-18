@@ -232,6 +232,34 @@ fn every_noise_control_field_entry_is_complete() {
     }
 }
 
+// observed, second hand: captures/a3936_06.43.txt has the equalizer write of the vendor's app (03 87, 92 bytes), and
+// OpenSCQ30 has it too (common/packet/outbound/set_equalizer_and_custom_hear_id.rs, b9d2bab). So the reason is not a missing source.
+#[test]
+fn a_command_that_is_not_built_has_its_own_reason() {
+    for entry in NOT_BUILT {
+        let model = SOUNDCORE_MODELS
+            .iter()
+            .find(|m| m.id == entry.model)
+            .unwrap();
+        assert_ne!(entry.others, "");
+        let (id, reason) = (entry.id, entry.reason);
+        assert_eq!(
+            check_model(model, id),
+            Err(Refusal::NotForModel { id, reason })
+        );
+    }
+    let a40 = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::SpaceA40)
+        .unwrap();
+    for id in [0x0283, 0x0387] {
+        let Err(Refusal::NotForModel { reason, .. }) = check_model(a40, id) else {
+            panic!("{id:#06x}");
+        };
+        assert!(!reason.contains("sources"), "{reason}");
+    }
+}
+
 // A request is refused when its frame is built, before a write is marked pending, or not at all.
 #[test]
 fn every_request_is_refused_early_or_encodes() {

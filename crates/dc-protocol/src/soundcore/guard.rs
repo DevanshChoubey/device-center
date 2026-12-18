@@ -24,8 +24,8 @@ use crate::wire::Source;
 mod lists;
 
 pub use lists::{
-    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_POWER_OFF, OFF_PRESETS,
-    OTHER_SENT_IDS, SENT_IDS,
+    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, NOT_BUILT, OFF_FLAGS, OFF_MODELS, OFF_POWER_OFF,
+    OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
 };
 
 /// One command id we deliberately send.
@@ -148,6 +148,19 @@ pub struct OffPowerOff {
     pub reason: &'static str,
 }
 
+/// A setting whose command has two sources for the model, and that this app does not build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotBuilt {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// The command id that this app would send for the setting.
+    pub id: u16,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
 /// Why the guard refused a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum Refusal {
@@ -227,10 +240,11 @@ pub fn check_model(model: &SoundcoreModel, id: u16) -> Result<(), Refusal> {
     if listed {
         Ok(())
     } else {
-        Err(Refusal::NotForModel {
-            id,
-            reason: NOT_FOR_MODEL,
-        })
+        let reason = NOT_BUILT
+            .iter()
+            .find(|n| n.model == model.id && n.id == id)
+            .map_or(NOT_FOR_MODEL, |n| n.reason);
+        Err(Refusal::NotForModel { id, reason })
     }
 }
 
@@ -244,8 +258,8 @@ pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
         None => false,
     };
     (!writes).then_some(
-        "this app only reads this model: it has no command to change its settings that two \
-         independent sources confirm",
+        // Some of these models have commands with two sources that this app does not have yet (the Liberty 4), so no source is named.
+        "this app only shows this model: it cannot change its settings yet",
     )
 }
 
