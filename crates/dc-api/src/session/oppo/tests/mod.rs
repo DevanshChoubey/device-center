@@ -92,12 +92,20 @@ pub(super) fn hex_of(bytes: &[u8]) -> String {
 }
 
 /// A frame: `AA, 7 + len, 00, 00, cmd lo, cmd hi, seq, len lo, len hi, payload`
-/// (`_encode`, opoBudsSocket.js:150-176), written out again here on purpose.
+/// (`_encode`, opoBudsSocket.js:150-176), written out again here on purpose. From 128 on the length
+/// takes two bytes, low seven bits first with bit 7 set (captured on a Buds Air 7 Pro,
+/// `docs/oppo-id-audit.md`).
 pub(super) fn raw(command: u16, seq: u8, payload: &[u8]) -> Vec<u8> {
     let len = u16::try_from(payload.len()).unwrap();
-    let mut out = vec![
-        0xAA,
-        u8::try_from(7usize.saturating_add(payload.len())).unwrap(),
+    let body = 7usize.saturating_add(payload.len());
+    let mut out = vec![0xAA];
+    if body < 128 {
+        out.push(u8::try_from(body).unwrap());
+    } else {
+        out.push(u8::try_from(body & 0x7F).unwrap() | 0x80);
+        out.push(u8::try_from(body >> 7).unwrap());
+    }
+    out.extend([
         0,
         0,
         u8::try_from(command & 0xFF).unwrap(),
@@ -105,7 +113,7 @@ pub(super) fn raw(command: u16, seq: u8, payload: &[u8]) -> Vec<u8> {
         seq,
         u8::try_from(len & 0xFF).unwrap(),
         u8::try_from(len >> 8).unwrap(),
-    ];
+    ]);
     out.extend_from_slice(payload);
     out
 }

@@ -53,13 +53,11 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
 use dc_protocol::oppo::answer::answer;
-use dc_protocol::oppo::bitmap::{CUSTOM_EQ, Capabilities, DUAL_HOSTS, GESTURES};
+use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, decode};
-use dc_protocol::oppo::models::{
-    Feature, HEARING_PROFILE_QUERY, OppoModel, SessionRules, model_by_product_id,
-};
+use dc_protocol::oppo::models::{OppoModel, SessionRules, model_by_product_id};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -67,22 +65,20 @@ use tracing::{Instrument as _, debug, info, info_span, warn};
 
 mod paced;
 mod probe;
+mod reads;
 mod values;
 mod write;
 
 use self::paced::{Outstanding, paced_by_name};
 use self::values::{
-    Target, apply, apply_one_switch, custom_eq_not_read, fail, gestures_not_listed, hosts_not_read,
-    identify, no_reply, read_error, restart, stale, target_of_push, target_of_request,
-    unrecognised,
+    Target, apply, apply_one_switch, fail, identify, no_reply, read_error, restart, stale,
+    target_of_push, target_of_request, unrecognised,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::oppo::{
-    CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, HOSTS_CAPS_NOT_READ, HOSTS_NOT_LISTED, model_of,
-};
+use crate::oppo::model_of;
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Silence};
 
 /// How long to wait for the acknowledgement of the event registration: the Air 7 and Air 7 Pro never
@@ -307,79 +303,6 @@ impl Session {
             self.state.send_modify(|s| no_reply(s, Target::Everything));
         }
         self.read_all().await
-    }
-
-    /// Asks for every reading the model has, one request at a time.
-    async fn read_all(&mut self) -> Result<(), Stop> {
-        let Some(model) = self.model else {
-            return Ok(());
-        };
-        let mut reads = vec![Request::Battery];
-        if !model.noise.is_empty() {
-            reads.push(Request::NoiseControl);
-        }
-        if !model.features.is_empty() {
-            reads.push(Request::FeatureSwitches(model.features));
-        }
-        if !model.eq_presets.is_empty() {
-            reads.push(Request::EqPreset);
-        }
-        if model.bass_level {
-            reads.push(Request::BassLevel);
-        }
-        // The paced session leaves out what the earbuds' bitmap does not list.
-        reads.retain(|r| self.listed(r));
-        for request in reads {
-            self.ask(request, REPLY_WAIT).await?;
-        }
-        if model.gestures().is_some() {
-            let unlisted = self
-                .caps
-                .as_ref()
-                .is_some_and(|c| c.covers(GESTURES) && !c.has_bit(GESTURES));
-            if unlisted {
-                self.state.send_modify(gestures_not_listed);
-            } else {
-                self.ask(Request::Gestures, REPLY_WAIT).await?;
-            }
-        }
-        if model.has_custom_eq() {
-            // Read only where this link's bitmap lists it (bit 34), as the source does
-            // (derived-private: PN-OPPO-369); no bitmap, no read.
-            // A handshake answer with no byte for bit 34 says nothing about it: no bitmap.
-            match self.caps.as_ref().filter(|caps| caps.covers(CUSTOM_EQ)) {
-                Some(caps) if caps.has_bit(CUSTOM_EQ) => {
-                    self.ask(Request::CustomEqList, REPLY_WAIT).await?;
-                }
-                Some(_) => self
-                    .state
-                    .send_modify(|s| custom_eq_not_read(s, CUSTOM_EQ_NOT_LISTED)),
-                None => self
-                    .state
-                    .send_modify(|s| custom_eq_not_read(s, CUSTOM_EQ_CAPS_NOT_READ)),
-            }
-        }
-        if model.has(Feature::HearingProfile) {
-            self.ask(Request::FeatureSwitches(&HEARING_PROFILE_QUERY), REPLY_WAIT)
-                .await?;
-        }
-        if model.has(Feature::DualConnection) {
-            // Read only where this link's bitmap lists it (bit 29), as the source does
-            // (derived-private: PN-OPPO-418); no bitmap, no read. Its names and addresses are
-            // masked in a recording (`oppo/scrub.rs`); no address is kept.
-            match self.caps.as_ref().filter(|caps| caps.covers(DUAL_HOSTS)) {
-                Some(caps) if caps.has_bit(DUAL_HOSTS) => {
-                    self.ask(Request::Hosts, REPLY_WAIT).await?;
-                }
-                Some(_) => self
-                    .state
-                    .send_modify(|s| hosts_not_read(s, HOSTS_NOT_LISTED)),
-                None => self
-                    .state
-                    .send_modify(|s| hosts_not_read(s, HOSTS_CAPS_NOT_READ)),
-            }
-        }
-        Ok(())
     }
 
     /// Handles commands and incoming frames until the session ends.

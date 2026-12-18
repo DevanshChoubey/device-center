@@ -8,8 +8,10 @@
 //!   apart, then the subscription, then the reads 200 ms apart, without waiting for replies. A
 //!   read the command bitmap does not list is not sent (its reading is `NotReported`); with the
 //!   batch bit every read goes out in one `0x012F`. Before the bitmap arrives every command counts
-//!   as listed.
-//! - The switch read of the init carries sequence number `00`, its battery read `F0`; everything
+//!   as listed, but for the two reads the source too sends only with their bit (the custom
+//!   equalizer and the dual connection list, see [`Session::admit`]). The hearing profile's own
+//!   switch read goes alone, 200 ms after the others.
+//! - The switch read of the init carries sequence number `00` (the hearing profile's does not), its battery read `F0`; everything
 //!   else, and every request after the init, the counter `01`-`BF`.
 //! - The init ends when every read is answered or its 5 s are over (`NoReply`). A reply counts only
 //!   with the command and sequence number of a read that waits.
@@ -29,7 +31,9 @@ use dc_protocol::oppo::init::{
     offered_codes, unbatch,
 };
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{OppoModel, SessionRules, all_models};
+use dc_protocol::oppo::models::{
+    Feature, HEARING_PROFILE_QUERY, OppoModel, SessionRules, all_models,
+};
 use tokio::time::Instant;
 use tracing::debug;
 
@@ -118,6 +122,20 @@ impl Session {
         at = later(at);
         self.wait_until(at).await?;
         self.subscribe().await?;
+        self.send_reads(at).await?;
+        let now = Instant::now();
+        self.battery_due = Some(now.checked_add(BATTERY_POLL).unwrap_or(now));
+        self.settle_reads().await?;
+        if self.model.is_none() && self.identity == Identity::Unknown {
+            debug!("no product id reply");
+            self.state.send_modify(|s| no_reply(s, Target::Everything));
+        }
+        Ok(())
+    }
+
+    /// Sends the reads of the init, the first one spacing after `at`: in one batch when the bitmap
+    /// lists it, else one by one; then the hearing profile's own.
+    async fn send_reads(&mut self, mut at: Instant) -> Result<(), Stop> {
         let reads = self.paced_reads();
         if self.allows(BATCH) && !reads.is_empty() {
             at = later(at);
@@ -131,12 +149,14 @@ impl Session {
                 self.send_read(request, seq).await?;
             }
         }
-        let now = Instant::now();
-        self.battery_due = Some(now.checked_add(BATTERY_POLL).unwrap_or(now));
-        self.settle_reads().await?;
-        if self.model.is_none() && self.identity == Identity::Unknown {
-            debug!("no product id reply");
-            self.state.send_modify(|s| no_reply(s, Target::Everything));
+        if self
+            .paced_model()
+            .is_some_and(|m| m.has(Feature::HearingProfile))
+        {
+            at = later(at);
+            self.wait_until(at).await?;
+            self.send_read(Request::FeatureSwitches(&HEARING_PROFILE_QUERY), None)
+                .await?;
         }
         Ok(())
     }
@@ -166,18 +186,24 @@ impl Session {
         Ok(())
     }
 
-    /// The reads of the model, in the source's order, with the fixed sequence number of each when
-    /// it goes alone. A read the bitmap does not list is left out and its readings are
-    /// `NotReported`.
-    fn paced_reads(&mut self) -> Vec<(Request, Option<u8>)> {
-        // The name or an earlier link only stands in until the product id answers; an id outside
-        // the table reads nothing, as in lockstep.
-        let model = match self.identity {
+    /// The model the paced init reads for. The name or an earlier link only stands in until the
+    /// product id answers; an id outside the table reads nothing, as in lockstep.
+    fn paced_model(&self) -> Option<&'static OppoModel> {
+        match self.identity {
             Identity::Unknown => self.model.or(self.expected),
             Identity::Known => self.model,
             Identity::NotInTable => None,
-        };
-        let Some(model) = model else {
+        }
+    }
+
+    /// The reads of the model, in the source's order, with the fixed sequence number of each when
+    /// it goes alone. A read the bitmap does not list is left out and its readings are
+    /// `NotReported`; the gesture table, the custom equalizer list and the dual connection list
+    /// are gated as in lockstep ([`Self::admit`]). The hearing profile is not here: its read has the
+    /// switch read's command, and two of one command in a batch share a sequence number, so their
+    /// answers could not be told apart. It goes alone, last.
+    fn paced_reads(&mut self) -> Vec<(Request, Option<u8>)> {
+        let Some(model) = self.paced_model() else {
             return Vec::new();
         };
         let mut wanted: Vec<(Request, Option<u8>)> = Vec::new();
@@ -188,13 +214,23 @@ impl Session {
             wanted.push((Request::NoiseControl, None));
         }
         wanted.push((Request::Battery, Some(INIT_BATTERY_SEQ)));
+        if model.gestures().is_some() {
+            wanted.push((Request::Gestures, None));
+        }
         wanted.push((Request::Version, None));
         if !model.eq_presets.is_empty() {
             wanted.push((Request::EqPreset, None));
         }
+        if model.has_custom_eq() {
+            wanted.push((Request::CustomEqList, None));
+        }
         if model.bass_level {
             wanted.push((Request::BassLevel, None));
         }
+        if model.has(Feature::DualConnection) {
+            wanted.push((Request::Hosts, None));
+        }
+        wanted.retain(|(r, _)| self.admit(r));
         let (listed, left_out): (Vec<_>, Vec<_>) = wanted
             .into_iter()
             .partition(|(r, _)| self.allows(r.command()));

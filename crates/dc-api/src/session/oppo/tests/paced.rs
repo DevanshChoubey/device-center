@@ -2,7 +2,9 @@
 //!
 //! derived-private: PN-OPPO-404 (init order and timing), PN-OPPO-405 (sequence numbers),
 //! PN-OPPO-407 (battery every 5 min), PN-OPPO-408 (8 s silent rule), PN-OPPO-410 (bitmap),
-//! PN-OPPO-411 (event codes, subscription) and PN-OPPO-412 (batch). The frames are laid out by hand
+//! PN-OPPO-411 (event codes, subscription) and PN-OPPO-412 (batch). The bits of the write gates and
+//! the extra reads: 3 gestures, 5 find my earbuds, 7 switch changes, 29 the dual connection list, 34
+//! the custom equalizer (`oppo/bitmap.rs` cites each). The frames are laid out by hand
 //! with `raw`; the Buds 4 bitmap bytes are the ones PN-OPPO-410 quotes. The Nord rows' own bitmap
 //! is not known, so both bitmap paths are tested.
 //!
@@ -16,7 +18,9 @@ use dc_protocol::oppo::models::{NoiseMode, OppoEqPreset};
 use dc_transport::Link;
 
 use super::*;
-use crate::oppo::OppoSetting;
+use crate::oppo::{CUSTOM_EQ_CAPS_NOT_READ, HOSTS_CAPS_NOT_READ, OppoSetting};
+
+mod gates;
 
 /// The Buds 4 bitmap (bit 56, the batch, set).
 const BITMAP_BATCH: [u8; 9] = [0x00, 0xFF, 0x77, 0x5A, 0xEA, 0x67, 0x0E, 0x20, 0x07];
@@ -84,6 +88,8 @@ struct Buds {
     pushes: Vec<(u64, Vec<u8>)>,
     /// Nothing at all comes back.
     mute: bool,
+    /// The hearing profile's read is answered.
+    hearing: bool,
     /// The reply to a write, and the read value it leaves.
     after_write: Option<(u16, Vec<u8>)>,
 }
@@ -109,6 +115,7 @@ impl Buds {
             deaf_until: 0,
             pushes: Vec::new(),
             mute: false,
+            hearing: true,
             after_write: None,
         }
     }
@@ -148,7 +155,13 @@ impl Buds {
             0x0205 | 0x0201 => reply(vec![0x00]),
             0x012F => self.batch(w),
             // the hearing profile's own switch read
-            0x010D if w.payload == HEARING_QUERY => reply(HEARING_OFF.to_vec()),
+            0x010D if w.payload == HEARING_QUERY => {
+                if self.hearing {
+                    reply(HEARING_OFF.to_vec())
+                } else {
+                    Vec::new()
+                }
+            }
             0x0400..=0x04FF => {
                 let Some((command, value)) = self.after_write.clone() else {
                     return Vec::new();
@@ -299,15 +312,44 @@ fn item(command: u16, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The batch of the Nord Buds 4 init: switches, noise, battery, version, EQ.
+/// The batch of a paced init that asks for the switches `ids`: switches, noise, battery, gestures,
+/// version, EQ, custom EQ (the order of PN-OPPO-404), then the dual connection list, which that
+/// order does not name.
+fn batch_of(ids: &[u8]) -> Vec<u8> {
+    let mut p = vec![0x08];
+    p.extend(item(0x010D, &feature_request(ids)));
+    p.extend(item(0x010C, &[0x01, 0x01]));
+    p.extend(item(0x0106, &[]));
+    p.extend(item(0x0108, &[]));
+    p.extend(item(0x0105, &[]));
+    p.extend(item(0x010F, &[]));
+    p.extend(item(0x0122, &[]));
+    p.extend(item(0x0112, &[]));
+    p
+}
+
+/// The batch of the Nord Buds 4 init where the bitmap lists every read.
 fn nord4_batch() -> Vec<u8> {
-    let mut p = vec![0x05];
+    batch_of(&NORD4_IDS)
+}
+
+/// The batch with no bitmap: the custom equalizer (bit 34) and the dual connection list (bit 29)
+/// are read only where a bitmap lists them.
+fn nord4_batch_without_bitmap() -> Vec<u8> {
+    let mut p = vec![0x06];
     p.extend(item(0x010D, &feature_request(&NORD4_IDS)));
     p.extend(item(0x010C, &[0x01, 0x01]));
     p.extend(item(0x0106, &[]));
+    p.extend(item(0x0108, &[]));
     p.extend(item(0x0105, &[]));
     p.extend(item(0x010F, &[]));
     p
+}
+
+/// The hearing profile's read, alone 200 ms after the batch: a second `0x010D` in one batch would
+/// have the switch read's command and sequence number.
+fn hearing_after_the_batch() -> Written {
+    w(1300, 0x010D, 0x06, &HEARING_QUERY)
 }
 
 /// The head every paced init shares: 300 ms, then the handshake, product id and event codes 200 ms
@@ -362,20 +404,27 @@ async fn a_nord_by_name_gets_the_paced_init_and_one_batch() {
     assert_eq!(h.requests(), expected);
     nord4_read_at(&h.snapshot(), 1110);
     assert!(matches!(h.snapshot().link, LinkState::Connected { .. }));
+    h.at(7000).await;
+    expected.push(hearing_after_the_batch());
+    assert_eq!(h.requests(), expected);
 }
 
 #[tokio::test(start_paused = true)]
 async fn without_the_batch_bit_each_read_goes_alone_with_its_seq() {
     let h = paced(Buds::nord4(&BITMAP_ALONE), NORD4, None);
-    h.at(2000).await;
+    h.at(7000).await;
     let mut expected = head();
     expected.extend([
         // the switch read with 00, the battery with F0, the rest from the counter
         w(1100, 0x010D, 0x00, &feature_request(&NORD4_IDS)),
         w(1300, 0x010C, 0x05, &[0x01, 0x01]),
         w(1500, 0x0106, 0xF0, &[]),
-        w(1700, 0x0105, 0x06, &[]),
-        w(1900, 0x010F, 0x07, &[]),
+        w(1700, 0x0108, 0x06, &[]),
+        w(1900, 0x0105, 0x07, &[]),
+        w(2100, 0x010F, 0x08, &[]),
+        w(2300, 0x0122, 0x09, &[]),
+        w(2500, 0x0112, 0x0A, &[]),
+        w(2700, 0x010D, 0x0B, &HEARING_QUERY),
     ]);
     assert_eq!(h.requests(), expected);
     let s = h.snapshot();
@@ -389,11 +438,12 @@ async fn without_the_batch_bit_each_read_goes_alone_with_its_seq() {
         part_battery(&s, Part::Left),
         &value(battery(80, false), snapshot_at(1510))
     );
-    assert_eq!(s.firmware, value("1.2.3.4".to_owned(), snapshot_at(1710)));
+    assert_eq!(s.firmware, value("1.2.3.4".to_owned(), snapshot_at(1910)));
     assert_eq!(
         o.eq_preset,
-        confirmed(OppoEqPreset::Vocal, snapshot_at(1910))
+        confirmed(OppoEqPreset::Vocal, snapshot_at(2110))
     );
+    assert_eq!(o.hearing_profile, confirmed(false, snapshot_at(2710)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -404,7 +454,7 @@ async fn a_batch_answered_in_two_frames_counts_each_answer() {
     h.at(1200).await;
     let s = h.snapshot();
     let o = s.oppo.as_ref().unwrap();
-    // switches and noise in the first frame, the rest in the second
+    // switches, noise, battery and gestures in the first frame, the rest in the second
     assert_eq!(o.in_ear_detection, confirmed(true, snapshot_at(1110)));
     assert_eq!(
         o.noise_control,
@@ -412,8 +462,9 @@ async fn a_batch_answered_in_two_frames_counts_each_answer() {
     );
     assert_eq!(
         part_battery(&s, Part::Left),
-        &value(battery(80, false), snapshot_at(1130))
+        &value(battery(80, false), snapshot_at(1110))
     );
+    assert_eq!(s.firmware, value("1.2.3.4".to_owned(), snapshot_at(1130)));
     assert_eq!(
         o.eq_preset,
         confirmed(OppoEqPreset::Vocal, snapshot_at(1130))
@@ -428,7 +479,7 @@ async fn a_read_the_bitmap_leaves_out_is_not_sent_and_not_reported() {
     bitmap[2] &= !0x01;
     bitmap[3] &= !0x40;
     let h = paced(Buds::nord4(&bitmap), NORD4, None);
-    h.at(2000).await;
+    h.at(7000).await;
     assert_eq!(
         h.requests(),
         [
@@ -440,8 +491,12 @@ async fn a_read_the_bitmap_leaves_out_is_not_sent_and_not_reported() {
             w(900, 0x0201, 0x06, &[0x03]),
             w(1100, 0x010D, 0x00, &feature_request(&NORD4_IDS)),
             w(1300, 0x0106, 0xF0, &[]),
-            w(1500, 0x0105, 0x07, &[]),
-            w(1700, 0x010F, 0x08, &[]),
+            w(1500, 0x0108, 0x07, &[]),
+            w(1700, 0x0105, 0x08, &[]),
+            w(1900, 0x010F, 0x09, &[]),
+            w(2100, 0x0122, 0x0A, &[]),
+            w(2300, 0x0112, 0x0B, &[]),
+            w(2500, 0x010D, 0x0C, &HEARING_QUERY),
         ]
     );
     let s = h.snapshot();
@@ -468,9 +523,24 @@ async fn without_a_bitmap_reply_everything_is_allowed() {
     let h = paced(buds, NORD4, None);
     h.at(1200).await;
     let mut expected = head();
-    expected.push(w(1100, 0x012F, 0x05, &nord4_batch()));
+    expected.push(w(1100, 0x012F, 0x05, &nord4_batch_without_bitmap()));
     assert_eq!(h.requests(), expected);
     nord4_read_at(&h.snapshot(), 1110);
+    // what is read only where a bitmap lists it says why it is not
+    let s = h.snapshot();
+    let o = s.oppo.as_ref().unwrap();
+    assert_eq!(
+        o.custom_eq,
+        Reading::Unsupported {
+            reason: CUSTOM_EQ_CAPS_NOT_READ.to_owned()
+        }
+    );
+    assert_eq!(
+        o.hosts,
+        Reading::Unsupported {
+            reason: HOSTS_CAPS_NOT_READ.to_owned()
+        }
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -542,20 +612,20 @@ async fn the_battery_is_read_again_every_5_minutes() {
         .map(|i| (i * 50_000, raw(0x0204, 0xFF, &[0x01, 0x01, 0x01, 0x46])))
         .collect();
     let h = paced(buds, NORD4, None);
-    h.at(601_200).await;
+    h.at(601_400).await;
     let polls: Vec<Written> = h
         .requests()
         .into_iter()
         .filter(|w| w.command == 0x0106)
         .collect();
-    // from the end of the init (the batch at 1100), with the counter's seq
+    // from the end of the init (the hearing profile's read at 1300), with the counter's seq
     assert_eq!(
         polls,
-        [w(301_100, 0x0106, 0x06, &[]), w(601_100, 0x0106, 0x07, &[])]
+        [w(301_300, 0x0106, 0x07, &[]), w(601_300, 0x0106, 0x08, &[])]
     );
     assert_eq!(
         part_battery(&h.snapshot(), Part::Right),
-        &value(battery(75, false), snapshot_at(601_110))
+        &value(battery(75, false), snapshot_at(601_310))
     );
 }
 
@@ -624,14 +694,8 @@ async fn the_product_id_wins_over_the_name() {
     let s = h.snapshot();
     assert_eq!(s.model, Some("Buds Air 7"));
     assert_eq!(brand_of(&s), Some(Brand::Realme));
-    // the reads are the Air 7's: its nine switches, noise, battery, version, EQ
-    let air7_ids = [0x04, 0x06, 0x11, 0x1a, 0x09, 0x1b, 0x18, 0x1d, 0x08];
-    let mut batch = vec![0x05];
-    batch.extend(item(0x010D, &feature_request(&air7_ids)));
-    batch.extend(item(0x010C, &[0x01, 0x01]));
-    batch.extend(item(0x0106, &[]));
-    batch.extend(item(0x0105, &[]));
-    batch.extend(item(0x010F, &[]));
+    // the reads are the Air 7's: its nine switches, then the same reads as the Nord's
+    let batch = batch_of(&[0x04, 0x06, 0x11, 0x1a, 0x09, 0x1b, 0x18, 0x1d, 0x08]);
     assert_eq!(h.requests()[4], w(1100, 0x012F, 0x05, &batch));
 }
 
@@ -664,7 +728,7 @@ async fn missing_acknowledgements_do_not_hold_up_the_init() {
     buds.unanswered = vec![0x0205];
     buds.after_write = Some((0x010C, vec![0x00, 1, 1, 0x00, 0x01]));
     let h = paced(buds, NORD4, None);
-    h.at(1200).await;
+    h.at(1400).await;
     let (tx, rx) = oneshot::channel();
     h.commands
         .send(SessionCommand::Set(
@@ -674,40 +738,7 @@ async fn missing_acknowledgements_do_not_hold_up_the_init() {
         .await
         .unwrap();
     assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    assert_eq!(h.requests()[5], w(1200, 0x0404, 0x06, &[0x01, 0x01, 0x04]));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_refresh_leaves_out_what_the_bitmap_does_not_list() {
-    // bit 8 (0x010C) and bit 0 (0x0105) cleared, no batch
-    let mut bitmap = BITMAP_ALONE;
-    bitmap[2] &= !0x01;
-    bitmap[1] &= !0x01;
-    let h = paced(Buds::nord4(&bitmap), NORD4, None);
-    h.at(7000).await;
-    let before = h.requests().len();
-    h.commands.send(SessionCommand::Refresh).await.unwrap();
-    h.at(8000).await;
-    let refresh: Vec<(u16, Vec<u8>)> = h
-        .requests()
-        .into_iter()
-        .skip(before)
-        .map(|w| (w.command, w.payload))
-        .collect();
-    // no 0x0105 and no 0x010C; then this model's gesture table (bit 3), custom equalizer list (bit
-    // 34), hearing profile and dual connection list (bit 29), which this bitmap lists
-    assert_eq!(
-        refresh,
-        [
-            (0x0106, vec![]),
-            (0x010D, feature_request(&NORD4_IDS)),
-            (0x010F, vec![]),
-            (0x0108, vec![]),
-            (0x0122, vec![]),
-            (0x010D, HEARING_QUERY.to_vec()),
-            (0x0112, vec![]),
-        ]
-    );
+    assert_eq!(h.requests()[6], w(1400, 0x0404, 0x07, &[0x01, 0x01, 0x04]));
 }
 
 #[tokio::test(start_paused = true)]
@@ -726,12 +757,12 @@ async fn a_write_after_the_paced_init_is_confirmed_by_its_read_back() {
         .await
         .unwrap();
     assert_eq!(rx.await.unwrap(), Ok(WriteOutcome::Confirmed));
-    let tail: Vec<Written> = h.requests().into_iter().skip(5).collect();
+    let tail: Vec<Written> = h.requests().into_iter().skip(6).collect();
     assert_eq!(
         tail,
         [
-            w(7000, 0x0404, 0x06, &[0x01, 0x01, 0x04]),
-            w(7010, 0x010C, 0x07, &[0x01, 0x01]),
+            w(7000, 0x0404, 0x07, &[0x01, 0x01, 0x04]),
+            w(7010, 0x010C, 0x08, &[0x01, 0x01]),
         ]
     );
     assert_eq!(

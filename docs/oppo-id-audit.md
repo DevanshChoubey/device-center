@@ -102,11 +102,14 @@ old messages, that answer late and that send updates nobody asked for.
 The answer to the handshake (`0100`, already sent) is a zero status, then a bitmap read least significant bit first:
 bit `n` is bit `n % 8` of byte `n / 8`, and a bit past the end is off (PN-OPPO-245, PN-OPPO-247). `oppo/bitmap.rs` decodes it; no
 command is added. Its bits are device state: they hold for the link they were read on, and a link where the answer did
-not come, or came with another status, has no bitmap. Nothing is assumed in its place (the private notes' source
-assumes every command until the answer comes).
+not come, or came with another status, has no bitmap. Nothing is assumed in its place for a change (the private notes'
+source assumes every command until the answer comes; only the Nord rows' reads do, section "The Nord rows' session").
 
 | Bit | Commands | Sources |
 | :--- | :--- | :--- |
+| 0, 8, 10, 22, 56 | `0105`; `010C`, `0404`; `010F`, `0406`; `0205`; `012F`. They pick the Nord rows' reads | PN-OPPO-410; PairFree `docs/oneplus/CAPABILITIES.md` |
+| 3 | `0108`, `0401` (gestures) | PN-OPPO-248; PairFree `docs/oneplus/CAPABILITIES.md` L10 |
+| 29 | `0112` (the dual connection device list; `040B` is never sent) | PN-OPPO-418; rbc L113; PairFree `docs/oneplus/CAPABILITIES.md` L36 |
 | 5 | `0400` (find my earbuds) | PN-OPPO-421; rbc L108 `5: [0x0400]`; PairFree `docs/oneplus/CAPABILITIES.md` L12 |
 | 7 | `0403` (switch changes) | PN-OPPO-247; Sony-Sound-Studio `oneplus.rs` L424, its notes L110; rbc L109 |
 | 34 | `0122`, `0418` (custom equalizer) | PN-OPPO-369; rbc L115; PairFree `docs/oneplus/PROTOCOL.md` L117 |
@@ -536,10 +539,11 @@ Left out on both models, as follow-ups:
   not in the source.
 - The bass level (`0x0124`, `0x041B`). Only `bassEngine` `[VENDOR]` lists it; no confirmation or firmware note covers
   it.
-- Hearing profile `0B`, game sound `27`, Swift Pair `37`, log collection `1E`, gestures, the ANC hold cycle, the level
-  Smart chose, custom EQ, codecs. Our family code has none of them.
-- The dual connection device list and find my earbuds: since 2026-12-17, as on the other rows (sections "Dual
-  connection" and "Find my earbuds").
+- Game sound `27`, Swift Pair `37`, log collection `1E`, the ANC hold cycle, the level Smart chose, codecs. Our family
+  code has none of them.
+
+Since 2026-12-17 gestures, the hearing profile, the custom equalizer list (read only), the dual connection device list
+and find my earbuds are as on the other rows (their sections).
 
 ## Added OnePlus rows (derived-private)
 
@@ -992,9 +996,10 @@ other row keeps the lockstep session above.
 | When the paced session is used | The model an earlier link named, or a device name equal to a Nord row's label, decided when the link opens. A Nord the product id names first finishes that link in lockstep | the source finds the model by exact name first (PN-OPPO-404) |
 | Init | 300 ms, then `0100`, `0103`, `0200` 200 ms apart, then the subscription, then the reads 200 ms apart (or one batch), without waiting for replies | PN-OPPO-404 `[CAPTURE]` |
 | Subscription | `0205` with the offered ones of `01 02 03`; without `0205` in the bitmap, one `0201` per event, back to back; nothing when none is offered | PN-OPPO-411 |
-| Reads | `010D` (switches), `010C 01 01` (noise), `0106` (battery), `0105` (version), `010F` (preset), `0124` (bass level, no Nord row has it), each only for a model that has it and only if the bitmap lists it; a read left out is `NotReported` | PN-OPPO-404, PN-OPPO-410 |
+| Reads | `010D` (switches), `010C 01 01` (noise), `0106` (battery), `0105` (version), `010F` (preset), `0124` (bass level, no Nord row has it), each only for a model that has it and only if the bitmap lists it; a read left out is `NotReported`. Also `0108` (gestures, after the battery), `0122` (custom equalizer, after the preset) and `0112` (dual connection list, last), gated as in lockstep: `0122` and `0112` only where a bitmap lists them, and one left out says why | PN-OPPO-404, PN-OPPO-410; `0122` and `0112` PN-OPPO-369, PN-OPPO-418. The place of `0112` is ours: PN-OPPO-404 does not name it |
+| Hearing profile | `010D 01 0B` alone, 200 ms after the other reads, never in the batch and with the counter's number: two `010D` in one batch would carry one sequence number, and their answers could not be told apart | our rule (the source asks `0B` with the other switches, PN-OPPO-404) |
 | Batch | with bitmap bit 56, the reads go out in one `012F`; each answer in the `812F` replies counts with the batch's sequence number | PN-OPPO-412 |
-| Bitmap | `8100` = `00` then bytes, least significant bit first; before it arrives, everything is listed | PN-OPPO-410 |
+| Bitmap | `8100` = `00` then bytes, least significant bit first (section "Command bitmap", the same decoder); before it arrives, or with no byte, every read but `0122` and `0112` counts as listed. A change never does: its gate needs this link's bitmap (section "Changed only where the link's bitmap settles it"), and an `8100` that comes once the init is over is not taken | PN-OPPO-410 for the reads, our rule for the changes |
 | Sequence numbers | the init's switch read `00`, its battery read `F0`, everything else the counter `01`-`BF` | PN-OPPO-405 |
 | Replies | a reply counts only with the command and sequence number of a read that waits; a read not answered in 5 s is `NoReply`; the init ends when every read and the product id is answered or given up (the acknowledgements of `0100`, `0200` and the subscription are not waited for); an id outside the table reads nothing; a refresh leaves out what the bitmap does not list | our rule (the source applies a read reply whatever its sequence number, PN-OPPO-413) |
 | Battery | read again every 5 minutes after the init | PN-OPPO-407 |
@@ -1012,8 +1017,8 @@ Sent only by this session, on the init's own guard list (`guard::INIT_SENT`, `en
 
 Not taken from that session, and why:
 
-- The reads of what this app does not show (`0130`, `0109`, `0108`, the hold cycle, the level Smart chose, `012A`,
-  `0123`, `0114`, `012B`, `0134`, `0122`, the bass bands) and `041E 00`, which is on the never-sent list.
+- The reads of what this app does not show (`0130`, `0109`, the hold cycle, the level Smart chose, `012A`, `0123`,
+  `0114`, `012B`, `0134`, the bass bands) and `041E 00`, which is on the never-sent list.
 - The subscription to `04`, `08` and `0B`: nothing here reads those events.
 - The full switch query of each row (PN-OPPO-414): only the switches this app has are asked for.
 - `00` on a later switch read, and applying a read reply whatever its sequence number (PN-OPPO-413): a late reply
