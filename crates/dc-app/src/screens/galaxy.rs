@@ -146,9 +146,9 @@ fn loading_page(
     });
     group_title(ui, "Listening mode", pal);
     group(ui, pal, |ui| {
-        // A snapshot from before the first read has no mode list; the Galaxy models' lists are
-        // Noise Cancelling, Ambient and Off (design/mock/index.html:548, :555, :570).
-        let count = match device.listening_modes.len() {
+        // The strip has a button for each mode the model takes (the Buds Pro: Noise Cancelling,
+        // Ambient and Off, design/mock/index.html:548, :555, :570), so the placeholder has as many.
+        let count = match crate::view::galaxy::offered_modes(device).len() {
             0 => GALAXY_MODE_COUNT,
             n => n,
         };
@@ -492,7 +492,7 @@ fn hero(
     // A state that replaces the settings keeps the device's tone while a link exists (mock
     // :694: `isLiveish(d) || d.link === "unsupported"`); only a device never read is grey.
     let tone = match st {
-        GalaxyStatus::Busy | GalaxyStatus::Connecting | GalaxyStatus::Unported => GALAXY_TONE,
+        GalaxyStatus::Busy | GalaxyStatus::Connecting => GALAXY_TONE,
         GalaxyStatus::Ready | GalaxyStatus::Unread => hero_tone(core.devices(), device),
     };
     let outer_min = ui.cursor().min;

@@ -12,9 +12,9 @@ use dc_api::{
 use dc_core::{Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::{
-    Cell, Field, GalaxyStatus, WriteLine, can_change, cell, cell_enum, field_of, noise::stale_of,
-    out_of_range, status, status_copy, touch_label, unrecognised, value_label, wear_cell,
-    write_line,
+    AMBIENT_TOP, Cell, Field, GalaxyStatus, WriteLine, can_change_field, cell, cell_enum, field_of,
+    noise::stale_of, offered_modes, out_of_range, status, status_copy, touch_label, unrecognised,
+    value_label, wear_cell, write_line,
 };
 use crate::link_requests::LinkRequest;
 use crate::route::SubPage;
@@ -232,7 +232,23 @@ fn wear_word(w: WearState) -> String {
         WearState::Case => "In the case".to_owned(),
         WearState::ClosedCase => "In the closed case".to_owned(),
         WearState::Disconnected => "Not connected".to_owned(),
+        // The 2019 Buds send this one code for an earbud that is not worn; see `wear_cell`.
+        WearState::Unknown(0) => "Not worn".to_owned(),
         WearState::Unknown(n) => unrecognised(n),
+    }
+}
+
+/// The line under a wear value that does not say everything: the one code of the 2019 Buds for an
+/// earbud that is not worn does not say whether it is in the case or out of it.
+fn wear_sub(w: WearState) -> Option<String> {
+    match w {
+        WearState::Unknown(0) => Some("Not known whether it is in the case".to_owned()),
+        WearState::Unknown(_)
+        | WearState::Disconnected
+        | WearState::Wearing
+        | WearState::Idle
+        | WearState::Case
+        | WearState::ClosedCase => None,
     }
 }
 
@@ -245,7 +261,7 @@ fn earbuds(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<EarbudRow> 
             let reading = g.wear.get(index).map(|p| &p.reading);
             let old = reading.map_or_else(String::new, |r| old_suffix(s.link, stale_of(r), now));
             let (value, sub) = match reading.map(wear_cell) {
-                Some(Cell::Value(w)) => (format!("{}{old}", wear_word(w)), None),
+                Some(Cell::Value(w)) => (format!("{}{old}", wear_word(w)), wear_sub(w)),
                 Some(Cell::Unrecognised(n)) => (format!("{}{old}", unrecognised(n)), None),
                 Some(Cell::OutOfRange(n)) => (dash(), Some(out_of_range(n))),
                 Some(Cell::Missing(why)) => (dash(), Some(why.to_owned())),
@@ -275,7 +291,7 @@ const MODES: [(NoiseControl, ListeningMode); 3] = [
 ];
 
 /// The note under the mode buttons when the mode is not one of the three (mock :974-975, :681).
-fn mode_note(g: &GalaxyReadings) -> Option<String> {
+fn mode_note(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<String> {
     let unknown = |m: &NoiseControl| match m {
         NoiseControl::Unknown(n) => Some(*n),
         NoiseControl::Off
@@ -284,12 +300,17 @@ fn mode_note(g: &GalaxyReadings) -> Option<String> {
         | NoiseControl::Adaptive => None,
     };
     match cell_enum(&g.noise_control, unknown) {
-        Cell::Value(NoiseControl::Adaptive) => {
-            Some(
+        Cell::Value(NoiseControl::Adaptive) => Some(
+            if dc_api::galaxy_noise_modes(s).contains(&NoiseControl::Adaptive) {
+                // The model takes it; the strip has no button for it (that needs an approved mock),
+                // so it is read and told by name.
+                "Noise control: Adaptive. Device Center shows it but does not offer it yet."
+                    .to_owned()
+            } else {
                 "Noise control: Adaptive, which this model does not offer. Device Center does not know this mode."
-                    .to_owned(),
-            )
-        }
+                .to_owned()
+            },
+        ),
         Cell::Value(NoiseControl::Off | NoiseControl::NoiseReduction | NoiseControl::Ambient) => {
             None
         }
@@ -348,7 +369,7 @@ fn mode_block(
     g: &GalaxyReadings,
     writes: &Writes,
 ) -> (ModeBlock, Option<NoiseControl>) {
-    let can = can_change(s, &g.noise_control, writes);
+    let can = can_change_field(s, Field::Mode, &g.noise_control, writes);
     let live = can_write(s, &g.noise_control);
     let state = g.noise_control.value();
     let shown = state.and_then(|w| listening_of(*w.shown()));
@@ -356,8 +377,11 @@ fn mode_block(
         Some(WriteState::Pending { requested, .. }) => Some(*requested),
         Some(WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) | None => None,
     };
+    // Only the modes the model takes (dc-api: the protocol's own gate) get a button.
+    let offered = offered_modes(s);
     let buttons = MODES
         .iter()
+        .filter(|(mode, _)| offered.contains(mode))
         .map(|&(mode, listening)| ModeButton {
             mode: listening,
             label: mode_label(listening),
@@ -368,7 +392,7 @@ fn mode_block(
         })
         .collect();
     let refusal = refusal_for(s, writes, &[Field::Mode]);
-    let status = if let Some(note) = mode_note(g) {
+    let status = if let Some(note) = mode_note(s, g) {
         ModeStatus::Note(note)
     } else if !live && matches!(s.link, LinkState::Connected { .. }) {
         // The link is up but the mode is still the value from before (the capsule says
@@ -418,7 +442,7 @@ fn mode_block(
 
 /// The noise cancelling level (mock :1049-1050).
 fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView {
-    let enabled = can_change(s, &g.anc_level, writes);
+    let enabled = can_change_field(s, Field::Anc, &g.anc_level, writes);
     match cell(&g.anc_level) {
         Cell::Value(level) if level >= 2 => AncView::Missing(out_of_range(u32::from(level))),
         Cell::Value(level) => {
@@ -448,10 +472,12 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView 
 
 /// The ambient level (mock :1034-1035).
 fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AmbView {
-    let enabled = can_change(s, &g.ambient_level, writes);
+    let enabled = can_change_field(s, Field::Amb, &g.ambient_level, writes);
     match cell(&g.ambient_level) {
-        Cell::Value(value) if value <= 3 => AmbView::Slider { value, enabled },
-        Cell::Value(value) => AmbView::Missing(out_of_range(u32::from(value))),
+        Cell::Value(value) if value <= AMBIENT_TOP => AmbView::Slider { value, enabled },
+        // A level above the slider's top is a real one: dc-protocol reads a level above the model's
+        // own highest as out of range. The slider cannot show it, so the row says it.
+        Cell::Value(value) => AmbView::Missing(format!("Level {value}")),
         Cell::Unrecognised(n) => AmbView::Missing(unrecognised(n)),
         Cell::OutOfRange(n) => AmbView::Missing(out_of_range(n)),
         Cell::Missing(why) => AmbView::Missing(why.to_owned()),
@@ -504,10 +530,10 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> ModeGr
     };
     let fields: Vec<Field> = field.into_iter().collect();
     let refusal = refusal_for(s, writes, &fields);
-    let mode_can = can_change(s, &g.noise_control, writes);
+    let mode_can = can_change_field(s, Field::Mode, &g.noise_control, writes);
     let line_enabled = match field {
-        Some(Field::Anc) => can_change(s, &g.anc_level, writes),
-        Some(Field::Amb) => can_change(s, &g.ambient_level, writes),
+        Some(Field::Anc) => can_change_field(s, Field::Anc, &g.anc_level, writes),
+        Some(Field::Amb) => can_change_field(s, Field::Amb, &g.ambient_level, writes),
         Some(
             Field::Mode
             | Field::Eq
@@ -760,22 +786,16 @@ pub fn gs_banner(
             "Connecting\u{2026}".to_owned(),
             "Battery and settings appear when the earbuds answer.",
         )),
-        GalaxyStatus::Unported => Some(banner(
-            BannerTone::Info,
-            s.model.map_or_else(
-                || "Support for this model is not ported yet.".to_owned(),
-                |model| format!("{model} support is not ported yet."),
-            ),
-            "Device Center sees the earbuds but cannot read or change them.",
-        )),
     }
 }
 
 /// The batteries of the hero. A state that replaces the settings draws no percentage, with its
-/// note (mock :984). The Buds Pro does not report charging: no bolt and no "charging"
-/// (design spec section 4.1).
+/// note (mock :984). A model that does not report charging (the Buds Pro, design spec section
+/// 4.1) has no bolt and no "charging"; one that does (dc-api: its capability table) shows the
+/// bolt and the note every other brand's battery shows, only for a current value (`batteries`).
 fn hero_batteries(s: &DeviceSnapshot, st: GalaxyStatus) -> Vec<BatteryView> {
-    let copy = status_copy(s, st);
+    let copy = status_copy(st);
+    let reports_charging = dc_api::galaxy_reports_charging(s);
     batteries(s)
         .into_iter()
         .map(|b| match copy {
@@ -786,6 +806,7 @@ fn hero_batteries(s: &DeviceSnapshot, st: GalaxyStatus) -> Vec<BatteryView> {
                 note: Some(copy.part_note.to_owned()),
                 ..b
             },
+            None if reports_charging => b,
             None => BatteryView {
                 charging: false,
                 note: b.note.filter(|n| n != "charging"),
@@ -871,7 +892,7 @@ pub fn page(
     let g = s.galaxy.as_ref()?;
     let st = status(s)?;
     let link = hero_link(s, g);
-    let fresh = match status_copy(s, st).and_then(|c| c.fresh_text) {
+    let fresh = match status_copy(st).and_then(|c| c.fresh_text) {
         Some(text) => FreshLine {
             kind: FreshKind::Plain,
             text: text.to_owned(),

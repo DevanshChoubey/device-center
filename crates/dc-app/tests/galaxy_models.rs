@@ -1,0 +1,265 @@
+//! What the Galaxy pages offer for each model: only the noise control modes the model takes, a
+//! setting the model's protocol refuses is shown with its value and no control, and the Buds Pro
+//! page is the one it was.
+//!
+//! Provenance: the Buds and Buds+ take Ambient Sound and Off, the Buds Live Noise Cancelling and
+//! Off (the task brief; BudsLink `deviceConfigs/GalaxyBuds.js`, `GalaxyBudsPlus.js` and
+//! `GalaxyBudsLive.js` `features`, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5, derived-upstream).
+//! The Galaxy Buds3's one-earbud and sidetone settings are ones where BudsLink and GalaxyBudsClient
+//! disagree (`dc-protocol` `galaxy/messages/send_gate.rs`, derived-upstream: BudsLink c7d169b,
+//! PairFree 46e760b `data/samsung/devices.json`), so the app does not offer them. The original
+//! Galaxy Buds list no noise control touch option (BudsLink `GalaxyBuds.js` `touchOptions`). The
+//! session is `fixtures/galaxy_mock_base_derived.txt` with its model name changed in the snapshot:
+//! the pages are pure functions of a snapshot. Charging: `chargingState` in BudsLink's config of
+//! the Buds2 and not in the Buds Pro's. Wear code 0: the task brief (a 2019 Buds earbud that is
+//! not worn), and the wording `not worn` of `dc-cli/src/render_galaxy.rs`.
+
+#![expect(
+    clippy::expect_used,
+    reason = "test code: a missing fixture or page must stop the test"
+)]
+
+mod rig;
+
+use dc_api::{DeviceSnapshot, WearState};
+use dc_app::view::galaxy::controls::{self, TouchBody};
+use dc_app::view::galaxy::page::page;
+use dc_app::view::galaxy::{WriteLine, ambient, noise};
+use dc_app::view::time::Now;
+use dc_app::writes::Writes;
+use dc_core::{Battery, Freshness, Percent, Reading, Timestamp};
+use rig::Rig;
+
+fn base() -> Rig {
+    Rig::state("galaxy-device.dark")
+}
+
+fn now_of(rig: &Rig) -> Now {
+    Now {
+        at: rig.now(),
+        tz: jiff::tz::TimeZone::UTC,
+    }
+}
+
+/// The base device with the model name of another Galaxy model.
+fn of_model(rig: &Rig, model: &'static str) -> DeviceSnapshot {
+    let mut device = rig.device().clone();
+    device.model = Some(model);
+    device
+}
+
+fn mode_labels(rig: &Rig, device: &DeviceSnapshot) -> Vec<String> {
+    let p = page(device, &Writes::new(), &now_of(rig), None).expect("a Galaxy page");
+    p.mode
+        .expect("the Listening mode group")
+        .block
+        .buttons
+        .iter()
+        .map(|b| b.label.to_owned())
+        .collect()
+}
+
+#[test]
+fn the_mode_buttons_are_the_modes_the_model_takes() {
+    let rig = base();
+    for (model, labels) in [
+        (
+            "Galaxy Buds Pro",
+            vec!["Noise Cancelling", "Ambient Sound", "Off"],
+        ),
+        ("Galaxy Buds", vec!["Ambient Sound", "Off"]),
+        ("Galaxy Buds+", vec!["Ambient Sound", "Off"]),
+        ("Galaxy Buds Live", vec!["Noise Cancelling", "Off"]),
+    ] {
+        let device = of_model(&rig, model);
+        assert_eq!(mode_labels(&rig, &device), labels, "{model}");
+    }
+}
+
+#[test]
+fn a_mode_the_sources_disagree_on_has_no_button() {
+    // send_gate.rs: the Buds3's ambient mode is disputed, so it is not offered.
+    let rig = base();
+    let device = of_model(&rig, "Galaxy Buds3");
+    assert_eq!(mode_labels(&rig, &device), ["Noise Cancelling", "Off"]);
+}
+
+#[test]
+fn every_mode_button_of_the_pro_can_be_used() {
+    let rig = base();
+    let p = page(rig.device(), &Writes::new(), &now_of(&rig), None).expect("a Galaxy page");
+    let mode = p.mode.expect("the Listening mode group");
+    assert_eq!(mode.block.buttons.len(), 3);
+    assert!(mode.block.buttons.iter().all(|b| b.enabled));
+}
+
+#[test]
+fn a_refused_setting_keeps_its_value_and_has_no_control() {
+    let rig = base();
+    let writes = Writes::new();
+    let pro = rig.device();
+    let buds3 = of_model(&rig, "Galaxy Buds3");
+
+    // Sidetone, on the Ambient Sound page.
+    let on_pro = ambient::page(pro, &writes).expect("a Galaxy device");
+    assert!(
+        on_pro.sidetone.state.is_some(),
+        "the fixture reads sidetone"
+    );
+    assert!(on_pro.sidetone.enabled);
+    assert_eq!(on_pro.sidetone_line.line, WriteLine::None);
+    let on_buds3 = ambient::page(&buds3, &writes).expect("a Galaxy device");
+    assert_eq!(
+        on_buds3.sidetone.state, on_pro.sidetone.state,
+        "the value is shown"
+    );
+    assert!(!on_buds3.sidetone.enabled);
+    assert!(
+        matches!(on_buds3.sidetone_line.line, WriteLine::Refused(_)),
+        "{:?}",
+        on_buds3.sidetone_line.line
+    );
+    assert_eq!(on_buds3.sidetone_line.retry, None);
+
+    // Noise control with one earbud, on the Noise Control page.
+    let on_pro = noise::page(pro, &writes).expect("a Galaxy device");
+    assert!(on_pro.one_earbud.state.is_some());
+    assert!(on_pro.one_earbud.enabled);
+    assert_eq!(on_pro.earbuds_line.line, WriteLine::None);
+    let on_buds3 = noise::page(&buds3, &writes).expect("a Galaxy device");
+    assert_eq!(on_buds3.one_earbud.state, on_pro.one_earbud.state);
+    assert!(!on_buds3.one_earbud.enabled);
+    assert!(matches!(on_buds3.earbuds_line.line, WriteLine::Refused(_)));
+    // Voice detection is not disputed on the Buds3: still offered.
+    assert!(on_buds3.detect.enabled);
+}
+
+#[test]
+fn a_model_without_the_feature_says_so_in_the_row_it_already_has() {
+    // The original Galaxy Buds have no noise cancelling level (BudsLink GalaxyBuds.js): the
+    // readings the session gives it are `Unsupported`, so there is no value to show and no control.
+    let rig = base();
+    let mut device = of_model(&rig, "Galaxy Buds");
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    g.sidetone = Reading::Unsupported {
+        reason: "not available on Galaxy Buds".to_owned(),
+    };
+    let on_calls = ambient::page(&device, &Writes::new()).expect("a Galaxy device");
+    assert_eq!(on_calls.sidetone.state, None);
+    assert_eq!(
+        on_calls.sidetone.sub.as_deref(),
+        Some("not available on Galaxy Buds")
+    );
+    assert!(!on_calls.sidetone.enabled);
+}
+
+#[test]
+fn touch_options_are_the_ones_the_model_lists() {
+    let rig = base();
+    let labels = |device: &DeviceSnapshot| -> Vec<&'static str> {
+        let page = controls::page(device, &Writes::new());
+        match &page.touch.sides[0].body {
+            TouchBody::Options { options, .. } => options.iter().map(|o| o.label).collect(),
+            TouchBody::Missing(why) => panic!("no touch options: {why}"),
+        }
+    };
+    assert_eq!(
+        labels(rig.device()),
+        [
+            "Assistant",
+            "Noise control",
+            "Volume",
+            "Spotify",
+            "Other (left action)"
+        ]
+    );
+    assert_eq!(
+        labels(&of_model(&rig, "Galaxy Buds")),
+        ["Assistant", "Volume", "Spotify", "Other (left action)"]
+    );
+}
+
+#[test]
+fn an_earbud_that_is_not_worn_is_not_an_unrecognised_code() {
+    let rig = base();
+    let mut device = rig.device().clone();
+    let g = device.galaxy.as_mut().expect("galaxy readings");
+    g.wear[0].reading = Reading::Value {
+        value: WearState::Unknown(0),
+        freshness: Freshness::Live {
+            received_at: Timestamp::from_millis(0),
+        },
+    };
+    let p = page(&device, &Writes::new(), &now_of(&rig), None).expect("a Galaxy page");
+    let left = &p.earbuds[0];
+    assert_eq!(left.title, "Left earbud");
+    assert!(left.value.starts_with("Not worn"), "{}", left.value);
+    assert!(
+        !left.value.to_lowercase().contains("unrecogni"),
+        "{}",
+        left.value
+    );
+    assert!(
+        left.sub.as_deref().is_some_and(|s| s.contains("case")),
+        "it does not say whether the earbud is in the case: {:?}",
+        left.sub
+    );
+}
+
+fn charging(rig: &Rig, model: &'static str) -> DeviceSnapshot {
+    let mut device = of_model(rig, model);
+    for part in &mut device.battery {
+        if let Reading::Value { value, .. } = &mut part.reading {
+            *value = Battery {
+                percent: Percent::new(64).expect("a percentage"),
+                charging: Some(true),
+            };
+        }
+    }
+    device
+}
+
+#[test]
+fn charging_is_shown_only_for_a_model_that_reports_it() {
+    let rig = base();
+    let shown = |model| {
+        let p = page(&charging(&rig, model), &Writes::new(), &now_of(&rig), None)
+            .expect("a Galaxy page");
+        assert!(!p.hero.batteries.is_empty());
+        p.hero.batteries.iter().all(|b| b.charging)
+    };
+    assert!(
+        !shown("Galaxy Buds Pro"),
+        "the Buds Pro does not report charging"
+    );
+    assert!(shown("Galaxy Buds2"), "the Buds2 does");
+}
+
+// dc-protocol `GalaxyCaps::ambient_volume_max` of the original Buds is 4 (BudsLink
+// `GalaxyBuds.js` `ambientVolumeMax`, c7d169b); the mock's slider stops at 3.
+#[test]
+fn a_level_above_the_slider_is_told_and_the_equalizer_note_names_the_model() {
+    let rig = base();
+    let mut device = of_model(&rig, "Galaxy Buds");
+    let galaxy = device.galaxy.as_mut().expect("a Galaxy device");
+    galaxy.noise_control = Reading::Value {
+        value: dc_core::WriteState::Confirmed(dc_api::NoiseControl::Ambient),
+        freshness: Freshness::Live {
+            received_at: rig.now(),
+        },
+    };
+    galaxy.ambient_level = Reading::Value {
+        value: dc_core::WriteState::Confirmed(4),
+        freshness: Freshness::Live {
+            received_at: rig.now(),
+        },
+    };
+    let p = page(&device, &Writes::new(), &now_of(&rig), None).expect("a Galaxy page");
+    let text = format!("{:?}", p.mode.expect("the Listening mode group"));
+    assert!(text.contains("Level 4"), "{text}");
+    assert!(!text.contains("Out of range"), "{text}");
+    assert_eq!(
+        dc_app::view::galaxy::sound::eq_note(&device),
+        "Galaxy Buds has presets only. There are no band sliders."
+    );
+}

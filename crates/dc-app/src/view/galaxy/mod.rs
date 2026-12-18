@@ -10,8 +10,9 @@
 //! each item names.
 
 use dc_api::{
-    AmbientCustom, ApiError, ConversationTimeout, DeviceSnapshot, GalaxyEq, GalaxyReadings,
-    GalaxySetting, NoiseControl, NoiseCycle, SettingsSupport, TouchAction, WearState,
+    AmbientCustom, ApiError, ConversationTimeout, DeviceSnapshot, GalaxyEq, GalaxyFeature,
+    GalaxyReadings, GalaxySetting, NoiseControl, NoiseCycle, TouchAction, WearState,
+    galaxy_can_set, galaxy_can_set_feature,
 };
 use dc_core::{LinkState, ReadError, Reading, WriteState};
 
@@ -40,8 +41,6 @@ pub fn is_galaxy(s: &DeviceSnapshot) -> bool {
 pub enum GalaxyStatus {
     /// Settings are drawn.
     Ready,
-    /// The model is recognised and its protocol is not ported (mock :980).
-    Unported,
     /// Another app holds the control channel (mock :981).
     Busy,
     /// The link is coming up, or is up and nothing has been read on it yet (mock :982).
@@ -112,32 +111,28 @@ fn tally(s: &DeviceSnapshot, g: &GalaxyReadings) -> Tally {
 /// The state of a Galaxy device, or `None` when the device is not a Galaxy one. The first rule
 /// that holds wins (the order of the mock's `gs`, :976-986):
 ///
-/// 1. [`GalaxyStatus::Unported`]: the model has no session (ruling 10).
-/// 2. [`GalaxyStatus::Busy`]: a reading says another app holds the control channel.
-/// 3. [`GalaxyStatus::Connecting`]: the link is coming up, or it is up and the first read is in
+/// 1. [`GalaxyStatus::Busy`]: a reading says another app holds the control channel.
+/// 2. [`GalaxyStatus::Connecting`]: the link is coming up, or it is up and the first read is in
 ///    flight (ruling 15: no reading is a value, and none says the earbuds did not answer).
-/// 4. [`GalaxyStatus::Unread`]: never connected on this run and no reading is a value.
+/// 3. [`GalaxyStatus::Unread`]: never connected on this run and no reading is a value.
+///
+/// Every Galaxy model has a session, so no model is drawn as one whose protocol is not ported.
 pub fn status(s: &DeviceSnapshot) -> Option<GalaxyStatus> {
     let g = s.galaxy.as_ref()?;
     let t = tally(s, g);
-    Some(match s.settings {
-        SettingsSupport::NotSupported => GalaxyStatus::Unported,
-        SettingsSupport::Full | SettingsSupport::CliOnly | SettingsSupport::ReadingsOnly => {
-            if t.busy {
-                GalaxyStatus::Busy
-            } else if t.values {
-                GalaxyStatus::Ready
-            } else {
-                match s.link {
-                    LinkState::Connecting => GalaxyStatus::Connecting,
-                    LinkState::Connected { .. } if !t.no_reply => GalaxyStatus::Connecting,
-                    LinkState::NotConnected { last_seen: None } => GalaxyStatus::Unread,
-                    LinkState::Connected { .. }
-                    | LinkState::Reconnecting { .. }
-                    | LinkState::Lost { .. }
-                    | LinkState::NotConnected { last_seen: Some(_) } => GalaxyStatus::Ready,
-                }
-            }
+    Some(if t.busy {
+        GalaxyStatus::Busy
+    } else if t.values {
+        GalaxyStatus::Ready
+    } else {
+        match s.link {
+            LinkState::Connecting => GalaxyStatus::Connecting,
+            LinkState::Connected { .. } if !t.no_reply => GalaxyStatus::Connecting,
+            LinkState::NotConnected { last_seen: None } => GalaxyStatus::Unread,
+            LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. }
+            | LinkState::NotConnected { last_seen: Some(_) } => GalaxyStatus::Ready,
         }
     })
 }
@@ -157,19 +152,10 @@ pub struct StatusCopy {
 
 /// The copy of a state, or `None` for [`GalaxyStatus::Ready`].
 ///
-/// For [`GalaxyStatus::Unported`] the freshness lines are the mock's only while the link is
-/// connected; with the link off the screen draws the normal link line (ruling 15). For
-/// [`GalaxyStatus::Unread`] the mock's freshness texts are empty, so there is none to draw.
-pub fn status_copy(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<StatusCopy> {
-    let connected = matches!(s.link, LinkState::Connected { .. });
+/// For [`GalaxyStatus::Unread`] the mock's freshness texts are empty, so there is none to draw.
+pub fn status_copy(st: GalaxyStatus) -> Option<StatusCopy> {
     match st {
         GalaxyStatus::Ready => None,
-        GalaxyStatus::Unported => Some(StatusCopy {
-            part_note: "not ported yet",
-            fresh_text: connected.then_some("Connected \u{b7} controls not ported yet"),
-            fresh_short: connected.then_some("Not ported yet"),
-            nav_note: "Not supported yet",
-        }),
         GalaxyStatus::Busy => Some(StatusCopy {
             part_note: "not read",
             fresh_text: Some("Connected for audio \u{b7} control channel in use"),
@@ -193,13 +179,9 @@ pub fn status_copy(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<StatusCopy> {
 
 /// The line under the Firmware row of the About group of a state that replaces the settings
 /// (mock :1042). The value is "—" in each of them. `None` for [`GalaxyStatus::Ready`].
-pub fn about_firmware_sub(s: &DeviceSnapshot, st: GalaxyStatus) -> Option<String> {
+pub fn about_firmware_sub(st: GalaxyStatus) -> Option<String> {
     match st {
         GalaxyStatus::Ready => None,
-        GalaxyStatus::Unported => Some(s.model.map_or_else(
-            || crate::view::device::NOT_SUPPORTED_YET.to_owned(),
-            |model| format!("{model} support is not ported yet"),
-        )),
         GalaxyStatus::Busy => Some("Another app has the control channel".to_owned()),
         GalaxyStatus::Connecting | GalaxyStatus::Unread => Some("Not read yet".to_owned()),
     }
@@ -536,8 +518,11 @@ pub fn cell_enum<T: Clone>(
 pub fn wear_cell(r: &Reading<WearState>) -> Cell<WearState> {
     match r {
         Reading::Value { value, .. } => match value {
-            WearState::Unknown(n) => Cell::Unrecognised(*n),
-            WearState::Disconnected
+            // The 2019 Buds send this one code for an earbud that is not worn (it may be in the case
+            // or out); it is a value with a meaning, not an unrecognised code.
+            WearState::Unknown(n) if *n != 0 => Cell::Unrecognised(*n),
+            WearState::Unknown(_)
+            | WearState::Disconnected
             | WearState::Wearing
             | WearState::Idle
             | WearState::Case
@@ -607,7 +592,22 @@ pub fn write_line(
     if let Some(text) = not_confirmed {
         return WriteLine::NotConfirmed { text };
     }
-    refusal.map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string()))
+    refusal
+        .map(|e| WriteLine::Refused(e.to_string()))
+        .or_else(|| not_offered(s, g, fields))
+        .unwrap_or(WriteLine::None)
+}
+
+/// The line that says why a setting of `fields` that has a value is shown and not offered: the
+/// model does not take a change of it ([`refused_text`]). A setting with no value already says why
+/// in its row, the mode has its own status line and the equalizer its own (it is off on every
+/// model), so none of those has a line here.
+fn not_offered(s: &DeviceSnapshot, g: &GalaxyReadings, fields: &[Field]) -> Option<WriteLine> {
+    fields
+        .iter()
+        .filter(|f| !matches!(**f, Field::Mode | Field::Eq))
+        .find_map(|f| phase(g, *f).and_then(|_| refused_text(s, *f)))
+        .map(WriteLine::Refused)
 }
 
 /// The refusal of a noise control cycle that would leave an earbud with no mode (mock :1266).
@@ -660,6 +660,75 @@ pub fn cycle_toggle(
     } else {
         Err(CYCLE_REFUSED)
     }
+}
+
+/// The highest ambient level the page's slider can set (mock :1035 `max="3"`).
+pub const AMBIENT_TOP: u8 = 3;
+/// The highest noise cancelling level the page's two segments can set (mock :1050).
+pub const ANC_TOP: u8 = 1;
+
+/// The kind of setting `f` is, for dc-api's question whether a model takes a change of it.
+pub fn feature_of(f: Field) -> GalaxyFeature {
+    match f {
+        Field::Mode => GalaxyFeature::NoiseControl,
+        Field::Anc => GalaxyFeature::AncLevel,
+        Field::Amb => GalaxyFeature::AmbientLevel,
+        Field::Eq => GalaxyFeature::Eq,
+        Field::Detect => GalaxyFeature::DetectConversations,
+        Field::Tmo => GalaxyFeature::ConversationTimeout,
+        Field::OneBud => GalaxyFeature::OneEarbud,
+        Field::Lock => GalaxyFeature::TouchLock,
+        Field::Dtap => GalaxyFeature::OutsideDoubleTap,
+        Field::Sidetone => GalaxyFeature::Sidetone,
+        Field::Bal => GalaxyFeature::StereoBalance,
+        Field::Touch => GalaxyFeature::TouchAndHold,
+        Field::Cycle => GalaxyFeature::NoiseCycle,
+        Field::Custom => GalaxyFeature::AmbientCustom,
+    }
+}
+
+/// Why the device's model takes no change of `f` as the page draws its control, as a sentence for
+/// a line under the group; `None` when it takes it (dc-api's answer, which is the protocol's own
+/// gate). The two levels are asked at the highest value the page's control can set, so a model
+/// whose range is lower is not offered a value it would refuse.
+pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
+    let answer = match f {
+        Field::Amb => galaxy_can_set(s, &GalaxySetting::AmbientLevel(AMBIENT_TOP)),
+        Field::Anc => galaxy_can_set(s, &GalaxySetting::AncLevel(ANC_TOP)),
+        Field::Mode
+        | Field::Eq
+        | Field::Detect
+        | Field::Tmo
+        | Field::OneBud
+        | Field::Lock
+        | Field::Dtap
+        | Field::Sidetone
+        | Field::Bal
+        | Field::Touch
+        | Field::Cycle
+        | Field::Custom => galaxy_can_set_feature(s, feature_of(f)),
+    };
+    answer.err().map(|refusal| refusal.reason())
+}
+
+/// [`can_change`] for the control of `f`: also the device's model takes a change of it
+/// ([`refused_text`]). A setting that is not taken is shown with its value and no control.
+pub fn can_change_field<T>(s: &DeviceSnapshot, f: Field, r: &Reading<T>, writes: &Writes) -> bool {
+    can_change(s, r, writes) && refused_text(s, f).is_none()
+}
+
+/// The noise control modes the device's model takes and the Listening mode strip has a button
+/// for, in the strip's order. Adaptive has no button (offering it needs an approved mock).
+pub fn offered_modes(s: &DeviceSnapshot) -> Vec<NoiseControl> {
+    let taken = dc_api::galaxy_noise_modes(s);
+    [
+        NoiseControl::NoiseReduction,
+        NoiseControl::Ambient,
+        NoiseControl::Off,
+    ]
+    .into_iter()
+    .filter(|mode| taken.contains(mode))
+    .collect()
 }
 
 /// Whether a control for `reading` can be used: the device can be written
