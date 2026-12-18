@@ -258,7 +258,10 @@ and A3004, and the P40i with one earbud, OpenSCQ30 asserts nothing and the value
 | Space 2 | 71; 6 | levels 1 to 5 | the rest: no source names it |
 
 - **Wind noise.** Bit 0 is the setting and bit 1 says that wind is heard, so a byte of 2 or 3 is not an error. OpenSCQ30 and
-  PairFree's reading of the vendor's app agree. The Liberty 4 NC keeps its 0 or 1 (BudsLink), and so does the Space One Pro.
+  PairFree's reading of the vendor's app agree. On the Space A40 and the P30i / R50i NC a write that does not change wind noise sends the
+  byte back as reported, and a change of wind noise on the P30i / R50i NC changes bit 0 alone. OpenSCQ30 sends bit 1 back too
+  ([`wind_noise.rs`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/common/structures/wind_noise.rs#L29-L31));
+  the recordings of these two have only 0 and 1 there. The Q20i is the exception, see below. The Liberty 4 NC keeps its 0 or 1 (BudsLink), and so does the Space One Pro.
 - **Q20i.** OpenSCQ30 reads bytes 1 to 3 as it does the Life Q30's, PairFree (from the vendor's app) as the Space A40's. They are
   carried and the app says that it cannot read them.
 - **AeroClip and Liberty 2 Pro** have no such block in the sources.
@@ -351,7 +354,7 @@ recording changes the field. A field with one source is shown, and refused befor
   index of the state, and this app would send `00 00`, which neither has. 10, 20 and 30 minutes are recorded. 60 minutes is not set: no recording has it, and
   its index in OpenSCQ30, 3, is the one the vendor's app sends with "off". The recording has no
   state after the last touch control writes, so only the answer `0x0481` shows that they were taken.
-- **Q20i.** The wind noise byte goes back as the switch alone, and the last byte as reported, as in the recording. Rock ends in
+- **Q20i.** The wind noise byte goes back as the switch alone (`8d` as `01`), on this model only, and the last byte as reported, as in the recording. Rock ends in
   +4 and +5 dB there, so it is set on this model although it is disputed for the others.
 - **Touch actions.** The ids are one table for all models. Recorded on the P30i: 0 to 6 (volume, track, noise control, voice assistant, play) and `f` (none); OpenSCQ30
   has the same on each of its presses (`a3959.rs`, `COMMON_ACTIONS`). All are set there. On the Space A40, 1 and 3 are recorded, for a left single tap; the others are named by

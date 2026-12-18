@@ -67,8 +67,10 @@ pub enum LevelAt {
 pub enum WindByte {
     /// 0 off, 1 on, anything else not known.
     Switch(usize),
-    /// Bit 0 is the setting. Bit 1 says that wind is heard, and is never sent back.
+    /// Bit 0 is the setting and bit 1 says that wind is heard. A write changes bit 0 and no other.
     Bits(usize),
+    /// The same, on a model whose app sends the setting alone (the Q20i: a recorded `8d` goes back as `01`).
+    BitAlone(usize),
 }
 
 /// A value and the byte that stands for it.
@@ -226,7 +228,7 @@ impl ModesFormat {
     /// the Space A40's, so they are carried and not shown.
     pub const Q20I: Self = Self {
         len: 6,
-        wind: Some(WindByte::Bits(4)),
+        wind: Some(WindByte::BitAlone(4)),
         ..NOTHING
     };
     /// The Space One Pro. The last byte is a transparency level, which is carried.
@@ -356,7 +358,7 @@ impl SoundModes {
             }),
             wind_noise: format.wind.map(|wind| match wind {
                 WindByte::Switch(offset) => at(offset) == 1,
-                WindByte::Bits(offset) => at(offset) & 1 == 1,
+                WindByte::Bits(offset) | WindByte::BitAlone(offset) => at(offset) & 1 == 1,
             }),
             environment_detection: format.environment.map(|offset| at(offset) == 1),
             transport: format.transport.map(|(offset, names)| {
@@ -394,7 +396,9 @@ impl SoundModes {
     pub fn wind_byte(&self) -> Option<u8> {
         self.format.wind.and_then(|wind| match wind {
             WindByte::Switch(offset) => self.raw.get(offset).copied(),
-            WindByte::Bits(offset) => self.raw.get(offset).map(|byte| byte & 1),
+            WindByte::Bits(offset) | WindByte::BitAlone(offset) => {
+                self.raw.get(offset).map(|byte| byte & 1)
+            }
         })
     }
 
@@ -413,8 +417,9 @@ impl SoundModes {
     /// unchanged, `_toggle1ButtonClicked`, `soundcoreDevice.js:325-334`), and a wind noise or
     /// environment detection byte the device reported as neither 0 nor 1, while its flag still
     /// agrees with it. A level that differs from the reported one is a new value and must be one
-    /// the format offers. A wind noise byte with a detection bit goes back as the setting alone, and an unset `ff` in
-    /// [`ModesFormat::unset_as_zero`] as 0.
+    /// the format offers. Of a wind noise byte with a detection bit only bit 0 is ever changed. Two bytes do not go back
+    /// as reported, as the recorded writes of the vendor's app show: the wind noise byte of [`WindByte::BitAlone`], as the
+    /// setting alone, and an unset `ff` in [`ModesFormat::unset_as_zero`], as 0.
     ///
     /// # Errors
     /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a new
@@ -457,7 +462,11 @@ impl SoundModes {
         if let Some((on, wind)) = placed(self.wind_noise, format.wind, "wind noise reduction")? {
             match wind {
                 WindByte::Switch(at) => self.switch(&mut out, at, on),
-                WindByte::Bits(at) => put(&mut out, at, u8::from(on)),
+                WindByte::Bits(at) => {
+                    let reported = self.raw.get(at).copied().unwrap_or(0);
+                    put(&mut out, at, (reported & !1) | u8::from(on));
+                }
+                WindByte::BitAlone(at) => put(&mut out, at, u8::from(on)),
             }
         }
         let what = "environment detection";

@@ -5,7 +5,8 @@
 
 use super::super::eq::{EqError, EqPreset, EqState, HearIdKind};
 use super::super::messages::{
-    ButtonFormat, Gesture, GestureAction, Message, NcMode, SoundModes, TransportMode, decode,
+    AmbientMode, ButtonFormat, Gesture, GestureAction, Message, NcMode, SoundModes, TransportMode,
+    decode,
 };
 use super::super::models::{Button, Feature, SoundcoreModel};
 use super::states::{model_of, state};
@@ -114,6 +115,35 @@ fn heard_wind_is_not_sent_back() {
     let block = SoundModes::decode(&[2, 0, 0, 0, 0x8d, 0xfc], format).expect("modes");
     assert_eq!(block.wind_noise, Some(true));
     assert_eq!(block.encode().unwrap(), [2, 0, 0, 0, 1, 0xfc]);
+}
+
+// our rule A1: a byte this app does not change goes back as the device reported it. derived-upstream: bit 0 is the setting and bit 1 says
+// that wind is heard, and OpenSCQ30 sends the second one back (common/structures/wind_noise.rs:29-31, b9d2bab). 03 and ff are in no recording
+// of these two models. The other bytes are those of a recorded state (a3936_05.33.txt, a3959_01.64.txt), the sixth of the P30i as
+// `unset_as_zero` has it. The mode changes to 2, normal.
+#[test]
+fn the_wind_byte_goes_back_as_reported() {
+    for reported in [0x00, 0x01, 0x03, 0xff] {
+        for (i, before) in [
+            (0, vec![1, 0x30, 0, 0, reported, 0]),
+            (6, vec![0, 0x55, 0, 0, reported, 0, 1]),
+        ] {
+            let (model, _) = captured(i);
+            let (_, format) = model.layout.sound_modes.expect("a format");
+            let block = SoundModes::decode(&before, format).expect("modes");
+            let mut mode = block;
+            mode.ambient = AmbientMode::Normal;
+            let mut after = before.clone();
+            after[0] = 2;
+            assert_eq!(mode.encode().unwrap(), after, "{}", model.name);
+            // a change of the setting itself changes bit 0 and nothing else
+            let mut wind = block;
+            wind.wind_noise = Some(reported & 1 == 0);
+            let mut after = before;
+            after[4] = reported ^ 1;
+            assert_eq!(wind.encode().unwrap(), after, "{}", model.name);
+        }
+    }
 }
 
 // our rule A1: a value the model's table does not have is unknown, and one the model does not have is refused.
