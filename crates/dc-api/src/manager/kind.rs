@@ -304,7 +304,7 @@ impl Kind {
 
     /// The snapshot of a device of this kind that has no session: model readings, and the link
     /// as the OS reports it (`connected_since` is when it was first seen connected).
-    pub(super) fn snapshot(
+    pub(crate) fn snapshot(
         self,
         id: DeviceId,
         name: Option<String>,

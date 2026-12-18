@@ -28,7 +28,7 @@ use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
 use crate::{ApiError, DeviceSnapshot};
 use dc_protocol::model::Family;
-use dc_protocol::soundcore::guard::nothing_sent;
+use dc_protocol::soundcore::guard::read_only;
 
 pub use dc_transport::{Answer, CancelReason, CodeKind, Prompt};
 
@@ -991,10 +991,11 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Google,
             support: Support::CliOnly,
         }),
+        // As for Bose: a model that is only read, or not at all, pairs as a plain audio device.
         Kind::Soundcore(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Soundcore,
-            support: match nothing_sent(model) {
+            support: match read_only(model) {
                 Some(_) => Support::NotPorted,
                 None => Support::CliOnly,
             },
@@ -1145,6 +1146,37 @@ mod recognise_tests {
         assert_eq!(name, "QuietComfort Ultra Earbuds");
         assert_eq!(brand, Brand::Bose);
         assert_eq!(support, Support::CliOnly);
+    }
+
+    // our rule A1: pairing promises a Soundcore model settings only if its snapshot says that it has some: one that
+    // is only read, or that is sent nothing, has none.
+    #[test]
+    fn pairing_and_the_snapshot_agree_on_soundcore_settings() {
+        let mut with_settings = Vec::new();
+        for model in &dc_protocol::soundcore::models::SOUNDCORE_MODELS {
+            let kind = Kind::Soundcore(model, model.vendor_uuid());
+            let Some(Recognition::Model { support, .. }) = recognise(kind) else {
+                panic!("{}: not a model", model.name);
+            };
+            let id = DeviceId::from_bytes([1; 16]);
+            let shown = kind.snapshot(id, None, None).settings;
+            assert_eq!(
+                support == Support::CliOnly,
+                shown == crate::snapshot::SettingsSupport::CliOnly,
+                "{}",
+                model.name
+            );
+            if support == Support::CliOnly {
+                with_settings.push(model.name);
+            } else {
+                assert_eq!(support, Support::NotPorted, "{}", model.name);
+            }
+        }
+        with_settings.sort_unstable();
+        assert_eq!(
+            with_settings,
+            ["Liberty 4 NC", "P30i / R50i NC", "Q20i", "Space A40"]
+        );
     }
 
     // our rule A1: the Ultra Headphones have no setting in the CLI, so pairing does not promise one.
