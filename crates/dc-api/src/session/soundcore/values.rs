@@ -17,8 +17,8 @@
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
 use dc_protocol::soundcore::messages::{
-    CycleSet, EarbudPresence, FieldError, RefreshRate, SoundModes, SoundcoreHost, State,
-    VolumeLimit,
+    CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
+    State, VolumeLimit,
 };
 use dc_protocol::soundcore::models::{Body, Feature, Flag, SoundcoreModel};
 
@@ -161,44 +161,47 @@ fn no_low_battery_prompt(state: &State, model: &SoundcoreModel) -> Option<&'stat
     (!present).then_some("this firmware has no low battery prompt setting")
 }
 
-/// The highest manual noise-cancelling level the earbuds report (`configureWindow.js:171` offers
-/// 1 to 5; a reported 0 is carried back as it is, see `SoundModes::encode`).
-const MAX_LEVEL: u8 = 5;
-
-/// Applies a sound modes field, from the state or from a `06 01` push.
+/// Applies a sound modes field, from the state or from a `06 01` push. A field the model's format does
+/// not have keeps the reason its reading has.
 ///
-/// A manual level above 5 and a wind noise or environment detection byte other than 0 or 1 are
-/// typed `InvalidValue`, never shown. The adaptive level has no range upstream beyond its
-/// nibble, so it is shown as reported.
+/// A manual level above the model's highest and a wind noise or environment detection byte with no
+/// known meaning are typed `InvalidValue`, never shown. The adaptive level has no range upstream
+/// beyond its nibble, so it is shown as reported.
 pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, freshness: Freshness) {
     let Some(readings) = s.soundcore.as_mut() else {
         return;
     };
-    let [_, _, _, _, wind, environment, _] = modes.raw;
     observe(&mut readings.ambient, modes.ambient, freshness);
-    observe(&mut readings.nc_mode, modes.nc_mode, freshness);
-    if modes.manual_level > MAX_LEVEL {
-        readings.manual_level = Reading::Error(ReadError::InvalidValue {
-            what: "noise cancelling level",
-            raw: u32::from(modes.manual_level),
-        });
-    } else {
-        observe(&mut readings.manual_level, modes.manual_level, freshness);
+    if let Some(mode) = modes.nc_mode {
+        observe(&mut readings.nc_mode, mode, freshness);
     }
-    observe(
-        &mut readings.adaptive_level,
-        modes.adaptive_level,
-        freshness,
-    );
-    observe(&mut readings.transparency, modes.transparency, freshness);
-    observe(&mut readings.transport, modes.transport, freshness);
-    setting_bool(&mut readings.wind_noise, wind, "wind noise", freshness);
-    setting_bool(
-        &mut readings.environment_detection,
-        environment,
-        "environment detection",
-        freshness,
-    );
+    match (modes.manual_level, modes.format.manual) {
+        (Some(level), Some((_, (_, max)))) if level > max => {
+            readings.manual_level = invalid("noise cancelling level", level);
+        }
+        (Some(level), _) => observe(&mut readings.manual_level, level, freshness),
+        (None, _) => {}
+    }
+    if let Some(level) = modes.adaptive_level {
+        observe(&mut readings.adaptive_level, level, freshness);
+    }
+    if let Some(transparency) = modes.transparency {
+        observe(&mut readings.transparency, transparency, freshness);
+    }
+    if let Some(transport) = modes.transport {
+        observe(&mut readings.transport, transport, freshness);
+    }
+    if let Some(wind) = modes.wind_byte() {
+        setting_bool(&mut readings.wind_noise, wind, "wind noise", freshness);
+    }
+    if let Some(environment) = modes.environment_byte() {
+        setting_bool(
+            &mut readings.environment_detection,
+            environment,
+            "environment detection",
+            freshness,
+        );
+    }
 }
 
 /// Applies the one-byte settings of a state.
@@ -358,16 +361,30 @@ pub(super) fn apply_state(
     }
 }
 
-/// Runs `v` over the sound mode readings.
-fn visit_sound_modes(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
+/// Runs `v` over the sound mode readings this format fills.
+fn visit_sound_modes(r: &mut SoundcoreReadings, format: &ModesFormat, v: &mut impl Visitor) {
     v.reading(&mut r.ambient);
-    v.reading(&mut r.nc_mode);
-    v.reading(&mut r.manual_level);
-    v.reading(&mut r.adaptive_level);
-    v.reading(&mut r.transparency);
-    v.reading(&mut r.transport);
-    v.reading(&mut r.wind_noise);
-    v.reading(&mut r.environment_detection);
+    if format.nc_mode.is_some() {
+        v.reading(&mut r.nc_mode);
+    }
+    if format.manual.is_some() {
+        v.reading(&mut r.manual_level);
+    }
+    if format.adaptive.is_some() {
+        v.reading(&mut r.adaptive_level);
+    }
+    if format.transparency.is_some() {
+        v.reading(&mut r.transparency);
+    }
+    if format.transport.is_some() {
+        v.reading(&mut r.transport);
+    }
+    if format.wind.is_some() {
+        v.reading(&mut r.wind_noise);
+    }
+    if format.environment.is_some() {
+        v.reading(&mut r.environment_detection);
+    }
 }
 
 /// Runs `v` over every reading a state of this model fills. A reading the model does not have, or
@@ -385,8 +402,8 @@ fn visit_state(s: &mut DeviceSnapshot, model: &SoundcoreModel, v: &mut impl Visi
     let Some(r) = s.soundcore.as_mut() else {
         return;
     };
-    if l.sound_modes.is_some() {
-        visit_sound_modes(r, v);
+    if let Some((_, format)) = l.sound_modes {
+        visit_sound_modes(r, format, v);
     }
     if l.equalizer.is_some() {
         v.reading(&mut r.equalizer);
@@ -543,7 +560,11 @@ pub(super) fn apply_undecodable(s: &mut DeviceSnapshot, model: &SoundcoreModel, 
     match command {
         0x017F => r.ldac = invalid("LDAC reply", raw),
         0x0B01 => r.hosts = invalid("host list reply", raw),
-        0x0601 => visit_sound_modes(r, &mut Invalid("sound modes push", raw)),
+        0x0601 => {
+            if let Some((_, format)) = model.layout.sound_modes {
+                visit_sound_modes(r, format, &mut Invalid("sound modes push", raw));
+            }
+        }
         _ => {}
     }
 }
@@ -572,6 +593,7 @@ fn visit_soundcore(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
         ambient,
         nc_mode,
         manual_level,
+        manual_level_max: _,
         adaptive_level,
         transparency,
         transport,

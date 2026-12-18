@@ -11,7 +11,7 @@
 
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::guard::{Refusal, nothing_sent};
-use dc_protocol::soundcore::messages::{MessageError, Request};
+use dc_protocol::soundcore::messages::{MessageError, ModesFormat, Request};
 use dc_protocol::soundcore::models::{Body, Feature, SoundcoreModel};
 
 pub use dc_protocol::soundcore::eq::{EqPreset, EqState, HearIdKind};
@@ -55,6 +55,8 @@ pub struct SoundcoreReadings {
     pub nc_mode: Reading<WriteState<NcMode>>,
     /// The manual noise-cancelling level.
     pub manual_level: Reading<WriteState<u8>>,
+    /// The highest manual level this model has, where it has manual levels.
+    pub manual_level_max: Option<u8>,
     /// The adaptive noise-cancelling level the device reports; it is not set from here.
     pub adaptive_level: Reading<WriteState<u8>>,
     /// The transparency flavour.
@@ -93,7 +95,7 @@ pub enum SoundcoreSetting {
     Ambient(AmbientMode),
     /// Set how noise cancelling is driven.
     NcMode(NcMode),
-    /// Set the manual noise-cancelling level, 1 to 5.
+    /// Set the manual noise-cancelling level, from 1 to [`SoundcoreReadings::manual_level_max`].
     ManualLevel(u8),
     /// Set the transparency flavour.
     Transparency(TransparencyMode),
@@ -209,6 +211,11 @@ fn field<T>(
     }
 }
 
+/// A reading of the sound modes block: [`blank`] when the model's format has it, else why not.
+fn sound_mode<T>(model: &SoundcoreModel, has: bool, why: &ReadError) -> Reading<T> {
+    field(model, has.then_some(0), Some(Feature::SoundModes), why)
+}
+
 impl SoundcoreReadings {
     /// Every reading for `why`, except those the model lacks (rule A1).
     fn for_model(model: &SoundcoreModel, why: &ReadError) -> Self {
@@ -229,16 +236,18 @@ impl SoundcoreReadings {
                 reading: field(model, l.buttons, Some(Feature::Gestures), why),
             })
             .collect();
-        let sound = Some(Feature::SoundModes);
+        let format = l.sound_modes.map(|(_, format)| format);
+        let has = |part: fn(&ModesFormat) -> bool| format.is_some_and(part);
         Self {
-            ambient: field(model, l.sound_modes, sound, why),
-            nc_mode: field(model, l.sound_modes, sound, why),
-            manual_level: field(model, l.sound_modes, sound, why),
-            adaptive_level: field(model, l.sound_modes, sound, why),
-            transparency: field(model, l.sound_modes, sound, why),
-            transport: field(model, l.sound_modes, sound, why),
-            wind_noise: field(model, l.sound_modes, sound, why),
-            environment_detection: field(model, l.sound_modes, sound, why),
+            ambient: sound_mode(model, format.is_some(), why),
+            nc_mode: sound_mode(model, has(|f| f.nc_mode.is_some()), why),
+            manual_level: sound_mode(model, has(|f| f.manual.is_some()), why),
+            manual_level_max: format.and_then(|f| f.manual).map(|(_, (_, max))| max),
+            adaptive_level: sound_mode(model, has(|f| f.adaptive.is_some()), why),
+            transparency: sound_mode(model, has(|f| f.transparency.is_some()), why),
+            transport: sound_mode(model, has(|f| f.transport.is_some()), why),
+            wind_noise: sound_mode(model, has(|f| f.wind.is_some()), why),
+            environment_detection: sound_mode(model, has(|f| f.environment.is_some()), why),
             equalizer: field(model, l.equalizer, Some(Feature::Equalizer), why),
             gestures,
             cycle: field(model, l.ambient_cycle, None, why),

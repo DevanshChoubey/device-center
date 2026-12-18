@@ -95,11 +95,14 @@ fn liberty_state_decodes() {
     assert!(cycle.noise_cancelling && cycle.transparency && !cycle.normal);
     let m = s.sound_modes.unwrap();
     assert_eq!(m.ambient, AmbientMode::NoiseCancelling);
-    assert_eq!((m.manual_level, m.adaptive_level), (3, 2));
-    assert_eq!(m.transparency, TransparencyMode::Fully);
-    assert_eq!(m.nc_mode, NcMode::Adaptive);
-    assert!(!m.wind_noise && m.environment_detection);
-    assert_eq!(m.transport, TransportMode::Plane);
+    assert_eq!((m.manual_level, m.adaptive_level), (Some(3), Some(2)));
+    assert_eq!(m.transparency, Some(TransparencyMode::Fully));
+    assert_eq!(m.nc_mode, Some(NcMode::Adaptive));
+    assert_eq!(
+        (m.wind_noise, m.environment_detection),
+        (Some(false), Some(true))
+    );
+    assert_eq!(m.transport, Some(TransportMode::Plane));
     assert_eq!(
         s.equalizer.as_ref().unwrap().state(),
         Ok(crate::soundcore::eq::EqState::Preset(EqPreset::BassBooster))
@@ -129,8 +132,8 @@ fn sound_modes_push_decodes() {
         | Message::Unknown { .. } => panic!("not sound modes"),
     };
     assert_eq!(m.ambient, AmbientMode::Transparency);
-    assert_eq!(m.transparency, TransparencyMode::Vocal);
-    assert_eq!(m.nc_mode, NcMode::Adaptive);
+    assert_eq!(m.transparency, Some(TransparencyMode::Vocal));
+    assert_eq!(m.nc_mode, Some(NcMode::Adaptive));
 }
 
 #[test]
@@ -188,11 +191,12 @@ fn host_entry_shorter_than_8_ends_the_page() {
 
 #[test]
 fn out_of_set_values_are_unknown() {
-    let m = SoundModes::decode(&[3, 0x32, 5, 7, 0, 1, 9]).expect("modes");
+    let m =
+        SoundModes::decode(&[3, 0x32, 5, 7, 0, 1, 9], &ModesFormat::LIBERTY_4_NC).expect("modes");
     assert_eq!(m.ambient, AmbientMode::Unknown(3));
-    assert_eq!(m.nc_mode, NcMode::Unknown(7));
-    assert_eq!(m.transparency, TransparencyMode::Unknown(5));
-    assert_eq!(m.transport, TransportMode::Unknown(9));
+    assert_eq!(m.nc_mode, Some(NcMode::Unknown(7)));
+    assert_eq!(m.transparency, Some(TransparencyMode::Unknown(5)));
+    assert_eq!(m.transport, Some(TransportMode::Unknown(9)));
     assert_eq!(GestureAction::from_byte(0x09), GestureAction::Unknown(9));
     assert_eq!(
         auto_power_off(model(), 1, 4),
@@ -237,19 +241,19 @@ fn encodes_sound_modes() {
         ),
         (
             modes(|m| {
-                m.nc_mode = NcMode::Manual;
-                m.manual_level = 5;
+                m.nc_mode = Some(NcMode::Manual);
+                m.manual_level = Some(5);
             }),
             "08 ee 00 00 00 06 81 11 00 00 52 00 00 00 01 00 e1",
         ),
         (
-            modes(|m| m.wind_noise = true),
+            modes(|m| m.wind_noise = Some(true)),
             "08 ee 00 00 00 06 81 11 00 00 32 00 01 01 01 00 c3",
         ),
         (
             modes(|m| {
-                m.nc_mode = NcMode::Transportation;
-                m.transport = TransportMode::Car;
+                m.nc_mode = Some(NcMode::Transportation);
+                m.transport = Some(TransportMode::Car);
             }),
             "08 ee 00 00 00 06 81 11 00 00 32 00 02 00 01 03 c6",
         ),
@@ -368,8 +372,8 @@ fn encodes_gestures_cycle_and_gets() {
 #[test]
 fn ranges_are_checked() {
     let refused = |request: Request| request.frame(model()).is_err();
-    assert!(refused(modes(|m| m.manual_level = 0)));
-    assert!(refused(modes(|m| m.manual_level = 6)));
+    assert!(refused(modes(|m| m.manual_level = Some(0))));
+    assert!(refused(modes(|m| m.manual_level = Some(6))));
     assert!(refused(Request::SetCycle {
         set: CycleSet {
             noise_cancelling: true,
@@ -449,25 +453,25 @@ fn no_sensitive_request_exists() {
 fn reported_bytes_are_carried_back_and_only_new_values_are_checked() {
     // manual level 0 (high nibble), adaptive 2, wind noise byte 2, environment byte 0
     let reported = [0u8, 0x02, 0, 0, 2, 0, 0];
-    let modes = SoundModes::decode(&reported).expect("modes");
-    assert_eq!(modes.encode(), Ok(reported));
+    let modes = SoundModes::decode(&reported, &ModesFormat::LIBERTY_4_NC).expect("modes");
+    assert_eq!(modes.encode(), Ok(reported.to_vec()));
     let mut changed = modes;
     changed.ambient = AmbientMode::Transparency;
-    assert_eq!(changed.encode(), Ok([1, 0x02, 0, 0, 2, 0, 0]));
+    assert_eq!(changed.encode(), Ok(vec![1, 0x02, 0, 0, 2, 0, 0]));
     // a new manual level is checked
     let mut level = modes;
-    level.manual_level = 6;
+    level.manual_level = Some(6);
     assert!(level.encode().is_err());
-    level.manual_level = 0x20 >> 4;
-    assert_eq!(level.encode(), Ok([0, 0x22, 0, 0, 2, 0, 0]));
+    level.manual_level = Some(0x20 >> 4);
+    assert_eq!(level.encode(), Ok(vec![0, 0x22, 0, 0, 2, 0, 0]));
     // wind noise turned off by the user: the reported byte is replaced
     let mut off = modes;
     off.raw[4] = 0;
-    assert_eq!(off.encode(), Ok([0, 0x02, 0, 0, 0, 0, 0]));
+    assert_eq!(off.encode(), Ok(vec![0, 0x02, 0, 0, 0, 0, 0]));
     // turned on: 1
     let mut on = modes;
-    on.wind_noise = true;
-    assert_eq!(on.encode(), Ok([0, 0x02, 0, 0, 1, 0, 0]));
+    on.wind_noise = Some(true);
+    assert_eq!(on.encode(), Ok(vec![0, 0x02, 0, 0, 1, 0, 0]));
 }
 
 // derived-doc: the high nibble is the cycle for one earbud alone (`OpenSCQ30`

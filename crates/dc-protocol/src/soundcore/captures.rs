@@ -5,12 +5,13 @@
 use super::eq::{Channel, EqBlock, EqChange, EqPreset, EqState, apply, encode_set};
 use super::frame::Frame;
 use super::messages::{
-    AmbientMode, CycleSet, GestureAction, Message, NcMode, Request, SoundModes,
+    AmbientMode, CycleSet, GestureAction, Message, ModesFormat, NcMode, Request, SoundModes,
     SoundcoreAutoPowerOff, State, TransportMode, decode,
 };
 use super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 
 mod earbuds;
+mod features;
 mod headphones;
 mod states;
 
@@ -86,13 +87,20 @@ fn states_decode() {
     assert_eq!(first.firmware_left.as_deref(), Ok("08.61"));
     assert_eq!(first.firmware_right.as_deref(), Ok("08.61"));
     assert_eq!(first.sound_modes.unwrap().ambient, AmbientMode::Normal);
-    assert_eq!(first.sound_modes.unwrap().manual_level, 1);
+    assert_eq!(first.sound_modes.unwrap().manual_level, Some(1));
     assert_eq!(last.sound_modes.unwrap().ambient, AmbientMode::Normal);
-    assert_eq!(last.sound_modes.unwrap().manual_level, 5);
-    assert_eq!(last.sound_modes.unwrap().nc_mode, NcMode::Transportation);
-    assert_eq!(last.sound_modes.unwrap().transport, TransportMode::Car);
+    assert_eq!(last.sound_modes.unwrap().manual_level, Some(5));
+    assert_eq!(
+        last.sound_modes.unwrap().nc_mode,
+        Some(NcMode::Transportation)
+    );
+    assert_eq!(
+        last.sound_modes.unwrap().transport,
+        Some(TransportMode::Car)
+    );
     assert!(
-        last.sound_modes.unwrap().wind_noise && last.sound_modes.unwrap().environment_detection
+        last.sound_modes.unwrap().wind_noise == Some(true)
+            && last.sound_modes.unwrap().environment_detection == Some(true)
     );
     // the last `06 82` was 33
     assert_eq!(CycleSet::from_byte(last.cycle.unwrap()).mask(), 3);
@@ -116,13 +124,13 @@ fn sound_mode_writes_are_built_the_same() {
     let captured = bodies(0x0681);
     assert_eq!(captured.len(), 15);
     for body in captured {
-        let modes = SoundModes::decode(&body).unwrap();
+        let modes = SoundModes::decode(&body, &ModesFormat::LIBERTY_4_NC).unwrap();
         // without the reported bytes, so every field comes from its typed value
         let typed = SoundModes {
             raw: [0; 7],
             ..modes
         };
-        assert_eq!(typed.encode().unwrap().to_vec(), body);
+        assert_eq!(typed.encode().unwrap(), body);
     }
 }
 

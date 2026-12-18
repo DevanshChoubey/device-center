@@ -4,8 +4,9 @@
 
 use super::{
     Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG,
-    SOUND_MODES, age_and_hear_id, blank, flag, recognised,
+    age_and_hear_id, blank, flag, recognised,
 };
+use crate::soundcore::messages::ModesFormat;
 use crate::soundcore::models::{
     Feature, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
     Unported, button,
@@ -38,6 +39,7 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(138),
         ambient_cycle: Some(120),
         ldac: Some(133),
+        sound_modes: Some((121, &ModesFormat::THREE_LEVELS)),
         ..HEAD
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -46,7 +48,7 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: false,
     button_order: SINGLE_DOUBLE_LONG,
-    unported: &[SOUND_MODES, EQUALIZER, GESTURES],
+    unported: &[EQUALIZER, GESTURES],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -91,6 +93,7 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(140),
         ambient_cycle: Some(120),
         ldac: Some(138),
+        sound_modes: Some((121, &ModesFormat::LIBERTY_4)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -115,7 +118,6 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
             feature: Feature::CaseBattery,
             reason: NO_SCALE,
         },
-        SOUND_MODES,
         EQUALIZER,
         GESTURES,
     ],
@@ -155,6 +157,7 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
         limit_volume: Some(133),
         ambient_cycle: Some(118),
         ldac: Some(129),
+        sound_modes: Some((119, &ModesFormat::LIBERTY_5)),
         ..HEAD
     },
     auto_power_off_minutes: &[10, 20, 30, 60],
@@ -163,7 +166,7 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[SOUND_MODES, EQUALIZER, GESTURES],
+    unported: &[EQUALIZER, GESTURES],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

@@ -629,6 +629,7 @@ mod tests {
             ambient: unread(),
             nc_mode: unread(),
             manual_level: unread(),
+            manual_level_max: None,
             adaptive_level: unread(),
             transparency: unread(),
             transport: unread(),

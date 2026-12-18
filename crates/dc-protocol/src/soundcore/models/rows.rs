@@ -51,7 +51,7 @@ use super::{
 
 const SOUND_MODES: Unported = Unported {
     feature: Feature::SoundModes,
-    reason: "this app cannot read the noise control of this model yet",
+    reason: "this app cannot read this part of the noise control of this model yet",
 };
 const EQUALIZER: Unported = Unported {
     feature: Feature::Equalizer,

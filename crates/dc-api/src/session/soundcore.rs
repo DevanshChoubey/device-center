@@ -186,6 +186,8 @@ struct Session {
     initialised: bool,
     /// The last state had a layout that is not ported: a push does not make it readable.
     layout_not_ported: bool,
+    /// The sound modes of the last state or push that decoded, which a noise control write is built on.
+    sound_modes: Option<SoundModes>,
     /// The equalizer block of the last state that decoded, which an equalizer write is built on.
     equalizer: Option<EqBlock>,
     /// The noise control cycle byte of that state, for the half a write keeps as reported.
@@ -232,6 +234,7 @@ impl Session {
             next_send_at: Instant::now(),
             initialised: false,
             layout_not_ported: false,
+            sound_modes: None,
             equalizer: None,
             cycle: None,
             write: None,
@@ -603,6 +606,7 @@ impl Session {
                     .send_modify(|s| apply_state(s, model, &state, freshness));
                 // an equalizer that does not decode is not a base for a write
                 self.cycle = state.cycle;
+                self.sound_modes = state.sound_modes;
                 self.equalizer = state.equalizer.filter(|block| block.state().is_ok());
             }
             Ok(Message::StateLayoutNotPorted { len }) => {
@@ -611,6 +615,7 @@ impl Session {
                 self.pay_off();
                 self.initialised = true;
                 self.layout_not_ported = true;
+                self.sound_modes = None;
                 self.equalizer = None;
                 self.cycle = None;
                 self.state
@@ -660,6 +665,7 @@ impl Session {
             received_at: self.clock.now(),
         };
         let waiting = !self.settled();
+        self.sound_modes = Some(*pushed);
         self.state
             .send_modify(|s| apply_sound_modes(s, pushed, freshness));
         if waiting && self.settled() {
@@ -675,6 +681,7 @@ impl Session {
                 // an answer to a state request all the same
                 self.state_count = self.state_count.wrapping_add(1);
                 self.pay_off();
+                self.sound_modes = None;
                 self.equalizer = None;
                 self.cycle = None;
             }

@@ -1,7 +1,9 @@
 //! What the model table decides in the session: a row that says less shows less, never a guess.
 
 use dc_core::Freshness;
-use dc_protocol::soundcore::messages::{CycleSet, Message, SoundcoreAutoPowerOff, State, decode};
+use dc_protocol::soundcore::messages::{
+    AmbientMode, CycleSet, Message, NcMode, SoundcoreAutoPowerOff, State, decode,
+};
 use dc_protocol::soundcore::models::{Body, Flag, StateLayout};
 
 use super::*;
@@ -212,7 +214,6 @@ async fn a_space_a40_is_read_and_not_written() {
         Some("not available on Space A40")
     );
     for reason in [
-        unsupported(&r.ambient),
         unsupported(&r.equalizer),
         unsupported(&r.hosts),
         r.gestures.first().and_then(|g| unsupported(&g.reading)),
@@ -721,7 +722,6 @@ async fn headphones_are_read_and_not_written() {
         );
         assert_eq!(s.firmware.value().map(String::as_str), Some(firmware));
         let r = s.soundcore.as_ref().unwrap();
-        assert!(unsupported(&r.ambient).is_some(), "{}", model.name);
         assert!(unsupported(&r.equalizer).is_some(), "{}", model.name);
         assert!(unsupported(&r.hosts).is_some(), "{}", model.name);
     }
@@ -763,4 +763,49 @@ async fn headphones_show_what_their_row_reads() {
         Some("not available on Q20i")
     );
     assert!(r.flags.iter().all(|f| f.reading.value().is_none()));
+}
+
+// observed, second hand: the captures named here, from dc-protocol; the values its `the_noise_control_of_each_model` has
+// with their sources. Our rule A1: a field the model's block does not have gives a reason, never off or a default.
+#[tokio::test(start_paused = true)]
+async fn the_noise_control_is_shown_as_the_model_has_it() {
+    let at = snapshot_at(140);
+    let a40 = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
+    let s = read_only_session(row([0x39, 0x36]), a40).await;
+    let r = s.soundcore.as_ref().unwrap();
+    assert_eq!(r.ambient, confirmed(AmbientMode::Transparency, at));
+    assert_eq!(r.nc_mode, confirmed(NcMode::Manual, at));
+    assert_eq!(r.manual_level, confirmed(3, at));
+    assert_eq!(r.manual_level_max, Some(3));
+    assert_eq!(r.wind_noise, confirmed(false, at));
+    let none = Some("not available on Space A40");
+    assert_eq!(unsupported(&r.transport), none);
+    assert_eq!(unsupported(&r.environment_detection), none);
+
+    let q20i = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
+    let s = read_only_session(row([0x30, 0x04]), q20i).await;
+    let r = s.soundcore.as_ref().unwrap();
+    assert_eq!(r.ambient, confirmed(AmbientMode::Transparency, at));
+    assert_eq!(r.wind_noise, confirmed(true, at));
+    let unread = Some("this app cannot read this part of the noise control of this model yet");
+    assert_eq!(unsupported(&r.nc_mode), unread);
+    assert_eq!(unsupported(&r.manual_level), unread);
+    assert_eq!(r.manual_level_max, None);
+
+    let aeroclip = row([0x33, 0x88]);
+    let s = read_only_session(aeroclip, AEROCLIP).await;
+    let r = s.soundcore.as_ref().unwrap();
+    assert_eq!(unsupported(&r.ambient), Some("not available on AeroClip"));
+}
+
+// our rule A1: a push that does not decode spoils what the model's block has, and not the reasons of the rest.
+#[test]
+fn a_bad_push_keeps_the_reasons() {
+    let model = row([0x30, 0x04]);
+    let q20i = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
+    let mut s = applied_body(model, capture_body(q20i));
+    super::super::values::apply_undecodable(&mut s, model, 0x0601);
+    let r = s.soundcore.as_ref().unwrap();
+    assert!(matches!(r.ambient, Reading::Error(_)));
+    assert!(unsupported(&r.nc_mode).is_some());
 }

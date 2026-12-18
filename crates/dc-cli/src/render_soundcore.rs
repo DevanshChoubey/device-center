@@ -28,7 +28,9 @@ pub(crate) fn lines(r: &SoundcoreReadings) -> Vec<(String, String)> {
     );
     add(
         "Noise cancelling level",
-        reading(&r.manual_level, |w| write_state(w, |v| format!("{v} of 5"))),
+        reading(&r.manual_level, |w| {
+            write_state(w, |v| level(*v, r.manual_level_max))
+        }),
     );
     add(
         "Adaptive level",
@@ -97,7 +99,9 @@ pub(crate) fn confirmed_value(
     match setting {
         SoundcoreSetting::Ambient(_) => confirmed(&r.ambient, |v| ambient(*v)),
         SoundcoreSetting::NcMode(_) => confirmed(&r.nc_mode, |v| nc_mode(*v)),
-        SoundcoreSetting::ManualLevel(_) => confirmed(&r.manual_level, |v| format!("{v} of 5")),
+        SoundcoreSetting::ManualLevel(_) => {
+            confirmed(&r.manual_level, |v| level(*v, r.manual_level_max))
+        }
         SoundcoreSetting::Transparency(_) => confirmed(&r.transparency, |v| transparency(*v)),
         SoundcoreSetting::Transport(_) => confirmed(&r.transport, |v| transport(*v)),
         SoundcoreSetting::WindNoise(_) => confirmed(&r.wind_noise, |v| switch(*v)),
@@ -128,11 +132,19 @@ fn ambient(m: AmbientMode) -> String {
     }
 }
 
+/// A noise cancelling level, with the highest one the model has.
+fn level(level: u8, max: Option<u8>) -> String {
+    max.map_or_else(|| level.to_string(), |max| format!("{level} of {max}"))
+}
+
 fn nc_mode(m: NcMode) -> String {
     match m {
         NcMode::Manual => "Manual".to_owned(),
         NcMode::Adaptive => "Adaptive".to_owned(),
         NcMode::Transportation => "Transportation".to_owned(),
+        NcMode::MultiScene => "Multi scene".to_owned(),
+        NcMode::Outdoor => "Outdoor".to_owned(),
+        NcMode::Indoor => "Indoor".to_owned(),
         NcMode::Unknown(raw) => unrecognised(raw),
     }
 }
@@ -151,6 +163,9 @@ fn transport(m: TransportMode) -> String {
         TransportMode::Train => "Train".to_owned(),
         TransportMode::Bus => "Bus".to_owned(),
         TransportMode::Car => "Car".to_owned(),
+        TransportMode::Transport => "Public transport".to_owned(),
+        TransportMode::Outdoor => "Outdoor".to_owned(),
+        TransportMode::Indoor => "Indoor".to_owned(),
         TransportMode::Unknown(raw) => unrecognised(raw),
     }
 }

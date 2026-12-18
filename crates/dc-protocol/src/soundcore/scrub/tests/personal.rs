@@ -79,7 +79,7 @@ const PERSONAL: &[Personal] = &[
     Personal {
         model: SoundcoreModelId::P30i,
         capture: include_str!("../../captures/a3959_01.64.txt"),
-        at: &[(32, 31), (64, 8), (79, 12)],
+        at: &[(32, 31), (71, 1), (79, 12)],
     },
     Personal {
         model: SoundcoreModelId::LifeQ30,
@@ -95,7 +95,7 @@ const PERSONAL: &[Personal] = &[
     Personal {
         model: SoundcoreModelId::Q20i,
         capture: include_str!("../../captures/a3004_05.08.txt"),
-        at: &[(23, 38)],
+        at: &[(23, 12), (41, 20)],
     },
     Personal {
         model: SoundcoreModelId::SpaceOnePro,

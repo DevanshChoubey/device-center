@@ -94,9 +94,8 @@ fn the_life_q30_states() {
         assert_eq!((s.flags, s.volume_limit), (vec![], None));
         assert_exact_length(model, capture);
     }
-    for feature in [Feature::SoundModes, Feature::Equalizer] {
-        assert!(model.unported(feature).is_some(), "{feature:?}");
-    }
+    assert!(model.unported(Feature::Equalizer).is_some());
+    assert_eq!(model.unported(Feature::SoundModes), None);
 }
 
 // observed, second hand: captures/a3004_05.08.txt; the level, the firmware and the equalizer preset of the report in the

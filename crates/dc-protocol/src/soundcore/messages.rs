@@ -21,11 +21,13 @@ use super::frame::Frame;
 use super::guard::{self, Refusal};
 use super::models::{Body, Button, Flag, SoundcoreModel};
 
+mod modes;
 mod values;
 
+pub use modes::{LevelAt, ModesFormat, SOUND_MODES_LENGTH, SoundModes, WindByte};
 pub use values::{
-    AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SOUND_MODES_LENGTH,
-    SoundModes, SoundcoreAutoPowerOff, SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
+    AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SoundcoreAutoPowerOff,
+    SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
 };
 
 /// Commands (`Cmd`, `CmdDual`, `Rsp`; `soundcoreConfig.js:21-47`).
@@ -294,9 +296,9 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
     let gestures = decode_gestures(body, model)?;
     let sound_modes = l
         .sound_modes
-        .map(|offset| {
+        .map(|(offset, format)| {
             body.get(offset..)
-                .and_then(SoundModes::decode)
+                .and_then(|block| SoundModes::decode(block, format))
                 .ok_or(too_short)
         })
         .transpose()?;
@@ -404,18 +406,22 @@ pub fn decode(frame: &Frame, model: &SoundcoreModel) -> Result<Message, MessageE
                 command: cmd::LDAC,
                 len: 0,
             }),
-        // only a model whose sound modes are the ported seven bytes reads the push
-        cmd::SOUND_MODES_CHANGED if model.layout.sound_modes.is_some() => SoundModes::decode(body)
-            .map(Message::SoundModes)
-            .ok_or(MessageError::TooShort {
-                command: cmd::SOUND_MODES_CHANGED,
+        cmd::DUAL_DEVICES => decode_hosts(body),
+        // only a model whose sound modes are read has a format for the push
+        command => match model.layout.sound_modes {
+            Some((_, format)) if command == cmd::SOUND_MODES_CHANGED => {
+                SoundModes::decode(body, format)
+                    .map(Message::SoundModes)
+                    .ok_or(MessageError::TooShort {
+                        command,
+                        len: body.len(),
+                    })
+            }
+            Some(_) | None => Ok(Message::Unknown {
+                command,
                 len: body.len(),
             }),
-        cmd::DUAL_DEVICES => decode_hosts(body),
-        command => Ok(Message::Unknown {
-            command,
-            len: body.len(),
-        }),
+        },
     }
 }
 
@@ -464,7 +470,7 @@ impl Request {
     ///
     /// # Errors
     /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a manual
-    /// level outside 1 to 5 or a cycle with fewer than two modes (call 7),
+    /// level outside the model's range or a cycle with fewer than two modes (call 7),
     /// [`MessageError::NotOnModel`] for a flag or duration the model lacks,
     /// [`MessageError::Refused`] when the wire guard turns the request off or does not list it for
     /// this model.
@@ -481,7 +487,7 @@ impl Request {
             Request::GetState => Ok(frame(cmd::STATE, Vec::new())),
             Request::GetLdac => Ok(frame(cmd::LDAC, Vec::new())),
             Request::GetHosts => Ok(frame(cmd::DUAL_DEVICES, Vec::new())),
-            Request::SetSoundModes(set) => Ok(frame(cmd::SET_SOUND_MODES, set.encode()?.to_vec())),
+            Request::SetSoundModes(set) => Ok(frame(cmd::SET_SOUND_MODES, set.encode()?)),
             Request::SetFlag(flag, on) => {
                 let slot = model
                     .layout

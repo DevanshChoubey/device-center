@@ -4,7 +4,7 @@ use super::*;
 use crate::soundcore::eq::{EqBlock, EqChange, PRESETS, apply};
 use crate::soundcore::frame::{Direction, Frame, FrameError, encode};
 use crate::soundcore::messages::{
-    CycleSet, GestureAction, MessageError, SoundModes, SoundcoreAutoPowerOff,
+    CycleSet, GestureAction, MessageError, ModesFormat, SoundModes, SoundcoreAutoPowerOff,
 };
 use crate::soundcore::models::SOUNDCORE_MODELS;
 
@@ -113,7 +113,7 @@ fn only_the_disputed_preset_is_refused() {
 #[test]
 fn every_request_is_refused_early_or_encodes() {
     let model = SOUNDCORE_MODELS.first().unwrap();
-    let sound = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0]).unwrap();
+    let sound = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0], &ModesFormat::LIBERTY_4_NC).unwrap();
     let mut requests = vec![
         Request::GetState,
         Request::GetLdac,

@@ -119,7 +119,8 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 | LDAC | yes, from the state | yes, from the state | does not have it |
 | Dual connection (on or off) | yes | does not have it | yes |
 | Volume limit | | | yes |
-| Noise control, equalizer, touch controls | not ported yet | not ported yet | not ported yet |
+| Noise control | yes | yes | yes |
+| Equalizer, touch controls | not ported yet | not ported yet | not ported yet |
 
 - **An earbud that is not connected.** The first two state bytes are the host earbud (0 left, 1 right) and whether the
   other earbud is connected (0 or 1):
@@ -160,8 +161,8 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 
 ### The other rows with a capture
 
-Read from OpenSCQ30's layout and checked against the capture named here, as above. None of them reads noise control,
-the equalizer or touch controls yet. The low battery prompt is never shown: no source says which firmware has it.
+Read from OpenSCQ30's layout and checked against the capture named here, as above. None of them reads
+the equalizer or touch controls yet. Noise control is under "Noise control" below. The low battery prompt is never shown: no source says which firmware has it.
 
 | Model | State | Capture | Batteries | Read besides firmware, link bytes and auto power off |
 | :--- | :--- | :--- | :--- | :--- |
@@ -212,7 +213,8 @@ is refused.
 ### Headphones
 
 One battery and one firmware version; no case and no second side, so the app shows neither. Read from OpenSCQ30's layout
-and checked against the capture named here. None of them reads noise control, the equalizer or touch controls yet.
+and checked against the capture named here. None of them reads the equalizer or touch controls yet; noise control is
+under "Noise control" below.
 
 | Model | State | Capture | Battery | Read besides the firmware |
 | :--- | :--- | :--- | :--- | :--- |
@@ -224,7 +226,7 @@ and checked against the capture named here. None of them reads noise control, th
 - **Life Q30.** Only these two lengths are read. What the three more bytes of firmware 05.19 mean is not known. OpenSCQ30
   also parses a touch control switch and dual connection, and shows neither; nor do we.
 - **Q20i.** OpenSCQ30 describes 39 bytes, and PairFree reads two more as noise control (`docs/soundcore/PROTOCOL.md`,
-  section 12). No source says what the last 20 hold, so a recording keeps only the bytes
+  section 12), so the block has six bytes, as in the vendor's app's own `0x0681`. No source says what the last 20 hold, so a recording keeps only the bytes
   this app reads. The report has the vendor's app asking `0x0101`, and names this model's vendor UUID, `…d6832e7b3004`.
 - **Space One Pro.** The charging byte is `0xff` in the capture, so charging is unknown.
 - **Space 2.** One of the two states had a real hearing test, with its time and the age of the user. The committed copy has
@@ -236,6 +238,31 @@ and checked against the capture named here. None of them reads noise control, th
 which is a whole frame with a checksum that agrees. For three of them no write has a recording. The Q20i's report has
 two from the vendor's app, the equalizer (`0x0283`) and noise control (`0x0681`, six bytes); this app has neither for that
 model yet. So every setting is refused.
+
+### Noise control
+
+Byte 0 of the block is noise cancelling (0), transparency (1) or normal (2) on every model. What follows differs, so each row
+names its format (`messages/modes.rs`, `ModesFormat`). A field that a format does not have is "not available", never off.
+`captures/features.rs` decodes the block of every capture. It expects what OpenSCQ30 asserts for the same packet; for the A3936, A3028
+and A3004, and the P40i with one earbud, OpenSCQ30 asserts nothing and the values are the bytes in its field order.
+
+| Model | At, length | Shown | Carried, not shown |
+| :--- | :--- | :--- | :--- |
+| Space A40, Liberty 3 Pro, Sport X20 | 117, 121, 117; 6 | type (manual, adaptive), levels 1 to 3, adaptive level, transparency, wind noise | byte 5: a sensitivity, or not known |
+| Liberty 4 | 121; 6 | wind noise | the rest: the vendor's app does not offer it ([`a3953/structures.rs`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3953/structures.rs)) |
+| P40i | 119; 7 | type (manual, adaptive, multi scene), levels 1 to 5, adaptive level, transparency, wind noise, scene | byte 5 |
+| P30i / R50i NC | 64; 7 | the same without transparency | byte 2; byte 5 goes back as 1 or 0, as the vendor's app does |
+| Liberty 5 | 119; 7 | type (manual, adaptive, transportation), levels 1 to 5, adaptive level, transparency, wind noise, plane or car | byte 5 |
+| Life Q30 / Q30 | 35; 4 | type (transportation, outdoor, indoor, manual), levels 0 to 10, transparency | |
+| Q20i | 35; 6 | wind noise | bytes 1 to 3 and 5, see below |
+| Space One Pro | 69; 6 | type (manual, adaptive), levels 1 to 5, adaptive level, wind noise | byte 5, a transparency level |
+| Space 2 | 71; 6 | levels 1 to 5 | the rest: no source names it |
+
+- **Wind noise.** Bit 0 is the setting and bit 1 says that wind is heard, so a byte of 2 or 3 is not an error. OpenSCQ30 and
+  PairFree's reading of the vendor's app agree. The Liberty 4 NC keeps its 0 or 1 (BudsLink), and so does the Space One Pro.
+- **Q20i.** OpenSCQ30 reads bytes 1 to 3 as it does the Life Q30's, PairFree (from the vendor's app) as the Space A40's. They are
+  carried and the app says that it cannot read them.
+- **AeroClip and Liberty 2 Pro** have no such block in the sources.
 
 ### Nine models that may never be recognised
 

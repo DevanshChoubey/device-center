@@ -3,6 +3,7 @@
 //! The headphones. Each has one battery and one firmware version, and no case or link bytes.
 
 use super::{Body, EQUALIZER, HEAD, Personal, SOUND_MODES, blank, flag, recognised};
+use crate::soundcore::messages::ModesFormat;
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
@@ -56,6 +57,7 @@ pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
         // the gender, the age, and HearID with two channels of eight bands and its time
         personal: Personal::At(&[blank(12, 23, 0)]),
         auto_power_off: Some(63),
+        sound_modes: Some((35, &ModesFormat::LIFE_Q30)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -64,7 +66,7 @@ pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: false,
     button_order: &[],
-    unported: &[SOUND_MODES, EQUALIZER],
+    unported: &[EQUALIZER],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -132,6 +134,7 @@ pub(in super::super) const Q20I: SoundcoreModel = SoundcoreModel {
     layout: StateLayout {
         body_len: 61,
         personal: Personal::NotMapped,
+        sound_modes: Some((35, &ModesFormat::Q20I)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[],
@@ -196,6 +199,7 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
         dual_enabled: Some(79),
         auto_power_off: Some(80),
         limit_volume: Some(82),
+        sound_modes: Some((69, &ModesFormat::SPACE_ONE_PRO)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -204,7 +208,7 @@ pub(in super::super) const SPACE_ONE_PRO: SoundcoreModel = SoundcoreModel {
     ldac: true,
     dual_connection: true,
     button_order: &[],
-    unported: &[SOUND_MODES, EQUALIZER],
+    unported: &[EQUALIZER],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,
@@ -238,6 +242,7 @@ pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
         dual_enabled: Some(84),
         auto_power_off: Some(85),
         limit_volume: Some(87),
+        sound_modes: Some((71, &ModesFormat::SPACE_2)),
         ..HEADBAND
     },
     auto_power_off_minutes: &[30, 60, 180, 300],

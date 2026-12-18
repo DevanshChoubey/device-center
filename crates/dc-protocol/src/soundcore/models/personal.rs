@@ -3,7 +3,6 @@
 
 use super::{Body, SoundcoreModel, StateLayout};
 use crate::soundcore::eq::EQ_BLOCK_LENGTH;
-use crate::soundcore::messages::SOUND_MODES_LENGTH;
 
 /// Some bytes of a state that say something about the user, and what a recording has in their place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +57,7 @@ impl SoundcoreModel {
             Some((l.battery, batteries)),
             l.charging.map(|at| (at, batteries)),
             l.case_battery.map(|at| (at, 1)),
-            l.sound_modes.map(|at| (at, SOUND_MODES_LENGTH)),
+            l.sound_modes.map(|(at, format)| (at, format.len)),
             l.firmware_left,
             l.firmware_right,
             l.dual_enabled.map(|at| (at, 1)),

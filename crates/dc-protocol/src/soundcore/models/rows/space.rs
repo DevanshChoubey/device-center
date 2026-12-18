@@ -3,9 +3,9 @@
 //! The Space series.
 
 use super::{
-    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SOUND_MODES, age_and_hear_id,
-    blank, flag,
+    Body, EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, flag,
 };
+use crate::soundcore::messages::ModesFormat;
 use crate::soundcore::models::{
     Feature, Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported,
 };
@@ -37,6 +37,7 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(128),
         ambient_cycle: Some(116),
         ldac: Some(126),
+        sound_modes: Some((117, &ModesFormat::THREE_LEVELS)),
         ..HEAD
     },
     auto_power_off_minutes: &[30, 60, 90, 120],
@@ -50,7 +51,6 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
             feature: Feature::CaseBattery,
             reason: "the scale of this model's case battery level is not known",
         },
-        SOUND_MODES,
         EQUALIZER,
         GESTURES,
     ],

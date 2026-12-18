@@ -154,10 +154,10 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | Name | Value |
 | --- | --- |
 | `noise_control` | `noise-cancelling`, `transparency`, `normal` |
-| `noise_cancelling_type` | `manual`, `adaptive`, `transportation` |
+| `noise_cancelling_type` | `manual`, `adaptive`, `transportation`, `multi-scene`, `outdoor`, `indoor` |
 | `noise_cancelling_level`, `adaptive_level` | Number |
 | `transparency` | `full`, `vocal` |
-| `transport` | `plane`, `train`, `bus`, `car` |
+| `transport` | `plane`, `train`, `bus`, `car`, `transport`, `outdoor`, `indoor` |
 | `equalizer` | One of `preset` (the name in lower case, such as `bass-booster`, `hip-hop` or `r-and-b`), `tenths_of_db`, or `hear_id` (`test-result`, `custom`, `genre`) |
 | `single_press_left` and so on: `single`, `double`, `triple` or `long`, `left` or `right` | `volume-up`, `volume-down`, `previous-track`, `next-track`, `noise-control`, `voice-assistant`, `play-pause`, `none` |
 | `noise_control_cycle` | `noise_cancelling`, `transparency`, `normal`, each on or off |

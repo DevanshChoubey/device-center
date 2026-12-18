@@ -41,7 +41,7 @@ use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, MessageError, NcMode, Request, SoundModes,
     SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
-use dc_protocol::soundcore::models::{Button, Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
 use tracing::debug;
 
@@ -64,9 +64,6 @@ const GESTURE: &str = "touch control";
 const CYCLE: &str = "noise control cycle";
 const FLAG: &str = "setting";
 const AUTO_POWER_OFF: &str = "auto power off";
-
-/// The highest manual noise-cancelling level a user can ask for (`configureWindow.js:171`).
-const MAX_USER_LEVEL: u8 = 5;
 
 /// What the device must report to confirm the write in flight.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +92,8 @@ pub(super) struct PendingWrite {
 /// The bytes a write is built on that the readings do not keep.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Carry<'a> {
+    /// The sound modes as the state or the last push reported them.
+    pub(super) sound_modes: Option<&'a SoundModes>,
     /// The equalizer block as the state reported it.
     pub(super) equalizer: Option<&'a EqBlock>,
     /// The noise control cycle byte as the state reported it.
@@ -121,22 +120,21 @@ pub(super) fn request_for(
     if let Some(reason) = read_only(model) {
         return Err(ApiError::NotSupported { reason });
     }
+    let sound = |change: &dyn Fn(&mut SoundModes)| modes(readings, carry, model, change);
     let (request, want) = match setting {
-        SoundcoreSetting::Ambient(v) => (modes(readings, |m| m.ambient = v)?, Want::Ambient(v)),
-        SoundcoreSetting::NcMode(v) => (modes(readings, |m| m.nc_mode = v)?, Want::NcMode(v)),
-        SoundcoreSetting::ManualLevel(v) => (manual_level(readings, v)?, Want::ManualLevel(v)),
-        SoundcoreSetting::Transparency(v) => (
-            modes(readings, |m| m.transparency = v)?,
-            Want::Transparency(v),
-        ),
-        SoundcoreSetting::Transport(v) => {
-            (modes(readings, |m| m.transport = v)?, Want::Transport(v))
+        SoundcoreSetting::Ambient(v) => (sound(&|m| m.ambient = v)?, Want::Ambient(v)),
+        SoundcoreSetting::NcMode(v) => (sound(&|m| m.nc_mode = Some(v))?, Want::NcMode(v)),
+        SoundcoreSetting::ManualLevel(v) => {
+            level_offered(v, model)?;
+            (sound(&|m| m.manual_level = Some(v))?, Want::ManualLevel(v))
         }
-        SoundcoreSetting::WindNoise(v) => {
-            (modes(readings, |m| m.wind_noise = v)?, Want::WindNoise(v))
+        SoundcoreSetting::Transparency(v) => {
+            (sound(&|m| m.transparency = Some(v))?, Want::Transparency(v))
         }
+        SoundcoreSetting::Transport(v) => (sound(&|m| m.transport = Some(v))?, Want::Transport(v)),
+        SoundcoreSetting::WindNoise(v) => (sound(&|m| m.wind_noise = Some(v))?, Want::WindNoise(v)),
         SoundcoreSetting::EnvironmentDetection(v) => (
-            modes(readings, |m| m.environment_detection = v)?,
+            sound(&|m| m.environment_detection = Some(v))?,
             Want::EnvironmentDetection(v),
         ),
         SoundcoreSetting::EqPreset(preset) => equalizer(readings, carry, EqChange::Preset(preset))?,
@@ -200,48 +198,68 @@ pub(super) fn request_for(
     Ok((request, want))
 }
 
-/// A sound modes request: the device's current seven fields with `change` applied. Every field
-/// must be one the device reported on this link, with no write waiting. The levels and switches
-/// come back as the device reported them (`raw`): only a field `change` sets is a new value. A
-/// wind noise or environment detection byte other than 0 or 1 is an `InvalidValue` reading, so
-/// the write is refused before it gets here.
-fn modes(r: &SoundcoreReadings, change: impl FnOnce(&mut SoundModes)) -> Result<Request, ApiError> {
-    let manual_level = *usable(&r.manual_level, SOUND_MODES)?.shown();
-    let adaptive_level = *usable(&r.adaptive_level, SOUND_MODES)?.shown();
-    let wind_noise = *usable(&r.wind_noise, SOUND_MODES)?.shown();
-    let environment_detection = *usable(&r.environment_detection, SOUND_MODES)?.shown();
-    let mut current = SoundModes {
-        ambient: *usable(&r.ambient, SOUND_MODES)?.shown(),
-        nc_mode: *usable(&r.nc_mode, SOUND_MODES)?.shown(),
-        manual_level,
-        adaptive_level,
-        transparency: *usable(&r.transparency, SOUND_MODES)?.shown(),
-        transport: *usable(&r.transport, SOUND_MODES)?.shown(),
-        wind_noise,
-        environment_detection,
-        raw: [
-            0,
-            manual_level.wrapping_shl(4) | adaptive_level,
-            0,
-            0,
-            u8::from(wind_noise),
-            u8::from(environment_detection),
-            0,
-        ],
+/// A sound modes request: the block the device last reported with `change` applied. Every field the
+/// model's format has must be one the device reported on this link, with no write waiting. The
+/// rest comes back as the device reported it: only a field `change` sets is a new value. A wind
+/// noise or environment detection byte with no known meaning is an `InvalidValue` reading, so the
+/// write is refused here.
+fn modes(
+    r: &SoundcoreReadings,
+    carry: Carry<'_>,
+    model: &SoundcoreModel,
+    change: &dyn Fn(&mut SoundModes),
+) -> Result<Request, ApiError> {
+    let Some((_, format)) = model.layout.sound_modes else {
+        return Err(ApiError::NotSupported {
+            reason: NOT_REPORTED,
+        });
     };
+    usable(&r.ambient, SOUND_MODES)?;
+    if format.nc_mode.is_some() {
+        usable(&r.nc_mode, SOUND_MODES)?;
+    }
+    if format.manual.is_some() {
+        usable(&r.manual_level, SOUND_MODES)?;
+    }
+    if format.adaptive.is_some() {
+        usable(&r.adaptive_level, SOUND_MODES)?;
+    }
+    if format.transparency.is_some() {
+        usable(&r.transparency, SOUND_MODES)?;
+    }
+    if format.transport.is_some() {
+        usable(&r.transport, SOUND_MODES)?;
+    }
+    if format.wind.is_some() {
+        usable(&r.wind_noise, SOUND_MODES)?;
+    }
+    if format.environment.is_some() {
+        usable(&r.environment_detection, SOUND_MODES)?;
+    }
+    let mut current = *carry.sound_modes.ok_or(ApiError::StateUnknown {
+        feature: SOUND_MODES,
+    })?;
     change(&mut current);
-    Ok(Request::SetSoundModes(current))
+    match (current.encode(), model.unported(Feature::SoundModes)) {
+        // the model may have it, in bytes this app cannot read yet
+        (Err(MessageError::NotOnModel { .. }), Some(reason)) => {
+            Err(ApiError::NotSupported { reason })
+        }
+        (Ok(_) | Err(_), _) => Ok(Request::SetSoundModes(current)),
+    }
 }
 
-/// A manual level request. Upstream offers 1 to 5 (`configureWindow.js:171`); a level the device
-/// reported is carried back as reported, whatever it is, but a level the user types is checked.
-fn manual_level(r: &SoundcoreReadings, level: u8) -> Result<Request, ApiError> {
-    if !(1..=MAX_USER_LEVEL).contains(&level) {
+/// Whether the model offers this manual level (Liberty 4 NC: 1 to 5, `configureWindow.js:171`). A level
+/// the device reported is carried back as reported, whatever it is, but a level the user types is
+/// checked. A model without manual levels is refused when the request is built.
+fn level_offered(level: u8, model: &SoundcoreModel) -> Result<(), ApiError> {
+    let range = model.layout.sound_modes.and_then(|(_, f)| f.manual);
+    if range.is_some_and(|(_, (low, high))| !(low..=high).contains(&level)) {
         return Err(ApiError::InvalidValue {
             what: "manual noise cancelling level",
         });
     }
-    modes(r, |m| m.manual_level = level)
+    Ok(())
 }
 
 /// An equalizer request built on the block the state carried.
@@ -520,6 +538,7 @@ impl Session {
         let now = self.clock.now();
         let model = self.model;
         let carry = Carry {
+            sound_modes: self.sound_modes.as_ref(),
             equalizer: self.equalizer.as_ref(),
             cycle: self.cycle,
         };

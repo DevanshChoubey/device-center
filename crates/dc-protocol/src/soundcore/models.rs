@@ -16,6 +16,7 @@ mod rows;
 
 pub use personal::{Personal, PersonalRange};
 
+use super::messages::ModesFormat;
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
 /// The first 14 bytes of the vendor UUID of a model of the A series,
@@ -266,8 +267,8 @@ pub struct StateLayout {
     pub case_battery: Option<usize>,
     /// The case level that means "not available", for a model known to send one.
     pub case_battery_none: Option<u8>,
-    /// The 7-byte sound modes block of the Liberty 4 NC (`soundModesOffset`).
-    pub sound_modes: Option<usize>,
+    /// The sound modes block (`soundModesOffset`) and its format.
+    pub sound_modes: Option<(usize, &'static ModesFormat)>,
     /// Left firmware string, offset and length (`firmware.version`); the one version of headphones.
     /// `None` for a model that gives its
     /// firmware in another reply.
@@ -459,7 +460,7 @@ const LAYOUT: StateLayout = StateLayout {
     charging: Some(4),
     case_battery: Some(139),
     case_battery_none: None,
-    sound_modes: Some(126),
+    sound_modes: Some((126, &ModesFormat::LIBERTY_4_NC)),
     firmware_left: Some((6, 5)),
     firmware_right: Some((11, 5)),
     serial: Some((16, 16)),
@@ -701,7 +702,7 @@ mod tests {
         assert_eq!(l.body_len, 159);
         assert_eq!(l.battery, 2);
         assert_eq!(l.case_battery, Some(139));
-        assert_eq!(l.sound_modes, Some(126));
+        assert_eq!(l.sound_modes, Some((126, &ModesFormat::LIBERTY_4_NC)));
         assert_eq!(l.firmware_left, Some((6, 5)));
         assert_eq!(l.firmware_right, Some((11, 5)));
         assert_eq!(l.serial, Some((16, 16)));

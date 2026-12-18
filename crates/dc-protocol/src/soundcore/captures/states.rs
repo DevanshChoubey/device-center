@@ -179,8 +179,9 @@ fn gestures_are_listed_but_not_read() {
         assert_eq!(order, expected, "{}", model.name);
         let s = state(model, capture);
         assert_eq!(s.gestures, [], "{}", model.name);
-        assert_eq!((s.sound_modes, s.equalizer), (None, None));
-        for feature in [Feature::Gestures, Feature::SoundModes, Feature::Equalizer] {
+        assert_eq!(s.equalizer, None);
+        assert!(s.sound_modes.is_some(), "{}", model.name);
+        for feature in [Feature::Gestures, Feature::Equalizer] {
             assert!(
                 model.unported(feature).is_some(),
                 "{} {feature:?}",
