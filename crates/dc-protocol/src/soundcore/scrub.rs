@@ -251,7 +251,9 @@ impl SoundcoreScrubber {
             if known && model.layout.body_len != body.len() {
                 continue;
             }
-            let (offset, len) = model.layout.serial;
+            let Some((offset, len)) = model.layout.serial else {
+                continue;
+            };
             if let Some(serial) = body.get_mut(offset..offset.saturating_add(len)) {
                 fill(serial, SERIAL_MASK);
             }

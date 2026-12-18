@@ -21,8 +21,13 @@ mod p_series;
 mod space;
 mod sport;
 
-pub(super) use liberty::{LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5};
-pub(super) use life::{LIFE_NOTE_3, LIFE_NOTE_3S, LIFE_P2_MINI, LIFE_P3};
+pub(super) use liberty::{
+    LIBERTY_2_PRO, LIBERTY_2_PRO_PLUS, LIBERTY_3_PRO, LIBERTY_4, LIBERTY_4_PRO, LIBERTY_5,
+    LIBERTY_AIR_2_PRO,
+};
+pub(super) use life::{
+    LIFE_A2_NC, LIFE_DOT_2_NC, LIFE_DOT_2S, LIFE_NOTE_3, LIFE_NOTE_3S, LIFE_P2_MINI, LIFE_P3,
+};
 pub(super) use open_ear::{AEROCLIP, C30I, C50I, V20I};
 pub(super) use p_series::{A20I, P20I, P30I, P40I};
 pub(super) use space::SPACE_A40;
@@ -65,9 +70,9 @@ const HEAD: StateLayout = StateLayout {
     case_battery: None,
     case_battery_none: None,
     sound_modes: None,
-    firmware_left: (6, 5),
-    firmware_right: (11, 5),
-    serial: (16, 16),
+    firmware_left: Some((6, 5)),
+    firmware_right: Some((11, 5)),
+    serial: Some((16, 16)),
     dual_enabled: None,
     flags: &[],
     auto_power_off: None,

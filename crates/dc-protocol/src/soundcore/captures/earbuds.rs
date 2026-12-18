@@ -2,12 +2,13 @@
 //! capture. The expected values are the ones `OpenSCQ30` asserts for the same packet, unless a test says
 //! otherwise.
 
-use super::super::messages::{Message, SoundcoreAutoPowerOff, decode};
+use super::super::messages::{FieldError, Message, SoundcoreAutoPowerOff, decode};
 use super::super::models::{Feature, Flag, Press, Side, SoundcoreModel};
 use super::states::{model_of, state, state_frame};
 
 const A3388: &str = include_str!("a3388_01.49.txt");
 const A3388_OUT: &str = include_str!("a3388_01.49_out_of_case.txt");
+const A3909: &str = include_str!("a3909_01.28.txt");
 const A3953: &str = include_str!("a3953_03.23.txt");
 const A3957: &str = include_str!("a3957_03.90.txt");
 const A3959: &str = include_str!("a3959_01.64.txt");
@@ -74,12 +75,18 @@ fn every_code_is_recognised() {
         (0xb_3330, "C30i"),
         (0xb_3388, "AeroClip"),
         (0xb_3876, "V20i"),
+        (0xb_3909, "Liberty 2 Pro"),
+        (0xb_3926, "Life Dot 2S"),
+        (0xb_3930, "Liberty 2 Pro+"),
+        (0xb_3931, "Life Dot 2 NC"),
         (0xb_3933, "Life Note 3"),
+        (0xb_3935, "Life A2 NC"),
         (0xb_3939, "Life P3"),
         (0xb_3944, "Life P2 Mini"),
         (0xb_3945, "Life Note 3S"),
         (0xb_3948, "A20i"),
         (0xb_3949, "P20i / P25i / R50i"),
+        (0xb_3951, "Liberty Air 2 Pro"),
         (0xb_3953, "Liberty 4"),
         (0xb_3954, "Liberty 4 Pro"),
         (0xb_3957, "Liberty 5"),
@@ -291,4 +298,51 @@ fn the_aeroclip_states() {
     assert_eq!(out.earbud_link, Some((1, 1)));
     assert_eq!((out.left, out.right, out.case), (7, 7, Some(0xff)));
     assert_eq!(model.layout.case_battery_none, Some(0xff));
+}
+
+// observed, second hand: captures/a3909_01.28.txt. OpenSCQ30 a3909.rs:174-205 asserts 5/5 and not charging for the
+// right earbud and nothing for the left (its level is 0xff), and the touches in the order of
+// BUTTON_CONFIGURATION_SETTINGS (one side after the other), b9d2bab. The firmware and the serial number are
+// in another reply (01 05), which this app does not ask for.
+#[test]
+fn the_liberty_2_pro_state() {
+    let model = earbuds(0xb_3909);
+    let s = state(model, A3909);
+    assert_eq!(s.earbud_link, Some((1, 0)));
+    assert_eq!((s.left, s.right, s.case), (0xff, 5, None));
+    assert_eq!((model.battery_offset, model.battery_max), (0, 5));
+    assert_eq!((s.left_charging, s.right_charging), (Some(0), Some(0)));
+    assert_eq!(
+        (model.layout.firmware_left, model.layout.serial),
+        (None, None)
+    );
+    assert_eq!(s.firmware_left, Err(FieldError::Empty));
+    assert_eq!(s.firmware_right, Err(FieldError::Empty));
+    assert_eq!((s.flags, s.gestures), (vec![], vec![]));
+    assert_eq!((s.cycle, s.auto_power_off, s.ldac), (None, None, None));
+    assert_eq!((s.dual_enabled, s.volume_limit), (None, None));
+    for feature in [Feature::Firmware, Feature::Equalizer, Feature::Gestures] {
+        assert!(model.unported(feature).is_some(), "{feature:?}");
+    }
+    let order: Vec<_> = model
+        .button_order
+        .iter()
+        .map(|b| (b.side, b.press))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            (Side::Left, Press::Double),
+            (Side::Left, Press::Long),
+            (Side::Right, Press::Double),
+            (Side::Right, Press::Long)
+        ]
+    );
+    let mut longer = state_frame(A3909);
+    longer.body.push(0);
+    assert_eq!(
+        decode(&longer, model),
+        Ok(Message::StateLayoutNotPorted { len: 37 })
+    );
+    assert!(!model.silence_check);
 }

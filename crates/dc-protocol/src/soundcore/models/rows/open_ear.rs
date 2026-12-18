@@ -31,9 +31,9 @@ pub(in super::super) const AEROCLIP: SoundcoreModel = SoundcoreModel {
         charging: None,
         case_battery: Some(35),
         case_battery_none: Some(0xff),
-        firmware_left: (4, 5),
-        firmware_right: (9, 5),
-        serial: (14, 16),
+        firmware_left: Some((4, 5)),
+        firmware_right: Some((9, 5)),
+        serial: Some((14, 16)),
         dual_enabled: Some(47),
         flags: &[
             flag(Flag::TouchTone, 45, [0x01, 0x83]),

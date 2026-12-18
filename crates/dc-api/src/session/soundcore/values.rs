@@ -20,7 +20,7 @@ use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, RefreshRate, SoundModes, SoundcoreHost, State,
     VolumeLimit,
 };
-use dc_protocol::soundcore::models::{Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{Feature, Flag, SoundcoreModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
@@ -287,7 +287,9 @@ pub(super) fn apply_state(
     freshness: Freshness,
 ) {
     s.battery = batteries(model, state, freshness);
-    s.firmware = earbuds_firmware(state, freshness);
+    if model.unported(Feature::Firmware).is_none() {
+        s.firmware = earbuds_firmware(state, freshness);
+    }
     if let Some(modes) = &state.sound_modes {
         apply_sound_modes(s, modes, freshness);
     }
@@ -362,7 +364,9 @@ fn visit_state(s: &mut DeviceSnapshot, model: &SoundcoreModel, v: &mut impl Visi
             v.reading(&mut part.reading);
         }
     }
-    v.reading(&mut s.firmware);
+    if model.unported(Feature::Firmware).is_none() {
+        v.reading(&mut s.firmware);
+    }
     let Some(r) = s.soundcore.as_mut() else {
         return;
     };

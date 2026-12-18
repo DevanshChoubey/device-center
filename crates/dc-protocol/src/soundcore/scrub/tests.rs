@@ -216,3 +216,19 @@ fn the_serial_of_a_shorter_head_is_masked() {
     assert_eq!(got.get(..14), body.get(..14));
     assert_eq!(got.get(30..), body.get(30..));
 }
+
+// A state without a serial number has nothing to mask there, and none of it is taken for one.
+#[test]
+fn a_state_without_a_serial_passes() {
+    let capture = include_str!("../captures/a3909_01.28.txt");
+    let body = hex(capture
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap());
+    let frame = Frame {
+        command: 0x0101,
+        body,
+    };
+    let raw = encode(Direction::DeviceToHost, &frame).unwrap();
+    assert_eq!(scrubber().push(&raw).bytes, raw);
+}

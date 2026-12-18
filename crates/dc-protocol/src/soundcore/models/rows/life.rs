@@ -40,3 +40,30 @@ pub(in super::super) const LIFE_P3: SoundcoreModel = recognised(
     Series::A,
     [0x39, 0x39],
 );
+
+/// Life Dot 2S.
+pub(in super::super) const LIFE_DOT_2S: SoundcoreModel = recognised(
+    SoundcoreModelId::LifeDot2s,
+    "Life Dot 2S",
+    "Soundcore Life Dot 2S",
+    Series::A,
+    [0x39, 0x26],
+);
+
+/// Life Dot 2 NC.
+pub(in super::super) const LIFE_DOT_2_NC: SoundcoreModel = recognised(
+    SoundcoreModelId::LifeDot2Nc,
+    "Life Dot 2 NC",
+    "Soundcore Life Dot 2 NC",
+    Series::A,
+    [0x39, 0x31],
+);
+
+/// Life A2 NC.
+pub(in super::super) const LIFE_A2_NC: SoundcoreModel = recognised(
+    SoundcoreModelId::LifeA2Nc,
+    "Life A2 NC",
+    "Soundcore Life A2 NC",
+    Series::A,
+    [0x39, 0x35],
+);

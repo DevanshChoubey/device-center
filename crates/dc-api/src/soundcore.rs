@@ -332,7 +332,12 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &SoundcoreModel, why: &ReadEr
             },
         })
         .collect();
-    s.firmware = blank(model, why);
+    s.firmware = match nothing_sent(model).or_else(|| model.unported(Feature::Firmware)) {
+        Some(reason) => Reading::Unsupported {
+            reason: reason.to_owned(),
+        },
+        None => blank(model, why),
+    };
     s.soundcore = Some(SoundcoreReadings::for_model(model, why));
 }
 

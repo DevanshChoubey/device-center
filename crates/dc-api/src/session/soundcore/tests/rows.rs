@@ -524,3 +524,35 @@ fn an_aeroclip_does_not_say_if_it_charges() {
     let r = out.soundcore.as_ref().unwrap();
     assert_eq!(r.multipoint.value(), Some(&true));
 }
+
+const LIBERTY_2_PRO: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3909_01.28.txt");
+
+// observed, second hand: dc-protocol captures/a3909_01.28.txt: the left earbud is not connected. The firmware is
+// in a reply this app does not ask for, so it says that and not "the device did not report it" (our rule
+// A1), whatever the state is.
+#[test]
+fn a_state_without_a_firmware_version_says_where_it_is() {
+    let model = row([0x39, 0x09]);
+    let mut s = applied_body(model, capture_body(LIBERTY_2_PRO));
+    assert!(unsupported(&s.firmware).is_some());
+    assert_eq!(s.parts, [Part::Left, Part::Right]);
+    assert_eq!(
+        part_battery(&s, Part::Left),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+    assert_eq!(
+        part_battery(&s, Part::Right),
+        Some(&Reading::Value {
+            value: battery(100, Some(false)),
+            freshness: snapshot_at(1)
+        })
+    );
+    let before = s.firmware.clone();
+    crate::session::soundcore::values::apply_layout_not_ported(&mut s, model, 40);
+    assert_eq!(s.firmware, before);
+    assert_eq!(
+        part_battery(&s, Part::Right).and_then(unsupported),
+        Some("this firmware's status layout is not ported (40 bytes, expected 36)")
+    );
+}

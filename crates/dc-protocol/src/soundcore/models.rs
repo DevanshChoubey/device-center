@@ -121,6 +121,18 @@ pub enum SoundcoreModelId {
     V20i,
     /// Soundcore C50i (D1101).
     C50i,
+    /// Soundcore Liberty 2 Pro (A3909).
+    Liberty2Pro,
+    /// Soundcore Liberty 2 Pro+ (A3930).
+    Liberty2ProPlus,
+    /// Soundcore Liberty Air 2 Pro (A3951).
+    LibertyAir2Pro,
+    /// Soundcore Life Dot 2S (A3926).
+    LifeDot2s,
+    /// Soundcore Life Dot 2 NC (A3931).
+    LifeDot2Nc,
+    /// Soundcore Life A2 NC (A3935).
+    LifeA2Nc,
 }
 
 /// A one-byte on/off setting of the state, each with its own set command.
@@ -216,13 +228,14 @@ pub struct StateLayout {
     pub case_battery_none: Option<u8>,
     /// The 7-byte sound modes block of the Liberty 4 NC (`soundModesOffset`).
     pub sound_modes: Option<usize>,
-    /// Left firmware string, offset and length (`firmware.version`).
-    pub firmware_left: (usize, usize),
+    /// Left firmware string, offset and length (`firmware.version`). `None` for a model that gives its
+    /// firmware in another reply.
+    pub firmware_left: Option<(usize, usize)>,
     /// Right firmware string, offset and length (`firmware.version2`).
-    pub firmware_right: (usize, usize),
+    pub firmware_right: Option<(usize, usize)>,
     /// The serial number, offset and length (`serial`). Kept only for the scrubber: it is never
-    /// decoded.
-    pub serial: (usize, usize),
+    /// decoded. `None` when the state has none.
+    pub serial: Option<(usize, usize)>,
     /// The multipoint on/off byte (`dualEnabledOffset`).
     pub dual_enabled: Option<usize>,
     /// The one-byte settings the model has, in the order of the state body (`flags`).
@@ -329,6 +342,8 @@ pub type FirmwareRange = ((u8, u8), (u8, u8));
 pub enum Feature {
     /// The battery of the earbuds.
     EarbudBattery,
+    /// The firmware version.
+    Firmware,
     /// The case battery.
     CaseBattery,
     /// The sound modes (noise control and its sub-modes).
@@ -379,9 +394,9 @@ const LAYOUT: StateLayout = StateLayout {
     case_battery: Some(139),
     case_battery_none: None,
     sound_modes: Some(126),
-    firmware_left: (6, 5),
-    firmware_right: (11, 5),
-    serial: (16, 16),
+    firmware_left: Some((6, 5)),
+    firmware_right: Some((11, 5)),
+    serial: Some((16, 16)),
     dual_enabled: Some(147),
     flags: &[
         FlagSlot {
@@ -453,7 +468,7 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 20] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 26] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -514,6 +529,12 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 20] = [
     rows::C30I,
     rows::V20I,
     rows::C50I,
+    rows::LIBERTY_2_PRO,
+    rows::LIBERTY_2_PRO_PLUS,
+    rows::LIBERTY_AIR_2_PRO,
+    rows::LIFE_DOT_2S,
+    rows::LIFE_DOT_2_NC,
+    rows::LIFE_A2_NC,
 ];
 
 /// A recognised Soundcore device: its model and the RFCOMM service its control channel is on.
@@ -576,9 +597,9 @@ mod tests {
         assert_eq!(l.battery, 2);
         assert_eq!(l.case_battery, Some(139));
         assert_eq!(l.sound_modes, Some(126));
-        assert_eq!(l.firmware_left, (6, 5));
-        assert_eq!(l.firmware_right, (11, 5));
-        assert_eq!(l.serial, (16, 16));
+        assert_eq!(l.firmware_left, Some((6, 5)));
+        assert_eq!(l.firmware_right, Some((11, 5)));
+        assert_eq!(l.serial, Some((16, 16)));
         assert_eq!(l.dual_enabled, Some(147));
         assert_eq!(l.flags.len(), COMMANDS.len());
         for (slot, (command, offset, flag)) in l.flags.iter().zip(COMMANDS) {
@@ -732,7 +753,7 @@ mod tests {
     // code; we do not port that fall-back (plan call 9), c7d169b.
     #[test]
     fn unknown_model_code_is_none() {
-        let other = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3951");
+        let other = uuid("0cf12d31-fac3-4553-bd80-d6832e7b9999");
         assert_eq!(match_soundcore(&facts(&[SPP_UUID, other], None)), None);
     }
 

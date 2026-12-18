@@ -156,7 +156,7 @@ the equalizer or touch controls yet. The low battery prompt is never shown: no s
 | Liberty 5 (A3957) | 154 bytes | [firmware 03.90, issue 226](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3957.rs#L170-L184) | earbuds and case, 0 to 9 for 10 to 100 % | wearing tone, sound leak compensation, play and pause when worn, touch tone, gaming mode, LDAC, dual connection, volume limit, noise control cycle |
 | Sport X20 (A3968) | 143 bytes | [firmware 01.65, issue 170](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3968.rs#L143-L153) | earbuds and case, 0 to 5 | surround sound, touch tone, dual connection, noise control cycle |
 | AeroClip (A3388) | 66 bytes | [firmware 01.49, issue 349](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3388.rs#L220-L225) and [firmware 01.49, out of the case](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3388.rs#L251-L256) | earbuds and case, 0 to 9 for 10 to 100 %; no charging bytes | touch tone, dual connection; it has no auto power off in its state |
-<!-- rows end -->
+| Liberty 2 Pro (A3909) | 36 bytes | [firmware 01.28, issue 264](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3909.rs#L152-L155); the test names the A3957 as its device, see below | earbuds, 0 to 5; the state has no case level | nothing: it has no firmware, serial number, switches or auto power off |
 
 - **P30i / R50i NC.** OpenSCQ30 also reads gaming mode (byte 78, set with `0x0187`), but only from firmware 01.60 on.
   The row cannot say that yet, so it is left out. The charging bytes are `0xff` in the capture, so charging is unknown.
@@ -176,6 +176,12 @@ the equalizer or touch controls yet. The low battery prompt is never shown: no s
   have no such setting. A third state, from a PairFree user (firmware 02.49, `data/soundcore/reports/A3388_02.49.txt`,
   `46e760b`), has the same length and fits the same layout, and shows the vendor UUID of this model, `…d6832e7b3388`.
 
+- **Liberty 2 Pro capture.** The test that holds it passes `SoundcoreA3957` as the model name, as the Liberty 3 Pro's
+  passes another one. It is in `a3909.rs`, uses that file's device, and the serial number in the reply next to it starts
+  with `3909`. Its left earbud is not connected and has a level of `0xff`.
+- **Liberty 2 Pro firmware.** It is in the reply to `0x0105`, which is not on the list of sent ids. The app says so. The
+  equalizer preset in the state does not follow the earbuds, OpenSCQ30's changelog says.
+
 ### Recognised, sent nothing
 
 OpenSCQ30 has these models, but no packet in its tests is marked as a recording of one. A packet its own code builds is
@@ -193,7 +199,10 @@ published recording shows how the model answers. The state is where OpenSCQ30 lo
 | C30i (A3330) | [`a3330`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3330.rs) | starts as the AeroClip's |
 | V20i (A3876) | [`a3876`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3876.rs) | starts as the AeroClip's. One test packet is called known, not a recording |
 | C50i (D1101) | [`d1101`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1101.rs) | starts as the AeroClip's |
-<!-- recognised end -->
+| Liberty 2 Pro+ (A3930) | [`a3930`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3930.rs) | 82 or 84 bytes, no firmware or serial number. OpenSCQ30 opens the plain serial port for it, not the vendor service, so a recording has to show which one answers |
+| Liberty Air 2 Pro (A3951) | [`a3951`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3951.rs) | 84, 86 or 88 bytes, no firmware or serial number |
+| Life Dot 2S (A3926) | [`a3926`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3926.rs) | 59 bytes, no firmware or serial number |
+| Life Dot 2 NC (A3931) and Life A2 NC (A3935) | [`a3931`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3931.rs) | 44 bytes, one layout for both, no firmware or serial number |
 
 **Shared codes.** The P20i, P25i and R50i have one code (A3949), and so have the P30i and R50i NC (A3959). The UUID
 cannot tell them apart, so the row and the app name them all.

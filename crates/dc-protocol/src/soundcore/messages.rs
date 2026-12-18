@@ -110,7 +110,7 @@ pub struct State {
     pub left_charging: Option<u8>,
     /// Right charging byte, raw.
     pub right_charging: Option<u8>,
-    /// Left firmware version.
+    /// Left firmware version; [`FieldError::Empty`] when the state has none.
     pub firmware_left: Result<String, FieldError>,
     /// Right firmware version.
     pub firmware_right: Result<String, FieldError>,
@@ -223,7 +223,9 @@ fn byte_at(body: &[u8], offset: usize, command: u16) -> Result<u8, MessageError>
     })
 }
 
-fn text_field(body: &[u8], (offset, len): (usize, usize)) -> Result<String, FieldError> {
+/// The text at this offset and length; a field the layout does not have is empty.
+fn text_field(body: &[u8], field: Option<(usize, usize)>) -> Result<String, FieldError> {
+    let (offset, len) = field.ok_or(FieldError::Empty)?;
     let end = offset.saturating_add(len);
     let bytes = body.get(offset..end).ok_or(FieldError::Empty)?;
     let text = std::str::from_utf8(bytes).map_err(|_| FieldError::NotText)?;

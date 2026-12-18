@@ -154,3 +154,64 @@ pub(in super::super) const LIBERTY_4_PRO: SoundcoreModel = recognised(
     Series::A,
     [0x39, 0x54],
 );
+
+/// Liberty 2 Pro. Its state ends after the touch controls and has no firmware and no serial number: `OpenSCQ30`
+/// asks for those with `01 05`, which this app does not send.
+pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::Liberty2Pro,
+    name: "Liberty 2 Pro",
+    upstream_name: "Soundcore Liberty 2 Pro",
+    series: Series::A,
+    code: [0x39, 0x09],
+    battery_offset: 0,
+    battery_max: 5,
+    // not used: the layout has no case battery
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 36,
+        firmware_left: None,
+        firmware_right: None,
+        serial: None,
+        ..HEAD
+    },
+    auto_power_off_minutes: &[],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: &[
+        button(Press::Double, Side::Left),
+        button(Press::Long, Side::Left),
+        button(Press::Double, Side::Right),
+        button(Press::Long, Side::Right),
+    ],
+    unported: &[
+        Unported {
+            feature: Feature::Firmware,
+            reason: "this model gives its firmware version in a reply that this app does not ask for",
+        },
+        EQUALIZER,
+        GESTURES,
+    ],
+    low_battery_firmware: None,
+    silence_check: false,
+    timing: TIMING,
+};
+
+/// Liberty 2 Pro+.
+pub(in super::super) const LIBERTY_2_PRO_PLUS: SoundcoreModel = recognised(
+    SoundcoreModelId::Liberty2ProPlus,
+    "Liberty 2 Pro+",
+    "Soundcore Liberty 2 Pro+",
+    Series::A,
+    [0x39, 0x30],
+);
+
+/// Liberty Air 2 Pro.
+pub(in super::super) const LIBERTY_AIR_2_PRO: SoundcoreModel = recognised(
+    SoundcoreModelId::LibertyAir2Pro,
+    "Liberty Air 2 Pro",
+    "Soundcore Liberty Air 2 Pro",
+    Series::A,
+    [0x39, 0x51],
+);
