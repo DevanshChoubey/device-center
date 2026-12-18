@@ -3,7 +3,9 @@
 
 use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
 use super::super::frame::Frame;
-use super::super::messages::{CycleSet, GestureAction, Request, SoundModes, SoundcoreAutoPowerOff};
+use super::super::messages::{
+    AmbientMode, CycleSet, GestureAction, Request, SoundModes, SoundcoreAutoPowerOff,
+};
 use super::super::models::{Button, Press, Side, SoundcoreModel};
 use super::frames_of;
 use super::states::{model_of, state};
@@ -76,6 +78,33 @@ fn noise_control_writes_are_built_the_same() {
             }
         }
         assert_eq!(seen, count, "{}", model.name);
+    }
+}
+
+// observed, second hand: both states of the P30i have ff in byte 5, and every write of the vendor's app has 00. No recording has another value, so
+// our rule: any other value goes back as it was reported.
+#[test]
+fn only_the_recorded_value_of_a_carried_byte_is_changed() {
+    let (_, format) = row(0x3959).layout.sound_modes.unwrap();
+    for (reported, written) in [
+        (0xff, 0),
+        (0, 0),
+        (1, 1),
+        (2, 2),
+        (0x0a, 0x0a),
+        (0x80, 0x80),
+        (0xfe, 0xfe),
+    ] {
+        let block = [0, 0x55, 0, 0, 1, reported, 1];
+        let next = SoundModes {
+            ambient: AmbientMode::Normal,
+            ..SoundModes::decode(&block, format).unwrap()
+        };
+        let body = Request::SetSoundModes(next)
+            .frame(row(0x3959))
+            .unwrap()
+            .body;
+        assert_eq!(body, [2, 0x55, 0, 0, 1, written, 1], "{reported:#04x}");
     }
 }
 

@@ -93,8 +93,9 @@ pub struct ModesFormat {
     pub environment: Option<usize>,
     /// The way of travelling or the kind of place noise cancelling is tuned for.
     pub transport: Option<(usize, Named<TransportMode>)>,
-    /// A byte that is not shown, and that the vendor's app writes as 1 when it was 1 and else as 0.
-    pub carried_switch: Option<usize>,
+    /// A byte that is not shown. Where the device reports `ff` the write has 0, as every recorded write of the vendor's app. No recording has
+    /// another value there, so any other goes back as reported.
+    pub unset_as_zero: Option<usize>,
 }
 
 const NOTHING: ModesFormat = ModesFormat {
@@ -106,7 +107,7 @@ const NOTHING: ModesFormat = ModesFormat {
     wind: None,
     environment: None,
     transport: None,
-    carried_switch: None,
+    unset_as_zero: None,
 };
 
 const MANUAL_ADAPTIVE: Named<NcMode> = &[(0, NcMode::Manual), (1, NcMode::Adaptive)];
@@ -160,7 +161,7 @@ impl ModesFormat {
                 (3, TransportMode::Car),
             ],
         )),
-        carried_switch: None,
+        unset_as_zero: None,
     };
     /// The Space A40, the Liberty 3 Pro and the Sport X20: three manual levels. The sixth byte is an
     /// adaptive sensitivity or not known, and is carried.
@@ -191,11 +192,12 @@ impl ModesFormat {
         transport: Some((6, SCENES)),
         ..NOTHING
     };
-    /// The P30i / R50i NC. The vendor's app offers no transparency flavour and carries that byte; it
-    /// shows environment detection nowhere, and sends it back as 1 or 0.
+    /// The P30i / R50i NC. The vendor's app offers no transparency flavour and carries that byte. The
+    /// sixth byte is `ff` in both recorded states and 0 in every recorded write. The sources differ on what it is: environment detection
+    /// (`PairFree`, section 14) or an adaptive sensitivity (`OpenSCQ30`). It is not shown.
     pub const P30I: Self = Self {
         transparency: None,
-        carried_switch: Some(5),
+        unset_as_zero: Some(5),
         ..Self::P40I
     };
     /// The Liberty 5. Only plane and car are known ways of travelling. The sixth byte is carried.
@@ -411,7 +413,8 @@ impl SoundModes {
     /// unchanged, `_toggle1ButtonClicked`, `soundcoreDevice.js:325-334`), and a wind noise or
     /// environment detection byte the device reported as neither 0 nor 1, while its flag still
     /// agrees with it. A level that differs from the reported one is a new value and must be one
-    /// the format offers. A wind noise byte with a detection bit goes back as the setting alone.
+    /// the format offers. A wind noise byte with a detection bit goes back as the setting alone, and an unset `ff` in
+    /// [`ModesFormat::unset_as_zero`] as 0.
     ///
     /// # Errors
     /// [`MessageError::Unknown`] for an unknown value, [`MessageError::OutOfRange`] for a new
@@ -464,8 +467,10 @@ impl SoundModes {
             }
             put(&mut out, at, byte_of(names, &value, what)?);
         }
-        if let Some(at) = format.carried_switch {
-            put(&mut out, at, u8::from(self.raw.get(at) == Some(&1)));
+        if let Some(at) = format.unset_as_zero
+            && self.raw.get(at) == Some(&0xFF)
+        {
+            put(&mut out, at, 0);
         }
         Ok(out.into_iter().take(format.len).collect())
     }

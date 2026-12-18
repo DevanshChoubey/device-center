@@ -341,6 +341,9 @@ recording changes the field. A field with one source is shown, and refused befor
 - **Q20i wind noise.** PairFree read it in the vendor's app (section 12). OpenSCQ30's `a3004` reads a block of four bytes and has no wind noise.
 - **Space A40.** The recordings of `0x0187` and of three more `0x0681` are of PairFree itself, with the earbuds' states after them. Turning a
   touch on or off takes `0x0483`, which is in the range this app never sends, so a touch that is off stays off.
+- **P30i noise control, byte 5.** Both recorded states have `ff` there and every recorded write has `00`, so `ff` goes back as `00`. No recording has another
+  value: any other goes back as it was reported. PairFree read in the vendor's app that it is environment detection, written as 1 or 0; OpenSCQ30 calls it an
+  adaptive sensitivity. It is not shown.
 - **P30i.** Automatic power off is set to a time and not turned off: the vendor's app sends `00 03` for "off", OpenSCQ30 sends `00` with the
   index of the state, and this app would send `00 00`, which neither has. The recording has no
   state after the last touch control writes, so only the answer `0x0481` shows that they were taken.

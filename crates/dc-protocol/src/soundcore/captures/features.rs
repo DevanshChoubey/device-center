@@ -93,7 +93,7 @@ fn the_noise_control_of_each_model() {
         // a block goes back as it came: every field has its place and the rest is carried
         let back = block.encode().unwrap();
         if model.name == "P30i / R50i NC" {
-            // the vendor's app writes the sixth byte as 1 or 0: see `carried_switch`
+            // the sixth byte is ff in the state and 00 in the recorded writes: see `unset_as_zero`
             assert_eq!(back, [0, 0x55, 0, 0, 1, 0, 1]);
         } else {
             assert_eq!(back, &block.raw[..block.format.len], "{}", model.name);
