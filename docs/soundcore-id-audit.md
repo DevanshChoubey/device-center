@@ -140,12 +140,13 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   It is not used. Settled on 2026-12-18: a recording of the vendor's app with a Space A40 opens `…d6832e7b3936`
   (PairFree `data/soundcore/reports/A3936_06.43.txt`, `46e760b`), and PairFree's `docs/soundcore/PROTOCOL.md` section 1
   says the same.
-- **P30i / R50i NC vendor UUIDs.** Two are recognised: `…d6832e7b3959`, which follows the scheme, and `…d6832e7b395b`. The
-  second comes from OpenSCQ30's simulator alone
+- **P30i / R50i NC vendor UUID.** Only `…d6832e7b3959`, which follows the scheme, is recognised. OpenSCQ30's simulator has another one,
+  `…d6832e7b395b`
   ([`a3959.toml`](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/a3959.toml#L3)),
-  which is a weak source: no recording shows it. PairFree says that a variant of a model can have an id that is not its code,
-  which fits, and gives `…d6832e7b395d` to a charging case, so an id near 3959 proves nothing. A state of another length than
-  the model's is not read. The session opens the UUID that the device lists.
+  and it is left out: that file is the only source, no recording shows the UUID, and a device with it would be sent every command of
+  the P30i. PairFree says that a variant of a model can have an id that is not its code, and gives `…d6832e7b395d` to a charging
+  case, so an id near 3959 proves nothing. A recording of a P30i or R50i NC that lists the UUID and answers the state request would
+  bring it back.
 - **Liberty 3 Pro and P40i vendor UUIDs** follow from the same scheme and are not seen anywhere: OpenSCQ30 looks
   only at the first part of the UUID and lets the user pick the model.
 - **Vendor UUIDs of the D series.** The last five hex digits of the vendor UUID name the model, and a D series code can
@@ -465,7 +466,7 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 - The vendor UUIDs of the models added on 2026-12-18 follow from the scheme. Only the Space A40's, the AeroClip's and the
   Q20i's (PairFree's reports) and the C50i's (PN-SC-1) were seen written out by a source of a real device or the vendor's
   app. OpenSCQ30's simulator files (`tools/soundcore-device-faker/devices/`) have the same ones for many of the others,
-  but for the P30i / R50i NC they have `…d6832e7b395b`, which is recognised too, and the standard serial port for the Q20i, whose report names the vendor UUID, and for
+  but for the P30i / R50i NC they have `…d6832e7b395b`, which is not recognised (see "P30i / R50i NC vendor UUID"), and the standard serial port for the Q20i, whose report names the vendor UUID, and for
   five of the nine models above. A wrong one means that the device is not recognised.
 - What full is on the Liberty 4: a state with a battery that is not full would show it.
 - A recording of any model under "Recognised, sent nothing" turns its row into a layout.

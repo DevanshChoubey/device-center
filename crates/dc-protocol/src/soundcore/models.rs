@@ -631,30 +631,10 @@ pub struct SoundcoreMatch {
     pub profile: Uuid128,
 }
 
-/// Codes of the A series that a vendor UUID has besides the code of the model.
-///
-/// `7b395b` is the P30i / R50i NC in the device simulator of `OpenSCQ30`
-/// (`tools/soundcore-device-faker/devices/a3959.toml:3`, b9d2bab). One source is enough to recognise it; the wire guard
-/// says what it is sent.
-const OTHER_CODES: &[([u8; 2], SoundcoreModelId)] = &[([0x39, 0x5b], SoundcoreModelId::P30i)];
-
-/// Every vendor UUID of a model, its own first.
-fn vendor_uuids(model: &SoundcoreModel) -> impl Iterator<Item = Uuid128> {
-    let id = model.id;
-    std::iter::once(model.vendor_uuid()).chain(
-        OTHER_CODES
-            .iter()
-            .filter(move |(_, of)| *of == id)
-            .map(|(code, _)| vendor_uuid(*code)),
-    )
-}
-
 /// The model with this vendor UUID.
 #[must_use]
 pub fn model_of_vendor_uuid(uuid: &Uuid128) -> Option<&'static SoundcoreModel> {
-    SOUNDCORE_MODELS
-        .iter()
-        .find(|m| vendor_uuids(m).any(|u| u == *uuid))
+    SOUNDCORE_MODELS.iter().find(|m| m.vendor_uuid() == *uuid)
 }
 
 /// Recognises a Soundcore device by UUID only (`soundcoreDevice.js:43-54` `isSoundcore`): the
@@ -667,8 +647,11 @@ pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
         return None;
     }
     SOUNDCORE_MODELS.iter().find_map(|model| {
-        let profile = vendor_uuids(model).find(|u| facts.uuids.contains(u))?;
-        Some(SoundcoreMatch { model, profile })
+        let profile = model.vendor_uuid();
+        facts
+            .uuids
+            .contains(&profile)
+            .then_some(SoundcoreMatch { model, profile })
     })
 }
 
@@ -865,32 +848,17 @@ mod tests {
         assert_eq!(match_soundcore(&facts(&[SPP_UUID, other], None)), None);
     }
 
-    // derived-upstream: OpenSCQ30 tools/soundcore-device-faker/devices/a3959.toml:3, b9d2bab (`7b395b`); the code of
-    // the model is 3959. The profile is the UUID the device lists, as that is the service the session opens.
+    // our rule H2: one weak source is not enough to write to a device. `7b395b` is the P30i / R50i NC in OpenSCQ30's device simulator
+    // alone (tools/soundcore-device-faker/devices/a3959.toml:3, b9d2bab); no recording shows it (docs/soundcore-id-audit.md).
     #[test]
-    fn the_p30i_has_a_second_vendor_uuid() {
+    fn a_vendor_uuid_of_the_simulator_alone_is_not_recognised() {
         let own = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3959");
         let other = uuid("0cf12d31-fac3-4553-bd80-d6832e7b395b");
-        for (listed, profile) in [
-            (vec![SPP_UUID, own], own),
-            (vec![SPP_UUID, other], other),
-            (vec![other, own, SPP_UUID], own),
-        ] {
-            let found = match_soundcore(&facts(&listed, None)).unwrap();
-            assert_eq!(found.model.id, SoundcoreModelId::P30i);
-            assert_eq!(found.profile, profile);
-        }
-        assert_eq!(match_soundcore(&facts(&[other], None)), None);
-        // the recorder names the model from the service UUID
-        let named = model_of_vendor_uuid(&other).map(|m| m.id);
-        assert_eq!(named, Some(SoundcoreModelId::P30i));
-        for (code, _) in OTHER_CODES {
-            assert!(
-                SOUNDCORE_MODELS
-                    .iter()
-                    .all(|m| m.vendor_uuid() != vendor_uuid(*code))
-            );
-        }
+        assert_eq!(match_soundcore(&facts(&[SPP_UUID, other], None)), None);
+        assert_eq!(model_of_vendor_uuid(&other), None);
+        let found = match_soundcore(&facts(&[other, own, SPP_UUID], None)).unwrap();
+        assert_eq!(found.model.id, SoundcoreModelId::P30i);
+        assert_eq!(found.profile, own);
     }
 
     // derived-upstream: soundcoreDevice.js:43-54 never reads the name, c7d169b.
