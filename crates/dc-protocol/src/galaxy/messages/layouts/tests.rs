@@ -571,9 +571,11 @@ fn status_push_carries_the_case_and_charging_the_model_has() {
             "{}",
             m.name
         );
-        // The byte is needed where the model has it, and only there.
-        let short = status(m, p.get(..7).unwrap());
-        assert_eq!(short.is_err(), m.caps.charging_state, "{}", m.name);
+        // A push without the charging byte keeps its batteries; charging is not known.
+        let short = status(m, p.get(..7).unwrap()).unwrap();
+        assert_eq!((short.left, short.right), (80, 81), "{}", m.name);
+        assert_eq!(short.case, Some(60), "{}", m.name);
+        assert_eq!(short.charging, None, "{}", m.name);
     }
 }
 

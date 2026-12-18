@@ -2,8 +2,10 @@
 
 //! The D series earbuds that are only recognised: the P31i, the R60i NC and the Sleep A30.
 //!
-//! Each row has a name and a vendor UUID, and no layout: no source shows that a state of these models
-//! was recorded from a real device (`docs/soundcore-id-audit.md`, "Vendor UUIDs of the D series").
+//! Each row has a name and a vendor UUID, and no layout. No source shows that a state of the P31i or
+//! the R60i NC was recorded from a real device. `OpenSCQ30` has states of the Sleep A30 that its tests
+//! call captured, but which of their bytes are personal is not known, so none is committed here
+//! (`docs/soundcore-id-audit.md`, "Vendor UUIDs of the D series").
 
 use super::recognised;
 use crate::soundcore::models::{Series, SoundcoreModel, SoundcoreModelId};

@@ -138,7 +138,7 @@ the second source is PairFree (`sources/PairFree`, commit 46e760b) `data/samsung
 `docs/samsung/PROTOCOL.md:201-202`. PairFree says its names and decimal numbers are
 GalaxyBudsClient's (`SppMessageEnums.cs`, commit 754b6fd); the upper-case names in `guard.rs` are
 its ids upper-cased. A private note on a third client gives the same ids and one-byte payloads
-(derived-private: PN-SAM, unnumbered). Neither id is on the never-send list.
+(derived-private: PN-SAM-1). Neither id is on the never-send list.
 
 Acknowledgements (0x42): PairFree's `SamsungSession.kt:691` (its table of what the
 acknowledgement decoder reads) has 0x98 with the value 1 for on, so an acknowledgement

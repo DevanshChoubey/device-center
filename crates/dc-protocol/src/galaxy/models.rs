@@ -4,7 +4,9 @@
 
 //! The Galaxy Buds model table, capability flags and detection.
 
-use crate::model::{DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+use crate::model::{
+    DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID, SPP_UUID, Uuid128,
+};
 
 /// A Galaxy Buds model, numbered as upstream (`GalaxyBudsModel`, `galaxyBudsConfig.js:32-47`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -690,7 +692,10 @@ pub(crate) fn model_for_name(name: &str) -> Option<GalaxyModelId> {
 ///
 /// As upstream `isGalaxyLegacy` / `isGalaxyBuds` and `checkForSamsungBuds`: the MEP UUID is
 /// required. With the legacy UUID the device is the original Galaxy Buds on the legacy profile.
-/// Otherwise the SPP UUID is required too, and the model comes from the first advertised colour-id
+/// Otherwise a serial service is required too: SPP, which upstream opens on every later model, or,
+/// only when the device does not list SPP, the service `GalaxyBudsClient` opens on the Buds2 and
+/// later ([`GALAXY_NEW_SPP_UUID`]). The sources disagree on which of the two those models use, so
+/// what the device lists decides; neither is tried unlisted. The model comes from the first advertised colour-id
 /// UUID if its id is in a known range, else from the name rules. A missing name never matches
 /// (upstream skips the rules for a missing or empty name as well).
 #[must_use]
@@ -704,9 +709,9 @@ pub fn match_galaxy(facts: &DeviceFacts<'_>) -> Option<GalaxyMatch> {
             profile: GALAXY_LEGACY_UUID,
         });
     }
-    if !facts.uuids.contains(&SPP_UUID) {
-        return None;
-    }
+    let profile = [SPP_UUID, GALAXY_NEW_SPP_UUID]
+        .into_iter()
+        .find(|u| facts.uuids.contains(u))?;
     let by_id = facts
         .uuids
         .iter()
@@ -723,14 +728,29 @@ pub fn match_galaxy(facts: &DeviceFacts<'_>) -> Option<GalaxyMatch> {
     })?;
     Some(GalaxyMatch {
         model: model_entry(id)?,
-        profile: SPP_UUID,
+        profile,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+    use crate::model::{
+        DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID, SPP_UUID, Uuid128,
+    };
+
+    // derived-doc: PairFree docs/samsung/PROTOCOL.md section 1, 46e760b (from GalaxyBudsClient).
+    // SPP wins when both are listed (BudsLink galaxyBudsDevice.js, c7d169b).
+    #[test]
+    fn the_newer_serial_service_is_used_only_without_spp() {
+        let name = Some("Galaxy Buds2");
+        let m = detect(&[GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID], name).unwrap();
+        assert_eq!(m.model.id, GalaxyModelId::Buds2);
+        assert_eq!(m.profile, GALAXY_NEW_SPP_UUID);
+        let both = detect(&[GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID, SPP_UUID], name).unwrap();
+        assert_eq!(both.profile, SPP_UUID);
+        assert!(detect(&[GALAXY_NEW_SPP_UUID], name).is_none());
+    }
 
     const PREFIX: &str = "d908aab5-7a90-4cbe-8641-86a553db";
 

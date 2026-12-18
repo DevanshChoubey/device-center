@@ -506,7 +506,8 @@ pub(super) fn status_update(
         None
     };
     let charging = if caps.charging_state {
-        Some(Charging::from_byte(require(frame, 7)?))
+        // A shorter push still has its batteries and wear: no charging byte is "not known".
+        frame.payload.get(7).copied().map(Charging::from_byte)
     } else {
         None
     };

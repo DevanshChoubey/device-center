@@ -82,7 +82,7 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
         },
         GalaxyModelId::Buds2Pro => Disputes {
             // BudsLink: no ambient volume, highest 2; GalaxyBudsClient: no feature, highest 2;
-            // derived-private: PN-SAM (unnumbered): a real Buds2 Pro state holds 3.
+            // derived-private: PN-SAM-2: a real Buds2 Pro state holds 3.
             ambient_level: true,
             cycle_order: true,
             ..none
@@ -107,7 +107,7 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             cycle_layout: true,
             // PairFree PROTOCOL.md:441: Samsung's app sends four bytes; BudsLink two.
             touch: true,
-            // BudsLink: no adaptive mode on the Buds3; derived-private: PN-SAM (unnumbered) offers
+            // BudsLink: no adaptive mode on the Buds3; derived-private: PN-SAM-3 offers
             // it from the Buds3 on, unverified.
             adaptive_mode: true,
             ..none
@@ -118,8 +118,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             ambient_level: true,
             anc_level: true,
             // BudsLink: adaptive mode; PairFree PROTOCOL.md:219-220: no model lists it in
-            // GalaxyBudsClient and the state has no bit for it; derived-private: PN-SAM
-            // (unnumbered): GalaxyBudsClient lists it for the Buds4 and Buds4 Pro only, and the
+            // GalaxyBudsClient and the state has no bit for it; derived-private: PN-SAM-3
+            // (adaptive mode): GalaxyBudsClient lists it for the Buds4 and Buds4 Pro only, and the
             // Buds3 family is unverified. Two sources list it only for the Buds4 and Buds4 Pro.
             adaptive_mode: true,
             ..none
