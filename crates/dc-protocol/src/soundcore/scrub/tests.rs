@@ -168,9 +168,16 @@ fn unwalkable_hosts_tail_is_zeroed_and_counted() {
 
 #[test]
 fn state_of_an_unknown_length_is_zeroed() {
+    const UNKNOWN_LENGTH: usize = 157;
+    // a row of this length would make the test check something else
+    assert!(
+        SOUNDCORE_MODELS
+            .iter()
+            .all(|m| m.layout.body_len != UNKNOWN_LENGTH)
+    );
     let frame = Frame {
         command: 0x0101,
-        body: vec![0x41; 157],
+        body: vec![0x41; UNKNOWN_LENGTH],
     };
     let raw = encode(Direction::DeviceToHost, &frame).unwrap();
     let out = scrubber().push(&raw);
