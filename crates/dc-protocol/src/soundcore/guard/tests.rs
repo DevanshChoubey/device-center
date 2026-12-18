@@ -170,6 +170,14 @@ fn a_model_without_an_entry_is_refused_every_id() {
     assert_eq!(read_only(liberty), None);
 }
 
+// Rule H6: the silence check asks for the host list, so it runs only on a model listed for it.
+#[test]
+fn a_silence_check_needs_the_host_list() {
+    for model in SOUNDCORE_MODELS.iter().filter(|m| m.silence_check) {
+        assert!(check_model(model, 0x0B01).is_ok(), "{}", model.name);
+    }
+}
+
 // Rule H2, per model: a command a model is listed for is one we send at all, is never sent to it on
 // one source, and is listed once.
 #[test]

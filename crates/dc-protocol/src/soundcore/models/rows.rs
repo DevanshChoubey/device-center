@@ -2,7 +2,7 @@
 // lib/src/devices/soundcore/ a3936.rs, a3936/packets/state_update_packet.rs, a3952.rs,
 // a3952/packets/inbound/state_update.rs, a3955.rs, a3955/packets/inbound/state_update.rs and the
 // structures they name in common/, commit b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, GPL-3.0.
-// derived-private: PN-SC-1 to PN-SC-5.
+// derived-private: PN-SC-1 to PN-SC-6.
 
 //! The rows read from `OpenSCQ30`'s model descriptions, one per model code.
 //!

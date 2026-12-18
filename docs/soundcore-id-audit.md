@@ -90,7 +90,7 @@ its tests. Those three states are committed with the serial number and any heari
 | :--- | :--- | :--- | :--- |
 | Space A40 (A3936) | 143 bytes | [firmware 05.33, issue 157](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3936/packets/state_update_packet.rs#L226-L236) | a whole frame, its length and checksum agree |
 | P40i (A3955) | 153 bytes | [firmware 01.61, issue 159](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955.rs#L150-L173) | OpenSCQ30's `a3955/example_bytes.txt` has the whole frame, its length and checksum agree |
-| Liberty 3 Pro (A3952) | 153 bytes | [firmware 04.96, issue 134](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3952.rs#L292-L310) | the body only: no frame to check the length against |
+| Liberty 3 Pro (A3952) | 153 bytes | [firmware 04.96, issue 134](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3952.rs#L292-L310) | the body only: no frame to check the length against. OpenSCQ30's test names the A3959 as its device, see below |
 
 **Sent:** `0x0101` only. OpenSCQ30 sends it to each of these models, and the capture is the answer.
 
@@ -111,11 +111,16 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
 | Volume limit | | | yes |
 | Noise control, equalizer, touch controls | not ported yet | not ported yet | not ported yet |
 
+- **Liberty 3 Pro capture.** The test that holds it is in `a3952.rs`, uses that file's device and has a serial
+  number that starts with `3952`, but the model name it passes is `SoundcoreA3959`. We take that for a copying
+  slip. Nobody here has read the issue itself.
 - **Space A40 case battery.** OpenSCQ30 reads the byte as 0 to 10. The captured state has `0x55` (85) there,
   which may be a percentage. One sample cannot settle it, so the level is not shown.
 - **Space A40 vendor UUID.** This app uses the prefix and the model code, `…d6832e7b3936` (PN-SC-1). The same
   source has a second constant for this model, `…d6832e7e6b2c`, which does not follow that scheme (PN-SC-2).
   It is not used. If it is the right one, the earbuds are listed as not recognised.
+- **Liberty 3 Pro and P40i vendor UUIDs** follow from the same scheme and are not seen anywhere: OpenSCQ30 looks
+  only at the first part of the UUID and lets the user pick the model.
 - **Space A40 gaming mode** is set with `0x0187`, not the Liberty 4 NC's `0x1085`. `0x0187` is not on the list
   of sent ids.
 - **Touch controls.** The Space A40 and the Liberty 3 Pro have an "on" half-byte and an action for each

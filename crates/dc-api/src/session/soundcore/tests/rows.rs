@@ -122,11 +122,14 @@ fn unsupported<T>(reading: &Reading<T>) -> Option<&str> {
 }
 
 /// A session with a model that is read only: the state is asked for once and shown, a setting is
-/// refused before anything is sent, and 10 quiet minutes ask for nothing and end in no verdict. An
-/// extra frame would be a mismatch.
+/// refused before anything is sent, a refresh asks for the state alone, and 10 quiet minutes ask for
+/// nothing and end in no verdict. An extra frame would be a mismatch.
 async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> DeviceSnapshot {
     let state = captured(capture);
-    let text = format!("# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n");
+    let text = format!(
+        "# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n\
+         5000 out {OUT_STATE}\n5040 in {state}\n"
+    );
     let mut h = start_model(model, &text, None).await;
     let s = h.until("the state", |s| s.firmware.value().is_some()).await;
     for setting in [
@@ -146,6 +149,16 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
         );
     }
     assert_eq!(*h.state.borrow(), s, "a refused setting changes nothing");
+    h.at(5000).await;
+    h.refresh().await;
+    let again = h
+        .until("the refreshed state", |s| {
+            matches!(&s.firmware, Reading::Value { freshness, .. } if *freshness == snapshot_at(5040))
+        })
+        .await;
+    let (before, after) = (s.soundcore.as_ref().unwrap(), again.soundcore.unwrap());
+    assert_eq!(before.hosts, after.hosts);
+    assert_eq!(before.ldac.value(), after.ldac.value());
     h.at(600_000).await;
     let quiet = h.state.borrow().clone();
     assert_eq!(quiet.silence, crate::Silence::Answering, "{}", model.name);

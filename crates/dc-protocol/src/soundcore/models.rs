@@ -471,6 +471,7 @@ mod tests {
         assert_eq!(l.firmware_right, (11, 5));
         assert_eq!(l.serial, (16, 16));
         assert_eq!(l.dual_enabled, Some(147));
+        assert_eq!(l.flags.len(), COMMANDS.len());
         for (slot, (command, offset, flag)) in l.flags.iter().zip(COMMANDS) {
             assert_eq!(
                 (slot.command, slot.offset, slot.flag),
