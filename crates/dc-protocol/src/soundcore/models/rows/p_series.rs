@@ -4,7 +4,7 @@
 
 use super::{EQUALIZER, GESTURES, HEAD, SOUND_MODES, flag};
 use crate::soundcore::models::{
-    Flag, Press, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, button,
+    Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, button,
 };
 
 /// P40i.
@@ -12,6 +12,7 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::P40i,
     name: "P40i",
     upstream_name: "Soundcore P40i",
+    series: Series::A,
     code: [0x39, 0x55],
     battery_max: 5,
     case_battery_max: 5,

@@ -55,7 +55,7 @@ use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::oppo::models::{FAMILY_LABEL, all_models};
 use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
-use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, vendor_uuid};
+use dc_protocol::soundcore::models::SOUNDCORE_MODELS;
 use dc_protocol::xiaomi::frame::decode_frame;
 use dc_protocol::xiaomi::messages::{OP_CHALLENGE, PHONE_REQUEST};
 use dc_protocol::xiaomi::models::{XIAOMI_MODELS, XIAOMI_UUID};
@@ -312,7 +312,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
             } else if NOTHING_MODELS.iter().any(|m| m.name == model) {
                 (vec![NOTHING_UUID], None)
             } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
-                (vec![SPP_UUID, vendor_uuid(m.code)], None)
+                (vec![SPP_UUID, m.vendor_uuid()], None)
             } else if let Some((uuids, modalias)) = by_product_id(model) {
                 (uuids, Some(modalias))
             } else {

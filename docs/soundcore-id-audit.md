@@ -134,6 +134,11 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   It is not used. If it is the right one, the earbuds are listed as not recognised.
 - **Liberty 3 Pro and P40i vendor UUIDs** follow from the same scheme and are not seen anywhere: OpenSCQ30 looks
   only at the first part of the UUID and lets the user pick the model.
+- **Vendor UUIDs of the D series.** The last five hex digits of the vendor UUID name the model, and a D series code can
+  have `d` where the A series has `b`: the C50i (D1101) is `…d6832e7d1101` (PN-SC-1). The letter of
+  the product does not settle it: PairFree's `docs/soundcore/PROTOCOL.md` (`46e760b`, line 831) gives a D series
+  charging case, the D1204-Box, `…d6832e7b395d`. So a D series model is recognised only when a source gives its own UUID. The P31i (D1202), the R60i NC (D1202C) and the Sleep A30
+  (D1301) have none and are not recognised.
 - **Space A40 gaming mode** is set with `0x0187`, not the Liberty 4 NC's `0x1085`. `0x0187` is not on the list
   of sent ids.
 - **Touch controls.** The Space A40 and the Liberty 3 Pro have an "on" half-byte and an action for each

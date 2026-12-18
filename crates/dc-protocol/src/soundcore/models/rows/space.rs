@@ -4,7 +4,7 @@
 
 use super::{EQUALIZER, GESTURES, HEAD, SINGLE_DOUBLE_LONG, SOUND_MODES, flag};
 use crate::soundcore::models::{
-    Feature, Flag, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported,
+    Feature, Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported,
 };
 
 /// Space A40. The case level is not read: `OpenSCQ30` takes it as 0 to 10, and the captured state
@@ -13,6 +13,7 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::SpaceA40,
     name: "Space A40",
     upstream_name: "Soundcore Space A40",
+    series: Series::A,
     code: [0x39, 0x36],
     battery_max: 5,
     // not used while the layout has no case battery

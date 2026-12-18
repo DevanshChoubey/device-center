@@ -3,13 +3,16 @@
 //! The Liberty series.
 
 use super::{EQUALIZER, GESTURES, HEAD, SINGLE_DOUBLE_LONG, SOUND_MODES, flag};
-use crate::soundcore::models::{Flag, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING};
+use crate::soundcore::models::{
+    Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
+};
 
 /// Liberty 3 Pro. Its wearing detection has the command and meaning of `auto-play-pause`.
 pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::Liberty3Pro,
     name: "Liberty 3 Pro",
     upstream_name: "Soundcore Liberty 3 Pro",
+    series: Series::A,
     code: [0x39, 0x52],
     battery_max: 5,
     case_battery_max: 5,

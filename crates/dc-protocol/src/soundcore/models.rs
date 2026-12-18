@@ -15,13 +15,13 @@ mod rows;
 
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
-/// The first 14 bytes of every Soundcore vendor UUID, `0cf12d31-fac3-4553-bd80-d6832e7b`
-/// (`soundcoreConfig.js:11` `SoundcoreVendorUuidPrefix`).
+/// The first 14 bytes of the vendor UUID of a model of the A series,
+/// `0cf12d31-fac3-4553-bd80-d6832e7b` (`soundcoreConfig.js:11` `SoundcoreVendorUuidPrefix`).
 pub const VENDOR_UUID_PREFIX: [u8; 14] = [
     0x0c, 0xf1, 0x2d, 0x31, 0xfa, 0xc3, 0x45, 0x53, 0xbd, 0x80, 0xd6, 0x83, 0x2e, 0x7b,
 ];
 
-/// The vendor UUID of the model with this code: the prefix, then the two code bytes
+/// The vendor UUID of the A series model with this code: the prefix, then the two code bytes
 /// (`soundcoreConfig.js:13-15` `vendorUuidForModel`; upstream writes the code as four hex digits,
 /// so `[0x39, 0x47]` is `3947`).
 #[must_use]
@@ -36,13 +36,45 @@ pub fn vendor_uuid(code: [u8; 2]) -> Uuid128 {
     Uuid128(bytes)
 }
 
-/// Whether the UUID starts with the Soundcore vendor prefix, whatever model code follows.
+/// The byte of a vendor UUID whose last hex digit names the series.
+const SERIES_BYTE: usize = 13;
+/// The bits of that byte that every vendor UUID shares.
+const SHARED_BITS: u8 = 0xF0;
+
+/// Whether the UUID is a Soundcore vendor UUID, whatever model its last five hex digits name
+/// (`OpenSCQ30` `soundcore.rs:43-49`, b9d2bab).
 #[must_use]
 pub fn is_vendor_uuid(uuid: &Uuid128) -> bool {
     uuid.0
         .iter()
-        .zip(VENDOR_UUID_PREFIX.iter())
-        .all(|(a, b)| a == b)
+        .zip(VENDOR_UUID_PREFIX)
+        .enumerate()
+        .all(|(i, (a, b))| {
+            let shared = if i == SERIES_BYTE { SHARED_BITS } else { 0xFF };
+            a & shared == b & shared
+        })
+}
+
+/// The letter of a model code, which is the hex digit before the code in the vendor UUID.
+///
+/// A letter in the name of a product does not say which digit its UUID has: a row gets
+/// [`Series::D`] only when a source gives that UUID (`docs/soundcore-id-audit.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Series {
+    /// `A3947`: the UUID ends in `b3947`.
+    A,
+    /// `D1101`: the UUID ends in `d1101`.
+    D,
+}
+
+impl Series {
+    /// Byte 13 of the vendor UUID.
+    const fn uuid_byte(self) -> u8 {
+        match self {
+            Self::A => 0x7b,
+            Self::D => 0x7d,
+        }
+    }
 }
 
 /// The key of a row of [`SOUNDCORE_MODELS`]. It names a row and nothing else: every behaviour is
@@ -208,7 +240,9 @@ pub struct SoundcoreModel {
     pub name: &'static str,
     /// The full name upstream uses (`name`).
     pub upstream_name: &'static str,
-    /// The model code as two bytes (`modelCode`, `3947` is `[0x39, 0x47]`).
+    /// The letter of the model code.
+    pub series: Series,
+    /// The digits of the model code as two bytes (`modelCode`, `3947` is `[0x39, 0x47]`).
     pub code: [u8; 2],
     /// The highest bud battery level the device reports (`batteryMaxLevel`).
     pub battery_max: u8,
@@ -281,10 +315,14 @@ impl SoundcoreModel {
             .map(|u| u.reason)
     }
 
-    /// The model's vendor UUID (see [`vendor_uuid`]).
+    /// The model's vendor UUID: the prefix of its series, then the code (see [`vendor_uuid`]).
     #[must_use]
     pub fn vendor_uuid(&self) -> Uuid128 {
-        vendor_uuid(self.code)
+        let Uuid128(mut bytes) = vendor_uuid(self.code);
+        if let Some(byte) = bytes.get_mut(SERIES_BYTE) {
+            *byte = self.series.uuid_byte();
+        }
+        Uuid128(bytes)
     }
 }
 
@@ -373,6 +411,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 5] = [
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
         upstream_name: "Soundcore Liberty 4 NC",
+        series: Series::A,
         code: [0x39, 0x47],
         battery_max: 5,
         case_battery_max: 5,
@@ -392,6 +431,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 5] = [
         id: SoundcoreModelId::Liberty5Pro,
         name: "Liberty 5 Pro",
         upstream_name: "Soundcore Liberty 5 Pro",
+        series: Series::A,
         code: [0x39, 0x56],
         battery_max: 5,
         case_battery_max: 5,
@@ -560,6 +600,48 @@ mod tests {
             "0cf12d31-fac3-4553-bd80-d6832e7b9999"
         )));
         assert!(!is_vendor_uuid(&SPP_UUID));
+    }
+
+    // derived-private: PN-SC-1 (the last five hex digits name the model, `b3936` or `d1101`).
+    #[test]
+    fn a_d_series_vendor_uuid() {
+        let row = SoundcoreModel {
+            series: Series::D,
+            code: [0x11, 0x01],
+            ..SOUNDCORE_MODELS[0]
+        };
+        assert_eq!(
+            row.vendor_uuid(),
+            uuid("0cf12d31-fac3-4553-bd80-d6832e7d1101")
+        );
+        assert_eq!(
+            SOUNDCORE_MODELS[0].vendor_uuid(),
+            uuid("0cf12d31-fac3-4553-bd80-d6832e7b3947")
+        );
+    }
+
+    // derived-upstream: OpenSCQ30 soundcore.rs:43-49 (VENDOR_RFCOMM_UUID_MASK leaves the last five hex
+    // digits open), b9d2bab.
+    #[test]
+    fn the_last_five_digits_of_a_vendor_uuid_are_open() {
+        for (text, vendor) in [
+            ("0cf12d31-fac3-4553-bd80-d6832e7d1101", true),
+            ("0cf12d31-fac3-4553-bd80-d6832e7b3947", true),
+            ("0cf12d31-fac3-4553-bd80-d6832e8d1101", false),
+            ("0cf12d31-fac3-4553-bd80-d6832f7d1101", false),
+        ] {
+            assert_eq!(is_vendor_uuid(&uuid(text)), vendor, "{text}");
+        }
+    }
+
+    // Two rows with one UUID would make the second unreachable.
+    #[test]
+    fn no_two_rows_share_a_vendor_uuid() {
+        for (i, a) in SOUNDCORE_MODELS.iter().enumerate() {
+            for b in SOUNDCORE_MODELS.iter().skip(i + 1) {
+                assert_ne!(a.vendor_uuid(), b.vendor_uuid(), "{} {}", a.name, b.name);
+            }
+        }
     }
 
     // derived-upstream: soundcoreDevice.js:48-54 (isSoundcore needs SPP and a model UUID), c7d169b.
