@@ -69,7 +69,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Air5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Air5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads its settings and changes none, not in the app |
+| Earbuds | OPPO | Enco Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |

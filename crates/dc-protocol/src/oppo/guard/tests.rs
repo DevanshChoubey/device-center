@@ -1088,16 +1088,18 @@ fn set_gesture(function: u8) -> Request {
 // them. Typed out from docs/MODELS.md (derived-private: PN-OPPO-6, PN-OPPO-7, PN-OPPO-8,
 // PN-OPPO-9, PN-OPPO-73 to PN-OPPO-76, PN-OPPO-79 to PN-OPPO-86, PN-OPPO-88 to PN-OPPO-92,
 // PN-OPPO-94, PN-OPPO-125, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-132, PN-OPPO-134 to PN-OPPO-136,
-// PN-OPPO-138 to PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256).
+// PN-OPPO-138 to PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256). The OPPO Enco Buds is on the list since
+// its owner's newer line names gestures (PN-OPPO-425: "battery, low latency, gestures, find my
+// earbuds").
 #[test]
 fn gestures_are_changed_only_where_an_owner_names_them() {
-    let named: [u32; 41] = [
-        0x06_1012, 0x06_1014, 0x06_1410, 0x06_2010, 0x06_2012, 0x06_2412, 0x06_2414, 0x06_2812,
-        0x06_2C14, 0x06_3012, 0x06_3412, 0x06_3414, 0x06_3810, 0x06_3C12, 0x06_3C14, 0x06_4014,
-        0x06_4412, 0x06_4414, 0x06_4810, 0x06_4812, 0x06_4C12, 0x06_5014, 0x06_5452, 0x06_5852,
-        0x06_5854, 0x06_5C10, 0x06_5C12, 0x06_6010, 0x06_6452, 0x06_6812, 0x06_6814, 0x06_6C12,
-        0x06_7010, 0x06_7014, 0x06_7052, 0x06_7814, 0x06_8010, 0x06_A850, 0x06_C410, 0x06_D810,
-        0x06_E410,
+    let named: [u32; 42] = [
+        0x06_1012, 0x06_1014, 0x06_1410, 0x06_2010, 0x06_2012, 0x06_2410, 0x06_2412, 0x06_2414,
+        0x06_2812, 0x06_2C14, 0x06_3012, 0x06_3412, 0x06_3414, 0x06_3810, 0x06_3C12, 0x06_3C14,
+        0x06_4014, 0x06_4412, 0x06_4414, 0x06_4810, 0x06_4812, 0x06_4C12, 0x06_5014, 0x06_5452,
+        0x06_5852, 0x06_5854, 0x06_5C10, 0x06_5C12, 0x06_6010, 0x06_6452, 0x06_6812, 0x06_6814,
+        0x06_6C12, 0x06_7010, 0x06_7014, 0x06_7052, 0x06_7814, 0x06_8010, 0x06_A850, 0x06_C410,
+        0x06_D810, 0x06_E410,
     ];
     let mut writes = GESTURE_WRITES.to_vec();
     writes.sort_unstable();
@@ -1385,8 +1387,9 @@ fn dual_connection_needs_switch_changes_in_the_bitmap() {
 /// Pro, Free2, Free3, X4, X PN-OPPO-89 to PN-OPPO-94; realme Buds Air 3S PN-OPPO-125, Air 5
 /// PN-OPPO-126, Air6, Air6 Pro PN-OPPO-128, PN-OPPO-129, Clip PN-OPPO-131, T200 PN-OPPO-135, T300,
 /// T310 PN-OPPO-138, PN-OPPO-139, T500 Pro PN-OPPO-141, Air 7 PN-OPPO-252, Air 7 Pro (the Air 7's
-/// list, PN-OPPO-253), Air 8 PN-OPPO-254). Not the Enco Buds (its owner says it plays no sound,
-/// PN-OPPO-87), the T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or the T200x
+/// list, PN-OPPO-253), Air 8 PN-OPPO-254). Not the Enco Buds (its older line says it plays no
+/// sound, PN-OPPO-87; the newer names find my earbuds, PN-OPPO-425, and it is left out on purpose),
+/// the T200 Lite ("every feature except find my earbuds", PN-OPPO-137) or the T200x
 /// (not named; the private notes say both play no tone, PN-OPPO-420), nor the Buds 4 (names no
 /// feature, PN-OPPO-257).
 const FIND_NAMED: [u32; 37] = [

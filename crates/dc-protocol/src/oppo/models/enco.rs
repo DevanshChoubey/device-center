@@ -15,7 +15,10 @@ use super::Feature::{
 };
 use super::added::NOISE_FLAT;
 use super::oneplus::NOISE_LIGHT_DEEP;
-use super::{NOISE_NORD4, NoiseReport, OppoEqPreset, OppoModel, SessionRules};
+use super::{
+    AncLevel, NOISE_NORD4, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset, OppoModel,
+    SessionRules,
+};
 
 /// Clear Vocals at 2 and no preset of ours besides (Enco Air2 Pro, Air3i, Buds2, Free2;
 /// PN-OPPO-59, PN-OPPO-60, PN-OPPO-65, PN-OPPO-68).
@@ -27,6 +30,36 @@ const PRESETS_BUDS2_PRO: [(OppoEqPreset, u8); 2] =
 
 /// Clear Vocals (mode 32) at 1 (Enco Buds3 Pro; PN-OPPO-67).
 const PRESETS_BUDS3_PRO: [(OppoEqPreset, u8); 1] = [(OppoEqPreset::Vocal, 0x01)];
+
+/// Enco Air5 (`06D810`, firmware `116.116.101`): the Buds 4 style tree, and the buds report each mode
+/// with the byte they were set with: Off `01`, Transparency `04`, Deep `10`, Medium `20`, Light `40`,
+/// Smart `80`, one byte each (derived-private: PN-OPPO-426, owner-tested; PN-OPPO-62 for the tree).
+/// Off does not come back as `08`, nor Transparency as `00 01`, as on the Buds 4 (PN-OPPO-28).
+const NOISE_AIR5: [NoiseBytes; 6] = [
+    NoiseBytes {
+        mode: NoiseMode::Off,
+        set: &[0x01],
+        event: &[0x01],
+    },
+    NoiseBytes {
+        mode: NoiseMode::Transparency,
+        set: &[0x04],
+        event: &[0x04],
+    },
+    air5_level(AncLevel::Auto, &[0x80]),
+    air5_level(AncLevel::Low, &[0x40]),
+    air5_level(AncLevel::Mid, &[0x20]),
+    air5_level(AncLevel::High, &[0x10]),
+];
+
+/// A noise cancelling level of the Air5 whose set byte and report byte are the same.
+const fn air5_level(level: AncLevel, bit: &'static [u8]) -> NoiseBytes {
+    NoiseBytes {
+        mode: NoiseMode::NoiseCancelling { level: Some(level) },
+        set: bit,
+        event: bit,
+    }
+}
 
 /// The models, in the order of the source's confirmed list (PN-OPPO-82 to PN-OPPO-94). Switches in
 /// each entry's `statusQuery` order, only the ids we handle; game mode `06` is left out where the
@@ -77,13 +110,14 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         bass_level: false,
         session: SessionRules::Lockstep,
     },
-    // PN-OPPO-62; owner line PN-OPPO-85.
+    // PN-OPPO-62; owner line PN-OPPO-85; noise bytes PN-OPPO-426. Its `28` and `37` switches read and
+    // write (PN-OPPO-427), but this app has no setting for either: not added.
     OppoModel {
         product_id: 0x06_D810,
         name: "Enco Air5",
         brand: Brand::Oppo,
         left_right_case: true,
-        noise: &NOISE_NORD4,
+        noise: &NOISE_AIR5,
         noise_report: NoiseReport::Value,
         eq_presets: &[],
         features: &[InEarDetection, DualConnection, SpatialAudio],

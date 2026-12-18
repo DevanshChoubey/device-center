@@ -337,7 +337,7 @@ no gesture is written.
 
 ### Who may change them
 
-A gesture is changed only on a confirmed model whose owner names gestures (`guard::GESTURE_WRITES`, 41 models), and
+A gesture is changed only on a confirmed model whose owner names gestures (`guard::GESTURE_WRITES`, 42 models), and
 only where the bitmap read on the link sets bit 3 (`NO_GESTURE_SET`, else `CAPS_NOT_READ`). Every other model only
 reads them:
 
@@ -347,7 +347,7 @@ reads them:
 | OnePlus Buds 4 `065414` | Its line says every feature was tested and names none (PN-OPPO-257); a line that names no feature opens no write, as for the T200 Lite (PN-OPPO-137) |
 | realme Buds T200 Lite `065052` | Its line names no feature (PN-OPPO-137); its hold is the both-buds one |
 | OPPO Enco X4 `06EC10` | Its owner says gestures do not work yet (PN-OPPO-93) |
-| Other confirmed rows | Their lines do not name gestures (`GESTURES_NOT_NAMED`): OnePlus Buds Ace, Buds Pro 2, Bullets Wireless Z2 ANC and Z3, OPPO Enco Buds, realme Buds Air 3 Neo, Air 5 Pro, T100, Wireless 3 |
+| Other confirmed rows | Their lines do not name gestures (`GESTURES_NOT_NAMED`): OnePlus Buds Ace, Buds Pro 2, Bullets Wireless Z2 ANC and Z3, realme Buds Air 3 Neo, Air 5 Pro, T100, Wireless 3 |
 | realme Buds Wireless 5 ANC `051412` | One button: not ported |
 
 ## Custom equalizer
@@ -460,8 +460,8 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   Air 5, Air6, Air6 Pro, Clip, T200, T300, T310, T500 Pro, Air 7, Air 7 Pro (the Air 7's list, PN-OPPO-253), Air 8
   (PN-OPPO-6 to PN-OPPO-10, PN-OPPO-73 to PN-OPPO-77, PN-OPPO-79 to PN-OPPO-82, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-89
   to PN-OPPO-94, PN-OPPO-125, PN-OPPO-126, PN-OPPO-128, PN-OPPO-129, PN-OPPO-131, PN-OPPO-135, PN-OPPO-138,
-  PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256). Not the Enco Buds (its owner says it plays no sound,
-  PN-OPPO-87), the T200 Lite ("every feature except find my earbuds", PN-OPPO-137), the T200x (not named; the private
+  PN-OPPO-139, PN-OPPO-141, PN-OPPO-252 to PN-OPPO-256). Not the Enco Buds (its older line says it plays no sound,
+  PN-OPPO-87; the newer line names find my earbuds, PN-OPPO-425, and it is left out on purpose), the T200 Lite ("every feature except find my earbuds", PN-OPPO-137), the T200x (not named; the private
   notes say both play no tone, PN-OPPO-420), the Buds 4 (names no feature, PN-OPPO-257), nor any other confirmed row:
   "no owner confirmation names find my earbuds". Unconfirmed rows only read.
 - **The link.** Sent only where the link's bitmap has bit 5 (section "Command bitmap"): with no bitmap, "the earbuds'
@@ -660,9 +660,9 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 | Enco Air2 Pro | `063810` | PN-OPPO-59, owner line PN-OPPO-82 | noise control, `04` | equalizer, `06` |
 | Enco Air3i | `067010` | PN-OPPO-60, owner line PN-OPPO-83 | none | equalizer, `06`, `1B` |
 | Enco Air3 Pro | `065C10` | PN-OPPO-61, owner line PN-OPPO-84 | noise control, `04` | `06`, `11`, `18`, `1B` |
-| Enco Air5 | `06D810` | PN-OPPO-62, owner line PN-OPPO-85 | noise control, `04` | `11`, `1B` |
+| Enco Air5 | `06D810` | PN-OPPO-62, owner line PN-OPPO-85, report bytes PN-OPPO-426 | noise control, `04` | `11`, `1B` |
 | Enco Air5 Pro | `06C410` | PN-OPPO-63, owner line PN-OPPO-86 | noise control | `04`, `11`, `18`, `1B`, `1D` |
-| Enco Buds | `062410` | PN-OPPO-64, owner line PN-OPPO-87 | (none) | (none); battery only |
+| Enco Buds | `062410` | PN-OPPO-64, owner line PN-OPPO-87, newer owner line PN-OPPO-425 | gestures (see "Enco Buds and Enco Air5, newer owner reports") | (none) |
 | Enco Buds2 | `064810` | PN-OPPO-65, owner line PN-OPPO-88 | (none) | equalizer, `06` |
 | Enco Buds2 Pro | `068010` | PN-OPPO-66, owner line PN-OPPO-89 | equalizer | `06` |
 | Enco Buds3 Pro | `06A850` | PN-OPPO-67, owner line PN-OPPO-90 | (none) | equalizer, `11` |
@@ -672,7 +672,8 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 | Enco X | `061410` | PN-OPPO-71, owner line PN-OPPO-94 | noise control, `04` | `18` |
 
 - **Noise control.** The Air3 Pro, Air5, Air5 Pro, Free3 and X4 have the Nord Buds 4 tree; the X4's Adaptive is left
-  out as on the Buds Pro 4. The Air2 Pro and Free2 have the Nord Buds 3's flat tree plus transparency with voice
+  out as on the Buds Pro 4. The Air5 reports each mode with the byte it was set with, not the Buds 4's report bytes
+  (PN-OPPO-426; see the last section). The Air2 Pro and Free2 have the Nord Buds 3's flat tree plus transparency with voice
   (mode 6, slot 3), which has no mode of ours and is left out (PN-OPPO-97): a report of that bit reads as an invalid
   value; the source app does not offer it either. The Enco X has the Buds Z2's flat tree of levels. The others have
   no noise control. The tree shapes are the maker's data; that a flat tree reports its mode's own bit rests on that
@@ -1052,3 +1053,27 @@ Not taken from that session, and why:
 | `041E` | the sources disagree about what it changes |
 | `042C` | records sound |
 | `0F00` to `0FFF` | vendor debug commands |
+
+## Enco Buds and Enco Air5, newer owner reports
+
+Read 2026-12-18 from the private clone's newer tag (PN-OPPO-425 to PN-OPPO-430).
+
+- **Enco Buds `062410`.** Its owner's newer line names battery, low latency, gestures and find my earbuds (PN-OPPO-425;
+  the older line named battery only, PN-OPPO-87). Gestures: the model is on `GESTURE_WRITES`, so a gesture is changed
+  on a link whose bitmap lists bit 3; its table (`1:516 2:612 3:8705 4:536 12`, PN-OPPO-276) was already read. Low
+  latency: **left out**. The only source for the push layout of this product id says the state is in byte 3
+  (PN-OPPO-102, the newer tag keeps it); the push decoder reads byte 1, and a push would show a wrong value, with no
+  second source to decode it by. The row keeps reading "not ported yet"; `gameConfirm` `read` (PN-OPPO-64) would
+  confirm a write by reading it back, which does not help while the push is shown. Find my earbuds: **left out** (not
+  supported on this model by this app); `FIND_WRITES` is unchanged.
+- **Enco Air5 `06D810`, noise control.** The owner tested firmware `116.116.101` (PN-OPPO-426): SET and the `0x0204 03
+  01 01` push use the same one-byte mask, Off `01`, Transparency `04`, Deep `10`, Medium `20`, Light `40`, Smart `80`.
+  The row used the Buds 4 report bytes (Off `08`, Transparency `00 01`), which these buds do not send: an Off or
+  Transparency push read as an invalid value. The row now has its own table (`NOISE_AIR5`): set and report bytes are the
+  same. After Smart the buds also push `03 04 01 <mask>`, the strength Smart chose: skipped, as on the Air 7. The
+  tree children of the Buds 4 style tree (Off slot 3, Transparency slot 8, PN-OPPO-62) predict the other bytes; the
+  owner's test is an observation and wins, and it is the only one: no report of the old bytes on these buds is known.
+- **Enco Air5, `28` and `37`.** The owner tested the game mode main switch `28` and Swift Pair `37` (PN-OPPO-427): each
+  `0x0403 <id> <00|01>` is acknowledged `00`, the buds push `0x0503 01 <id> <value>`, and `0x010D 01 <id>` reads the
+  written value back. This app has no setting for either id (the row's `features` never list them), so nothing is
+  added: the replies' pairs for `28` and `37` are skipped as ids this app does not handle.
