@@ -367,18 +367,19 @@ async fn the_live_noise_cancelling_push_is_the_mode() {
 
 // ---- writes with read-back -----------------------------------------------------------------
 
-// Buds: ambient sound is set with 0x80 and the acknowledgement of that id and value confirms it.
-// The mode is first delivered by a push, so the write has a value to build on whatever the first
-// status said of it.
+// Buds: ambient sound is set with 0x80. No source says what its acknowledgement holds, so an
+// acknowledgement alone confirms nothing, so none is scripted; the 0x81 update does. The mode is
+// first delivered by a push, so the write has a value to build on whatever the first status said
+// of it.
 #[tokio::test(start_paused = true)]
-async fn the_first_buds_ambient_write_is_confirmed_by_its_acknowledgement() {
+async fn the_first_buds_ambient_write_is_confirmed_by_the_update_not_the_acknowledgement() {
     let model = model_of(GalaxyModelId::Buds);
     let tail = format!(
         "500 in {}\n1000 out {}\n1000 out {}\n1100 in {}\n",
         wire(model, 0x81, &[0]),
         wire(model, 0x80, &[1]),
         wire(model, 0x61, &[]),
-        wire(model, 0x42, &[0x80, 1]),
+        wire(model, 0x81, &[1]),
     );
     let mut h = session(GalaxyModelId::Buds, BUDS, &tail).await;
     h.until("the ambient push", |s| {

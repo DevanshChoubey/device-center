@@ -13,8 +13,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   `dcx` takes the one mode the model has), and the settings each model's status carries. A reading
   the model does not have says so, and a change counts only when the earbuds confirm it. The
   equalizer is read only; find, low latency and the touch lock of the pinch models are not
-  supported. The app shows the models' pages as it does for the Buds Pro's data, with a note that
-  settings are in `dcx`. Not checked on a real device.
+  supported. Where the sources disagree about a setting on a model, the change is refused and nothing
+  is sent. The app shows these models' pages from the same readings. Not checked on a real device.
 
 ## 0.1.16
 

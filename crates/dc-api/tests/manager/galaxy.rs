@@ -152,8 +152,7 @@ async fn galaxy_sony_fields_are_unsupported() {
 }
 
 // Rewritten from `unported_layout_is_unsupported_and_opens_no_link`: every layout is decoded now,
-// so the Buds Live has a session like the Pro. It is read and set by the CLI (the app has no screens
-// for its settings), its readings say they are not read yet rather than "not ported yet", and the
+// so the Buds Live has a session like the Pro. It is read and set by the CLI (its snapshot says `CliOnly`), its readings say they are not read yet rather than "not ported yet", and the
 // manager opens its link. Only what the Live lacks is `Unsupported`.
 #[tokio::test(start_paused = true)]
 async fn the_live_has_a_session_and_opens_a_link() {
