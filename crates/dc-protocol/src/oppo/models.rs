@@ -236,9 +236,11 @@ pub enum SessionRules {
     /// The paced session of the Nord rows (owner ruling 2026-12-17; derived-private:
     /// PN-OPPO-404 to PN-OPPO-408): 300 ms before the first frame and 200 ms between the init's
     /// frames, without waiting for replies; the event codes and the command bitmap decide what is
-    /// subscribed and read; the reads go out in one batch when the bitmap lists it; the switch
-    /// read uses sequence number `00` and the init's battery read `F0`; the battery is read again
-    /// every 5 minutes; a link with no byte from the earbuds for 8 s after it opens is ended.
+    /// subscribed and read; the reads go out in one batch when the bitmap lists it, but the gesture
+    /// table, the custom equalizer list, the dual connection list and the hearing profile, which
+    /// follow one at a time; the switch read uses sequence number `00` and the init's battery read
+    /// `F0`; the battery is read again every 5 minutes; a link with no byte from the earbuds for 8 s
+    /// after it opens is ended.
     Paced,
 }
 
