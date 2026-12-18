@@ -11,6 +11,7 @@ use super::super::messages::{
 use super::super::models::{
     Feature, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel, SoundcoreModelId, match_soundcore,
 };
+use super::earbuds::captured_models;
 use super::{CAPTURE as LIBERTY, frames_of};
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 use crate::soundcore::frame::Frame;
@@ -213,7 +214,13 @@ fn a_state_of_another_length_is_not_read() {
 // The flags come from the row, so a flag whose command is listed for another model is covered.
 #[test]
 fn only_the_state_is_asked_for() {
-    for (model, _) in new_models() {
+    let models: Vec<_> = new_models()
+        .into_iter()
+        .map(|(model, _)| model)
+        .chain(captured_models())
+        .collect();
+    assert_eq!(models.len(), 9);
+    for model in models {
         for s in SENT_IDS {
             let allowed = check_model(model, s.id).is_ok();
             assert_eq!(allowed, s.id == 0x0101, "{} {:#06x}", model.name, s.id);

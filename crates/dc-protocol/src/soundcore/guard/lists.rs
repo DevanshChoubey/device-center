@@ -1,7 +1,7 @@
 // derived-upstream (the BudsLink names): soundcoreConfig.js `Cmd` :21-32, `CmdDual` :34-40 and `flags` in
 // deviceConfigs/Liberty-4-NC.js, commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. The second sources and the
 // denylist are derived-doc: the command table of the vendor's app 3.3.0 as published by PairFree, read 2026-12-05
-// (facts only). The entries of the Space A40, P40i and Liberty 3 Pro in MODEL_SENDS are from OpenSCQ30, commit
+// (facts only). The entries in MODEL_SENDS that name a capture (all but the Liberty 4 NC's) are from OpenSCQ30, commit
 // b9d2bab0ce94dfd4cfe24ecded80b8c50150f817, read 2026-12-18 (facts only). See docs/soundcore-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
@@ -190,6 +190,48 @@ pub const MODEL_SENDS: &[ModelSends] = &[
         sends: Sends::Only(&[state_request(
             "OpenSCQ30 a3952.rs:36 and common/device.rs:73 (RequestState), b9d2bab",
             "crates/dc-protocol/src/soundcore/captures/a3952_04.96.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::AeroClip,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3388.rs:34 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3388_01.49.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty2Pro,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3909.rs:32 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3909_01.28.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty4,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3953.rs:91 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3953_03.23.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty5,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3957.rs:27 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3957_03.90.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::P30i,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3959.rs:27 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3959_01.64.txt",
+        )]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::SportX20,
+        sends: Sends::Only(&[state_request(
+            "OpenSCQ30 a3968.rs:34 (RequestState), b9d2bab",
+            "crates/dc-protocol/src/soundcore/captures/a3968_01.65.txt",
         )]),
     },
 ];

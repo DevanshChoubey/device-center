@@ -1,13 +1,14 @@
 # Soundcore command id audit
 
 Every command the Soundcore port sends, checked against a second source: the id, and the bytes after
-it. Written 2026-12-05; the Space A40, Liberty 3 Pro and P40i added 2026-12-18. The lists are in `crates/dc-protocol/src/soundcore/guard/lists.rs` (`SENT_IDS`,
+it. Written 2026-12-05; the other earbuds added 2026-12-18. The lists are in `crates/dc-protocol/src/soundcore/guard/lists.rs` (`SENT_IDS`,
 `MODEL_SENDS`, `NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
 checks it.
 
-**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. The Space A40, the
-Liberty 3 Pro and the P40i are read only: they are sent the state request (`0x0101`) and nothing else.
-The Liberty 5 Pro is recognised and sent nothing. Touch lock (`0x0486`) and one equalizer preset (Rock) are shown but
+**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. Nine models are read only: the Space
+A40, Liberty 3 Pro, P40i, AeroClip, Liberty 2 Pro, Liberty 4, Liberty 5, P30i / R50i NC and Sport X20 are sent the state
+request (`0x0101`) and nothing else. 15 more model codes have no published recording: they are recognised and sent
+nothing, and so is the Liberty 5 Pro. Touch lock (`0x0486`) and one equalizer preset (Rock) are shown but
 not set. The low battery prompt is off on firmware that does not have it. 16 ids or ranges are never sent, and any id that is on
 no list is refused. No device of ours has answered any of this: the owner has no Soundcore hardware.
 
@@ -29,7 +30,8 @@ others were read on 2026-12-05. Only names, values and captured frames were take
 | A published log of a Liberty 4 NC, firmware 08.61, Linux, 2026-10-13 ([file](https://github.com/user-attachments/files/33368475/runtime-soundcore-liberty4nc-raw.log), from [BudsLink pull request 130](https://github.com/maniacx/BudsLink/pull/130)) | | | A real device's answers. BudsLink sent the commands, so it shows what the earbuds accept, not what else they might |
 | Gadgetbridge (Codeberg) `SoundcoreProtocolImplV1.java`, `SoundcoreLiberty4NCProtocol.java` | `87c7c32` | AGPL-3.0 | Appears so |
 | OpenSCQ30 `lib/src/devices/soundcore/a3947*` | `c395747` | GPL-3.0 | **No** for the equalizer: BudsLink's is ported from it. Used only to find contradictions |
-| OpenSCQ30 `lib/src/devices/soundcore/a3936*`, `a3952*`, `a3955*` | `b9d2bab` | GPL-3.0 | Not from BudsLink, which does not have these models. Read 2026-12-18 |
+| OpenSCQ30 `lib/src/devices/soundcore/`, every file of another earbud | `b9d2bab` | GPL-3.0 | Not from BudsLink, which does not have these models. Read 2026-12-18 |
+| PairFree `data/soundcore/reports/A3388_02.49.txt` and `A3959_01.65.txt`, `SoundcoreA3953Test.kt`, `docs/soundcore/PROTOCOL.md` | `46e760b` | GPL-3.0 | The two reports and the A3953 layout, yes: users' recordings, and the vendor's parser. Its other layouts come from OpenSCQ30. Used to look for contradictions. Read 2026-12-18 |
 | `derived-private: PN-SC-1` to `PN-SC-6` | | | **No** for the byte layouts: it takes them from OpenSCQ30. Used to look for contradictions |
 | chaika1h/DeskHub, gauss256/soundcore-easychat-pause | `27befc9`, `7bab934` | AGPL-3.0, none stated | Used only for the Liberty 5 Pro |
 
@@ -182,6 +184,11 @@ the equalizer or touch controls yet. The low battery prompt is never shown: no s
 - **Liberty 2 Pro firmware.** It is in the reply to `0x0105`, which is not on the list of sent ids. The app says so. The
   equalizer preset in the state does not follow the earbuds, OpenSCQ30's changelog says.
 
+**Sent to these models:** `0x0101` only, for the reasons given for the first three. OpenSCQ30 sends it to each of them,
+and the capture is the answer; PairFree's reports show the AeroClip and the P30i answering it too. These captures are
+packet bodies, so no frame with the command id was seen for the other four. No write has a recording, so every setting
+is refused.
+
 ### Recognised, sent nothing
 
 OpenSCQ30 has these models, but no packet in its tests is marked as a recording of one. A packet its own code builds is
@@ -243,6 +250,10 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
 
 ## Not settled
 
+- The vendor UUIDs of the models added on 2026-12-18 follow from the scheme. Only the Space A40's, the C50i's (PN-SC-1) and
+  the AeroClip's (PairFree's report) were seen written out. A wrong one means that the earbuds are not recognised.
+- What full is on the Liberty 4: a state with a battery that is not full would show it.
+- A recording of any model under "Recognised, sent nothing" turns its row into a layout.
 - Whether the earbuds answer a second `01 01` on one link, which confirms a write. In the log every one
   follows a new connection. If they do not, writes show `Not confirmed` (`docs/devices.md`, step 1).
 - An earbud that is not connected, on the Liberty 4 NC and the Liberty 5 Pro layout. Their rows do not read the two

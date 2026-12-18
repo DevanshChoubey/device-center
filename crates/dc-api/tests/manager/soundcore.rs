@@ -325,21 +325,29 @@ async fn soundcore_session_reads_then_goes_stale_and_recovers() {
     assert!(matches!(r.ambient, Reading::Value { freshness, .. } if freshness == stale));
 }
 
-// derived-upstream: the model codes of OpenSCQ30 (a3936.rs, a3952.rs, a3955.rs), b9d2bab. These models
+// derived-upstream: the model codes of OpenSCQ30 (its README), b9d2bab. These models
 // are read only, and say so (our rule A1).
 #[tokio::test(start_paused = true)]
 async fn read_only_models_are_recognised_by_uuid() {
-    for (code, model) in [
-        ([0x39, 0x36], "Space A40"),
-        ([0x39, 0x52], "Liberty 3 Pro"),
-        ([0x39, 0x55], "P40i"),
+    let both = &[Part::Left, Part::Right][..];
+    let with_case = &[Part::Left, Part::Right, Part::Case][..];
+    for (code, model, parts) in [
+        ([0x39, 0x36], "Space A40", with_case),
+        ([0x39, 0x52], "Liberty 3 Pro", with_case),
+        ([0x39, 0x55], "P40i", with_case),
+        ([0x33, 0x88], "AeroClip", with_case),
+        ([0x39, 0x09], "Liberty 2 Pro", both),
+        ([0x39, 0x53], "Liberty 4", with_case),
+        ([0x39, 0x57], "Liberty 5", with_case),
+        ([0x39, 0x59], "P30i / R50i NC", both),
+        ([0x39, 0x68], "Sport X20", with_case),
     ] {
         let mut h = start(transport(soundcore_device(code)));
         let s = h.first("listing", |_| true).await;
         assert_eq!(s.model, Some(model));
         assert_eq!(s.brand, Some(Brand::Soundcore));
-        assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
-        assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+        assert_eq!(s.settings, SettingsSupport::ReadingsOnly, "{model}");
+        assert_eq!(s.parts, parts, "{model}");
         assert!(s.battery.iter().all(|b| b.reading.value().is_none()));
     }
 }

@@ -126,6 +126,13 @@ fn unsupported<T>(reading: &Reading<T>) -> Option<&str> {
     }
 }
 
+/// Whether the state has been read at this time: the firmware, or the right earbud's battery for a model
+/// that does not give its firmware there.
+fn read_at(s: &DeviceSnapshot, at: Freshness) -> bool {
+    matches!(&s.firmware, Reading::Value { freshness, .. } if *freshness == at)
+        || matches!(part_battery(s, Part::Right), Some(Reading::Value { freshness, .. }) if *freshness == at)
+}
+
 /// A session with a model that is read only: the state is asked for once and shown, a setting is
 /// refused before anything is sent, a refresh asks for the state alone, and 10 quiet minutes ask for
 /// nothing and end in no verdict. An extra frame would be a mismatch.
@@ -136,7 +143,7 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
          5000 out {OUT_STATE}\n5040 in {state}\n"
     );
     let mut h = start_model(model, &text, None).await;
-    let s = h.until("the state", |s| s.firmware.value().is_some()).await;
+    let s = h.until("the state", |s| read_at(s, snapshot_at(140))).await;
     for setting in [
         SoundcoreSetting::Flag(Flag::TouchTone, true),
         SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off),
@@ -157,9 +164,7 @@ async fn read_only_session(model: &'static SoundcoreModel, capture: &str) -> Dev
     h.at(5000).await;
     h.refresh().await;
     let again = h
-        .until("the refreshed state", |s| {
-            matches!(&s.firmware, Reading::Value { freshness, .. } if *freshness == snapshot_at(5040))
-        })
+        .until("the refreshed state", |s| read_at(s, snapshot_at(5040)))
         .await;
     let (before, after) = (s.soundcore.as_ref().unwrap(), again.soundcore.unwrap());
     assert_eq!(before.hosts, after.hosts);
@@ -535,7 +540,10 @@ const LIBERTY_2_PRO: &str =
 fn a_state_without_a_firmware_version_says_where_it_is() {
     let model = row([0x39, 0x09]);
     let mut s = applied_body(model, capture_body(LIBERTY_2_PRO));
-    assert!(unsupported(&s.firmware).is_some());
+    assert_eq!(
+        unsupported(&s.firmware),
+        Some("this model gives its firmware version in a reply that this app does not ask for")
+    );
     assert_eq!(s.parts, [Part::Left, Part::Right]);
     assert_eq!(
         part_battery(&s, Part::Left),
@@ -555,4 +563,38 @@ fn a_state_without_a_firmware_version_says_where_it_is() {
         part_battery(&s, Part::Right).and_then(unsupported),
         Some("this firmware's status layout is not ported (40 bytes, expected 36)")
     );
+}
+
+// observed, second hand: the captures named here, from dc-protocol. Each model is asked for its state and
+// nothing else, shows it, and refuses every setting (rules H1 and H3). The levels are those of the tests above
+// and of OpenSCQ30's for the same packets (a3959.rs:167-168, a3968.rs:163-179), b9d2bab.
+#[tokio::test(start_paused = true)]
+async fn every_other_model_with_a_capture_is_read_and_not_written() {
+    const P30I: &str =
+        include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.64.txt");
+    const SPORT_X20: &str =
+        include_str!("../../../../../dc-protocol/src/soundcore/captures/a3968_01.65.txt");
+    for (code, capture, levels) in [
+        ([0x33, 0x88], AEROCLIP, vec![Some(100), Some(100), Some(60)]),
+        ([0x39, 0x09], LIBERTY_2_PRO, vec![None, Some(100)]),
+        ([0x39, 0x53], LIBERTY_4, vec![None, None, None]),
+        ([0x39, 0x57], LIBERTY_5, vec![Some(90), Some(90), Some(30)]),
+        ([0x39, 0x59], P30I, vec![Some(50), Some(60)]),
+        (
+            [0x39, 0x68],
+            SPORT_X20,
+            vec![Some(100), Some(100), Some(40)],
+        ),
+    ] {
+        let model = row(code);
+        let s = read_only_session(model, capture).await;
+        let read: Vec<_> = s.battery.iter().map(|p| level(Some(&p.reading))).collect();
+        assert_eq!(read, levels, "{}", model.name);
+        let r = s.soundcore.as_ref().unwrap();
+        assert!(unsupported(&r.hosts).is_some(), "{}", model.name);
+        for flag in &r.flags {
+            let shown = flag.reading.value().is_some();
+            assert_eq!(shown, flag.flag != Flag::LowBatteryPrompt, "{}", model.name);
+        }
+    }
 }

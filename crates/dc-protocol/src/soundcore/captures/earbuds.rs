@@ -67,6 +67,15 @@ const CAPTURED: &[Captured] = &[
     },
 ];
 
+/// Every model here with a capture: the wire guard lists the state request for each, and nothing else.
+pub(super) fn captured_models() -> impl Iterator<Item = &'static SoundcoreModel> {
+    CAPTURED
+        .iter()
+        .map(|c| c.suffix)
+        .chain([0xb_3909])
+        .map(earbuds)
+}
+
 // derived-upstream: the model codes and names of OpenSCQ30's README and lib/i18n/en/openscq30-lib.ftl,
 // b9d2bab; derived-private: PN-SC-1 (the last five hex digits are the model).
 #[test]
