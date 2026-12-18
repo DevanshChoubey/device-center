@@ -136,6 +136,9 @@ fn read_at(s: &DeviceSnapshot, at: Freshness) -> bool {
         || matches!(part_battery(s, Part::Right), Some(Reading::Value { freshness, .. }) if *freshness == at)
 }
 
+/// Why a part of noise control is shown and not changed.
+const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so this app only shows it";
+
 /// What each model answers to the three settings [`read_session`] tries, written out here. `None` is a setting it takes, which
 /// `recorded.rs` writes and confirms.
 fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiError> {
@@ -158,7 +161,8 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Q20i", _, true) => {
             "this firmware does not report this setting, so a change could not be confirmed"
         }
-        ("Space A40" | "P30i / R50i NC" | "Q20i", _, _) => return None,
+        ("Space A40" | "Q20i", false, false) => ONE_SOURCE,
+        ("Space A40" | "P30i / R50i NC", _, _) => return None,
         _ => {
             "this app only reads this model: it has no command to change its settings that two \
              independent sources confirm"

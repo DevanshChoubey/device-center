@@ -17,15 +17,15 @@
 use thiserror::Error;
 
 use super::eq::{EqChange, EqPreset};
-use super::messages::{Request, SoundcoreAutoPowerOff};
+use super::messages::{ModeField, Request, SoundcoreAutoPowerOff};
 use super::models::{Flag, SoundcoreModel, SoundcoreModelId};
 use crate::wire::Source;
 
 mod lists;
 
 pub use lists::{
-    MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_POWER_OFF, OFF_PRESETS, OTHER_SENT_IDS,
-    SENT_IDS,
+    MODE_FIELDS, MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_POWER_OFF, OFF_PRESETS,
+    OTHER_SENT_IDS, SENT_IDS,
 };
 
 /// One command id we deliberately send.
@@ -76,6 +76,27 @@ pub struct ModelSend {
     /// The command id; it must be on [`SENT_IDS`] or [`OTHER_SENT_IDS`] too.
     pub id: u16,
     /// Where the first source sends it to this model.
+    pub first: &'static str,
+    /// The second source, for this model.
+    pub second: Source,
+}
+
+/// The parts of noise control that a model listed by its commands (`Sends::Only`) may have changed. The command `06 81` carries the whole
+/// block, so being listed for it is not enough: each field needs its own two sources for the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeFields {
+    /// The model.
+    pub model: SoundcoreModelId,
+    /// The fields. A field that is not here is shown and not changed.
+    pub fields: &'static [FieldSend],
+}
+
+/// One field of the sound modes block that a model may have changed, with the two sources that give its place and meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldSend {
+    /// The field.
+    pub field: ModeField,
+    /// Where the first source has it for this model.
     pub first: &'static str,
     /// The second source, for this model.
     pub second: Source,
@@ -259,6 +280,32 @@ pub fn flag_off(flag: Flag) -> Option<&'static str> {
     OFF_FLAGS.iter().find(|o| o.flag == flag).map(|o| o.reason)
 }
 
+/// The command that sets the sound modes block.
+const SET_SOUND_MODES: u16 = 0x0681;
+
+/// Why a part of noise control is shown and not changed.
+const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so \
+                          this app only shows it";
+
+/// Why this part of noise control is not changed on `model`, if it is not ([`MODE_FIELDS`]). Fails closed for a model that has the command.
+/// `None` for a part the model does not have and for a model that is not sent `06 81` at all: those have their own refusals.
+#[must_use]
+pub fn mode_field_off(model: &SoundcoreModel, field: ModeField) -> Option<&'static str> {
+    let has = model
+        .layout
+        .sound_modes
+        .is_some_and(|(_, format)| format.has(field));
+    let two_sources = match sends(model) {
+        Some(Sends::EveryListedId) => true,
+        Some(Sends::Only(_)) | None => MODE_FIELDS
+            .iter()
+            .filter(|m| m.model == model.id)
+            .any(|m| m.fields.iter().any(|f| f.field == field)),
+    };
+    let sent = check_model(model, SET_SOUND_MODES).is_ok();
+    (has && sent && !two_sources).then_some(ONE_SOURCE)
+}
+
 /// Checks a request for the connected model: that the model, an equalizer preset or an on/off
 /// setting is not turned off. The command id is checked by [`check`].
 ///
@@ -271,6 +318,10 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
             .iter()
             .find(|o| o.preset == *preset && !o.recorded_for.contains(&model.id))
             .map(|o| o.reason),
+        Request::SetSoundModes(block) => block
+            .changed()
+            .into_iter()
+            .find_map(|field| mode_field_off(model, field)),
         Request::SetFlag(flag, _) => flag_off(*flag),
         Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off) => OFF_POWER_OFF
             .iter()
@@ -279,7 +330,6 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
         Request::GetState
         | Request::GetLdac
         | Request::GetHosts
-        | Request::SetSoundModes(_)
         | Request::SetAutoPowerOff(
             SoundcoreAutoPowerOff::Minutes(_) | SoundcoreAutoPowerOff::Unknown { .. },
         )

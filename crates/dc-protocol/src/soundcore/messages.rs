@@ -26,7 +26,9 @@ mod modes;
 mod values;
 
 pub use buttons::{ActionIds, ButtonFormat, OnByte};
-pub use modes::{LevelAt, ModesFormat, SOUND_MODES_LENGTH, SoundModes, WindByte};
+pub use modes::{
+    LevelAt, MODE_FIELD_NAMES, ModeField, ModesFormat, SOUND_MODES_LENGTH, SoundModes, WindByte,
+};
 pub use values::{
     AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SoundcoreAutoPowerOff,
     SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,

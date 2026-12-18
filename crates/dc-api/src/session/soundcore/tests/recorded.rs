@@ -3,7 +3,8 @@
 
 use dc_protocol::soundcore::eq::{EqPreset, EqState};
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, GestureAction, SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, NcMode, SoundcoreAutoPowerOff, TransparencyMode,
+    TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 
@@ -176,6 +177,9 @@ async fn a_p30i_takes_noise_control_and_touch_controls() {
     };
     let normal = SoundcoreSetting::Ambient(AmbientMode::Normal);
     let wind = SoundcoreSetting::WindNoise(false);
+    let adaptive = SoundcoreSetting::NcMode(NcMode::Adaptive);
+    let level = SoundcoreSetting::ManualLevel(3);
+    let indoor = SoundcoreSetting::Transport(TransportMode::Indoor);
     let tone = SoundcoreSetting::Flag(Flag::TouchTone, false);
     for (setting, command, body, after) in [
         (
@@ -190,6 +194,24 @@ async fn a_p30i_takes_noise_control_and_touch_controls() {
             "00 55 00 00 00 00 01",
             (64, "00 55 00 00 00 ff 01"),
         ),
+        (
+            adaptive,
+            "06 81",
+            "00 55 00 01 01 00 01",
+            (64, "00 55 00 01 01 ff 01"),
+        ),
+        (
+            level,
+            "06 81",
+            "00 35 00 00 01 00 01",
+            (64, "00 35 00 00 01 ff 01"),
+        ),
+        (
+            indoor,
+            "06 81",
+            "00 55 00 00 01 00 02",
+            (64, "00 55 00 00 01 ff 02"),
+        ),
         (double_left, "04 81", "00 00 62", (57, "62")),
         (SoundcoreSetting::NoiseCycle(all), "06 82", "37", (63, "37")),
         (tone, "01 83", "00", (72, "00")),
@@ -198,18 +220,68 @@ async fn a_p30i_takes_noise_control_and_touch_controls() {
     }
 }
 
-// derived-upstream: wind noise reduction is bit 0 of byte 4 (OpenSCQ30 common/structures/sound_modes_v2, b9d2bab). observed, second hand: the
-// recordings of these two models have the command and carry this bit, and none of them changes it.
+// Rule H2, per field: for the Space A40 only OpenSCQ30 has these (PairFree's PROTOCOL.md section 6 takes them from it), and for the
+// Q20i only PairFree has wind noise (section 12; OpenSCQ30's a3004 has no such field), 46e760b and b9d2bab. The recordings change the
+// mode alone. The reading stays, and a value the device already has is refused as well.
 #[tokio::test(start_paused = true)]
-async fn wind_noise_reduction_is_written_as_one_bit() {
-    let on = "01 30 00 00 01 00";
-    let set = to_device("06 81", on);
-    let setting = SoundcoreSetting::WindNoise(true);
-    written(row([0x39, 0x36]), A40, setting, &set, (117, on)).await;
-    let off = "01 00 00 00 00 fc";
-    let set = to_device("06 81", off);
-    let setting = SoundcoreSetting::WindNoise(false);
-    written(row([0x30, 0x04]), Q20I, setting, &set, (35, off)).await;
+async fn a_noise_control_field_with_one_source_is_shown_and_not_changed() {
+    const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so this app only shows it";
+    for (code, capture, setting) in [
+        ([0x39, 0x36], A40, SoundcoreSetting::NcMode(NcMode::Manual)),
+        (
+            [0x39, 0x36],
+            A40,
+            SoundcoreSetting::NcMode(NcMode::Adaptive),
+        ),
+        ([0x39, 0x36], A40, SoundcoreSetting::ManualLevel(1)),
+        ([0x39, 0x36], A40, SoundcoreSetting::ManualLevel(3)),
+        (
+            [0x39, 0x36],
+            A40,
+            SoundcoreSetting::Transparency(TransparencyMode::Fully),
+        ),
+        (
+            [0x39, 0x36],
+            A40,
+            SoundcoreSetting::Transparency(TransparencyMode::Vocal),
+        ),
+        ([0x39, 0x36], A40, SoundcoreSetting::WindNoise(false)),
+        ([0x39, 0x36], A40, SoundcoreSetting::WindNoise(true)),
+        ([0x30, 0x04], Q20I, SoundcoreSetting::WindNoise(false)),
+        ([0x30, 0x04], Q20I, SoundcoreSetting::WindNoise(true)),
+    ] {
+        let shown = refused(code, capture, setting, ONE_SOURCE).await;
+        let r = shown.soundcore.as_ref().unwrap();
+        assert!(r.wind_noise.value().is_some());
+        let a40 = code == [0x39, 0x36];
+        assert_eq!(r.nc_mode.value().is_some(), a40);
+        assert_eq!(r.manual_level.value().is_some(), a40);
+        assert_eq!(r.transparency.value().is_some(), a40);
+    }
+}
+
+/// A session in the state of `capture` that refuses `setting` with this reason and sends nothing.
+async fn refused(
+    code: [u8; 2],
+    capture: &str,
+    setting: SoundcoreSetting,
+    reason: &'static str,
+) -> DeviceSnapshot {
+    let text = format!(
+        "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n",
+        frame_hex(0x0101, body_of(capture))
+    );
+    let mut h = start_model(row(code), &text, None).await;
+    let before = h.until("the state", |s| s.firmware.value().is_some()).await;
+    let answer = h.set(Setting::Soundcore(setting)).await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::NotSupported { reason }),
+        "{setting:?}"
+    );
+    assert_eq!(*h.state.borrow(), before);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    before
 }
 
 // Rules H1 and H2: no command that two sources do not have for the model, and a true reason. A tap that is off on the Space A40
@@ -256,20 +328,7 @@ async fn what_the_recordings_do_not_have_is_refused() {
         ),
         ([0x39, 0x59], P30I, never, no_off),
     ] {
-        let text = format!(
-            "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n",
-            frame_hex(0x0101, body_of(capture))
-        );
-        let mut h = start_model(row(code), &text, None).await;
-        let before = h.until("the state", |s| s.firmware.value().is_some()).await;
-        let answer = h.set(Setting::Soundcore(setting)).await;
-        assert_eq!(
-            answer.await.unwrap(),
-            Err(ApiError::NotSupported { reason }),
-            "{setting:?}"
-        );
-        assert_eq!(*h.state.borrow(), before);
-        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+        refused(code, capture, setting, reason).await;
     }
 }
 

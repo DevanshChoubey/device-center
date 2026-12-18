@@ -36,10 +36,10 @@
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqLayout, EqState, apply};
-use dc_protocol::soundcore::guard::{Refusal, read_only};
+use dc_protocol::soundcore::guard::{Refusal, mode_field_off, read_only};
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, Gesture, GestureAction, MessageError, NcMode, OnByte, Request,
-    SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
+    AmbientMode, CycleSet, Gesture, GestureAction, MessageError, ModeField, NcMode, OnByte,
+    Request, SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
@@ -129,6 +129,9 @@ pub(super) fn request_for(
     if let Some(reason) = read_only(model) {
         return Err(ApiError::NotSupported { reason });
     }
+    if let Some(reason) = mode_field(setting).and_then(|field| mode_field_off(model, field)) {
+        return Err(ApiError::NotSupported { reason });
+    }
     let sound = |change: &dyn Fn(&mut SoundModes)| modes(readings, carry, model, change);
     let (request, want) = match setting {
         SoundcoreSetting::Ambient(v) => (sound(&|m| m.ambient = v)?, Want::Ambient(v)),
@@ -180,6 +183,26 @@ pub(super) fn request_for(
         .frame(model)
         .map_err(|error| refusal(&error, model.name))?;
     Ok((request, want))
+}
+
+/// The part of noise control a setting changes, if it is one. The guard checks the bytes of the request too, but a value the device already has
+/// changes none.
+fn mode_field(setting: SoundcoreSetting) -> Option<ModeField> {
+    match setting {
+        SoundcoreSetting::Ambient(_) => Some(ModeField::Ambient),
+        SoundcoreSetting::NcMode(_) => Some(ModeField::NcMode),
+        SoundcoreSetting::ManualLevel(_) => Some(ModeField::ManualLevel),
+        SoundcoreSetting::Transparency(_) => Some(ModeField::Transparency),
+        SoundcoreSetting::Transport(_) => Some(ModeField::Transport),
+        SoundcoreSetting::WindNoise(_) => Some(ModeField::WindNoise),
+        SoundcoreSetting::EnvironmentDetection(_) => Some(ModeField::EnvironmentDetection),
+        SoundcoreSetting::EqPreset(_)
+        | SoundcoreSetting::EqCustom(_)
+        | SoundcoreSetting::Gesture { .. }
+        | SoundcoreSetting::NoiseCycle(_)
+        | SoundcoreSetting::Flag(..)
+        | SoundcoreSetting::AutoPowerOff(_) => None,
+    }
 }
 
 /// A sound modes request: the block the device last reported with `change` applied. Every field the

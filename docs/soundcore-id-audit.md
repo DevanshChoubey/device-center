@@ -312,7 +312,7 @@ state before it and gets the same bytes. Each write is sent once and confirmed b
 
 | Command | Setting | Space A40 | P30i / R50i NC | Q20i |
 | :--- | :--- | :--- | :--- | :--- |
-| `0x0681` | noise control | yes | yes | yes |
+| `0x0681` | noise control | the mode only, see below | yes, see below | the mode only, see below |
 | `0x0481` | what a touch control does | yes | yes | no touch controls |
 | `0x0682` | the modes a touch goes through | not recorded | yes | none |
 | `0x0183` | touch tone | yes | yes | none |
@@ -323,6 +323,22 @@ state before it and gets the same bytes. Each write is sent once and confirmed b
 | `0x1082` | low battery prompt | none | recorded, and not shown (see above) | none |
 | `0x0387` | equalizer with HearID | recorded, 92 bytes; not built yet | other command | other command |
 
+`0x0681` carries the whole noise control block, so the second source is needed for each field of it (`guard/lists.rs`, `MODE_FIELDS`). "Recording" means that the
+recording changes the field. A field with one source is shown, and refused before anything is sent.
+
+| Field of `0x0681` | Space A40 | P30i / R50i NC | Q20i |
+| :--- | :--- | :--- | :--- |
+| Mode (byte 0) | **changed**: OpenSCQ30, recording | **changed**: OpenSCQ30, recording | **changed**: OpenSCQ30, recording |
+| Type (byte 3) | shown: OpenSCQ30 only | **changed**: OpenSCQ30, recording | not shown: the sources differ |
+| Manual level (byte 1, high half) | shown: OpenSCQ30 only | **changed**: OpenSCQ30, recording | not shown: the sources differ |
+| Adaptive level (byte 1, low half) | shown; a reading, no setting | shown; a reading, no setting | not shown: the sources differ |
+| Transparency type (byte 2) | shown: OpenSCQ30 only | not shown, carried | not shown: the sources differ |
+| Wind noise (byte 4) | shown: OpenSCQ30 only | **changed**: OpenSCQ30, recording | shown: PairFree only |
+| Kind of place (byte 6) | none | **changed**: OpenSCQ30, recording | none |
+
+- **Space A40 fields.** PairFree is no second source for them: its `docs/soundcore/PROTOCOL.md`, section 6, says that what it has on this model is from
+  OpenSCQ30, and lists only byte 0 of the block as confirmed on the owner's pair. `A3936State.kt` names and changes byte 0 alone.
+- **Q20i wind noise.** PairFree read it in the vendor's app (section 12). OpenSCQ30's `a3004` reads a block of four bytes and has no wind noise.
 - **Space A40.** The recordings of `0x0187` and of three more `0x0681` are of PairFree itself, with the earbuds' states after them. Turning a
   touch on or off takes `0x0483`, which is in the range this app never sends, so a touch that is off stays off.
 - **P30i.** Automatic power off is set to a time and not turned off: the vendor's app sends `00 03` for "off", OpenSCQ30 sends `00` with the

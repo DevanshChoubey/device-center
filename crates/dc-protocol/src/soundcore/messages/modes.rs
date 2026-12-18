@@ -18,6 +18,39 @@ use super::values::{AmbientMode, NcMode, TransparencyMode, TransportMode};
 /// Length of the longest sound modes block.
 pub const SOUND_MODES_LENGTH: usize = 7;
 
+/// One field of the sound modes block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeField {
+    /// The ambient mode: noise cancelling, transparency or normal.
+    Ambient,
+    /// How noise cancelling is driven.
+    NcMode,
+    /// The manual noise cancelling level.
+    ManualLevel,
+    /// The adaptive noise cancelling level.
+    AdaptiveLevel,
+    /// The transparency flavour.
+    Transparency,
+    /// The way of travelling or the kind of place.
+    Transport,
+    /// Wind noise reduction.
+    WindNoise,
+    /// Environment detection.
+    EnvironmentDetection,
+}
+
+/// Every [`ModeField`].
+pub const MODE_FIELD_NAMES: [ModeField; 8] = [
+    ModeField::Ambient,
+    ModeField::NcMode,
+    ModeField::ManualLevel,
+    ModeField::AdaptiveLevel,
+    ModeField::Transparency,
+    ModeField::Transport,
+    ModeField::WindNoise,
+    ModeField::EnvironmentDetection,
+];
+
 /// Where a level is in the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LevelAt {
@@ -94,6 +127,21 @@ const SCENES: Named<TransportMode> = &[
 ];
 
 impl ModesFormat {
+    /// Whether the format has this field.
+    #[must_use]
+    pub fn has(&self, field: ModeField) -> bool {
+        match field {
+            ModeField::Ambient => true,
+            ModeField::NcMode => self.nc_mode.is_some(),
+            ModeField::ManualLevel => self.manual.is_some(),
+            ModeField::AdaptiveLevel => self.adaptive.is_some(),
+            ModeField::Transparency => self.transparency.is_some(),
+            ModeField::Transport => self.transport.is_some(),
+            ModeField::WindNoise => self.wind.is_some(),
+            ModeField::EnvironmentDetection => self.environment.is_some(),
+        }
+    }
+
     /// The Liberty 4 NC (`decodeSoundModes`).
     pub const LIBERTY_4_NC: Self = Self {
         len: 7,
@@ -314,6 +362,29 @@ impl SoundModes {
             }),
             raw,
         })
+    }
+
+    /// The fields that differ from the reported bytes: what a write of this block changes.
+    #[must_use]
+    pub fn changed(&self) -> Vec<ModeField> {
+        let was = Self::decode(&self.raw, self.format);
+        let same = |field: ModeField| {
+            was.is_some_and(|was| match field {
+                ModeField::Ambient => was.ambient == self.ambient,
+                ModeField::NcMode => was.nc_mode == self.nc_mode,
+                ModeField::ManualLevel => was.manual_level == self.manual_level,
+                ModeField::AdaptiveLevel => was.adaptive_level == self.adaptive_level,
+                ModeField::Transparency => was.transparency == self.transparency,
+                ModeField::Transport => was.transport == self.transport,
+                ModeField::WindNoise => was.wind_noise == self.wind_noise,
+                ModeField::EnvironmentDetection => {
+                    was.environment_detection == self.environment_detection
+                }
+            })
+        };
+        let mut fields = MODE_FIELD_NAMES.to_vec();
+        fields.retain(|field| !same(*field));
+        fields
     }
 
     /// The wind noise setting as a switch byte: 0 off, 1 on, anything else not known.

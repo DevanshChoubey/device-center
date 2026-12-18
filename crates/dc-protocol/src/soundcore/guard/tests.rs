@@ -4,7 +4,8 @@ use super::*;
 use crate::soundcore::eq::{EqBlock, EqChange, PRESETS, apply};
 use crate::soundcore::frame::{Direction, Frame, FrameError, encode};
 use crate::soundcore::messages::{
-    CycleSet, GestureAction, MessageError, ModesFormat, SoundModes, SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, ModesFormat,
+    NcMode, SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
 use crate::soundcore::models::SOUNDCORE_MODELS;
 
@@ -150,6 +151,84 @@ fn the_disputed_power_off_byte_is_not_sent() {
             "{}",
             model.name
         );
+    }
+}
+
+/// Every field, with whether a request that changes it is sent.
+fn fields_sent(model: &SoundcoreModel, transport: TransportMode) -> Vec<ModeField> {
+    let (_, format) = model.layout.sound_modes.unwrap();
+    let reported = SoundModes::decode(&[0, 0x10, 0, 0, 0, 0, 0], format).unwrap();
+    let mut sent = Vec::new();
+    for field in MODE_FIELD_NAMES {
+        let mut next = reported;
+        match field {
+            ModeField::Ambient => next.ambient = AmbientMode::Transparency,
+            ModeField::NcMode => next.nc_mode = Some(NcMode::Adaptive),
+            ModeField::ManualLevel => next.manual_level = Some(3),
+            ModeField::AdaptiveLevel => next.adaptive_level = Some(2),
+            ModeField::Transparency => next.transparency = Some(TransparencyMode::Vocal),
+            ModeField::Transport => next.transport = Some(transport),
+            ModeField::WindNoise => next.wind_noise = Some(true),
+            ModeField::EnvironmentDetection => next.environment_detection = Some(true),
+        }
+        let result = Request::SetSoundModes(next).frame(model);
+        if result.is_ok() {
+            sent.push(field);
+        } else if format.has(field) {
+            let reason = ONE_SOURCE;
+            assert_eq!(
+                result,
+                Err(MessageError::Refused(Refusal::Disabled { reason })),
+                "{} {field:?}",
+                model.name
+            );
+            assert_eq!(mode_field_off(model, field), Some(reason));
+        } else {
+            assert!(matches!(result, Err(MessageError::NotOnModel { .. })));
+        }
+    }
+    sent
+}
+
+// Rule H2, per field of the sound modes block: the fields that OpenSCQ30 and a second source of its own both have for the model
+// (docs/soundcore-id-audit.md, "Settings that can be changed"), written out here. observed, second hand: the recordings of the Space A40 and
+// the Q20i change the ambient mode only, the P30i's changes five fields.
+#[test]
+fn a_noise_control_field_needs_two_sources_of_its_own() {
+    let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+    let only_mode = [ModeField::Ambient];
+    for id in [SoundcoreModelId::SpaceA40, SoundcoreModelId::Q20i] {
+        assert_eq!(fields_sent(row(id), TransportMode::Outdoor), only_mode);
+    }
+    assert_eq!(
+        fields_sent(row(SoundcoreModelId::P30i), TransportMode::Outdoor),
+        [
+            ModeField::Ambient,
+            ModeField::NcMode,
+            ModeField::ManualLevel,
+            ModeField::Transport,
+            ModeField::WindNoise
+        ]
+    );
+    let liberty = fields_sent(row(SoundcoreModelId::Liberty4Nc), TransportMode::Train);
+    assert_eq!(liberty, MODE_FIELD_NAMES);
+}
+
+// Rule H2: each listed field has two sources, is in the model's format, and belongs to a model that is listed for the command.
+#[test]
+fn every_noise_control_field_entry_is_complete() {
+    for m in MODE_FIELDS {
+        let model = SOUNDCORE_MODELS.iter().find(|r| r.id == m.model).unwrap();
+        let (_, format) = model.layout.sound_modes.unwrap();
+        assert!(check_model(model, 0x0681).is_ok(), "{}", model.name);
+        for (i, f) in m.fields.iter().enumerate() {
+            assert!(format.has(f.field) && !f.first.is_empty());
+            assert!(m.fields.iter().skip(i + 1).all(|o| o.field != f.field));
+            let Source::Observed { capture } = f.second else {
+                panic!("{} {:?}", model.name, f.field);
+            };
+            assert!(capture.starts_with("crates/dc-protocol/src/soundcore/captures/"));
+        }
     }
 }
 

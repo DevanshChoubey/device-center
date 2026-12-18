@@ -9,9 +9,11 @@
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
 use super::{
-    ModelSend, ModelSends, NeverSentRange, OffFlag, OffModel, OffPowerOff, OffPreset, Sends, SentId,
+    FieldSend, ModeFields, ModelSend, ModelSends, NeverSentRange, OffFlag, OffModel, OffPowerOff,
+    OffPreset, Sends, SentId,
 };
 use crate::soundcore::eq::EqPreset;
+use crate::soundcore::messages::ModeField;
 use crate::soundcore::models::{Flag, SoundcoreModelId};
 use crate::wire::Source;
 
@@ -458,6 +460,68 @@ pub const NEVER_SENT: &[NeverSentRange] = &[
         "BetaDataCollection, IrSensor and charging box commands",
         "factory and beta test commands",
     ),
+];
+
+/// A field that a recording changes.
+const fn field(field: ModeField, first: &'static str, capture: &'static str) -> FieldSend {
+    FieldSend {
+        field,
+        first,
+        second: Source::Observed { capture },
+    }
+}
+
+/// The noise control fields of the models with `Sends::Only` that two sources have. Not here: for the Space A40 the type, the levels, the
+/// transparency flavour and wind noise, which are `OpenSCQ30`'s alone (the recording carries them unchanged, and `PairFree`'s PROTOCOL.md
+/// section 6 and A3936State.kt say that they follow `OpenSCQ30`); for the Q20i wind noise, which is `PairFree`'s alone (section 12, from the
+/// vendor's app; `OpenSCQ30`'s a3004 has no such field). Adding one is a safety decision, as for [`SENT_IDS`].
+pub const MODE_FIELDS: &[ModeFields] = &[
+    ModeFields {
+        model: SoundcoreModelId::SpaceA40,
+        fields: &[field(
+            ModeField::Ambient,
+            "OpenSCQ30 a3936/structures/sound_modes.rs, b9d2bab",
+            A3936,
+        )],
+    },
+    ModeFields {
+        model: SoundcoreModelId::P30i,
+        fields: &[
+            field(
+                ModeField::Ambient,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:22, b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::ManualLevel,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:28, b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::NcMode,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:24, b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::Transport,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:30 (multi_scene_anc), b9d2bab",
+                A3959,
+            ),
+            field(
+                ModeField::WindNoise,
+                "OpenSCQ30 a3959/structures/sound_modes.rs:36, b9d2bab",
+                A3959,
+            ),
+        ],
+    },
+    ModeFields {
+        model: SoundcoreModelId::Q20i,
+        fields: &[field(
+            ModeField::Ambient,
+            "OpenSCQ30 a3004.rs:24, b9d2bab",
+            A3004,
+        )],
+    },
 ];
 
 /// Models that are recognised and sent nothing.
