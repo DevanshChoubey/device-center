@@ -11,7 +11,10 @@
 //! UUID and the model's vendor UUID. The name is never used. A vendor UUID with a model code that
 //! is not in the table is not recognised; upstream's fall-back to the first model is not ported.
 
+mod personal;
 mod rows;
+
+pub use personal::{Personal, PersonalRange};
 
 use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 
@@ -236,6 +239,8 @@ pub struct StateLayout {
     /// The serial number, offset and length (`serial`). Kept only for the scrubber: it is never
     /// decoded. `None` when the state has none.
     pub serial: Option<(usize, usize)>,
+    /// The personal data besides the serial number. Kept only for the scrubber.
+    pub personal: Personal,
     /// The multipoint on/off byte (`dualEnabledOffset`).
     pub dual_enabled: Option<usize>,
     /// The one-byte settings the model has, in the order of the state body (`flags`).
@@ -388,6 +393,21 @@ impl SoundcoreModel {
     }
 }
 
+const fn blank(offset: usize, len: usize, blank: u8) -> PersonalRange {
+    PersonalRange { offset, len, blank }
+}
+
+/// Of the equalizer block at 37 the `HearID` curves, their time and the custom curves
+/// (`decodeEqualizer`, `soundcoreConfig.js:235-252`); then six bytes after the sound modes, which are the
+/// time and the result of a noise cancelling test on the Liberty 4 (`OpenSCQ30`
+/// `a3953/packets/state_update.rs:126`, b9d2bab). The `HearID` switch, type and genre are readings.
+const PERSONAL: &[PersonalRange] = &[
+    blank(61, 20, 0xff),
+    blank(81, 4, 0),
+    blank(86, 20, 0xff),
+    blank(133, 6, 0),
+];
+
 const LAYOUT: StateLayout = StateLayout {
     body_len: 159,
     marker: None,
@@ -400,6 +420,7 @@ const LAYOUT: StateLayout = StateLayout {
     firmware_left: Some((6, 5)),
     firmware_right: Some((11, 5)),
     serial: Some((16, 16)),
+    personal: Personal::At(PERSONAL),
     dual_enabled: Some(147),
     flags: &[
         FlagSlot {
@@ -548,6 +569,12 @@ pub struct SoundcoreMatch {
     pub model: &'static SoundcoreModel,
     /// The model's vendor UUID, which is the service the session opens.
     pub profile: Uuid128,
+}
+
+/// The model with this vendor UUID.
+#[must_use]
+pub fn model_of_vendor_uuid(uuid: &Uuid128) -> Option<&'static SoundcoreModel> {
+    SOUNDCORE_MODELS.iter().find(|m| m.vendor_uuid() == *uuid)
 }
 
 /// Recognises a Soundcore device by UUID only (`soundcoreDevice.js:43-54` `isSoundcore`): the

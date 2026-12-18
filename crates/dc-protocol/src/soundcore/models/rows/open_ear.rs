@@ -2,7 +2,7 @@
 
 //! The open earbuds: the `AeroClip` and the C and V series.
 
-use super::{EQUALIZER, GESTURES, HEAD, flag, recognised};
+use super::{EQUALIZER, GESTURES, HEAD, Personal, blank, flag, recognised};
 use crate::soundcore::models::{
     Button, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
     button,
@@ -28,6 +28,8 @@ pub(in super::super) const AEROCLIP: SoundcoreModel = SoundcoreModel {
     case_battery_max: 10,
     layout: StateLayout {
         body_len: 66,
+        // not known, and they change between reads; OpenSCQ30 reads no hearing test here
+        personal: Personal::At(&[blank(30, 5, 0)]),
         charging: None,
         case_battery: Some(35),
         case_battery_none: Some(0xff),

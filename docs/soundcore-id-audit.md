@@ -170,6 +170,10 @@ the equalizer or touch controls yet. The low battery prompt is never shown: no s
 - **Liberty 4 layout.** Byte 103 is the length of the block after it, and every later field moves with it. The row reads a
   state only when it is 18, as in the capture. PairFree reads the same fields from the vendor's app 3.3.0
   (`SoundcoreA3953Test.kt`, `46e760b`), with 26 there and every later offset 8 higher, which agrees.
+- **Personal data.** Besides the serial number a state can hold a hearing test with its time, a gender and an age. Each row
+  says where (`StateLayout::personal`), from OpenSCQ30's parser of the model, and `dcx record` writes blank values
+  there. For the P30i / R50i NC no source says it, so a recording keeps only the bytes this app reads. The equalizer
+  write (`0x0387`) of the Liberty 4 NC carries the same test and is masked too.
 - **Sport X20.** The noise control cycle byte holds two sets: the low half for both earbuds, the high half for a
   single one. The row says so (`cycle_by_link`), and the link flag picks the half, as in OpenSCQ30. Another flag
   value picks neither, and the cycle is not shown.

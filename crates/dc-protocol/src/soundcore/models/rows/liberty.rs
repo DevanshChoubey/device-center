@@ -3,8 +3,8 @@
 //! The Liberty series.
 
 use super::{
-    EQUALIZER, GESTURES, HEAD, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG, SOUND_MODES, flag,
-    recognised,
+    EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SINGLE_DOUBLE_TRIPLE_LONG,
+    SOUND_MODES, age_and_hear_id, blank, flag, recognised,
 };
 use crate::soundcore::models::{
     Feature, Flag, Press, Series, Side, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -23,6 +23,11 @@ pub(in super::super) const LIBERTY_3_PRO: SoundcoreModel = SoundcoreModel {
     case_battery_max: 5,
     layout: StateLayout {
         body_len: 153,
+        // the last 12 bytes are not known; half of them look like a time in the capture
+        personal: Personal::At(&{
+            let [age, hear_id] = age_and_hear_id(54);
+            [age, hear_id, blank(141, 12, 0xff)]
+        }),
         case_battery: Some(130),
         flags: &[
             flag(Flag::TouchTone, 127, [0x01, 0x83]),
@@ -64,6 +69,17 @@ pub(in super::super) const LIBERTY_4: SoundcoreModel = SoundcoreModel {
     layout: StateLayout {
         body_len: 158,
         marker: Some((103, 18)),
+        // then the time and result of a noise cancelling test, the HearID volume, the health fields
+        personal: Personal::At(&{
+            let [age, hear_id] = age_and_hear_id(54);
+            [
+                age,
+                hear_id,
+                blank(127, 6, 0),
+                blank(142, 1, 0),
+                blank(147, 5, 0),
+            ]
+        }),
         dual_enabled: Some(139),
         flags: &[
             flag(Flag::AutoPlayPause, 133, [0x01, 0x81]),
@@ -118,6 +134,10 @@ pub(in super::super) const LIBERTY_5: SoundcoreModel = SoundcoreModel {
     case_battery_max: 10,
     layout: StateLayout {
         body_len: 154,
+        personal: Personal::At(&{
+            let [age, hear_id] = age_and_hear_id(60);
+            [age, hear_id, blank(148, 6, 0xff)]
+        }),
         case_battery: Some(37),
         dual_enabled: Some(130),
         flags: &[
@@ -169,6 +189,8 @@ pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
     case_battery_max: 5,
     layout: StateLayout {
         body_len: 36,
+        // the gender and the age, then HearID with two channels of eight bands and no custom curve
+        personal: Personal::At(&[blank(8, 2, 0xff), blank(10, 21, 0)]),
         firmware_left: None,
         firmware_right: None,
         serial: None,

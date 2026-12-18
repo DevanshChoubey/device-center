@@ -2,7 +2,10 @@
 
 //! The Space series.
 
-use super::{EQUALIZER, GESTURES, HEAD, SINGLE_DOUBLE_LONG, SOUND_MODES, flag};
+use super::{
+    EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_LONG, SOUND_MODES, age_and_hear_id, blank,
+    flag,
+};
 use crate::soundcore::models::{
     Feature, Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING, Unported,
 };
@@ -21,6 +24,10 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
     case_battery_max: 10,
     layout: StateLayout {
         body_len: 143,
+        personal: Personal::At(&{
+            let [age, hear_id] = age_and_hear_id(54);
+            [age, hear_id, blank(131, 12, 0xff)]
+        }),
         dual_enabled: Some(127),
         flags: &[
             flag(Flag::TouchTone, 123, [0x01, 0x83]),

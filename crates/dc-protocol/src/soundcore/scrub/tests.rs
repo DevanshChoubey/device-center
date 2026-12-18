@@ -10,6 +10,8 @@ use crate::soundcore::frame::Frame;
 use crate::soundcore::frame::encode;
 use crate::soundcore::messages::Request;
 
+mod personal;
+
 const OWN: [u8; 6] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x07];
 
 // derived-upstream: soundcoreSocket.js _handleState :133-171 and the config serial offset 16..32

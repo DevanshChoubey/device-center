@@ -35,8 +35,8 @@ pub(super) use space::SPACE_A40;
 pub(super) use sport::SPORT_X20;
 
 use super::{
-    Button, Feature, Flag, FlagSlot, Press, Series, Side, SoundcoreModel, SoundcoreModelId,
-    StateLayout, TIMING, Unported, button,
+    Button, Feature, Flag, FlagSlot, Personal, PersonalRange, Press, Series, Side, SoundcoreModel,
+    SoundcoreModelId, StateLayout, TIMING, Unported, blank, button,
 };
 
 const SOUND_MODES: Unported = Unported {
@@ -61,7 +61,8 @@ const fn flag(flag: Flag, offset: usize, command: [u8; 2]) -> FlagSlot {
 }
 
 /// What every state starts with: the two link bytes, the batteries, the firmware of each earbud and
-/// the serial number. The rest is absent until a row says where it is.
+/// the serial number. The rest is absent until a row says where it is. Until a row says where the personal
+/// data is, a recording keeps only the bytes that the row reads.
 const HEAD: StateLayout = StateLayout {
     body_len: 32,
     marker: None,
@@ -74,6 +75,7 @@ const HEAD: StateLayout = StateLayout {
     firmware_left: Some((6, 5)),
     firmware_right: Some((11, 5)),
     serial: Some((16, 16)),
+    personal: Personal::NotMapped,
     dual_enabled: None,
     flags: &[],
     auto_power_off: None,
@@ -84,6 +86,16 @@ const HEAD: StateLayout = StateLayout {
     equalizer: None,
     ldac: None,
 };
+
+/// The length of `HearID` with two channels of ten bands: on, the curves, the time, the type, the custom
+/// curves and the genre (`OpenSCQ30` `common/structures/custom_hear_id.rs:81-120`).
+const HEAR_ID: usize = 48;
+
+/// The age and then `HearID`, after the equalizer. `at` is the age; on some models the byte says whether there is
+/// a hearing test.
+const fn age_and_hear_id(at: usize) -> [PersonalRange; 2] {
+    [blank(at, 1, 0xff), blank(at.saturating_add(1), HEAR_ID, 0)]
+}
 
 const SINGLE_DOUBLE_LONG: &[Button] = &[
     button(Press::Single, Side::Left),

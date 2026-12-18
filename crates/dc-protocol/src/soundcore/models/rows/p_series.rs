@@ -2,7 +2,10 @@
 
 //! The P series, with the A and R models that share its code or its protocol.
 
-use super::{EQUALIZER, GESTURES, HEAD, SINGLE_DOUBLE_TRIPLE_LONG, SOUND_MODES, flag, recognised};
+use super::{
+    EQUALIZER, GESTURES, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, SOUND_MODES, age_and_hear_id,
+    blank, flag, recognised,
+};
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
@@ -19,6 +22,10 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     case_battery_max: 5,
     layout: StateLayout {
         body_len: 153,
+        personal: Personal::At(&{
+            let [age, hear_id] = age_and_hear_id(60);
+            [age, hear_id, blank(126, 6, 0), blank(143, 10, 0xff)]
+        }),
         case_battery: Some(37),
         dual_enabled: Some(135),
         flags: &[

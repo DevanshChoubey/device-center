@@ -1,0 +1,277 @@
+//! The personal data of a state besides the serial number: the hearing test (`HearID`) with its
+//! time, the gender and the age. The positions are written out here from the state parsers of
+//! `OpenSCQ30` (`<code>/packets/`, b9d2bab), not taken from the rows.
+
+use super::*;
+use crate::soundcore::eq::{EqBlock, EqChange, apply, encode_set};
+use crate::soundcore::messages::{Message, State, decode};
+use crate::soundcore::models::{SoundcoreModel, SoundcoreModelId};
+
+/// A value that no capture has at the personal positions.
+const PLANTED: u8 = 0x5A;
+
+struct Personal {
+    model: SoundcoreModelId,
+    capture: &'static str,
+    /// Offset and length.
+    at: &'static [(usize, usize)],
+}
+
+const PERSONAL: &[Personal] = &[
+    // derived-upstream: soundcoreConfig.js decodeEqualizer :235-252, c7d169b: the curves, their time and the
+    // custom curves of the block at 37. The HearID switch, type and genre are readings, so they stay.
+    Personal {
+        model: SoundcoreModelId::Liberty4Nc,
+        capture: include_str!("../../captures/liberty_4_nc_08.61.txt"),
+        at: &[(61, 24), (86, 20)],
+    },
+    Personal {
+        model: SoundcoreModelId::SpaceA40,
+        capture: include_str!("../../captures/a3936_05.33.txt"),
+        at: &[(54, 49)],
+    },
+    // the last bytes look like a time (the header of the capture)
+    Personal {
+        model: SoundcoreModelId::Liberty3Pro,
+        capture: include_str!("../../captures/a3952_04.96.txt"),
+        at: &[(54, 49), (147, 6)],
+    },
+    // 127 to 132 is the time and the result of the noise cancelling test, 142 and 147 to 151 are the
+    // HearID volume and the health fields (a3953/packets/state_update.rs:126, :134, :139)
+    Personal {
+        model: SoundcoreModelId::Liberty4,
+        capture: include_str!("../../captures/a3953_03.23.txt"),
+        at: &[(54, 49), (127, 6), (142, 1), (147, 5)],
+    },
+    Personal {
+        model: SoundcoreModelId::P40i,
+        capture: include_str!("../../captures/a3955_01.61.txt"),
+        at: &[(60, 49)],
+    },
+    Personal {
+        model: SoundcoreModelId::P40i,
+        capture: include_str!("../../captures/a3955_01.72_one_earbud.txt"),
+        at: &[(60, 49)],
+    },
+    Personal {
+        model: SoundcoreModelId::Liberty5,
+        capture: include_str!("../../captures/a3957_03.90.txt"),
+        at: &[(60, 49)],
+    },
+    Personal {
+        model: SoundcoreModelId::SportX20,
+        capture: include_str!("../../captures/a3968_01.65.txt"),
+        at: &[(60, 49)],
+    },
+    Personal {
+        model: SoundcoreModelId::Liberty2Pro,
+        capture: include_str!("../../captures/a3909_01.28.txt"),
+        at: &[(8, 23)],
+    },
+    // meaning not known; they change between reads
+    Personal {
+        model: SoundcoreModelId::AeroClip,
+        capture: include_str!("../../captures/a3388_01.49.txt"),
+        at: &[(30, 5)],
+    },
+    // no source says where this state has a hearing test, so nothing unread is kept
+    Personal {
+        model: SoundcoreModelId::P30i,
+        capture: include_str!("../../captures/a3959_01.64.txt"),
+        at: &[(32, 31), (64, 8), (79, 12)],
+    },
+];
+
+fn model_of(id: SoundcoreModelId) -> &'static SoundcoreModel {
+    SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap()
+}
+
+fn capture_body(capture: &str) -> Vec<u8> {
+    hex(capture
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap())
+}
+
+fn state(body: &[u8], model: &SoundcoreModel) -> State {
+    let frame = Frame {
+        command: 0x0101,
+        body: body.to_vec(),
+    };
+    let Message::State(state) = decode(&frame, model).unwrap() else {
+        panic!("{}: not a state", model.name);
+    };
+    *state
+}
+
+/// What a state shows: the equalizer as its reading, not the block with the curves.
+fn readings(body: &[u8], model: &SoundcoreModel) -> (Option<String>, State) {
+    let mut state = state(body, model);
+    let equalizer = state.equalizer.take().map(|e| format!("{:?}", e.state()));
+    (equalizer, state)
+}
+
+fn scrubbed(mut scrubber: SoundcoreScrubber, dir: Direction, frame: &Frame) -> Vec<u8> {
+    let out = scrubber.push(&assemble(dir, frame).unwrap());
+    assert_eq!(out.unmasked, 0);
+    decode_frame(dir, &out.bytes).unwrap().body
+}
+
+fn planted(p: &Personal) -> Vec<u8> {
+    let mut body = capture_body(p.capture);
+    for &(offset, len) in p.at {
+        body[offset..][..len].fill(PLANTED);
+    }
+    body
+}
+
+// our rule D7: the positions above are gone from a recording, and it replays to the same readings.
+#[test]
+fn personal_data_is_masked_and_the_readings_stay() {
+    for p in PERSONAL {
+        let model = model_of(p.model);
+        let frame = Frame {
+            command: 0x0101,
+            body: planted(p),
+        };
+        for s in [scrubber(), SoundcoreScrubber::for_model(rules(), model)] {
+            let got = scrubbed(s, Direction::DeviceToHost, &frame);
+            for (offset, len) in p.at {
+                for at in (*offset..).take(*len) {
+                    assert_ne!(got.get(at), Some(&PLANTED), "{} byte {at}", model.name);
+                }
+            }
+            assert_eq!(
+                readings(&got, model),
+                readings(&frame.body, model),
+                "{}",
+                model.name
+            );
+        }
+    }
+}
+
+// Every row with a layout has a capture above, so a new one cannot come without its personal data.
+// The Liberty 5 Pro is sent nothing, and its row is the Liberty 4 NC's.
+#[test]
+fn every_row_with_a_layout_is_checked() {
+    for model in &SOUNDCORE_MODELS {
+        assert!(
+            model.layout.body_len == 0
+                || model.id == SoundcoreModelId::Liberty5Pro
+                || PERSONAL.iter().any(|p| p.model == model.id),
+            "{}",
+            model.name
+        );
+    }
+}
+
+// our rule D7: a row that masks a byte it reads would leave it unmasked, as a reading comes first. The
+// test above checks two models of one length (143 and 153 bytes) without the model too.
+#[test]
+fn no_row_masks_what_it_reads() {
+    for model in &SOUNDCORE_MODELS {
+        for at in 0..model.layout.body_len {
+            assert!(
+                !model.reads(at) || model.blank(at).is_none(),
+                "{} byte {at}",
+                model.name
+            );
+        }
+    }
+}
+
+// With the model known, only its own layout counts: the P40i's state is as long as the Liberty 3 Pro's, whose age
+// and HearID start at 54, and a state of that length is not one the Sport X20 sends.
+#[test]
+fn a_known_model_is_masked_by_its_own_row() {
+    let p40i = model_of(SoundcoreModelId::P40i);
+    let frame = Frame {
+        command: 0x0101,
+        body: planted(PERSONAL.iter().find(|p| p.model == p40i.id).unwrap()),
+    };
+    let own = SoundcoreScrubber::for_model(rules(), p40i);
+    let got = scrubbed(own, Direction::DeviceToHost, &frame);
+    assert_eq!(got.get(54..60), frame.body.get(54..60));
+    let x20 = SoundcoreScrubber::for_model(rules(), model_of(SoundcoreModelId::SportX20));
+    let got = scrubbed(x20, Direction::DeviceToHost, &frame);
+    assert_eq!(got, vec![0; frame.body.len()]);
+}
+
+// The offsets of a Liberty 4 state hold only for one value of byte 103, so with another one nothing is
+// known to be safe.
+#[test]
+fn a_state_arranged_otherwise_is_zeroed() {
+    let p = PERSONAL
+        .iter()
+        .find(|p| p.model == SoundcoreModelId::Liberty4)
+        .unwrap();
+    let mut body = planted(p);
+    body[103] = 20;
+    let frame = Frame {
+        command: 0x0101,
+        body,
+    };
+    for s in [
+        scrubber(),
+        SoundcoreScrubber::for_model(rules(), model_of(p.model)),
+    ] {
+        let got = scrubbed(s, Direction::DeviceToHost, &frame);
+        assert_eq!(got, vec![0; frame.body.len()]);
+    }
+}
+
+/// The Liberty 4 NC's equalizer block with a hearing test in it.
+fn tested_block() -> (Vec<u8>, EqBlock) {
+    let body = planted(&PERSONAL[0]);
+    let block = EqBlock::decode(&body[37..108]).unwrap();
+    (body, block)
+}
+
+// derived-upstream: soundcoreConfig.js encodeEqualizer :334-365, c7d169b: the write carries the curves back.
+// our rule D7: a recorded write is masked as the state is, so a replay that builds it from the masked
+// state builds the recorded bytes.
+#[test]
+fn a_recorded_equalizer_write_is_masked_like_the_state() {
+    let (body, block) = tested_block();
+    let change = EqChange::Custom([1, 2, 3, 0, 0, -1, -2, -4]);
+    let write = |block: &EqBlock| Frame {
+        command: 0x0387,
+        body: encode_set(&apply(block, change).unwrap()),
+    };
+    let sent = write(&block);
+    assert!(contains(&sent.body, &[PLANTED; 20]));
+    let recorded = scrubbed(scrubber(), Direction::HostToDevice, &sent);
+    assert!(!recorded.contains(&PLANTED));
+    let frame = Frame {
+        command: 0x0101,
+        body,
+    };
+    let masked = scrubbed(scrubber(), Direction::DeviceToHost, &frame);
+    let from_masked = EqBlock::decode(&masked[37..108]).unwrap();
+    assert_eq!(write(&from_masked).body, recorded);
+}
+
+// Another app can write the equalizer with HearID on. The last 20 bytes are then made from the hearing
+// test, so they are masked too. A write of another model has another length, and nothing of it is kept.
+#[test]
+fn a_recorded_hearing_test_write_is_masked() {
+    let (_, mut block) = tested_block();
+    block.hear_enabled = true;
+    let body = encode_set(&block);
+    let derived = body[72..92].to_vec();
+    let frame = Frame {
+        command: 0x0387,
+        body: body.clone(),
+    };
+    let got = scrubbed(scrubber(), Direction::HostToDevice, &frame);
+    assert!(!got.contains(&PLANTED));
+    assert_ne!(got[72..92], derived);
+    assert_eq!(got[..27], body[..27]);
+    let other = Frame {
+        command: 0x0387,
+        body: vec![PLANTED; 53],
+    };
+    let got = scrubbed(scrubber(), Direction::HostToDevice, &other);
+    assert_eq!(got, vec![0; 53]);
+}

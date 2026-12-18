@@ -19,7 +19,7 @@ use thiserror::Error;
 use super::eq::{EQ_BLOCK_LENGTH, EqBlock, EqError, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
-use super::models::{Button, Flag, SoundcoreModel, StateLayout};
+use super::models::{Button, Flag, SoundcoreModel};
 
 mod values;
 
@@ -382,14 +382,6 @@ fn decode_hosts(body: &[u8]) -> Result<Message, MessageError> {
     })
 }
 
-/// Whether `body` is the state that `layout` describes.
-fn is_the_layout(body: &[u8], layout: &StateLayout) -> bool {
-    body.len() == layout.body_len
-        && layout
-            .marker
-            .is_none_or(|(offset, value)| body.get(offset) == Some(&value))
-}
-
 /// Decodes a frame from the earbuds.
 ///
 /// # Errors
@@ -397,7 +389,7 @@ fn is_the_layout(body: &[u8], layout: &StateLayout) -> bool {
 pub fn decode(frame: &Frame, model: &SoundcoreModel) -> Result<Message, MessageError> {
     let body = frame.body.as_slice();
     match frame.command {
-        cmd::STATE if is_the_layout(body, &model.layout) => {
+        cmd::STATE if model.layout.covers(body) => {
             Ok(Message::State(Box::new(decode_state(body, model)?)))
         }
         cmd::STATE => Ok(Message::StateLayoutNotPorted { len: body.len() }),
