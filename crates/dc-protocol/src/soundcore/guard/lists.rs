@@ -8,7 +8,9 @@
 
 //! The Soundcore guard's lists. They are data; [`super`] checks them.
 
-use super::{ModelSend, ModelSends, NeverSentRange, OffFlag, OffModel, OffPreset, Sends, SentId};
+use super::{
+    ModelSend, ModelSends, NeverSentRange, OffFlag, OffModel, OffPowerOff, OffPreset, Sends, SentId,
+};
 use crate::soundcore::eq::EqPreset;
 use crate::soundcore::models::{Flag, SoundcoreModelId};
 use crate::wire::Source;
@@ -484,4 +486,13 @@ pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
              command table; Gadgetbridge sets a touch lock with 04 83. A captured Liberty 4 NC answers \
              04 86, but no capture shows the setting change",
     reason: "only one source has the command for touch lock, so this app does not change it",
+}];
+
+/// Models whose automatic power off is not turned off, as the sources have other bytes for it than ours.
+pub const OFF_POWER_OFF: &[OffPowerOff] = &[OffPowerOff {
+    model: SoundcoreModelId::P30i,
+    others: "the vendor's app sends 00 03 (captures/a3959_01.65.txt) and OpenSCQ30 b9d2bab 00 with the index of the \
+             state (common/modules/auto_power_off/setting_handler.rs:107); we send 00 00",
+    reason: "sources disagree on how automatic power off is turned off on this model, so this app only \
+             sets a time",
 }];

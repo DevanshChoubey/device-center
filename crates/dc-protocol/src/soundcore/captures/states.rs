@@ -255,7 +255,17 @@ fn only_what_two_sources_have_is_sent() {
         let mut requests = vec![
             (0x017F, Request::GetLdac),
             (0x0B01, Request::GetHosts),
-            (0x0186, Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off)),
+            (
+                0x0186,
+                Request::SetAutoPowerOff(
+                    model
+                        .auto_power_off_minutes
+                        .first()
+                        .map_or(SoundcoreAutoPowerOff::Off, |m| {
+                            SoundcoreAutoPowerOff::Minutes(*m)
+                        }),
+                ),
+            ),
         ];
         requests.extend(
             model

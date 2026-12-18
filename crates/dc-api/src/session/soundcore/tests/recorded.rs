@@ -173,6 +173,9 @@ async fn what_the_recordings_do_not_have_is_refused() {
     let on_or_off =
         "this app cannot turn a touch control of this model on or off, only change what it does";
     let disputed = "sources disagree on this preset's curve, so this app does not set it";
+    let never = SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off);
+    let no_off = "sources disagree on how automatic power off is turned off on this model, so this \
+                  app only sets a time";
     for (code, capture, setting, reason) in [
         ([0x39, 0x36], A40, half_hour, NO_COMMAND),
         ([0x39, 0x36], A40, pop, NO_COMMAND),
@@ -194,6 +197,7 @@ async fn what_the_recordings_do_not_have_is_refused() {
             SoundcoreSetting::EqPreset(EqPreset::Rock),
             disputed,
         ),
+        ([0x39, 0x59], P30I, never, no_off),
     ] {
         let text = format!(
             "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n",

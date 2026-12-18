@@ -17,14 +17,15 @@
 use thiserror::Error;
 
 use super::eq::{EqChange, EqPreset};
-use super::messages::Request;
+use super::messages::{Request, SoundcoreAutoPowerOff};
 use super::models::{Flag, SoundcoreModel, SoundcoreModelId};
 use crate::wire::Source;
 
 mod lists;
 
 pub use lists::{
-    MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_PRESETS, OTHER_SENT_IDS, SENT_IDS,
+    MODEL_SENDS, NEVER_SENT, OFF_FLAGS, OFF_MODELS, OFF_POWER_OFF, OFF_PRESETS, OTHER_SENT_IDS,
+    SENT_IDS,
 };
 
 /// One command id we deliberately send.
@@ -109,6 +110,17 @@ pub struct OffPreset {
 pub struct OffFlag {
     /// The setting.
     pub flag: Flag,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// A model whose automatic power off is set to a time and not turned off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffPowerOff {
+    /// The model.
+    pub model: SoundcoreModelId,
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user.
@@ -260,11 +272,17 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
             .find(|o| o.preset == *preset && !o.recorded_for.contains(&model.id))
             .map(|o| o.reason),
         Request::SetFlag(flag, _) => flag_off(*flag),
+        Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off) => OFF_POWER_OFF
+            .iter()
+            .find(|o| o.model == model.id)
+            .map(|o| o.reason),
         Request::GetState
         | Request::GetLdac
         | Request::GetHosts
         | Request::SetSoundModes(_)
-        | Request::SetAutoPowerOff(_)
+        | Request::SetAutoPowerOff(
+            SoundcoreAutoPowerOff::Minutes(_) | SoundcoreAutoPowerOff::Unknown { .. },
+        )
         | Request::SetGesture { .. }
         | Request::SetCycle { .. }
         | Request::SetEqualizerDrc(EqChange::Custom(_)) => None,

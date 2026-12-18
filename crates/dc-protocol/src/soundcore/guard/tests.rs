@@ -129,6 +129,30 @@ fn the_disputed_preset_is_sent_where_a_recording_has_it() {
     }
 }
 
+// observed, second hand: captures/a3959_01.65.txt has 00 03 for "off", sent after index 2 was set. derived-upstream: OpenSCQ30 keeps the
+// index of the state (common/modules/auto_power_off/setting_handler.rs:107, b9d2bab). Ours is 00 00, which neither has (rule H2).
+#[test]
+fn the_disputed_power_off_byte_is_not_sent() {
+    for (id, sent) in [
+        (SoundcoreModelId::P30i, false),
+        (SoundcoreModelId::Liberty4Nc, true),
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        let set = |v| Request::SetAutoPowerOff(v).frame(model);
+        assert_eq!(
+            set(SoundcoreAutoPowerOff::Off).is_ok(),
+            sent,
+            "{}",
+            model.name
+        );
+        assert!(
+            set(SoundcoreAutoPowerOff::Minutes(30)).is_ok(),
+            "{}",
+            model.name
+        );
+    }
+}
+
 // A request is refused when its frame is built, before a write is marked pending, or not at all.
 #[test]
 fn every_request_is_refused_early_or_encodes() {

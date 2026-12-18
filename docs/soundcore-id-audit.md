@@ -325,7 +325,8 @@ state before it and gets the same bytes. Each write is sent once and confirmed b
 
 - **Space A40.** The recordings of `0x0187` and of three more `0x0681` are of PairFree itself, with the earbuds' states after them. Turning a
   touch on or off takes `0x0483`, which is in the range this app never sends, so a touch that is off stays off.
-- **P30i.** The app sends `00 03` for automatic power off "off" after 30 minutes was set; this app sends `00 00`. The recording has no
+- **P30i.** Automatic power off is set to a time and not turned off: the vendor's app sends `00 03` for "off", OpenSCQ30 sends `00` with the
+  index of the state, and this app would send `00 00`, which neither has. The recording has no
   state after the last touch control writes, so only the answer `0x0481` shows that they were taken.
 - **Q20i.** The wind noise byte goes back as the switch alone, and the last byte as reported, as in the recording. Rock ends in
   +4 and +5 dB there, so it is set on this model although it is disputed for the others.
