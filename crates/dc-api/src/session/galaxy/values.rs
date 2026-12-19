@@ -400,7 +400,9 @@ pub(super) fn touch_hold(model: &GalaxyModel, raw: TouchAndHold) -> TouchHold {
 pub(super) fn revision_of(status: &ExtendedStatus) -> Option<u8> {
     match status.revision {
         Field::Present(revision) => Some(revision),
-        Field::Absent | Field::NotInRevision | Field::NotInLayout => None,
+        Field::Absent | Field::NotInRevision | Field::NotInLayout | Field::OutOfRange { .. } => {
+            None
+        }
     }
 }
 

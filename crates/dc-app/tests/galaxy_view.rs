@@ -606,7 +606,6 @@ fn a_galaxy_device_takes_the_galaxy_tone_at_any_position() {
 #[test]
 fn the_about_firmware_line_of_each_state_is_the_mocks() {
     use dc_app::view::galaxy::about_firmware_sub;
-    let base = base();
     assert_eq!(
         about_firmware_sub(GalaxyStatus::Busy).as_deref(),
         Some("Another app has the control channel")

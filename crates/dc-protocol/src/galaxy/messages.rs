@@ -289,9 +289,11 @@ fn byte(payload: &[u8], i: usize) -> Field<u8> {
 fn since<T>(revision: Field<u8>, min: u8, field: Field<T>) -> Field<T> {
     match revision {
         Field::Present(r) if r < min => Field::NotInRevision,
-        Field::Present(_) | Field::Absent | Field::NotInRevision | Field::OutOfRange { .. } => {
-            field
-        }
+        Field::Present(_)
+        | Field::Absent
+        | Field::NotInRevision
+        | Field::NotInLayout
+        | Field::OutOfRange { .. } => field,
     }
 }
 
