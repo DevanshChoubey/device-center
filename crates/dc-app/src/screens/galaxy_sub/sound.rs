@@ -30,9 +30,9 @@ use crate::theme::size::{
 use crate::theme::text::{self, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::sound::{
-    BALANCE_MAX, Balance, EQ_NOTE, Equalizer, balance, equalizer, retry_balance,
+    BALANCE_MAX, Balance, Equalizer, balance, eq_note, equalizer, retry_balance,
 };
-use crate::view::galaxy::{Field, can_change, field_of, write_line};
+use crate::view::galaxy::{Field, can_change_field, field_of, write_line};
 use crate::view::time::{Now, clock_time};
 use crate::widgets::row::{RowSpec, row};
 use crate::widgets::slider::{RangeOutcome, range};
@@ -129,7 +129,7 @@ pub fn show(
     // waits (plan :727).
     // Equalizer changes are turned off (`dc_api::GALAXY_EQ_OFF`): no preset click, no "Try again".
     let eq_can = false;
-    let bal_can = can_change(device, &g.stereo_balance, &core.writes);
+    let bal_can = can_change_field(device, Field::Bal, &g.stereo_balance, &core.writes);
     let (at, tz) = core.now();
     let now = Now { at, tz };
     let eq = equalizer(g);
@@ -150,7 +150,7 @@ pub fn show(
             }
         },
         (&eq_line, eq_can),
-        Some(EQ_NOTE),
+        Some(&eq_note(device)),
     );
 
     let mut released = None;

@@ -661,8 +661,8 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
 /// model): its settings have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
 pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
-/// What a device page says for a Galaxy model dc-api has no session for: neither the app nor the
-/// CLI can read or set it, so the page does not point at the CLI.
+/// What a device page says for a model dc-api has no session for (a Soundcore model that is sent
+/// nothing): neither the app nor the CLI can read or set it, so the page does not point at the CLI.
 pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported yet";
 
 /// What a device page says for a model whose session only reads (four of the Bose models): the CLI

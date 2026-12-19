@@ -4,7 +4,9 @@
 
 //! The Galaxy Buds model table, capability flags and detection.
 
-use crate::model::{DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+use crate::model::{
+    DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID, SPP_UUID, Uuid128,
+};
 
 /// A Galaxy Buds model, numbered as upstream (`GalaxyBudsModel`, `galaxyBudsConfig.js:32-47`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,7 +61,7 @@ impl GalaxyModelId {
     }
 }
 
-/// Which status-message layout a model uses. Only [`Layout::Pro`] is decoded so far.
+/// Which status-message layout a model uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     /// The original Galaxy Buds (legacy message header).
@@ -74,8 +76,11 @@ pub enum Layout {
     Buds2,
     /// Galaxy Buds2 Pro.
     Buds2Pro,
-    /// Every later model; not decoded yet.
-    Other,
+    /// Galaxy Buds FE.
+    Fe,
+    /// Galaxy Buds Core, Buds3, Buds3 Pro, Buds3 FE, Buds4 and Buds4 Pro. They share the bytes up
+    /// to 33 with the Buds FE; the sources disagree on the place of the charging byte after them.
+    Later,
 }
 
 /// Features a Galaxy model has, per its upstream config `features` block. A control is shown only
@@ -143,6 +148,14 @@ pub struct GalaxyCaps {
 }
 
 impl GalaxyCaps {
+    /// Whether the model has a noise control mode to read and set, by any of its three wire forms:
+    /// the mode byte (`noise_control`), ambient sound on/off (Buds, Buds+) or noise cancelling
+    /// on/off (Buds Live).
+    #[must_use]
+    pub const fn has_noise_modes(&self) -> bool {
+        self.noise_control || self.ambient_sound || self.noise_cancellation
+    }
+
     /// No capabilities; entries start here and switch on what upstream lists.
     pub const NONE: Self = Self {
         legacy_header: false,
@@ -411,7 +424,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::BudsFe,
         name: "Galaxy Buds FE",
-        layout: Layout::Other,
+        layout: Layout::Fe,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -437,7 +450,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds3,
         name: "Galaxy Buds3",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -457,7 +470,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds3Pro,
         name: "Galaxy Buds3 Pro",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -491,7 +504,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds3Fe,
         name: "Galaxy Buds3 FE",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -522,7 +535,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::BudsCore,
         name: "Galaxy Buds Core",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -548,7 +561,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds4,
         name: "Galaxy Buds4",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -572,7 +585,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     GalaxyModel {
         id: GalaxyModelId::Buds4Pro,
         name: "Galaxy Buds4 Pro",
-        layout: Layout::Other,
+        layout: Layout::Later,
         caps: GalaxyCaps {
             charging_state: true,
             case_battery: true,
@@ -679,7 +692,10 @@ pub(crate) fn model_for_name(name: &str) -> Option<GalaxyModelId> {
 ///
 /// As upstream `isGalaxyLegacy` / `isGalaxyBuds` and `checkForSamsungBuds`: the MEP UUID is
 /// required. With the legacy UUID the device is the original Galaxy Buds on the legacy profile.
-/// Otherwise the SPP UUID is required too, and the model comes from the first advertised colour-id
+/// Otherwise a serial service is required too: SPP, which upstream opens on every later model, or,
+/// only when the device does not list SPP, the service `GalaxyBudsClient` opens on the Buds2 and
+/// later ([`GALAXY_NEW_SPP_UUID`]). The sources disagree on which of the two those models use, so
+/// what the device lists decides; neither is tried unlisted. The model comes from the first advertised colour-id
 /// UUID if its id is in a known range, else from the name rules. A missing name never matches
 /// (upstream skips the rules for a missing or empty name as well).
 #[must_use]
@@ -693,9 +709,9 @@ pub fn match_galaxy(facts: &DeviceFacts<'_>) -> Option<GalaxyMatch> {
             profile: GALAXY_LEGACY_UUID,
         });
     }
-    if !facts.uuids.contains(&SPP_UUID) {
-        return None;
-    }
+    let profile = [SPP_UUID, GALAXY_NEW_SPP_UUID]
+        .into_iter()
+        .find(|u| facts.uuids.contains(u))?;
     let by_id = facts
         .uuids
         .iter()
@@ -712,14 +728,29 @@ pub fn match_galaxy(facts: &DeviceFacts<'_>) -> Option<GalaxyMatch> {
     })?;
     Some(GalaxyMatch {
         model: model_entry(id)?,
-        profile: SPP_UUID,
+        profile,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, SPP_UUID, Uuid128};
+    use crate::model::{
+        DeviceFacts, GALAXY_LEGACY_UUID, GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID, SPP_UUID, Uuid128,
+    };
+
+    // derived-doc: PairFree docs/samsung/PROTOCOL.md section 1, 46e760b (from GalaxyBudsClient).
+    // SPP wins when both are listed (BudsLink galaxyBudsDevice.js, c7d169b).
+    #[test]
+    fn the_newer_serial_service_is_used_only_without_spp() {
+        let name = Some("Galaxy Buds2");
+        let m = detect(&[GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID], name).unwrap();
+        assert_eq!(m.model.id, GalaxyModelId::Buds2);
+        assert_eq!(m.profile, GALAXY_NEW_SPP_UUID);
+        let both = detect(&[GALAXY_MEP_UUID, GALAXY_NEW_SPP_UUID, SPP_UUID], name).unwrap();
+        assert_eq!(both.profile, SPP_UUID);
+        assert!(detect(&[GALAXY_NEW_SPP_UUID], name).is_none());
+    }
 
     const PREFIX: &str = "d908aab5-7a90-4cbe-8641-86a553db";
 

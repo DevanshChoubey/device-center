@@ -224,7 +224,6 @@ fn card_mode_line() {
     assert_eq!(card_line("galaxy-home.dark"), "Noise Cancelling");
     assert_eq!(card_line("galaxy-home.dark.busy"), "Control channel in use");
     assert_eq!(card_line("galaxy-home.dark.unrec"), "Unrecognised mode");
-    assert_eq!(card_line("galaxy-home.dark.unported"), "Not supported yet");
     assert_eq!(
         card_line("galaxy-home.dark.connecting"),
         "Connecting\u{2026}"
@@ -255,13 +254,6 @@ fn card_batteries_use_the_part_note() {
     assert_eq!(b.len(), 2);
     assert!(b.iter().all(|p| p.percent.is_none()));
     assert!(b.iter().all(|p| p.note.as_deref() == Some("not read")));
-    let (h, _, _) = home_of("galaxy-home.dark.unported");
-    assert!(
-        h.connected[0]
-            .batteries
-            .iter()
-            .all(|p| p.note.as_deref() == Some("not ported yet"))
-    );
 }
 
 // mock :654, :849: a state that replaces the settings is "unsupported", not off: a device whose
@@ -271,12 +263,8 @@ fn card_batteries_use_the_part_note() {
 // re-established is `LinkState::Connecting`, listed under Not connected (`linkUp`, :815).
 // The head line has no zero part (`headLine`, commit 49b3c2b).
 #[test]
-fn busy_connecting_and_unported_stay_in_connected_and_undimmed() {
-    for id in [
-        "galaxy-home.dark.busy",
-        "galaxy-home.dark.connecting",
-        "galaxy-home.dark.unported",
-    ] {
+fn busy_and_connecting_stay_in_connected_and_undimmed() {
+    for id in ["galaxy-home.dark.busy", "galaxy-home.dark.connecting"] {
         let (h, n, _) = home_of(id);
         assert_eq!(h.connected.len(), 1, "{id}");
         assert!(!h.connected[0].off, "{id}");
@@ -291,7 +279,6 @@ fn busy_connecting_and_unported_stay_in_connected_and_undimmed() {
 fn card_freshness_is_the_states_short_line() {
     let fresh = |id| home_of(id).0.connected[0].fresh.text.clone();
     assert_eq!(fresh("galaxy-home.dark.busy"), "Controls in use elsewhere");
-    assert_eq!(fresh("galaxy-home.dark.unported"), "Not ported yet");
     assert_eq!(fresh("galaxy-home.dark.connecting"), "Connecting\u{2026}");
 }
 
@@ -326,7 +313,6 @@ mod snapshots {
             (".low-bud", "low_bud"),
             (".unrec", "unrec"),
             (".noreply2", "noreply2"),
-            (".unported", "unported"),
             (".connecting", "connecting"),
             (".failed", "failed"),
         ] {

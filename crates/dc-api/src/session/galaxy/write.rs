@@ -6,6 +6,13 @@
 //! Writes in the Galaxy session: refuse, mark pending, send once, confirm by what the device
 //! reports.
 //!
+//! The same for every model: a noise control write is the 0x78 mode byte, 0x80 (ambient sound on or
+//! off, Buds and Buds+) or 0x98 (noise cancelling on or off, Buds Live), as `Request::frame` picks
+//! it from the model, and its 0x42 acknowledgement, 0x77, 0x81 or 0x9B push, or a status that shows the
+//! mode confirms it. A request the protocol refuses (a mode the model lacks, a wire form not ported,
+//! the equalizer) is refused before a byte is sent, as `FeatureNotOnModel`, `InvalidValue` or an honest
+//! `NotSupported`.
+//!
 //! Galaxy has no per-setting GET (plan call 1). A write sends the SET once and then one 0x61. It
 //! is `Confirmed` by the earbuds' acknowledgement (0x42) of exactly that setting and value, or by
 //! the first report of that setting, an extended status or its update push (0x77, 0x84, 0x90,
@@ -29,7 +36,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::values::touch_hold;
+use super::values::{NOT_IN_LAYOUT, touch_hold};
 use super::{Session, Stop};
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::session::reading::{observe, time_out, update};
@@ -59,6 +66,10 @@ const FEATURE_EDIFIER: &str = "Edifier settings";
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
     "this firmware does not report this setting, so a change could not be confirmed";
+/// Why a setting this model's status does not carry cannot be written: only its own report could
+/// confirm the change, and none comes.
+const NOT_IN_LAYOUT_WRITE: &str =
+    "this model's status does not report this setting, so a change could not be confirmed";
 /// Reason for a feature turned off in this version, other than the equalizer.
 const DISABLED: &str = "this change is turned off in this version while a safety fix is checked";
 /// Why a setting whose wire form is not ported cannot be written.
@@ -238,9 +249,6 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::Disabled { .. } | MessageError::NotSent { .. } => {
             ApiError::NotSupported { reason: DISABLED }
         }
-        MessageError::LayoutNotPorted { .. } => ApiError::NotSupported {
-            reason: "this model's status layout is not ported yet",
-        },
         // Decoding errors and encoding failures never come from a request this module builds;
         // each is still named for what it is.
         MessageError::TooShort { .. } => ApiError::InvalidValue {
@@ -269,6 +277,10 @@ fn usable<'a, T>(
                 WriteState::Confirmed(_) | WriteState::NotConfirmed { .. } => Ok(value),
             },
         },
+        // The reason says whose silence it is: the model's status layout, or the firmware's.
+        Reading::Unsupported { reason } if reason == NOT_IN_LAYOUT => Err(ApiError::NotSupported {
+            reason: NOT_IN_LAYOUT_WRITE,
+        }),
         Reading::Unsupported { .. } => Err(ApiError::NotSupported {
             reason: NOT_REPORTED,
         }),

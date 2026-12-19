@@ -249,3 +249,27 @@ pub struct AmbientCustom {
     /// Tone.
     pub tone: u8,
 }
+
+/// Which parts are charging, from the charging byte (bit 4 left, bit 2 right, bit 0 case).
+// derived-upstream: galaxyBudsSocket.js:_processBattery :251-293, c7d169b.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Charging {
+    /// The left earbud.
+    pub left: bool,
+    /// The right earbud.
+    pub right: bool,
+    /// The case.
+    pub case: bool,
+}
+
+impl Charging {
+    /// Reads the charging byte.
+    #[must_use]
+    pub const fn from_byte(b: u8) -> Self {
+        Self {
+            left: b & 0x10 != 0,
+            right: b & 0x04 != 0,
+            case: b & 0x01 != 0,
+        }
+    }
+}

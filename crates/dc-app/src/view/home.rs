@@ -1287,12 +1287,13 @@ mod tests {
         );
     }
 
-    // derived-doc: design/mock/index.html:718 (see above), a Galaxy model the app does not port.
+    // derived-doc: design/mock/index.html:718 (see above), another Galaxy model. Every Galaxy
+    // model has a session, so its card is the same as the Buds Pro's (it was a model with no
+    // session, `SettingsSupport::NotSupported`, before).
     #[test]
-    fn a_not_connected_unsupported_galaxy_card_draws_no_battery_pills() {
+    fn a_not_connected_card_of_another_galaxy_model_draws_no_battery_pills() {
         let mut s = crate::view::fixtures::gym_buds();
         s.model = Some("Galaxy Buds2");
-        s.settings = dc_api::SettingsSupport::NotSupported;
         let h = home(&[s], &now());
         let card = &h.not_connected[0];
         assert!(card.batteries.is_empty(), "{:?}", card.batteries);

@@ -36,7 +36,7 @@ const fn gbc(id: u8, budslink: &'static str, name: &'static str, value: u16) -> 
 /// `galaxyBudsConfig.js:82-112`) and its `GalaxyBudsClient` name and value (`MsgIds`,
 /// `SppMessageEnums.cs`, commit da9da27, read 2026-12-01, decimal values). Adding an id here is a
 /// safety decision: it needs a second source or a hardware capture (`docs/galaxy-id-audit.md`).
-pub const SENT_IDS: [SentId; 15] = [
+pub const SENT_IDS: [SentId; 17] = [
     gbc(
         0x61,
         "EXTENDED_STATUS_UPDATED",
@@ -88,6 +88,18 @@ pub const SENT_IDS: [SentId; 15] = [
         "CUSTOMIZE_AMBIENT_SOUND",
         130,
     ),
+    // The next two are the on/off forms of noise control for the Buds, Buds+ (0x80) and Buds Live
+    // (0x98). BudsLink: `galaxyBudsConfig.js:93` (`SET_AMBIENT_MODE: 0x80`) and `:105`
+    // (`SET_NOISE_REDUCTION: 0x98`). Second source: GalaxyBudsClient is not on disk, so the name
+    // and value are read from PairFree (`sources/PairFree`, commit 46e760b)
+    // `data/samsung/messages.json:37` (`set_ambient_mode`, `"number": 128`) and `:56`
+    // (`set_noise_reduction`, `"number": 152`), whose `source` block says its names and decimal
+    // numbers are GalaxyBudsClient's (`SppMessageEnums.cs`, PairFree cites commit 754b6fd, not
+    // da9da27 as above); the names below are PairFree's ids in upper case. Read 2026-12-18.
+    // `docs/samsung/PROTOCOL.md:201-202` (section 8) gives the same two ids and values (`1 on,
+    // 0 off`). Neither id is on `NEVER_SENT_IDS`.
+    gbc(0x80, "SET_AMBIENT_MODE", "SET_AMBIENT_MODE", 128),
+    gbc(0x98, "SET_NOISE_REDUCTION", "SET_NOISE_REDUCTION", 152),
 ];
 
 /// One message id we send that BudsLink does not have: two other sources that agree on the value,

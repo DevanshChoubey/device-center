@@ -76,9 +76,12 @@ async fn xm5_facts_name_the_cli() {
     );
 }
 
+// Rewritten from `an_unported_model_is_audio_only` (Task 12 `confirm_buds2_is_audio_only`: Controls
+// "None until it is recognised, normal audio device"): the Buds2 has a session now, so its facts
+// carry the `InApp` line, as the Buds Pro's do. The audio-only line stays covered by
+// `an_unrecognised_device_says_so`.
 #[tokio::test(start_paused = true)]
-async fn an_unported_model_is_audio_only() {
-    // Task 12 `confirm_buds2_is_audio_only`: Model with the hint, Controls "None until…".
+async fn a_galaxy_model_with_a_session_names_its_controls() {
     let m = start(radio(
         vec![found(1, "Galaxy Buds2", AUDIO_VIDEO, false)],
         Vec::new(),
@@ -92,8 +95,9 @@ async fn an_unported_model_is_audio_only() {
         t.out
     );
     assert!(
-        t.out
-            .contains("Controls  None until it is recognised, normal audio device\n"),
+        t.out.contains(
+            "Controls  Only if it is confirmed as that model once paired. Untested on hardware.\n"
+        ),
         "{}",
         t.out
     );

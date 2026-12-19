@@ -1,0 +1,591 @@
+//! One scripted session per status layout: the first status, a push and a write with read-back,
+//! for the models the Buds Pro session did not read before (the first Buds, Buds+, Buds Live,
+//! Buds2, Buds2 Pro, Buds FE and the later models).
+//!
+//! The statuses are the recordings GalaxyBudsClient tests its parser with, as PairFree keeps them in
+//! `data/samsung/test_vectors.json` (PairFree 46e760b, GalaxyBudsClient 754b6fd,
+//! `<Model>/ExtendedStatusUpdateTests.cs`): the earbuds' own frames, with the values PairFree lists
+//! for them. The pushes, acknowledgements and our requests are laid out per the upstream encoders
+//! (BudsLink galaxyBudsSocket.js, c7d169b) and PairFree `data/samsung/messages.json`: 0x80 sets
+//! ambient sound on or off (Buds, Buds+), 0x98 noise cancelling on or off (Buds Live), 129 and 155
+//! (0x81, 0x9B) are the updates after a change by touch, 66 (0x42) the acknowledgement. Not
+//! tested on hardware: no capture of any of these models exists in this project.
+//!
+//! Lockstep replay makes every request part of the expectation: anything sent that the script does
+//! not list is a mismatch, and so is a request that is missing.
+
+use dc_protocol::galaxy::messages::{NoiseControl, Request};
+
+use super::*;
+
+// derived-doc: PairFree data/samsung/test_vectors.json (46e760b), `SM-R170`, revision 3.
+// L70 R95, no case, ambient sound off.
+const BUDS: &str = "fe0112610300465f0100000000020107002201a575ee";
+// derived-doc: the same file, `SM-R175` (Buds+), revision 13. L87 R84, case 101 (no reading).
+const PLUS: &str = "fd1b10610d00575401001165000000030022010401040100000003001e55dd";
+// derived-doc: the same file, `SM-R180` (Buds Live), revision 9. L15 R97, case 100, noise
+// cancelling on.
+const LIVE: &str = "fd1c106109010f610100116400000022010017011701000003001000000281dd";
+// derived-doc: the same file, `SM-R190` (Buds Pro), revision 10. L89 R94, case 100, noise control off.
+const PRO: &str =
+    "fd290c610a02595e010113640001002200002a012a0101000355000201000002001000010000220200009d24dd";
+// derived-doc: the same file, `SM-R177` (Buds2), revision 10. L100 R100, case 51, noise cancelling,
+// nothing charging.
+const BUDS2: &str =
+    "fd2810610a0364640101113300033f2201003c013c0102000366000100100000000011020101000000bea3dd";
+// derived-doc: the same file, `SM-R510` (Buds2 Pro), revision 13. L100 R100, case 88, noise control
+// off, nothing charging.
+const BUDS2_PRO: &str = "fd3100610d046464010033580001bf220001460146010000033500030010010101013203010101000cae0100030001000101b637dd";
+// derived-doc: the same file, `SM-R400N` (Buds FE), revision 2. L58 R89, case 0 (no reading), noise
+// control off, nothing charging.
+const FE: &str = "fd31106102063a590100110000008f3300004a014a01030004650001001000000101110300000000e80300009d0e1d005000c2cfdd";
+
+fn model_of(id: GalaxyModelId) -> &'static GalaxyModel {
+    GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+/// The payload of a recorded frame: what is between its id and its CRC, in either framing.
+fn payload_of(frame_hex: &str) -> Vec<u8> {
+    let bytes = unhex(frame_hex);
+    bytes
+        .get(4..bytes.len().saturating_sub(3))
+        .unwrap()
+        .to_vec()
+}
+
+/// A fixture frame of `model`'s framing.
+fn wire(model: &GalaxyModel, id: u8, payload: &[u8]) -> String {
+    let frame = Frame {
+        id,
+        payload: payload.to_vec(),
+    };
+    hex_of(&encode(Framing::of(&model.caps), &frame).unwrap())
+}
+
+/// The init exchange of `model`: our 0x61, its recorded status at 40 ms, our manager info and, for
+/// a model whose reply is decoded, our 0x26 (not for the first Buds and the Buds3 and later, whose
+/// reply is not decoded), then `tail`.
+fn script(model: &GalaxyModel, status: &str, tail: &str) -> String {
+    let all_data = if Request::AllData.frame(model).is_ok() {
+        format!("41 out {}\n", wire(model, 0x26, &[]))
+    } else {
+        String::new()
+    };
+    format!(
+        "# provenance: derived-doc\n0 out {}\n40 in {}\n41 out {}\n{all_data}{tail}",
+        wire(model, 0x61, &[]),
+        hex_of(&unhex(status)),
+        wire(model, 0x88, &[0x01, 0x01, 0x22]),
+    )
+}
+
+async fn session(id: GalaxyModelId, status: &str, tail: &str) -> Harness {
+    let model = model_of(id);
+    start_model(&script(model, status, tail), model, None).await
+}
+
+fn has_left_battery(s: &DeviceSnapshot) -> bool {
+    matches!(part_battery(s, Part::Left), Some(Reading::Value { .. }))
+}
+
+fn charged(percent: u8, charging: bool) -> Battery {
+    Battery {
+        percent: Percent::new(percent).unwrap(),
+        charging: Some(charging),
+    }
+}
+
+fn level(s: &DeviceSnapshot, part: Part) -> Option<Battery> {
+    part_battery(s, part)?.value().copied()
+}
+
+fn mode(s: &DeviceSnapshot) -> Reading<WriteState<NoiseControl>> {
+    s.galaxy.as_ref().unwrap().noise_control.clone()
+}
+
+fn nc(mode: NoiseControl) -> Setting {
+    Setting::Galaxy(GalaxySetting::NoiseControl(mode))
+}
+
+async fn quiet(h: &Harness, at: u64) {
+    h.at(at).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+fn no_reading() -> Reading<Battery> {
+    Reading::Error(ReadError::NotReported)
+}
+
+// ---- the first status, per layout ----------------------------------------------------------
+
+// Legacy layout: the first Buds have no case battery, so no case part, and no charging state.
+#[tokio::test(start_paused = true)]
+async fn the_first_buds_read_two_batteries_and_no_case() {
+    let mut h = session(GalaxyModelId::Buds, BUDS, "").await;
+    let s = h.until("the first status", has_left_battery).await;
+    assert_eq!(s.parts, &[Part::Left, Part::Right]);
+    assert_eq!(s.battery.len(), 2);
+    assert_eq!(level(&s, Part::Left), Some(battery(70)));
+    assert_eq!(level(&s, Part::Right), Some(battery(95)));
+    assert_eq!(part_battery(&s, Part::Case), None);
+    quiet(&h, 5_000).await;
+}
+
+// Plus layout: a case byte above 100 is no reading, never a percentage.
+#[tokio::test(start_paused = true)]
+async fn the_plus_case_above_100_is_not_reported() {
+    let mut h = session(GalaxyModelId::BudsPlus, PLUS, "").await;
+    let s = h.until("the first status", has_left_battery).await;
+    assert_eq!(level(&s, Part::Left), Some(battery(87)));
+    assert_eq!(level(&s, Part::Right), Some(battery(84)));
+    assert_eq!(part_battery(&s, Part::Case), Some(&no_reading()));
+    quiet(&h, 5_000).await;
+}
+
+// Live layout: three batteries, no charging state.
+#[tokio::test(start_paused = true)]
+async fn the_live_reads_three_batteries() {
+    let mut h = session(GalaxyModelId::BudsLive, LIVE, "").await;
+    let s = h.until("the first status", has_left_battery).await;
+    assert_eq!(level(&s, Part::Left), Some(battery(15)));
+    assert_eq!(level(&s, Part::Right), Some(battery(97)));
+    assert_eq!(level(&s, Part::Case), Some(battery(100)));
+    quiet(&h, 5_000).await;
+}
+
+// Pro layout, from the recording instead of our own frame: the mode byte and no charging.
+#[tokio::test(start_paused = true)]
+async fn the_pro_recording_reads_the_mode_and_no_charging() {
+    let mut h = session(GalaxyModelId::BudsPro, PRO, "").await;
+    let s = h.init_done().await;
+    assert_eq!(level(&s, Part::Left), Some(battery(89)));
+    assert_eq!(level(&s, Part::Right), Some(battery(94)));
+    assert_eq!(level(&s, Part::Case), Some(battery(100)));
+    assert_eq!(mode(&s), confirmed(NoiseControl::Off, snapshot_at(40)));
+    quiet(&h, 5_000).await;
+}
+
+// Buds2 layout, revision 10: the charging byte is there and says nothing is charging.
+#[tokio::test(start_paused = true)]
+async fn the_buds2_status_says_what_is_charging() {
+    let mut h = session(GalaxyModelId::Buds2, BUDS2, "").await;
+    let s = h.init_done().await;
+    assert_eq!(level(&s, Part::Left), Some(charged(100, false)));
+    assert_eq!(level(&s, Part::Right), Some(charged(100, false)));
+    assert_eq!(level(&s, Part::Case), Some(charged(51, false)));
+    assert_eq!(
+        mode(&s),
+        confirmed(NoiseControl::NoiseReduction, snapshot_at(40))
+    );
+    quiet(&h, 5_000).await;
+}
+
+// Buds2 Pro layout, revision 13.
+#[tokio::test(start_paused = true)]
+async fn the_buds2_pro_status_says_what_is_charging() {
+    let mut h = session(GalaxyModelId::Buds2Pro, BUDS2_PRO, "").await;
+    let s = h.init_done().await;
+    assert_eq!(level(&s, Part::Left), Some(charged(100, false)));
+    assert_eq!(level(&s, Part::Right), Some(charged(100, false)));
+    assert_eq!(level(&s, Part::Case), Some(charged(88, false)));
+    assert_eq!(mode(&s), confirmed(NoiseControl::Off, snapshot_at(40)));
+    quiet(&h, 5_000).await;
+}
+
+// Fe layout: a case at 0 is no case reading.
+#[tokio::test(start_paused = true)]
+async fn the_fe_case_at_0_is_not_reported() {
+    let mut h = session(GalaxyModelId::BudsFe, FE, "").await;
+    let s = h.init_done().await;
+    assert_eq!(level(&s, Part::Left), Some(charged(58, false)));
+    assert_eq!(level(&s, Part::Right), Some(charged(89, false)));
+    assert_eq!(part_battery(&s, Part::Case), Some(&no_reading()));
+    assert_eq!(mode(&s), confirmed(NoiseControl::Off, snapshot_at(40)));
+    quiet(&h, 5_000).await;
+}
+
+// Later layout: the bytes of the Buds FE recording up to 33 are the layout's too, but the sources
+// disagree on the place of the charging byte after them, so nothing says what is charging. These
+// are the FE's bytes read as a Buds3's, not a Buds3 recording (none exists): the test pins what
+// the session does with a status that carries no charging, and that the Buds3, which does not
+// answer 0x26, is not sent it (the script has no such line).
+#[tokio::test(start_paused = true)]
+async fn the_later_layout_has_batteries_and_unknown_charging() {
+    let mut h = session(GalaxyModelId::Buds3, FE, "").await;
+    let s = h.until("the first status", has_left_battery).await;
+    assert_eq!(level(&s, Part::Left), Some(battery(58)));
+    assert_eq!(level(&s, Part::Right), Some(battery(89)));
+    assert_eq!(part_battery(&s, Part::Case), Some(&no_reading()));
+    // the firmware is not read: no 0x26 is sent to a model that does not answer it
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotReported));
+    quiet(&h, 5_000).await;
+}
+
+// ---- pushes ------------------------------------------------------------------------------------
+
+// Buds2: a 0x60 push says what is charging; a later status of a revision that has no charging byte
+// says nothing, and the answer is "unknown", not the old "charging" and not "not charging". The
+// battery of a part is replaced as a whole with the time of its message (rule A2), so a flag from
+// an earlier message is never shown beside a newer percentage.
+#[tokio::test(start_paused = true)]
+async fn a_status_without_charging_does_not_keep_or_invent_a_flag() {
+    // byte 0 is the revision: 9 has no charging byte (BudsLink `rev >= 10`, c7d169b)
+    let mut older = payload_of(BUDS2);
+    older[0] = 9;
+    let model = model_of(GalaxyModelId::Buds2);
+    let tail = format!(
+        "900 in {}\n2000 in {}\n",
+        wire(model, 0x60, &[0, 50, 60, 0, 0, 0x11, 70, 0x14]),
+        wire(model, 0x61, &older),
+    );
+    let mut h = session(GalaxyModelId::Buds2, BUDS2, &tail).await;
+    h.init_done().await;
+    let pushed = h
+        .until("the battery push", |s| {
+            level(s, Part::Left).is_some_and(|b| b.percent == Percent::new(50).unwrap())
+        })
+        .await;
+    // derived-upstream: _processBattery :251-293 (bit 4 left, bit 2 right, bit 0 case), c7d169b
+    assert_eq!(
+        part_battery(&pushed, Part::Left),
+        Some(&Reading::Value {
+            value: charged(50, true),
+            freshness: live_at(900),
+        })
+    );
+    assert_eq!(level(&pushed, Part::Right), Some(charged(60, true)));
+    assert_eq!(level(&pushed, Part::Case), Some(charged(70, false)));
+    let later = h
+        .until("the status", |s| {
+            level(s, Part::Left).is_some_and(|b| b.percent == Percent::new(100).unwrap())
+        })
+        .await;
+    assert_eq!(
+        part_battery(&later, Part::Left),
+        Some(&Reading::Value {
+            value: battery(100),
+            freshness: live_at(2000),
+        })
+    );
+    assert_eq!(level(&later, Part::Right), Some(battery(100)));
+    assert_eq!(level(&later, Part::Case), Some(battery(51)));
+    quiet(&h, 5_000).await;
+}
+
+// Buds2: the 0x60 push has no revision of its own, and its charging byte means something only from
+// revision 10. After a revision 9 status it is dropped and charging stays unknown.
+#[tokio::test(start_paused = true)]
+async fn a_charging_byte_is_ignored_when_the_last_status_was_an_older_revision() {
+    let mut older = payload_of(BUDS2);
+    older[0] = 9;
+    let model = model_of(GalaxyModelId::Buds2);
+    let tail = format!(
+        "900 in {}\n",
+        wire(model, 0x60, &[0, 50, 60, 0, 0, 0x11, 70, 0x14]),
+    );
+    let status = wire(model, 0x61, &older).replace(' ', "");
+    let mut h = session(GalaxyModelId::Buds2, &status, &tail).await;
+    h.init_done().await;
+    let pushed = h
+        .until("the battery push", |s| {
+            level(s, Part::Left).is_some_and(|b| b.percent == Percent::new(50).unwrap())
+        })
+        .await;
+    assert_eq!(level(&pushed, Part::Left), Some(battery(50)));
+    assert_eq!(level(&pushed, Part::Case), Some(battery(70)));
+    quiet(&h, 5_000).await;
+}
+
+// Buds: a model with no case battery never gets a case part, and an on/off push (0x81) is the mode.
+#[tokio::test(start_paused = true)]
+async fn the_first_buds_ambient_push_is_the_mode() {
+    let model = model_of(GalaxyModelId::Buds);
+    let tail = format!(
+        "500 in {}\n600 in {}\n800 in {}\n",
+        wire(model, 0x81, &[1]),
+        // a 0x60 as the first Buds send it: left, right and the wear (17, both worn), no case
+        wire(model, 0x60, &[0, 40, 50, 0, 0, 0x11, 0, 0]),
+        // the 0x77 of the mode byte is not what this model sends: nothing is read from it
+        wire(model, 0x77, &[1]),
+    );
+    let mut h = session(GalaxyModelId::Buds, BUDS, &tail).await;
+    let s = h
+        .until("the ambient push", |s| {
+            mode(s) == confirmed(NoiseControl::Ambient, live_at(500))
+        })
+        .await;
+    assert_eq!(part_battery(&s, Part::Case), None);
+    let s = h
+        .until("the battery push", |s| {
+            level(s, Part::Left) == Some(battery(40))
+        })
+        .await;
+    assert_eq!(level(&s, Part::Right), Some(battery(50)));
+    assert_eq!(part_battery(&s, Part::Case), None);
+    h.at(1_000).await;
+    assert_eq!(
+        mode(&h.state.borrow()),
+        confirmed(NoiseControl::Ambient, live_at(500))
+    );
+    quiet(&h, 5_000).await;
+}
+
+// Buds+: 0x81 off is the mode "off"; its 0x60 carries the case.
+#[tokio::test(start_paused = true)]
+async fn the_plus_ambient_push_is_the_mode_and_the_battery_push_has_a_case() {
+    let model = model_of(GalaxyModelId::BudsPlus);
+    let tail = format!(
+        "500 in {}\n600 in {}\n",
+        wire(model, 0x81, &[1]),
+        wire(model, 0x60, &[0, 40, 50, 0, 0, 0x11, 60, 0]),
+    );
+    let mut h = session(GalaxyModelId::BudsPlus, PLUS, &tail).await;
+    h.until("the ambient push", |s| {
+        mode(s) == confirmed(NoiseControl::Ambient, live_at(500))
+    })
+    .await;
+    let s = h
+        .until("the battery push", |s| {
+            level(s, Part::Case) == Some(battery(60))
+        })
+        .await;
+    assert_eq!(level(&s, Part::Left), Some(battery(40)));
+    assert_eq!(level(&s, Part::Right), Some(battery(50)));
+    quiet(&h, 5_000).await;
+}
+
+// Live: 0x9B is noise cancelling on or off; 0x81 is not this model's and changes nothing.
+#[tokio::test(start_paused = true)]
+async fn the_live_noise_cancelling_push_is_the_mode() {
+    let model = model_of(GalaxyModelId::BudsLive);
+    let tail = format!(
+        "500 in {}\n700 in {}\n900 in {}\n",
+        wire(model, 0x9B, &[1]),
+        wire(model, 0x81, &[1]),
+        wire(model, 0x9B, &[0]),
+    );
+    let mut h = session(GalaxyModelId::BudsLive, LIVE, &tail).await;
+    h.until("noise cancelling on", |s| {
+        mode(s) == confirmed(NoiseControl::NoiseReduction, live_at(500))
+    })
+    .await;
+    // the 0x81 at 700 is ignored: the mode is the one of 500 until the 0x9B of 900
+    h.at(800).await;
+    assert_eq!(
+        mode(&h.state.borrow()),
+        confirmed(NoiseControl::NoiseReduction, live_at(500))
+    );
+    h.until("noise cancelling off", |s| {
+        mode(s) == confirmed(NoiseControl::Off, live_at(900))
+    })
+    .await;
+    quiet(&h, 5_000).await;
+}
+
+// ---- writes with read-back -----------------------------------------------------------------
+
+// Buds: ambient sound is set with 0x80. No source says what its acknowledgement holds, so an
+// acknowledgement alone confirms nothing, so none is scripted; the 0x81 update does. The mode is
+// first delivered by a push, so the write has a value to build on whatever the first status said
+// of it.
+#[tokio::test(start_paused = true)]
+async fn the_first_buds_ambient_write_is_confirmed_by_the_update_not_the_acknowledgement() {
+    let model = model_of(GalaxyModelId::Buds);
+    let tail = format!(
+        "500 in {}\n1000 out {}\n1000 out {}\n1100 in {}\n",
+        wire(model, 0x81, &[0]),
+        wire(model, 0x80, &[1]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x81, &[1]),
+    );
+    let mut h = session(GalaxyModelId::Buds, BUDS, &tail).await;
+    h.until("the ambient push", |s| {
+        mode(s) == confirmed(NoiseControl::Off, live_at(500))
+    })
+    .await;
+    h.at(1_000).await;
+    let answer = h.set(nc(NoiseControl::Ambient)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        mode(&h.state.borrow()),
+        confirmed(NoiseControl::Ambient, live_at(1100))
+    );
+    quiet(&h, 8_000).await;
+}
+
+// Buds+: the same set, confirmed by the 0x81 update.
+#[tokio::test(start_paused = true)]
+async fn the_plus_ambient_write_is_confirmed_by_the_update() {
+    let model = model_of(GalaxyModelId::BudsPlus);
+    let tail = format!(
+        "500 in {}\n1000 out {}\n1000 out {}\n1100 in {}\n",
+        wire(model, 0x81, &[0]),
+        wire(model, 0x80, &[1]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x81, &[1]),
+    );
+    let mut h = session(GalaxyModelId::BudsPlus, PLUS, &tail).await;
+    h.until("the ambient push", |s| {
+        mode(s) == confirmed(NoiseControl::Off, live_at(500))
+    })
+    .await;
+    h.at(1_000).await;
+    let answer = h.set(nc(NoiseControl::Ambient)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        mode(&h.state.borrow()),
+        confirmed(NoiseControl::Ambient, live_at(1100))
+    );
+    quiet(&h, 8_000).await;
+}
+
+// Live: noise cancelling is set with 0x98 and confirmed by the 0x9B update.
+#[tokio::test(start_paused = true)]
+async fn the_live_noise_cancelling_write_is_confirmed_by_the_update() {
+    let model = model_of(GalaxyModelId::BudsLive);
+    let tail = format!(
+        "500 in {}\n1000 out {}\n1000 out {}\n1100 in {}\n",
+        wire(model, 0x9B, &[0]),
+        wire(model, 0x98, &[1]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x9B, &[1]),
+    );
+    let mut h = session(GalaxyModelId::BudsLive, LIVE, &tail).await;
+    h.until("noise cancelling off", |s| {
+        mode(s) == confirmed(NoiseControl::Off, live_at(500))
+    })
+    .await;
+    h.at(1_000).await;
+    let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        mode(&h.state.borrow()),
+        confirmed(NoiseControl::NoiseReduction, live_at(1100))
+    );
+    quiet(&h, 8_000).await;
+}
+
+// Live: an update that says the opposite of the request ends the write not confirmed, and the
+// reading shows what the earbuds say.
+#[tokio::test(start_paused = true)]
+async fn a_live_update_that_differs_does_not_confirm() {
+    let model = model_of(GalaxyModelId::BudsLive);
+    let tail = format!(
+        "500 in {}\n1000 out {}\n1000 out {}\n1100 in {}\n",
+        wire(model, 0x9B, &[0]),
+        wire(model, 0x98, &[1]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x9B, &[0]),
+    );
+    let mut h = session(GalaxyModelId::BudsLive, LIVE, &tail).await;
+    h.until("noise cancelling off", |s| {
+        mode(s) == confirmed(NoiseControl::Off, live_at(500))
+    })
+    .await;
+    h.at(1_000).await;
+    let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    quiet(&h, 8_000).await;
+}
+
+// Buds2: the mode byte (0x78) and its acknowledgement, as on the Pro.
+#[tokio::test(start_paused = true)]
+async fn the_buds2_mode_write_is_confirmed_by_its_acknowledgement() {
+    let model = model_of(GalaxyModelId::Buds2);
+    let tail = format!(
+        "1000 out {}\n1000 out {}\n1100 in {}\n",
+        wire(model, 0x78, &[2]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x42, &[0x78, 2]),
+    );
+    let mut h = session(GalaxyModelId::Buds2, BUDS2, &tail).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let answer = h.set(nc(NoiseControl::Ambient)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        mode(&h.state.borrow()),
+        confirmed(NoiseControl::Ambient, live_at(1100))
+    );
+    quiet(&h, 8_000).await;
+}
+
+// Buds3 (later layout): a mode it has is written with 0x78; one the sources disagree on (ambient sound) is
+// refused before a byte is sent, and so is the equalizer, which is never encoded.
+#[tokio::test(start_paused = true)]
+async fn the_buds3_writes_a_mode_it_has_and_refuses_one_it_lacks() {
+    let model = model_of(GalaxyModelId::Buds3);
+    let tail = format!(
+        "500 in {}\n1000 out {}\n1000 out {}\n1100 in {}\n",
+        wire(model, 0x77, &[0]),
+        wire(model, 0x78, &[1]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x42, &[0x78, 1]),
+    );
+    let mut h = session(GalaxyModelId::Buds3, FE, &tail).await;
+    h.until("the mode push", |s| {
+        mode(s) == confirmed(NoiseControl::Off, live_at(500))
+    })
+    .await;
+    h.at(900).await;
+    let refused = h.set(nc(NoiseControl::Ambient)).await;
+    let refused = refused.await.unwrap();
+    // The sources disagree on the Buds3's ambient mode (send_gate.rs `Disputes::ambient_mode`:
+    // BudsLink lacks it, GalaxyBudsClient lists it), so nothing is sent: not ported yet.
+    assert!(
+        matches!(refused, Err(ApiError::NotSupported { .. })),
+        "ambient sound on the Buds3 is refused as disputed, got {refused:?}"
+    );
+    h.at(1_000).await;
+    let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    quiet(&h, 8_000).await;
+}
+
+// A mode a model lacks is refused with nothing sent: the Buds have no noise cancelling.
+#[tokio::test(start_paused = true)]
+async fn the_first_buds_refuse_noise_cancelling() {
+    let mut h = session(GalaxyModelId::Buds, BUDS, "").await;
+    h.until("the first status", has_left_battery).await;
+    let answer = h.set(nc(NoiseControl::NoiseReduction)).await;
+    assert!(matches!(
+        answer.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            model: "Galaxy Buds",
+            ..
+        })
+    ));
+    quiet(&h, 5_000).await;
+}
+
+// A write the protocol does not encode is an honest `NotSupported`, with nothing sent: the touch
+// lock of the Buds2 has the advanced form, whose wire form is not ported, and the equalizer is off.
+#[tokio::test(start_paused = true)]
+async fn a_write_the_protocol_refuses_is_not_supported() {
+    let mut h = session(GalaxyModelId::Buds2, BUDS2, "").await;
+    h.init_done().await;
+    let lock = h.set(Setting::Galaxy(GalaxySetting::TouchLock(true))).await;
+    assert_eq!(
+        lock.await.unwrap(),
+        Err(ApiError::NotSupported {
+            reason: "this model's form of this setting is not ported yet"
+        })
+    );
+    let eq = h
+        .set(Setting::Galaxy(GalaxySetting::Eq(
+            dc_protocol::galaxy::messages::GalaxyEq::BassBoost,
+        )))
+        .await;
+    assert!(matches!(
+        eq.await.unwrap(),
+        Err(ApiError::NotSupported { .. })
+    ));
+    quiet(&h, 5_000).await;
+}

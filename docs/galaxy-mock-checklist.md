@@ -6,7 +6,10 @@ mock, point to point. Ids follow `galaxy-<page>.<theme>[.<variant>]` and `add-<s
 Tasks 12 (`all_add_state_ids`) and 16 (`all_galaxy_state_ids`) build exactly these ids.
 
 Panel settings are the mock's debug panel controls (`m-glink`, `m-gwear`, `m-gread`, `m-gmodel`, `m-write`)
-that reproduce the state. Cells naming mock line numbers or click steps (pending, failed, refused, ambient, off, idle, home failed) were derived by reading the mock's JS, not by driving the panel; Task 14 confirms them. `first-read` (ruling 15) and `unported-off` have no panel control.
+that reproduce the state. Cells naming mock line numbers or click steps (pending, failed, refused, ambient, off, idle, home failed) were derived by reading the mock's JS, not by driving the panel; Task 14 confirms them. `first-read` (ruling 15) has no panel control.
+
+Removed 2026-12-18: every `unported` and `unported-off` state. Every Galaxy model has a session now, so
+no model is drawn as one whose protocol is not ported.
 
 Removed 2026-12-01 (galaxy-rf-hotfix): `galaxy-sound.<theme>.eq-pending` and `.eq-failed`. Equalizer
 changes are turned off (the id BudsLink uses for them is Samsung's RF test command), so an equalizer
@@ -23,7 +26,6 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.dark.unread` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-connected.dark.png` | m-glink: Not connected (nothing read this run) | blocked: PENDING_REQUEST, no Reading::NotRead on the interface (docs/interface-requests.md) |
 | `galaxy-device.dark.connecting` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.connecting.dark.png` | m-glink: Connecting | ✅ with gap G56 |
 | `galaxy-device.dark.busy` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.channel-busy.dark.png` | m-glink: Control channel in use | ✅ with gap G56 |
-| `galaxy-device.dark.unported` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-ported.dark.png` | m-gmodel: Galaxy Buds2 (not ported) | ✅ with gap G56 |
 | `galaxy-device.dark.one-case` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-in-case.dark.png` | m-gwear: Right bud in case | ✅ with gap G55 |
 | `galaxy-device.dark.both-closed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.both-closed-case.dark.png` | m-gwear: Both in closed case | ✅ with gap G55 |
 | `galaxy-device.dark.bud-off` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-bud-not-reported.dark.png` | m-gwear: Right bud not reported | ✅ with gap G55 |
@@ -46,7 +48,6 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.dark.forget` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.forget.dark.png` | Forget This Device… dialog open | ✅ match |
 | `galaxy-device.dark.idle` | mock :962-987, :997-1003, :1040-1067 | defaults; m-write: Confirms; wait for any pending write to finish (nothing in flight) | ✅ match |
 | `galaxy-device.dark.first-read` | mock :962-987, :997-1003, :1040-1067 | none: ruling 15 (first read in flight) | ✅ match |
-| `galaxy-device.dark.unported-off` | mock :962-987, :997-1003, :1040-1067 | none: ruling 3 (unported model, link off) | blocked: PENDING_REQUEST, no Reading::NotRead on the interface (docs/interface-requests.md) |
 | `galaxy-device.light` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
 | `galaxy-device.light.snapshot` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.snapshot.light.png` | m-glink: Snapshot (polled) | ✅ with gap G80 (part 2b: after #61 the capsule reads "Connected · last read 1 min ago" with a grey dot, as the mock; the age is the fixture's 1 min against the mock's 2 min; sidebar lists one device, G80) |
 | `galaxy-device.light.stale` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.stale.light.png` | m-glink: Stale (link dropped) | ✅ with gap G6, G37 |
@@ -54,7 +55,6 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.light.unread` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-connected.light.png` | m-glink: Not connected (nothing read this run) | blocked: PENDING_REQUEST, no Reading::NotRead on the interface (docs/interface-requests.md) |
 | `galaxy-device.light.connecting` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.connecting.light.png` | m-glink: Connecting | ✅ with gap G56 |
 | `galaxy-device.light.busy` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.channel-busy.light.png` | m-glink: Control channel in use | ✅ with gap G56 |
-| `galaxy-device.light.unported` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.not-ported.light.png` | m-gmodel: Galaxy Buds2 (not ported) | ✅ with gap G56 |
 | `galaxy-device.light.one-case` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-in-case.light.png` | m-gwear: Right bud in case | ✅ with gap G55 |
 | `galaxy-device.light.both-closed` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.both-closed-case.light.png` | m-gwear: Both in closed case | ✅ with gap G55 |
 | `galaxy-device.light.bud-off` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.right-bud-not-reported.light.png` | m-gwear: Right bud not reported | ✅ with gap G55 |
@@ -77,7 +77,6 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.light.forget` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.forget.light.png` | Forget This Device… dialog open | ✅ match |
 | `galaxy-device.light.idle` | mock :962-987, :997-1003, :1040-1067 | defaults; m-write: Confirms; wait for any pending write to finish (nothing in flight) | ✅ match |
 | `galaxy-device.light.first-read` | mock :962-987, :997-1003, :1040-1067 | none: ruling 15 (first read in flight) | ✅ match |
-| `galaxy-device.light.unported-off` | mock :962-987, :997-1003, :1040-1067 | none: ruling 3 (unported model, link off) | blocked: PENDING_REQUEST, no Reading::NotRead on the interface (docs/interface-requests.md) |
 | `galaxy-home.dark` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G80 |
 | `galaxy-home.dark.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.dark.png` | m-glink: Control channel in use | ✅ with gap G80 (part 2b: the Needs attention row now draws the red warning triangle, as mock :990; row text, card, sidebar and badge match) |
 | `galaxy-home.dark.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.dark.png` | m-glink: Stale (link dropped) | ✅ with gap G80 |
@@ -85,7 +84,6 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-home.dark.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.dark.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | blocked: snapshot not yet added (no galaxy_home_failed_* PNG; the Home test builds the not-confirmed state by hand, Task 6 screens make it); Task 14 part 2b |
 | `galaxy-home.dark.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | ✅ with gap G80 |
 | `galaxy-home.dark.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | ✅ with gap G80 |
-| `galaxy-home.dark.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | ✅ with gap G80 |
 | `galaxy-home.dark.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | ✅ with gap G80 |
 | `galaxy-home.dark.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home); also PENDING_REQUEST ; Task 5 merged, still blocked on the interface request (part 2a) |
 | `galaxy-home.light` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G80 |
@@ -95,7 +93,6 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-home.light.failed` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-failed.light.png` | m-write: Never confirms; on the device page click a setting (mode button), wait for state `failed` (:548, :662, :1322), go to Home | blocked: snapshot not yet added (no galaxy_home_failed_* PNG; the Home test builds the not-confirmed state by hand, Task 6 screens make it); Task 14 part 2b |
 | `galaxy-home.light.unrec` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: Unrecognised values | ✅ with gap G80 |
 | `galaxy-home.light.noreply2` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gread: The earbuds did not answer (no pushes yet) | ✅ with gap G80 |
-| `galaxy-home.light.unported` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-gmodel: Galaxy Buds2 (not ported) | ✅ with gap G80 |
 | `galaxy-home.light.connecting` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Connecting | ✅ with gap G80 |
 | `galaxy-home.light.unread` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996 | m-glink: Not connected (nothing read this run) | blocked: no galaxy_home_* snapshot is produced (rig builds only the XM4 home); also PENDING_REQUEST ; Task 5 merged, still blocked on the interface request (part 2a) |
 | `galaxy-noise.dark` | mock :1078-1081 | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |

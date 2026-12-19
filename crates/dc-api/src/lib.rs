@@ -54,6 +54,7 @@ pub mod edifier;
 mod error;
 mod events;
 pub mod frames;
+mod galaxy_gate;
 mod galaxy_snapshot;
 mod gfps_snapshot;
 mod headphones;
@@ -108,6 +109,10 @@ pub use dc_transport::winrt::AUDIO_ONLY;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
+pub use galaxy_gate::{
+    GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
+    galaxy_reports_charging,
+};
 pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;
 pub use manager::{

@@ -562,3 +562,6 @@ fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod enco_buds_tests;

@@ -1,7 +1,7 @@
 //! Tests for the Galaxy Buds Pro messages.
 
 use super::super::frame::{Framing, decode_frame, encode};
-use super::super::models::{GALAXY_MODELS, GalaxyModelId, Layout};
+use super::super::models::{GALAXY_MODELS, GalaxyModelId};
 use super::*;
 use crate::galaxy::guard::{NEVER_SENT_IDS, OTHER_SENT_IDS, SENT_IDS};
 
@@ -147,7 +147,8 @@ fn status_push_decodes() {
                 left: WearState::Wearing,
                 right: WearState::Wearing
             },
-            case: 40,
+            case: Some(40),
+            charging: None,
         }))
     );
 }
@@ -271,45 +272,6 @@ fn pushes_decode() {
         }),
         Ok(Message::Unknown { id: 0xA0, len: 2 })
     );
-}
-
-// derived-upstream: the Pro branch only is ported (galaxyBudsSocket.js:526-690); every other
-// layout in the model table (galaxyBudsConfig.js model list, c7d169b) must refuse.
-#[test]
-fn extended_status_on_other_layouts_is_not_ported() {
-    let f = decode_hex(PRO_STATUS);
-    let others: Vec<_> = GALAXY_MODELS
-        .iter()
-        .filter(|m| m.layout != Layout::Pro)
-        .collect();
-    for layout in [
-        Layout::Legacy,
-        Layout::Plus,
-        Layout::Live,
-        Layout::Buds2,
-        Layout::Buds2Pro,
-        Layout::Other,
-    ] {
-        assert!(others.iter().any(|m| m.layout == layout), "{layout:?}");
-    }
-    for m in others {
-        assert_eq!(
-            decode(&f, m),
-            Err(MessageError::LayoutNotPorted { layout: m.layout }),
-            "{}",
-            m.name
-        );
-        let status = Frame {
-            id: 0x60,
-            payload: vec![0, 1, 2, 0, 0, 0x11, 3, 0],
-        };
-        assert_eq!(
-            decode(&status, m),
-            Err(MessageError::LayoutNotPorted { layout: m.layout }),
-            "{}",
-            m.name
-        );
-    }
 }
 
 // Rule A1 / plan call 4: a byte outside 0 and 1 is not a reading. Upstream reads `=== 1`
@@ -580,10 +542,10 @@ fn unknown_values_are_not_sent() {
 // UI only offers a control the model's table lists (configureWindow.js feature checks).
 #[test]
 fn features_the_model_lacks_are_refused() {
-    // The original Buds has none of the Pro's settings.
+    // The original Buds has none of the Pro's settings. (Noise control is not one of them: it
+    // takes the on/off form 0x80, see `mode_tests.rs`; this list had it as `NotOnModel` before.)
     let buds = model(GalaxyModelId::Buds);
     for r in [
-        Request::SetNoiseControl(NoiseControl::Off),
         Request::SetAncLevel(0),
         Request::SetStereoBalance(16),
         Request::SetSidetone(true),
@@ -646,7 +608,9 @@ fn no_ring_request_exists() {
         Request::SetAmbientLevel(0),
         Request::SetAncLevel(0),
         Request::SetTouchLock(false),
-        Request::SetTouch(TouchAndHold { left: 0, right: 0 }),
+        // The Pro's option codes are 1 to 6 (BudsLink `touchOptions`, PairFree `touch_hold`): 0 is
+        // refused, so the sample is a listed code.
+        Request::SetTouch(TouchAndHold { left: 1, right: 1 }),
         Request::SetNoiseCycle(NoiseCycle {
             left: CycleSet {
                 off: true,
@@ -734,12 +698,6 @@ fn message_errors_display_no_payload() {
         (
             MessageError::Disabled { what: "equalizer" },
             "equalizer changes are turned off in this version while a safety fix is checked",
-        ),
-        (
-            MessageError::LayoutNotPorted {
-                layout: Layout::Pro,
-            },
-            "status layout Pro is not ported yet",
         ),
         (
             MessageError::NotAscii,
@@ -1130,6 +1088,34 @@ fn second_sources_never_name_a_denied_command() {
             other.name,
             other.id
         );
+    }
+}
+
+// The on/off forms of noise control (0x80 ambient sound, 0x98 noise cancelling) are on the send
+// list with BudsLink's names, a second source that agrees, and not on the never-send list, by
+// their own values (derived-upstream: galaxyBudsConfig.js:93 and :105, c7d169b; second source:
+// PairFree data/samsung/messages.json:37 and :56, 46e760b).
+#[test]
+fn the_on_off_noise_ids_are_sent_ids_and_not_denied() {
+    for (id, budslink, value) in [
+        (0x80, "SET_AMBIENT_MODE", 128),
+        (0x98, "SET_NOISE_REDUCTION", 152),
+    ] {
+        let sent = SENT_IDS
+            .iter()
+            .find(|sent| sent.id == id)
+            .unwrap_or_else(|| panic!("{id:#04x} is not on the send list"));
+        assert_eq!(sent.budslink, budslink);
+        assert_eq!(
+            sent.second,
+            crate::wire::Source::GalaxyBudsClient {
+                name: budslink,
+                value
+            }
+        );
+        assert!(sent.second.agrees(id, None));
+        assert!(NEVER_SENT_IDS.iter().all(|(denied, _)| *denied != id));
+        assert!(OTHER_SENT_IDS.iter().all(|other| other.id != id));
     }
 }
 

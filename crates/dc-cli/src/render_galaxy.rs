@@ -173,6 +173,9 @@ fn wear_state(w: WearState) -> String {
         WearState::Idle => "out of the case, not worn".to_owned(),
         WearState::Case => "in case".to_owned(),
         WearState::ClosedCase => "in closed case".to_owned(),
+        // The 2019 Buds send one code for an earbud that is not worn: not known to be in the ear
+        // and not known to be in the case.
+        WearState::Unknown(0) => "not worn (not known whether in the case)".to_owned(),
         WearState::Unknown(raw) => unrecognised(raw),
     }
 }

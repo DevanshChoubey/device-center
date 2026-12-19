@@ -11,13 +11,13 @@
 
 use dc_api::{
     ApiError, CycleSet, DeviceSnapshot, GalaxyReadings, GalaxySetting, NoiseCycle, Setting,
-    TouchAction, TouchHold,
+    TouchAction, TouchHold, galaxy_can_set,
 };
 use dc_core::{LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::noise::stale_of;
 use super::{
-    CYCLE_REFUSED, Cell, CycleMode, Field, Side, WriteLine, can_change, cell, cycle_toggle,
+    CYCLE_REFUSED, Cell, CycleMode, Field, Side, WriteLine, can_change_field, cell, cycle_toggle,
     field_of, out_of_range, unrecognised, write_line,
 };
 use crate::writes::Writes;
@@ -332,11 +332,11 @@ fn refusal_of<'a>(
 fn switch_row(
     s: &DeviceSnapshot,
     writes: &Writes,
-    r: &Reading<WriteState<bool>>,
+    (field, r): (Field, &Reading<WriteState<bool>>),
     title: &'static str,
     set: fn(bool) -> GalaxySetting,
 ) -> SwitchRow {
-    let enabled = can_change(s, r, writes);
+    let enabled = can_change_field(s, field, r, writes);
     let cell = cell(r);
     let write = match (&cell, enabled) {
         (Cell::Value(on), true) => Some(set(!*on)),
@@ -375,11 +375,13 @@ fn touch_option(
 }
 
 /// The row of one earbud, from the action the earbuds confirmed for it and the one asked for.
+/// `offered` says which options the model lists: the others have no segment.
 fn touch_side(
     side: Side,
     shown: TouchAction,
     asked: Option<TouchAction>,
     stale: Option<Timestamp>,
+    offered: &dyn Fn(TouchAction) -> bool,
 ) -> TouchSide {
     let (own, own_label, other_label, other) = match side {
         Side::Left => (
@@ -395,13 +397,16 @@ fn touch_side(
             TouchAction::OtherLeft,
         ),
     };
-    let options = vec![
+    let options: Vec<TouchOption> = [
         touch_option(TouchAction::VoiceAssistant, "Assistant", shown, asked),
         touch_option(TouchAction::NoiseControl, "Noise control", shown, asked),
         touch_option(TouchAction::Volume, "Volume", shown, asked),
         touch_option(TouchAction::SpotifySpotOn, "Spotify", shown, asked),
         touch_option(own, own_label, shown, asked),
-    ];
+    ]
+    .into_iter()
+    .filter(|option| offered(option.action))
+    .collect();
     // The earbud reports the other earbud's "Other" (spec section 4.1): drawn with that label
     // as its value line, and none of its own options is on.
     let value_line = (shown == other).then(|| other_label.to_owned());
@@ -436,13 +441,36 @@ fn touch_side(
 
 fn touch_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> TouchGroup {
     let r = &g.touch_and_hold;
-    let enabled = can_change(s, r, writes);
+    let enabled = can_change_field(s, Field::Touch, r, writes);
     let asked = pending_request(r);
     let stale = stale_of(r);
+    // An option the model's table has no number for is not drawn (dc-api: the protocol's gate).
+    let offered = |action: TouchAction| {
+        galaxy_can_set(
+            s,
+            &GalaxySetting::TouchAndHold {
+                left: Some(action),
+                right: None,
+            },
+        )
+        .is_ok()
+    };
     let sides = match split(cell(r)) {
         Ok(shown) => [
-            touch_side(Side::Left, shown.left, asked.map(|a| a.left), stale),
-            touch_side(Side::Right, shown.right, asked.map(|a| a.right), stale),
+            touch_side(
+                Side::Left,
+                shown.left,
+                asked.map(|a| a.left),
+                stale,
+                &offered,
+            ),
+            touch_side(
+                Side::Right,
+                shown.right,
+                asked.map(|a| a.right),
+                stale,
+                &offered,
+            ),
         ],
         Err(reason) => [Side::Left, Side::Right].map(|side| TouchSide {
             side,
@@ -494,7 +522,7 @@ fn chips_of(side: Side, shown: CycleSet, asked: Option<CycleSet>, enabled: bool)
 
 fn cycle_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> CycleGroup {
     let r = &g.noise_cycle;
-    let enabled = can_change(s, r, writes);
+    let enabled = can_change_field(s, Field::Cycle, r, writes);
     let asked = pending_request(r);
     let (body, changeable) = match split(cell(r)) {
         Ok(shown) => (
@@ -531,14 +559,14 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes) -> ControlsPage {
     let lock = switch_row(
         s,
         writes,
-        &g.touch_lock,
+        (Field::Lock, &g.touch_lock),
         LOCK_TITLE,
         GalaxySetting::TouchLock,
     );
     let dtap = switch_row(
         s,
         writes,
-        &g.outside_double_tap,
+        (Field::Dtap, &g.outside_double_tap),
         DTAP_TITLE,
         GalaxySetting::OutsideDoubleTap,
     );

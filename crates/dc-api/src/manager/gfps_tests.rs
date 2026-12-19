@@ -64,9 +64,10 @@ fn brand_wins_over_fast_pair() {
     );
 }
 
-// derived-upstream: galaxyBudsDetector.js (MEP + SPP + colour id 0x0116 is a Buds Live, a model
-// whose session is not ported), c7d169b: a recognised-but-unported brand model that also
-// advertises Fast Pair stays Galaxy; it does not fall back to Fast Pair (plan call 1)
+// derived-upstream: galaxyBudsDetector.js (MEP + SPP + colour id 0x0116 is a Buds Live), c7d169b:
+// a Galaxy model that also advertises Fast Pair stays Galaxy; it does not fall back to Fast Pair
+// (plan call 1). (Written while only the Buds Pro layout was decoded, so the Live had no session;
+// the rule is the same now that it has one.)
 #[test]
 fn unported_galaxy_model_with_fast_pair_stays_galaxy() {
     let live = device(

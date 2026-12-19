@@ -27,7 +27,7 @@ use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::cambridge::{MODEL, cambridge_unreadable};
 use crate::edifier::edifier_unreadable;
 use crate::frames::{bose_of, cambridge_of, galaxy_of};
-use crate::galaxy_snapshot::{galaxy_unreadable, has_session};
+use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
@@ -238,12 +238,10 @@ impl Kind {
     }
 
     /// The session a supervisor runs for a device of this kind, or `None` when no session can
-    /// run (not recognised, not identified yet, a Galaxy layout that is not ported, or a
-    /// Soundcore model that is sent nothing).
+    /// run (not recognised, not identified yet, or a Soundcore model that is sent nothing).
     pub(super) fn session(self) -> Option<SessionKind> {
         Some(match self {
             Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => return None,
-            Self::Galaxy(model, _) if !has_session(model) => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
@@ -365,15 +363,9 @@ impl Kind {
                 );
                 s.brand = Some(Brand::Samsung);
                 galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
-                s.settings = if has_session(model) {
-                    SettingsSupport::CliOnly
-                } else {
-                    SettingsSupport::NotSupported
-                };
-                // Without a session nothing else follows the link; with one, the supervisor does.
-                if !has_session(model) {
-                    s.link = link;
-                }
+                // Every Galaxy model has a session: the CLI reads and writes it, and the supervisor
+                // follows the link.
+                s.settings = SettingsSupport::CliOnly;
                 s
             }
             // The brand, model and parts; the supervisor takes the link from here once the device

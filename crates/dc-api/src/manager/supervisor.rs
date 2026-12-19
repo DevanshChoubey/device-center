@@ -105,7 +105,7 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
-    /// A Galaxy Buds model whose layout is ported, reached over RFCOMM.
+    /// A Galaxy Buds model, reached over RFCOMM.
     Galaxy {
         /// The model's table entry.
         model: &'static GalaxyModel,

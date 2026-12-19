@@ -1243,34 +1243,47 @@ fn set_refused_when_not_in_revision_exits_1() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
+// derived-doc: PairFree data/samsung/test_vectors.json (46e760b), `SM-R180` (Buds Live), the
+// recording GalaxyBudsClient (754b6fd, `BudsLive/ExtendedStatusUpdateTests.cs`) tests its parser
+// with: revision 9, left 15, right 97, case 100, noise cancelling on.
+const GALAXY_LIVE_STATUS: &str = "fd 1c 10 61 09 01 0f 61 01 00 11 64 00 00 00 22 01 00 17 01 17 01 00 00 03 00 10 00 00 02 81 dd";
+
+fn live_init() -> String {
+    format!(
+        "# provenance: derived-doc\n# model: Galaxy Buds Live\n\
+         # address: 02:00:00:00:00:02\n# name: Pocket Live\n\
+         0 out {GALAXY_OUT_STATUS}\n40 in {GALAXY_LIVE_STATUS}\n41 out {GALAXY_OUT_MANAGER_INFO}\n\
+         41 out {GALAXY_OUT_ALL_DATA}\n"
+    )
+}
+
+// Rewritten from `unported_model_status_says_not_ported`: every layout is decoded now, so a Buds
+// Live is read like the Pro: its batteries are values, and only what the model lacks says so.
 #[test]
-fn unported_model_status_says_not_ported() {
+fn a_live_status_shows_its_batteries_and_what_it_lacks() {
     let env = Env::new();
-    // derived-upstream: galaxyBudsDetector.js models and deviceConfigs/GalaxyBudsLive.js
-    // (case battery), c7d169b; only the Buds Pro layout is decoded (plan call 2)
-    let fixture = env.fixture(
-        "live.txt",
-        "# provenance: derived-upstream\n# model: Galaxy Buds Live\n\
-         # address: 02:00:00:00:00:02\n# name: Pocket Live\n",
-    );
+    let fixture = env.fixture("live.txt", &live_init());
     let out = env.run(&["--replay", path(&fixture), "status", "Pocket Live"]);
-    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     let text = stdout(&out);
-    let copy = "—  Galaxy Buds Live support is not ported yet";
-    for label in [
-        "Battery, left",
-        "Battery, right",
-        "Battery, case",
-        "Firmware",
-        "Wear",
-        "Noise control",
-        "Equalizer",
-        "Touch and hold",
-        "Ambient customization",
+    for (label, value) in [
+        ("Battery, left", "15%"),
+        ("Battery, right", "97%"),
+        ("Battery, case", "100%"),
     ] {
-        assert_eq!(galaxy_line(&text, label), copy, "{label}");
+        let shown = galaxy_line(&text, label);
+        assert!(
+            shown.starts_with(&format!("{value}  read ")),
+            "{label}: {shown}"
+        );
     }
-    assert!(!text.contains('%'), "{text}");
+    // derived-upstream: deviceConfigs/GalaxyBudsLive.js features (no `noiseControl`, no
+    // `ambientSidetone`), c7d169b: the mode cycle and sidetone are not on this model
+    let lacks = "—  not available on Galaxy Buds Live";
+    for label in ["Noise control cycle", "Sidetone"] {
+        assert_eq!(galaxy_line(&text, label), lacks, "{label}");
+    }
+    assert!(!text.contains("not ported yet"), "{text}");
 }
 
 /// `text` with every `HH:MM:SS` replaced by `hh:mm:ss` (the times are the wall clock of the run).
@@ -1419,14 +1432,13 @@ fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
+// Rewritten from `set_on_an_unported_model_is_refused_with_its_reason`: a Buds Live has a session,
+// so a setting it has no feature for is refused by the model's table, with nothing sent (the fixture
+// holds no SET frame).
 #[test]
-fn set_on_an_unported_model_is_refused_with_its_reason() {
+fn set_on_a_setting_the_live_lacks_is_refused_with_its_model() {
     let env = Env::new();
-    let fixture = env.fixture(
-        "live.txt",
-        "# provenance: derived-upstream\n# model: Galaxy Buds Live\n\
-         # address: 02:00:00:00:00:02\n# name: Pocket Live\n",
-    );
+    let fixture = env.fixture("live.txt", &live_init());
     let out = env.run(&[
         "--replay",
         path(&fixture),
@@ -1436,9 +1448,8 @@ fn set_on_an_unported_model_is_refused_with_its_reason() {
         "on",
     ]);
     assert_eq!(out.status.code(), Some(1));
-    // plan call 2: only the Buds Pro layout is ported (the dc-api manager's copy)
     assert!(
-        stderr(&out).contains("this Galaxy Buds model's protocol is not ported yet"),
+        stderr(&out).contains("Sidetone is not available on Galaxy Buds Live"),
         "{}",
         stderr(&out)
     );

@@ -6,7 +6,9 @@ use dc_api::{DeviceSnapshot, GalaxyEq, GalaxyReadings, GalaxySetting};
 use dc_core::{Timestamp, WriteState};
 
 use super::noise::stale_of;
-use super::{Cell, can_change, cell, cell_enum, out_of_range, unrecognised, value_label};
+use super::{
+    Cell, Field, can_change_field, cell, cell_enum, out_of_range, unrecognised, value_label,
+};
 use crate::writes::Writes;
 
 /// The presets in the mock's order (`EQL`, mock :932).
@@ -19,8 +21,11 @@ pub const PRESETS: [GalaxyEq; 6] = [
     GalaxyEq::TrebleBoost,
 ];
 
-/// The footnote under the equalizer group (mock :1082).
-pub const EQ_NOTE: &str = "Galaxy Buds Pro has presets only. There are no band sliders.";
+/// The footnote under the equalizer group (mock :1082), with the name of the device's model.
+pub fn eq_note(s: &DeviceSnapshot) -> String {
+    let model = s.model.unwrap_or("This model");
+    format!("{model} has presets only. There are no band sliders.")
+}
 
 /// The line under the presets while equalizer changes are off (the reason the API gives, as a
 /// sentence). The presets stay as a read-only reading of what the device reports; a click does
@@ -157,7 +162,7 @@ pub fn balance(device: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> 
         Cell::Value(n) if n <= BALANCE_MAX => Balance::Slider {
             value: n,
             text: value_label(&GalaxySetting::StereoBalance(n)),
-            usable: can_change(device, &g.stereo_balance, writes),
+            usable: can_change_field(device, Field::Bal, &g.stereo_balance, writes),
             stale,
         },
         Cell::Value(n) => no_value(out_of_range(u32::from(n))),

@@ -14,7 +14,7 @@ use dc_api::soundcore::{Flag, SoundcoreSetting};
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{ApiError, DeviceSnapshot, Setting, SettingsSupport};
 use dc_core::{Brand, DeviceClass, Freshness, LinkState, Part, Reading};
-use dc_protocol::model::SPP_UUID;
+use dc_protocol::model::{SPP_UUID, Uuid128};
 use dc_protocol::soundcore::guard::{model_off, nothing_sent};
 use dc_protocol::soundcore::models::{Body, SOUNDCORE_MODELS, vendor_uuid};
 use dc_transport::{BtAddr, PairedDevice, RecordedTransport, parse};
@@ -387,5 +387,35 @@ async fn headphones_are_listed_as_headphones() {
             SettingsSupport::NotSupported
         };
         assert_eq!(s.settings, settings, "{}", model.name);
+    }
+}
+
+// derived-upstream: OpenSCQ30 tools/soundcore-device-faker/devices/d1202.toml:3, d1202c.toml:3 and d1301.toml:3, b9d2bab. The P31i, the
+// R60i NC and the Sleep A30 are recognised by their own UUID, listed as earbuds, and sent nothing (our rule H2: one source, a simulator).
+// The R60i NC's UUID has no `d` before its code (`71202c`), so the helper above, which builds A series UUIDs, cannot make it.
+#[tokio::test(start_paused = true)]
+async fn the_d_series_earbuds_with_a_simulator_uuid_are_listed_and_sent_nothing() {
+    for (uuid, model) in [
+        ("0cf12d31-fac3-4553-bd80-d6832e7d1202", "P31i"),
+        ("0cf12d31-fac3-4553-bd80-d6832e71202c", "R60i NC"),
+        ("0cf12d31-fac3-4553-bd80-d6832e7d1301", "Sleep A30"),
+    ] {
+        let transport = transport(PairedDevice {
+            uuids: vec![SPP_UUID, Uuid128::parse(uuid).expect("a UUID")],
+            ..soundcore_device([0, 0])
+        });
+        let mut h = start(transport.clone());
+        let s = h.first("listing", |_| true).await;
+        h.at(70_000).await;
+        assert_eq!(s.model, Some(model));
+        assert_eq!(s.brand, Some(Brand::Soundcore));
+        assert_eq!(s.class, Some(DeviceClass::Earbuds), "{model}");
+        assert_eq!(s.settings, SettingsSupport::NotSupported, "{model}");
+        assert!(
+            s.battery.iter().all(|b| b.reading.value().is_none()),
+            "{model}"
+        );
+        // no recorded frame exists, so any frame sent would be a mismatch
+        assert_eq!(transport.mismatches(), Vec::<String>::new(), "{model}");
     }
 }

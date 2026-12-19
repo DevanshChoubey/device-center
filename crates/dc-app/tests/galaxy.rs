@@ -1,13 +1,13 @@
-//! A Galaxy device through the app's pages. The approved mock draws the Galaxy device page and the
-//! unported banner (design/mock/index.html:1001, :1040-1067, commit ad7aa27); the interim notices
-//! of Task 3 are gone (G49). A Galaxy page shows nothing that belongs to a Sony model.
+//! A Galaxy device through the app's pages. The approved mock draws the Galaxy device page
+//! (design/mock/index.html:1040-1067, commit ad7aa27); the interim notices of Task 3 are gone
+//! (G49). A Galaxy page shows nothing that belongs to a Sony model. Every Galaxy model has a
+//! session in dc-api, so the page for "a model that is not ported" is gone too.
 //!
 //! The session is `fixtures/galaxy_buds_pro_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/buds_pro_init_derived.txt` (derived-upstream, galaxyBudsSocket.js,
-//! c7d169b). A model with no session in dc-api is `fixtures/galaxy_buds_live_listed_derived.txt`.
-//! The notice for a model dc-api can read is the owner's wording (task brief, 2026-11-30); the
-//! sentence for a model it cannot is our rule A1 (never claim a CLI path that does not exist).
-//! Every other expectation is our rules A1 and A10, not output of the app.
+//! c7d169b). The notice for a model dc-api can read is the owner's wording (task brief,
+//! 2026-11-30); the sentence for a model it cannot is our rule A1 (never claim a CLI path that
+//! does not exist). Every other expectation is our rules A1 and A10, not output of the app.
 
 mod rig;
 
@@ -35,16 +35,6 @@ const SONY_ONLY: [&str; 5] = [
 fn galaxy() -> Rig {
     let mut rig = Rig::new(
         "galaxy_buds_pro_init_derived.txt",
-        ReplayOptions::default(),
-        ThemeMode::Dark,
-    );
-    rig.at("14:28:02");
-    rig
-}
-
-fn galaxy_live() -> Rig {
-    let mut rig = Rig::new(
-        "galaxy_buds_live_listed_derived.txt",
         ReplayOptions::default(),
         ThemeMode::Dark,
     );
@@ -110,46 +100,4 @@ fn sony_sub_pages_of_a_galaxy_device_open_its_page() {
     for sony_only in SONY_ONLY.into_iter().filter(|t| *t != "Firmware") {
         assert!(!rig.has(sony_only), "About: {sony_only}");
     }
-}
-
-/// The unported model's name: the fixture's header (derived-upstream, deviceConfigs/GalaxyBudsLive.js,
-/// c7d169b).
-const UNPORTED_MODEL: &str = "Galaxy Buds Live";
-
-#[test]
-fn unported_galaxy_shows_the_mock_banner() {
-    // design/mock/index.html:1001.
-    let mut rig = galaxy_live();
-    rig.show(Screen::Device);
-    assert!(rig.has("Pocket Buds"));
-    assert!(rig.has(&format!("{UNPORTED_MODEL} support is not ported yet.")));
-    assert!(!rig.has("`dcx` CLI"), "no CLI path");
-    assert!(!rig.has(NOT_SUPPORTED));
-    assert!(!rig.has(NOTICE));
-    // The mock's About group (:1042) draws a Firmware row, so that text is the page's own here.
-    for sony_only in SONY_ONLY.into_iter().filter(|t| *t != "Firmware") {
-        assert!(!rig.has(sony_only), "{sony_only} is on the page");
-    }
-}
-
-#[test]
-fn unported_galaxy_sub_pages_open_its_page() {
-    for page in [SubPage::Sound, SubPage::Controls, SubPage::Battery] {
-        let mut rig = galaxy_live();
-        rig.show(Screen::Sub(page));
-        assert!(
-            rig.has(&format!("{UNPORTED_MODEL} support is not ported yet.")),
-            "{page:?}"
-        );
-        assert!(!rig.has(NOTICE), "{page:?}");
-        assert!(!rig.has(NOT_SUPPORTED), "{page:?}");
-        assert!(rig.drawn_switches().is_empty(), "{page:?}");
-    }
-    // About is the Galaxy About page (the mock's `gs` About group, :1042), not the device page.
-    let mut rig = galaxy_live();
-    rig.show(Screen::Sub(SubPage::About));
-    assert!(rig.has("Page title: About"));
-    assert!(rig.has("Model") && rig.has("Firmware"), "the About rows");
-    assert!(!rig.has(NOTICE));
-    assert!(!rig.has(NOT_SUPPORTED));
 }

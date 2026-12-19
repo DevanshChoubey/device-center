@@ -352,12 +352,14 @@ mod snapshots {
 }
 
 // derived-doc: design/mock/NOTES.md "Skeleton loading" (Where it deliberately does NOT appear:
-// Unsupported) and the review of PR #115: a Galaxy whose model is not ported keeps its note,
-// "Not supported yet", on the Home card, the sidebar row and the device page, whether its link
-// is Connecting or Connected and younger than the reply deadline.
+// Unsupported) and the review of PR #115: a Galaxy that cannot be read keeps its note on the Home
+// card, the sidebar row and the device page, whether its link is Connecting or Connected and
+// younger than the reply deadline. It was a model with no session (`SettingsSupport::NotSupported`);
+// every Galaxy model has one now, so the device that cannot be read is one whose control channel
+// another app holds (`galaxy-home.dark.busy`, design/mock/index.html:981).
 #[test]
-fn an_unported_galaxy_is_never_a_skeleton_on_home_the_sidebar_or_its_page() {
-    let rig = Rig::state("galaxy-home.dark.connecting");
+fn a_busy_galaxy_is_never_a_skeleton_on_home_the_sidebar_or_its_page() {
+    let rig = Rig::state("galaxy-home.dark.busy");
     let now = now_of(&rig);
     let base = rig.core().devices().to_vec();
     let links = [
@@ -369,7 +371,6 @@ fn an_unported_galaxy_is_never_a_skeleton_on_home_the_sidebar_or_its_page() {
     for link in links {
         let mut devices = base.clone();
         for d in &mut devices {
-            d.settings = dc_api::SettingsSupport::NotSupported;
             d.link = link;
         }
         let home = dc_app::view::home::home(&devices, &now);

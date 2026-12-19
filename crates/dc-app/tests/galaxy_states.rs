@@ -318,23 +318,20 @@ galaxy_states_build_before_ui! {
 fn the_parts_build_every_galaxy_state_once() {
     let mut built: Vec<String> = PARTS.iter().flat_map(|p| part_ids(*p)).collect();
     let mut all = Rig::all_galaxy_state_ids();
-    assert_eq!(built.len(), 150);
+    assert_eq!(built.len(), 144);
     built.sort();
     all.sort();
     assert_eq!(built, all);
 }
 
-// The ids that need a device that was never connected, or an unported model whose link drops,
-// are not built from another session under their own name: `Rig::state` fails and names the
-// pending interface request (docs/interface-requests.md, Galaxy Task 16).
+// The ids that need a device that was never connected are not built from another session under
+// their own name: `Rig::state` fails and names the pending interface request
+// (docs/interface-requests.md, Galaxy Task 16).  The `unported` states are gone: every Galaxy
+// model has a session.
 #[test]
 fn the_states_that_wait_for_an_interface_request_are_not_built_by_state() {
     let ids = Rig::unbuildable_galaxy_state_ids();
-    assert_eq!(
-        ids.len(),
-        6,
-        "unread on two pages, unported-off on one, in two themes"
-    );
+    assert_eq!(ids.len(), 4, "unread on two pages, in two themes");
     let known = Rig::all_galaxy_state_ids();
     for id in &ids {
         assert!(known.contains(id), "{id} is a checklist id");
@@ -391,7 +388,7 @@ fn every_other_galaxy_state_is_not_on_the_pending_list() {
         .into_iter()
         .filter(|id| !pending.contains(id))
         .count();
-    assert_eq!(others, 150 - 6);
+    assert_eq!(others, 144 - 4);
 }
 
 #[test]

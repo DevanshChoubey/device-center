@@ -7,7 +7,7 @@
 //! ([`DeviceSnapshot::galaxy`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, WriteState};
-use dc_protocol::galaxy::models::{GalaxyCaps, GalaxyModel, Layout};
+use dc_protocol::galaxy::models::{GalaxyCaps, GalaxyModel};
 
 pub use dc_protocol::galaxy::messages::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, WearState,
@@ -119,26 +119,11 @@ pub(crate) fn parts(model: &GalaxyModel) -> &'static [Part] {
     }
 }
 
-/// Whether a session can read this model: only the Buds Pro layout is decoded (plan call 2).
-pub(crate) fn has_session(model: &GalaxyModel) -> bool {
-    match model.layout {
-        Layout::Pro => true,
-        Layout::Legacy
-        | Layout::Plus
-        | Layout::Live
-        | Layout::Buds2
-        | Layout::Buds2Pro
-        | Layout::Other => false,
-    }
-}
-
 /// Why a Galaxy reading has no value.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Why<'a> {
     /// A read failed or cannot be made right now.
     Error(&'a ReadError),
-    /// Nothing reads it in this build.
-    NotPorted(&'a str),
     /// The OS refused to open the channel, with this user-facing text.
     Refused(&'a str),
 }
@@ -146,7 +131,7 @@ pub(crate) enum Why<'a> {
 fn fill<T>(why: Why<'_>) -> Reading<T> {
     match why {
         Why::Error(error) => Reading::Error(error.clone()),
-        Why::NotPorted(reason) | Why::Refused(reason) => Reading::Unsupported {
+        Why::Refused(reason) => Reading::Unsupported {
             reason: reason.to_owned(),
         },
     }
@@ -193,6 +178,8 @@ fn unsupported<T>(model: &GalaxyModel) -> Reading<T> {
 )]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Has {
+    /// The model has a noise control mode to read and set, by any of its three wire forms: the
+    /// mode byte, ambient sound on or off (Buds, Buds+) or noise cancelling on or off (Buds Live).
     pub(crate) noise_control: bool,
     pub(crate) ambient_level: bool,
     pub(crate) anc_level: bool,
@@ -210,9 +197,10 @@ impl Has {
     pub(crate) fn of(model: &GalaxyModel) -> Self {
         let caps = &model.caps;
         Self {
-            noise_control: caps.noise_control,
+            noise_control: caps.has_noise_modes(),
             ambient_level: caps.ambient_sound_volume,
             anc_level: caps.noise_reduction_adjustments,
+            // The cycle is set with the mode byte's message only.
             noise_cycle: caps.noise_control,
             detect_conversations: caps.detect_conversations,
             conversation_timeout: caps.detect_conversations,
@@ -247,27 +235,6 @@ impl GalaxyReadings {
             ambient_custom: gated(has.ambient_custom, model, why),
         }
     }
-
-    /// Every reading for `why`, whatever the model has.
-    fn all(why: Why<'_>) -> Self {
-        Self {
-            wear: wear(why),
-            noise_control: fill(why),
-            ambient_level: fill(why),
-            anc_level: fill(why),
-            noise_cycle: fill(why),
-            detect_conversations: fill(why),
-            conversation_timeout: fill(why),
-            eq: fill(why),
-            stereo_balance: fill(why),
-            touch_lock: fill(why),
-            touch_and_hold: fill(why),
-            sidetone: fill(why),
-            one_earbud: fill(why),
-            outside_double_tap: fill(why),
-            ambient_custom: fill(why),
-        }
-    }
 }
 
 fn wear(why: Why<'_>) -> Vec<PartReading<WearState>> {
@@ -283,8 +250,8 @@ fn wear(why: Why<'_>) -> Vec<PartReading<WearState>> {
 /// Fills the snapshot of a Galaxy device that no session is reading: its parts and battery, the
 /// firmware, the Galaxy readings and the Sony fields.
 ///
-/// Only the Buds Pro layout is decoded. For every other layout the readings are `Unsupported`
-/// with a sentence naming the model, whatever `why` says, because nothing could read them.
+/// Every model has a session, so every reading the model has says `why`; a reading the model lacks
+/// is `Unsupported` with a sentence naming the model.
 pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
     s.listening = unsupported(model);
     s.equalizer = unsupported(model);
@@ -297,19 +264,6 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
     s.auto_power_off = unsupported(model);
     s.voice_notifications = unsupported(model);
     s.paired_hosts = unsupported(model);
-    let not_ported;
-    let (why, pro) = match model.layout {
-        Layout::Pro => (why, true),
-        Layout::Legacy
-        | Layout::Plus
-        | Layout::Live
-        | Layout::Buds2
-        | Layout::Buds2Pro
-        | Layout::Other => {
-            not_ported = format!("{} support is not ported yet", model.name);
-            (Why::NotPorted(&not_ported), false)
-        }
-    };
     s.parts = parts(model);
     s.battery = s
         .parts
@@ -320,11 +274,7 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
         })
         .collect();
     s.firmware = fill(why);
-    s.galaxy = Some(if pro {
-        GalaxyReadings::for_model(model, why)
-    } else {
-        GalaxyReadings::all(why)
-    });
+    s.galaxy = Some(GalaxyReadings::for_model(model, why));
 }
 
 /// Every reading of a Galaxy device becomes `error`, except those the model lacks (see
@@ -439,16 +389,53 @@ mod tests {
         );
     }
 
+    // Rewritten from `an_unported_layout_ignores_the_error`: every layout is decoded now, so no
+    // model says "support is not ported yet"; each model's readings say why they have no value
+    // (here: the link is not up), and only what the model lacks is `Unsupported`.
+    // derived-upstream: deviceConfigs/*.js `features` (noiseControl, ambientSound, noiseCancellation),
+    // c7d169b.
     #[test]
-    fn an_unported_layout_ignores_the_error() {
-        let mut s = snapshot();
-        galaxy_unreadable(
-            &mut s,
-            &model(GalaxyModelId::Buds2),
-            &ReadError::ControlChannelBusy,
-        );
-        let copy = "Galaxy Buds2 support is not ported yet";
-        assert!(matches!(&s.firmware, Reading::Unsupported { reason } if reason == copy));
-        assert!(matches!(&s.galaxy.unwrap().eq, Reading::Unsupported { reason } if reason == copy));
+    fn every_model_has_readings_that_say_why_they_are_missing() {
+        fn busy<T>(r: &Reading<T>) -> bool {
+            matches!(r, Reading::Error(ReadError::ControlChannelBusy))
+        }
+        for entry in &GALAXY_MODELS {
+            let mut s = snapshot();
+            galaxy_unreadable(&mut s, entry, &ReadError::ControlChannelBusy);
+            let g = s.galaxy.as_ref().unwrap();
+            assert!(busy(&s.firmware), "{}", entry.name);
+            assert!(busy(&g.eq), "{}", entry.name);
+            assert_eq!(parts(entry).len(), s.battery.len(), "{}", entry.name);
+            assert!(s.battery.iter().all(|p| busy(&p.reading)), "{}", entry.name);
+            // the mode is a reading on a model with any of the three forms, else unsupported
+            if entry.caps.has_noise_modes() {
+                assert!(busy(&g.noise_control), "{}", entry.name);
+            } else {
+                let lacks = format!("not available on {}", entry.name);
+                assert_eq!(reason(&g.noise_control), Some(lacks.as_str()));
+            }
+            // the cycle belongs to the mode byte only
+            if entry.caps.noise_control {
+                assert!(busy(&g.noise_cycle), "{}", entry.name);
+            } else {
+                assert!(reason(&g.noise_cycle).is_some(), "{}", entry.name);
+            }
+        }
+    }
+
+    // derived-upstream: deviceConfigs/GalaxyBuds.js, GalaxyBudsPlus.js (`ambientSound`),
+    // GalaxyBudsLive.js (`noiseCancellation`), none of them with `noiseControl`, c7d169b.
+    #[test]
+    fn a_model_with_only_an_on_off_form_has_a_mode_and_no_cycle() {
+        for id in [
+            GalaxyModelId::Buds,
+            GalaxyModelId::BudsPlus,
+            GalaxyModelId::BudsLive,
+        ] {
+            let m = model(id);
+            let has = Has::of(&m);
+            assert!(has.noise_control, "{}", m.name);
+            assert!(!has.noise_cycle, "{}", m.name);
+        }
     }
 }

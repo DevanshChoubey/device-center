@@ -308,6 +308,8 @@ fn every_capture_the_guard_names_is_committed() {
             let series = match row.series {
                 Series::A => 'A',
                 Series::D => 'D',
+                // the R60i NC has no letter in its UUID; its code is written with the first digit here
+                Series::NoLetter => '1',
             };
             let code = format!("({series}{:02x}{:02x})", row.code[0], row.code[1]);
             assert!(text.contains(&code), "{capture}");

@@ -69,7 +69,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | OPPO | Enco Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Air5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Air5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Earbuds | OPPO | Enco Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` reads its settings and changes none, not in the app |
+| Earbuds | OPPO | Enco Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | OPPO | Enco Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
@@ -183,18 +183,18 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sennheiser | Momentum 4 Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling and adaptive in `dcx`, not in the app |
 | Headphones | Sennheiser | Accentum Wireless, Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery only |
 | Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3 and 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; batteries and earbud charging only |
-| Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
-| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, no controls |
+| Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries (earbuds, no case), ambient sound on or off, firmware; no charging flag; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case, ambient sound on or off, firmware; no charging flag; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case, noise cancelling on or off, firmware, stereo balance; no charging flag; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case and charging, and the settings its status carries (equalizer read only); find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case, charging (firmware 10 and later), and the settings its status carries (equalizer read only); find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case and charging, and the settings its status carries (equalizer read only); find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
+| Earbuds | Samsung | Galaxy Buds4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; read and changed in `dcx` (the app draws its device page from the same readings, untested): batteries with the case; charging stays unknown (the status carries none); no settings, only the noise control it pushes; find, low latency, the touch lock of the pinch models and the settings listed under the Samsung notes as refused are not supported |
 | Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Earbuds | Soundcore | Liberty 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: it uses a newer protocol |
 | Earbuds | Soundcore | Space A40 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in `dcx`, not in the app |
@@ -233,6 +233,9 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Soundcore | Space Q45 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Headphones | Soundcore | Space One Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
 | Headphones | Soundcore | Space 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: `dcx` shows what it reports and changes nothing |
+| Earbuds | Soundcore | P31i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | R60i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
+| Earbuds | Soundcore | Sleep A30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
 | Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
@@ -293,21 +296,46 @@ columns are empty):
 Notes on the Samsung rows (only the noise control of the Galaxy Buds Pro has been checked on
 hardware; the "What was checked" column says "not tested on hardware" for the rest):
 
-- Release 0.1.0 gives controls to the Galaxy Buds Pro only. The app shows its device page (battery
-  of each earbud and the case, wear, noise control) and the Noise Control, Ambient Sound, Sound,
-  Controls & Gestures and About pages. The other 12 models are recognised: their device page says
-  "<model> support is not ported yet", with no setting, and they pair as normal audio devices.
+- Release 0.1.0 gives the Galaxy Buds Pro its pages in the app (device page with the battery of each
+  earbud and the case, wear, noise control, and the Noise Control, Ambient Sound, Sound, Controls &
+  Gestures and About pages). Every other model is read and changed in `dcx`; its snapshot says
+  `CliOnly`, and the app draws the same device page from its readings (always with three mode
+  buttons, even where the model lacks a mode; the model refuses it). None of the 12 other models has been tried on hardware.
+- What a model shows depends on what its status message carries. The original Galaxy Buds and the
+  Buds+ have an ambient sound on/off switch and no mode byte; the Buds Live has a noise cancelling
+  on/off switch. For these `dcx set <device> noise-control` takes the one mode the model has
+  (ambient for the Buds and Buds+, noise cancelling for the Live) and refuses the others before
+  anything is sent. The Buds3 and later models send a status the code does not decode field by field
+  yet, so they show batteries, charging as unknown, and a noise control only after the earbuds push one (a noise control change waits for that push).
+- Where the sources disagree about a model the change is refused as not supported, nothing is sent,
+  and the reading stays allowed: the ambient level (Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro,
+  Buds3 FE, Buds4), the noise cancelling level (Buds FE, Buds3 Pro, Buds3 FE, Buds Core, Buds4
+  Pro), voice detection (Buds3 FE), noise control with one earbud (Buds2, Buds3), sidetone
+  (Buds3), double tap volume (Buds FE, Buds4 Pro), custom ambient sound (Buds3, Buds3 FE, Buds4,
+  Buds4 Pro), touch and hold (Buds3, Buds3 FE, Buds4, Buds4 Pro), the noise cycle (Buds3, Buds4,
+  and in another byte order Buds2, Buds2 Pro, Buds Core), and the ambient and adaptive modes of the
+  mode byte on the Buds3 family. The exact list is `send_gate.rs` in dc-protocol.
+- On the original Buds and Buds+ the ambient switch is confirmed by the earbuds' own update or the
+  next status, not by an acknowledgement; the Buds Live accepts its acknowledgement too.
+- Charging is read where the status carries it (Buds2 from status revision 10, Buds2 Pro, Buds FE; the layout of the Buds3 and later carries none). A later battery message that has no charging flag leaves it unknown; it is
+  never carried over from an older message or guessed.
+- The equalizer is read only on every model. Find my earbuds, low latency and the touch lock of the
+  pinch models (Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro) are not supported; a change the
+  protocol layer does not carry is refused with "not supported" and nothing is sent. A change counts
+  only when the earbuds confirm it.
 
 - All 13 models in BudsLink's `galaxyBuds/` are detected from the paired device's advertised
   service UUIDs (the Samsung service UUID, then a colour-id UUID or the device name;
-  `galaxyBudsDetector.js`), and each has its capability table. Only the Galaxy Buds Pro layout is
-  read and written (battery of each bud and the case, wear, noise control and its levels and
-  cycle, voice detection, equalizer, stereo balance, touch lock, touch and hold, sidetone,
-  one-earbud noise control, double tap volume, custom ambient sound). For the other 12 `dcx status`
-  shows the model and "<model> support is not ported yet" for every reading, and no link is opened.
-- 🟡 means the code exists and nothing has been run against a real device. For the 12 others only
-  detection exists; readings and writes come with their layout (`docs/m1-follow-ups.md`, Galaxy
-  Buds).
+  `galaxyBudsDetector.js`), and each has its capability table. Every model has a session: it asks
+  for the status and reads what its layout carries (batteries, wear, noise control and its levels
+  and cycle, voice detection, equalizer, stereo balance, touch lock, touch and hold, sidetone,
+  one-earbud noise control, double tap volume, custom ambient sound), and `dcx status` says plainly
+  which readings the model does not have. The service the link is opened on differs between sources
+  for the models from the Buds2 on (BudsLink opens the serial service for all but the original Buds,
+  PairFree's device list names a model-specific service for them); that is not settled, so none of
+  the 12 is known to connect.
+- 🟡 means the code exists and nothing has been run against a real device, which is the case for
+  the 12 models other than the Buds Pro.
 - On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and
   nothing has been tried on hardware yet.
 - Writes are confirmed by the device or not at all (plan call 1): `dcx set` sends the setting once,
@@ -507,8 +535,8 @@ published recordings of real devices, one or more for each model that is read):
 - **Display only (10):** P40i, Liberty 3 Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life
   Q30 / Q30, Space One Pro and Space 2. `dcx status` shows what they report, and no setting of theirs can be
   changed, in `dcx` or in the app.
-- **Recognised only (24):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
-  a newer protocol; of the other 23 no recording is published.
+- **Recognised only (27):** nothing is sent to them, so no battery and no setting is shown. The Liberty 5 Pro uses
+  a newer protocol; of the other 26 no recording is published.
 - The app shows a Soundcore device with its connection and, where it is read, its battery. It has no Soundcore
   settings page ([m2-mock-gaps.md](m2-mock-gaps.md), G101).
 - A firmware whose status has another length than the recording shows no values and changes nothing; `dcx` says why.
@@ -568,7 +596,7 @@ settings, and it then appears in the sidebar.
   seconds, and removes anything half-paired when cancelled.
 - By model:
   - Galaxy Buds Pro: paired, then recognised, then its controls apply (untested on hardware).
-  - The other 12 Galaxy models: paired as normal audio devices; recognised, no controls.
+  - The other 12 Galaxy models: paired, then recognised, then read and changed in `dcx` (untested on hardware).
   - Sony protocol v1 models: paired, then the app's pages apply (untested on hardware).
   - Sony protocol v2 models (for example WH-1000XM5): paired and recognised; settings in `dcx` only.
   - Any other device: listed as "Not recognised" and paired as a normal audio device.

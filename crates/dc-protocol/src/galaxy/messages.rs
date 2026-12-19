@@ -5,10 +5,11 @@
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Galaxy Buds messages for the Buds Pro layout: typed decoding of pushes and replies, and typed
-//! requests with their wire forms.
+//! Galaxy Buds messages: typed decoding of pushes and replies, and typed requests with their wire
+//! forms.
 //!
-//! Only [`Layout::Pro`] status messages are decoded. The debug serial (0x29) is never requested.
+//! Status messages (0x61, 0x60) are decoded for every [`Layout`](super::models::Layout); the byte places of each layout are
+//! in the private `layouts` module. The debug serial (0x29) is never requested.
 //! There is no ring or find request: those ids (0xA0, 0xA1, 0xA6) are sensitive (rule A4) and
 //! need a confirmation flow first.
 
@@ -16,14 +17,15 @@ use thiserror::Error;
 
 use super::frame::{Frame, FrameError};
 use super::guard;
-use super::models::{GalaxyCaps, GalaxyModel, Layout};
+use super::models::{GalaxyCaps, GalaxyModel};
 
 mod all_data;
+mod layouts;
 mod values;
 
 pub use values::{
-    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle, TouchAndHold,
-    Wear, WearState,
+    AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle,
+    TouchAndHold, Wear, WearState,
 };
 
 /// Message ids (`GalaxyBudsMsgIds`, `galaxyBudsConfig.js:82-112`).
@@ -37,6 +39,8 @@ mod id {
     pub(super) const NOISE_CYCLE: u8 = 0x79;
     pub(super) const DETECT_CONVERSATIONS: u8 = 0x7A;
     pub(super) const CONVERSATION_TIMEOUT: u8 = 0x7B;
+    /// Ambient sound on or off, Buds and Buds+ (`SET_AMBIENT_MODE`, `galaxyBudsConfig.js:93`).
+    pub(super) const SET_AMBIENT_MODE: u8 = 0x80;
     pub(super) const AMBIENT_ON: u8 = 0x81;
     pub(super) const AMBIENT_CUSTOM: u8 = 0x82;
     pub(super) const ANC_LEVEL: u8 = 0x83;
@@ -47,6 +51,8 @@ mod id {
     pub(super) const TOUCH_LOCK: u8 = 0x90;
     pub(super) const TOUCH: u8 = 0x92;
     pub(super) const OUTSIDE_DOUBLE_TAP: u8 = 0x95;
+    /// Noise cancelling on or off, Buds Live (`SET_NOISE_REDUCTION`, `galaxyBudsConfig.js:105`).
+    pub(super) const SET_NOISE_REDUCTION: u8 = 0x98;
     pub(super) const NOISE_REDUCTION: u8 = 0x9B;
     // There is no EQUALIZER id on purpose. BudsLink's `EQUALIZER: 0x56` is Samsung's RF test-mode
     // command (GalaxyBudsClient `RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); sending it renamed
@@ -114,12 +120,6 @@ pub enum MessageError {
         /// The id.
         id: u8,
     },
-    /// Status messages of this layout are not decoded yet.
-    #[error("status layout {layout:?} is not ported yet")]
-    LayoutNotPorted {
-        /// The model's layout.
-        layout: Layout,
-    },
     /// The firmware version holds a byte that is not printable ASCII.
     #[error("firmware version is not printable ASCII")]
     NotAscii,
@@ -137,6 +137,8 @@ pub enum Field<T> {
     Absent,
     /// The firmware's revision does not carry it. Checked before [`Field::Absent`].
     NotInRevision,
+    /// This model's status message has no such byte, or the sources disagree on its place.
+    NotInLayout,
     /// The device sent a byte outside this field's allowed values; there is no value.
     OutOfRange {
         /// The raw byte (for a packed byte, the offending part).
@@ -150,6 +152,7 @@ impl<T> Field<T> {
             Field::Present(v) => Field::Present(f(v)),
             Field::Absent => Field::Absent,
             Field::NotInRevision => Field::NotInRevision,
+            Field::NotInLayout => Field::NotInLayout,
             Field::OutOfRange { raw } => Field::OutOfRange { raw },
         }
     }
@@ -159,16 +162,20 @@ impl<T> Field<T> {
             Field::Present(v) => f(v),
             Field::Absent => Field::Absent,
             Field::NotInRevision => Field::NotInRevision,
+            Field::NotInLayout => Field::NotInLayout,
             Field::OutOfRange { raw } => Field::OutOfRange { raw },
         }
     }
 }
 
-/// The extended status of a Buds Pro (`_parseExtendedStatusUpdate`, Pro branch, `:526-690`).
+/// The extended status of one model (`_parseExtendedStatusUpdate`, `:526-690`). The byte places
+/// quoted on the fields are the Buds Pro's; the other layouts have their own places.
 ///
 /// Every field is a [`Field`]: [`Field::NotInRevision`] when the firmware revision does not carry
-/// it, [`Field::Absent`] when the payload is too short to hold it, [`Field::OutOfRange`] when the
-/// byte is outside the field's allowed values or the model's caps (never clamped).
+/// it, [`Field::NotInLayout`] when this model's status has no such byte (or the sources disagree
+/// on its place), [`Field::Absent`] when the payload is too short to hold it,
+/// [`Field::OutOfRange`] when the byte is outside the field's allowed values or the model's caps
+/// (never clamped).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExtendedStatus {
     /// Firmware revision, byte 0.
@@ -210,12 +217,15 @@ pub struct ExtendedStatus {
     pub ambient_custom: Field<AmbientCustom>,
     /// Sidetone, byte 36, revision 9 and later.
     pub sidetone: Field<bool>,
+    /// Which parts are charging. Not on the Pro (no byte).
+    pub charging: Field<Charging>,
 }
 
 /// A battery and wear push (0x60, `_parseStatusUpdate`, `:507-524`).
 ///
-/// The charging mask (byte 7) is read upstream only on models with `charging_state`; the Pro has
-/// none, so it is not decoded.
+/// The charging byte (7) is read upstream only on models with `charging_state`. This message has
+/// no revision: on a Buds2 (charging from revision 10) and Buds2 Pro (from 11) the caller must
+/// check the revision it knows from the last 0x61 before it trusts [`StatusUpdate::charging`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StatusUpdate {
     /// Left battery percent, byte 1.
@@ -224,8 +234,10 @@ pub struct StatusUpdate {
     pub right: u8,
     /// Wear state, byte 5.
     pub wear: Wear,
-    /// Case battery percent, byte 6.
-    pub case: u8,
+    /// Case battery percent, byte 6. `None` on a model whose case reports no battery.
+    pub case: Option<u8>,
+    /// Which parts are charging, byte 7. `None` on a model without `charging_state`.
+    pub charging: Option<Charging>,
 }
 
 /// A decoded message from the earbuds.
@@ -277,9 +289,11 @@ fn byte(payload: &[u8], i: usize) -> Field<u8> {
 fn since<T>(revision: Field<u8>, min: u8, field: Field<T>) -> Field<T> {
     match revision {
         Field::Present(r) if r < min => Field::NotInRevision,
-        Field::Present(_) | Field::Absent | Field::NotInRevision | Field::OutOfRange { .. } => {
-            field
-        }
+        Field::Present(_)
+        | Field::Absent
+        | Field::NotInRevision
+        | Field::NotInLayout
+        | Field::OutOfRange { .. } => field,
     }
 }
 
@@ -294,13 +308,6 @@ fn nibbles(b: u8) -> TouchAndHold {
     TouchAndHold {
         left: b >> 4,
         right: b & 0x0F,
-    }
-}
-
-fn cycle_from_byte(b: u8) -> NoiseCycle {
-    NoiseCycle {
-        left: CycleSet::from_bits((b >> 4) & 7),
-        right: CycleSet::from_bits(b & 7),
     }
 }
 
@@ -322,55 +329,6 @@ fn at_most(b: u8, max: u8) -> Field<u8> {
     }
 }
 
-fn ambient_custom(payload: &[u8], caps: &GalaxyCaps) -> Field<AmbientCustom> {
-    let max = caps.ambient_customize_volume;
-    byte(payload, 33).and_then(on_off).and_then(|enabled| {
-        byte(payload, 34).and_then(|vol| {
-            at_most(vol >> 4, max).and_then(|left| {
-                at_most(vol & 0x0F, max).and_then(|right| {
-                    byte(payload, 35)
-                        .and_then(|tone| at_most(tone, TONE_MAX))
-                        .map(|tone| AmbientCustom {
-                            enabled,
-                            left,
-                            right,
-                            tone,
-                        })
-                })
-            })
-        })
-    })
-}
-
-fn extended_status(p: &[u8], caps: &GalaxyCaps) -> ExtendedStatus {
-    let revision = byte(p, 0);
-    ExtendedStatus {
-        revision,
-        left: byte(p, 2),
-        right: byte(p, 3),
-        wear: byte(p, 6).map(wear_pair),
-        case: byte(p, 7),
-        eq: byte(p, 9).map(GalaxyEq::from_wire),
-        touch_lock: byte(p, 10).and_then(on_off),
-        touch: byte(p, 11).map(nibbles),
-        noise_control: byte(p, 12).map(NoiseControl::from_code),
-        noise_cycle: byte(p, 21).map(cycle_from_byte),
-        ambient_level: byte(p, 23).and_then(|b| at_most(b, caps.ambient_volume_max)),
-        anc_level: byte(p, 24).and_then(|b| at_most(b, caps.noise_reduction_levels)),
-        detect_conversations: byte(p, 26).and_then(on_off),
-        conversation_timeout: byte(p, 27).map(ConversationTimeout::from_code),
-        stereo_balance: since(
-            revision,
-            5,
-            byte(p, 29).and_then(|b| at_most(b, STEREO_MAX)),
-        ),
-        outside_double_tap: since(revision, 7, byte(p, 31).and_then(on_off)),
-        one_earbud: since(revision, 8, byte(p, 32).and_then(on_off)),
-        ambient_custom: since(revision, 8, ambient_custom(p, caps)),
-        sidetone: since(revision, 9, byte(p, 36).and_then(on_off)),
-    }
-}
-
 fn require(frame: &Frame, i: usize) -> Result<u8, MessageError> {
     frame.payload.get(i).copied().ok_or(MessageError::TooShort {
         id: frame.id,
@@ -384,15 +342,6 @@ fn flag(frame: &Frame, what: &'static str) -> Result<bool, MessageError> {
         1 => Ok(true),
         raw => Err(MessageError::OutOfRange { what, raw }),
     }
-}
-
-fn status_update(frame: &Frame) -> Result<StatusUpdate, MessageError> {
-    Ok(StatusUpdate {
-        left: require(frame, 1)?,
-        right: require(frame, 2)?,
-        wear: wear_pair(require(frame, 5)?),
-        case: require(frame, 6)?,
-    })
 }
 
 fn firmware(frame: &Frame) -> Result<String, MessageError> {
@@ -417,32 +366,20 @@ fn uses_advanced_touch(caps: &GalaxyCaps) -> bool {
 /// [`Message::Unknown`] for the others.
 ///
 /// # Errors
-/// [`MessageError::LayoutNotPorted`] for status messages (0x60, 0x61) on a layout other than
-/// [`Layout::Pro`]; [`MessageError::TooShort`] when a payload cannot hold its message;
-/// [`MessageError::OutOfRange`] for an on/off byte that is neither 0 nor 1;
+/// [`MessageError::TooShort`] when a payload cannot hold its message (a 0x61 never fails this way:
+/// a field its payload cannot hold is [`Field::Absent`]);
+/// [`MessageError::OutOfRange`] for an on/off byte that is neither 0 nor 1, or a legacy wear byte
+/// that is not 0, 1, 16 or 17 in a 0x60;
 /// [`MessageError::NotPorted`] for a touch-lock push on a model with the advanced touch lock;
 /// [`MessageError::NotAscii`] for a firmware version with non-printable bytes.
 /// A 0x26 reply too short for its version bytes is [`MessageError::TooShort`], and one whose year,
 /// month or release is past its table is [`MessageError::OutOfRange`].
 pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageError> {
-    let pro_only = |layout| match layout {
-        Layout::Pro => Ok(()),
-        Layout::Legacy
-        | Layout::Plus
-        | Layout::Live
-        | Layout::Buds2
-        | Layout::Buds2Pro
-        | Layout::Other => Err(MessageError::LayoutNotPorted { layout }),
-    };
     Ok(match frame.id {
         id::EXTENDED_STATUS => {
-            pro_only(model.layout)?;
-            Message::ExtendedStatus(extended_status(&frame.payload, &model.caps))
+            Message::ExtendedStatus(layouts::extended_status(&frame.payload, model))
         }
-        id::STATUS => {
-            pro_only(model.layout)?;
-            Message::Status(status_update(frame)?)
-        }
+        id::STATUS => Message::Status(layouts::status_update(frame, model)?),
         id::NOISE_CONTROL_UPDATE => {
             Message::NoiseControl(NoiseControl::from_code(require(frame, 0)?))
         }
@@ -496,7 +433,8 @@ pub enum Request {
     /// Ask for the debug data (0x26), whose reply carries the firmware version. Only for models
     /// whose reply is decoded.
     AllData,
-    /// Set the noise control mode (0x78).
+    /// Set the noise control mode: 0x78 on a model with the mode byte, 0x80 (ambient sound on or
+    /// off) on the Buds and Buds+, 0x98 (noise cancelling on or off) on the Buds Live.
     SetNoiseControl(NoiseControl),
     /// Set the ambient level (0x84).
     SetAmbientLevel(u8),
@@ -526,6 +464,42 @@ pub enum Request {
     SetAmbientCustom(AmbientCustom),
 }
 
+/// The touch-and-hold frame: both earbuds' option codes, each through the model's table.
+fn touch_payload(
+    model: &GalaxyModel,
+    disputes: send_gate::Disputes,
+    touch: TouchAndHold,
+) -> Result<(u8, Vec<u8>), MessageError> {
+    disputes.touch()?;
+    Ok((
+        id::TOUCH,
+        vec![
+            send_gate::touch_option(model, touch.left)?,
+            send_gate::touch_option(model, touch.right)?,
+        ],
+    ))
+}
+
+/// The custom ambient sound frame: on/off, both volumes and the tone.
+fn custom_ambient_payload(
+    model: &GalaxyModel,
+    disputes: send_gate::Disputes,
+    custom: AmbientCustom,
+) -> Result<(u8, Vec<u8>), MessageError> {
+    disputes.custom_ambient()?;
+    needs(model.caps.ambient_customize, "custom ambient sound")?;
+    let max = model.caps.ambient_customize_volume;
+    Ok((
+        id::AMBIENT_CUSTOM,
+        vec![
+            u8::from(custom.enabled),
+            within("custom ambient left volume", custom.left, max)?,
+            within("custom ambient right volume", custom.right, max)?,
+            within("custom ambient tone", custom.tone, TONE_MAX)?,
+        ],
+    ))
+}
+
 fn needs(has: bool, what: &'static str) -> Result<(), MessageError> {
     if has {
         Ok(())
@@ -542,44 +516,6 @@ fn within(what: &'static str, raw: u8, max: u8) -> Result<u8, MessageError> {
     }
 }
 
-fn mode_needs(caps: &GalaxyCaps, mode: NoiseControl) -> Result<(), MessageError> {
-    needs(caps.noise_control, "noise control")?;
-    match mode {
-        NoiseControl::Off => Ok(()),
-        NoiseControl::NoiseReduction => needs(caps.noise_cancellation, "noise cancelling"),
-        NoiseControl::Ambient => needs(caps.ambient_sound, "ambient sound"),
-        NoiseControl::Adaptive => needs(caps.adaptive_noise_control, "adaptive noise control"),
-        NoiseControl::Unknown(raw) => Err(MessageError::Unknown {
-            what: "noise control",
-            raw,
-        }),
-    }
-}
-
-fn cycle_payload(caps: &GalaxyCaps, cycle: NoiseCycle) -> Result<Vec<u8>, MessageError> {
-    needs(caps.noise_control, "noise control")?;
-    if caps.noise_touch_and_hold_new_version {
-        return Err(MessageError::NotPorted {
-            what: "noise cycle of this model's newer touch-and-hold",
-        });
-    }
-    if !caps.noise_control_dual_side {
-        return Err(MessageError::NotPorted {
-            what: "single-side noise cycle",
-        });
-    }
-    if cycle.left.is_empty() || cycle.right.is_empty() {
-        return Err(MessageError::OutOfRange {
-            what: "noise cycle with no mode on a side",
-            raw: 0,
-        });
-    }
-    let mut out = Vec::with_capacity(6);
-    out.extend_from_slice(&cycle.left.bytes());
-    out.extend_from_slice(&cycle.right.bytes());
-    Ok(out)
-}
-
 impl Request {
     /// The frame for this request on `model`, after checking it against the model's capabilities.
     ///
@@ -587,24 +523,26 @@ impl Request {
     /// [`MessageError::NotOnModel`] when the model lacks the feature;
     /// [`MessageError::OutOfRange`] for a level outside the model's range or a noise cycle that
     /// leaves a side with no mode; [`MessageError::Unknown`] for an `Unknown(raw)` value;
-    /// [`MessageError::NotPorted`] for a wire form that is not ported yet;
+    /// [`MessageError::NotPorted`] for a wire form that is not ported yet, and for a setting on a
+    /// model where BudsLink, GalaxyBudsClient's data in PairFree and Samsung's own apps disagree
+    /// (`send_gate.rs` lists each case);
     /// [`MessageError::Disabled`] for the equalizer, which is never encoded.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
+        let disputes = send_gate::disputes(model.id);
         let (id, payload) = match self {
             Request::ExtendedStatus => (id::EXTENDED_STATUS, Vec::new()),
             Request::ManagerInfo => (id::MANAGER_INFO, MANAGER_INFO_PAYLOAD.to_vec()),
             Request::AllData => (all_data::ALL_DATA, all_data::request(model.id)?),
-            Request::SetNoiseControl(mode) => {
-                mode_needs(caps, *mode)?;
-                (id::NOISE_CONTROL, vec![mode.code()])
-            }
+            Request::SetNoiseControl(mode) => noise::noise_frame(model, *mode)?,
             Request::SetAmbientLevel(level) => {
+                disputes.ambient_level()?;
                 needs(caps.ambient_sound_volume, "ambient sound volume")?;
                 let level = within("ambient level", *level, caps.ambient_volume_max)?;
                 (id::AMBIENT_LEVEL, vec![level])
             }
             Request::SetAncLevel(level) => {
+                disputes.anc_level()?;
                 needs(caps.noise_reduction_adjustments, "noise cancelling level")?;
                 let level = within(
                     "noise cancelling level",
@@ -623,13 +561,17 @@ impl Request {
                 }
                 (id::TOUCH_LOCK, vec![u8::from(*lock)])
             }
-            Request::SetTouch(touch) => (id::TOUCH, vec![touch.left, touch.right]),
-            Request::SetNoiseCycle(cycle) => (id::NOISE_CYCLE, cycle_payload(caps, *cycle)?),
+            Request::SetTouch(touch) => touch_payload(model, disputes, *touch)?,
+            Request::SetNoiseCycle(cycle) => {
+                (id::NOISE_CYCLE, noise::cycle_payload(model, *cycle)?)
+            }
             Request::SetDetectConversations(on) => {
+                disputes.voice_detect()?;
                 needs(caps.detect_conversations, "voice detection")?;
                 (id::DETECT_CONVERSATIONS, vec![u8::from(*on)])
             }
             Request::SetConversationTimeout(timeout) => {
+                disputes.voice_detect()?;
                 needs(caps.detect_conversations, "voice detection")?;
                 (id::CONVERSATION_TIMEOUT, vec![timeout.code()?])
             }
@@ -641,10 +583,12 @@ impl Request {
                 )
             }
             Request::SetSidetone(on) => {
+                disputes.sidetone()?;
                 needs(caps.ambient_sidetone, "sidetone")?;
                 (id::SIDETONE, vec![u8::from(*on)])
             }
             Request::SetOneEarbud(on) => {
+                disputes.one_earbud()?;
                 needs(
                     caps.noise_controls_with_one_earbud,
                     "noise control with one earbud",
@@ -652,22 +596,11 @@ impl Request {
                 (id::ONE_EARBUD, vec![u8::from(*on)])
             }
             Request::SetOutsideDoubleTap(on) => {
+                disputes.double_tap()?;
                 needs(caps.double_tap_volume, "double tap for volume")?;
                 (id::OUTSIDE_DOUBLE_TAP, vec![u8::from(*on)])
             }
-            Request::SetAmbientCustom(custom) => {
-                needs(caps.ambient_customize, "custom ambient sound")?;
-                let max = caps.ambient_customize_volume;
-                (
-                    id::AMBIENT_CUSTOM,
-                    vec![
-                        u8::from(custom.enabled),
-                        within("custom ambient left volume", custom.left, max)?,
-                        within("custom ambient right volume", custom.right, max)?,
-                        within("custom ambient tone", custom.tone, TONE_MAX)?,
-                    ],
-                )
-            }
+            Request::SetAmbientCustom(custom) => custom_ambient_payload(model, disputes, *custom)?,
         };
         check_sent(id)?;
         Ok(Frame { id, payload })
@@ -680,6 +613,12 @@ impl Request {
     /// other settings the value's place is `GalaxyBudsClient`'s `AcknowledgementDecoder`, commit
     /// da9da2783f865b97c560e78c5153bc0228c72674, which reads none for the stereo balance, so an
     /// acknowledgement does not confirm that one.
+    ///
+    /// The Buds Live's noise cancelling (0x98) is read from the acknowledgement's value, 1 on and
+    /// 0 off (PairFree `SamsungSession.kt:691`, which lists the settings that decoder reads). The
+    /// Buds and Buds+ ambient sound (0x80) is not on that list and no other source says what its
+    /// acknowledgement holds, so an acknowledgement alone never confirms it: only the push
+    /// (0x81) or the next extended status can.
     #[must_use]
     pub fn acknowledged_by(&self, model: &GalaxyModel, id: u8, value: &[u8]) -> bool {
         match self {
@@ -695,7 +634,10 @@ impl Request {
             | Request::SetOneEarbud(_)
             | Request::SetOutsideDoubleTap(_)
             | Request::SetAmbientCustom(_) => self.frame(model).is_ok_and(|sent| {
-                sent.id == id && !sent.payload.is_empty() && value.starts_with(&sent.payload)
+                sent.id == id
+                    && sent.id != id::SET_AMBIENT_MODE
+                    && !sent.payload.is_empty()
+                    && value.starts_with(&sent.payload)
             }),
             Request::ExtendedStatus
             | Request::ManagerInfo
@@ -715,5 +657,10 @@ fn check_sent(id: u8) -> Result<(), MessageError> {
     }
 }
 
+mod noise;
+mod send_gate;
+
+#[cfg(test)]
+mod mode_tests;
 #[cfg(test)]
 mod tests;

@@ -59,7 +59,12 @@ const GBP_SUB: &str =
     "From its name only. Confirmed as a Samsung Galaxy Buds Pro, or not, once it is paired.";
 const XM5_SUB: &str =
     "From its name only. Confirmed as a Sony WH-1000XM5, or not, once it is paired.";
-const BUDS2_SUB: &str = "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device.";
+// The mock's row for this model (:1110) is an audio-only one with no controls. Every Galaxy model
+// has a session and the app has its pages for it (`dc_api::Support::InApp`), so its row is the
+// Buds Pro's, with its own model (the same sub line as `GBP_SUB`, rewritten from the audio-only
+// one).
+const BUDS2_SUB: &str =
+    "From its name only. Confirmed as a Samsung Galaxy Buds2, or not, once it is paired.";
 const SPEAKER_SUB: &str =
     "Its name matches no model Device Center knows. Pairs as a normal audio device.";
 const TV_SUB: &str =
@@ -146,7 +151,7 @@ fn scan_rows_match_targets() {
             SPEAKER_SUB,
             "Pair Galaxy Buds Pro",
             "Pair WH-1000XM5",
-            "Pair as audio Galaxy Buds2",
+            "Pair Galaxy Buds2",
             "Pair as audio Speaker 3C",
         ],
     );
@@ -309,20 +314,22 @@ fn confirm_tv_model_is_not_recognised() {
     shows(&rig, &["None until it is recognised, normal audio device"]);
 }
 
-// mock :1200 (audio = t.btn !== "Pair"), mock :1110 (buds2 is "Pair as audio"), brief copy table.
+// mock :1200 (audio = t.btn !== "Pair"), brief copy table. Rewritten from
+// `confirm_buds2_is_audio_only`: the mock (:1110) drew the Buds2 as an audio-only row because its
+// protocol was not ported; every Galaxy model has a session now, so its dialog is the Buds Pro's.
 #[test]
-fn confirm_buds2_is_audio_only() {
+fn confirm_buds2_has_controls_like_the_pro() {
     let (mut rig, _) = on(script(false, vec![]));
-    rig.add_click("Pair as audio Galaxy Buds2");
+    rig.add_click("Pair Galaxy Buds2");
     shows(
         &rig,
         &[
             "Likely Samsung Galaxy Buds2 (from its name)",
-            "None until it is recognised, normal audio device",
-            "Pair as Audio",
+            "Only if it is confirmed as that model once paired. Untested on hardware.",
+            "Pair",
         ],
     );
-    assert!(!rig.says("Only if it is confirmed as that model"));
+    hides(&rig, &["Pair as Audio", "None until it is recognised"]);
 }
 
 // G52, ruling 16.
@@ -548,28 +555,22 @@ fn success_xm5_names_the_cli() {
     hides(&rig, &["Connecting to read battery and settings\u{2026}"]);
 }
 
-// G51: a recognised model the app has no screens for yet.
+// G51, rewritten from `success_not_ported_names_it`: a Galaxy model the app had no screens for. Every
+// Galaxy model has them now, so its success is the Buds Pro's, and nothing says "not ported yet".
 #[test]
-fn success_not_ported_names_it() {
+fn success_of_another_galaxy_model_has_controls() {
     let (mut rig, _) = on(script(false, vec![(BUDS2, galaxy_pairs())]));
-    pair(&mut rig, "Pair as audio Galaxy Buds2");
+    pair(&mut rig, "Pair Galaxy Buds2");
     shows(
         &rig,
         &[
             "Recognised as Samsung Galaxy Buds2",
-            "Controls for this model are not ported yet.",
+            "Matched by the model information it reported. Controls are untested on hardware.",
+            "It is now in the sidebar",
+            "Add another device",
         ],
     );
-    hides(
-        &rig,
-        &[
-            "Controls are untested on hardware.",
-            "Connecting to read battery and settings\u{2026}",
-        ],
-    );
-    // G51: no Open for controls the app does not have; the device is in the sidebar.
-    shows(&rig, &["It is now in the sidebar", "Add another device"]);
-    hides(&rig, &["Open Galaxy Buds2"]);
+    hides(&rig, &["Controls for this model are not ported yet."]);
 }
 
 /// The Galaxy Buds Pro script whose paired list never shows the device: paired, never listed.

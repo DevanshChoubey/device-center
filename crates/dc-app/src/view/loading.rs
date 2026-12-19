@@ -34,8 +34,8 @@ pub fn battery_loading(snapshot: &DeviceSnapshot, now: &Now) -> Vec<bool> {
 /// sidebar's, the Home card) draws blocks for its charge: the mock's `reading(d)`
 /// (design/mock/index.html:905, :915, :717, commit c447411).
 pub fn first_read(snapshot: &DeviceSnapshot, now: &Now) -> bool {
-    // A Galaxy that is not being read (not ported, or another app holds the channel) shows its
-    // own note, never a shimmer (rule A1).
+    // A Galaxy that is not being read (another app holds the channel, or it was never connected)
+    // shows its own note, never a shimmer (rule A1).
     if super::galaxy::status(snapshot)
         .is_some_and(|st| st != super::galaxy::GalaxyStatus::Connecting)
     {

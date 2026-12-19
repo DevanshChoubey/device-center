@@ -54,15 +54,10 @@ mod label {
 }
 
 /// The ids that cannot be built from a replay yet, as (page, variant): `unread` is a device that
-/// was never connected on this run, `unported-off` an unported model whose link dropped, and a
-/// replayed device is always connected (the Galaxy Task 16 row of `docs/interface-requests.md`,
-/// pending). Remove this list when that request lands. `Rig::state` fails for these ids;
-/// `Rig::state_before_ui` builds the nearest session.
-const PENDING_REQUEST: [(&str, &str); 3] = [
-    ("device", "unread"),
-    ("home", "unread"),
-    ("device", "unported-off"),
-];
+/// was never connected on this run, and a replayed device is always connected (the Galaxy Task 16
+/// row of `docs/interface-requests.md`, pending). Remove this list when that request lands.
+/// `Rig::state` fails for these ids; `Rig::state_before_ui` builds the nearest session.
+const PENDING_REQUEST: [(&str, &str); 2] = [("device", "unread"), ("home", "unread")];
 
 /// The label of the step that stops `Rig::state` for an id of [`PENDING_REQUEST`]: a click on
 /// it fails, and the failure names the request.
@@ -80,7 +75,6 @@ const IDS: [(&str, &[&str]); 7] = [
             "unread",
             "connecting",
             "busy",
-            "unported",
             "one-case",
             "both-closed",
             "bud-off",
@@ -103,7 +97,6 @@ const IDS: [(&str, &[&str]); 7] = [
             "forget",
             "idle",
             "first-read",
-            "unported-off",
         ],
     ),
     (
@@ -116,7 +109,6 @@ const IDS: [(&str, &[&str]); 7] = [
             "failed",
             "unrec",
             "noreply2",
-            "unported",
             "connecting",
             "unread",
         ],
@@ -311,11 +303,9 @@ fn data_fixture(variant: &str) -> Option<&'static str> {
         "invalid" => "galaxy_mock_invalid_derived.txt",
         "nofw" => "galaxy_mock_nofw_derived.txt",
         "busy" => "galaxy_mock_busy_derived.txt",
-        // `unread` and `unported-off` are in `PENDING_REQUEST`: `state_before_ui` builds the
-        // nearest session (the first read waiting; the unported model on a live link), and
-        // `Rig::state` fails for them.
+        // `unread` is in `PENDING_REQUEST`: `state_before_ui` builds the nearest session (the
+        // first read waiting), and `Rig::state` fails for it.
         "first-read" | "connecting" | "unread" => "galaxy_mock_first_read_derived.txt",
-        "unported" | "unported-off" => "galaxy_mock_unported_derived.txt",
         "cycle-refused" => "galaxy_mock_cycle_one_derived.txt",
         _ => return None,
     })

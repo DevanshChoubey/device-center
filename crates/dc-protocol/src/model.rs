@@ -70,6 +70,13 @@ pub const GALAXY_LEGACY_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x11, 0x02, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfd,
 ]);
 
+/// Serial service of the Galaxy Buds2 and later, `2e73a4ad-332d-41fc-90e2-16bef06523f2`.
+// derived-doc: PairFree data/samsung/devices.json `service_uuid` and docs/samsung/PROTOCOL.md
+// section 1, commit 46e760b, which take it from GalaxyBudsClient at 754b6fd.
+pub const GALAXY_NEW_SPP_UUID: Uuid128 = Uuid128([
+    0x2e, 0x73, 0xa4, 0xad, 0x33, 0x2d, 0x41, 0xfc, 0x90, 0xe2, 0x16, 0xbe, 0xf0, 0x65, 0x23, 0xf2,
+]);
+
 /// Google Fast Pair message stream UUID (`gfpsConfig.js:4` `GfpsUUID`,
 /// `df21fe2c-2515-4fdb-8886-f12c4d67927c`).
 pub const GFPS_UUID: Uuid128 = Uuid128([
