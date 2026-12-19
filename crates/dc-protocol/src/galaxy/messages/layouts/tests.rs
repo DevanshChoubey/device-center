@@ -18,7 +18,7 @@ fn model(id: GalaxyModelId) -> &'static GalaxyModel {
 fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
         .step_by(2)
-        .map(|i| u8::from_str_radix(hex.get(i..i + 2).unwrap(), 16).unwrap())
+        .map(|i| u8::from_str_radix(hex.get(i..i.saturating_add(2)).unwrap(), 16).unwrap())
         .collect()
 }
 
@@ -60,7 +60,7 @@ fn every_model_decodes_both_status_messages() {
         let s = extended(m, &zeros(20, 64));
         assert_eq!(s.revision, Present(20), "{}", m.name);
         assert_eq!(s.left, Present(0), "{}", m.name);
-        assert!(matches!(status(m, &[0; 8]), Ok(_)), "{}", m.name);
+        assert!(status(m, &[0; 8]).is_ok(), "{}", m.name);
     }
 }
 

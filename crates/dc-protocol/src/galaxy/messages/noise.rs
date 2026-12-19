@@ -89,7 +89,7 @@ pub(super) fn cycle_payload(
             raw: 0,
         });
     }
-    disputes.cycle_order(&cycle)?;
+    disputes.cycle_order(cycle)?;
     let mut out = Vec::with_capacity(6);
     out.extend_from_slice(&cycle.left.bytes());
     out.extend_from_slice(&cycle.right.bytes());

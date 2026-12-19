@@ -61,11 +61,10 @@ pub(super) struct Disputes {
 pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
     let none = Disputes::default();
     match id {
-        // Unchanged: out of scope here.
-        GalaxyModelId::BudsPro => none,
-        // Ambient level 4 (BudsLink GalaxyBuds.js:13, PairFree devices.json:24) and 2 on the
-        // Buds+ (GalaxyBudsPlus.js:15, devices.json:65) agree.
-        GalaxyModelId::Buds | GalaxyModelId::BudsPlus => none,
+        // The Buds Pro: unchanged, out of scope here. The Buds and Buds+: ambient level 4
+        // (BudsLink GalaxyBuds.js:13, PairFree devices.json:24) and 2 on the Buds+
+        // (GalaxyBudsPlus.js:15, devices.json:65) agree.
+        GalaxyModelId::BudsPro | GalaxyModelId::Buds | GalaxyModelId::BudsPlus => none,
         // BudsLink has no ambient volume; GalaxyBudsClient lists the feature (highest step 0).
         GalaxyModelId::BudsLive => Disputes {
             ambient_level: true,
@@ -260,7 +259,7 @@ impl Disputes {
     /// (`SamsungSession.kt:577-585`, `PROTOCOL.md:185`). The two readings give the same bytes only
     /// for a side whose off and anc are both in the cycle or both out of it, so any other cycle
     /// is refused on the models that carry the flag.
-    pub(super) fn cycle_order(self, cycle: &NoiseCycle) -> Result<(), MessageError> {
+    pub(super) fn cycle_order(self, cycle: NoiseCycle) -> Result<(), MessageError> {
         let symmetric = |side: super::values::CycleSet| side.off == side.anc;
         refuse(
             self.cycle_order && !(symmetric(cycle.left) && symmetric(cycle.right)),

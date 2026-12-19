@@ -90,7 +90,7 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
 use dc_protocol::galaxy::frame::{Decoder, Frame, Framing, encode};
-use dc_protocol::galaxy::messages::{ExtendedStatus, Message, Request, decode};
+use dc_protocol::galaxy::messages::{ExtendedStatus, Message, NoiseControl, Request, decode};
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_transport::Link;
 use tokio::sync::mpsc::error::TryRecvError;
@@ -669,18 +669,31 @@ impl Session {
                 };
                 self.state.send_modify(|s| apply_firmware(s, version, read));
             }
-            Message::AmbientOn(_) | Message::NoiseReduction(_) => match pushed {
-                Some(mode) => self.modify(keep, |s| {
-                    apply_noise_control(s, model, mode, freshness);
-                }),
-                None => debug!("on/off push of a model with the mode byte ignored"),
-            },
+            Message::AmbientOn(_) | Message::NoiseReduction(_) => {
+                self.apply_on_off_push(pushed, keep, freshness);
+            }
             // Only the id is logged.
             Message::Ack { id, value } => {
                 let taken = self.acknowledge(id, &value, freshness);
                 trace!(id, taken, "acknowledgement");
             }
             Message::Unknown { id, len } => debug!(id, len, "message not handled"),
+        }
+    }
+
+    /// The on/off push of ambient sound or noise cancelling: read as the mode byte only on a
+    /// model that has no mode byte of its own.
+    fn apply_on_off_push(
+        &mut self,
+        pushed: Option<NoiseControl>,
+        keep: &[Request],
+        freshness: Freshness,
+    ) {
+        let model = self.model;
+        if let Some(mode) = pushed {
+            self.modify(keep, |s| apply_noise_control(s, model, mode, freshness));
+        } else {
+            debug!("on/off push of a model with the mode byte ignored");
         }
     }
 

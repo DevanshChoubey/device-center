@@ -32,6 +32,10 @@ enum Want {
 }
 use Want::{Frame as Sent, NotOnModel, NotPorted, OutOfRange, Unknown};
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "call sites build the request and the wanted outcome inline"
+)]
 fn expect(id: M, request: Request, want: Want) {
     let got = request.frame(model(id));
     let matched = match (&want, &got) {

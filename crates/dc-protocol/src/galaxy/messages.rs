@@ -464,6 +464,42 @@ pub enum Request {
     SetAmbientCustom(AmbientCustom),
 }
 
+/// The touch-and-hold frame: both earbuds' option codes, each through the model's table.
+fn touch_payload(
+    model: &GalaxyModel,
+    disputes: send_gate::Disputes,
+    touch: TouchAndHold,
+) -> Result<(u8, Vec<u8>), MessageError> {
+    disputes.touch()?;
+    Ok((
+        id::TOUCH,
+        vec![
+            send_gate::touch_option(model, touch.left)?,
+            send_gate::touch_option(model, touch.right)?,
+        ],
+    ))
+}
+
+/// The custom ambient sound frame: on/off, both volumes and the tone.
+fn custom_ambient_payload(
+    model: &GalaxyModel,
+    disputes: send_gate::Disputes,
+    custom: AmbientCustom,
+) -> Result<(u8, Vec<u8>), MessageError> {
+    disputes.custom_ambient()?;
+    needs(model.caps.ambient_customize, "custom ambient sound")?;
+    let max = model.caps.ambient_customize_volume;
+    Ok((
+        id::AMBIENT_CUSTOM,
+        vec![
+            u8::from(custom.enabled),
+            within("custom ambient left volume", custom.left, max)?,
+            within("custom ambient right volume", custom.right, max)?,
+            within("custom ambient tone", custom.tone, TONE_MAX)?,
+        ],
+    ))
+}
+
 fn needs(has: bool, what: &'static str) -> Result<(), MessageError> {
     if has {
         Ok(())
@@ -525,16 +561,7 @@ impl Request {
                 }
                 (id::TOUCH_LOCK, vec![u8::from(*lock)])
             }
-            Request::SetTouch(touch) => {
-                disputes.touch()?;
-                (
-                    id::TOUCH,
-                    vec![
-                        send_gate::touch_option(model, touch.left)?,
-                        send_gate::touch_option(model, touch.right)?,
-                    ],
-                )
-            }
+            Request::SetTouch(touch) => touch_payload(model, disputes, *touch)?,
             Request::SetNoiseCycle(cycle) => {
                 (id::NOISE_CYCLE, noise::cycle_payload(model, *cycle)?)
             }
@@ -573,20 +600,7 @@ impl Request {
                 needs(caps.double_tap_volume, "double tap for volume")?;
                 (id::OUTSIDE_DOUBLE_TAP, vec![u8::from(*on)])
             }
-            Request::SetAmbientCustom(custom) => {
-                disputes.custom_ambient()?;
-                needs(caps.ambient_customize, "custom ambient sound")?;
-                let max = caps.ambient_customize_volume;
-                (
-                    id::AMBIENT_CUSTOM,
-                    vec![
-                        u8::from(custom.enabled),
-                        within("custom ambient left volume", custom.left, max)?,
-                        within("custom ambient right volume", custom.right, max)?,
-                        within("custom ambient tone", custom.tone, TONE_MAX)?,
-                    ],
-                )
-            }
+            Request::SetAmbientCustom(custom) => custom_ambient_payload(model, disputes, *custom)?,
         };
         check_sent(id)?;
         Ok(Frame { id, payload })

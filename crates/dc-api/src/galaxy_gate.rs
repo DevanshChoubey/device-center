@@ -221,9 +221,9 @@ fn touch_raw(
 /// option instead of the device's last report.
 fn request_of(
     model: &'static GalaxyModel,
-    setting: &GalaxySetting,
+    setting: GalaxySetting,
 ) -> Result<Request, GalaxyRefusal> {
-    Ok(match *setting {
+    Ok(match setting {
         GalaxySetting::NoiseControl(mode) => Request::SetNoiseControl(mode),
         GalaxySetting::AmbientLevel(level) => Request::SetAmbientLevel(level),
         GalaxySetting::AncLevel(level) => Request::SetAncLevel(level),
@@ -249,11 +249,11 @@ fn refusal(error: &MessageError, model: &'static str) -> GalaxyRefusal {
     match error {
         MessageError::NotOnModel { what } => GalaxyRefusal::NotOnModel {
             model,
-            feature: *what,
+            feature: what,
         },
         MessageError::Disabled { what: "equalizer" } => GalaxyRefusal::EqualizerOff,
         MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
-            GalaxyRefusal::NoSuchValue { what: *what }
+            GalaxyRefusal::NoSuchValue { what }
         }
         // Not ported, turned off, or an id the wire guard does not list: nothing is sent. The
         // decoding errors cannot come from a request built here; they are refused the same way.
@@ -266,7 +266,7 @@ fn refusal(error: &MessageError, model: &'static str) -> GalaxyRefusal {
     }
 }
 
-fn check(model: &'static GalaxyModel, setting: &GalaxySetting) -> Result<(), GalaxyRefusal> {
+fn check(model: &'static GalaxyModel, setting: GalaxySetting) -> Result<(), GalaxyRefusal> {
     let request = request_of(model, setting)?;
     request
         .frame(model)
@@ -284,7 +284,7 @@ fn check(model: &'static GalaxyModel, setting: &GalaxySetting) -> Result<(), Gal
 /// [`GalaxyRefusal`], one per way a setting is refused.
 pub fn galaxy_can_set(s: &DeviceSnapshot, setting: &GalaxySetting) -> Result<(), GalaxyRefusal> {
     let model = model_of(s).ok_or(GalaxyRefusal::UnknownModel)?;
-    check(model, setting)
+    check(model, *setting)
 }
 
 /// Whether the device's model can have this kind of setting changed at all, asked with a value in
@@ -309,7 +309,7 @@ pub fn galaxy_noise_modes(s: &DeviceSnapshot) -> Vec<NoiseControl> {
     };
     MODES
         .into_iter()
-        .filter(|mode| check(model, &GalaxySetting::NoiseControl(*mode)).is_ok())
+        .filter(|mode| check(model, GalaxySetting::NoiseControl(*mode)).is_ok())
         .collect()
 }
 

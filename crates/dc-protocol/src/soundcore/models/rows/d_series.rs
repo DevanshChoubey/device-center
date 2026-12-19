@@ -10,7 +10,7 @@
 use super::recognised;
 use crate::soundcore::models::{Series, SoundcoreModel, SoundcoreModelId};
 
-/// P31i. derived-upstream: its vendor UUID ends in `d1202` (OpenSCQ30
+/// P31i. derived-upstream: its vendor UUID ends in `d1202` (`OpenSCQ30`
 /// `tools/soundcore-device-faker/devices/d1202.toml:3`, b9d2bab). One source, a device simulator.
 pub(in super::super) const P31I: SoundcoreModel = recognised(
     SoundcoreModelId::P31i,

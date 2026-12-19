@@ -81,7 +81,7 @@ fn every_mode_offered_is_one_the_protocol_frames_and_no_other_is() {
 #[test]
 fn an_unknown_model_takes_no_mode_and_refuses_every_setting() {
     for s in [snapshot_of(None), snapshot_of(Some("Not A Galaxy"))] {
-        assert!(galaxy_noise_modes(&s).is_empty());
+        assert_eq!(galaxy_noise_modes(&s), []);
         assert_eq!(
             galaxy_can_set_feature(&s, GalaxyFeature::TouchLock),
             Err(GalaxyRefusal::UnknownModel)

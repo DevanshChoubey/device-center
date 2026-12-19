@@ -225,7 +225,7 @@ fn charging_is_shown_only_for_a_model_that_reports_it() {
     let shown = |model| {
         let p = page(&charging(&rig, model), &Writes::new(), &now_of(&rig), None)
             .expect("a Galaxy page");
-        assert!(!p.hero.batteries.is_empty());
+        assert_ne!(p.hero.batteries.len(), 0);
         p.hero.batteries.iter().all(|b| b.charging)
     };
     assert!(
