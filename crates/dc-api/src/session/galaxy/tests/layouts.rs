@@ -310,8 +310,8 @@ async fn the_first_buds_ambient_push_is_the_mode() {
     let tail = format!(
         "500 in {}\n600 in {}\n800 in {}\n",
         wire(model, 0x81, &[1]),
-        // a 0x60 as the first Buds send it: left, right and the wear, no case
-        wire(model, 0x60, &[0, 40, 50, 0, 0, 0x03, 0, 0]),
+        // a 0x60 as the first Buds send it: left, right and the wear (17, both worn), no case
+        wire(model, 0x60, &[0, 40, 50, 0, 0, 0x11, 0, 0]),
         // the 0x77 of the mode byte is not what this model sends: nothing is read from it
         wire(model, 0x77, &[1]),
     );
@@ -517,8 +517,8 @@ async fn the_buds2_mode_write_is_confirmed_by_its_acknowledgement() {
     quiet(&h, 8_000).await;
 }
 
-// Buds3 (later layout): a mode it has is written with 0x78; one it lacks (ambient sound) is refused
-// before a byte is sent, and so is the equalizer, which is never encoded.
+// Buds3 (later layout): a mode it has is written with 0x78; one the sources disagree on (ambient sound) is
+// refused before a byte is sent, and so is the equalizer, which is never encoded.
 #[tokio::test(start_paused = true)]
 async fn the_buds3_writes_a_mode_it_has_and_refuses_one_it_lacks() {
     let model = model_of(GalaxyModelId::Buds3);
@@ -536,15 +536,12 @@ async fn the_buds3_writes_a_mode_it_has_and_refuses_one_it_lacks() {
     .await;
     h.at(900).await;
     let refused = h.set(nc(NoiseControl::Ambient)).await;
+    let refused = refused.await.unwrap();
+    // The sources disagree on the Buds3's ambient mode (send_gate.rs `Disputes::ambient_mode`:
+    // BudsLink lacks it, GalaxyBudsClient lists it), so nothing is sent: not ported yet.
     assert!(
-        matches!(
-            refused.await.unwrap(),
-            Err(ApiError::FeatureNotOnModel {
-                model: "Galaxy Buds3",
-                ..
-            })
-        ),
-        "ambient sound is not on the Buds3"
+        matches!(refused, Err(ApiError::NotSupported { .. })),
+        "ambient sound on the Buds3 is refused as disputed, got {refused:?}"
     );
     h.at(1_000).await;
     let answer = h.set(nc(NoiseControl::NoiseReduction)).await;

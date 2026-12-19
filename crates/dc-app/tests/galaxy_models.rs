@@ -130,8 +130,11 @@ fn a_refused_setting_keeps_its_value_and_has_no_control() {
     assert_eq!(on_buds3.one_earbud.state, on_pro.one_earbud.state);
     assert!(!on_buds3.one_earbud.enabled);
     assert!(matches!(on_buds3.earbuds_line.line, WriteLine::Refused(_)));
-    // Voice detection is not disputed on the Buds3: still offered.
-    assert!(on_buds3.detect.enabled);
+    // Voice detection is not disputed on the Buds3 Pro, which has it (the Buds3 has no such
+    // feature in the capability table): still offered there.
+    let on_buds3_pro =
+        noise::page(&of_model(&rig, "Galaxy Buds3 Pro"), &writes).expect("a Galaxy device");
+    assert!(on_buds3_pro.detect.enabled);
 }
 
 #[test]

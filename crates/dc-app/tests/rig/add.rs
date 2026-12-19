@@ -623,10 +623,7 @@ fn plan_of(state: &str) -> Option<(RadioScript, Vec<AddStep>)> {
         "not-on-this-platform" => (adapter_script(AdapterState::NotOnThisPlatform), Vec::new()),
         "confirm-galaxy" => (script(false, Vec::new()), vec![pair_gbp]),
         "confirm-xm5" => (script(false, Vec::new()), vec![pair_xm5]),
-        "confirm-buds2" => (
-            script(false, Vec::new()),
-            vec![Click("Pair as audio Galaxy Buds2")],
-        ),
+        "confirm-buds2" => (script(false, Vec::new()), vec![Click("Pair Galaxy Buds2")]),
         "confirm-audio" => (script(false, Vec::new()), vec![pair_speaker]),
         "pairing" => (
             script(false, vec![(GBP, pairs_after(30_000))]),

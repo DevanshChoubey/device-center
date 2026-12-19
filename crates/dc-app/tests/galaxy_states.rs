@@ -388,7 +388,7 @@ fn every_other_galaxy_state_is_not_on_the_pending_list() {
         .into_iter()
         .filter(|id| !pending.contains(id))
         .count();
-    assert_eq!(others, 150 - 6);
+    assert_eq!(others, 144 - 4);
 }
 
 #[test]

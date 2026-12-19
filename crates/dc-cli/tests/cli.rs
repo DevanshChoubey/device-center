@@ -1449,7 +1449,7 @@ fn set_on_a_setting_the_live_lacks_is_refused_with_its_model() {
     ]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        stderr(&out).contains("sidetone is not available on Galaxy Buds Live"),
+        stderr(&out).contains("Sidetone is not available on Galaxy Buds Live"),
         "{}",
         stderr(&out)
     );
