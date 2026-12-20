@@ -26,6 +26,9 @@ const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 const BUDS_LINK: [SoundcoreModelId; 2] =
     [SoundcoreModelId::Liberty4Nc, SoundcoreModelId::Liberty5Pro];
 
+/// The models 0.1.17 adds; every other one but `BUDS_LINK`'s is in the notes of 0.1.16.
+const NEW_IN_0_1_17: [&str; 3] = ["P31i", "R60i NC", "Sleep A30"];
+
 /// What this app does with a model, from the guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Tier {
@@ -247,20 +250,32 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         assert!(audit.contains(&want), "audit: {want}");
     }
 
-    let changelog = flat(
-        CHANGELOG
-            .split("\n## ")
-            .find(|section| section.contains("more Soundcore earbuds and headphones"))
-            .expect("the section that adds these models"),
-    );
-    let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len();
+    // The notes of a release do not change after it, so each section counts what it added, and the
+    // sections together are the table.
+    let section = |version: &str| {
+        flat(
+            CHANGELOG
+                .split("\n## ")
+                .find(|section| section.lines().next() == Some(version))
+                .expect("the section of the release"),
+        )
+    };
+    let added = section("0.1.17");
+    assert!(added.contains("Three more Soundcore devices are recognised"));
+    for name in NEW_IN_0_1_17 {
+        assert!(recognised.contains(&name), "{name} is only recognised");
+        assert!(added.contains(name), "CHANGELOG 0.1.17: {name}");
+    }
+
+    let changelog = section("0.1.16");
+    let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len() - NEW_IN_0_1_17.len();
     for want in [
         format!("{new} more Soundcore earbuds and headphones"),
         format!("{} are display only", shown.len()),
         // without the Liberty 5 Pro, which 0.1.15 recognises already
         format!(
             "The other {} are only recognised",
-            recognised.len() - turned_off()
+            recognised.len() - turned_off() - NEW_IN_0_1_17.len()
         ),
         "Nine of them may never be recognised".to_owned(),
     ] {
