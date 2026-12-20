@@ -25,13 +25,13 @@ modules:
     sources:
       - type: file
         only-arches: [x86_64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.14/device-center_0.1.14_amd64.deb
-        sha256: 3cd39086820651711d074c1f70cf8fe95b2da1f18255a66879dcda2e5168fdbd
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.17/device-center_0.1.17_amd64.deb
+        sha256: 664e38d09e6044fe8e0a9d58b1af15618e0c52afada583c6ceeb1048a7f145e7
         dest-filename: device-center.deb
       - type: file
         only-arches: [aarch64]
-        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.14/device-center_0.1.14_arm64.deb
-        sha256: 2a56b684a77ba97e50a0a5602161b46c23bcf288173ffb1fd7ff356a438402d6
+        url: https://github.com/DevanshChoubey/device-center/releases/download/v0.1.17/device-center_0.1.17_arm64.deb
+        sha256: ac81a7244d8527b8cd7465b3857a68109d17a62100cb6d64ed0f7eb1f077f269
         dest-filename: device-center.deb
       - type: file
         path: io.github.DevanshChoubey.device_center.metainfo.xml
