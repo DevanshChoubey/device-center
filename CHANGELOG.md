@@ -3,26 +3,10 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
-## Unreleased
+## 0.1.17
 
 ### Added
 
-- 39 more Soundcore earbuds and headphones are known (three more than in 0.1.16: the P31i, the R60i NC
-  and the Sleep A30); every model is listed in `docs/devices.md`. `dcx` changes some settings of
-  three: noise control (the mode), touch controls, the touch tone and gaming mode on the Space A40;
-  noise control, touch controls, the touch tone, surround sound, auto power off and the equalizer on
-  the P30i / R50i NC; and noise control (the mode) and the equalizer on the Q20i. Another 10 are
-  display only: `dcx status` shows what they report, and nothing can be changed (P40i, Liberty 3
-  Pro, Liberty 4, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Q30 / Q30, Space One Pro and
-  Space 2). The other 26 are only recognised: nothing is sent to them, and no battery is shown. The
-  three new ones are known from one source each, a device simulator. Not checked on a real device.
-- Nine of them may never be recognised, because no source shows that they announce the service this
-  app looks for: Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC, Life A2 NC, Life
-  Q30 / Q30, Life Tune, Life Q35 and Life Tune Pro. Such a device is listed as one this app does not
-  know.
-- OPPO Enco Buds: `dcx` changes its gestures (its owner's newer report names them), on a link whose
-  capabilities list gesture changes. Its low latency and find my earbuds stay unsupported. Not
-  checked on a real device.
 - `dcx` reads and changes the 12 other Galaxy Buds models, not only the Galaxy Buds Pro: batteries
   (with the case and the charging flag where the model reports it), noise control (the original
   Buds and the Buds+ have ambient sound on or off, the Buds Live noise cancelling on or off, and
@@ -30,7 +14,15 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   the model does not have says so, and a change counts only when the earbuds confirm it. The
   equalizer is read only; find, low latency and the touch lock of the pinch models are not
   supported. Where the sources disagree about a setting on a model, the change is refused and nothing
-  is sent. The app shows these models' pages from the same readings. Not checked on a real device.
+  is sent. The app shows these models' pages from the same readings and offers
+  only the modes and settings the model takes; the adaptive mode is shown and not offered. Not
+  checked on a real device.
+- Three more Soundcore devices are recognised: the P31i, the R60i NC and the Sleep A30. Nothing is sent
+  to them, and no battery is shown. Each is known from one source, a device simulator. Not checked
+  on a real device.
+- OPPO Enco Buds: `dcx` changes its gestures (its owner's newer report names them), on a link whose
+  capabilities list gesture changes. Its low latency and find my earbuds stay unsupported. Not
+  checked on a real device.
 
 ### Fixed
 
