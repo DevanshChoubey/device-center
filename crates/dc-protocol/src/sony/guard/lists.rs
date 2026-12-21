@@ -76,6 +76,32 @@ const fn doc(
     }
 }
 
+/// A v2 Command 1 row whose second source was read on `date`, not on [`READ`].
+const fn doc_read(
+    date: &'static str,
+    budslink: &'static str,
+    name: &'static str,
+    url: &'static str,
+    at: &'static str,
+    [opcode, sub]: [u8; 2],
+) -> SentCommand {
+    SentCommand {
+        dialect: V2,
+        kind: C1,
+        opcode,
+        sub,
+        budslink,
+        second: Source::DerivedDoc {
+            name,
+            opcode,
+            sub,
+            url,
+            at,
+            date,
+        },
+    }
+}
+
 const fn off(
     dialect: Dialect,
     kind: MessageType,
@@ -96,7 +122,7 @@ const fn off(
     }
 }
 
-/// The date every `derived-doc` second source below was read.
+/// The date a `derived-doc` second source below was read, unless its row gives another.
 const READ: &str = "2026-12-01";
 
 const V1: Dialect = Dialect::V1;
@@ -125,6 +151,8 @@ const VOICE1: &str = "SonyProtocolImplV1.getVoiceNotifications/setVoiceNotificat
 
 /// Shown for an equalizer type other than the preset one.
 const EQ_OFF: &str = "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command";
+/// Why the noise-control write of type `0x16` is off.
+const NC_BYTE_OFF: &str = "changing noise control is turned off on this model until it is verified on hardware: what one byte of the command does is not known";
 /// Shown for the ambient-sound on/off type.
 const NC_OFF: &str = "this kind of noise control is turned off until it is verified on hardware: no second source confirms its command";
 /// Shown for voice notifications on v2.
@@ -632,6 +660,14 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         "https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1142",
         "mos9527 ProtocolV2T1.hpp L1142; HeadphonesV2.cpp L111-118 sends it; BudsLink sonySocketV2.js L1421-1422",
     ),
+    doc_read(
+        "2026-12-21",
+        "PTV2T1.NCASM_GET_PARAM / type 0x16 (dual/single noise cancelling; duckysilicon/BudsLink 61fb995)",
+        "NcAsmInquiredType::MODE_NC_ASM_DUAL_SINGLE_NC_MODE_SWITCH_AND_ASM_SEAMLESS = 0x16",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1139",
+        "mos9527 ProtocolV2T1.hpp L1139, reply struct L5725-5744 (6d6296a); duckysilicon/BudsLink 61fb995 sonySocketV2.js sends it to a real WH-1000XM4C, whose T1 list names 0x6A (BudsLink issue 158)",
+        [0x66, 0x16],
+    ),
     doc(
         V2,
         C1,
@@ -835,6 +871,15 @@ pub const DISABLED_COMMANDS: &[DisabledCommand] = &[
         "PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)",
         "mos9527 ProtocolV2T1.hpp L1143 and L5636 name it; no second client sends this read",
         NC_OFF,
+    ),
+    off(
+        V2,
+        C1,
+        0x68,
+        0x16,
+        "PTV2T1.NCASM_SET_PARAM / type 0x16 (dual/single noise cancelling; duckysilicon/BudsLink 61fb995)",
+        "mos9527 ProtocolV2T1.hpp L6066 (6d6296a) has the layout `68 16 01 on mode nc voice level` and names the `nc` byte's values, but does not send it; the fork sends back the byte the device last reported and says it is not decoded",
+        NC_BYTE_OFF,
     ),
     off(
         V2,

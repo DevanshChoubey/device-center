@@ -18,7 +18,7 @@ use dc_core::{
 use super::*;
 use crate::view::fixtures::{at, live_at, now};
 
-const NAME: &str = "Trail Buds";
+pub(super) const NAME: &str = "Trail Buds";
 const AUTO: NoiseMode = NoiseMode::NoiseCancelling {
     level: Some(AncLevel::Auto),
 };
@@ -34,14 +34,14 @@ const HIRES_LINE: &str = "Read only: changing it drops the connection or is refu
 const BASS_NOTE: &str = "Turn on Dynamic bass to change the level.";
 const W3_NOTE: &str = "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change them in the Realme app.";
 
-fn live<T>(value: T) -> Reading<WriteState<T>> {
+pub(super) fn live<T>(value: T) -> Reading<WriteState<T>> {
     Reading::Value {
         value: WriteState::Confirmed(value),
         freshness: live_at("2026-11-25T14:32:00Z"),
     }
 }
 
-fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+pub(super) fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     Reading::Value {
         value: WriteState::Pending {
             requested,
@@ -52,7 +52,7 @@ fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     }
 }
 
-fn not_confirmed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+pub(super) fn not_confirmed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     Reading::Value {
         value: WriteState::NotConfirmed {
             requested,
@@ -62,7 +62,7 @@ fn not_confirmed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
     }
 }
 
-fn not_read<T>() -> Reading<T> {
+pub(super) fn not_read<T>() -> Reading<T> {
     Reading::Error(ReadError::NotReadYet)
 }
 
@@ -75,7 +75,7 @@ fn not_on_model<T>() -> Reading<T> {
 /// The mock's Trail Buds (`D.oppo`): a `OnePlus` Nord Buds 4, connected, with `OP_DEF`: noise
 /// cancelling auto, Balanced, spatial audio off, in-ear detection on; dynamic bass off and dual
 /// connection on (`pageOppo`'s read-only rows).
-fn trail() -> DeviceSnapshot {
+pub(super) fn trail() -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(
         DeviceId::from_bytes([9; 16]),
         Some(NAME.to_owned()),
@@ -100,11 +100,11 @@ fn trail() -> DeviceSnapshot {
         high_res: not_on_model(),
         dynamic_bass: live(false),
         auto_answer: not_on_model(),
-        // the hearing profile and custom curves are not on this page (no screen for them yet)
+        // the groups under this page are tested in `extras`
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
-        // gestures are not on this page (no gesture screen yet)
+        // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
         // found by its name, as a snapshot saved before the product id was kept
         product_id: None,
@@ -147,7 +147,7 @@ const MODEL_NAMES: [&str; 8] = [
 /// A connected `model` called Trail Buds, with a value for each of its settings: its first noise
 /// mode (noise cancelling auto when it has it), its first preset, bass level +2, dynamic bass on
 /// and every other switch off.
-fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
+pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
     let model = by_label(brand, label).expect("in the table");
     let mut s = trail();
     s.brand = Some(brand);
@@ -182,11 +182,11 @@ fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         high_res: switch(Feature::HighRes, false),
         dynamic_bass: switch(Feature::DynamicBass, true),
         auto_answer: switch(Feature::AutoAnswer, false),
-        // the hearing profile and custom curves are not on this page (no screen for them yet)
+        // the groups under this page are tested in `extras`
         hearing_profile: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         custom_eq: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
         hosts: dc_core::Reading::Error(dc_core::ReadError::NotReadYet),
-        // gestures are not on this page (no gesture screen yet)
+        // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(model.product_id),
     });
@@ -211,11 +211,11 @@ fn bass(g: &Groups) -> &BassRow {
     clippy::unnecessary_wraps,
     reason = "compared with a control's `write`, which is an `Option`"
 )]
-fn oppo(o: OppoSetting) -> Option<Setting> {
+pub(super) fn oppo(o: OppoSetting) -> Option<Setting> {
     Some(Setting::Oppo(o))
 }
 
-fn readings(s: &mut DeviceSnapshot) -> &mut OppoReadings {
+pub(super) fn readings(s: &mut DeviceSnapshot) -> &mut OppoReadings {
     s.oppo.as_mut().unwrap()
 }
 
@@ -342,7 +342,7 @@ fn the_page_has_the_mock_rows() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
         ]
     );
     assert_eq!(
@@ -748,7 +748,7 @@ fn the_buds_4_page_has_adaptive_and_the_bass_level() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
             ("Adaptive", false, false, true),
         ]
     );

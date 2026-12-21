@@ -18,7 +18,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -93,6 +93,10 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `volume_eq` | On or off |
 | `equalizer`, `last_saved_equalizer` | `tenths_of_db` (five) |
 | `equalizer_preset` | `default`, `bass-boost`, `bass-reducer`, `balanced`, `vocal-boost`, `clarity`, `last-saved`, `custom` |
+| `hold_modes` | `off`, `transparency`, `noise_cancelling`, `adaptive`, each on or off: what press and hold cycles through. Added 2026-12-21 |
+| `hold_actions` | `left` and `right`: `noise-control`, `voice-assistant`. Added 2026-12-21 |
+| `stereo_balance` | -100 (only the left bud) to 100 (only the right one). Added 2026-12-21 |
+| `in_ear_detection`, `touch_controls`, `multipoint`, `mono`, `volume_notifications`, `conversation_detection`, `case_alerts`, `case_return_sound`, `head_gestures` | On or off. Added 2026-12-21. These, `hold_actions` and `stereo_balance` are `unsupported` when the app cannot tell which Pixel Buds model it is |
 
 ### OnePlus and Realme
 
@@ -126,9 +130,16 @@ object, its fields are listed. A setting the model does not have is `unsupported
 
 | Name | Value |
 | --- | --- |
-| `noise_cancelling` | On or off (Momentum 4 Wireless only) |
-| `adaptive` | On or off (Momentum 4 Wireless only) |
-| `anti_wind` | `off`, `max`, `auto`; read only (Momentum 4 Wireless only) |
+| `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (Momentum True Wireless 4 and Accentum Wireless only, left out on the others) |
+| `noise_cancelling`, `adaptive` | On or off. Where there is a `noise_mode`, noise cancelling can be on while only transparency is heard |
+| `anti_wind` | `off`, `max`, `auto` |
+| `transparency`, `pause_in_transparency` | On or off |
+| `transparency_level` | 0 to 100 |
+| `on_head_detection`, `smart_pause`, `auto_answer`, `comfort_call`, `bass_boost` | On or off |
+| `auto_power_off` | `off`, or `{"after_minutes": n}` |
+| `equalizer` | The gain of each of the five bands, lowest first, in tenths of a decibel (Momentum 4 Wireless only) |
+
+What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.
 
 ### Apple AirPods and Beats
 
@@ -136,12 +147,24 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | --- | --- |
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, `adaptive` (models with noise control only; adaptive is read, never set) |
 | `conversational_awareness` | Always unsupported: the earbuds report it only when they connect, not when it changes |
+| `ear_detection` | Two of `in-ear`, `out-of-ear`, `in-case`, `not-connected`, the most worn first; the earbuds do not say which is the left one (earbuds that report it only; not read until an earbud moves) |
 
 ### Edifier
 
 | Name | Value |
 | --- | --- |
 | `noise_control` | `noise-cancelling`, `ambient`, `off` (`unsupported` on earbuds whose mode group is not the X5 Pro's) |
+
+### vivo and iQOO
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `noise-cancelling`, `transparency` |
+| `noise_cancelling_level` | `adaptive`, `mild`, `standard`, `deep`, `plane`, `metro`, `bus`, or `{"unknown": n}` |
+| `transparency` | `standard`, `voice`, or `{"unknown": n}` |
+| `equalizer` | `standard`, `vocal`, `bass`, `treble`, `audiobook`, `master-hi-fi`, or `{"unknown": n}` |
+| `game_mode`, `wear_detection` | On or off |
+| `wear` | `left` and `right`: `worn`, `in-case`, `out` |
 
 ### Nothing and CMF
 

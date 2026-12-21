@@ -389,7 +389,7 @@ fn every_group_without_a_value_says_why_with_the_mocks_lines() {
         (
             Reading::Unsupported {
                 reason:
-                    "the device lists only the limited touch sensor setting, which is not ported"
+                    "the device lists only the limited touch sensor setting, which is not supported yet"
                         .to_owned(),
             },
             "Device Center does not read touch controls on this model.",

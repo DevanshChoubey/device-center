@@ -8,10 +8,14 @@
 //! Battery and parts are in the generic [`DeviceSnapshot`] fields; the firmware and every Sony field
 //! are `Unsupported`. This module is the only place a front end imports Sennheiser types from.
 
-use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{
+    DeviceClass, Freshness, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
+};
 
-pub use dc_protocol::sennheiser::messages::AntiWind;
-pub use dc_protocol::sennheiser::models::{Body, SENNHEISER_MODELS, SennheiserModel};
+pub use dc_protocol::sennheiser::messages::{
+    AntiWind, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, Switch,
+};
+pub use dc_protocol::sennheiser::models::{Body, Feature, SENNHEISER_MODELS, SennheiserModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
@@ -23,12 +27,71 @@ pub const FAMILY_LABEL: &str = "Sennheiser headphones or earbuds";
 /// The readings only Sennheiser devices have.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SennheiserReadings {
-    /// Whether noise cancelling is on.
+    /// Whether the noise cancelling switch is on. Where
+    /// [`SennheiserModel::transparency_wins`], it can be on while only transparency is heard: show
+    /// [`Self::noise_mode`] there. "On" is never kept there while transparency is not known.
     pub noise_cancelling: Reading<WriteState<bool>>,
     /// Whether adaptive noise cancelling is on.
     pub adaptive: Reading<WriteState<bool>>,
-    /// The anti-wind setting. It is read, never changed: no second source saw it changed.
-    pub anti_wind: Reading<AntiWind>,
+    /// The anti-wind setting.
+    pub anti_wind: Reading<WriteState<AntiWind>>,
+    /// Whether transparency is on. On the True Wireless models and the Accentum it wins over noise
+    /// cancelling, which can stay on underneath.
+    pub transparency: Reading<WriteState<bool>>,
+    /// Whether playback pauses while transparency is on.
+    pub pause_in_transparency: Reading<WriteState<bool>>,
+    /// How much outside sound comes through, 0 to 100. On the headphones this is one dial from
+    /// full noise cancelling (0) to full transparency (100), and the device ignores it while
+    /// adaptive noise cancelling is on.
+    pub transparency_level: Reading<WriteState<u8>>,
+    /// Whether the device notices that it is worn. Off, it also turns off smart pause, auto answer
+    /// and auto power off on some models.
+    pub on_head_detection: Reading<WriteState<bool>>,
+    /// Whether playback pauses when the device is taken off.
+    pub smart_pause: Reading<WriteState<bool>>,
+    /// Whether calls are answered when the device is put on.
+    pub auto_answer: Reading<WriteState<bool>>,
+    /// Whether comfort call is on.
+    pub comfort_call: Reading<WriteState<bool>>,
+    /// Whether bass boost is on.
+    pub bass_boost: Reading<WriteState<bool>>,
+    /// When the device turns itself off.
+    pub auto_power_off: Reading<WriteState<PowerOff>>,
+    /// The gain of each equalizer band, lowest first, in tenths of a decibel. It is heard only
+    /// while the device's sound mode is its equalizer.
+    pub equalizer: Reading<WriteState<Gains>>,
+    /// The phones and computers the device is paired with, as it lists them.
+    pub paired_devices: Reading<Vec<SennheiserHost>>,
+}
+
+/// A phone or computer the device is paired with. Its name is personal, so [`std::fmt::Debug`]
+/// leaves it out.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SennheiserHost {
+    /// Its name; empty when the device has none.
+    pub name: String,
+    /// Whether it is connected to the device now.
+    pub connected: bool,
+}
+
+impl std::fmt::Debug for SennheiserHost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SennheiserHost")
+            .field("name", &"<redacted>")
+            .field("connected", &self.connected)
+            .finish()
+    }
+}
+
+/// What is heard of the outside on a model where [`SennheiserModel::transparency_wins`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum NoiseMode {
+    /// Noise cancelling is on and transparency is off.
+    NoiseCancelling,
+    /// Transparency is on, whatever the noise cancelling switch says.
+    Transparency,
+    /// Both are off.
+    Off,
 }
 
 /// A setting a front end can ask a Sennheiser device to change.
@@ -38,6 +101,82 @@ pub enum SennheiserSetting {
     NoiseCancelling(bool),
     /// Turn adaptive noise cancelling on or off.
     Adaptive(bool),
+    /// Change the anti-wind setting.
+    AntiWind(AntiWind),
+    /// Turn a switch on or off.
+    Switch(Switch, bool),
+    /// Change how much outside sound comes through, 0 to 100.
+    TransparencyLevel(u8),
+    /// Change when the device turns itself off.
+    AutoPowerOff(PowerOff),
+    /// Change the gain of one equalizer band. The others keep theirs.
+    EqualizerBand {
+        /// The band, 0 the lowest, less than [`EQ_BANDS`].
+        band: u8,
+        /// The gain in tenths of a decibel, no further from 0 than [`EQ_LIMIT`].
+        gain: i8,
+    },
+}
+
+/// Whether `model` lets a front end change `setting`, its value included.
+#[must_use]
+pub fn can_change(model: &SennheiserModel, setting: SennheiserSetting) -> bool {
+    feature(model, setting).is_some_and(|f| model.changes(f))
+        && (setting != SennheiserSetting::AntiWind(AntiWind::Auto) || model.anti_wind_auto)
+}
+
+/// Whether this app changes any setting of `model`.
+#[must_use]
+pub fn has_settings(model: &SennheiserModel) -> bool {
+    !model.changeable.is_empty()
+}
+
+/// Why `setting` is only shown on `model`, by the rule the session refuses with ([`can_change`]);
+/// `None` when it can be changed.
+#[must_use]
+pub fn refused(model: &SennheiserModel, setting: SennheiserSetting) -> Option<&'static str> {
+    (!can_change(model, setting))
+        .then_some("Not confirmed on this model yet, so Device Center only shows it")
+}
+
+/// Whether the device ignores its transparency level now: the headphones do while adaptive noise
+/// cancelling is on (`docs/sennheiser-id-audit.md`, "What confirms a write").
+#[must_use]
+pub fn transparency_level_ignored(h: &SennheiserReadings) -> bool {
+    h.adaptive.value().is_some_and(|on| *on.shown())
+}
+
+/// Whether transparency is on, on this link, on a model where it wins over noise cancelling
+/// ([`SennheiserModel::transparency_wins`]): noise cancelling is not heard, and turning it on is
+/// refused.
+#[must_use]
+pub fn noise_cancelling_covered(model: &SennheiserModel, h: &SennheiserReadings) -> bool {
+    model.transparency_wins()
+        && match &h.transparency {
+            Reading::Value {
+                value,
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+            } => *value.shown(),
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => false,
+        }
+}
+
+/// The feature a setting belongs to; `None` when the model has no transparency level at all.
+pub(crate) fn feature(model: &SennheiserModel, setting: SennheiserSetting) -> Option<Feature> {
+    match setting {
+        SennheiserSetting::NoiseCancelling(_) => Some(Feature::NoiseCancelling),
+        SennheiserSetting::Adaptive(_) => Some(Feature::Adaptive),
+        SennheiserSetting::AntiWind(_) => Some(Feature::AntiWind),
+        SennheiserSetting::Switch(switch, _) => Some(Feature::Switch(switch)),
+        SennheiserSetting::TransparencyLevel(_) => model.dial().map(Feature::TransparencyLevel),
+        SennheiserSetting::AutoPowerOff(_) => Some(Feature::PowerOff),
+        SennheiserSetting::EqualizerBand { .. } => Some(Feature::Equalizer),
+    }
 }
 
 const HEADBAND: [Part; 1] = [Part::Single];
@@ -50,11 +189,11 @@ pub fn model_of(s: &DeviceSnapshot) -> Option<&'static SennheiserModel> {
     SENNHEISER_MODELS.iter().find(|m| m.name == name)
 }
 
-/// What a front end can do with the settings of `model`: the Momentum 4 has them in `dcx`; the
+/// What a front end can do with the settings of `model`: `dcx` changes those the model has; the
 /// others, and devices of no known model, only report their batteries.
 pub(crate) fn settings_support(model: Option<&SennheiserModel>) -> SettingsSupport {
     match model {
-        Some(m) if m.noise_control => SettingsSupport::CliOnly,
+        Some(m) if has_settings(m) => SettingsSupport::CliOnly,
         Some(_) | None => SettingsSupport::ReadingsOnly,
     }
 }
@@ -90,32 +229,118 @@ pub(crate) fn batteries(
 }
 
 impl SennheiserReadings {
-    /// The readings of `model` when each is `why`. A model without noise control has every reading
-    /// `Unsupported`; while the model is not known yet, every reading is `why`.
+    /// The readings of `model` when each is `why`. What is not read on the model is `Unsupported`;
+    /// while the model is not known yet, every reading is `why`.
     pub(crate) fn for_model(model: Option<&SennheiserModel>, why: &ReadError) -> Self {
-        match model {
-            Some(m) if !m.noise_control => {
-                Self::unsupported(&format!("device-center does not read it on {}", m.name))
-            }
-            Some(_) | None => Self {
-                noise_cancelling: Reading::Error(why.clone()),
-                adaptive: Reading::Error(why.clone()),
-                anti_wind: Reading::Error(why.clone()),
-            },
-        }
+        Self::each(&Fill { model, why })
     }
 
     /// Every reading is `Unsupported` for `reason`.
     pub(crate) fn unsupported(reason: &str) -> Self {
-        fn no<T>(reason: &str) -> Reading<T> {
-            Reading::Unsupported {
-                reason: reason.to_owned(),
-            }
-        }
+        Self::each(&reason)
+    }
+
+    fn each(from: &impl Empty) -> Self {
         Self {
-            noise_cancelling: no(reason),
-            adaptive: no(reason),
-            anti_wind: no(reason),
+            noise_cancelling: from.reading(|m| m.reads(Feature::NoiseCancelling)),
+            adaptive: from.reading(|m| m.reads(Feature::Adaptive)),
+            anti_wind: from.reading(|m| m.reads(Feature::AntiWind)),
+            transparency: from.switch(Switch::Transparency),
+            pause_in_transparency: from.switch(Switch::PauseInTransparency),
+            transparency_level: from.reading(|m| m.dial().is_some()),
+            on_head_detection: from.switch(Switch::OnHead),
+            smart_pause: from.switch(Switch::SmartPause),
+            auto_answer: from.switch(Switch::AutoAnswer),
+            comfort_call: from.switch(Switch::ComfortCall),
+            bass_boost: from.switch(Switch::BassBoost),
+            auto_power_off: from.reading(|m| m.reads(Feature::PowerOff)),
+            equalizer: from.reading(|m| m.reads(Feature::Equalizer)),
+            paired_devices: from.reading(|m| m.reads(Feature::PairedDevices)),
+        }
+    }
+
+    /// What is heard on `model`, from its two switches; `None` on a model without two. When either
+    /// switch that decides it is not known, this is why.
+    #[must_use]
+    pub fn noise_mode(&self, model: &SennheiserModel) -> Option<Reading<NoiseMode>> {
+        if !model.transparency_wins() {
+            return None;
+        }
+        let read = match &self.transparency {
+            Reading::Value { value, freshness } if *value.shown() => {
+                return Some(Reading::Value {
+                    value: NoiseMode::Transparency,
+                    freshness: *freshness,
+                });
+            }
+            Reading::Value { freshness, .. } => freshness,
+            Reading::Unsupported { reason } => {
+                return Some(Reading::Unsupported {
+                    reason: reason.clone(),
+                });
+            }
+            Reading::Error(why) => return Some(Reading::Error(why.clone())),
+        };
+        Some(match &self.noise_cancelling {
+            Reading::Value { value, freshness } => Reading::Value {
+                value: if *value.shown() {
+                    NoiseMode::NoiseCancelling
+                } else {
+                    NoiseMode::Off
+                },
+                // A stale half makes the whole stale.
+                freshness: match read {
+                    Freshness::Stale { .. } => *read,
+                    Freshness::Live { .. } | Freshness::Snapshot { .. } => *freshness,
+                },
+            },
+            Reading::Unsupported { reason } => Reading::Unsupported {
+                reason: reason.clone(),
+            },
+            Reading::Error(why) => Reading::Error(why.clone()),
+        })
+    }
+
+    /// Where transparency wins and is not known, a noise cancelling switch that is on proves
+    /// nothing (rule A1): its reading becomes the reason transparency is not known.
+    pub(crate) fn hide_unproven(&mut self, model: &SennheiserModel) {
+        if let Reading::Error(why) = &self.transparency
+            && model.transparency_wins()
+            && matches!(
+                &self.noise_cancelling,
+                Reading::Value {
+                    value: WriteState::Confirmed(true),
+                    ..
+                }
+            )
+        {
+            self.noise_cancelling = Reading::Error(why.clone());
+        }
+    }
+
+    /// The reading of a switch.
+    #[must_use]
+    pub const fn switch(&self, switch: Switch) -> &Reading<WriteState<bool>> {
+        match switch {
+            Switch::Transparency => &self.transparency,
+            Switch::PauseInTransparency => &self.pause_in_transparency,
+            Switch::OnHead => &self.on_head_detection,
+            Switch::SmartPause => &self.smart_pause,
+            Switch::AutoAnswer => &self.auto_answer,
+            Switch::ComfortCall => &self.comfort_call,
+            Switch::BassBoost => &self.bass_boost,
+        }
+    }
+
+    pub(crate) const fn switch_mut(&mut self, switch: Switch) -> &mut Reading<WriteState<bool>> {
+        match switch {
+            Switch::Transparency => &mut self.transparency,
+            Switch::PauseInTransparency => &mut self.pause_in_transparency,
+            Switch::OnHead => &mut self.on_head_detection,
+            Switch::SmartPause => &mut self.smart_pause,
+            Switch::AutoAnswer => &mut self.auto_answer,
+            Switch::ComfortCall => &mut self.comfort_call,
+            Switch::BassBoost => &mut self.bass_boost,
         }
     }
 
@@ -123,7 +348,51 @@ impl SennheiserReadings {
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         stale_write(&mut self.noise_cancelling, since, end_writes);
         stale_write(&mut self.adaptive, since, end_writes);
-        update(&mut self.anti_wind, |old| old.make_stale(since));
+        stale_write(&mut self.anti_wind, since, end_writes);
+        for switch in Switch::ALL {
+            stale_write(self.switch_mut(switch), since, end_writes);
+        }
+        stale_write(&mut self.transparency_level, since, end_writes);
+        stale_write(&mut self.auto_power_off, since, end_writes);
+        stale_write(&mut self.equalizer, since, end_writes);
+        update(&mut self.paired_devices, |old| old.make_stale(since));
+    }
+}
+
+/// What a reading is while it has no value.
+trait Empty {
+    /// A reading; `has` says whether a model has it.
+    fn reading<T>(&self, has: impl Fn(&SennheiserModel) -> bool) -> Reading<T>;
+
+    /// The reading of a switch.
+    fn switch(&self, switch: Switch) -> Reading<WriteState<bool>> {
+        self.reading(|m| m.reads(Feature::Switch(switch)))
+    }
+}
+
+/// Unsupported, for this reason.
+impl Empty for &str {
+    fn reading<T>(&self, _: impl Fn(&SennheiserModel) -> bool) -> Reading<T> {
+        Reading::Unsupported {
+            reason: (*self).to_owned(),
+        }
+    }
+}
+
+/// `why` where the model has the reading, or is not known yet.
+struct Fill<'a> {
+    model: Option<&'a SennheiserModel>,
+    why: &'a ReadError,
+}
+
+impl Empty for Fill<'_> {
+    fn reading<T>(&self, has: impl Fn(&SennheiserModel) -> bool) -> Reading<T> {
+        match self.model {
+            Some(m) if !has(m) => Reading::Unsupported {
+                reason: format!("device-center does not read it on {}", m.name),
+            },
+            Some(_) | None => Reading::Error(self.why.clone()),
+        }
     }
 }
 

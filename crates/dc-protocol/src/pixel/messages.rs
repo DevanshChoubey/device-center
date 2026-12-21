@@ -9,6 +9,8 @@
 //! The equalizer's values are in [`super::eq`].
 
 pub use super::eq::{EqBands, EqPreset};
+pub use super::extra::{HoldAction, HoldActions, PixelSide, PixelSwitch};
+use super::extra::{balance_from_wire, balance_wire, hold_actions, hold_payload};
 use super::guard::{self, Refusal};
 use super::hdlc::{CANDIDATE_CHANNELS, Channel};
 use super::proto::{
@@ -37,6 +39,9 @@ pub enum MessageError {
     /// A boolean field held a value other than 0 or 1.
     #[error("boolean field holds {0}")]
     BoolOutOfRange(u64),
+    /// The balance held a value above 200.
+    #[error("balance field holds {0}")]
+    BalanceOutOfRange(u64),
 }
 
 /// A setting the buds expose over `ReadSetting`.
@@ -52,6 +57,12 @@ pub enum SettingId {
     CurrentUserEq,
     /// 18: the last saved user EQ.
     LastSavedUserEq,
+    /// 7: what press and hold does on each bud.
+    HoldActions,
+    /// 17: the balance between the buds.
+    Balance,
+    /// A setting that is on or off, by its own id.
+    Switch(PixelSwitch),
 }
 
 impl SettingId {
@@ -64,6 +75,9 @@ impl SettingId {
             Self::VolumeEqEnable => 15,
             Self::CurrentUserEq => 16,
             Self::LastSavedUserEq => 18,
+            Self::HoldActions => 7,
+            Self::Balance => 17,
+            Self::Switch(switch) => switch.id(),
         }
     }
 }
@@ -124,7 +138,7 @@ impl AncState {
     clippy::struct_excessive_bools,
     reason = "mirrors the four independent wire flags of setting 12"
 )]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GestureLoop {
     /// Noise cancelling is in the loop (field 1).
     pub active: bool,
@@ -235,6 +249,12 @@ pub enum SettingValue {
     CurrentEq(EqBands),
     /// Setting 18.
     LastSavedEq(EqBands),
+    /// Setting 7.
+    HoldActions(HoldActions),
+    /// Setting 17: -100 (left) to 100 (right).
+    Balance(i8),
+    /// A setting that is on or off.
+    Switch(PixelSwitch, bool),
 }
 
 fn boolean(value: u64) -> Result<bool, MessageError> {
@@ -296,18 +316,35 @@ pub fn decode_setting(payload: &[u8], id: SettingId) -> Result<Option<SettingVal
     let Some(setting) = setting_message(payload)? else {
         return Ok(None);
     };
+    setting_in(&setting, id)
+}
+
+/// The setting `id` in a setting message, if it is there.
+fn setting_in(setting: &[Field<'_>], id: SettingId) -> Result<Option<SettingValue>, MessageError> {
     Ok(match id {
-        SettingId::AncGestureLoop => find_bytes(&setting, 12)
+        SettingId::AncGestureLoop => find_bytes(setting, 12)
             .map(gesture_loop)
             .transpose()?
             .map(SettingValue::GestureLoop),
-        SettingId::CurrentAncState => anc_in(&setting).map(SettingValue::AncState),
-        SettingId::VolumeEqEnable => find_varint(&setting, 15)
+        SettingId::CurrentAncState => anc_in(setting).map(SettingValue::AncState),
+        SettingId::VolumeEqEnable => find_varint(setting, 15)
             .map(boolean)
             .transpose()?
             .map(SettingValue::VolumeEq),
-        SettingId::CurrentUserEq => eq_in(&setting, 16)?.map(SettingValue::CurrentEq),
-        SettingId::LastSavedUserEq => eq_in(&setting, 18)?.map(SettingValue::LastSavedEq),
+        SettingId::CurrentUserEq => eq_in(setting, 16)?.map(SettingValue::CurrentEq),
+        SettingId::LastSavedUserEq => eq_in(setting, 18)?.map(SettingValue::LastSavedEq),
+        SettingId::HoldActions => find_bytes(setting, 7)
+            .map(hold_actions)
+            .transpose()?
+            .map(SettingValue::HoldActions),
+        SettingId::Balance => find_varint(setting, 17)
+            .map(balance_from_wire)
+            .transpose()?
+            .map(SettingValue::Balance),
+        SettingId::Switch(switch) => find_varint(setting, switch.id())
+            .map(|value| switch.read_wire(value))
+            .transpose()?
+            .map(|on| SettingValue::Switch(switch, on)),
     })
 }
 
@@ -320,6 +357,9 @@ pub struct SettingsChange {
     pub volume_eq: Option<bool>,
     /// The current EQ, if the push carries it.
     pub eq: Option<EqBands>,
+    /// The first of the other settings we read (not the last saved EQ), if the push carries one.
+    /// The buds report one setting at a time.
+    pub other: Option<SettingValue>,
 }
 
 /// Reads a settings-change push. Other settings in it are skipped.
@@ -332,12 +372,28 @@ pub fn decode_settings_change(payload: &[u8]) -> Result<SettingsChange, MessageE
             anc: None,
             volume_eq: None,
             eq: None,
+            other: None,
         });
     };
+    let others = [
+        SettingId::AncGestureLoop,
+        SettingId::HoldActions,
+        SettingId::Balance,
+    ];
+    let mut other = None;
+    for id in others
+        .into_iter()
+        .chain(PixelSwitch::ALL.map(SettingId::Switch))
+    {
+        if other.is_none() {
+            other = setting_in(&setting, id)?;
+        }
+    }
     Ok(SettingsChange {
         anc: anc_in(&setting),
         volume_eq: find_varint(&setting, 15).map(boolean).transpose()?,
         eq: eq_in(&setting, 16)?,
+        other,
     })
 }
 
@@ -431,6 +487,19 @@ pub enum Request {
     WriteVolumeEq(bool),
     /// Set the current EQ.
     WriteEq(EqBands),
+    /// Turn a setting on or off.
+    WriteSwitch(PixelSwitch, bool),
+    /// Set what press and hold does, on the buds given.
+    WriteHold {
+        /// The left bud.
+        left: Option<HoldAction>,
+        /// The right bud.
+        right: Option<HoldAction>,
+    },
+    /// Set the modes press and hold cycles through.
+    WriteGestureLoop(GestureLoop),
+    /// Set the balance, -100 (left) to 100 (right).
+    WriteBalance(i8),
 }
 
 impl Request {
@@ -458,6 +527,33 @@ impl Request {
                 put_bytes(&mut setting, 16, &eq);
                 put_bytes(&mut out, 4, &setting);
             }
+            Self::WriteSwitch(switch, on) => {
+                let mut setting = Vec::new();
+                put_varint(&mut setting, switch.id(), switch.wire(on));
+                put_bytes(&mut out, 4, &setting);
+            }
+            Self::WriteHold { left, right } => {
+                let mut setting = Vec::new();
+                put_bytes(&mut setting, 7, &hold_payload(left, right));
+                put_bytes(&mut out, 4, &setting);
+            }
+            Self::WriteGestureLoop(modes) => {
+                let mut flags = Vec::new();
+                // All four, the ones that are off too, as Google's app sends them.
+                for (number, on) in
+                    (1_u32..).zip([modes.active, modes.off, modes.aware, modes.adaptive])
+                {
+                    put_varint(&mut flags, number, u32::from(on));
+                }
+                let mut setting = Vec::new();
+                put_bytes(&mut setting, 12, &flags);
+                put_bytes(&mut out, 4, &setting);
+            }
+            Self::WriteBalance(balance) => {
+                let mut setting = Vec::new();
+                put_varint(&mut setting, 17, balance_wire(balance));
+                put_bytes(&mut out, 4, &setting);
+            }
         }
         out
     }
@@ -467,9 +563,13 @@ impl Request {
             Self::SubscribeRuntimeInfo => Method::SubscribeRuntimeInfo,
             Self::SubscribeSettingsChanges => Method::SubscribeSettingsChanges,
             Self::Read(_) => Method::ReadSetting,
-            Self::WriteAncState(_) | Self::WriteVolumeEq(_) | Self::WriteEq(_) => {
-                Method::WriteSetting
-            }
+            Self::WriteAncState(_)
+            | Self::WriteVolumeEq(_)
+            | Self::WriteEq(_)
+            | Self::WriteSwitch(..)
+            | Self::WriteHold { .. }
+            | Self::WriteGestureLoop(_)
+            | Self::WriteBalance(_) => Method::WriteSetting,
         }
     }
 

@@ -341,7 +341,8 @@ fn every_noise_control_field_entry_is_complete() {
     }
 }
 
-/// The Liberty 4 and the Life Q30, with the noise control block of a recorded state (captures/a3953_03.23.txt, a3028_04.33.txt).
+/// The Liberty 4 and the Life Q30, with the noise control block of a recorded state (`captures/a3953_03.23.txt`,
+/// `a3028_04.33.txt`).
 fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 2] {
     let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
     [

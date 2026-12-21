@@ -26,6 +26,7 @@ pub(crate) mod reading;
 pub(crate) mod sennheiser;
 pub(crate) mod sony_v1;
 pub(crate) mod soundcore;
+pub(crate) mod vivo;
 pub(crate) mod watchdog;
 pub(crate) mod xiaomi;
 

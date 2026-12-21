@@ -60,6 +60,9 @@
 //! `AppCore::forget_pending` and a refusal from `AppCore::forget_refusal`, and the device leaves
 //! the list only when the manager stops reporting it.
 //!
+//! Find my earbuds has its own dialog of the same kind (`oppo::find::dialog`, [`FindIntent`]):
+//! only one dialog is open at a time, and Cancel is [`Intent::CancelDialog`] for both.
+//!
 //! # A page entered
 //!
 //! The frame a page is first drawn after a page change, the shell tells the widget kit
@@ -123,6 +126,8 @@ pub enum Intent {
     ConfirmDialog,
     /// Cancel the open dialog: nothing is sent.
     CancelDialog,
+    /// Find my earbuds: a step of it (gap G142).
+    Find(FindIntent),
     /// A choice on Settings > Appearance. The shell applies it at once: it is the app's own
     /// preference, not a device state, so nothing waits for a device.
     SetAppearance(crate::prefs::Appearance),
@@ -156,6 +161,18 @@ pub enum Intent {
     Disconnect(DeviceId),
     /// A change of the shortcuts' keys (Settings, Shortcuts).
     Keys(KeysIntent),
+}
+
+/// What a device's find-my-earbuds row, banner or dialog asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindIntent {
+    /// Open its dialog. The shell opens it only for a connected device this app rings, and makes
+    /// the [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.
+    Open(DeviceId),
+    /// Confirm the open dialog: one start, with that confirmation.
+    Confirm,
+    /// Stop the sound. Nothing is asked first.
+    Stop(DeviceId),
 }
 
 /// What the Shortcuts group of Settings asks for.

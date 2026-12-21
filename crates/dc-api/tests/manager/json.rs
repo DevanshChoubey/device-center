@@ -343,7 +343,9 @@ async fn pixel_readings() {
     assert_names(
         &r,
         "battery_left battery_right battery_case firmware noise_control \
-         noise_control_modes volume_eq equalizer equalizer_preset last_saved_equalizer",
+         noise_control_modes volume_eq equalizer equalizer_preset last_saved_equalizer \
+         hold_modes hold_actions stereo_balance in_ear_detection touch_controls multipoint mono \
+         volume_notifications conversation_detection case_alerts case_return_sound head_gestures",
     );
     assert_values(
         &r,
@@ -358,8 +360,13 @@ async fn pixel_readings() {
             "noise_control_modes": ["off", "transparency", "noise-cancelling"], "volume_eq": true,
             "equalizer": { "tenths_of_db": [50, 30, 0, 0, 0] }, "equalizer_preset": "bass-boost",
             "last_saved_equalizer": { "tenths_of_db": [-10, 0, 40, 20, 0] },
+            "hold_modes": {
+                "off": true, "transparency": true, "noise_cancelling": true, "adaptive": false,
+            },
         }),
     );
+    // The replayed device has no modalias, so its model is not known.
+    assert_eq!(r["multipoint"]["state"], "unsupported");
 }
 
 // derived-upstream: the values are those of the fixture header.
@@ -459,33 +466,73 @@ async fn xiaomi_readings() {
     assert_eq!(r["noise_control"]["state"], "unsupported");
 }
 
-// derived-doc: the values are those of the fixture (a real Momentum 4's frames).
+// derived-doc: the values are those of the fixture (a real Momentum 4's frames). The names of the
+// paired devices are left out.
 #[tokio::test(start_paused = true)]
 async fn sennheiser_readings() {
     let r = readings(include_str!("../fixtures/momentum_4_init_derived.txt"), 500).await;
-    assert_names(&r, "battery firmware noise_cancelling adaptive anti_wind");
+    assert_names(
+        &r,
+        "battery firmware noise_cancelling adaptive anti_wind transparency pause_in_transparency \
+         transparency_level on_head_detection smart_pause auto_answer comfort_call bass_boost \
+         auto_power_off equalizer",
+    );
     assert_values(
         &r,
         "read",
         &json!({
             "battery": { "percent": 90 },
             "noise_cancelling": true, "adaptive": true, "anti_wind": "auto",
+            "transparency": true, "pause_in_transparency": false, "transparency_level": 100,
+            "on_head_detection": true, "smart_pause": false, "auto_answer": false,
+            "comfort_call": true, "bass_boost": true,
+            "auto_power_off": { "after_minutes": 15 }, "equalizer": [60, 60, 22, 22, 0],
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");
+}
+
+// provenance: derived-doc: the values are those of the fixture (a real vivo TWS 4's reports).
+#[tokio::test(start_paused = true)]
+async fn vivo_readings() {
+    let r = readings(include_str!("../fixtures/vivo_tws_4_init_derived.txt"), 500).await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control noise_cancelling_level \
+         transparency equalizer game_mode wear_detection wear",
+    );
+    assert_values(
+        &r,
+        "read",
+        &json!({
+            "battery_left": { "percent": 100, "charging": false },
+            "battery_right": { "percent": 95, "charging": false },
+            "noise_control": "off", "noise_cancelling_level": "mild", "transparency": "standard",
+            "equalizer": "bass", "game_mode": true, "wear_detection": true,
+            "wear": { "left": "out", "right": "worn" },
+        }),
+    );
+    assert_values(&r, "live", &json!({ "firmware": "2.60.1" }));
+    assert_eq!(r["battery_case"]["error"], "not-reported");
 }
 
 // derived-doc: the values are those of the fixture (a real AirPods Pro 2's battery report).
 #[tokio::test(start_paused = true)]
 async fn airpods_readings() {
     let r = readings(
-        include_str!("../fixtures/airpods_pro_2_init_derived.txt"),
+        // provenance: observed (upstream capture), the ear detection report is that of an AirPods Pro
+        // 2 USB-C with one earbud out of the case, CAPod AirPodsPro2UsbcAapSessionTest.kt:216.
+        concat!(
+            include_str!("../fixtures/airpods_pro_2_init_derived.txt"),
+            "300 in 04 00 04 00 06 00 01 02\n"
+        ),
         500,
     )
     .await;
     assert_names(
         &r,
-        "battery_left battery_right battery_case firmware noise_control conversational_awareness",
+        "battery_left battery_right battery_case firmware noise_control conversational_awareness \
+         ear_detection",
     );
     assert_values(
         &r,
@@ -495,6 +542,7 @@ async fn airpods_readings() {
             "battery_right": { "percent": 100, "charging": false },
             "battery_case": { "percent": 17, "charging": false },
             "noise_control": "noise-cancelling",
+            "ear_detection": ["out-of-ear", "in-case"],
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");

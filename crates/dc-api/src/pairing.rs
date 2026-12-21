@@ -924,6 +924,8 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Bose(_)
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::Vivo(..)
+        | Kind::VivoListed(_)
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -941,7 +943,19 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
         // approved Add device mock has no state for it, so the flow says "no match" and the
         // device is listed with its Fast Pair readings afterwards.
-        Kind::NotRecognised | Kind::Gfps(_) => Some(Recognition::NoMatch),
+        Kind::NotRecognised | Kind::Gfps(_) | Kind::VivoListed(None) => Some(Recognition::NoMatch),
+        // As for Bose: a model that is sent nothing pairs as a plain audio device. That goes for a
+        // tried one too when its control service is missing.
+        Kind::VivoListed(Some(model)) => Some(Recognition::Model {
+            name: model.name,
+            brand: crate::vivo::brand_of(Some(model)),
+            support: Support::NotPorted,
+        }),
+        Kind::Vivo(model, _) => Some(Recognition::Model {
+            name: model.name,
+            brand: crate::vivo::brand_of(Some(model)),
+            support: crate::vivo::support(model),
+        }),
         Kind::SonyV1 { model, .. } => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Sony,
@@ -1342,6 +1356,51 @@ mod sennheiser_tests {
             );
         }
         assert_eq!(recognise(Kind::Sennheiser), None);
+    }
+}
+
+#[cfg(test)]
+mod vivo_tests {
+    use super::*;
+    use crate::vivo::model_by_name;
+
+    #[test]
+    fn a_tried_model_has_settings_and_the_others_are_only_named() {
+        let tried = model_by_name("vivo TWS 4").unwrap();
+        let named = model_by_name("iQOO TWS 2").unwrap();
+        for (kind, name, brand, support) in [
+            (
+                Kind::Vivo(tried, tried.tested.unwrap()),
+                "vivo TWS 4",
+                Brand::Vivo,
+                Support::CliOnly,
+            ),
+            (
+                Kind::VivoListed(Some(named)),
+                "iQOO TWS 2",
+                Brand::Iqoo,
+                Support::NotPorted,
+            ),
+        ] {
+            assert_eq!(
+                recognise_listed(kind, None),
+                Some(Recognition::Model {
+                    name,
+                    brand,
+                    support
+                })
+            );
+            let hint = crate::likely_model_by_name(name).unwrap();
+            assert_eq!(
+                (hint.model, hint.brand, hint.support),
+                (name, brand, support)
+            );
+        }
+        assert_eq!(
+            recognise_listed(Kind::VivoListed(None), None),
+            Some(Recognition::NoMatch)
+        );
+        assert_eq!(crate::likely_model_by_name("vivo X200 Pro"), None);
     }
 }
 

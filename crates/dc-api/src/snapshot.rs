@@ -77,9 +77,10 @@ pub enum SettingsSupport {
     /// The settings can be read and written (Sony protocol v1), or the device has none to draw
     /// (a model that is not recognised).
     Full,
-    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, but that
-    /// the app has no screens for yet (every Galaxy Buds model, and Sony protocol v2: the approved
-    /// mock has no v2 screens or mode list). A front end draws the readings and no control.
+    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, and that the
+    /// app's generic (Sony protocol v1) pages must not draw. Some of them have pages of their own in
+    /// the app: every Galaxy Buds model, some OPPO-family models, and the touch controls of Sony
+    /// protocol v2. For the rest a front end draws the readings and no control.
     CliOnly,
     /// A model whose session reads its battery and firmware and has no setting to change yet, in the
     /// app or the CLI (four of the Bose models, a Fast Pair device that has not reported noise
@@ -130,7 +131,10 @@ pub struct DeviceSnapshot {
     /// The maker, if the model is recognised.
     pub brand: Option<Brand>,
     /// The listening modes the model has, in the model's order. Empty when the model is not
-    /// recognised or its listening control is not ported. The mode last read is
+    /// recognised or its listening control is not ported. On Sony protocol v2 the device's own
+    /// function list decides, so it is empty until that list was read, and stays empty for a type
+    /// this app reads and does not write, or a firmware that does not carry a change out
+    /// (`crate::sony::refuses_listening`). The mode last read is
     /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
     #[serde(deserialize_with = "listening_modes")]
     pub listening_modes: &'static [ListeningMode],
@@ -219,6 +223,10 @@ pub struct DeviceSnapshot {
     /// batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub edifier: Option<crate::edifier::EdifierReadings>,
+    /// The readings only vivo and iQOO earbuds have; `None` on every other device. On such a device
+    /// the batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub vivo: Option<crate::vivo::VivoReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -282,6 +290,7 @@ impl DeviceSnapshot {
         if let Some(g) = self.gfps.as_mut() {
             stale_write(&mut g.noise_control, since, end_writes);
             stale(&mut g.noise_modes, since);
+            stale(&mut g.noise_modes_now, since);
             stale(&mut g.model_id, since);
         }
         if let Some(o) = self.oppo.as_mut() {
@@ -301,6 +310,9 @@ impl DeviceSnapshot {
         }
         if let Some(e) = self.edifier.as_mut() {
             e.make_stale(since, end_writes);
+        }
+        if let Some(v) = self.vivo.as_mut() {
+            v.make_stale(since, end_writes);
         }
     }
 
@@ -363,6 +375,7 @@ impl DeviceSnapshot {
             sennheiser: None,
             airpods: None,
             edifier: None,
+            vivo: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -381,6 +394,12 @@ fn parts<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [Part], D::Error> {
     PARTS
         .keep(Deserialize::deserialize(d)?)
         .ok_or_else(|| D::Error::custom("too many different lists of parts"))
+}
+
+/// One kept copy of `modes`, for a list a session learned from the device; empty when too many
+/// different lists were asked for, so nothing is offered rather than a wrong list.
+pub(crate) fn keep_modes(modes: Vec<ListeningMode>) -> &'static [ListeningMode] {
+    MODES.keep(modes.into_boxed_slice()).unwrap_or(&[])
 }
 
 /// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
@@ -449,6 +468,8 @@ pub enum Setting {
     Airpods(crate::airpods::AirpodsSetting),
     /// An Edifier setting; only an Edifier session accepts it.
     Edifier(crate::edifier::EdifierSetting),
+    /// A vivo or iQOO setting; only a vivo session accepts it.
+    Vivo(crate::vivo::VivoSetting),
 }
 
 /// How a write ended.
@@ -843,6 +864,7 @@ mod tests {
             value: vec![crate::AncState::Off],
             freshness: live,
         };
+        g.noise_modes_now = g.noise_modes.clone();
         g.model_id = Reading::Value {
             value: 7,
             freshness: live,
@@ -853,6 +875,9 @@ mod tests {
         let stale = Freshness::Stale { since: t(9) };
         assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
         assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(
+            matches!(g.noise_modes_now, Reading::Value { freshness, .. } if freshness == stale)
+        );
         assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
     }
 

@@ -11,6 +11,10 @@
 //! whose settings has a row ([`has_page`]): every model of the table today. A model added later
 //! without its rows keeps the notice that its settings are in `dcx`.
 //!
+//! The settings that page left out are beside it, in files of their own (gap G142): [`extras`]
+//! (the hearing profile, the custom equalizer list and the devices of dual connection), [`touch`]
+//! (each earbud's gestures, a sub page) and [`find`] (find my earbuds).
+//!
 //! A control is on only when the earbuds confirmed that value, and a write is applied only when
 //! they confirm it (rule A5). One write at a time: while one waits, every other control is off.
 
@@ -18,7 +22,7 @@ use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
-use dc_core::{Freshness, ReadError, Reading, WriteState};
+use dc_core::{Brand, Freshness, ReadError, Reading, WriteState};
 
 use super::device::{brand_label, can_write, display_name, link_is_connected};
 use super::galaxy::WriteLine;
@@ -204,7 +208,7 @@ pub fn eq_label(preset: OppoEqPreset) -> Option<&'static str> {
     }
 }
 
-/// The line under a read-only switch's title (`opRO`), by switch: only the two the mock words.
+/// The line under a read-only switch's title (`opRO`), by switch: only those the mock words.
 fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
     match feature {
         Feature::DynamicBass => Some(format!(
@@ -216,13 +220,16 @@ fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
         Feature::HighRes => Some(format!(
             "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app."
         )),
+        // Mock `oxGroups`, scene `oppo-extra-readonly` (G142).
+        Feature::HearingProfile => Some(format!(
+            "Read only: no owner has confirmed that changing it works on this model. Change it in the {brand} app."
+        )),
         Feature::InEarDetection
         | Feature::GameMode
         | Feature::WindNoise
         | Feature::VocalEnhancement
         | Feature::SpatialAudio
-        | Feature::AutoAnswer
-        | Feature::HearingProfile => None,
+        | Feature::AutoAnswer => None,
     }
 }
 
@@ -251,8 +258,17 @@ fn page_covers(model: &OppoModel, brand: &str) -> bool {
 /// its row says, and the footnote (G125).
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
     let model = dc_api::oppo::model(s)?;
-    let brand = brand_label(model.brand);
-    (model.is_unconfirmed() || page_covers(model, brand)).then_some((model, brand))
+    is_drawn(model).then(|| (model, brand_label(model.brand)))
+}
+
+fn is_drawn(model: &OppoModel) -> bool {
+    model.is_unconfirmed() || page_covers(model, brand_label(model.brand))
+}
+
+/// Whether the model with this brand and name has its settings on its page, for a device that has no
+/// snapshot yet. A name two models share is neither.
+pub fn draws(brand: Brand, name: &str) -> bool {
+    dc_api::oppo::model_by_label(brand, name).is_some_and(is_drawn)
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
@@ -555,7 +571,6 @@ impl<'a> Drawn<'a> {
 /// What the page asks of any reading, whatever its type.
 trait Fact {
     fn has_value(&self) -> bool;
-    fn waits(&self) -> bool;
     fn stale(&self) -> bool;
     fn in_flight(&self, s: &DeviceSnapshot, now: &Now) -> bool;
 }
@@ -563,9 +578,6 @@ trait Fact {
 impl<T> Fact for Reading<WriteState<T>> {
     fn has_value(&self) -> bool {
         matches!(self, Reading::Value { .. })
-    }
-    fn waits(&self) -> bool {
-        waits(self)
     }
     fn stale(&self) -> bool {
         stale(self)
@@ -630,10 +642,41 @@ struct Ctx<'a> {
     free: bool,
 }
 
+impl<'a> Ctx<'a> {
+    fn of(
+        s: &'a DeviceSnapshot,
+        model: &'static OppoModel,
+        brand: &'static str,
+        writes: &'a Writes,
+        readings: &OppoReadings,
+    ) -> Self {
+        Self {
+            s,
+            model,
+            brand,
+            writes,
+            name: display_name(s),
+            // One write at a time: anything waiting, here or in the manager, and on either of the
+            // device's pages, turns every control off.
+            free: !writes.pending(s.id) && !any_waits(readings),
+        }
+    }
+}
+
+/// Whether a change of any setting of the earbuds waits for them.
+fn any_waits(o: &OppoReadings) -> bool {
+    waits(&o.noise_control)
+        || waits(&o.eq_preset)
+        || waits(&o.bass_level)
+        || Feature::ALL.into_iter().any(|f| waits(o.switch(f)))
+        || o.gestures.all().any(|(_, _, r)| waits(r))
+}
+
 /// The OPPO settings of `s`, or `None` for a device without them ([`has_page`]).
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> {
     let (model, brand) = drawn_model(s)?;
-    let drawn = Drawn::of(model, s.oppo.as_ref()?);
+    let readings = s.oppo.as_ref()?;
+    let drawn = Drawn::of(model, readings);
     if drawn.any(|r| r.in_flight(s, now)) {
         return Some(OppoPage::Reading(skeleton(&drawn)));
     }
@@ -645,15 +688,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
     if !link_is_connected(s) || nothing_read {
         return Some(lines(s, &drawn));
     }
-    let ctx = Ctx {
-        s,
-        model,
-        brand,
-        writes,
-        name: display_name(s),
-        // One write at a time: anything waiting, here or in the manager, turns every control off.
-        free: !writes.pending(s.id) && !drawn.any(|r| r.waits()),
-    };
+    let ctx = Ctx::of(s, model, brand, writes, readings);
     let stale = drawn.any(|r| r.stale());
     if model.is_unconfirmed() {
         let note = unconfirmed::note(model, brand);
@@ -914,10 +949,11 @@ fn noise_group(ctx: &Ctx<'_>, r: &Reading<WriteState<NoiseMode>>) -> Noise {
         buttons.push(ModeButton {
             mode,
             label,
+            short: None,
             face,
             on,
             pending: asked.is_some_and(|m| family(m) == f) && !on,
-            enabled: enabled && !on,
+            enabled,
         });
         targets.push((mode, to));
     }
@@ -1180,6 +1216,9 @@ fn switch_control(
     })
 }
 
+pub mod extras;
+pub mod find;
 #[cfg(test)]
 mod tests;
+pub mod touch;
 mod unconfirmed;

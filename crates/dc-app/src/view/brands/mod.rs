@@ -1,4 +1,4 @@
-//! The brands whose settings the page kit draws: one line per brand in [`BRANDS`].
+//! The brands whose settings the page kit draws: one line per brand in `BRANDS`.
 //!
 //! A device for which one of them answers has its settings on its device page (`screens::kit`),
 //! About under "More", and no notice that they are in `dcx`; `view::device::settings_in_app` and
@@ -14,6 +14,7 @@ pub mod pixel;
 pub mod sennheiser;
 pub mod sonyv2;
 pub mod soundcore;
+pub mod vivo;
 pub mod xiaomi;
 
 use dc_api::DeviceSnapshot;
@@ -28,7 +29,7 @@ use crate::writes::Writes;
 type BrandPage = fn(&DeviceSnapshot, &Writes, &Now) -> Option<Page>;
 
 /// Every brand with a kit page.
-const BRANDS: [BrandPage; 11] = [
+const BRANDS: [BrandPage; 12] = [
     airpods::page,
     bose::page,
     cambridge::page,
@@ -40,6 +41,7 @@ const BRANDS: [BrandPage; 11] = [
     sonyv2::page,
     soundcore::page,
     xiaomi::page,
+    vivo::page,
 ];
 
 /// The settings of `s`, or `None` for a device no brand here draws.

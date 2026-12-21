@@ -112,7 +112,7 @@ fn eq_words(p: &EqPreset) -> String {
     crate::view::headphones::eq_preset_label(*p)
 }
 
-fn rows<'a>(k: &mut Kit<'a>, r: &Acme) {
+fn rows(k: &mut Kit<'_>, r: &Acme) {
     k.group("Noise control");
     // The strip knows "noise cancelling", the chips under it the level.
     let family = |m: Mode| match m {
@@ -174,7 +174,7 @@ fn page(s: &DeviceSnapshot, r: &Acme) -> Page {
 fn groups(page: Page) -> (Vec<Group>, Option<String>) {
     match page {
         Page::Groups { groups, footnote } => (groups, footnote),
-        other => panic!("not groups: {other:?}"),
+        other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
     }
 }
 
@@ -184,45 +184,65 @@ fn all_rows(page: Page) -> Vec<Row> {
 
 fn strip(rows: &[Row]) -> &ModeStrip {
     rows.iter()
-        .find_map(|r| match r {
-            Row::ModeStrip(m) => Some(m),
-            _ => None,
+        .find_map(|r| {
+            if let Row::ModeStrip(m) = r {
+                Some(m)
+            } else {
+                None
+            }
         })
         .expect("a strip")
 }
 
 fn choice<'a>(rows: &'a [Row], title: &str) -> &'a Choice {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Choice(c) = r
+                && c.title == title
+            {
+                Some(c)
+            } else {
+                None
+            }
         })
         .expect("a choice")
 }
 
 fn slider(rows: &[Row]) -> &Slider {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Slider(s) => Some(s),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Slider(s) = r {
+                Some(s)
+            } else {
+                None
+            }
         })
         .expect("a slider")
 }
 
 fn wear(rows: &[Row]) -> &Switch {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Switch(s) => Some(s),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Switch(s) = r {
+                Some(s)
+            } else {
+                None
+            }
         })
         .expect("a switch")
 }
 
 fn dash(rows: &[Row], title: &str) -> String {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Value(v) if v.title == title && v.value.is_none() => v.sub.clone(),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Value(v) = r
+                && v.title == title
+                && v.value.is_none()
+            {
+                v.sub.clone()
+            } else {
+                None
+            }
         })
         .expect("a dash row")
 }
@@ -282,6 +302,60 @@ fn a_confirmed_page_offers_every_other_value() {
     let s = wear(&rows);
     assert!(s.on && !s.pending);
     assert_eq!(s.write(), Some(Setting::PauseWhenTakenOff(false)));
+}
+
+// Coordinator's ruling 2026-12-21 (NOTES.md): the segment that is on is as strong as the others
+// while the strip can be used, and it still sends nothing.
+#[test]
+fn the_segment_that_is_on_is_not_drawn_as_unavailable() {
+    let rows = all_rows(page(&studio_cans(72), &acme()));
+    let m = strip(&rows);
+    assert!(m.block.buttons[1].on);
+    assert!(m.block.buttons.iter().all(|b| b.enabled));
+    assert_eq!(m.write(1), None);
+    // The strip that is off as a whole dims it with the others.
+    let rows = all_rows(page(&lost(studio_cans(72)), &acme()));
+    assert!(strip(&rows).block.buttons.iter().all(|b| !b.enabled));
+}
+
+#[test]
+fn a_segment_carries_its_short_label_beside_the_full_name() {
+    let (s, r, writes, now) = (studio_cans(72), acme(), Writes::new(), now());
+    let mut k = Kit::new(&s, &writes, &now);
+    let on = Segment::new(Face::NoiseCancelling, "Noise Cancelling", Mode::Nc(2)).short("Cancel");
+    let off = Segment::new(Face::Off, "Off", Mode::Off);
+    k.modes("Noise control", &r.noise, &[on, off], mode_words, set_noise);
+    let rows = all_rows(k.finish());
+    let labels: Vec<_> = (strip(&rows).block.buttons.iter())
+        .map(|b| (b.label, b.short))
+        .collect();
+    assert_eq!(
+        labels,
+        [("Noise Cancelling", Some("Cancel")), ("Off", None)]
+    );
+}
+
+// Coordinator's ruling 2026-12-21 (NOTES.md): dc-api's fragments are shown as sentences.
+#[test]
+fn a_reason_is_shown_as_a_sentence() {
+    for (reason, shown) in [
+        (
+            "the ten-band equalizer is not supported yet",
+            "The ten-band equalizer is not supported yet.",
+        ),
+        ("DSEE is off", "DSEE is off."),
+        ("aptX is not listed", "aptX is not listed."),
+        ("dcx can change it", "dcx can change it."),
+        ("Read only on this model.", "Read only on this model."),
+        (
+            "device-center does not know it",
+            "Device Center does not know it.",
+        ),
+        ("not listed (3 bytes)", "Not listed (3 bytes)."),
+        ("", ""),
+    ] {
+        assert_eq!(sentence(reason), shown);
+    }
 }
 
 // Rule A5: the confirmed value stays, the one asked for is only marked, and nothing else sends.
@@ -526,7 +600,7 @@ fn a_value_this_app_does_not_know_selects_nothing() {
 }
 
 #[test]
-fn an_unsupported_reading_gives_its_reason() {
+fn an_unsupported_reading_gives_its_reason_as_a_sentence() {
     let mut r = acme();
     r.ldac = Reading::Unsupported {
         reason: "no LDAC on this model".to_owned(),
@@ -535,7 +609,7 @@ fn an_unsupported_reading_gives_its_reason() {
         reason: "never seen".to_owned(),
     };
     let rows = all_rows(page(&studio_cans(72), &r));
-    assert_eq!(dash(&rows, "LDAC"), "no LDAC on this model");
+    assert_eq!(dash(&rows, "LDAC"), "No LDAC on this model.");
     assert!(
         !rows.iter().any(|r| matches!(r, Row::Switch(_))),
         "`has` leaves the row out"
@@ -550,7 +624,7 @@ fn a_refusal_is_said_on_the_row_it_was_for() {
     let rows = all_rows(page_with(&s, &acme(), &writes));
     assert_eq!(
         slider(&rows).line,
-        WriteLine::Refused(ApiError::NotConnected.to_string())
+        WriteLine::Refused("The device is not connected; connect it and try again.".to_owned())
     );
     assert_eq!(slider(&rows).retry, None);
     assert_eq!(choice(&rows, "EQ preset").line, WriteLine::None);

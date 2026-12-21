@@ -3,6 +3,71 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Nothing in this section was checked on a real device by us. `docs/devices.md` says what each model has.
+
+### Added
+
+- Settings pages in the app for Sony protocol v2 models (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel
+  Buds, AirPods and Beats, Edifier, the Melomania A100 and Fast Pair devices. They were in `dcx` only.
+- OnePlus, OPPO and realme pages: hearing profile, touch controls, find my earbuds, custom presets and connected devices.
+- Galaxy Buds: adaptive noise control (Buds3 Pro, Buds4, Buds4 Pro), equalizer presets (Buds2, Buds2 Pro, Buds3 Pro,
+  Buds4, Buds4 Pro), low latency (seven models) and the noise cancelling level of the Buds4 Pro.
+- Galaxy Buds, in `dcx` only: find my earbuds (Buds, Buds Live, Buds Pro, Buds2, Buds2 Pro), refused while an earbud
+  may be in an ear; and the modes touch and hold goes through on the Buds4 and Buds4 Pro.
+- Soundcore: equalizer of the Space A40; gaming mode, low battery prompt and power off "off" on the P30i / R50i NC;
+  the noise control mode of the Liberty 4 and Life Q30 / Q30; the Life Tune is shown.
+- Nothing and CMF: gestures (Headphone (1), CMF Buds Pro 2), custom equalizer (Ear (2), CMF Buds Pro 2), names of the
+  paired devices, and equalizer presets and low latency of the Headphone (1) and CMF Headphone Pro.
+- Pixel Buds Pro, Pro 2 and 2a are named, and `dcx` shows eleven more settings and changes them on the Pro and Pro 2.
+- Sennheiser, in `dcx` only: more settings on the Momentum 4, and settings on the Momentum 5, HDB 630, Accentum,
+  Accentum Plus and Momentum True Wireless 4.
+- Xiaomi and Redmi, in `dcx` only: seven more models take changes (noise control, equalizer preset or tap gestures).
+- AirPods and Beats: where the earbuds are, and noise control on the Powerbeats Pro 2.
+- OnePlus Nord Buds 3 Pro: the equalizer presets.
+- Recognised now, with little or nothing to change: Beats 360, CMF Clip Pro, Nothing Headphone (1) Pro, Momentum Sport,
+  six Xiaomi and Redmi models, and the realme Cobble, Brick and Pocket speakers.
+
+### Changed
+
+- Galaxy Buds4: double tap for volume is no longer sent, because the sources no longer agree that they have it.
+- OnePlus, OPPO and realme: the bass level is changed only on earbuds that report the range -5 to 5.
+- When something else keeps closing a device's control channel, Device Center reconnects more and more slowly.
+- Flatpak: the tray, low battery alerts and pausing players work; opening at login says it is not available. AirPods
+  and Beats do not work there, because that needs the network permission.
+
+### Fixed
+
+- Sony protocol v1: equalizer bands never reached the headphones, and other messages could be shown as the DSEE or
+  voice notification switch.
+- Sony WF-C700N and WH-CH720N: their paired devices are listed.
+- AirPods and Beats: connecting failed or left them without sound, and some models never sent their first readings.
+- Galaxy Buds4 Pro: the case battery no longer disappears seconds after it was read, and charging is shown.
+- OnePlus and OPPO: the firmware read "1"; Off and Transparency of the Nord Buds 3 Pro and Buds Pro were not read; the
+  Buds Pro's list of features was dropped; the realme Buds T01 no longer name disputed presets.
+- OnePlus, OPPO, realme and DIZO: the About page shows the model and firmware, not a note to use `dcx`.
+- Nothing ear (1): nothing could be read. Headphone (a): a mode changed on the headset was missed.
+- Soundcore: the Space A40 on firmware 04.19 showed a tenth of its case battery; the Life Q30 on 03.50 showed nothing.
+- Bose: "mode 255" is now "no saved mode active".
+- Xiaomi and Redmi: the first question is repeated when the earbuds do not answer it, and their own reports are
+  acknowledged, so an old value cannot come back. OpenWear and OpenWear Pro had each other's names, one Xiaomi Buds
+  3 was named wrongly, and one Redmi Buds 4 was not recognised.
+- Edifier: connecting no longer waits for an old address that is out of range.
+- Fast Pair headphones that report three empty batteries (JLab JBuds Lux ANC) are not shown as empty.
+- Linux: devices on a second Bluetooth adapter are found, two devices with the same service work at once, and "another
+  app is using it" is no longer said while the audio is still connecting.
+- Add device said that settings are in `dcx` for models that have a page in the app.
+- `dcx` no longer lets a name or version sent by a device control the terminal.
+- The AUR and RPM packages keep the licence files on systems that install no documentation.
+
+### Known limits
+
+- Sony WF-C700N on firmware 2.0.5 confirm noise control changes they do not make; 2.0.7 is said to fix it.
+- AirPods 4th Gen with ANC often do not report a mode change, which then shows as "not confirmed".
+- Soundcore Space A40 on firmware 04.20 to 05.32: a low case battery level is not shown.
+- macOS: a Bose may not be recognised.
+
 ## 0.1.17
 
 ### Added

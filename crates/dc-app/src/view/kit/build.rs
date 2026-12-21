@@ -6,7 +6,7 @@ use dc_core::{DeviceClass, Freshness, Reading, Timestamp, WriteState};
 use super::{
     CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Choice, Field, Group, ModeStrip, Opt, Page, Range,
     Row, SETTINGS_GROUP, SWITCH_SKELETON, Segment, Skeleton, Slider, Switch, VALUE_SKELETON, Value,
-    on_off, unrecognised,
+    on_off, sentence, unrecognised,
 };
 use crate::view::device::{can_write, display_name, link_is_connected};
 use crate::view::galaxy::WriteLine;
@@ -21,6 +21,10 @@ use crate::writes::Writes;
 const MAX_STEPS: usize = 128;
 
 /// What the page needs to know of the reading behind a row.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts of one reading"
+)]
 #[derive(Debug, Clone)]
 struct Facts {
     in_flight: bool,
@@ -58,11 +62,12 @@ impl Draft {
     }
 
     /// The control cannot be used now, for this reason (`None`: it can). It stays drawn, off,
-    /// with the reason under its title.
+    /// with the reason under its title, as a [`sentence`].
     pub fn locked(&mut self, reason: Option<impl Into<String>>) -> &mut Self {
         if let Some(reason) = reason {
             self.switch_off();
-            let reason = reason.into();
+            let reason: String = reason.into();
+            let reason = sentence(&reason);
             match &mut self.row {
                 Row::ModeStrip(m) => m.notes.push(reason),
                 Row::Choice(_)
@@ -78,11 +83,12 @@ impl Draft {
     }
 
     /// The setting is never changed on this model or link, for this reason (`None`: it is). The
-    /// row shows its value and the reason, and no control.
+    /// row shows its value and the reason, as a [`sentence`], and no control.
     pub fn read_only(&mut self, reason: Option<impl Into<String>>) -> &mut Self {
         if let Some(reason) = reason {
             self.show_value_only();
-            self.sub(reason);
+            let reason: String = reason.into();
+            self.sub(sentence(&reason));
         }
         self
     }
@@ -203,7 +209,8 @@ impl<'a> Kit<'a> {
     /// Nothing can be changed on this model: every row shows its value, and `reason` is the
     /// footnote.
     pub fn values_only(&mut self, reason: impl Into<String>) {
-        self.values_only = Some(reason.into());
+        let reason: String = reason.into();
+        self.values_only = Some(sentence(&reason));
     }
 
     /// A strip of 2 to 5 modes. `title` names it where it has no value to select. A mode the
@@ -231,10 +238,11 @@ impl<'a> Kit<'a> {
                     ModeButton {
                         mode,
                         label: g.label,
+                        short: g.short,
                         face,
                         on,
                         pending: asked == Some(&g.value) && !on,
-                        enabled: enabled && !on,
+                        enabled,
                     }
                 })
                 .collect();
@@ -435,10 +443,11 @@ impl<'a> Kit<'a> {
         self.push::<bool>(title, row, value, skeleton, None)
     }
 
-    /// A line of text in the card.
+    /// A line of text in the card, as a [`sentence`].
     pub fn reason(&mut self, text: impl Into<String>) {
+        let text: String = text.into();
         let draft = Draft {
-            row: Row::Reason(text.into()),
+            row: Row::Reason(sentence(&text)),
             title: String::new(),
             words: None,
             skeleton: None,
@@ -671,7 +680,7 @@ impl<'a> Kit<'a> {
                 Some((setting, error)) if !self.refusal_said && targets.contains(setting) => {
                     self.refusal_said = true;
                     Line {
-                        line: WriteLine::Refused(error.to_string()),
+                        line: WriteLine::Refused(sentence(&error.to_string())),
                         retry: None,
                     }
                 }

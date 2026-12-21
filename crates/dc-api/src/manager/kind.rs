@@ -18,6 +18,7 @@ use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::sennheiser::models::is_sennheiser;
 use dc_protocol::soundcore::guard::{nothing_sent, read_only};
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
+use dc_protocol::vivo::models::{Tested, VivoMatch, VivoModel, match_vivo};
 use dc_protocol::xiaomi::models::is_xiaomi;
 use dc_transport::PairedDevice;
 
@@ -36,6 +37,7 @@ use crate::pixel_snapshot::pixel_unreadable;
 use crate::sennheiser::sennheiser_unreadable;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
 use crate::soundcore::soundcore_unreadable;
+use crate::vivo::{vivo_unreadable, vivo_unsupported};
 use crate::xiaomi::xiaomi_unreadable;
 
 /// What the model table says about a paired device.
@@ -99,6 +101,11 @@ pub(crate) enum Kind {
     /// Edifier earbuds, recognised by Edifier's serial service alone; the families matched before
     /// it in [`Kind::of`] still win. The model is not known.
     Edifier,
+    /// A vivo model a public project tried, recognised by the control service and its exact name.
+    Vivo(&'static VivoModel, Tested),
+    /// Another vivo or iQOO device, sent nothing: the model its name says, if any. Asked for only
+    /// after Fast Pair (`not_recognised_or_gfps`).
+    VivoListed(Option<&'static VivoModel>),
 }
 
 impl Kind {
@@ -168,6 +175,12 @@ impl Kind {
         if is_edifier(&facts) {
             return Self::Edifier;
         }
+        // A tried vivo model wins over the Sony table and Fast Pair; any other is only named.
+        match match_vivo(&facts) {
+            Some(VivoMatch::Model(model, tested)) => return Self::Vivo(model, tested),
+            Some(VivoMatch::NeedsName) => return Self::NeedsModalias,
+            Some(VivoMatch::NothingSent(_)) | None => {}
+        }
         match match_device(&facts) {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
@@ -215,6 +228,8 @@ impl Kind {
             Self::Sennheiser => "sennheiser",
             Self::Airpods(_) => "airpods",
             Self::Edifier => "edifier",
+            Self::Vivo(..) => "vivo",
+            Self::VivoListed(_) => "vivo, by name only",
         }
     }
 
@@ -239,6 +254,8 @@ impl Kind {
             Self::Bose(model) => Some(model.name),
             Self::Cambridge => Some(MODEL),
             Self::Airpods(model) => Some(model.name),
+            Self::Vivo(model, _) => Some(model.name),
+            Self::VivoListed(model) => model.map(|m| m.name),
         }
     }
 
@@ -251,6 +268,7 @@ impl Kind {
             | Self::NeedsModalias
             | Self::GalaxyBudsOn => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
+            Self::VivoListed(_) => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -262,6 +280,7 @@ impl Kind {
             Self::Sennheiser => SessionKind::Sennheiser,
             Self::Airpods(model) => SessionKind::Airpods { model },
             Self::Edifier => SessionKind::Edifier,
+            Self::Vivo(model, tested) => SessionKind::Vivo { model, tested },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
@@ -280,7 +299,10 @@ impl Kind {
         match match_gfps(&facts) {
             Some(service) => Self::Gfps(service),
             None if buds_on::is_buds_on(&facts) => Self::GalaxyBudsOn,
-            None => Self::NotRecognised,
+            None => match match_vivo(&facts) {
+                Some(VivoMatch::NothingSent(model)) => Self::VivoListed(model),
+                Some(VivoMatch::Model(..) | VivoMatch::NeedsName) | None => Self::NotRecognised,
+            },
         }
     }
 
@@ -291,7 +313,8 @@ impl Kind {
             Self::NotRecognised
             | Self::NotIdentifiedYet
             | Self::NeedsModalias
-            | Self::GalaxyBudsOn => {}
+            | Self::GalaxyBudsOn
+            | Self::VivoListed(_) => {}
             Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
@@ -309,6 +332,9 @@ impl Kind {
             Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
             Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
             Self::Edifier => edifier_unreadable(s, &ReadError::NotConnected),
+            Self::Vivo(model, tested) => {
+                vivo_unreadable(s, model, &tested, &ReadError::NotConnected);
+            }
         }
     }
 
@@ -334,17 +360,23 @@ impl Kind {
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
                 s.listening_modes = listening_modes_of(&model.caps);
+                if model.caps.read_only {
+                    s.settings = SettingsSupport::ReadingsOnly;
+                }
                 s
             }
-            // The brand and parts only: dc-api reads and writes a v2 device (the CLI confirms it),
-            // but the approved mock has no v2 screens or mode list, so a front end draws its
-            // readings and no control.
+            // The brand and parts only: the listening modes come from the device's own function
+            // list, which the session reads (`sony_v1::reads`).
             Self::SonyV2 { model, .. } => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
-                s.settings = SettingsSupport::CliOnly;
+                s.settings = if model.caps.read_only {
+                    SettingsSupport::ReadingsOnly
+                } else {
+                    SettingsSupport::CliOnly
+                };
                 s
             }
             Self::Nothing { by_name, .. } => {
@@ -367,6 +399,18 @@ impl Kind {
             Self::Sennheiser => sennheiser_listed(id, name),
             Self::Airpods(model) => airpods_listed(id, name, model),
             Self::Edifier => edifier_listed(id, name),
+            Self::Vivo(model, tested) => {
+                let mut s = vivo_named(id, name, Some(model));
+                vivo_unreadable(&mut s, model, &tested, &ReadError::NotConnected);
+                s
+            }
+            Self::VivoListed(model) => {
+                let mut s = vivo_named(id, name, model);
+                vivo_unsupported(&mut s, model, crate::vivo::nothing_sent(model));
+                // Without a session nothing else follows the link.
+                s.link = link;
+                s
+            }
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -382,7 +426,7 @@ impl Kind {
                 s
             }
             // The brand, model and parts; the supervisor takes the link from here once the device
-            // is connected. The CLI reads and writes it; the approved mock has no Pixel screens.
+            // is connected. The CLI and the app read and write it (G134).
             Self::Pixel(model) => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
@@ -540,6 +584,15 @@ fn buds_on_listed(id: DeviceId, name: Option<String>, link: LinkState) -> Device
         settings: SettingsSupport::NotSupported,
         ..DeviceSnapshot::not_connected(id, name, Some(buds_on::NAME), Some(DeviceClass::Earbuds))
     }
+}
+
+/// A vivo or iQOO device with its model, class and brand, or the family label for a name that is no
+/// model's.
+fn vivo_named(id: DeviceId, name: Option<String>, model: Option<&VivoModel>) -> DeviceSnapshot {
+    let label = model.map_or(crate::vivo::FAMILY_LABEL, |m| m.name);
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(label), crate::vivo::class(model));
+    s.brand = Some(crate::vivo::brand_of(model));
+    s
 }
 
 /// The snapshot of a device no brand module and no Fast Pair service claims: only its link.

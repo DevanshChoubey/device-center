@@ -9,6 +9,8 @@ use super::*;
 use crate::nothing::frame::{Decoder, encode};
 use crate::nothing::models::{NoiseMode, model_by_id};
 
+mod headphone_a;
+
 fn bytes(text: &str) -> Vec<u8> {
     text.split_whitespace()
         .map(|b| u8::from_str_radix(b, 16).expect("hex byte"))

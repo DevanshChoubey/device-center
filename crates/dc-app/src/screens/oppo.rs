@@ -3,7 +3,13 @@
 //!
 //! The page draws the view model of [`crate::view::oppo`] and returns one [`Intent::Write`] built
 //! from it. A click never moves a control: the page shows what the earbuds last confirmed (rule
-//! A5). The hero, the link banner, More and Forget are drawn by `screens::headphones` around this.
+//! A5). The groups under the approved ones, the Touch Controls page and find my earbuds are in
+//! [`extras`], [`touch`] and [`find`] (gap G142). The hero, the link banner, More and Forget are drawn by
+//! `screens::headphones` around this.
+
+pub mod extras;
+pub mod find;
+pub mod touch;
 
 use dc_api::{DeviceSnapshot, Setting};
 use egui::{Color32, Frame, Margin, Ui};
@@ -16,6 +22,7 @@ use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
+use crate::view::oppo::extras::groups;
 use crate::view::oppo::{
     BASS_RANGE, BASS_ROW, BassRow, CONTROLS_GROUP, Control, EQ_ROW, EqChips, Groups, LEVEL_ROW,
     Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage, READING_NOTE, SETTINGS_GROUP, SOUND_GROUP,
@@ -59,27 +66,31 @@ pub fn show(
     let model = page(device, &core.writes, &now)?;
     let tone = hero_tone(core.devices(), device);
     let write = ui
-        .push_id(("oppo", device.id), |ui| match &model {
-            OppoPage::Reading(skeleton) => {
-                reading(ui, skeleton, svgs, pal);
-                None
-            }
-            OppoPage::Lines { rows, note } => {
-                // A model with no data has no row (G125).
-                if !rows.is_empty() {
-                    group_title(ui, SETTINGS_GROUP, pal);
-                    group(ui, pal, |ui| {
-                        for (title, line) in rows {
-                            row(ui, svgs, &spec(title, Some(line.as_str()), Some(DASH)), pal);
-                        }
-                    });
+        .push_id(("oppo", device.id), |ui| {
+            let write = match &model {
+                OppoPage::Reading(skeleton) => {
+                    reading(ui, skeleton, svgs, pal);
+                    None
                 }
-                if let Some(note) = note {
-                    footnote_of(ui, note, pal);
+                OppoPage::Lines { rows, note } => {
+                    // A model with no data has no row (G125).
+                    if !rows.is_empty() {
+                        group_title(ui, SETTINGS_GROUP, pal);
+                        group(ui, pal, |ui| {
+                            for (title, line) in rows {
+                                row(ui, svgs, &spec(title, Some(line.as_str()), Some(DASH)), pal);
+                            }
+                        });
+                    }
+                    if let Some(note) = note {
+                        footnote_of(ui, note, pal);
+                    }
+                    None
                 }
-                None
-            }
-            OppoPage::Groups(groups) => groups_of(ui, device, groups, tone, svgs, pal),
+                OppoPage::Groups(groups) => groups_of(ui, device, groups, tone, svgs, pal),
+            };
+            let more = extras::groups_of(ui, &groups(device, &core.writes, &now), tone, svgs, pal);
+            write.or(more)
         })
         .inner;
     write.map(|w| Intent::Write(device.id, w))

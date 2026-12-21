@@ -166,6 +166,9 @@ fn field_names_match_mock() {
         (Field::Touch, "touch and hold"),
         (Field::Cycle, "noise control cycle"),
         (Field::Custom, "custom ambient sound"),
+        // provenance: derived-doc: design/mock/index.html `gxLatency` ("to confirm low latency"),
+        // G128, approved 2026-12-21.
+        (Field::LowLatency, "low latency"),
     ];
     assert_eq!(expected.len(), FIELDS.len());
     for (field, name) in expected {
@@ -174,12 +177,26 @@ fn field_names_match_mock() {
     }
 }
 
-// Low latency has no approved mock, so it is a field the settings map to and not one a page lists.
+// Low latency is a field of the Sound page since its mock was approved (G128, 2026-12-21), so a
+// write of it that waits turns every control off.
 #[test]
-fn low_latency_is_not_a_field_of_the_mock() {
+fn low_latency_is_a_field_and_its_waiting_write_locks_the_page() {
     let field = field_of(&GalaxySetting::LowLatency(true));
     assert_eq!(field, Field::LowLatency);
-    assert!(!FIELDS.contains(&field));
+    assert!(FIELDS.contains(&field));
+    let mut s = base();
+    let g = s.galaxy.as_mut().expect("galaxy");
+    g.low_latency = Reading::Value {
+        value: WriteState::Pending {
+            requested: true,
+            last_confirmed: false,
+            since: Timestamp::from_millis(0),
+        },
+        freshness: live(),
+    };
+    let g = s.galaxy.clone().expect("galaxy");
+    assert!(!can_change(&s, &g.eq, &Writes::new()));
+    assert!(!can_change(&s, &g.noise_control, &Writes::new()));
 }
 
 #[test]
@@ -228,6 +245,7 @@ fn every_setting_belongs_to_its_field() {
             }),
             Field::Custom,
         ),
+        (GalaxySetting::LowLatency(true), Field::LowLatency),
     ];
     assert_eq!(cases.len(), FIELDS.len());
     for (setting, field) in cases {
@@ -471,6 +489,7 @@ fn every_control_locked_while_a_write_waits() {
                 can_change(s, &g.one_earbud, &writes),
                 can_change(s, &g.outside_double_tap, &writes),
                 can_change(s, &g.ambient_custom, &writes),
+                can_change(s, &g.low_latency, &writes),
             ];
             assert_eq!(got.len(), FIELDS.len());
             assert!(got.iter().all(|c| *c == $want), "{got:?}");
@@ -548,8 +567,8 @@ fn cells_name_their_reason() {
 #[test]
 fn an_unsupported_reason_is_shown_verbatim_never_as_not_on_this_model() {
     for reason in [
-        "the advanced touch lock on Galaxy Buds Pro is not ported yet",
-        "this model's status layout is not ported yet",
+        "the advanced touch lock on Galaxy Buds Pro is not supported yet",
+        "this model's status layout is not supported yet",
     ] {
         let r: Reading<WriteState<u8>> = Reading::Unsupported {
             reason: reason.to_owned(),

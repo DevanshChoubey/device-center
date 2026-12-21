@@ -371,7 +371,7 @@ async fn a_state_of_another_length_keeps_the_reasons() {
     let s = h
         .until("the state", |s| unsupported(&s.firmware).is_some())
         .await;
-    let layout = "this firmware's status layout is not ported (150 bytes, expected 143)";
+    let layout = "this firmware's status layout is not supported yet (150 bytes, expected 143)";
     assert_eq!(unsupported(&s.firmware), Some(layout));
     assert_eq!(
         part_battery(&s, Part::Left).and_then(unsupported),
@@ -687,7 +687,7 @@ fn a_state_without_a_firmware_version_says_where_it_is() {
     assert_eq!(s.firmware, before);
     assert_eq!(
         part_battery(&s, Part::Right).and_then(unsupported),
-        Some("this firmware's status layout is not ported (40 bytes, expected 36)")
+        Some("this firmware's status layout is not supported yet (40 bytes, expected 36)")
     );
 }
 
