@@ -389,8 +389,15 @@ fn a_shown_address_is_never_in_debug_output_or_the_log() {
         .with_max_level(tracing::Level::TRACE)
         .with_writer(move || sink.clone())
         .finish();
+    // Whether a log line is on is decided once for the process, by the thread that reaches it first.
+    // While `tracing` knows a single subscriber it asks that thread's own, and the threads of the
+    // other tests in this process have none, so they would turn the line off for this thread too.
+    // With a second one alive it asks all it knows, whatever the thread.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let _guard = tracing::subscriber::set_default(subscriber);
     tracing::info!(target: "dc_app_test", "capture on");
+    // Lines another thread was deciding on just before are decided again.
+    tracing::callsite::rebuild_interest_cache();
     let (mut rig, _remote) = on_page(ThemeMode::Dark);
     let id = rig.device().id;
     rig.click(devices::SHOW_NAME);
