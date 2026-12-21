@@ -304,30 +304,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 "protocol gfps takes no model header".to_owned(),
             ));
         }
-        Some(model) => {
-            if let Some(uuids) = uuids_alone(model) {
-                (uuids, None)
-            } else if model == PIXEL_MODEL {
-                (vec![GOOGLE_MAESTRO_UUID], None)
-            } else if NOTHING_MODELS
-                .iter()
-                .chain(&EXTRA_MODELS)
-                .any(|m| m.name == model)
-            {
-                (vec![NOTHING_UUID], None)
-            } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
-                (vec![SPP_UUID, m.vendor_uuid()], None)
-            } else if let Some((uuids, modalias)) = by_product_id(model) {
-                (uuids, Some(modalias))
-            } else {
-                let prefix = SONY_MODELS
-                    .iter()
-                    .find(|m| m.name == model)
-                    .and_then(|m| m.modalias_prefix)
-                    .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
-                (vec![service], Some(format!("bluetooth:{prefix}")))
-            }
-        }
+        Some(model) => services_of(model, service)?,
         None => (Vec::new(), None),
     };
     if let Some(m) = fixture.header_value("modalias") {
@@ -363,6 +340,35 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         timer: OnceLock::new(),
         probe: None,
     })
+}
+
+/// The services and modalias a fixture's model is recognised by; `service` is the one of a Sony.
+fn services_of(
+    model: &str,
+    service: Uuid128,
+) -> Result<(Vec<Uuid128>, Option<String>), ReplayError> {
+    if let Some(uuids) = uuids_alone(model) {
+        Ok((uuids, None))
+    } else if model == PIXEL_MODEL {
+        Ok((vec![GOOGLE_MAESTRO_UUID], None))
+    } else if NOTHING_MODELS
+        .iter()
+        .chain(&EXTRA_MODELS)
+        .any(|m| m.name == model)
+    {
+        Ok((vec![NOTHING_UUID], None))
+    } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
+        Ok((vec![SPP_UUID, m.vendor_uuid()], None))
+    } else if let Some((uuids, modalias)) = by_product_id(model) {
+        Ok((uuids, Some(modalias)))
+    } else {
+        let prefix = SONY_MODELS
+            .iter()
+            .find(|m| m.name == model)
+            .and_then(|m| m.modalias_prefix)
+            .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
+        Ok((vec![service], Some(format!("bluetooth:{prefix}"))))
+    }
 }
 
 /// The services and modalias of a model recognised by the product id in its modalias.
