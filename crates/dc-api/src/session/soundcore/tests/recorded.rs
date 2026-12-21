@@ -17,6 +17,9 @@ const A40_TAPS_ON: &str =
 const A40: &str = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt");
 const P30I: &str =
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.64.txt");
+/// A P30i with the firmware that the vendor's app changes the low battery prompt on.
+const P30I_01_65: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.65.txt");
 const Q20I: &str =
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
 
@@ -276,6 +279,87 @@ async fn a_p30i_takes_noise_control_and_touch_controls() {
     }
 }
 
+// observed, second hand: dc-protocol captures/a3959_01.65.txt: 01 87 with 01 and 00, 10 82 with 00 and 01, and 01 86 with 00 03 for "off",
+// byte for byte, each from the state in the same file (gaming mode off, the prompt on, 30 minutes). derived-upstream: the bytes that
+// confirm them, 78, 77 and 75 (OpenSCQ30 a3959/packets/inbound/state_update.rs:69-90, b9d2bab). The states after are ours: the recording has none.
+#[tokio::test(start_paused = true)]
+async fn a_p30i_takes_gaming_mode_the_prompt_and_power_off_off() {
+    let p30i = row([0x39, 0x59]);
+    let state = body_of(P30I_01_65);
+    assert_eq!(state[75..79], [1, 2, 1, 0]);
+    let gaming = SoundcoreSetting::Flag(Flag::GamingMode, true);
+    let prompt = SoundcoreSetting::Flag(Flag::LowBatteryPrompt, false);
+    let off = SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off);
+    for (setting, command, body, after) in [
+        (gaming, "01 87", "01", (78, "01")),
+        (prompt, "10 82", "00", (77, "00")),
+        (off, "01 86", "00 03", (75, "00 03")),
+        // our rule: the switch alone says "off", whatever index comes back with it
+        (off, "01 86", "00 03", (75, "00 02")),
+    ] {
+        written(p30i, P30I_01_65, setting, &to_device(command, body), after).await;
+    }
+    // the older firmware has gaming mode too
+    let set = to_device("01 87", "01");
+    written(p30i, P30I, gaming, &set, (78, "01")).await;
+}
+
+// derived-upstream: OpenSCQ30 a3959/packets/inbound/state_update.rs:125-126 (gaming mode from 01.60 on, on the lower of the two versions) and
+// its test `has_no_gaming_mode_on_old_firmware` (01.59), b9d2bab. observed, second hand: captures/a3959_01.65.txt, the one firmware on which
+// a recording changes the low battery prompt. Our rule A1: the reading and the refusal give the same reason, and an earbud that is
+// away does not count.
+#[tokio::test(start_paused = true)]
+async fn a_p30i_setting_needs_a_firmware_that_has_it() {
+    let p30i = row([0x39, 0x59]);
+    let needs_160 = "gaming mode on this model needs firmware 01.60 or newer";
+    let not_known = "it is not known which firmware of this model has this setting";
+    // the link bytes of this state: the left earbud reports, and the right one is there (01) or not (00)
+    for (left, right, connected, gaming, prompt) in [
+        ("01.65", "01.65", 1, true, true),
+        ("01.64", "01.64", 1, true, false),
+        ("01.60", "01.60", 1, true, false),
+        ("01.59", "01.59", 1, false, false),
+        ("01.65", "01.59", 1, false, false),
+        ("01.66", "01.66", 1, true, false),
+        ("01.65", "xx.yy", 1, false, false),
+        ("01.65", "xx.yy", 0, true, true),
+        ("xx.yy", "01.65", 0, false, false),
+    ] {
+        let mut body = body_of(P30I_01_65);
+        assert_eq!(body[..2], [0, 1]);
+        body[1] = connected;
+        body[6..11].copy_from_slice(left.as_bytes());
+        body[11..16].copy_from_slice(right.as_bytes());
+        let text = format!(
+            "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n",
+            frame_hex(0x0101, body)
+        );
+        let mut h = start_model(p30i, &text, None).await;
+        let s = h.until("the state", |s| s.firmware.value().is_some()).await;
+        for (flag, has, reason) in [
+            (Flag::GamingMode, gaming, needs_160),
+            (Flag::LowBatteryPrompt, prompt, not_known),
+        ] {
+            let label = format!("{left} {right} {connected} {flag:?}");
+            let flags = &s.soundcore.as_ref().unwrap().flags;
+            let shown = &flags.iter().find(|f| f.flag == flag).unwrap().reading;
+            assert_eq!(shown.value().is_some(), has, "{label}");
+            if has {
+                continue;
+            }
+            let expected = Reading::Unsupported {
+                reason: reason.to_owned(),
+            };
+            assert_eq!(*shown, expected, "{label}");
+            let setting = SoundcoreSetting::Flag(flag, true);
+            let answer = h.set(Setting::Soundcore(setting)).await;
+            let refused = Err(ApiError::NotSupported { reason });
+            assert_eq!(answer.await.unwrap(), refused, "{label}");
+        }
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
 // Rule H2, per field: for the Space A40 only OpenSCQ30 has these (PairFree's PROTOCOL.md section 6 takes them from it), and for the
 // Q20i only PairFree has wind noise (section 12; OpenSCQ30's a3004 has no such field), 46e760b and b9d2bab. The recordings change the
 // mode alone. The reading stays, and a value the device already has is refused as well.
@@ -371,9 +455,6 @@ async fn what_the_recordings_do_not_have_is_refused() {
     let hearing_test = "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
                         their equalizer: that could damage a hearing profile";
     let disputed = "sources disagree on this preset's curve, so this app does not set it";
-    let never = SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off);
-    let no_off = "sources disagree on how automatic power off is turned off on this model, so this \
-                  app only sets a time";
     for (code, capture, setting, reason) in [
         ([0x39, 0x36], A40, half_hour, NO_COMMAND),
         ([0x39, 0x36], A40, pop, hearing_test),
@@ -401,7 +482,6 @@ async fn what_the_recordings_do_not_have_is_refused() {
             SoundcoreSetting::EqPreset(EqPreset::Rock),
             disputed,
         ),
-        ([0x39, 0x59], P30I, never, no_off),
         ([0x39, 0x59], P30I, hour, not_recorded),
         (
             [0x39, 0x36],
@@ -485,7 +565,7 @@ async fn prompt_answers(
 }
 
 // our rule A1: a reading and the refusal of a change to it give the same reason. observed, second hand: the state of a P30i
-// (a3959_01.64.txt); no source says which of its firmware has the setting. derived-upstream: `STATE`, with a version (bytes 6 and 11, the
+// (a3959_01.64.txt); a recording changes the setting on 01.65, and no source says which other firmware has it. derived-upstream: `STATE`, with a version (bytes 6 and 11, the
 // model's layout) below 03.81, the first one that has the setting on a Liberty 4 NC (docs/soundcore-id-audit.md, "Off").
 #[tokio::test(start_paused = true)]
 async fn the_low_battery_prompt_is_refused_for_the_reason_it_is_not_shown() {

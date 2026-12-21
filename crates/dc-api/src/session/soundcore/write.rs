@@ -206,8 +206,8 @@ fn on_model(
     })
 }
 
-/// The reading of an on/off setting. Without one the model lacks it, or its row says why this app does not read it. A low battery
-/// prompt that is not shown for its firmware is refused with the reason that its reading gives.
+/// The reading of an on/off setting. Without one the model lacks it, or its row says why this app does not read it. A setting
+/// that is not shown for its firmware is refused with the reason that its reading gives.
 fn flag_reading<'a>(
     r: &'a SoundcoreReadings,
     model: &SoundcoreModel,
@@ -225,6 +225,7 @@ fn flag_reading<'a>(
     if let Reading::Unsupported { reason: shown } = &slot.reading
         && let Some(reason) = [PROMPT_FIRMWARE_UNKNOWN, NO_PROMPT]
             .into_iter()
+            .chain(model.flag_firmware(flag).map(|needs| needs.outside))
             .find(|known| known == shown)
     {
         return Err(ApiError::NotSupported { reason });

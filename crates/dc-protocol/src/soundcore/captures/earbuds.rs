@@ -163,7 +163,8 @@ fn the_p30i_state() {
         [
             (Flag::TouchTone, 1),
             (Flag::SurroundSound, 0),
-            (Flag::LowBatteryPrompt, 1)
+            (Flag::LowBatteryPrompt, 1),
+            (Flag::GamingMode, 0)
         ]
     );
     assert_eq!(s.dual_enabled, Some(1));

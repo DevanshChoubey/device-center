@@ -21,7 +21,7 @@ use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
     State, VolumeLimit,
 };
-use dc_protocol::soundcore::models::{Body, Feature, Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{Body, Feature, FirmwareRange, Flag, SoundcoreModel};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
@@ -154,19 +154,42 @@ fn no_low_battery_prompt(state: &State, model: &SoundcoreModel) -> Option<&'stat
         .into_iter()
         .filter_map(|v| v.as_deref().ok())
         .peekable();
-    let present = versions.peek().is_some()
-        && versions.all(|text| {
-            text.split_once('.')
-                .and_then(|(major, minor)| {
-                    Some((major.parse::<u8>().ok()?, minor.parse::<u8>().ok()?))
-                })
-                .is_some_and(|v| {
-                    ranges
-                        .iter()
-                        .any(|(first, last)| (*first..=*last).contains(&v))
-                })
-        });
+    let present = versions.peek().is_some() && versions.all(|text| in_ranges(text, ranges));
     (!present).then_some(NO_PROMPT)
+}
+
+/// Whether the version `text` is in one of `ranges`. A version that is not two numbers is in none.
+fn in_ranges(text: &str, ranges: &[FirmwareRange]) -> bool {
+    text.split_once('.')
+        .and_then(|(major, minor)| Some((major.parse::<u8>().ok()?, minor.parse::<u8>().ok()?)))
+        .is_some_and(|v| {
+            ranges
+                .iter()
+                .any(|(first, last)| (*first..=*last).contains(&v))
+        })
+}
+
+/// Why `flag` is not shown on the firmware of this state, if it is not. For a setting with its own firmware
+/// (`SoundcoreModel::flag_firmware`) every earbud that is there must report one that has it: an earbud that is away sends
+/// bytes that are no version of its own.
+fn flag_gap(state: &State, model: &SoundcoreModel, flag: Flag) -> Option<&'static str> {
+    let Some(needs) = model.flag_firmware(flag) else {
+        return (flag == Flag::LowBatteryPrompt)
+            .then(|| no_low_battery_prompt(state, model))
+            .flatten();
+    };
+    let (left, right) = state.earbuds();
+    let mut there = [(left, &state.firmware_left), (right, &state.firmware_right)]
+        .into_iter()
+        .filter(|(presence, _)| *presence == EarbudPresence::Present)
+        .peekable();
+    let has = there.peek().is_some()
+        && there.all(|(_, version)| {
+            version
+                .as_deref()
+                .is_ok_and(|text| in_ranges(text, needs.ranges))
+        });
+    (!has).then_some(needs.outside)
 }
 
 /// Applies a sound modes field, from the state or from a `06 01` push. A field the model's format does
@@ -219,12 +242,11 @@ fn apply_flags(
     state: &State,
     freshness: Freshness,
 ) {
-    let no_prompt = no_low_battery_prompt(state, model);
     for &(flag, raw) in &state.flags {
         if let Some(slot) = readings.flags.iter_mut().find(|r| r.flag == flag) {
-            match no_prompt {
-                Some(reason) if flag == Flag::LowBatteryPrompt => slot.reading = gap_of(reason),
-                Some(_) | None => setting_bool(&mut slot.reading, raw, "setting", freshness),
+            match flag_gap(state, model, flag) {
+                Some(reason) => slot.reading = gap_of(reason),
+                None => setting_bool(&mut slot.reading, raw, "setting", freshness),
             }
         }
     }

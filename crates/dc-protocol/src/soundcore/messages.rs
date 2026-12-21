@@ -525,7 +525,7 @@ impl Request {
             }
             Request::SetAutoPowerOff(setting) => {
                 let body = match setting {
-                    SoundcoreAutoPowerOff::Off => vec![0, 0],
+                    SoundcoreAutoPowerOff::Off => vec![0, model.power_off_index_of_off()],
                     SoundcoreAutoPowerOff::Minutes(minutes) => {
                         let index = model
                             .auto_power_off_minutes
