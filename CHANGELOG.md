@@ -10,7 +10,8 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 ### Added
 
 - Settings pages in the app for Sony protocol v2 models (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel
-  Buds, AirPods and Beats, Bose, Sennheiser, Edifier, the Melomania A100 and Fast Pair devices. They were in `dcx` only.
+  Buds, AirPods and Beats, Bose, Sennheiser, Xiaomi and Redmi, Edifier, the Melomania A100 and Fast Pair devices.
+  They were in `dcx` only.
 - OnePlus, OPPO and realme pages: hearing profile, touch controls, find my earbuds, custom presets and connected devices.
 - Galaxy Buds: adaptive noise control (Buds3 Pro, Buds4, Buds4 Pro), equalizer presets (Buds2, Buds2 Pro, Buds3 Pro,
   Buds4, Buds4 Pro), low latency (seven models) and the noise cancelling level of the Buds4 Pro.
@@ -21,11 +22,12 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Nothing and CMF: gestures (Headphone (1), CMF Buds Pro 2), custom equalizer (Ear (2), CMF Buds Pro 2), names of the
   paired devices, and equalizer presets and low latency of the Headphone (1) and CMF Headphone Pro.
 - Pixel Buds Pro, Pro 2 and 2a are named, and `dcx` shows eleven more settings and changes them on the Pro and Pro 2.
+- Sony WH-1000XM4C: recognised as its own model; `dcx` shows its settings and nothing changes them.
 - vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5 and TWS 5 Hi-Fi: battery and settings, in the app and `dcx`. 38 other vivo
   and iQOO models are named only.
 - Sennheiser: more settings on the Momentum 4, and settings on the Momentum 5, HDB 630, Accentum,
   Accentum Plus and Momentum True Wireless 4.
-- Xiaomi and Redmi, in `dcx` only: seven more models take changes (noise control, equalizer preset or tap gestures).
+- Xiaomi and Redmi: seven more models take changes (noise control, equalizer preset or tap gestures).
 - AirPods and Beats: where the earbuds are, and noise control on the Powerbeats Pro 2.
 - OnePlus Nord Buds 3 Pro: the equalizer presets.
 - Recognised now, with little or nothing to change: Beats 360, CMF Clip Pro, Nothing Headphone (1) Pro, Momentum Sport,
@@ -65,7 +67,8 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 ### Known limits
 
-- Sony WF-C700N on firmware 2.0.5 confirm noise control changes they do not make; 2.0.7 is said to fix it.
+- Sony WF-C700N on firmware 2.0.5 confirm noise control changes they do not make, so noise control is only shown
+  there. A public project says 2.0.7 fixes it.
 - AirPods 4th Gen with ANC often do not report a mode change, which then shows as "not confirmed".
 - Soundcore Space A40 on firmware 04.20 to 05.32: a low case battery level is not shown.
 - macOS: a Bose may not be recognised.
