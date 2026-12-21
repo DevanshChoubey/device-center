@@ -19,7 +19,7 @@
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
 use dc_protocol::pixel::messages::{
-    AncState, ChargeState, EqBands, EqPreset, GestureLoop, MessageError, NoiseMode, PartBattery,
+    AncState, ChargeState, EqBands, GestureLoop, MessageError, NoiseMode, PartBattery,
     RuntimeBattery, SettingId, SettingValue, SettingsChange,
 };
 use dc_protocol::pixel::models::PixelModel;
@@ -27,7 +27,7 @@ use dc_protocol::pixel::rpc::Status;
 
 use super::write::Expected;
 use crate::DeviceSnapshot;
-use crate::pixel::{PixelEqPreset, PixelReadings};
+use crate::pixel::{PixelEqPreset, PixelReadings, preset_of};
 use crate::pixel_snapshot::{Visit, visit_pixel};
 use crate::session::reading::{time_out, update};
 
@@ -306,17 +306,6 @@ fn modes(
     }
 }
 
-fn static_preset(preset: EqPreset) -> PixelEqPreset {
-    match preset {
-        EqPreset::Default => PixelEqPreset::Default,
-        EqPreset::BassBoost => PixelEqPreset::BassBoost,
-        EqPreset::BassReducer => PixelEqPreset::BassReducer,
-        EqPreset::Balanced => PixelEqPreset::Balanced,
-        EqPreset::VocalBoost => PixelEqPreset::VocalBoost,
-        EqPreset::Clarity => PixelEqPreset::Clarity,
-    }
-}
-
 /// The preset of the bands the buds have confirmed: a static preset first, then Last Saved
 /// (`googleBudsDevice.js:392-401`). With no static match and a last saved EQ the buds have not
 /// reported (not read yet, no reply), whether it is Last Saved is not known, so the preset says
@@ -334,18 +323,9 @@ fn preset(
         }
         Reading::Error(error) => return Reading::Error(error.clone()),
     };
-    let bands = *state.shown();
-    let named = |preset| Reading::Value {
-        value: preset,
-        freshness,
-    };
-    if let Some(preset) = EqPreset::of(bands) {
-        return named(static_preset(preset));
-    }
-    match last_saved {
-        Reading::Value { value, .. } if *value == bands => named(PixelEqPreset::LastSaved),
-        Reading::Value { .. } | Reading::Unsupported { .. } => named(PixelEqPreset::Custom),
-        Reading::Error(error) => Reading::Error(error.clone()),
+    match preset_of(*state.shown(), last_saved) {
+        Ok(value) => Reading::Value { value, freshness },
+        Err(error) => Reading::Error(error),
     }
 }
 

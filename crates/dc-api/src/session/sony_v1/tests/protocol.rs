@@ -106,15 +106,10 @@ fn v1_rows_2(rows: &mut Rows) {
         Some(Failed::Setting(Want::SpeakToChatConfig)),
     );
     both(rows, C1, [0xfb, 0xfd], &[0x04], None);
-    both(
-        rows,
-        C1,
-        [0xe7, 0xe9],
-        &[0x01],
-        Some(Failed::Setting(Want::Dsee)),
-    );
-    // Not upstream: the session accepts DSEE parameter type 02 as well, a recorded local
-    // ruling pending a hardware capture.
+    both(rows, C1, [0xe7, 0xe9], &[0x01], None);
+    // provenance: observed, WH-1000XM3 firmware 4.5.2, mos9527 tests/ (6d6296a): DSEE is type 02;
+    // 01 is the connection mode, and voice detail 02 is the language.
+    both(rows, C2, [0x47, 0x49], &[0x01, 0x02], None);
     both(
         rows,
         C1,
@@ -126,7 +121,7 @@ fn v1_rows_2(rows: &mut Rows) {
         rows,
         C2,
         [0x47, 0x49],
-        &[0x03],
+        &[0x01, 0x01],
         Some(Failed::Setting(Want::VoiceNotifications)),
     );
 }

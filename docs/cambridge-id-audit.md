@@ -59,6 +59,10 @@ send updates nobody asked for.
 
 ## Open
 
+- **Current noise control mode.** `000D` is no longer BudsLink's word alone. In a user's log of a real A100 on firmware
+  1.2.2 (BudsLink pull request 117, read 2026-12-21) `000D` with no payload is answered `010D 00`. That is one capture of
+  one mode, after BudsLink's greeting and subscriptions, so it is not sent yet.
+
 - **Greeting.** BudsLink first greets the earbuds and subscribes to their reports. The second source sends a greeting
   (`FF 01 00 00 00 0A 03 00`) only if an answer does not come within a second, and found that noise control works without
   it. The app never sends it. If some firmware needs it, mono shows "no reply" and noise control "not confirmed".

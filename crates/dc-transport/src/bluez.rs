@@ -55,7 +55,7 @@ use crate::{
     BoxFuture, BtAddr, Link, LinkProfile, PairedDevice, Transport, TransportError, TransportEvent,
     bluez_gatt, bluez_pair, bluez_scan,
 };
-use link::{connect_and_accept, connect_packets, supervise, supervise_packets};
+use link::{connect_and_accept, supervise, supervise_packets};
 use profiles::{Profiles, Registration};
 
 /// Overall limit for `open`: register, connect and accept.
@@ -276,6 +276,8 @@ pub struct BluezTransport {
     pair_slot: std::sync::Arc<bluez_pair::PairSlot>,
     /// The profiles registered for open links; shared by clones.
     profiles: Arc<Profiles>,
+    /// The devices an L2CAP connect is pending to; shared by clones.
+    connecting: l2cap::Pending,
 }
 
 impl std::fmt::Debug for BluezTransport {
@@ -300,6 +302,7 @@ impl BluezTransport {
             runtime: Handle::current(),
             pair_slot: std::sync::Arc::default(),
             profiles: Arc::default(),
+            connecting: l2cap::Pending::default(),
         })
     }
 
@@ -329,8 +332,7 @@ impl BluezTransport {
     /// Opens an L2CAP channel to `psm` on a device that is paired and connected, so the connect
     /// never pages a device that is away. The device's audio may connect first (`audio`).
     async fn open_l2cap(&self, address: Address, psm: u16) -> Result<Link, TransportError> {
-        let limit = |work| timeout_at(open_deadline(), work);
-        let device = limit(self.connected(address))
+        let device = timeout_at(open_deadline(), self.connected(address))
             .await
             .map_err(|_| TransportError::Timeout)??;
         audio::settled(&device).await;
@@ -341,12 +343,12 @@ impl BluezTransport {
             .address()
             .await
             .map_err(|e| map_bluer_error(&e, Stage::Adapter))?;
-        let packets = connect_packets(
-            L2capAddr::new(from, AddressType::BrEdr, 0),
-            L2capAddr::new(address, AddressType::BrEdr, psm),
-            open_deadline(),
-        )
-        .await?;
+        let from = L2capAddr::new(from, AddressType::BrEdr, 0);
+        let target = L2capAddr::new(address, AddressType::BrEdr, psm);
+        let connecting = l2cap::connect(&self.runtime, &self.connecting, from, target);
+        let packets = timeout_at(open_deadline(), connecting)
+            .await
+            .map_err(|_| TransportError::Timeout)??;
         let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
         let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
         self.runtime
@@ -703,6 +705,7 @@ fn paired_from_facts(f: BluezFacts) -> PairedDevice {
 
 pub(crate) mod adapters;
 mod audio;
+mod l2cap;
 mod link;
 mod profiles;
 #[cfg(test)]

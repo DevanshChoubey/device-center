@@ -8,25 +8,23 @@ use std::time::Duration;
 
 use bluer::Device;
 use bluer::Uuid;
-use bluer::l2cap::{SeqPacket, Socket, SocketAddr};
+use bluer::l2cap::SeqPacket;
 use bluer::rfcomm::stream::{OwnedReadHalf, OwnedWriteHalf};
 use bluer::rfcomm::{ReqError, Stream};
+use futures_util::FutureExt as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::profiles::Registration;
 use super::{
     CONNECT_GRACE, ConnectState, PACKET_MAX, READ_CHUNK, Stage, map_bluer_error, no_stream_error,
 };
 use crate::TransportError;
-use crate::redact::sanitize;
 
 /// How long to wait before asking a busy BlueZ again.
 const BUSY_RETRY: Duration = Duration::from_millis(500);
-/// How often a connecting L2CAP channel is looked at.
-const CHANNEL_POLL: Duration = Duration::from_millis(20);
-/// How long the writer may take to shut the stream down at the end of a link.
+/// How long shutting the stream down may take before nobody waits for it any more.
 const CLOSE_LIMIT: Duration = Duration::from_secs(1);
 
 /// Whether BlueZ refused `ConnectProfile` because it is still connecting something else on this
@@ -204,7 +202,7 @@ async fn send_packets(packets: Arc<SeqPacket>, mut from_host: mpsc::Receiver<Vec
 }
 
 /// Host to device, until `tx` is dropped, a write fails or `stopped` resolves; then the stream is
-/// shut down.
+/// shut down (see [`bounded`]).
 async fn write_loop(
     mut writer: OwnedWriteHalf,
     mut from_host: mpsc::Receiver<Vec<u8>>,
@@ -221,65 +219,19 @@ async fn write_loop(
         () = write => {}
         _ = stopped => {}
     }
-    let _ = writer.shutdown().await;
+    bounded(move || {
+        let _ = writer.shutdown().now_or_never();
+    })
+    .await;
 }
 
-/// What the kernel says about an L2CAP channel being connected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Channel {
-    Connected,
-    Connecting,
-    Closed,
-}
-
-/// Connects an L2CAP channel between the two addresses, by `deadline`.
+/// Runs `close` on a thread of its own and waits [`CLOSE_LIMIT`] for it.
 ///
-/// bluer can report the connect done while the channel is still connecting, and the first packet
-/// then fails with "not connected" (bluez/bluer issue 163, AirPods, bluer 0.17.4, kernel 7.2;
-/// issue 167, read 2026-12-21), so the channel's own state is waited for.
-pub(super) async fn connect_packets(
-    from: SocketAddr,
-    to: SocketAddr,
-    deadline: Instant,
-) -> Result<SeqPacket, TransportError> {
-    let io_err = |e: std::io::Error| TransportError::Os(sanitize(&e.to_string()));
-    let connect = async {
-        let socket = Socket::new_seq_packet().map_err(io_err)?;
-        socket.bind(from).map_err(io_err)?;
-        let packets = socket.connect(to).await.map_err(io_err)?;
-        let open = until_connected(|| {
-            // Both read the state: the first works only once connected, the second also while
-            // connecting.
-            if packets.as_ref().conn_info().is_ok() {
-                Channel::Connected
-            } else if packets.peer_addr().is_ok() {
-                Channel::Connecting
-            } else {
-                Channel::Closed
-            }
-        });
-        if open.await {
-            Ok(packets)
-        } else {
-            Err(TransportError::Os(
-                "the device refused the channel".to_owned(),
-            ))
-        }
-    };
-    timeout_at(deadline, connect)
-        .await
-        .map_err(|_| TransportError::Timeout)?
-}
-
-/// Waits while the channel is connecting; whether it connected.
-async fn until_connected(mut state: impl FnMut() -> Channel) -> bool {
-    loop {
-        match state() {
-            Channel::Connected => return true,
-            Channel::Closed => return false,
-            Channel::Connecting => sleep(CHANNEL_POLL).await,
-        }
-    }
+/// The kernel's `shutdown` of an RFCOMM socket can block for good on a wedged link
+/// (maniacx/BudsLink issue 95, Realme Buds Air 7, BlueZ 5.72, read 2026-12-21). On a worker of
+/// the runtime it would take the device manager with it, and no timeout ends it there.
+async fn bounded(close: impl FnOnce() + Send + 'static) {
+    let _ = timeout(CLOSE_LIMIT, tokio::task::spawn_blocking(close)).await;
 }
 
 #[cfg(test)]
@@ -351,15 +303,17 @@ mod tests {
         assert_eq!(calls.get(), 1);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_channel_reported_connected_too_early_is_waited_for() {
-        // Behaviour of bluez/bluer issue 163 (see `connect_packets`): connect answered while the
-        // channel was still connecting.
-        let mut states = [Channel::Connecting, Channel::Connecting, Channel::Connected].into_iter();
-        let start = Instant::now();
-        assert!(until_connected(|| states.next().unwrap()).await);
-        assert_eq!(start.elapsed(), CHANNEL_POLL * 2);
-        let mut states = [Channel::Connecting, Channel::Closed].into_iter();
-        assert!(!until_connected(|| states.next().unwrap()).await);
+    #[tokio::test]
+    async fn a_shutdown_that_never_returns_holds_nothing_up() {
+        // Behaviour defined here (see `bounded`). Real time: a blocking thread stops the paused
+        // clock.
+        let (release, stuck) = std::sync::mpsc::channel::<()>();
+        let start = std::time::Instant::now();
+        bounded(move || {
+            let _ = stuck.recv_timeout(Duration::from_secs(20));
+        })
+        .await;
+        assert!(start.elapsed() < Duration::from_secs(10));
+        drop(release);
     }
 }

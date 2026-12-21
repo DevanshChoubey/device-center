@@ -56,6 +56,7 @@ mod events;
 pub mod frames;
 mod galaxy_gate;
 mod galaxy_snapshot;
+mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
 mod hosts;
@@ -72,6 +73,7 @@ mod scan;
 pub mod sennheiser;
 mod session;
 mod snapshot;
+pub mod sony;
 pub mod soundcore;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -113,6 +115,7 @@ pub use galaxy_gate::{
     GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
     galaxy_reports_charging,
 };
+pub use gfps_gate::gfps_can_set;
 pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;
 pub use manager::{

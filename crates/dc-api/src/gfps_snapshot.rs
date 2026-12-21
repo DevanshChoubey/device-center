@@ -27,8 +27,11 @@ const NOT_ON_FAST_PAIR: &str = "not available on Fast Pair devices";
 pub struct GfpsReadings {
     /// The noise control mode.
     pub noise_control: Reading<WriteState<AncState>>,
-    /// The modes the device accepts, in upstream's button order.
+    /// The modes the device offers, in upstream's button order.
     pub noise_modes: Reading<Vec<AncState>>,
+    /// The modes among [`GfpsReadings::noise_modes`] that the device says it accepts at this moment.
+    /// Empty, for example, while earbuds are not worn.
+    pub noise_modes_now: Reading<Vec<AncState>>,
     /// The 3-byte Fast Pair model ID.
     pub model_id: Reading<u32>,
 }
@@ -46,6 +49,7 @@ impl GfpsReadings {
         Self {
             noise_control: Reading::Error(error.clone()),
             noise_modes: Reading::Error(error.clone()),
+            noise_modes_now: Reading::Error(error.clone()),
             model_id: Reading::Error(error.clone()),
         }
     }

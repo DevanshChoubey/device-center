@@ -11,13 +11,14 @@
 
 use dc_core::{Part, PartReading, ReadError, Reading};
 use dc_protocol::model::ModelEntry;
-use dc_protocol::sony::v1::{BatteryKind, asm_type_for};
+use dc_protocol::sony::v1::{BatteryKind, ListeningMode, NcAsmSetting, asm_type_for};
 use dc_protocol::sony::v2::{self, TouchListing};
 
 use super::protocol::Protocol;
 use super::values::{Want, battery_kinds, parts_of, unsupported};
 use super::{FEATURE_EQUALIZER, Session, has_setting};
-use crate::DeviceSnapshot;
+use crate::snapshot::keep_modes;
+use crate::{DeviceSnapshot, Setting};
 
 /// An empty v2 support list (`_getCurrentState` :1370-1371 reads nothing more).
 pub(super) const NOTHING_LISTED: &str = "the device reported no supported functions";
@@ -203,8 +204,31 @@ impl Session {
             Protocol::V2 { .. } => {
                 self.protocol.learn(ids);
                 self.mark_unlisted();
+                let modes = keep_modes(self.accepted_modes());
+                self.state.send_modify(|s| s.listening_modes = modes);
             }
         }
+    }
+
+    /// The listening modes a write is accepted for on this link, in the order the front ends list
+    /// them. Asked of the write path itself, so what is offered is what would be sent: empty when
+    /// the device listed no noise control, or a type whose write is not ported.
+    fn accepted_modes(&self) -> Vec<ListeningMode> {
+        use ListeningMode::{Ambient, NoiseCancelling, Off, Wind};
+        if !self.listed() || !self.listening_on() {
+            return Vec::new();
+        }
+        [NoiseCancelling, Wind, Ambient, Off]
+            .into_iter()
+            .filter(|mode| {
+                let setting = NcAsmSetting {
+                    mode: *mode,
+                    focus_on_voice: false,
+                    ambient_level: 1,
+                };
+                self.prepare(Setting::Listening(setting)).is_ok()
+            })
+            .collect()
     }
 
     /// Marks `Unsupported` what the v2 list rules out (nothing on v1 or before the list).
