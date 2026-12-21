@@ -169,6 +169,54 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
     }
 }
 
+/// Whether the equalizer preset (0x86, one byte: 0 off, else the preset number plus one) may be sent
+/// to a model.
+///
+/// It is sent only where a source other than GalaxyBudsClient's encoder shows it: a capture, an
+/// owner's report from real earbuds, or Samsung's own app. BudsLink cannot be that source (its id,
+/// 0x56, is the RF test command). `docs/galaxy-id-audit.md`, "0x86", has every source, how
+/// independent it is, and the capture that would settle each refused model.
+///
+/// # Errors
+/// [`MessageError::Disabled`] on a model with no such source.
+// derived-doc: GalaxyBudsClient `Encoder/SetEqualizerEncoder.cs:17-36` and `SppMessageEnums.cs:164`,
+// commit 9896f5eac3bee0a45e4e29f1fceb265dce0935f7, for every model here; the second source is named
+// per model. All read 2026-12-21.
+pub(super) fn equalizer(id: GalaxyModelId) -> Result<(), MessageError> {
+    match id {
+        // Buds2, Buds4 Pro. observed: galaxy/captures/buds2_equalizer.txt, buds4_pro_equalizer.txt:
+        // all six values, each acknowledged with its number.
+        //
+        // Buds2 Pro. derived-doc: Gadgetbridge commit 84e452bd6b8dc8b313b51fcfe1f5111db4863a48
+        // (0x86, one byte, 0 to 5), whose author lists the equalizer as working on his Buds2 Pro and
+        // keeps a separate list of what he did not test.
+        //
+        // Buds3 Pro. derived-doc: two owners' reports of a real one acknowledging the write:
+        // akafrmn/omarchy-galaxy-buds-pro pull request 6 (code
+        // 16c86a0f3d667bd66cc242a5f57c75d2b1d1505a, `bin/galaxy-buds:48`, `:92`) and
+        // jcarmog/galaxybook-settings `PLAN.md` (277defa475e134eb60904e8b74f4d7c108158b3d).
+        //
+        // Buds4. derived-doc: PairFree docs/samsung/PROTOCOL.md:321-323 (commit 0ebba78), read from
+        // Samsung's own Buds4 plugin and not from GalaxyBudsClient. No capture of a Buds4 itself.
+        GalaxyModelId::Buds2
+        | GalaxyModelId::Buds2Pro
+        | GalaxyModelId::Buds3Pro
+        | GalaxyModelId::Buds4
+        | GalaxyModelId::Buds4Pro => Ok(()),
+        // The Buds Pro waits for a check on a real one (the audit's rule after the RF test
+        // incident); the first Buds use another payload; for the rest GalaxyBudsClient, or a
+        // project that may have copied it, is the only source.
+        GalaxyModelId::Buds
+        | GalaxyModelId::BudsPlus
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsPro
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::BudsCore
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Fe => Err(MessageError::Disabled { what: "equalizer" }),
+    }
+}
+
 fn refuse(disputed: bool, what: &'static str) -> Result<(), MessageError> {
     if disputed {
         Err(MessageError::NotPorted { what })

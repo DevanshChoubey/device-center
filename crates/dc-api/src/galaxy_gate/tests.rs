@@ -121,13 +121,21 @@ fn a_disputed_setting_is_refused_as_not_supported_yet() {
     );
 }
 
+// provenance: observed for the Buds2 and Buds4 Pro (dc-protocol galaxy/captures/*_equalizer.txt),
+// derived-doc for the other three (docs/galaxy-id-audit.md, "0x86"). Every other model is off, the
+// Buds Pro among them.
 #[test]
-fn the_equalizer_is_off_on_every_model() {
+fn the_equalizer_is_off_except_on_the_models_it_is_shown_to_work_on() {
     for model in &GALAXY_MODELS {
+        let expected = match model.name {
+            "Galaxy Buds2" | "Galaxy Buds2 Pro" | "Galaxy Buds3 Pro" | "Galaxy Buds4"
+            | "Galaxy Buds4 Pro" => Ok(()),
+            _ => Err(GalaxyRefusal::EqualizerOff),
+        };
         let s = snapshot_of(Some(model.name));
         assert_eq!(
             galaxy_can_set_feature(&s, GalaxyFeature::Eq),
-            Err(GalaxyRefusal::EqualizerOff),
+            expected,
             "{}",
             model.name
         );

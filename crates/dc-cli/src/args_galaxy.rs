@@ -55,9 +55,10 @@ pub(crate) enum GalaxyChange {
         /// The wait.
         timeout: TimeoutArg,
     },
-    /// Equalizer preset (turned off in this version while a safety fix is checked).
+    /// Equalizer preset (Buds2, Buds2 Pro, Buds3 Pro, Buds4 and Buds4 Pro).
     ///
-    /// The command is refused and nothing is sent.
+    /// On every other Galaxy model it is turned off in this version while a safety fix is
+    /// checked: the command is refused and nothing is sent.
     EqPreset {
         /// The preset.
         preset: GalaxyEqArg,

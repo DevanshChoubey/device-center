@@ -54,11 +54,13 @@ mod id {
     /// Noise cancelling on or off, Buds Live (`SET_NOISE_REDUCTION`, `galaxyBudsConfig.js:105`).
     pub(super) const SET_NOISE_REDUCTION: u8 = 0x98;
     pub(super) const NOISE_REDUCTION: u8 = 0x9B;
-    // There is no EQUALIZER id on purpose. BudsLink's `EQUALIZER: 0x56` is Samsung's RF test-mode
-    // command (GalaxyBudsClient `RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); sending it renamed
-    // real earbuds and dropped the link. The equalizer id is 0x86 (134) per GalaxyBudsClient
-    // `MsgIds.EQUALIZER`, commit da9da2783f865b97c560e78c5153bc0228c72674. Equalizer writes are
-    // re-enabled only after a hardware check.
+    /// The equalizer preset (`EQUALIZER = 134`, GalaxyBudsClient `SppMessageEnums.cs:164`, commit
+    /// 9896f5eac3bee0a45e4e29f1fceb265dce0935f7; `galaxy/captures/*_equalizer.txt`).
+    ///
+    /// Never BudsLink's `EQUALIZER: 0x56`: that is Samsung's RF test-mode command
+    /// (GalaxyBudsClient `RFTESTMODE = 86`), and sending it renamed real earbuds and dropped the
+    /// link. Sent only to the models [`send_gate::equalizer`](super::send_gate::equalizer) lists.
+    pub(super) const EQUALIZER: u8 = 0x86;
     pub(super) const FIRMWARE: u8 = 0x68;
 }
 
@@ -440,7 +442,8 @@ pub enum Request {
     SetAmbientLevel(u8),
     /// Set the noise-cancelling level (0x83).
     SetAncLevel(u8),
-    /// Set the equalizer. Never encoded: see [`MessageError::Disabled`].
+    /// Set the equalizer preset (0x86), only on the models it is shown to work on; on any other
+    /// it is [`MessageError::Disabled`].
     SetEq(GalaxyEq),
     /// Lock or unlock the touchpad (0x90).
     SetTouchLock(bool),
@@ -526,7 +529,7 @@ impl Request {
     /// [`MessageError::NotPorted`] for a wire form that is not ported yet, and for a setting on a
     /// model where BudsLink, GalaxyBudsClient's data in PairFree and Samsung's own apps disagree
     /// (`send_gate.rs` lists each case);
-    /// [`MessageError::Disabled`] for the equalizer, which is never encoded.
+    /// [`MessageError::Disabled`] for the equalizer on a model it is not shown to work on.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
         let disputes = send_gate::disputes(model.id);
@@ -551,8 +554,10 @@ impl Request {
                 )?;
                 (id::ANC_LEVEL, vec![level])
             }
-            // Turned off: BudsLink's id for this (0x56) is the RF test command. See `id`.
-            Request::SetEq(_) => return Err(MessageError::Disabled { what: "equalizer" }),
+            Request::SetEq(eq) => {
+                send_gate::equalizer(model.id)?;
+                (id::EQUALIZER, vec![eq.wire()?])
+            }
             Request::SetTouchLock(lock) => {
                 if uses_advanced_touch(caps) {
                     return Err(MessageError::NotPorted {
@@ -619,12 +624,17 @@ impl Request {
     /// Buds and Buds+ ambient sound (0x80) is not on that list and no other source says what its
     /// acknowledgement holds, so an acknowledgement alone never confirms it: only the push
     /// (0x81) or the next extended status can.
+    ///
+    /// The equalizer (0x86): a real Galaxy Buds2 and a real Galaxy Buds4 Pro answered each of the
+    /// six presets with its number (`galaxy/captures/*_equalizer.txt`), and sent no status of their
+    /// own after it, so this acknowledgement is what confirms the write.
     #[must_use]
     pub fn acknowledged_by(&self, model: &GalaxyModel, id: u8, value: &[u8]) -> bool {
         match self {
             Request::SetNoiseControl(_)
             | Request::SetAmbientLevel(_)
             | Request::SetAncLevel(_)
+            | Request::SetEq(_)
             | Request::SetTouchLock(_)
             | Request::SetTouch(_)
             | Request::SetNoiseCycle(_)
@@ -642,7 +652,6 @@ impl Request {
             Request::ExtendedStatus
             | Request::ManagerInfo
             | Request::AllData
-            | Request::SetEq(_)
             | Request::SetStereoBalance(_) => false,
         }
     }

@@ -172,8 +172,9 @@ async fn touch_confirmed_by_0x92() {
     nothing_else_sent(&h, 10_000).await;
 }
 
-// galaxy-rf-hotfix: equalizer writes are turned off. BudsLink's id (0x56) is Samsung's RF test
-// command, so no equalizer request may reach the wire, whatever the readings say. The answer says
+// galaxy-rf-hotfix: equalizer writes are turned off on the Buds Pro. BudsLink's id (0x56) is
+// Samsung's RF test command, and 0x86 is not checked on a Buds Pro, so no equalizer request may
+// reach its wire, whatever the readings say. The answer says
 // why, nothing is sent (the fixture has no `out` line after the init) and the reading is kept.
 #[tokio::test(start_paused = true)]
 async fn equalizer_write_is_refused_and_nothing_is_sent() {
@@ -200,7 +201,7 @@ async fn equalizer_write_is_refused_and_nothing_is_sent() {
 
 // plan call 1 and risk 4: the reply still holds the old ambient level (byte 23 = 2): the write is
 // not confirmed, the reply's value is what is shown, and the SET went out exactly once.
-// (Converted from the equalizer version of this test, which cannot run: EQ writes are off.)
+// (Converted from the equalizer version of this test, which cannot run: EQ writes are off on the Buds Pro.)
 #[tokio::test(start_paused = true)]
 async fn old_value_in_reply_is_not_confirmed() {
     let tail = format!(

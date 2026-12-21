@@ -7,7 +7,8 @@ use dc_core::{Timestamp, WriteState};
 
 use super::noise::stale_of;
 use super::{
-    Cell, Field, can_change_field, cell, cell_enum, out_of_range, unrecognised, value_label,
+    Cell, Field, can_change_field, cell, cell_enum, out_of_range, refused_text, unrecognised,
+    value_label,
 };
 use crate::writes::Writes;
 
@@ -27,13 +28,16 @@ pub fn eq_note(s: &DeviceSnapshot) -> String {
     format!("{model} has presets only. There are no band sliders.")
 }
 
-/// The line under the presets while equalizer changes are off (the reason the API gives, as a
-/// sentence). The presets stay as a read-only reading of what the device reports; a click does
-/// nothing. Unlike a missing reading, this is never a fault of the device.
-pub fn eq_off_line() -> String {
-    let mut chars = dc_api::GALAXY_EQ_OFF.chars();
-    let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
-    format!("{}{}.", first.unwrap_or_default(), chars.as_str())
+/// The line under the presets of a model whose equalizer can be changed, but not on this page (the
+/// approved mock draws the presets read-only).
+pub const EQ_IN_DCX: &str =
+    "This page only shows the preset. Change it with the dcx command-line tool.";
+
+/// The line that says why the presets take no click: the reason the API gives on a model whose
+/// equalizer changes are off, else [`EQ_IN_DCX`]. The presets stay as a read-only reading of what
+/// the device reports. Unlike a missing reading, this is never a fault of the device.
+pub fn eq_read_only_line(s: &DeviceSnapshot) -> String {
+    refused_text(s, Field::Eq).unwrap_or_else(|| EQ_IN_DCX.to_owned())
 }
 
 /// The balance slider's range (mock :1083 `max="32"`).
@@ -74,7 +78,7 @@ fn pending_target(g: &GalaxyReadings) -> Option<GalaxyEq> {
 }
 
 /// What the equalizer group draws.
-pub fn equalizer(g: &GalaxyReadings) -> Equalizer {
+pub fn equalizer(device: &DeviceSnapshot, g: &GalaxyReadings) -> Equalizer {
     let cell = cell_enum(&g.eq, |e| match e {
         GalaxyEq::Unknown(n) => Some(*n),
         GalaxyEq::Off
@@ -117,11 +121,12 @@ pub fn equalizer(g: &GalaxyReadings) -> Equalizer {
             pending: target == Some(*e),
         })
         .collect();
-    // Equalizer writes are turned off (`dc_api::GALAXY_EQ_OFF`): the presets show the reading,
-    // never take a click, and the reason always sits under them.
+    // The page never writes the equalizer: the presets show the reading, never take a click, and
+    // the reason always sits under them.
+    let read_only = eq_read_only_line(device);
     let status = Some(match status {
-        Some(why) => format!("{} {why}", eq_off_line()),
-        None => eq_off_line(),
+        Some(why) => format!("{read_only} {why}"),
+        None => read_only,
     });
     Equalizer {
         presets,

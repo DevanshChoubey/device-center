@@ -600,8 +600,8 @@ pub fn write_line(
 
 /// The line that says why a setting of `fields` that has a value is shown and not offered: the
 /// model does not take a change of it ([`refused_text`]). A setting with no value already says why
-/// in its row, the mode has its own status line and the equalizer its own (it is off on every
-/// model), so none of those has a line here.
+/// in its row, the mode has its own status line and the equalizer its own (it is read-only on
+/// every model), so none of those has a line here.
 fn not_offered(s: &DeviceSnapshot, g: &GalaxyReadings, fields: &[Field]) -> Option<WriteLine> {
     fields
         .iter()

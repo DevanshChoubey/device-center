@@ -5,8 +5,9 @@ use thiserror::Error;
 /// Why a Galaxy equalizer change is refused, as a sentence fragment. Front ends show it, with a
 /// capital letter where it starts a sentence, in place of the equalizer controls.
 ///
-/// The equalizer id BudsLink uses (0x56) is Samsung's RF test command, so equalizer writes are
-/// turned off until the right id (0x86 in `GalaxyBudsClient`) is checked on hardware.
+/// The equalizer id BudsLink uses (0x56) is Samsung's RF test command. The right one (0x86) is sent
+/// only to the models it is shown to work on; on every other, the Buds Pro among them, equalizer
+/// changes stay turned off until it is checked there (`docs/galaxy-id-audit.md`).
 pub const GALAXY_EQ_OFF: &str =
     "equalizer changes are turned off in this version while a safety fix is checked";
 

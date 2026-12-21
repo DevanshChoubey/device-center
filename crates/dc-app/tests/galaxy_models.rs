@@ -266,3 +266,29 @@ fn a_level_above_the_slider_is_told_and_the_equalizer_note_names_the_model() {
         "Galaxy Buds has presets only. There are no band sliders."
     );
 }
+
+// The Sound page never writes the equalizer. The line under the presets is true for the model: the
+// Buds2 takes the change from dcx (provenance: observed, dc-protocol galaxy/captures/
+// buds2_equalizer.txt), the Buds Pro takes none (docs/galaxy-id-audit.md, "0x86").
+#[test]
+fn the_equalizer_is_read_only_and_its_line_is_true_for_the_model() {
+    use dc_app::view::galaxy::sound::equalizer;
+    let rig = base();
+    for (model, line) in [
+        (
+            "Galaxy Buds2",
+            "This page only shows the preset. Change it with the dcx command-line tool.",
+        ),
+        (
+            "Galaxy Buds Pro",
+            "Equalizer changes are turned off in this version while a safety fix is checked.",
+        ),
+    ] {
+        let device = of_model(&rig, model);
+        let shown = equalizer(&device, device.galaxy.as_ref().expect("a Galaxy device"));
+        assert!(!shown.usable, "{model}");
+        assert_eq!(shown.status.as_deref(), Some(line), "{model}");
+        // The reading is still shown (the fixture is on Dynamic).
+        assert!(shown.presets.iter().any(|p| p.on), "{model}");
+    }
+}
