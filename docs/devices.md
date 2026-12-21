@@ -255,8 +255,8 @@ link (Edifier) show why instead. The owner's checks are in
 [Hardware checklist: Windows and macOS transports](#hardware-checklist-windows-and-macos-transports).
 The "Reported by" column is for Linux unless it names another system.
 
-Notes on the Sony rows (nothing in them has been checked on hardware yet, so the last three
-columns are empty):
+Notes on the Sony rows (only the WH-1000XM4 has been checked on hardware, on Linux; the last three
+columns of the others are empty):
 
 - The protocol family is chosen when the device connects, from the service it advertises: v2
   if it offers the v2 service, even alongside v1; v1 only when v1 alone is offered. Both v1 and
@@ -293,14 +293,14 @@ columns are empty):
 - The CLI hardware check is Task 10 Step 6 of the M0/M1 plan (`dcx list`, `dcx status`, `dcx set`,
   `dcx watch` on a WH-1000XM4).
 
-Notes on the Samsung rows (only the noise control of the Galaxy Buds Pro has been checked on
-hardware; the "What was checked" column says "not tested on hardware" for the rest):
+Notes on the Samsung rows (only the Galaxy Buds Pro has been checked on
+hardware, on Linux; the "What was checked" column says "not tested on hardware" for the rest):
 
 - Release 0.1.0 gives the Galaxy Buds Pro its pages in the app (device page with the battery of each
   earbud and the case, wear, noise control, and the Noise Control, Ambient Sound, Sound, Controls &
-  Gestures and About pages). Every other model is read and changed in `dcx`; its snapshot says
-  `CliOnly`, and the app draws the same device page from its readings (always with three mode
-  buttons, even where the model lacks a mode; the model refuses it). None of the 12 other models has been tried on hardware.
+  Gestures and About pages). Every other model is read and changed in `dcx`, and since 0.1.17
+  the app draws the same device page from its readings, with only the modes and settings the
+  model takes. None of the 12 other models has been tried on hardware.
 - What a model shows depends on what its status message carries. The original Galaxy Buds and the
   Buds+ have an ambient sound on/off switch and no mode byte; the Buds Live has a noise cancelling
   on/off switch. For these `dcx set <device> noise-control` takes the one mode the model has
@@ -596,9 +596,9 @@ settings, and it then appears in the sidebar.
   seconds, and removes anything half-paired when cancelled.
 - By model:
   - Galaxy Buds Pro: paired, then recognised, then its controls apply (untested on hardware).
-  - The other 12 Galaxy models: paired, then recognised, then read and changed in `dcx` (untested on hardware).
+  - The other 12 Galaxy models: paired, then recognised, then read and changed in `dcx` and on its pages in the app (untested on hardware).
   - Sony protocol v1 models: paired, then the app's pages apply (untested on hardware).
-  - Sony protocol v2 models (for example WH-1000XM5): paired and recognised; settings in `dcx` only.
+  - Sony protocol v2 models (for example WH-1000XM5): paired and recognised; touch controls in the app, the other settings in `dcx` only.
   - Any other device: listed as "Not recognised" and paired as a normal audio device.
 - Pairing itself has only been run against a scripted radio, not on real hardware for these
   models.

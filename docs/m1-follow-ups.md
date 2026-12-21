@@ -23,8 +23,8 @@ settled.
   currently mapped to ProfileBusy, which is ambiguous.
 - Done 2026-11-30 (fuzz, coverage, cross-target; no code changes were needed):
   - Fuzz: `cargo +nightly fuzz run sony_frame -- -max_total_time=300` on Linux x86_64 ran 4,737,227
-    executions in 301 s with no crash, hang or out-of-memory. `sony_frame` is the only target in
-    `fuzz/`. A target for the v1 message parser does not exist yet; the engineering rules
+    executions in 301 s with no crash, hang or out-of-memory. `sony_frame` was the only target in
+    `fuzz/` (14 on 2026-12-21, one per protocol and `windows_sdp`). A target for the v1 message parser does not exist yet; the engineering rules
     (untrusted input, parsers are fuzzed) ask for one, so add it with the next protocol work.
   - Coverage: `cargo llvm-cov nextest --workspace`, 275 tests, 89.95% lines workspace-wide.
     Floor crates (85% lines, `docs/engineering-rules.md`): `dc-api` 89.60%, `dc-core` 97.25%,
@@ -34,8 +34,8 @@ settled.
     `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`; `--all-targets` also passes on
     `aarch64-apple-darwin`. The BlueZ backend is already cfg-gated.
   - Still only checkable on real Windows or macOS: linking, running the tests, and any behaviour
-    of the CLI there. Neither platform has a Bluetooth backend yet, so nothing Bluetooth-related
-    runs on them.
+    of the CLI there. Neither platform had a Bluetooth backend then; both have
+    one since 0.1.8 (`winrt.rs`, `iobluetooth.rs`, RFCOMM only), not checked on hardware.
 
 ## Before M2 (app shell)
 
@@ -107,10 +107,10 @@ settled.
 
 ## XM4 remaining settings (plan `2026-11-29-xm4-remaining-settings`)
 
-- Mock change for the XM4 auto power off: on/off, no duration (the XM4 has "when taken off", not
+- Done (the mock and the app have an on/off "Auto power off" row): mock change for the XM4 auto power off: on/off, no duration (the XM4 has "when taken off", not
   timed power off).
 - Connect, disconnect and unpair of paired hosts are sensitive actions and need their own plan.
-- The DSEE/codec indicator is not built.
+- The DSEE/codec indicator is not built from the Sony protocol. The app shows the sound codec the system uses (Linux, 0.1.8).
 - Owner steps: the hardware check and the observed fixture (`dcx record`), then narrow the DSEE
   type byte to the observed one (`docs/devices.md`, XM4 settings checklist).
 - Stale seq comments in `dc-cli` `tests/cli.rs`.
@@ -121,7 +121,7 @@ settled.
 - `write.rs`: the unreachable Protocol, Support, Firmware and Battery arms fall back to
   `nc_asm_read` (pre-existing).
 - A read-back that differs from the request is tested for DSEE only.
-- The CLI prints "Waiting for … to confirm" before an async refusal (`dc-cli/src/main.rs:~180`), although nothing was sent.
+- Done (`wait_for_write` prints it only once the change is in flight): the CLI prints "Waiting for … to confirm" before an async refusal (`dc-cli/src/main.rs:~180`), although nothing was sent.
 - Command 2 messages match on opcode alone; the voice sub-type is not checked. Paired hosts check the length before the `01` sub-type, so a short unrelated `37/39` message turns the reading into an error. Revisit once there are captures.
 - The `speak-to-chat-config` CLI wording on models without it (XM3) says "Give both" before refusing; a kept `Unknown` part produces a refusal naming a part the user did not give.
 - A setting whose reading is `NoReply` cannot be written, even with on/off. The copy says "Try again in a moment", but only a refresh helps. The owner decides whether on/off writes are allowed from an error state.
@@ -143,7 +143,7 @@ Not in that plan, each still to do:
 - Ten-band equalizer (WF-1000XM6, WH-1000XM6).
 - Writing noise control on the noise-adaptation ASM type `0x19` (LinkBuds Fit, both XM6).
 - Listening mode / BGM.
-- Button modes and the ambient sound button (`68 30`).
+- Done 2026-12-06 (touch controls, `dcx` and the app, G124): button modes and the ambient sound button (`68 30`).
 - Voice-notification volume.
 - The codec and upscaling indicators (`12 02`, `12 03`).
 - Pairing mode.
@@ -155,7 +155,7 @@ Not in that plan, each still to do:
   folding v1's into `Protocol::V1 { asm_type }` would finish the seam.
 - Connect, disconnect and unpair of hosts; source switch.
 - Speak-to-chat focus on voice; quick access; power off from phone.
-- App screens.
+- App screens: Touch Controls is in the app; the other v2 settings are in `dcx` only.
 
 Owner: run the v2 hardware checklist in `docs/devices.md`, then observed v2 fixtures replace the
 derived ones (record with `dcx record`, fill in firmware, OS and date, and swap the synthetic
@@ -169,7 +169,7 @@ models stay Untested.
 - Find my buds / ring (0xA0, 0xA1, 0xA6) behind a sensitive-action confirmation (rule A4: hearing
   risk, the confirmation says to take the buds out first, naming device, model and part). No ring
   encoder exists.
-- Each unported extended-status layout, each with its own derived-upstream fixture before it is
+- Done in 0.1.17, except that the Buds Core, Buds3 and later show batteries and the noise control they push only: each unported extended-status layout, each with its own derived-upstream fixture before it is
   ported: the original Buds (legacy header and layout), Buds+, Buds Live, Buds Core, Buds FE,
   Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro. Their rows in `docs/devices.md`
   say "detection only" until then.
@@ -178,11 +178,11 @@ models stay Untested.
 - The noise cycle on models with `noiseTouchAndHoldNewVersion` (FE, Buds3 Pro, Buds3 FE, Buds4
   Pro) is refused as not ported; see the FE row in `docs/upstream-sync.md` for the read and write
   encodings that disagree.
-- Charging state for models with `chargingState`: the 0x60 charging mask is not decoded, so their
-  batteries show charging as unknown.
+- Charging state: decoded since 0.1.17 on the Buds2, Buds2 Pro and Buds FE; the other models of
+  `chargingState` (Buds Core, Buds3 and later) still show charging as unknown.
 - Debug serial (0x29, cradle serial 0xCD): never asked (plan call 6). A later plan may show it
   behind an opt-in, with the scrubber already masking it in recordings.
-- Windows and macOS transport (neither has a Bluetooth backend yet, so Galaxy is Linux only).
+- Windows and macOS transport: both have an RFCOMM backend since 0.1.8, not checked on hardware.
 - Owner-approved interim copy (2026-11-30); revisit after the Buds Pro hardware check:
   - wear phrases "not connected", "out of the case, not worn", "in closed case";
   - "Off (flat)" (equalizer), "none" (an empty cycle set), "other" (a touch action),
@@ -192,7 +192,7 @@ models stay Untested.
   revisit with the copy above.
 - Busy channel: a Galaxy session now says "Another app is using the earbuds' control channel; close
   it and try again" (owner-approved copy, 2026-11-30); Sony keeps the `sonyd` text. The choice is
-  by `DeviceSnapshot::galaxy`, not by a brand type (dc-core `Brand` has Sony only).
+  by `DeviceSnapshot::galaxy`, not by a brand type (dc-core `Brand` had Sony only then; it has every brand now).
 - Host names of Sony devices reach the terminal raw (see above). The Galaxy firmware string is
   not part of that: `firmware()` accepts only printable ASCII.
 - No v2 test covers a refresh after a completed init being a plain read (v1 has settings.rs:343).
@@ -210,16 +210,16 @@ models stay Untested.
   a mock (`docs/m2-mock-gaps.md`).
 - The gesture-loop write (which noise modes the touch gesture cycles through) is read but never
   written; no encoder exists.
-- Windows and macOS transport (neither has a Bluetooth backend yet, so Pixel is Linux only).
+- Windows and macOS transport: both have an RFCOMM backend since 0.1.8, not checked on hardware.
 
 ## OPPO, OnePlus and Realme (plan `2026-11-30-brand-oppo`)
 
 - Owner check: the OPPO-family hardware checklist in `docs/devices.md`.
-- Read only until a capture shows what confirms a change: every setting of the Buds Wireless 3, high-res audio
-  and dual connection (`docs/oppo-id-audit.md`).
+- Read only until a capture shows what confirms a change: every setting of the Buds Wireless 3 (`200005`) and high-res audio
+  (`docs/oppo-id-audit.md`). Dual connection left this list on 2026-12-17: `dcx` changes it on the rows whose owner line names it.
 - Vocal enhancement exists on the Buds Air 8 but is not offered there.
 - The Buds 4 can report noise control as `00 02` or `02 00`, which shows as an unknown value.
-- App screens wait for a mock (G105 in `docs/m2-mock-gaps.md`).
+- App screens: built for some confirmed models (G105 in `docs/m2-mock-gaps.md`) and, values only, for the unconfirmed ones (G125). The other models wait.
 
 ## Nothing and CMF (plan `2026-11-30-brand-nothing`)
 
@@ -255,7 +255,7 @@ models stay Untested.
 - Switches that recordings change and this app does not read yet: gaming mode on the P30i / R50i NC (`01 87`) and
   surround sound on the Space A40 (`02 86`).
 - The list of services of the nine models that may never be recognised (`docs/soundcore-id-audit.md`).
-- Windows and macOS transport (neither has a Bluetooth backend yet).
+- Windows and macOS transport: both have an RFCOMM backend since 0.1.8, not checked on hardware.
 - A battery level of 0 shows "not reported" until a capture shows what a bud in its case reports.
 - A fuzz target for `soundcore::messages::decode` (the host list walk and the state offsets) and
   `SoundcoreScrubber::push`; `fuzz_targets/soundcore_frame.rs` covers only the frame decoder, as
@@ -278,7 +278,7 @@ models stay Untested.
   transparency use their own functions.
 - The four models whose settings are commented out upstream (QC Earbuds II, QC Ultra Earbuds 2nd
   Gen, QC Ultra Headphones and 2nd Gen) get their settings when upstream enables them.
-- App screens for Bose (mock first), and Windows and macOS transports.
+- App screens for Bose (mock first). Windows and macOS transports: both have an RFCOMM backend since 0.1.8, not checked on hardware.
 - QuietComfort Headphones (4075): added upstream after our port (`95b88ee`), with captures in BudsLink issue 163.
 - Noise cancelling level on the QC Ultra Earbuds: it can be changed only by editing a mode (`1F06`, above).
 - Notification block 4 is not subscribed (see `docs/upstream-sync.md`): add it back with a test
@@ -293,10 +293,10 @@ models stay Untested.
   not read.
 - Ring and find my device behind a sensitive-action confirmation (rule A4: it names the device,
   the model, the part and the effect). No ring encoder exists.
-- A brand model that is recognised but whose session is not ported (for example the unported
-  Galaxy layouts) does not fall back to Fast Pair; a brand module always wins (plan call 1).
-  Revisit when those layouts are ported.
-- Windows and macOS transports (neither has a Bluetooth backend yet, so Fast Pair is Linux only).
+- A brand model that is recognised but whose session is not ported (for example the Soundcore
+  models that are recognised only) does not fall back to Fast Pair; a brand module always wins (plan call 1).
+  Revisit when those models are ported.
+- Windows and macOS transports: both have an RFCOMM backend since 0.1.8, not checked on hardware.
 - App screens for Fast Pair devices, after a mock exists (rule F6); the app lists the device with
   its battery and the CLI notice only.
 - Platform type (`03 08`), multipoint and spatial audio messages are neither read nor sent (spec

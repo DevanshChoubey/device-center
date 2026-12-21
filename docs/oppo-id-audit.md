@@ -10,7 +10,7 @@ The init of the two Nord rows also sends `0200`, `0201`, `012F` and its own form
 
 The earbuds' own requests are answered, with one source each (section "Answers").
 
-The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). Two switches, every
+The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). High-res audio (`18`) and, on the rows no owner line names for it, dual connection (`11`), every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
 realme rows, and every setting of the unconfirmed rows (sections below) are read but not changed. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
@@ -522,8 +522,8 @@ What `dcx` does with them:
 
 - **Changes:** noise control, the equalizer preset, in-ear detection `04` and spatial audio `1B` on both, and dynamic
   bass `1D` on the Pro. Each is in its owner's confirmation or in the Pro's firmware.
-- **Reads only:** dual connection `11` and high-res audio `18` (as on every model), and dynamic bass `1D` on the Nord
-  Buds 4.
+- **Reads only:** high-res audio `18` (as on every model), and dynamic bass `1D` on the Nord
+  Buds 4. Dual connection `11` was read only too until 2026-12-17; both rows now change it (section "Dual connection").
 - **Noise reports are compared by value.** The source reads the mode as a little-endian number of one to four bytes
   (PN-OPPO-31). The width these models send is in no source, so `[08]` and `[08 00]` are both
   Off. BudsLink's rows keep comparing bytes.
@@ -593,7 +593,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 - **Left out on all five:** hearing profile `0B`, personalised noise cancelling `0C`, zen mode `0F`, sound record `13`,
   smart volume `1C`, gestures, the hold's noise cycle, the level Smart chose, custom EQ, the bass level, codecs. The
   dual connection device list and find my earbuds came on 2026-12-17 (sections "Dual connection" and "Find my
-  earbuds").
+  earbuds"), and so did the hearing profile, gestures and the custom equalizer list, read only (their sections).
 
 ## More OnePlus rows (derived-private)
 
@@ -779,7 +779,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 - **Left out on all 19:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
   bass bands, virtual bass (`36`), codecs, and auto answer and volume enhancer, which the buds do not report
   (PN-OPPO-145). The dual connection device list and find my earbuds came on 2026-12-17 (sections "Dual connection"
-  and "Find my earbuds").
+  and "Find my earbuds"), and so did the hearing profile, gestures and the custom equalizer list, read only (their sections).
 
 ## Unconfirmed rows (derived-private)
 
@@ -855,9 +855,10 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   `bassEngine` (22 rows, listed in the file with their keys). Their readings say "not
   ported yet" and a change is refused with that reason before any byte, in place of "not on" the model. The Enco Air3
   Pro and Free3 still read `18` as a switch (`hiRes`; parked), so they are not on this list.
-- **Known wording gap (app).** Where the app draws the values of an unconfirmed model, its footnote says the app only
+- **Known wording gap (app), closed 2026-12-17** (`view/oppo/unconfirmed.rs` now says the settings are not confirmed on
+  the model yet, G125). Before that, where the app drew the values of an unconfirmed model, its footnote said the app only
   reads them because "nothing shows how they confirm a change", the Buds Wireless 3's reason. For an unconfirmed
-  model the reason is that no owner has confirmed changes. The wording is the owner's mock decision, so it is not
+  model the reason is that no owner has confirmed changes. The wording was the owner's mock decision, so it was not
   changed here.
 
 ### OnePlus
