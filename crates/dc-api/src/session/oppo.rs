@@ -157,6 +157,10 @@ struct Awaiting {
     answered: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one link, each set at its own moment"
+)]
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,

@@ -146,12 +146,12 @@ fn asked_mode(state: AncState) -> NoiseMode {
 
 /// Why there is no Adaptive segment: dc-api's reason where the buds reported their modes.
 fn no_adaptive(model: Option<&str>, p: &PixelReadings) -> Option<String> {
-    let modes = p.noise_modes.value();
-    if modes.is_some_and(|modes| modes.contains(&NoiseMode::Adaptive)) {
+    let offered = p.noise_modes.value();
+    if offered.is_some_and(|modes| modes.contains(&NoiseMode::Adaptive)) {
         return None;
     }
     let refusal = refusal(model, p, PixelSetting::NoiseControl(NoiseMode::Adaptive))?;
-    Some(match (modes, refusal) {
+    Some(match (offered, refusal) {
         (Some(_), ApiError::NotSupported { reason }) => sentence(reason),
         (Some(_) | None, _) => {
             "Adaptive is offered once the buds report their noise control modes.".to_owned()
