@@ -30,6 +30,7 @@ fn api_error(e: TransportError) -> ApiError {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::HeldBySystem
+        | TransportError::ConnectionRefused
         | TransportError::Timeout
         | TransportError::ServiceNotFound
         | TransportError::NotOnThisPlatform

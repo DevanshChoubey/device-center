@@ -499,6 +499,7 @@ fn not_read_yet<T>(reading: &mut Reading<T>) {
             ReadError::NotConnected
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NotReported,
         ) => *reading = Reading::Error(ReadError::NotReadYet),
         Reading::Error(

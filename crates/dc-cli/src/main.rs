@@ -323,6 +323,9 @@ fn status(app: &App, query: &str, json: bool) -> Result<u8, Failure> {
     if select::busy(&s) {
         return Err(Failure::new(1, render::busy(&s)));
     }
+    if select::refused(&s) {
+        return Err(Failure::new(1, render::refused(&s)));
+    }
     if json {
         return Ok(0);
     }
@@ -669,6 +672,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
              off BlueZ's experimental features (`Experimental` in /etc/bluetooth/main.conf), \
              restart Bluetooth and try again."
         ),
+        ApiError::ConnectionRefused => render::refused(s),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
         ApiError::StateUnknown { feature } => {
             format!("{device} has not reported its current {feature} yet. Try again in a moment.")

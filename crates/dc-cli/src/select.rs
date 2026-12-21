@@ -42,6 +42,7 @@ fn waiting<T>(r: &Reading<T>) -> bool {
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NotReported
             | ReadError::InvalidValue { .. } => false,
         },
@@ -548,7 +549,16 @@ fn nothing_pending(s: &DeviceSnapshot) -> bool {
 
 /// Whether another app holds the device's control channel.
 pub(crate) fn busy(s: &DeviceSnapshot) -> bool {
-    let is_busy = |e: Option<&ReadError>| e == Some(&ReadError::ControlChannelBusy);
+    says(s, &ReadError::ControlChannelBusy)
+}
+
+/// Whether the device refused the connection to its control channel.
+pub(crate) fn refused(s: &DeviceSnapshot) -> bool {
+    says(s, &ReadError::ConnectionRefused)
+}
+
+fn says(s: &DeviceSnapshot, why: &ReadError) -> bool {
+    let is_busy = |e: Option<&ReadError>| e == Some(why);
     is_busy(error(&s.firmware))
         || is_busy(error(&s.listening))
         || is_busy(error(&s.equalizer))

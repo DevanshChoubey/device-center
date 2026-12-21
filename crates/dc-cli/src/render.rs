@@ -295,6 +295,7 @@ fn read_error(e: &ReadError) -> String {
         | ReadError::LinkDropped
         | ReadError::ControlChannelBusy
         | ReadError::HeldBySystem
+        | ReadError::ConnectionRefused
         | ReadError::NotReported
         | ReadError::InvalidValue { .. } => e.to_string(),
     }
@@ -644,6 +645,16 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
         s.model
             .map_or_else(|| model_text(s, "not recognised").to_owned(), |_| model(s)),
         link_of(s)
+    )
+}
+
+/// What to do about a device that refuses the connection (design/mock/NOTES.md "Why a connected
+/// device cannot be read", approved 2026-12-21). A command ends here, so it promises no retry.
+pub(crate) fn refused(s: &DeviceSnapshot) -> String {
+    format!(
+        "{} refused the connection. Another phone or computer may be using its controls. If so, \
+         close the headphone app there, or disconnect the device from it, and try again.",
+        device(s)
     )
 }
 

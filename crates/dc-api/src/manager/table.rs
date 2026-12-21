@@ -115,6 +115,7 @@ fn radio_unavailable(error: &TransportError) -> bool {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::HeldBySystem
+        | TransportError::ConnectionRefused
         | TransportError::Timeout
         | TransportError::NotOnThisPlatform
         | TransportError::ServiceNotFound

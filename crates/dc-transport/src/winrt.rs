@@ -198,6 +198,7 @@ pub(crate) fn map_error(e: WinError) -> TransportError {
             "the device does not offer the service device-center needs".to_owned(),
         ),
         WinError::ProfileBusy => TransportError::ProfileBusy,
+        WinError::ConnectionRefused => TransportError::ConnectionRefused,
         WinError::Timeout => TransportError::Timeout,
         WinError::PermissionDenied => TransportError::PermissionDenied,
         WinError::RadioUnsupported => TransportError::Unsupported {

@@ -152,6 +152,7 @@ pub(super) fn not_read_yet(s: &mut DeviceSnapshot) {
                 ReadError::NotConnected
                     | ReadError::ControlChannelBusy
                     | ReadError::HeldBySystem
+                    | ReadError::ConnectionRefused
                     | ReadError::NoReply
                     | ReadError::NotReported
             )

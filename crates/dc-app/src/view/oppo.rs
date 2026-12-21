@@ -654,6 +654,7 @@ fn no_value_line<T>(s: &DeviceSnapshot, r: &Reading<T>) -> String {
             }
             ReadError::ControlChannelBusy => BUSY.to_owned(),
             ReadError::HeldBySystem => HELD.to_owned(),
+            ReadError::ConnectionRefused => format!("{name} refused the connection."),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 format!("{name} sent a value Device Center could not read.")
             }
