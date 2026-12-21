@@ -416,6 +416,14 @@ pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
     })
 }
 
+/// Whether `addr` is one of the devices of a family.
+fn listed(family: &Mutex<HashSet<BtAddr>>, addr: BtAddr) -> bool {
+    family
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(&addr)
+}
+
 impl Tap {
     /// What masks the frames of a link to `addr` over `profile`.
     fn scrubber(&self, addr: BtAddr, profile: LinkProfile) -> TapScrubber {
@@ -428,32 +436,16 @@ impl Tap {
                 .clone(),
         };
         let galaxy = self.galaxy_framing(addr);
-        let is_bose = self
-            .bose
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&addr);
-        let is_cambridge = self
-            .cambridge
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&addr);
-        let is_jabra = self
-            .jabra
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&addr);
+        let is_bose = listed(&self.bose, addr);
+        let is_cambridge = listed(&self.cambridge, addr);
+        let is_jabra = listed(&self.jabra, addr);
         let soundcore = self
             .soundcore
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&addr)
             .copied();
-        let is_huawei = self
-            .huawei
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&addr);
+        let is_huawei = listed(&self.huawei, addr);
         let service = match profile {
             LinkProfile::Rfcomm { service } => service,
             // Only AirPods and Beats are reached over L2CAP.

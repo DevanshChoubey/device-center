@@ -264,6 +264,23 @@ pub struct DeviceSnapshot {
     pub settings: SettingsSupport,
 }
 
+/// Marks a reading stale as of `since`.
+fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
+    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+    *reading = old.make_stale(since);
+}
+
+/// A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
+fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end: bool) {
+    let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
+    *reading = if end {
+        crate::session::reading::time_out(old)
+    } else {
+        old
+    }
+    .make_stale(since);
+}
+
 impl DeviceSnapshot {
     /// Every value in the snapshot turns stale as of `since`; a value that is already stale keeps
     /// its own time, and unsupported and error readings are left as they are. The link is not
@@ -276,16 +293,6 @@ impl DeviceSnapshot {
     /// [`DeviceSnapshot::make_stale`]; with `end_writes` false a pending write stays pending
     /// (the link is up and its window is still open), only its freshness turns stale.
     fn stale_all(&mut self, since: Timestamp, end_writes: bool) {
-        use crate::session::reading::time_out;
-        fn stale<T>(reading: &mut Reading<T>, since: Timestamp) {
-            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-            *reading = old.make_stale(since);
-        }
-        // A pending write ends with the link (rule A5): it is not confirmed, as for Galaxy.
-        fn stale_write<T>(reading: &mut Reading<WriteState<T>>, since: Timestamp, end: bool) {
-            let old = std::mem::replace(reading, Reading::Error(ReadError::LinkDropped));
-            *reading = if end { time_out(old) } else { old }.make_stale(since);
-        }
         for part in &mut self.battery {
             stale(&mut part.reading, since);
         }
@@ -304,6 +311,11 @@ impl DeviceSnapshot {
         stale_write(&mut self.voice_notifications, since, end_writes);
         stale_write(&mut self.touch_functions, since, end_writes);
         stale_write(&mut self.nc_cycle, since, end_writes);
+        self.stale_families(since, end_writes);
+    }
+
+    /// The part of [`DeviceSnapshot::stale_all`] that only one family of devices has.
+    fn stale_families(&mut self, since: Timestamp, end_writes: bool) {
         if let Some(g) = self.galaxy.as_mut() {
             if end_writes {
                 visit_galaxy(g, &mut Stale(since));

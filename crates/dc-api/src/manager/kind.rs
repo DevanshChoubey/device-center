@@ -179,11 +179,6 @@ impl Kind {
                 profile: NOTHING_UUID,
             };
         }
-        let facts = DeviceFacts {
-            name: device.name.as_deref(),
-            modalias: device.modalias.as_deref(),
-            uuids: &device.uuids,
-        };
         // Pixel before Sony: the Maestro service is the whole of its match.
         if let Some(model) = match_pixel(&facts) {
             return Self::Pixel(model);
