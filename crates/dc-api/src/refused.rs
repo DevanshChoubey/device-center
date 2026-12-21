@@ -371,10 +371,32 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
         noise_cancelling,
         adaptive,
         anti_wind,
+        transparency,
+        pause_in_transparency,
+        transparency_level,
+        on_head_detection,
+        smart_pause,
+        auto_answer,
+        comfort_call,
+        bass_boost,
+        auto_power_off,
+        equalizer,
+        paired_devices,
     } = r;
     one(noise_cancelling, reason);
     one(adaptive, reason);
     one(anti_wind, reason);
+    one(transparency, reason);
+    one(pause_in_transparency, reason);
+    one(transparency_level, reason);
+    one(on_head_detection, reason);
+    one(smart_pause, reason);
+    one(auto_answer, reason);
+    one(comfort_call, reason);
+    one(bass_boost, reason);
+    one(auto_power_off, reason);
+    one(equalizer, reason);
+    one(paired_devices, reason);
 }
 
 fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {

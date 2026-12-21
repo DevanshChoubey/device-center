@@ -276,8 +276,10 @@ pub(crate) enum Change {
         #[command(subcommand)]
         change: XiaomiChange,
     },
-    /// Settings of Sennheiser headphones.
-    #[command(about = "Settings of Sennheiser headphones (Momentum 4 Wireless)")]
+    /// Settings of Sennheiser headphones and earbuds.
+    #[command(
+        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 4, Accentum, HDB 630)"
+    )]
     Sennheiser {
         /// The setting to change.
         #[command(subcommand)]

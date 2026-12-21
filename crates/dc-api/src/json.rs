@@ -133,6 +133,9 @@ words! {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
         Mic: "mic", Other: "other",
     };
+    crate::sennheiser::NoiseMode {
+        NoiseCancelling: "noise-cancelling", Transparency: "transparency", Off: "off",
+    };
     ListeningMode {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Wind: "wind", Off: "off",
     };
@@ -496,7 +499,7 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
     } else if let Some(x) = &s.xiaomi {
         xiaomi(&mut r, x);
     } else if let Some(h) = &s.sennheiser {
-        sennheiser(&mut r, h);
+        sennheiser(&mut r, s, h);
     } else if let Some(a) = &s.airpods {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
@@ -618,10 +621,37 @@ fn xiaomi(r: &mut Readings, x: &XiaomiReadings) {
     r.setting("gestures", &x.gestures);
 }
 
-fn sennheiser(r: &mut Readings, h: &SennheiserReadings) {
+fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
+    if let Some(mode) = crate::sennheiser::model_of(s).and_then(|m| h.noise_mode(m)) {
+        r.value("noise_mode", &mode);
+    }
     r.setting("noise_cancelling", &h.noise_cancelling);
     r.setting("adaptive", &h.adaptive);
     r.value("anti_wind", &h.anti_wind);
+    r.setting("transparency", &h.transparency);
+    r.setting("pause_in_transparency", &h.pause_in_transparency);
+    r.put(
+        "transparency_level",
+        reading(&h.transparency_level, |w| written(w, |v| json!(v))),
+    );
+    r.setting("on_head_detection", &h.on_head_detection);
+    r.setting("smart_pause", &h.smart_pause);
+    r.setting("auto_answer", &h.auto_answer);
+    r.setting("comfort_call", &h.comfort_call);
+    r.setting("bass_boost", &h.bass_boost);
+    let power_off = |after: &crate::sennheiser::PowerOff| match after.minutes() {
+        0 => json!("off"),
+        minutes => json!({ "after_minutes": minutes }),
+    };
+    r.put(
+        "auto_power_off",
+        reading(&h.auto_power_off, |w| written(w, power_off)),
+    );
+    // Tenths of a decibel. The paired devices are left out: their names are personal.
+    r.put(
+        "equalizer",
+        reading(&h.equalizer, |w| written(w, |v| json!(v))),
+    );
 }
 
 fn airpods(r: &mut Readings, a: &AirpodsReadings) {
