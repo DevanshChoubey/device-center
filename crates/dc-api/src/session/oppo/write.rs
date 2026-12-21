@@ -130,19 +130,15 @@ fn usable<'a, T>(
     }
 }
 
-/// Whether dynamic bass is confirmed on, as the device last reported it.
+/// Whether dynamic bass is on, as the device last reported it: a change of it that was not
+/// confirmed does not take that away.
 fn dynamic_bass_on(current: &OppoReadings) -> Result<(), ApiError> {
-    match usable(&current.dynamic_bass, DYNAMIC_BASS)? {
-        WriteState::Confirmed(true) => Ok(()),
-        WriteState::Confirmed(false) => Err(ApiError::NotSupported {
+    if *usable(&current.dynamic_bass, DYNAMIC_BASS)?.shown() {
+        Ok(())
+    } else {
+        Err(ApiError::NotSupported {
             reason: BASS_NEEDS_DYNAMIC,
-        }),
-        // A write that did not get its confirmation says nothing about the value.
-        WriteState::NotConfirmed { .. } | WriteState::Pending { .. } => {
-            Err(ApiError::StateUnknown {
-                feature: DYNAMIC_BASS,
-            })
-        }
+        })
     }
 }
 
