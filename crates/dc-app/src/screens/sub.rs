@@ -84,9 +84,24 @@ pub fn show(
         // A device whose settings the app has no screens for has no sub page: it says so and
         // draws no control (a Sony model's pages would show values that are not its own).
         // A Sony protocol v2 device with touch controls has two pages of its own: Touch Controls
-        // and About (design/mock/index.html `pageWalk`, G124).
-        let drawn = matches!(page, SubPage::SonyTouch | SubPage::About)
-            && crate::view::sony_touch::has_page(device);
+        // and About (design/mock/index.html `pageWalk`, G124); an OPPO-family model whose settings are on
+        // its device page has About (`pageOppo`, G105).
+        let drawn = match page {
+            SubPage::SonyTouch => crate::view::sony_touch::has_page(device),
+            SubPage::About => {
+                crate::view::sony_touch::has_page(device) || crate::view::oppo::has_page(device)
+            }
+            SubPage::Sound
+            | SubPage::Controls
+            | SubPage::Battery
+            | SubPage::Microphone
+            | SubPage::Connection
+            | SubPage::GalaxyNoise
+            | SubPage::GalaxySound
+            | SubPage::GalaxyAmbient
+            | SubPage::GalaxyControls
+            | SubPage::GalaxyEar => false,
+        };
         if !drawn && let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
             return open;

@@ -17,6 +17,7 @@
 mod rig;
 
 use dc_api::testing::ReplayOptions;
+use dc_app::route::SubPage;
 use dc_app::view::labels::ModeStatus;
 use dc_core::LinkState;
 use egui::accesskit::Role;
@@ -186,6 +187,25 @@ fn nord_buds_4_transparency_waits_for_the_earbuds() {
     assert_eq!(rig.selected("Transparency"), Some(true));
     assert!(!rig.has("Noise cancelling level"));
     assert!(!rig.disabled("Vocal"));
+}
+
+// The settings are on the device page, so About must not send the user to `dcx`: it draws the model and the
+// firmware (design/mock/index.html `pageOppo`, the About row, G105 and G125).
+#[test]
+fn about_shows_the_firmware_and_not_the_dcx_notice() {
+    for (fixture, model) in [
+        ("oppo_nord4_init_derived.txt", "OnePlus Nord Buds 4"),
+        ("oppo_free4_unconfirmed_derived.txt", "OPPO Enco Free4"),
+    ] {
+        let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+        rig.at("14:28:02");
+        rig.show(Screen::Sub(SubPage::About));
+        assert!(!rig.has(NOTICE), "{model}");
+        for text in ["Page title: About", "Model", "Firmware"] {
+            assert!(rig.has(text), "{model}: {text}");
+        }
+        assert!(painted(&rig).iter().any(|t| t == model), "{model}");
+    }
 }
 
 /// The footnote of a model no owner has confirmed (design/mock/index.html `pageOppoMore`,
