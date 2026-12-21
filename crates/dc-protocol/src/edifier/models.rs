@@ -12,8 +12,9 @@
 //! The classic (audio) device lists Edifier's serial service, the only Edifier mark BlueZ shows on
 //! it. The control link is not on that device: the earbuds advertise a second, LE address whose
 //! manufacturer data (company [`MANUFACTURER`]) starts with the classic address, and the frames go
-//! over two GATT characteristics there. The model is not known: BudsLink names every such device
-//! "X5 Pro", and the LE service that would tell models apart is not on the classic device.
+//! over two GATT characteristics there. BudsLink names every such device "X5 Pro", and the LE service
+//! that would tell models apart is not on the classic device, so only the Bluetooth name can name the
+//! model (see `super::catalog`, which also has the models reached over the serial service itself).
 
 use crate::model::{DeviceFacts, Uuid128};
 

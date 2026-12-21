@@ -387,6 +387,17 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
 }
 
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
-    let EdifierReadings { noise_control } = r;
+    let EdifierReadings {
+        noise_control,
+        sound_mode,
+        equalizer,
+        ldac,
+        noise_modes: _,
+        sound_modes: _,
+        eq_presets: _,
+    } = r;
     one(noise_control, reason);
+    one(sound_mode, reason);
+    one(equalizer, reason);
+    one(ldac, reason);
 }

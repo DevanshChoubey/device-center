@@ -28,6 +28,7 @@ use dc_protocol::bose::models::{BoseMatch, match_bose};
 use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
 use dc_protocol::cambridge::scrub::CambridgeScrubber;
+use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::edifier::scrub::EdifierScrubber;
 use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
@@ -465,6 +466,10 @@ impl Transport for Tap {
                     None if service == SENNHEISER_UUID => {
                         TapScrubber::Sennheiser(SennheiserScrubber::new())
                     }
+                    // Only Edifier devices are opened on Edifier's serial service.
+                    None if service == EDIFIER_UUID => {
+                        TapScrubber::Edifier(EdifierScrubber::serial())
+                    }
                     None if is_cambridge && service == SPP_UUID => {
                         TapScrubber::Cambridge(CambridgeScrubber::new())
                     }
@@ -541,7 +546,7 @@ enum TapScrubber {
     Sennheiser(SennheiserScrubber),
     /// AirPods packets, one per chunk.
     Airpods(AirpodsScrubber),
-    /// Edifier, over GATT.
+    /// Edifier, over GATT or serial.
     Edifier(EdifierScrubber),
 }
 

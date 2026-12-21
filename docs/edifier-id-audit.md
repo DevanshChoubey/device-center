@@ -3,6 +3,10 @@
 Every frame the Edifier port sends or reads, checked against a second source. Written 2026-12-05. The lists are in
 `crates/dc-protocol/src/edifier/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its tests check it.
 
+**Update of 2026-12-21.** Headphones and earbuds whose Bluetooth name is one of the models in
+`crates/dc-protocol/src/edifier/catalog.rs` are read and changed as that model: see "Named models" below. Everything
+before that section is about a device whose model is not known, an X5 Pro among them.
+
 **Result.** Four commands are sent: the firmware version, the device state, the noise control query and the noise
 control change. Each is in an observed X5 Pro log, with the X5 Pro's answers. The batteries (left, right, case) and
 the firmware version are read, and noise control in group `17` (noise cancelling, ambient, off) is read and changed
@@ -67,13 +71,21 @@ contained change.
 Version 2 frames: `AA EC` (from us) or `BB EC` / `CC EC` (from the device), the command, the payload length (two
 bytes, big endian), the payload with every byte XOR-ed with `A5`, and the low byte of the sum of every byte before
 it as sent. The X5 Pro log, HyperEars and marcwgls all show this layout. Version 1 frames and plain payloads exist
-on other models (marcwgls, BudsLink); the port speaks neither, and does not read the advertisement byte BudsLink
-uses to choose between them.
+on other models (marcwgls, BudsLink); a device whose model is not known is spoken to in neither, and the port does not
+read the advertisement byte BudsLink uses to choose between them.
+
+**A plain payload from an unknown model is an error.** Questions have no payload, so a model that does not XOR
+understands them and answers plain: the Atom Max (edifier-atom-max `investigacao-edifier-atom-max.md` L54, same GATT
+characteristics) and the Fit900NB (edifier-fit900nb `docs/fit900nb-protocol.md` L23, L280). Un-XORed, a version `1.0.1`
+would read "164.165.164". The first payload byte of `C6`, `F2`, `CC` and `C1` is always small (a version number, a
+type `03` or `04`, a group `10` to `20`), and the XOR sets its top bit on the wire. An answer whose first byte lacks
+that bit is shown as `InvalidValue` ("payload encoding") for what it was about. Noise control then has no reported
+value, so a change is refused.
 
 | Command | Sent | Read | Layout (payload after the XOR) | Sources |
 | :--- | :--- | :--- | :--- | :--- |
 | `C6` version | yes, empty | yes | One number per byte, shown joined with dots ("1.0.1"); 1 to 8 bytes | BudsLink `edifierBudsConfig.js:75`; X5 Pro log; HyperEars L194 |
-| `F2` device state | yes, empty | yes | Exactly 6 bytes: `03`, left, right, case, case presence, `11`. A level of 0 is `NotReported`, above 100 `InvalidValue`; another length is `InvalidValue` for every part | BudsLink `edifierBudsConfig.js:80`; X5 Pro log; HyperEars L193; marcwgls (NeoBuds Pro 3) |
+| `F2` device state | yes, empty | yes | `04`, two bytes, the one battery of headphones, two bytes (edifier-fit900nb L197, NeoBuds-Connect `MECHANICS.md` L63). Otherwise exactly 6 bytes: `03`, left, right, case, case presence, `11`. A level of 0 is `NotReported`, above 100 `InvalidValue`; another length is `InvalidValue` for every part | BudsLink `edifierBudsConfig.js:80`; X5 Pro log; HyperEars L193; marcwgls (NeoBuds Pro 3) |
 | `CC` noise control | yes, empty | yes | `[group, mode]` or `[group, mode, level]` | BudsLink `edifierBudsConfig.js:69`; X5 Pro log; HyperEars L92, L103 |
 | `C1` noise control change | yes, `[17, mode]` | the answer only | The device answers with the same payload | BudsLink `edifierBudsConfig.js:70`; X5 Pro log (modes 1, 2, 3); HyperEars L72 |
 
@@ -108,6 +120,84 @@ when they change. The firmware version only answers our request, so it is `Snaps
 connect is `NoReply`. A refresh asks for the device state and noise control again. There is no silence check (rule
 H6): nobody showed that idle earbuds answer anything.
 
+## Named models
+
+Read 2026-12-21. The name is compared without case, spaces and the maker's name, and must match whole. A model's
+protocol says how it frames messages, which link it uses, what is asked and which values may be set.
+
+**Rule for a change.** A value may be set only when two authors with their own devices agree on the command and the
+payload for that model, or a capture of that model shows it. What has less is read, or left out.
+
+| Source | Commit | Licence | Where its facts come from |
+| :--- | :--- | :--- | :--- |
+| wh201906/mEDIFIER, `doc/KnownCommands/W820NB_Double_Gold.txt` | `10056b5` | MIT | **Capture** of Edifier's app with real W820NB Double Gold headphones |
+| SimpleEdifier, `commands.xml` | `475d102` | none | W820NB Double Gold frames, by another author |
+| rxliuli/earlink, `docs/protocol.md` | `e0c8f93` | GPL-3.0 | A real W820NB |
+| edifier-proto, `models/w820nb.md` | `23fce8a` | none | A real W820NB, another author |
+| edifier-control (mechanig) | `08a4f96` | MIT | A real W820NB Plus |
+| portal-anc, `portal-anc.ps1` | `5a536ce` | MIT | A real W820NB Plus, another author |
+| devicePEQ, `EDIFIER_W830NB_FINDINGS.md` | `f4630d2` | 0BSD | **Capture** of a W830NB |
+| TIANLI0/EncoDeck, `EdifierSettings.cs` | `50f492e` | GPL-3.0 | Recordings of a W830NB, and a table from Edifier's app |
+| silverpoetry/HyperEars, `docs/edifier-bes-protocol.md` | `4b5ab1a` | GPL-3.0 | Frames of a real W860NB PRO, 花再 Evo Pro, FitBuds Turbo and FitClip Ultra |
+| OldWooood/edifier-fit900nb, `docs/fit900nb-protocol.md` | `259d49b` | non-commercial, its own | **Capture** of a Fit900NB, and the mode tables of Edifier's app (L149-L152) |
+| xandroalmeida/edifier-atom-max | `b8dd216` | none | **Capture** of an Atom Max |
+| NeoBuds-Connect, `MECHANICS.md` | `302ec81` | MIT | Tried on real NeoBuds Evo, firmware 1.2.0; part of it from the app alone |
+| marcwgls/earbuds-tray-windows | `858eefc` | GPL-3.0 | **Capture** of NeoBuds Pro 3 |
+| remEDIFIER | `6c4b99f` | none | The names and kinds of models, from Edifier's app |
+| BudsLink, `edifierBudsConfig.js` | `a7fce99` | GPL-3.0-or-later | The numbers of `D0`, `08`, `09`, `D5`, `C4`, `48`, from Edifier's app |
+
+Only numbers, names and layouts were taken. Sources that read Edifier's app agree with each other because the app is
+their one origin, so two of them count as one.
+
+**Links and frames.** Version 1 frames: `AA` (from us) or `BB` / `CC`, the length of command and data, the command,
+the data, and a 16-bit sum, big endian, that starts at `2019`. "V2 plain" is version 2 without the XOR. All named
+models with a protocol of their own use the serial service, except the Atom Max (GATT). They are asked one question
+every 350 ms: an Atom Max left a question unanswered when they came together (L56).
+
+New commands, sent only to a model listed with them:
+
+| Command | What | Layout | Sources |
+| :--- | :--- | :--- | :--- |
+| `D0` | battery of headphones | asked empty; one byte, percent | Double Gold L172-L173; edifier-fit900nb L177 |
+| `08` | sound mode | asked empty; `[mode]` or `[mode, menu]` | Double Gold L179; edifier-fit900nb L235 |
+| `09` | change the sound mode | `[mode]`: `00` music, `01` game, `02` spatial | earlink and edifier-proto (W820NB); edifier-fit900nb L239-L257 |
+| `D5` | equalizer preset | asked empty; one byte, `FF` none in use (remEDIFIER `EqualizerValue.cs` L55) | Double Gold L111, L194; devicePEQ L68 |
+| `C4` | change the equalizer preset | `[preset]`, `00` to `03` | Double Gold L102-L127; SimpleEdifier L28 |
+| `48` | LDAC | asked empty; `00` off, `01` 48 kHz, `02` 96 kHz | Double Gold L114, L194; BudsLink |
+
+| Model | Frames | Read | May be set |
+| :--- | :--- | :--- | :--- |
+| W820NB | V1 | battery, version, noise control, game mode | noise control `C1 [01]` off, `[02]` noise cancelling, `[03]` ambient; game mode `09 [00]`, `[01]` (earlink L57-L84 and edifier-proto L10-L56) |
+| W820NB Double Gold | V1 | the same, equalizer, LDAC | the same, and `C4 [00]` to `[03]` (its capture and SimpleEdifier) |
+| W820NB Plus | V2 XOR | battery, version, noise control group `10`, sound mode, equalizer | modes 1, 2, 4, 5 (edifier-control L58-L70, portal-anc L106-L248). Mode 3 has no meaning here: one says wind, the other a call |
+| W830NB | V2 XOR | battery, noise control group `1B`, sound mode | modes 1, 2, 3, 4, 6. Not ambient: one source sends a level with it, the other none |
+| W860NB PRO | V2 XOR | battery, version, noise control group `10` | modes 1 to 5 (HyperEars L70-L112, edifier-fit900nb's table) |
+| Fit900NB | V2 plain | battery, version, noise control group `10`, sound mode | modes 1 to 5 (`10 03` in its capture, the others in its table and in HyperEars on the same group); scenes 0, 1, 2 (its capture) |
+| Atom Max | V2 plain, GATT | battery, version, noise control group `10` | `10 01` and `10 05` only (its capture L83, L90); it infers the others |
+| 花再 Evo Pro | V2 XOR | batteries, version, noise control group `1B` | modes 1 to 6 (HyperEars L113-L150, edifier-fit900nb L150) |
+| FitBuds Turbo | V2 plain | batteries, noise control group `1B`, game mode | modes 1 to 6 (HyperEars L152-L168, edifier-fit900nb L150) |
+| NeoBuds Evo | V2 XOR | batteries, version, noise control group `1F`, game mode, equalizer | modes 1 to 6 (NeoBuds-Connect L70-L90, edifier-fit900nb L151) |
+| W200BT Plus | V1 | battery, version, equalizer | nothing: one source |
+| FitClip Ultra | V2 XOR | batteries, game mode | nothing. Noise control is never asked for: the earbuds drop the link at `CC` (EncoDeck `EdifierProfiles.cs` L86) |
+| NeoBuds Pro 3 | V2 XOR | batteries | nothing: they report noise control group `20`, which nobody explains |
+
+**Named only.** WH950NB, WH700NB, WH700NB Pro, WH500, W800BT Plus, Pro and SE, ES850NB, Stax Spirit S3, S5 and S10,
+NeoBuds Pro, Pro 2, Plus and Planar, NeoDots, LolliClip, Comfo C and Flex, X1 Lite, X2s, X3 Lite, X3 Pro, X5 Lite,
+XS3, W240TN, W260NC and W320TN: no public source says how they frame messages (the XS3 has one, earlink, and needs a
+greeting). They are named and treated like a device whose model is not known. Missing for each: a capture of the
+app reading the battery and changing noise control.
+
+**What confirms a change.** Noise control as above. The sound mode and the equalizer are confirmed by the answer to a
+question (`08`, `D5`) with the value asked for; the answer to the change makes the session ask once. The battery of
+`D0`, the sound mode, the equalizer and LDAC only answer a question, so they are `Snapshot`.
+
+**Uncertain.** None of this was tried by us. A model that also answers on GATT was tried there before and now uses the
+serial service. Headphones may stay silent during a voice prompt; a quick second change can then be "not confirmed".
+
+**Left out, and what is missing.** LDAC changes (they interrupt the audio; one capture, no confirmation). The
+equalizer and sound mode changes of the W820NB Plus, W830NB, NeoBuds Evo and FitBuds Turbo (one source each). Custom
+equalizer curves, touch controls, the ambient level.
+
 ## Never sent
 
 From marcwgls (L95-L106): `07` factory reset, `CA` rename, `CD` disconnect, `CE` power off, `CF` start pairing
@@ -118,12 +208,14 @@ again, `D1` to `D3` the power-off timers. The guard refuses to build them, and b
 - Everything BudsLink reads or sets beyond the above: game mode, the EQ, the touch controls, the ambient level, the
   wear and find features, the device name and the now playing frames (`50`, song titles; the scrubber zeroes them).
   None has a second source on an X5 Pro.
-- The model: BudsLink names every such device "X5 Pro", and the LE service that would tell models apart is not on
+- The model of an X5 Pro: BudsLink names every such device "X5 Pro", and the LE service that would tell models apart is not on
   the classic device. The device is listed as "Edifier headphones or earbuds".
-- Version 1 frames, plain payloads, and RFCOMM.
+- Version 1 frames, plain payloads and RFCOMM, except for the named models.
 
 ## Captures
 
 `dcx record` on an Edifier link uses the Edifier scrubber: the device state, noise control, its change and the
 version pass when their length is the one read; every other payload is set to zero (its sum made again), counted as
 masked. Bytes outside a frame are zeroed and counted as not masked.
+A recording of the serial service takes both frame versions, and passes the battery, sound mode, equalizer and LDAC
+commands too.

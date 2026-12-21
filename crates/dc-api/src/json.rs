@@ -182,7 +182,16 @@ words! {
     AntiWind { Off: "off", Max: "max", Auto: "auto" };
     EdifierNoiseMode {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
+        Deep: "noise-cancelling-deep", Comfort: "noise-cancelling-comfort",
+        Light: "noise-cancelling-light", Broadband: "noise-cancelling-broadband",
+        Wind: "wind",
     };
+    crate::edifier::SoundMode { Music: "music", Game: "game", Spatial: "spatial" };
+    crate::edifier::EqPreset {
+        Classic: "classic", Pop: "pop", Classical: "classical", Rock: "rock", Dynamic: "dynamic",
+        Vocal: "vocal", Bass: "bass", Treble: "treble", Custom: "custom",
+    };
+    crate::edifier::Ldac { Off: "off", Khz48: "48-khz", Khz96: "96-khz" };
     AirpodsNoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
         Adaptive: "adaptive",
@@ -501,6 +510,16 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
         r.setting("noise_control", &e.noise_control);
+        // Only some models have these; the others do not list them.
+        if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
+            r.setting("sound_mode", &e.sound_mode);
+        }
+        if !matches!(e.equalizer, Reading::Unsupported { .. }) {
+            r.setting("equalizer", &e.equalizer);
+        }
+        if !matches!(e.ldac, Reading::Unsupported { .. }) {
+            r.value("ldac", &e.ldac);
+        }
     } else {
         sony(&mut r, s);
     }
