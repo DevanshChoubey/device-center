@@ -44,10 +44,10 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
 use self::values::{
-    bad_length, chosen, give_up, keep_pending, ldac, no_reply, not_read_yet, own, reading, start,
+    bad_length, chosen, keep_pending, ldac, no_reply, not_read_yet, own, reading, start,
 };
 use super::SessionCommand;
-use super::reading::{first_read_over, observe};
+use super::reading::{first_read_over, observe, time_out, update};
 use super::sony_v1::SessionEnd;
 use crate::edifier::{EdifierReadings, EdifierSetting, PARTS, SINGLE, edifier_model_unreadable};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
@@ -119,8 +119,6 @@ struct Write {
     change: EdifierSetting,
     /// When it is given up.
     due: Instant,
-    /// The device reported another value since it was sent.
-    reported: bool,
     /// The setting was asked for again after the device's answer to the change.
     asked: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -510,12 +508,7 @@ impl Session {
                 self.readings(|e| observe(field(e), value, freshness));
                 self.conclude(WriteOutcome::Confirmed);
             }
-            Some(_) => {
-                if let Some(write) = self.write.as_mut() {
-                    write.reported = true;
-                }
-                self.readings(|e| keep_pending(field(e), value, freshness));
-            }
+            Some(_) => self.readings(|e| keep_pending(field(e), value, freshness)),
             None => self.readings(|e| observe(field(e), value, freshness)),
         }
     }
@@ -545,7 +538,6 @@ impl Session {
         self.write = Some(Write {
             change,
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
-            reported: false,
             asked: false,
             reply,
         });
@@ -614,11 +606,11 @@ impl Session {
         let Some(write) = &self.write else {
             return;
         };
-        let (change, reported) = (write.change, write.reported);
+        let change = write.change;
         self.readings(|e| match change {
-            EdifierSetting::NoiseControl(_) => give_up(&mut e.noise_control, reported),
-            EdifierSetting::SoundMode(_) => give_up(&mut e.sound_mode, reported),
-            EdifierSetting::Equalizer(_) => give_up(&mut e.equalizer, reported),
+            EdifierSetting::NoiseControl(_) => update(&mut e.noise_control, time_out),
+            EdifierSetting::SoundMode(_) => update(&mut e.sound_mode, time_out),
+            EdifierSetting::Equalizer(_) => update(&mut e.equalizer, time_out),
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }

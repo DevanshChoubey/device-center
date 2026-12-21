@@ -206,6 +206,12 @@ fn run_op<T: Clone>(
     }
 }
 
+/// Whether the enhanced bass `reported` is the one asked for: off is off whatever level the device
+/// reports with it.
+pub(super) fn bass_met(want: &EnhancedBass, reported: &EnhancedBass) -> bool {
+    reported.enabled == want.enabled && (!want.enabled || reported.level == want.level)
+}
+
 /// Applies `op` to the reading `setting` writes.
 fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
     fn exact<T: PartialEq>(a: &T, b: &T) -> bool {
@@ -215,13 +221,10 @@ fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
         NothingSetting::NoiseControl(v) => run_op(&mut n.noise_control, &v, exact, op),
         NothingSetting::PersonalizedAnc(v) => run_op(&mut n.personalized_anc, &v, exact, op),
         NothingSetting::EqPreset(v) => run_op(&mut n.eq_preset, &v, exact, op),
-        // Off is off whatever level the device reports with it.
         NothingSetting::EnhancedBass(v) => run_op(
             &mut n.enhanced_bass,
             &v,
-            |reported, want| {
-                reported.enabled == want.enabled && (!want.enabled || reported.level == want.level)
-            },
+            |reported, want| bass_met(want, reported),
             op,
         ),
         NothingSetting::LowLatency(v) => run_op(&mut n.low_latency, &v, exact, op),

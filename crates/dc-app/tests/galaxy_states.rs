@@ -263,10 +263,10 @@ fn a_report_of_another_balance_ends_the_write_not_confirmed_and_shows_that_balan
     );
     s.run(1_000);
     // The write ended as not confirmed (the device holds 18, not the 32 asked for); the reading
-    // is the value the device reported, confirmed, so nothing waits and the page shows 18.
+    // says so beside the value the device reported, so nothing waits and the page shows 18.
     assert_eq!(ticket.poll(), Some(Ok(WriteOutcome::NotConfirmed)));
     let g = s.device().galaxy.expect("galaxy readings");
-    assert_eq!(written(&g), vec![]);
+    assert_eq!(written(&g), vec![("bal", Shown::NotConfirmed)]);
     assert_eq!(g.stereo_balance.value().map(|w| *w.shown()), Some(18));
 }
 

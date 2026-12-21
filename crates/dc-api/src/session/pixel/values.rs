@@ -473,7 +473,7 @@ impl Visit for NoReply {
 /// The device reported `value` for a setting. Outside a write it is the confirmed value; while a
 /// write is pending it is only what the device last reported, and the write stays pending until
 /// its own read-back says (plan call 4).
-fn report<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+fn report<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
     update(reading, |old| match old {
         Reading::Value {
             value: WriteState::Pending {

@@ -41,16 +41,16 @@ use dc_protocol::soundcore::eq::{
 use dc_protocol::soundcore::guard::{Refusal, mode_field_off, mode_only, read_only};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, GestureAction, MessageError, ModeField, NcMode, OnByte,
-    Request, SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
+    Request, SoundModes, SoundcoreAutoPowerOff, State, TransparencyMode, TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
 use tracing::debug;
 
 use super::mode_gap::option_off;
-use super::values::{ANOTHER_MODEL, NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN};
+use super::values::{ANOTHER_MODEL, NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN, apply_state};
 use super::{Session, Stop};
-use crate::session::reading::{time_out, update};
+use crate::session::reading::{fail, reopen, waiting_since};
 use crate::soundcore::{SoundcoreReadings, SoundcoreSetting};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -110,6 +110,8 @@ pub(super) enum Want {
 #[derive(Debug)]
 pub(super) struct PendingWrite {
     want: Want,
+    /// The id of its read-back request: only the state that pays it off decides the write.
+    own: u64,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -499,8 +501,12 @@ trait Slot {
     fn is_pending(&self) -> bool;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// No report came in time: a pending write becomes not confirmed.
-    fn time_out(&mut self);
+    /// When the pending write was sent, for [`Self::reopen`].
+    fn waiting_since(&self) -> Option<Timestamp>;
+    /// What was just applied is not the answer: the write waits again.
+    fn reopen(&mut self, since: Timestamp);
+    /// The write ends without its value: not confirmed, beside what the device last reported.
+    fn fail(&mut self);
 }
 
 struct Target<'a, T> {
@@ -544,8 +550,16 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
         )
     }
 
-    fn time_out(&mut self) {
-        update(self.reading, time_out);
+    fn waiting_since(&self) -> Option<Timestamp> {
+        waiting_since(self.reading)
+    }
+
+    fn reopen(&mut self, since: Timestamp) {
+        reopen(self.reading, since);
+    }
+
+    fn fail(&mut self) {
+        fail(self.reading, self.want.clone());
     }
 }
 
@@ -626,7 +640,7 @@ impl Session {
                 return Ok(());
             }
         };
-        self.write = Some(PendingWrite { want, reply });
+        self.write = Some(PendingWrite { want, own, reply });
         self.send_now(&request).await?;
         let due = self.request(&Request::GetState).await?;
         self.state_due = Some(due);
@@ -739,6 +753,24 @@ impl Session {
         settled
     }
 
+    /// Shows a state. One that is not the reply to the read-back of the write in flight leaves it
+    /// waiting.
+    pub(super) fn show_state(&mut self, state: &State, freshness: Freshness) {
+        let model = self.model;
+        let early = self.write.as_ref().filter(|w| self.paid_upto <= w.own);
+        self.state.send_modify(|s| {
+            let since = early
+                .and_then(|w| slot(s.soundcore.as_mut()?, &w.want))
+                .and_then(|slot| slot.waiting_since());
+            apply_state(s, model, state, freshness);
+            if let Some(since) = since
+                && let Some(mut slot) = early.and_then(|w| slot(s.soundcore.as_mut()?, &w.want))
+            {
+                slot.reopen(since);
+            }
+        });
+    }
+
     /// Answers the write in flight: `reported` says whether the device reported in time.
     fn conclude(&mut self, reported: bool) {
         let Some(write) = self.write.take() else {
@@ -747,10 +779,9 @@ impl Session {
         let mut confirmed = false;
         self.state.send_modify(|s| {
             if let Some(mut slot) = s.soundcore.as_mut().and_then(|r| slot(r, &write.want)) {
-                if reported {
-                    confirmed = slot.is_confirmed();
-                } else {
-                    slot.time_out();
+                confirmed = reported && slot.is_confirmed();
+                if !confirmed {
+                    slot.fail();
                 }
             }
         });

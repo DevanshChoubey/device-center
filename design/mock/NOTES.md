@@ -734,6 +734,14 @@ are off while not connected.", "Values from 14:29. Changes are off until the ear
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
 
+A row whose value the device leaves out of its answer says "Your device does not report this." (`"key.read": "notreported"`). "{name}
+sent a value Device Center could not read." is for a value that came and could not be read. Sentence given by the coordinator,
+2026-12-21.
+
+A refusal is said in every state of its row, also over a change that was not confirmed: the newest event wins, and the next change
+that is asked for drops the refusal. On the Fast Pair page (`fastpair-refused`) the device's reason so stands in the strip's line, in
+place of "did not confirm", and no longer in a row of its own (asked by the coordinator, 2026-12-21).
+
 ## AirPods and Beats settings (G135; approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 `brands/airpods.js`, drawn by the page kit. Scenes: `airpods` and `-wait`, `-failed`, `-adaptive`, `-off`, `-ear`, `-noanswer`,

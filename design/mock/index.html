@@ -1739,6 +1739,7 @@ const ST_LINE = {
   noanswer: d => `${d.name} did not answer.`,                          /* NoReply, LinkDropped, or not read past the reply wait */
   busy: () => "Another app is using the device's control channel.",    /* ControlChannelBusy */
   bad: d => `${d.name} sent a value Device Center could not read.`,    /* a message that does not parse */
+  notreported: () => "Your device does not report this.",              /* NotReported: the answer leaves the value out (page kit) */
   notlisted: d => `${d.name} did not report this setting.`,            /* the device's function list leaves it out */
 };
 /* The function list names only the limited touch setting (0xFE, ASSIGNABLE_SETTING_WITH_LIMITATION): the device has
@@ -1967,7 +1968,7 @@ function pageOppo(d) {
    Any control: locked: "why it cannot be used now", readOnly: "why it is never changed" (value and reason, no control). page.readOnly:
    nothing on this model can be changed, the text is the footnote. A reason may be a fragment, as dc-api's are: it is shown as a sentence (kitSay). f(key) is a row's confirmed value now, for rows that depend on it.
    A scene's f, by row key: "a>b" b waits, "a!b" b was not confirmed, "a" confirmed; "key.read": "noanswer" | "busy" | "bad" |
-   "notlisted" | "none:<reason>" no value; "key.unrec": "0x02" a value this app does not know, from which
+   "notreported" | "notlisted" | "none:<reason>" no value; "key.unrec": "0x02" a value this app does not know, from which
    the user can still choose one, "0x02 locked" one dc-api does not take a change from (StateUnknown); "key.refused": the refusal's text.
    Whole page: "kit.state": "reading" | "earlier" | "noanswer" | "busy" | "bad"; "kit.link": "stale" (lost) | "off" | "reconnecting";
    "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!". */
@@ -1989,15 +1990,16 @@ function kitRow(d, r, c) {
   const off = c.lock || !!r.locked || refusesUnrec, now = unrec ? null : v.now, refused = kitSay(fv(k + ".refused", "")), still = unrec ? `unrecognised value (${unrec})` : words(v.now);
   const none = unrec ? `${r.title}: unrecognised value (${unrec}). No option is selected.` : !r.options || r.options.some(o => o[0] === now) ? "" : `${r.title}: ${words(now)}. No option is selected.`;
   const again = x => c.lock || r.locked ? fbtn("Try again", x).replace("<button", "<button disabled") : fbtn("Try again", x);
-  const line = v.wait ? fwait(`Waiting for ${d.name} to confirm${r.type === "slider" ? " " + words(v.wait) : ""}…`)
-    : v.bad ? `<div class="status-line err" role="status">${d.name} did not confirm the change. Still ${still}. ${again(fto(k, v.now, v.bad))}</div>` : refused ? ferr(refused) : "";
+  /* A refusal is dropped when the next change is asked for, so one that is there is the newest thing to say. */
+  const line = refused ? ferr(refused) : v.wait ? fwait(`Waiting for ${d.name} to confirm${r.type === "slider" ? " " + words(v.wait) : ""}…`)
+    : v.bad ? `<div class="status-line err" role="status">${d.name} did not confirm the change. Still ${still}. ${again(fto(k, v.now, v.bad))}</div>` : "";
   const sub = kitSay(r.locked) || r.sub || "";
   if (r.type === "modes") {
     const strip = r.options.map(([x, face, l, short]) => { const on = x === now, pend = v.wait === x && !on;
       return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${l}" aria-label="${l}" aria-pressed="${on}" ${off ? "disabled" : on ? "" : `data-fx="${fto(k, v.now, x)}"`}>${pend ? '<span class="spin"></span>' : ""}${I[KIT_FACE[face]]}<span>${r.options.length > 3 && short || l}</span></button>`; }).join("");
     const st = (t, err) => `<div class="mode-status ${err ? "err" : ""}">${t}</div>`;
-    const status = v.wait ? st(`<span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span>`) : v.bad ? st(`${d.name} did not confirm ${words(v.bad)}. Still on ${still}. ${again(fto(k, v.now, v.bad))}`, 1)
-      : refused ? st(refused, 1) : none ? st(none) : c.old ? st(`Mode from 14:29${c.why}`) : st(`${words(now)} · confirmed by the device`);
+    const status = refused ? st(refused, 1) : v.wait ? st(`<span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span>`) : v.bad ? st(`${d.name} did not confirm ${words(v.bad)}. Still on ${still}. ${again(fto(k, v.now, v.bad))}`, 1)
+      : none ? st(none) : c.old ? st(`Mode from 14:29${c.why}`) : st(`${words(now)} · confirmed by the device`);
     return [`<div class="modes" style="--n:${r.options.length}">${strip}</div>${status}`, r.locked && `<div class="status-line">${kitSay(r.locked)}</div>`];
   }
   if (r.type === "choice") return [`<div class="row noicon side"><span class="row-main"><span class="row-title">${r.title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span></div><div class="f-pick"><span class="chips">${r.options.map(([x, l]) =>

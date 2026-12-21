@@ -26,9 +26,10 @@ use dc_protocol::nothing::message::{self, BatteryLevel, Message, MessageError, k
 use dc_protocol::nothing::models::NothingModel;
 use tracing::debug;
 
+use super::write::bass_met;
 use crate::DeviceSnapshot;
 use crate::nothing::{EnhancedBass, NothingReadings};
-use crate::session::reading::observe;
+use crate::session::reading::{observe, observe_as};
 
 /// One thing the session reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,7 +287,7 @@ pub(super) fn settle(s: &mut DeviceSnapshot) {
 }
 
 /// Sets a readable value, unless the model lacks the feature (the reading stays `Unsupported`).
-fn put<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+fn put<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
     if !matches!(reading, Reading::Unsupported { .. }) {
         observe(reading, value, freshness);
     }
@@ -405,14 +406,13 @@ pub(super) fn apply(
         },
         Message::Bass { on, level } => match model.caps.enhanced_bass {
             Some(cap) if level <= cap => on_nothing(s, |n| {
-                put(
-                    &mut n.enhanced_bass,
-                    EnhancedBass {
+                if !matches!(n.enhanced_bass, Reading::Unsupported { .. }) {
+                    let value = EnhancedBass {
                         enabled: on,
                         level: Some(level),
-                    },
-                    freshness,
-                );
+                    };
+                    observe_as(&mut n.enhanced_bass, value, freshness, bass_met);
+                }
             }),
             // Above the model's highest level, or a model that has no enhanced bass at all.
             Some(_) | None => fill_feature(
