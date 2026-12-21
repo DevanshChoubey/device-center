@@ -17,7 +17,8 @@
 
 use super::frame::{Decoder, Frame, assemble, decode_frame, frame_len, is_request};
 use super::messages::{
-    Config, OP_CHALLENGE, OP_GET, OP_PUSH, OP_REPORT, OP_SET, OP_TARGET_INFO, OP_VERDICT,
+    Config, OP_CHALLENGE, OP_GET, OP_PUSH, OP_REPORT, OP_SET, OP_SET_INFO, OP_TARGET_INFO,
+    OP_VERDICT,
 };
 use crate::sony::scrub::Scrubbed;
 
@@ -69,6 +70,8 @@ fn mask(frame: &mut Frame) -> bool {
     let outcome = match (frame.opcode, request) {
         (OP_CHALLENGE | OP_VERDICT | OP_SET, _) | (OP_TARGET_INFO | OP_GET, true) => Some(false),
         (OP_TARGET_INFO, false) => mask_attributes(&mut frame.payload, &[0x01, 0x03, 0x07], false),
+        // The noise control mode.
+        (OP_SET_INFO, true) => mask_attributes(&mut frame.payload, &[0x04], false),
         (OP_REPORT, true) => mask_attributes(&mut frame.payload, &[0x00], false),
         (OP_GET, false) | (OP_PUSH, true) => mask_attributes(&mut frame.payload, &read, true),
         _ => None,
@@ -181,6 +184,9 @@ mod tests {
             "fedcba04f3000b000704000b000003000c00ef",
             "fedcbac7f400050203000706ef",
             "fedcbac70e000603040064c664ef",
+            // provenance: derived-doc: Sam11112222/xiaomi-buds-watch-control
+            // app/src/test/java/ProtocolSelfTest.java:56 (noise control), c4f9e0f, read 2026-12-21
+            "fedcbac408000401020402ef",
         ] {
             let out = XiaomiScrubber::new().push(&hex(raw));
             assert_eq!(

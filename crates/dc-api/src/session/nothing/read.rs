@@ -20,6 +20,7 @@
 
 use dc_core::{Battery, Freshness, Part, Percent, ReadError, Reading, WriteState};
 use dc_protocol::nothing::guard;
+use dc_protocol::nothing::hosts;
 use dc_protocol::nothing::message::{self, BatteryLevel, Message, MessageError, kind};
 use dc_protocol::nothing::models::NothingModel;
 
@@ -40,13 +41,16 @@ pub(super) enum Feature {
     Bass,
     Spatial,
     Dual,
+    CustomEq,
+    Gestures,
+    PairedDevices,
 }
 
 impl Feature {
     /// In the order upstream asks for them after the model is known
-    /// (`_onModelInitialized`, `nothingBudsSocket.js:295-332`). The requests upstream makes for
-    /// the serial number, the clock, the gestures and the paired devices are never sent.
-    pub(super) const IN_ORDER: [Feature; 10] = [
+    /// (`_onModelInitialized`, `nothingBudsSocket.js:295-332`), then ours. The requests upstream
+    /// makes for the serial number and the clock are never sent.
+    pub(super) const IN_ORDER: [Feature; 13] = [
         Feature::Battery,
         Feature::Eq,
         Feature::Firmware,
@@ -57,6 +61,9 @@ impl Feature {
         Feature::Bass,
         Feature::Spatial,
         Feature::Dual,
+        Feature::CustomEq,
+        Feature::Gestures,
+        Feature::PairedDevices,
     ];
 
     /// The wire guard's name for this; `None` for what every model answers alike.
@@ -71,6 +78,9 @@ impl Feature {
             Self::Bass => Some(guard::Feature::Bass),
             Self::Spatial => Some(guard::Feature::Spatial),
             Self::Dual => Some(guard::Feature::Multipoint),
+            Self::CustomEq => Some(guard::Feature::CustomEq),
+            Self::Gestures => Some(guard::Feature::Gestures),
+            Self::PairedDevices => Some(guard::Feature::PairedDevices),
         }
     }
 
@@ -100,6 +110,10 @@ impl Feature {
             Self::Bass => caps.enhanced_bass.map(|_| Request::Bass),
             Self::Spatial => caps.spatial_audio.then_some(Request::Spatial),
             Self::Dual => caps.dual_connection.then_some(Request::Dual),
+            // In no model table: `off` above decides.
+            Self::CustomEq => Some(Request::CustomEq),
+            Self::Gestures => Some(Request::Gestures),
+            Self::PairedDevices => Some(Request::PairedDevices),
         }
     }
 
@@ -116,6 +130,9 @@ impl Feature {
             Self::Bass => "enhanced bass",
             Self::Spatial => "spatial audio",
             Self::Dual => "multipoint",
+            Self::CustomEq => "custom equalizer curve",
+            Self::Gestures => "gestures",
+            Self::PairedDevices => "paired devices",
         }
     }
 
@@ -133,6 +150,9 @@ impl Feature {
             kind::IN_EAR_RET => Some(Self::InEar),
             kind::SPATIAL_RET => Some(Self::Spatial),
             kind::DUAL_RET | kind::DUAL_PUSH => Some(Self::Dual),
+            kind::CUSTOM_EQ_RET => Some(Self::CustomEq),
+            kind::GESTURES_RET => Some(Self::Gestures),
+            kind::DUAL_DEVICES_RET => Some(Self::PairedDevices),
             _ => None,
         }
     }
@@ -148,7 +168,10 @@ impl Feature {
             | Self::Latency
             | Self::PersonalizedAnc
             | Self::Spatial
-            | Self::Dual => 0,
+            | Self::Dual
+            | Self::CustomEq
+            | Self::Gestures
+            | Self::PairedDevices => 0,
         }
     }
 }
@@ -207,6 +230,11 @@ fn fill_feature(s: &mut DeviceSnapshot, feature: Feature, when: When, error: &Re
         Feature::Bass => on_nothing(s, |n| fill(&mut n.enhanced_bass, when, error.clone())),
         Feature::Spatial => on_nothing(s, |n| fill(&mut n.spatial_audio, when, error.clone())),
         Feature::Dual => on_nothing(s, |n| fill(&mut n.multipoint, when, error.clone())),
+        Feature::CustomEq => on_nothing(s, |n| fill(&mut n.custom_eq, when, error.clone())),
+        Feature::Gestures => on_nothing(s, |n| fill(&mut n.gestures, when, error.clone())),
+        Feature::PairedDevices => {
+            on_nothing(s, |n| fill(&mut n.paired_devices, when, error.clone()));
+        }
     }
 }
 
@@ -375,6 +403,16 @@ pub(super) fn apply(
         }
         Message::Spatial(on) => on_nothing(s, |n| put(&mut n.spatial_audio, on, freshness)),
         Message::Dual(on) => on_nothing(s, |n| put(&mut n.multipoint, on, freshness)),
+        Message::CustomEq(curve) => on_nothing(s, |n| put(&mut n.custom_eq, curve, freshness)),
+        Message::Gestures(table) => on_nothing(s, |n| put(&mut n.gestures, table, freshness)),
+        Message::PairedDevices { list, more } => on_nothing(s, |n| {
+            if !matches!(n.paired_devices, Reading::Unsupported { .. }) {
+                n.paired_devices = Reading::Value {
+                    value: hosts::named(model.id, list, more),
+                    freshness,
+                };
+            }
+        }),
         // The session handles the model reply; a type the app does not read changes nothing.
         Message::Model(_) | Message::Unknown { .. } => {}
     }

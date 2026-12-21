@@ -643,3 +643,15 @@ read-only state, unchanged, to compare.
 - Find while one earbud is in the case, or both: allowed as drawn; not checked what the earbuds do.
 - "Disconnect" stays available while the sound plays, though Stop cannot be sent afterwards.
 - Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here.
+
+## The page kit for the other brands (2026-12-21, for the coordinator's review)
+
+`pageKit` in `index.html` draws a brand's settings from data in `brands/<brand>.js`: the OnePlus page's rows, states and copy.
+The app's side is `crates/dc-app/src/view/kit`. A brand's device is listed only while its page is open, so every scene above is as
+before. The format is described over `pageKit`.
+
+New against the OnePlus page: while the link is down, values that were read stay on the page, off and dated, as on the Sony and
+Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put together from approved lines: "Values from 14:29. Changes
+are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
+strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
+"the headphones".
