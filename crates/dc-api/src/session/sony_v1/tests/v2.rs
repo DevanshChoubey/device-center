@@ -18,6 +18,8 @@ use crate::{
     AutoPowerOff, PairedHost, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 
+mod modes;
+mod hosts;
 mod silence;
 mod streams;
 mod touch;
@@ -344,8 +346,8 @@ async fn wf_xm5_init_reads_every_value() {
             280
         )
     );
-    // derived-upstream: _parseDeviceList (:1019, 37 02 00 00); the GET was 36 02, since upstream
-    // tests 0x30 against the T1 list (_getCurrentState :1461), and this device lists it in T2
+    // derived-upstream: _parseDeviceList (:1019, 37 02 00 00); the GET was 36 02, since
+    // the device lists 0x32 in T2
     assert_eq!(
         s.paired_hosts,
         Reading::Value {

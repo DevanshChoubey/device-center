@@ -1,0 +1,12 @@
+# provenance: derived-doc
+# source: https://github.com/Sa1-t/a100-anc-widget/blob/9583b5184c901557521b30cc452ec4bd497cbd60/docs/battery-protocol.md#L48 (a battery message of a real A100, unchanged), docs/audio-features.md#L34-L37 (the mono question and its answer) and docs/single-ear-mode.md#L66-L78 (the noise control change and its answer, with the transparency byte) of the same commit, read 2026-12-05
+# model: Melomania A100
+# address: 02:00:00:00:00:01
+# name: Melomania A100
+# note: the times are ours. The first change is answered, the second is not
+0 out ff 03 00 00 0b 9e 02 09
+20 in ff 03 00 01 0b 9e 03 09 00
+100 in ff 03 00 09 0b 9e 01 03 01 00 00 00 62 64 4e 00 00
+2000 out ff 03 00 01 0b 9e 00 0e 02
+2300 in ff 03 00 01 0b 9e 01 0e 02
+4000 out ff 03 00 01 0b 9e 00 0e 01

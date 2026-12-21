@@ -29,6 +29,8 @@ const MIN_PIECE: usize = 4;
 const PIECE: u8 = 0x03;
 /// Control bit that can stand for two extra bytes after the payload.
 const TRAILER: u8 = 0x08;
+/// The handshake reply, which carries the command bitmap.
+const CAPABILITIES_REPLY: u16 = 0x8100;
 
 /// One frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,7 +185,12 @@ pub fn decode_frame(raw: &[u8]) -> Result<Frame, FrameError> {
     let pay = u16::from_le_bytes([*pay_lo, *pay_hi]);
     let len = usize::from(pay);
     let trailer = rest.len().checked_sub(len);
-    let fits = trailer == Some(0) || (trailer == Some(2) && control & TRAILER != 0);
+    let command = u16::from_le_bytes([*cmd_lo, *cmd_hi]);
+    // The Buds Pro (firmware 541.541.510) count one byte too few in this one reply; the frame's own
+    // length is right, so the payload is all of it.
+    let short_count = command == CAPABILITIES_REPLY && trailer == Some(1);
+    let len = if short_count { rest.len() } else { len };
+    let fits = short_count || trailer == Some(0) || (trailer == Some(2) && control & TRAILER != 0);
     let Some(payload) = rest.get(..len).filter(|_| fits) else {
         return Err(FrameError::LengthMismatch {
             total: body.len(),
@@ -191,7 +198,7 @@ pub fn decode_frame(raw: &[u8]) -> Result<Frame, FrameError> {
         });
     };
     Ok(Frame {
-        command: u16::from_le_bytes([*cmd_lo, *cmd_hi]),
+        command,
         seq: *seq,
         payload: payload.to_vec(),
     })

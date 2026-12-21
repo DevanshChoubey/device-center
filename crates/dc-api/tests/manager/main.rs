@@ -25,6 +25,7 @@ mod json;
 mod lifecycle;
 mod link_change;
 mod nothing;
+mod nothing_ear1;
 mod nothing_replay;
 mod nothing_writes;
 mod oppo_find;

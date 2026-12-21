@@ -152,8 +152,8 @@ setting of its list can show it as "off" or "standard".
 
 **Ids that differ from BudsLink.** The vendor's list and xiaomi-tws-models give `507F` and `5080` to the OpenWear and
 `50B8` to the OpenWear Pro; BudsLink has them the other way round. `5066` is in two of BudsLink's files; it is the
-Disney edition of the Xiaomi Buds 3 (xiaomi-tws-models `README.md` L44). `50EB` (Xiaomi Buds 6) and `50F3` (Redmi
-Buds 8) are added.
+Disney edition of the Xiaomi Buds 3 (xiaomi-tws-models `README.md` L44). `5034` (Redmi Buds 4, xiaomi-tws-models `README.md`
+L19), `50EB` (Xiaomi Buds 6) and `50F3` (Redmi Buds 8) are added.
 
 **Headphones.** The Redmi Headphones Neo and the Xiaomi Bone Conduction Headphones 2 are named, and their battery is
 "not supported": no source shows what a one-piece headphone puts in the three battery bytes.

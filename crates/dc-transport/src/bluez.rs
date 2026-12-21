@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use std::sync::Arc;
 
-use bluer::l2cap::{SeqPacket, SocketAddr as L2capAddr};
+use bluer::l2cap::SocketAddr as L2capAddr;
 use bluer::rfcomm::{Profile, ProfileHandle, Role};
 use bluer::{
     Adapter, AdapterEvent, Address, AddressType, Device, DeviceEvent, DeviceProperty, ErrorKind,
@@ -267,6 +267,8 @@ pub struct BluezTransport {
     runtime: Handle,
     /// Serialises pairings (see `bluez_pair`); shared by clones, since a pairing is per adapter.
     pair_slot: std::sync::Arc<bluez_pair::PairSlot>,
+    /// The devices an L2CAP connect is pending to; shared by clones.
+    connecting: l2cap::Pending,
 }
 
 impl std::fmt::Debug for BluezTransport {
@@ -290,6 +292,7 @@ impl BluezTransport {
             session,
             runtime: Handle::current(),
             pair_slot: std::sync::Arc::default(),
+            connecting: l2cap::Pending::default(),
         })
     }
 
@@ -349,10 +352,10 @@ impl BluezTransport {
             .await
             .map_err(|_| TransportError::Timeout)??;
         let target = L2capAddr::new(address, AddressType::BrEdr, psm);
-        let packets = timeout_at(deadline, SeqPacket::connect(target))
+        let connecting = l2cap::connect(&self.runtime, &self.connecting, target);
+        let packets = timeout_at(deadline, connecting)
             .await
-            .map_err(|_| TransportError::Timeout)?
-            .map_err(|e| TransportError::Os(sanitize(&e.to_string())))?;
+            .map_err(|_| TransportError::Timeout)??;
         let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
         let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
         self.runtime
@@ -686,6 +689,7 @@ fn paired_from_facts(f: BluezFacts) -> PairedDevice {
     }
 }
 
+mod l2cap;
 mod link;
 #[cfg(test)]
 mod tests;

@@ -164,7 +164,9 @@ impl NothingScrubber {
             return;
         }
         out.masked = out.masked.saturating_add(masked);
-        if let Ok(bytes) = frame.to_wire() {
+        if let Ok(mut bytes) = frame.to_wire() {
+            // A frame that came without its CRC stays without it.
+            bytes.truncate(raw.len());
             out.bytes.extend_from_slice(&bytes);
         } else {
             // Cannot happen (the frame was decoded within the cap); never pass the raw bytes of

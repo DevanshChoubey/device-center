@@ -24,6 +24,8 @@ pub fn sub_title(page: SubPage) -> &'static str {
         SubPage::Connection => crate::view::connection::ROW_TITLE,
         // design/mock/index.html `SUB_TITLE["s-touch"]`, G124.
         SubPage::SonyTouch => crate::view::sony_touch::TITLE,
+        // design/mock/index.html `SUB_TITLE["o-touch"]`, G142.
+        SubPage::OppoTouch => crate::view::oppo::touch::TITLE,
     }
 }
 
