@@ -1,27 +1,27 @@
-//! A Nothing device (a Nothing Ear) through the app's pages. dc-api reads, writes and confirms a
-//! Nothing device's settings and the `dcx` CLI shows them, but the approved mock has no Nothing
-//! screens, so the app draws what the session read (battery, link) and no control (mock first,
-//! screen later). The page says to use the `dcx` CLI (docs/m2-mock-gaps.md, G100).
+//! A Nothing device (a Nothing Ear) through the app's pages: its settings page (gap G133,
+//! `design/mock/brands/nothing.js`, approved 2026-12-21 by the coordinator, under the owner's
+//! delegation; it replaced the notice that the settings are in `dcx`, G100).
 //!
 //! The session is `fixtures/nothing_ear_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/nothing_ear_init_derived.txt` (derived-upstream,
 //! nothingBudsSocket.js, c7d169b; the device bytes are computed from the framing algorithm, not
-//! observed). The notice is the Galaxy Buds Pro's and Sony v2's sentence; every other
-//! expectation is those rules and the fixture's values (battery 72/65/40), not app output.
+//! observed). The expected values are read from its bytes: battery 72/65/40, equalizer number 3,
+//! enhanced bass on at 6 (twice the level), low latency 2 (off), in-ear detection and multipoint 1
+//! (on), and a push of noise control 3 (low).
 
 mod rig;
 
 use dc_api::testing::ReplayOptions;
 use dc_app::route::SubPage;
+use dc_app::view::labels::ModeStatus;
 use rig::{Rig, Screen, ThemeMode};
 
-/// What a Nothing page says in place of the settings.
+/// What a page without settings says.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
-/// Every control and group a Sony v1 device page draws.
-const SETTINGS_UI: [&str; 6] = [
+/// Controls and groups only a Sony v1 device page draws.
+const SONY_UI: [&str; 5] = [
     "Listening mode",
-    "Noise Cancelling",
     "Focus on voice",
     "Equalizer",
     "DSEE",
@@ -56,19 +56,38 @@ fn nothing_device_shows_battery_and_link() {
 }
 
 #[test]
-fn nothing_device_says_settings_not_in_app() {
+fn nothing_device_has_its_settings() {
     let mut rig = ear();
     rig.show(Screen::Device);
-    assert_eq!(rig.count(NOTICE), 1, "the notice, once");
-    for text in SETTINGS_UI {
+    assert!(!rig.has(NOTICE), "the settings in place of the notice");
+    for text in SONY_UI {
         assert!(!rig.has(text), "{text} is on the page");
     }
-    assert!(rig.drawn_switches().is_empty(), "no switch");
-    assert_eq!(rig.sliders().len(), 0, "no slider");
+    assert_eq!(
+        rig.drawn_mode_status(),
+        Some(ModeStatus::Line {
+            text: "Noise cancelling, low \u{b7} confirmed by the device".to_owned(),
+            failed: false,
+        })
+    );
+    assert_eq!(rig.selected("Noise cancelling level: Low"), Some(true));
+    // Number 3 is one of the two presets whose numbers the sources swap.
+    assert!(rig.has("EQ preset: unrecognised value (0x03). No option is selected."));
+    assert!(rig.disabled("EQ preset: Balanced"));
+    assert!(rig.switch_on("Enhanced bass"));
+    assert_eq!(rig.sliders().len(), 1, "the bass level");
+    assert!(!rig.switch_on("Low latency"));
+    assert!(rig.switch_on("In-ear detection"));
+    assert!(rig.switch_on("Multipoint"));
+    assert_eq!(
+        rig.sub_of("Multipoint").as_deref(),
+        Some("Turning it off disconnects the other device.")
+    );
 }
 
+// The settings are all on the device page: the Sony sub pages lead back to it, and About has none.
 #[test]
-fn nothing_sub_pages_show_the_notice_and_no_controls() {
+fn nothing_sub_pages_have_no_notice_and_about_has_no_control() {
     for page in [
         SubPage::Sound,
         SubPage::Controls,
@@ -77,10 +96,12 @@ fn nothing_sub_pages_show_the_notice_and_no_controls() {
     ] {
         let mut rig = ear();
         rig.show(Screen::Sub(page));
-        assert!(rig.has(NOTICE), "{page:?}");
-        assert!(rig.drawn_switches().is_empty(), "{page:?}");
-        assert_eq!(rig.sliders().len(), 0, "{page:?}");
+        assert!(!rig.has(NOTICE), "{page:?}");
     }
+    let mut rig = ear();
+    rig.show(Screen::Sub(SubPage::About));
+    assert!(rig.drawn_switches().is_empty());
+    assert_eq!(rig.sliders().len(), 0);
 }
 
 #[test]

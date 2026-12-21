@@ -297,8 +297,9 @@ impl NothingReadings {
 
     /// Why the session refuses every change of `feature` on this model, whatever the value: it is
     /// turned off, only read, or (multipoint) restarts the device. `None` when it can be changed, and
-    /// for a feature the model lacks, whose reading says so. A front end shows a control only when
-    /// this is `None` (rule A10).
+    /// for a feature the model lacks or that is not supported on it yet, whose reading says so. A
+    /// front end shows a control only for a reading the model has and where this is `None`
+    /// (rule A10).
     #[must_use]
     pub fn change_refusal(&self, feature: NothingFeature) -> Option<&'static str> {
         self.off_reason(feature)

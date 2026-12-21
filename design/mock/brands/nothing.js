@@ -31,10 +31,24 @@
   const latency = readOnly => sw("latency", "Low latency", "off", "Less audio delay, for games", readOnly);
   const multi = (f, readOnly, word = "earbuds") => sw("multi", "Multipoint", "on", (f("multi") || "on") === "on" ? "Turning it off disconnects the other device." : `The ${word} keep one connection at a time.`, readOnly);
 
+  /* The custom curve: a slider for each band where it can be changed. */
+  const db = v => `${v > 0 ? "+" : ""}${v} dB`;
+  const curve = { title: "Custom EQ", note: "You hear it only while the EQ preset is Custom.",
+    rows: [["cbass", "Bass", 3], ["cmid", "Mid", 0], ["ctreble", "Treble", -2]].map(([key, title, value]) => ({ type: "slider", key, title, value, min: -6, max: 6, step: 1, words: db })) };
+
+  /* What each press does: the actions the model takes for it. */
+  const ACT = { play: "Play or pause", prev: "Previous track", next: "Next track", assist: "Voice assistant", none: "Nothing", cycle: "Noise control", ncoff: "Noise cancelling or off", troff: "Transparency or off", nctr: "Noise cancelling or transparency", up: "Volume up", down: "Volume down", vol: "Volume", lat: "Low latency", mute: "Mute microphone", hang: "Hang up", spatial: "Spatial audio", nexteq: "Next EQ preset" };
+  const press = (key, title, value, acts, sub) => ({ type: "choice", key, title, value, sub, options: acts.split(" ").map(a => [a, ACT[a]]) });
+  const BOTH = "One setting for both earbuds", HOLD = "cycle ncoff troff nctr assist none", BTN = "none cycle ncoff troff nctr assist spatial mute nexteq";
+  const side = (k, name) => [press(`${k}2`, `${name}: double press`, "next", "play prev next assist none"), press(`${k}3`, `${name}: triple press`, "prev", "prev next assist none"),
+    press(`${k}h`, `${name}: press and hold`, "cycle", HOLD, BOTH), press(`${k}d`, `${name}: double press and hold`, "none", "up down assist none")];
+  const DIAL = "play next prev assist lat none";
+  const paired = (word, list) => ({ title: "Paired devices", rows: list.map(([title, value]) => ({ type: "value", title, value })), note: `The list comes from the ${word}. Device Center only reads it.` });
+
   KIT.brand({
     group: "Nothing and CMF settings",
     devices: [
-      { id: "ntear", name: "Pocket Buds", model: "Nothing Ear", brand: "", cls: "earbuds", parts, about: { firmware: "2.0.9.98" },
+      { id: "ntear", name: "Pocket Buds", model: "Nothing Ear", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "2.0.9.98" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [...noise(f), dash("Personalised noise cancelling", off("Personalised noise cancelling", "the sources we have disagree on whether it has it"))] },
           { title: "Sound", rows: [eq("balanced", BASIC.filter(o => o[0] !== "voice" && o[0] !== "morebass")),
@@ -44,17 +58,38 @@
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [...noise(f, "adaptive"), sw("personal", "Personalised noise cancelling", "on")] },
           { title: "Sound", rows: [eq("voice", BASIC)] },
-          { title: "Controls", rows: [wear, latency(), multi(f, RESTARTS)] }] }) },
-      { id: "nthead", name: "Train Cans", model: "Nothing Headphone (1)", brand: "", cls: "headphones", parts: [{ key: "s", label: "Battery", pct: 83 }], about: { firmware: "1.0.1.52" },
+          curve,
+          { title: "Controls", rows: [wear, latency(), multi(f, RESTARTS)] },
+          { title: "Gestures", rows: [["Left: double press", "Next track"], ["Left: triple press", "Previous track"], ["Left: press and hold", "Noise control"], ["Right: double press", "Next track"], ["Right: triple press", "Previous track"], ["Right: press and hold", "Noise control"]].map(([title, value]) => ({ type: "value", title, value })),
+            note: "Gestures can only be read on this model until changing them is checked on a real device." }] }) },
+      { id: "ntpro2", name: "Studio Buds", model: "CMF Buds Pro 2", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.70" },
+        page: (d, f) => ({ groups: [
+          { title: "Noise control", rows: noise(f) },
+          { title: "Sound", rows: [eq("custom", CMF), ...bass(f), dash("Spatial audio", off("Spatial audio", "the sources we have do not agree on its command"))] },
+          curve,
+          { title: "Controls", rows: [wear, latency(LAT_RO), multi(f, RESTARTS)] },
+          { title: "Gestures", rows: [...side("l", "Left"), ...side("r", "Right"), press("c1", "Case dial: single press", "play", DIAL), press("c2", "Case dial: double press", "next", DIAL), press("c3", "Case dial: triple press", "prev", DIAL),
+            press("ch", "Case dial: press and hold", "assist", "cycle ncoff troff nctr assist lat none"), press("ct", "Case dial: turn", "vol", "vol none"), press("cc2", "Case dial in a call: double press", "mute", "mute none"), press("cc3", "Case dial in a call: triple press", "hang", "hang none")] },
+          paired("earbuds", [["Laptop", "This computer"], ["Work phone", "Paired"]])] }) },
+      { id: "nthead", name: "Train Cans", model: "Nothing Headphone (1)", brand: "Nothing", cls: "headphones", parts: [{ key: "s", label: "Battery", pct: 83 }], about: { firmware: "1.0.1.52" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: noise(f, "transparency") },
-          { title: "Sound", rows: [eq("balanced", BASIC, EQ_RO), ...bass(f)] },
-          { title: "Controls", rows: [sw("wear", "In-ear detection", "on"), latency(LAT_RO), multi(f, undefined, "headphones")] }] }) },
+          { title: "Sound", rows: [eq("balanced", BASIC), ...bass(f)] },
+          { title: "Custom EQ", rows: [{ type: "value", title: "Custom EQ", value: "Bass +3 dB, Mid 0 dB, Treble -2 dB", sub: "The custom equalizer curve can only be read on this model until it is checked on a real device: the sources we have disagree on its frequencies." }] },
+          { title: "Controls", rows: [sw("wear", "In-ear detection", "on"), latency(), multi(f, undefined, "headphones")] },
+          { title: "Gestures", rows: [press("wh", "Wheel: press and hold", "cycle", "none cycle ncoff troff nctr"), press("b1", "Button: single press", "nctr", BTN), press("bh", "Button: press and hold", "assist", BTN)] },
+          paired("headphones", [["Laptop", "This computer"], ["Work phone", "Not connected"]])] }) },
       { id: "ntcmf", name: "Gym Buds 2a", model: "CMF Buds 2a", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.21" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [dash("Noise control", off("Noise control", "the sources we have disagree on its commands"))] },
           { title: "Sound", rows: [eq("pop", CMF), ...bass(f)] },
-          { title: "Controls", rows: [latency(LAT_RO), multi(f)] }] }) }
+          { title: "Controls", rows: [latency(LAT_RO), multi(f)] }] }) },
+      { id: "ntopen", name: "Park Buds", model: "Nothing Ear (open)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.33" },
+        page: () => ({ groups: [
+          { title: "Sound", rows: [eq("balanced", BASIC, EQ_RO)] },
+          { title: "Controls", rows: [latency(LAT_RO)] }] }) },
+      { id: "ntclip", name: "Clip Buds", model: "CMF Clip Pro", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.4" },
+        page: () => ({ groups: [], readOnly: "The settings of this model are not supported yet: we have no checked source for its commands." }) }
     ],
     scenes: {
       "nothing": ["Nothing Ear", { dev: "ntear" }],
@@ -74,8 +109,14 @@
       "nothing-busy": ["Channel in use", { dev: "ntear", f: { "kit.state": "busy" } }],
       "nothing-earlier": ["Values from earlier", { dev: "ntear", f: { "kit.state": "earlier" } }],
       "nothing-lost": ["Link lost", { dev: "ntear", f: { "kit.link": "stale" } }],
-      "nothing-ear2": ["Ear (2): multipoint restarts it", { dev: "ntear2" }],
-      "nothing-headphone": ["Headphone (1): two settings only read", { dev: "nthead" }],
+      "nothing-ear2": ["Ear (2): multipoint and gestures only read", { dev: "ntear2" }],
+      "nothing-pro2": ["CMF Buds Pro 2: curve, gestures, paired devices", { dev: "ntpro2" }],
+      "nothing-curve-wait": ["Curve waiting", { dev: "ntpro2", f: { cbass: "3>5" } }],
+      "nothing-gesture-wait": ["Gesture waiting", { dev: "ntpro2", f: { l2: "next>play" } }],
+      "nothing-gesture-failed": ["Gesture not confirmed", { dev: "ntpro2", f: { l2: "next!play" } }],
+      "nothing-headphone": ["Headphone (1): curve only read", { dev: "nthead" }],
+      "nothing-open": ["Ear (open): nothing can be changed", { dev: "ntopen" }],
+      "nothing-clip": ["CMF Clip Pro: only recognised", { dev: "ntclip" }],
       "nothing-cmf2a": ["CMF Buds 2a: noise control off", { dev: "ntcmf" }]
     }
   });

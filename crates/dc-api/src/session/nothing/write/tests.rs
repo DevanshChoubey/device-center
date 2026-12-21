@@ -284,6 +284,22 @@ fn what_a_front_end_is_told_is_what_the_session_refuses() {
                 assert_eq!(told, reason(model, setting), "{} {feature:?}", model.name);
             }
         }
+        // Read on some models only; the others say so in the reading.
+        let unread = NothingReadings::for_model(Some(model), &dc_core::ReadError::NotReadYet);
+        if !matches!(unread.custom_eq, Reading::Unsupported { .. }) {
+            let curve = crate::nothing::NothingCurve {
+                bass: 1,
+                mid: 0,
+                treble: -1,
+            };
+            let refused = reason(model, NothingSetting::CustomEq(curve));
+            assert_eq!(n.change_refusal(F::CustomEq), refused, "{}", model.name);
+            assert_eq!(n.choices.custom_eq, refused.is_none(), "{}", model.name);
+        }
+        if !matches!(unread.gestures, Reading::Unsupported { .. }) {
+            let settable = n.change_refusal(F::Gestures).is_none();
+            assert_eq!(settable, !n.choices.gestures.is_empty(), "{}", model.name);
+        }
         for (_, mode) in model.noise.0 {
             let setting = NothingSetting::NoiseControl(*mode);
             let told = n.change_refusal(F::Noise);

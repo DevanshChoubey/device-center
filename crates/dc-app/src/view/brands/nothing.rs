@@ -4,16 +4,21 @@
 //! What a model has, what can be chosen and why something cannot be changed all come from
 //! [`NothingReadings`]: its choices, [`NothingReadings::off_reason`] and
 //! [`NothingReadings::change_refusal`]. No model is named here. A feature the model lacks has no
-//! row; one that is turned off on it has a dash and the reason, as in `dcx status`. Multipoint on a
-//! model that restarts when it changes shows its value and that reason, and no switch.
+//! row, as in `dcx status`, and neither has one dc-api does not support there yet; one that is turned
+//! off on it has a dash and the reason. Multipoint on a model that restarts when it changes shows
+//! its value and that reason, and no switch. A model that is only recognised has no row at all, and
+//! a footnote that says so.
 
 use dc_api::nothing::{
-    EnhancedBass, NothingEq, NothingFeature, NothingNoise, NothingReadings, NothingSetting,
+    EnhancedBass, NOTHING_MAX_GAIN, NothingAction, NothingControl, NothingCurve, NothingEq,
+    NothingFeature, NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings,
+    NothingSetting,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
 
-use crate::view::kit::{Face, Field, Kit, Page, Range, Segment};
+use crate::view::connection::devices::{CONNECTED, HOST_NOT_CONNECTED, UNNAMED};
+use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, signed, unrecognised};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -27,6 +32,9 @@ const SPATIAL: &str = "Spatial audio";
 const IN_EAR: &str = "In-ear detection";
 const LATENCY: &str = "Low latency";
 const MULTIPOINT: &str = "Multipoint";
+const CURVE: &str = "Custom EQ";
+const GESTURES: &str = "Gestures";
+const PAIRED: &str = "Paired devices";
 
 /// The line under a bass level that cannot move now.
 const BASS_LOCKED: &str = "Turn on Enhanced bass to change the level.";
@@ -34,6 +42,13 @@ const IN_EAR_SUB: &str = "The earbuds pause music when one comes out";
 const LATENCY_SUB: &str = "Less audio delay, for games";
 /// Under multipoint while it is on: what turning it off does.
 const MULTIPOINT_ON: &str = "Turning it off disconnects the other device.";
+
+/// Under the curve: the device keeps it beside the presets.
+const CURVE_NOTE: &str = "You hear it only while the EQ preset is Custom.";
+/// Press and hold is one setting on the device.
+const HOLD_SUB: &str = "One setting for both earbuds";
+/// A press the device reports and dc-api offers no action for.
+const PRESS_ONLY_SHOWN: &str = "Device Center only shows this one.";
 
 /// The settings of `s`, or `None` for a device this module does not draw: another brand's, or one
 /// whose model is not known yet. See [`crate::view::kit`].
@@ -68,6 +83,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     );
 
     let headphones = s.class == Some(DeviceClass::Headphones);
+    curve(&mut k, n);
     k.group("Controls");
     toggle(
         &mut k,
@@ -101,11 +117,45 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         }),
         NothingSetting::Multipoint,
     );
+    gestures(&mut k, n);
+    paired(&mut k, n, headphones);
+    if let Some(reason) = no_settings(n) {
+        k.values_only(sentence(reason));
+    }
     Some(k.finish())
 }
 
 fn set(setting: NothingSetting) -> Setting {
     Setting::Nothing(setting)
+}
+
+/// Why the model has no setting here, if it has none: dc-api recognises it and supports nothing of
+/// it yet, so every reading says the same.
+fn no_settings(n: &NothingReadings) -> Option<&str> {
+    fn why<T>(reading: &Reading<T>) -> Option<&str> {
+        match reading {
+            Reading::Unsupported { reason } => Some(reason),
+            Reading::Value { .. } | Reading::Error(_) => None,
+        }
+    }
+    let all = [
+        why(&n.noise_control),
+        why(&n.personalized_anc),
+        why(&n.eq_preset),
+        why(&n.enhanced_bass),
+        why(&n.low_latency),
+        why(&n.in_ear_detection),
+        why(&n.spatial_audio),
+        why(&n.multipoint),
+        why(&n.custom_eq),
+        why(&n.gestures),
+        why(&n.paired_devices),
+    ];
+    let (first, rest) = all.split_first()?;
+    rest.iter()
+        .all(|reason| reason == first)
+        .then_some(*first)
+        .flatten()
 }
 
 /// Whether `feature` has no control and no value here: nothing is drawn for one the model lacks,
@@ -272,8 +322,7 @@ fn equalizer(k: &mut Kit<'_>, n: &NothingReadings) {
     if missing(k, n, NothingFeature::Eq, EQ, &n.eq_preset) {
         return;
     }
-    let presets: Vec<(&str, NothingEq)> =
-        n.choices.eq.iter().map(|p| (eq_label(*p), *p)).collect();
+    let presets: Vec<(&str, NothingEq)> = n.choices.eq.iter().map(|p| (eq_label(*p), *p)).collect();
     k.choice(
         EQ,
         &n.eq_preset,
@@ -357,6 +406,224 @@ fn bass(k: &mut Kit<'_>, n: &NothingReadings) {
     )
     .locked((!shown.enabled).then_some(BASS_LOCKED))
     .read_only(read_only(n, feature));
+}
+
+/// One band of the curve.
+struct Band {
+    title: &'static str,
+    of: fn(NothingCurve) -> i8,
+    with: fn(NothingCurve, i8) -> NothingCurve,
+}
+
+const BANDS: [Band; 3] = [
+    Band {
+        title: "Bass",
+        of: |c| c.bass,
+        with: |c, bass| NothingCurve { bass, ..c },
+    },
+    Band {
+        title: "Mid",
+        of: |c| c.mid,
+        with: |c, mid| NothingCurve { mid, ..c },
+    },
+    Band {
+        title: "Treble",
+        of: |c| c.treble,
+        with: |c, treble| NothingCurve { treble, ..c },
+    },
+];
+
+/// "+3 dB".
+fn gain_words(gain: &i32) -> String {
+    format!("{} dB", signed(gain))
+}
+
+/// The custom curve: a slider per band. Each sends the whole curve with its own band changed.
+fn curve(k: &mut Kit<'_>, n: &NothingReadings) {
+    if matches!(n.custom_eq, Reading::Unsupported { .. }) {
+        return;
+    }
+    k.group(CURVE);
+    let field = Field::from(&n.custom_eq);
+    let shown = field.shown().copied();
+    let (Some(shown), true) = (shown, n.choices.custom_eq) else {
+        // Only read here, or no value: one row says it all.
+        k.value(CURVE, field, |c| {
+            BANDS
+                .iter()
+                .map(|b| format!("{} {}", b.title, gain_words(&i32::from((b.of)(*c)))))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .read_only(read_only(n, NothingFeature::CustomEq));
+        return;
+    };
+    let max = i32::from(NOTHING_MAX_GAIN);
+    for band in &BANDS {
+        k.slider(
+            band.title,
+            field.clone().map(band.of),
+            Range::new(max.saturating_neg(), max),
+            gain_words,
+            |gain| {
+                // The slider's range is dc-api's, so the gain fits.
+                let gain = i8::try_from(gain).unwrap_or((band.of)(shown));
+                set(NothingSetting::CustomEq((band.with)(shown, gain)))
+            },
+        );
+    }
+    k.group_note(CURVE_NOTE);
+}
+
+/// What each press does, in the device's order: the actions the model takes for it, or the
+/// current one where it is only read.
+fn gestures(k: &mut Kit<'_>, n: &NothingReadings) {
+    if matches!(n.gestures, Reading::Unsupported { .. }) {
+        return;
+    }
+    k.group(GESTURES);
+    let field = Field::from(&n.gestures);
+    let Some(table) = field.shown().cloned() else {
+        k.value(GESTURES, field, |_| String::new());
+        return;
+    };
+    let reason = read_only(n, NothingFeature::Gestures);
+    for gesture in table {
+        let title = press_title(gesture);
+        let action = field.clone().map(|table: Vec<NothingGesture>| {
+            table
+                .iter()
+                .find(|g| g.same_press(&gesture))
+                .map_or(gesture.action, |g| g.action)
+        });
+        let offered = n
+            .choices
+            .gestures
+            .iter()
+            .find(|c| c.control == gesture.control && c.press == gesture.press);
+        let Some(offered) = offered else {
+            let row = k.value(&title, action, |a| action_words(*a));
+            if reason.is_none() {
+                row.sub(PRESS_ONLY_SHOWN);
+            }
+            continue;
+        };
+        let options: Vec<(String, NothingAction)> = offered
+            .actions
+            .iter()
+            .map(|a| (action_words(*a), *a))
+            .collect();
+        let row = k.choice(
+            &title,
+            action,
+            &options,
+            |a| action_words(*a),
+            |action| {
+                set(NothingSetting::Gesture(NothingGesture {
+                    action,
+                    ..gesture
+                }))
+            },
+        );
+        if gesture.for_both_earbuds() {
+            row.sub(HOLD_SUB);
+        }
+    }
+    // The reason is the whole table's, so it is said once.
+    if let Some(reason) = reason {
+        k.group_note(reason);
+    }
+}
+
+/// "Left: double press".
+fn press_title(g: NothingGesture) -> String {
+    let control = match g.control {
+        NothingControl::Left => "Left",
+        NothingControl::Right => "Right",
+        NothingControl::CaseDial => "Case dial",
+        NothingControl::CaseDialInCall => "Case dial in a call",
+        NothingControl::Wheel => "Wheel",
+        NothingControl::Button => "Button",
+    };
+    let press = match g.press {
+        NothingPress::Single => "single press",
+        NothingPress::Double => "double press",
+        NothingPress::Triple => "triple press",
+        NothingPress::Hold => "press and hold",
+        NothingPress::DoubleHold => "double press and hold",
+        NothingPress::Rotate => "turn",
+    };
+    format!("{control}: {press}")
+}
+
+/// The approved words of the taps page (design/mock/index.html `TAP_ACTS`), and the actions it
+/// does not have.
+fn action_words(action: NothingAction) -> String {
+    match action {
+        NothingAction::None => "Nothing",
+        NothingAction::PlayPause => "Play or pause",
+        NothingAction::Previous => "Previous track",
+        NothingAction::Next => "Next track",
+        NothingAction::NoiseCycle => "Noise control",
+        NothingAction::NoiseAncOff => "Noise cancelling or off",
+        NothingAction::NoiseTransparencyOff => "Transparency or off",
+        NothingAction::NoiseAncTransparency => "Noise cancelling or transparency",
+        NothingAction::Assistant => "Voice assistant",
+        NothingAction::LowLatency => "Low latency",
+        NothingAction::VolumeUp => "Volume up",
+        NothingAction::VolumeDown => "Volume down",
+        NothingAction::Volume => "Volume",
+        NothingAction::MuteMic | NothingAction::MuteMicButton => "Mute microphone",
+        NothingAction::HangUp => "Hang up",
+        NothingAction::Spatial => "Spatial audio",
+        NothingAction::News => "News",
+        NothingAction::ChannelHop => "Channel hop",
+        NothingAction::EssentialSpace => "Essential Space",
+        NothingAction::NextEqPreset => "Next EQ preset",
+        NothingAction::Unknown(raw) => return unrecognised(u32::from(raw)),
+    }
+    .to_owned()
+}
+
+/// The devices it is paired with, as it lists them. Read-only.
+fn paired(k: &mut Kit<'_>, n: &NothingReadings, headphones: bool) {
+    if matches!(n.paired_devices, Reading::Unsupported { .. }) {
+        return;
+    }
+    k.group(PAIRED);
+    let field = Field::reported(&n.paired_devices);
+    let hosts = match field.shown() {
+        Some(hosts) if !hosts.list.is_empty() => hosts.clone(),
+        Some(_) | None => {
+            k.value(PAIRED, field, |_| "None".to_owned());
+            return;
+        }
+    };
+    for (i, host) in hosts.list.iter().enumerate() {
+        let name = host.name.trim();
+        let name = if name.is_empty() { UNNAMED } else { name };
+        k.value(name, field.clone(), |hosts| host_words(hosts, i).to_owned());
+    }
+    let word = if headphones { "headphones" } else { "earbuds" };
+    let more = if hosts.more {
+        " There are more than are listed here."
+    } else {
+        ""
+    };
+    k.group_note(format!(
+        "The list comes from the {word}. Device Center only reads it.{more}"
+    ));
+}
+
+/// What the device says of host `i`. Where it does not say whether the host is connected, only
+/// that it is paired is known.
+fn host_words(hosts: &NothingHosts, i: usize) -> &'static str {
+    match hosts.list.get(i).map(|h| (h.this_computer, h.connected)) {
+        Some((true, _)) => "This computer",
+        Some((false, Some(true))) => CONNECTED,
+        Some((false, Some(false))) => HOST_NOT_CONNECTED,
+        Some((false, None)) | None => "Paired",
+    }
 }
 
 #[cfg(test)]
