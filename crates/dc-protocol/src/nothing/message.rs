@@ -43,6 +43,9 @@ pub mod kind {
     pub const ANC_RET: u16 = 0x401E;
     /// Noise control push.
     pub const ANC_PUSH: u16 = 0xE003;
+    /// Noise control push as the Headphone (a) sends it: [`ANC_PUSH`] with bit 15 cleared. Not in
+    /// upstream; the capture is in `message/tests/headphone_a.rs`.
+    pub const ANC_PUSH_LOW: u16 = 0x6003;
     /// Set the noise control mode.
     pub const ANC_SET: u16 = 0xF00F;
     /// Read personalised ANC.
@@ -114,7 +117,7 @@ pub mod kind {
         LISTED.contains(&kind)
     }
 
-    const LISTED: [u16; 44] = [
+    const LISTED: [u16; 45] = [
         PROTOCOL_GET,
         PROTOCOL_SET,
         MODEL_GET,
@@ -127,6 +130,7 @@ pub mod kind {
         ANC_GET,
         ANC_RET,
         ANC_PUSH,
+        ANC_PUSH_LOW,
         ANC_SET,
         PERSONALIZED_ANC_GET,
         PERSONALIZED_ANC_SET,
@@ -542,7 +546,7 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
                 Err(MessageError::InvalidValue { kind })
             }
         }
-        kind::ANC_RET | kind::ANC_PUSH => noise(kind, p),
+        kind::ANC_RET | kind::ANC_PUSH | kind::ANC_PUSH_LOW => noise(kind, p),
         kind::PERSONALIZED_ANC_RET => Ok(Message::PersonalizedAnc(bool_at(kind, p, 0)?)),
         kind::EQ_RET | kind::LISTENING_MODE_RET => Ok(Message::Eq(byte_at(kind, p, 0)?)),
         kind::BASS_RET | kind::BASS_STATE => bass(kind, p),

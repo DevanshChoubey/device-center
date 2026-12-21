@@ -125,7 +125,7 @@ impl Feature {
         match kind_ {
             kind::BATTERY_RET | kind::BATTERY_PUSH => Some(Self::Battery),
             kind::FIRMWARE_RET => Some(Self::Firmware),
-            kind::ANC_RET | kind::ANC_PUSH => Some(Self::Noise),
+            kind::ANC_RET | kind::ANC_PUSH | kind::ANC_PUSH_LOW => Some(Self::Noise),
             kind::PERSONALIZED_ANC_RET => Some(Self::PersonalizedAnc),
             kind::EQ_RET | kind::LISTENING_MODE_RET => Some(Self::Eq),
             kind::BASS_RET | kind::BASS_STATE => Some(Self::Bass),
