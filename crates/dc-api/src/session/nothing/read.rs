@@ -24,9 +24,10 @@ use dc_protocol::nothing::hosts;
 use dc_protocol::nothing::message::{self, BatteryLevel, Message, MessageError, kind};
 use dc_protocol::nothing::models::NothingModel;
 
+use super::write::bass_met;
 use crate::DeviceSnapshot;
 use crate::nothing::{EnhancedBass, NothingReadings};
-use crate::session::reading::observe;
+use crate::session::reading::{observe, observe_as};
 
 /// One thing the session reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -382,11 +383,10 @@ pub(super) fn apply(
         },
         Message::Bass { on, level } => match model.caps.enhanced_bass {
             Some(cap) if level <= cap => on_nothing(s, |n| {
-                put(
-                    &mut n.enhanced_bass,
-                    EnhancedBass { enabled: on, level },
-                    freshness,
-                );
+                if !matches!(n.enhanced_bass, Reading::Unsupported { .. }) {
+                    let value = EnhancedBass { enabled: on, level };
+                    observe_as(&mut n.enhanced_bass, value, freshness, bass_met);
+                }
             }),
             // Above the model's highest level, or a model that has no enhanced bass at all.
             Some(_) | None => fill_feature(
