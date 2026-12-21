@@ -6,7 +6,7 @@
 //! Nothing here talks to the device; [`super::write`] sends the plan and judges the reports.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::bose::guard::{Refusal, cnc_switch_off, write_off};
+use dc_protocol::bose::guard::Refusal;
 use dc_protocol::bose::messages::{
     AnrMode, Cnc, EqBand, MessageError, Request, Sidetone, SpatialMode, VoicePrompts,
     encode_request,
@@ -14,7 +14,7 @@ use dc_protocol::bose::messages::{
 use dc_protocol::bose::models::BoseModel;
 
 use crate::ApiError;
-use crate::bose_offer::language_listed;
+use crate::bose_offer::{change_off, language_listed};
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
 use crate::session::reading::{time_out, update};
 
@@ -128,8 +128,8 @@ fn lacks(model: &BoseModel, has: bool, feature: &'static str) -> Result<(), ApiE
 ///
 /// # Errors
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
-/// - [`ApiError::NotSupported`] when the wire guard turns the change off on this model, or
-///   switching noise cancelling on or off there.
+/// - [`ApiError::NotSupported`] when the wire guard turns the change off on this model: what
+///   [`crate::bose::bose_support`] tells a front end.
 /// - [`ApiError::NotSupported`] when the device errored its GET for this setting.
 /// - [`ApiError::StateUnknown`] when the reading is stale or has no value.
 /// - [`ApiError::InvalidValue`] for a value outside its range, a language the device does not
@@ -141,7 +141,7 @@ pub(super) fn plan_write(
     current: &BoseReadings,
     model: &'static BoseModel,
 ) -> Result<Plan, ApiError> {
-    if let Some(reason) = write_off(model, setting.feature().function()) {
+    if let Some(reason) = change_off(model, setting.feature()) {
         return Err(ApiError::NotSupported { reason });
     }
     let has = Has::of(model);
@@ -163,11 +163,6 @@ pub(super) fn plan_write(
                 level: level.unwrap_or(kept.level),
                 enabled: enabled.unwrap_or(kept.enabled),
             };
-            if next.enabled != kept.enabled
-                && let Some(reason) = cnc_switch_off(model)
-            {
-                return Err(ApiError::NotSupported { reason });
-            }
             // While it is off the device keeps its level, whatever is asked (see below).
             if !next.enabled && next.level != kept.level {
                 return Err(ApiError::InvalidValue {

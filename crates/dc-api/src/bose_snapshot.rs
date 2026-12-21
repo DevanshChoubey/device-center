@@ -7,7 +7,7 @@
 //! ([`DeviceSnapshot::bose`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::bose::guard::{cnc_switch_off, nothing_sent, read_off, write_off};
+use dc_protocol::bose::guard::{nothing_sent, read_off};
 use dc_protocol::bose::messages::function as f;
 use dc_protocol::bose::models::{BOSE_MODELS, BoseModel, BoseModelId, model_by_id};
 
@@ -51,7 +51,7 @@ pub struct BoseReadings {
     /// Active noise reduction (`QuietComfort` 35 family).
     pub anr: Reading<WriteState<AnrMode>>,
     /// Noise-cancelling level and switch. On most models the audio mode sets it and it is only
-    /// read; [`bose_change_off`] says so.
+    /// read; [`crate::bose::bose_support`] says so.
     pub noise_cancelling: Reading<WriteState<Cnc>>,
     /// The current audio mode.
     pub audio_mode: Reading<WriteState<AudioMode>>,
@@ -119,55 +119,6 @@ pub enum BoseSetting {
     },
     /// Set auto power off, in minutes (0 is never).
     AutoPowerOff(u8),
-}
-
-impl BoseSetting {
-    /// The function that changes this setting.
-    pub(crate) const fn function(self) -> u16 {
-        match self {
-            Self::Anr(_) => f::ANR,
-            Self::NoiseCancelling { .. } => f::CNC,
-            Self::AudioMode(_) => f::AUDIO_MODE_CURRENT,
-            Self::Eq(_) => f::EQ,
-            Self::Spatial(_) => f::SPATIAL,
-            Self::Multipoint(_) => f::DUAL_CONNECTION,
-            Self::Sidetone(_) => f::SIDETONE,
-            Self::AutoAnswer(_) => f::AUTO_ANSWER,
-            Self::AutoPause(_) => f::AUTO_PAUSE,
-            Self::AutoTransparency(_) => f::AUTO_TRANSPARENCY,
-            Self::VoicePrompts { .. } => f::VOICE_PROMPTS,
-            Self::AutoPowerOff(_) => f::AUTO_POWER_OFF,
-        }
-    }
-}
-
-/// Why this app only shows a setting, and does not change it, on the Bose model with this name
-/// ([`DeviceSnapshot::model`]). `None` when nothing turns the change off there. A front end uses it
-/// to draw a reading instead of a control.
-///
-/// The value of `setting` does not matter, but which parts of [`BoseSetting::NoiseCancelling`] are
-/// given does: a model can take a level and not the switch (`enabled`).
-#[must_use]
-pub fn bose_change_off(model: &str, setting: BoseSetting) -> Option<&'static str> {
-    BOSE_MODELS.iter().find(|m| m.name == model).and_then(|m| {
-        write_off(m, setting.function()).or_else(|| match setting {
-            BoseSetting::NoiseCancelling {
-                enabled: Some(_), ..
-            } => cnc_switch_off(m),
-            BoseSetting::NoiseCancelling { enabled: None, .. }
-            | BoseSetting::Anr(_)
-            | BoseSetting::AudioMode(_)
-            | BoseSetting::Eq(_)
-            | BoseSetting::Spatial(_)
-            | BoseSetting::Multipoint(_)
-            | BoseSetting::Sidetone(_)
-            | BoseSetting::AutoAnswer(_)
-            | BoseSetting::AutoPause(_)
-            | BoseSetting::AutoTransparency(_)
-            | BoseSetting::VoicePrompts { .. }
-            | BoseSetting::AutoPowerOff(_) => None,
-        })
-    })
 }
 
 /// The highest audio mode number any Bose model has. A model may have fewer: a number it lacks is
@@ -269,28 +220,6 @@ impl Has {
             auto_power_off: caps.auto_power_off.is_some(),
         }
     }
-}
-
-/// Whether the model has any setting the CLI can change: one it has and the wire guard does not turn
-/// off there.
-pub(crate) fn has_settings(model: &BoseModel) -> bool {
-    let has = Has::of(model);
-    [
-        (has.anr, f::ANR),
-        (has.noise_cancelling, f::CNC),
-        (has.audio_mode, f::AUDIO_MODE_CURRENT),
-        (has.eq, f::EQ),
-        (has.spatial, f::SPATIAL),
-        (has.multipoint, f::DUAL_CONNECTION),
-        (has.sidetone, f::SIDETONE),
-        (has.auto_answer, f::AUTO_ANSWER),
-        (has.auto_pause, f::AUTO_PAUSE),
-        (has.auto_transparency, f::AUTO_TRANSPARENCY),
-        (has.voice_prompts, f::VOICE_PROMPTS),
-        (has.auto_power_off, f::AUTO_POWER_OFF),
-    ]
-    .into_iter()
-    .any(|(on_model, function)| on_model && write_off(model, function).is_none())
 }
 
 impl BoseReadings {
@@ -420,6 +349,7 @@ mod tests {
     use dc_protocol::bose::models::{BoseModelId, model_by_id};
 
     use super::*;
+    use crate::bose_offer::{bose_change_off, has_settings};
 
     fn snapshot(model: &BoseModel) -> DeviceSnapshot {
         DeviceSnapshot::not_connected(

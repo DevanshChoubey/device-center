@@ -22,7 +22,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
-use crate::bose_snapshot::has_settings;
+use crate::bose_offer::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};

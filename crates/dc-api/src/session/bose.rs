@@ -50,7 +50,7 @@ mod plan;
 mod probe;
 mod queue;
 mod read_back;
-mod values;
+pub(crate) mod values;
 mod write;
 
 use self::echo::Settled;

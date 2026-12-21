@@ -2,9 +2,9 @@
 //! approved 2026-12-21 by the coordinator, under the owner's delegation). Its rows and states are
 //! checked in `view::brands::bose`; here, that the window draws them.
 //!
-//! The sessions are `fixtures/bose_*_init_derived.txt`, copies of the fixtures of the same name in
-//! `crates/dc-api/tests/fixtures/` (derived-upstream, boseBudsSocket.js, c7d169b; their values are
-//! synthetic, not observed). The battery values are the ones the dc-api session tests read from the
+//! The sessions are `fixtures/bose_*_init_derived.txt`. The Ultra Earbuds' and the QC Headphones
+//! (2nd Gen)'s are copies of the fixtures of the same name in `crates/dc-api/tests/fixtures/`; every
+//! fixture says where its bytes come from (their values are synthetic, not observed). The battery values are the ones the dc-api session tests read from the
 //! same state; every other expectation is the rule, not output of the app.
 
 mod rig;
@@ -12,6 +12,9 @@ mod rig;
 use dc_api::testing::ReplayOptions;
 use dc_app::view::device::{NO_SETTINGS_YET, NOT_IN_APP_YET};
 use rig::{Rig, Screen, ThemeMode};
+
+const ULTRA_HEADPHONES: &str = "bose_qc_ultra_headphones_init_derived.txt";
+const NC700: &str = "bose_nc700_init_derived.txt";
 
 fn bose(fixture: &str) -> Rig {
     let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
@@ -93,4 +96,58 @@ fn bose_model_label() {
         rig.has("Bose QuietComfort Ultra Earbuds"),
         "the hero's line"
     );
+}
+
+// provenance: derived-doc: scene `bose-ultra-headphones`, with the fixture's values. No row speaks
+// of earbuds, and only the three bands are sliders: the mode sets the noise cancelling level.
+#[test]
+fn the_ultra_headphones_page_draws_their_settings() {
+    let mut rig = bose(ULTRA_HEADPHONES);
+    rig.show(Screen::Device);
+    for text in [
+        "Mode",
+        "Immersion",
+        "Noise cancelling level",
+        "EQ preset",
+        "Spatial audio",
+        "Auto answer",
+        "Auto pause",
+        "Prompt language",
+        "Connect to two devices",
+        "Auto power off",
+    ] {
+        assert!(rig.has(text), "{text}");
+    }
+    assert_eq!(rig.sliders().len(), 3, "bass, mid and treble");
+    assert!(!rig.has("Left earbud"));
+    assert!(!rig.has(&format!("{NO_SETTINGS_YET}.")));
+}
+
+// provenance: derived-doc: scene `bose-nc700`: the level is a slider of its own, over the bands.
+#[test]
+fn the_nc700_page_has_a_noise_cancelling_switch_and_level() {
+    let mut rig = bose(NC700);
+    rig.show(Screen::Device);
+    for text in ["Noise cancelling", "Noise cancelling level", "EQ preset"] {
+        assert!(rig.has(text), "{text}");
+    }
+    assert_eq!(rig.sliders().len(), 4, "the level, bass, mid and treble");
+    assert_eq!(rig.drawn_switches().len(), 1, "noise cancelling");
+    assert!(!rig.has("Mode"));
+}
+
+/// The device pages against `tests/snapshots/bose_<name>_<theme>.png`.
+#[cfg(feature = "snapshots")]
+#[test]
+fn device_pages_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (name, fixture) in [("ultra_headphones", ULTRA_HEADPHONES), ("nc700", NC700)] {
+        for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+            let mut rig = Rig::new(fixture, ReplayOptions::default(), mode);
+            rig.at("14:28:02");
+            rig.show(Screen::Device);
+            rig.snapshot(&format!("bose_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
 }

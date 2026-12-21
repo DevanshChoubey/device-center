@@ -841,6 +841,15 @@ Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model
 prompts", "Power" and "Readings"; "Answers calls while you wear the earbuds"; "The earbuds switch to transparency when one comes
 out"; and the noise cancelling level's reason, which is dc-api's.
 
+More models: scenes `bose-ultra-headphones`, `bose-nc700`, `bose-nc700-off`, `bose-left-out`, and new content for `bose-reads` and
+`bose-reads-headphones`; "Connect to two devices" on the QuietComfort Ultra Earbuds is now a value with its reason. Approved
+2026-12-21 by the coordinator, under the owner's delegation of mock approval, subject to the coordinator's look. Pictures:
+`review/bose-ultra-headphones.*`, `review/bose-nc700.*`. Kit rows only. New copy: "Answers calls while you wear the headphones";
+"The headphones pause music when you take them off"; "The level changes only while noise cancelling is on."; "The earbuds do not
+reliably report when this one is out."; and dc-api's reasons, said once per reading. Two lines have no scene: "This app does not know
+the names of this model's modes." (modes offered as "Mode 0", "Mode 1") and, under Sound on a model that does not report an
+equalizer changed elsewhere, "Equalizer read at {time}. A change made in another app shows here only after the next read."
+
 ## Sennheiser settings (2026-12-21, gap G137)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/sennheiser.js`, scenes `senn`…`senn-model-off`,

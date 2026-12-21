@@ -17,13 +17,13 @@ mod bose_snapshot;
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {
     pub use crate::bose_offer::{
-        BoseFeature, BoseSupport, bose_auto_power_off_minutes, bose_languages, bose_named_modes,
-        bose_support,
+        BoseFeature, BoseSupport, bose_auto_power_off_minutes, bose_change_off, bose_eq_read_at,
+        bose_highest_noise_cancelling_level, bose_languages, bose_named_modes, bose_offered_modes,
+        bose_reports_in_ear, bose_support,
     };
     pub use crate::bose_snapshot::{
         AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
-        Sidetone, SpatialMode, VoicePrompts, bose_change_off, bose_eq_preset_gains,
-        bose_highest_mode,
+        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains, bose_highest_mode,
     };
 }
 

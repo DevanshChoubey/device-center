@@ -255,7 +255,6 @@ pub static OFF: &[Off] = &[
         function: 0x0105,
         models: &[
             BoseModelId::QcUltraEarbuds,
-            BoseModelId::QcEarbudsIi,
             BoseModelId::QcUltraEarbuds2,
             BoseModelId::QcUltraHeadphones2,
             BoseModelId::QcUltraHeadphones,
@@ -265,9 +264,16 @@ pub static OFF: &[Off] = &[
         read_only: true,
         others: "BudsLink writes it on the QC Ultra Earbuds, whose owner reports that it changes nothing \
                  in any mode (BudsLink issue 36). The vendor's app makes the level part of a mode, and \
-                 bosectl and libreqc are refused with an authentication error on the 4039, 4075 and 4082. \
-                 On the QC Earbuds II no source writes it.",
+                 bosectl and libreqc are refused with an authentication error on the 4039, 4075 and 4082.",
         reason: "the mode sets the noise cancelling level on this model; choose a mode instead",
+    },
+    Off {
+        function: 0x0105,
+        models: &[BoseModelId::QcEarbudsIi],
+        read_only: true,
+        others: "The vendor's app makes the level part of a mode. No source writes it on this model, nor \
+                 switches its mode.",
+        reason: "the mode sets the noise cancelling level on this model",
     },
     Off {
         function: 0x010A,

@@ -1,35 +1,21 @@
 //! The settings of Bose devices on their device page (G132). The mock is
 //! design/mock/brands/bose.js, approved 2026-12-21 by the coordinator, under the owner's
-//! delegation. What each model has and may change is `dc_api::bose`'s to say; a model with nothing
-//! to change shows what it reports.
+//! delegation. What each model has and may change is `dc_api::bose`'s to say; a setting that is not
+//! changed there shows its value and the reason.
 
 use dc_api::bose::{
-    AnrMode, AudioMode, BoseEqPreset, BoseFeature, BoseReadings, BoseSetting, BoseSupport, EqBand,
-    Language, Sidetone, SpatialMode, VoicePrompts, bose_auto_power_off_minutes,
-    bose_eq_preset_gains, bose_languages, bose_named_modes, bose_support,
+    AnrMode, AudioMode, BoseEqPreset, BoseFeature, BoseReadings, BoseSetting, BoseSupport, Cnc,
+    EqBand, Language, Sidetone, SpatialMode, VoicePrompts, bose_auto_power_off_minutes,
+    bose_eq_preset_gains, bose_eq_read_at, bose_highest_noise_cancelling_level, bose_languages,
+    bose_offered_modes, bose_reports_in_ear, bose_support,
 };
-use dc_api::{DeviceSnapshot, Setting};
-use dc_core::{Part, PartReading, Reading, WriteState};
+use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
+use dc_core::{DeviceClass, Part, ReadError, Reading, WriteState};
 
 use crate::view::device::NO_SETTINGS_YET;
-use crate::view::kit::{Field, Kit, Page, Range, signed, unrecognised};
-use crate::view::time::Now;
+use crate::view::kit::{Field, Kit, Page, Range, on_off, signed, unrecognised};
+use crate::view::time::{Now, day_time};
 use crate::writes::Writes;
-
-const FEATURES: [BoseFeature; 12] = [
-    BoseFeature::Anr,
-    BoseFeature::NoiseCancelling,
-    BoseFeature::AudioMode,
-    BoseFeature::Eq,
-    BoseFeature::Spatial,
-    BoseFeature::Multipoint,
-    BoseFeature::Sidetone,
-    BoseFeature::AutoAnswer,
-    BoseFeature::AutoPause,
-    BoseFeature::AutoTransparency,
-    BoseFeature::VoicePrompts,
-    BoseFeature::AutoPowerOff,
-];
 
 const EQ_PRESETS: [(&str, BoseEqPreset); 5] = [
     ("Flat", BoseEqPreset::Flat),
@@ -45,24 +31,43 @@ const BANDS: [&str; 3] = ["Bass", "Mid", "Treble"];
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let r = s.bose.as_ref()?;
+    if s.settings == SettingsSupport::NotSupported {
+        // Nothing is read from it either: the page says so in place of settings.
+        return None;
+    }
     let mut k = Kit::new(s, writes, now);
-    if FEATURES
-        .iter()
-        .all(|f| bose_support(s, *f) == BoseSupport::Absent)
-    {
-        k.group("Readings");
-        in_ear(&mut k, &r.in_ear);
-        k.value("Firmware", Field::reported(&s.firmware), Clone::clone);
+    let supports = BoseFeature::ALL.map(|f| bose_support(s, f));
+    if !supports.contains(&BoseSupport::Changeable) {
         k.values_only(format!("{NO_SETTINGS_YET}."));
+    }
+    if supports.iter().all(|f| *f == BoseSupport::Absent) {
+        k.group("Readings");
+        in_ear(&mut k, s, r);
+        k.value("Firmware", Field::reported(&s.firmware), Clone::clone);
         return Some(k.finish());
     }
     noise(&mut k, s, r);
     sound(&mut k, s, r);
+    if let Some(at) = bose_eq_read_at(s) {
+        k.group_note(format!(
+            "Equalizer read at {}. A change made in another app shows here only after the next read.",
+            day_time(at, now)
+        ));
+    }
     calls(&mut k, s, r);
     wearing(&mut k, s, r);
     prompts(&mut k, s, r);
     device(&mut k, s, r);
     Some(k.finish())
+}
+
+/// What the page calls the device.
+fn word(s: &DeviceSnapshot) -> &'static str {
+    if s.class == Some(DeviceClass::Headphones) {
+        "headphones"
+    } else {
+        "earbuds"
+    }
 }
 
 fn has(s: &DeviceSnapshot, feature: BoseFeature) -> bool {
@@ -102,30 +107,77 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         .read_only(never(s, BoseFeature::Anr));
     }
     if has(s, BoseFeature::AudioMode) {
-        let modes: Vec<(&str, AudioMode)> = bose_named_modes(s)
+        let modes: Vec<(String, AudioMode)> = bose_offered_modes(s)
             .into_iter()
-            .filter_map(|m| Some((m.name?, m)))
+            .map(|m| {
+                let label = m
+                    .name
+                    .map_or_else(|| format!("Mode {}", m.index), str::to_owned);
+                (label, m)
+            })
             .collect();
-        k.choice(
+        let unnamed = modes.iter().any(|(_, m)| m.name.is_none());
+        let row = k.choice(
             "Mode",
             &r.audio_mode,
             &modes,
             |m| mode_words(*m),
             |m| Setting::Bose(BoseSetting::AudioMode(m.index)),
-        )
-        .read_only(never(s, BoseFeature::AudioMode));
+        );
+        if unnamed {
+            row.sub("This app does not know the names of this model's modes.");
+        }
+        row.read_only(never(s, BoseFeature::AudioMode));
     }
-    if has(s, BoseFeature::NoiseCancelling) {
-        // No model can change it: the mode sets it.
-        let row = k.value("Noise cancelling level", &r.noise_cancelling, |c| {
-            if c.enabled {
-                c.level.to_string()
-            } else {
-                format!("Off (level {})", c.level)
-            }
-        });
-        if let Some(reason) = never(s, BoseFeature::NoiseCancelling) {
-            row.sub(reason);
+    level(k, s, &r.noise_cancelling);
+}
+
+/// The noise cancelling level: a slider where the model takes one, with the switch over it, which
+/// a model may only report. Elsewhere one value, because the mode sets it.
+fn level(k: &mut Kit<'_>, s: &DeviceSnapshot, cnc: &Reading<WriteState<Cnc>>) {
+    const LEVEL: &str = "Noise cancelling level";
+    match bose_support(s, BoseFeature::NoiseCancelling) {
+        BoseSupport::Absent => {}
+        BoseSupport::ReadOnly(reason) => {
+            k.value(LEVEL, cnc, |c| {
+                if c.enabled {
+                    c.level.to_string()
+                } else {
+                    format!("Off (level {})", c.level)
+                }
+            })
+            .sub(sentence(reason));
+        }
+        BoseSupport::Changeable => {
+            k.switch(
+                "Noise cancelling",
+                Field::from(cnc).map(|c| c.enabled),
+                |on| {
+                    Setting::Bose(BoseSetting::NoiseCancelling {
+                        level: None,
+                        enabled: Some(on),
+                    })
+                },
+            )
+            .read_only(never(s, BoseFeature::NoiseCancellingSwitch));
+            let off = cnc
+                .value()
+                .is_some_and(|c| !c.shown().enabled)
+                .then_some("The level changes only while noise cancelling is on.");
+            let highest = bose_highest_noise_cancelling_level(s).unwrap_or(0);
+            k.slider(
+                LEVEL,
+                Field::from(cnc).map(|c| c.level),
+                Range::new(0, i32::from(highest)),
+                i32::to_string,
+                |v| {
+                    Setting::Bose(BoseSetting::NoiseCancelling {
+                        level: u8::try_from(v).ok(),
+                        enabled: None,
+                    })
+                },
+            )
+            .locked(off);
         }
     }
 }
@@ -187,7 +239,14 @@ fn equalizer(k: &mut Kit<'_>, s: &DeviceSnapshot, eq: &Reading<WriteState<Vec<Eq
     )
     .read_only(never(s, BoseFeature::Eq));
     let bands = said_if(!preset_asked, eq);
+    let read_only = never(s, BoseFeature::Eq).is_some();
     for (at, title) in BANDS.into_iter().enumerate() {
+        let gain = Field::from(&bands).map(|b| b.get(at).map_or(0, |b| b.gain));
+        if read_only {
+            // The preset row says why.
+            k.value(title, gain, |g| signed(&i32::from(*g)));
+            continue;
+        }
         // A reading without a value draws no slider, so its range is never seen.
         let range = eq
             .value()
@@ -195,20 +254,13 @@ fn equalizer(k: &mut Kit<'_>, s: &DeviceSnapshot, eq: &Reading<WriteState<Vec<Eq
             .map_or(Range::new(0, 0), |b| {
                 Range::new(i32::from(b.min), i32::from(b.max))
             });
-        k.slider(
-            title,
-            Field::from(&bands).map(|b| b.get(at).map_or(0, |b| b.gain)),
-            range,
-            signed,
-            |v| {
-                let mut asked = [None; 3];
-                if let Some(band) = asked.get_mut(at) {
-                    *band = i8::try_from(v).ok();
-                }
-                Setting::Bose(BoseSetting::Eq(asked))
-            },
-        )
-        .read_only(never(s, BoseFeature::Eq));
+        k.slider(title, gain, range, signed, |v| {
+            let mut asked = [None; 3];
+            if let Some(band) = asked.get_mut(at) {
+                *band = i8::try_from(v).ok();
+            }
+            Setting::Bose(BoseSetting::Eq(asked))
+        });
     }
 }
 
@@ -258,19 +310,23 @@ fn calls(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         k.switch("Auto answer", &r.auto_answer, |on| {
             Setting::Bose(BoseSetting::AutoAnswer(on))
         })
-        .sub("Answers calls while you wear the earbuds")
+        .sub(format!("Answers calls while you wear the {}", word(s)))
         .read_only(never(s, BoseFeature::AutoAnswer));
     }
 }
 
 fn wearing(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
     k.group("Wearing");
-    in_ear(k, &r.in_ear);
+    in_ear(k, s, r);
     if has(s, BoseFeature::AutoPause) {
         k.switch("Auto pause", &r.auto_pause, |on| {
             Setting::Bose(BoseSetting::AutoPause(on))
         })
-        .sub("The earbuds pause music when one comes out")
+        .sub(if s.class == Some(DeviceClass::Headphones) {
+            "The headphones pause music when you take them off"
+        } else {
+            "The earbuds pause music when one comes out"
+        })
         .read_only(never(s, BoseFeature::AutoPause));
     }
     if has(s, BoseFeature::AutoTransparency) {
@@ -282,15 +338,28 @@ fn wearing(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
     }
 }
 
-fn in_ear(k: &mut Kit<'_>, parts: &[PartReading<bool>]) {
-    for p in parts {
+/// Each earbud, on a model that reports it.
+fn in_ear(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
+    if !bose_reports_in_ear(s) {
+        return;
+    }
+    for p in &r.in_ear {
         let title = match p.part {
             Part::Left => "Left earbud",
             Part::Right => "Right earbud",
             // dc-api lists the two earbuds only.
             Part::Case | Part::Single => continue,
         };
-        k.value(title, Field::reported(&p.reading), |inside| {
+        // dc-api gives no state for an earbud whose report cannot be relied on.
+        let reading = match &p.reading {
+            Reading::Error(ReadError::NotReported) => Reading::Unsupported {
+                reason: "The earbuds do not reliably report when this one is out.".to_owned(),
+            },
+            known @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+                known.clone()
+            }
+        };
+        k.value(title, Field::reported(&reading), |inside| {
             if *inside { "In ear" } else { "Not in ear" }.to_owned()
         });
     }
@@ -316,6 +385,22 @@ fn prompts(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         },
     )
     .read_only(refusal.clone());
+    if refusal.is_some() {
+        // The row above says why.
+        k.value(
+            "Prompt language",
+            Field::from(&r.voice_prompts).map(|v| v.language),
+            |l| language_words(*l),
+        );
+        if shown.is_some_and(|v| v.battery_announce.is_some()) {
+            k.value(
+                "Announce battery level",
+                Field::from(&r.voice_prompts).map(|v| v.battery_announce == Some(true)),
+                |on| on_off(*on),
+            );
+        }
+        return;
+    }
     let languages: Vec<(String, Language)> = shown
         .map(bose_languages)
         .unwrap_or_default()
@@ -334,8 +419,7 @@ fn prompts(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
                 battery_announce: None,
             })
         },
-    )
-    .read_only(refusal.clone());
+    );
     // Only a device that reports the announcement has it.
     if shown.is_some_and(|v| v.battery_announce.is_some()) {
         k.switch(
@@ -348,8 +432,7 @@ fn prompts(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
                     battery_announce: Some(on),
                 })
             },
-        )
-        .read_only(refusal);
+        );
     }
 }
 
@@ -361,9 +444,9 @@ fn device(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
             Setting::Bose(BoseSetting::Multipoint(on))
         })
         .sub(if two {
-            "Turning it off disconnects the other device."
+            "Turning it off disconnects the other device.".to_owned()
         } else {
-            "The earbuds keep one connection at a time."
+            format!("The {} keep one connection at a time.", word(s))
         })
         .read_only(never(s, BoseFeature::Multipoint));
     }
@@ -387,6 +470,7 @@ fn device(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
 fn mode_words(m: AudioMode) -> String {
     match m.name {
         Some(name) => name.to_owned(),
+        None if m.index == AudioMode::NONE_ACTIVE => "no saved mode active".to_owned(),
         None => format!("mode {} (name not read)", m.index),
     }
 }
