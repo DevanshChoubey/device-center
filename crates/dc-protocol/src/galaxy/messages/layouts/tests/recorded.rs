@@ -205,9 +205,8 @@ fn recorded_galaxy_buds_pro() {
     );
 }
 
-// SM-R177, revision 10. The Buds2 has no ambient volume or noise reduction level in the model
-// table, so those two bytes (the file's ambient_sound_volume 1 and noise_reduction_level 0) are not
-// read. The advanced touch lock byte (63) stays unported. The file has no detect_conversations for it.
+// SM-R177, revision 10. The ambient level is the file's ambient_sound_volume 1. The Buds2 has no noise
+// reduction level in the model table, so that byte (the file's noise_reduction_level 0) is not read. The advanced touch lock byte (63) stays unported. The file has no detect_conversations for it.
 #[test]
 fn recorded_galaxy_buds2() {
     let s = recorded(
@@ -231,7 +230,7 @@ fn recorded_galaxy_buds2() {
             touch: touch(2, 2),
             noise_control: Present(NoiseControl::NoiseReduction),
             noise_cycle: Present(cycle),
-            ambient_level: NotInLayout,
+            ambient_level: Present(1),
             anc_level: NotInLayout,
             detect_conversations: NotInLayout,
             conversation_timeout: NotInLayout,
