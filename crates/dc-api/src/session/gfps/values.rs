@@ -13,7 +13,7 @@ use crate::DeviceSnapshot;
 use crate::gfps_snapshot::{GfpsReadings, gfps_unreadable};
 use crate::session::reading::observe;
 
-/// Left, right and case all at zero. Earbuds that flat would be off, not connected; JLab `JBuds`
+/// Left, right and case all at zero. Earbuds that flat would be off, not connected; `JLab` `JBuds`
 /// Lux ANC headphones sent it when full (`docs/gfps-id-audit.md`).
 pub(super) fn no_level_at_all(levels: &[Level]) -> bool {
     let zero = Level::Percent {

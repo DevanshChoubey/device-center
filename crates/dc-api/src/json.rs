@@ -305,8 +305,8 @@ values! {
         let mut set = json!({
             "off": v.off, "ambient": v.ambient, "noise_cancelling": v.anc,
         });
-        if v.adaptive {
-            set["adaptive"] = json!(true);
+        if v.adaptive && let Some(set) = set.as_object_mut() {
+            set.insert("adaptive".to_owned(), json!(true));
         }
         set
     };
