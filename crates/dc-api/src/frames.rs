@@ -36,6 +36,7 @@ use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
 use dc_protocol::jabra::models::{JabraModel, match_readable};
 use dc_protocol::jabra::scrub::JabraScrubber;
+use dc_protocol::jbl::scrub::JblScrubber;
 use dc_protocol::model::{
     BOSE_UUID, DeviceFacts, GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID,
     SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
@@ -517,9 +518,12 @@ impl Transport for Tap {
                     LinkProfile::L2cap { .. } => {
                         return TapScrubber::Airpods(AirpodsScrubber::new());
                     }
-                    // Only Edifier earbuds are reached over GATT.
+                    // Edifier earbuds; JBL devices have a GATT link of their own kind.
                     LinkProfile::Gatt { .. } => {
                         return TapScrubber::Edifier(EdifierScrubber::new());
+                    }
+                    LinkProfile::GattNamed { .. } => {
+                        return TapScrubber::Jbl(JblScrubber::new(addr.0));
                     }
                 };
                 // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
@@ -636,6 +640,8 @@ enum TapScrubber {
     Edifier(EdifierScrubber),
     /// vivo and iQOO frames.
     Vivo(VivoScrubber),
+    /// JBL, over GATT, one or more whole frames per chunk.
+    Jbl(JblScrubber),
     /// Jabra frames.
     Jabra(JabraScrubber),
 }
@@ -657,6 +663,7 @@ impl TapScrubber {
             TapScrubber::Airpods(s) => s.push(bytes),
             TapScrubber::Edifier(s) => s.push(bytes),
             TapScrubber::Vivo(s) => s.push(bytes),
+            TapScrubber::Jbl(s) => s.push(bytes),
             TapScrubber::Jabra(s) => s.push(bytes),
         }
     }
@@ -677,6 +684,7 @@ impl TapScrubber {
             TapScrubber::Airpods(s) => s.finish(),
             TapScrubber::Edifier(s) => s.finish(),
             TapScrubber::Vivo(s) => s.finish(),
+            TapScrubber::Jbl(s) => s.finish(),
             TapScrubber::Jabra(s) => s.finish(),
         }
     }

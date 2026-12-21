@@ -275,6 +275,7 @@ fn own(setting: Setting) -> Result<CambridgeSetting, ApiError> {
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Jbl(_)
         | Setting::Jabra(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {

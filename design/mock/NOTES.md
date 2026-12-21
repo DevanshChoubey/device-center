@@ -948,3 +948,22 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
 - **Refused (proposed, NOT in the app).** A device that turns the connection down stays on "Connecting…", as "did not answer" would
   be untrue. Proposed banner after the same five attempts: "{name} refused the connection. Device Center tries again every 30
   seconds."
+
+## JBL settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval; gap G143)
+
+Data and scenes: `brands/jbl.js`; scenes `jbl`…`jbl-stale`. A page of the kit with no new component. What a model takes and every reason are
+dc-api's (`crates/dc-api/src/jbl.rs`).
+- **Noise control:** Noise Cancelling, Ambient Aware, TalkThru, Off, by JBL's names. On the Tune Flex 2 the level under it, 1 to 7. A mode that is
+  not verified on the model is not a segment, and a line says so; it can still be the mode the earbuds report, and then no segment is on.
+- **Sound:** the six equalizer presets, spatial sound and the low-volume equalizer, on the models that have them verified. Off and a curve made in
+  JBL's app are only named ("Equalizer: Custom. No option is selected.").
+- **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
+- **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
+- **No control link and no Fast Pair:** one row with the reason.
+
+New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
+"Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Switching
+noise control off is not verified on this model yet.", "Changing noise control is not verified on this model yet.", "No JBL control link was found; close
+the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
+again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
+know.", "The JBL control link did not say which device it belongs to."

@@ -141,6 +141,8 @@ impl Target {
                 }
                 // vivo's and iQOO's headbands are the two models called "Headphones".
                 Brand::Vivo | Brand::Iqoo if h.model.ends_with("Headphones") => ArtKind::Headphones,
+                // JBL's Live 770NC is a headband.
+                Brand::Jbl if h.model.contains("770NC") => ArtKind::Headphones,
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -156,7 +158,8 @@ impl Target {
                 | Brand::Oppo
                 | Brand::Dizo
                 | Brand::Vivo
-                | Brand::Iqoo => ArtKind::Earbuds,
+                | Brand::Iqoo
+                | Brand::Jbl => ArtKind::Earbuds,
                 // The hint's model says its shape (Elite 45h, 85h and the Evolve headbands).
                 Brand::Jabra => match dc_api::jabra::model_by_name(h.model).map(|m| m.body) {
                     Some(dc_api::jabra::Body::Headband) => ArtKind::Headphones,
@@ -196,6 +199,7 @@ impl Target {
                 | Brand::Dizo
                 | Brand::Vivo
                 | Brand::Iqoo
+                | Brand::Jbl
                 | Brand::Jabra => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
@@ -245,7 +249,8 @@ pub fn support_here(brand: Brand, model: &str, support: Support) -> Support {
         | Brand::Vivo
         | Brand::Jabra
         | Brand::Iqoo
-        | Brand::Xiaomi => true,
+        | Brand::Xiaomi
+        | Brand::Jbl => true,
         Brand::OnePlus | Brand::Oppo | Brand::Realme | Brand::Dizo => {
             crate::view::oppo::draws(brand, model)
         }

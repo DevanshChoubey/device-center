@@ -10,6 +10,7 @@ pub mod cambridge;
 pub mod edifier;
 pub mod fastpair;
 pub mod jabra;
+pub mod jbl;
 pub mod nothing;
 pub mod pixel;
 pub mod sennheiser;
@@ -30,11 +31,13 @@ use crate::writes::Writes;
 type BrandPage = fn(&DeviceSnapshot, &Writes, &Now) -> Option<Page>;
 
 /// Every brand with a kit page.
-const BRANDS: [BrandPage; 13] = [
+const BRANDS: [BrandPage; 14] = [
     airpods::page,
     bose::page,
     cambridge::page,
     edifier::page,
+    // Before Fast Pair: a JBL device may be read over it, and its page then says why.
+    jbl::page,
     fastpair::page,
     nothing::page,
     pixel::page,

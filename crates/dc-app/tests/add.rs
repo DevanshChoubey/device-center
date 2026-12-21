@@ -569,6 +569,7 @@ fn the_add_flow_and_the_device_pages_agree() {
         ("soundcore_liberty_4_nc_init_derived.txt", Brand::Soundcore),
         ("pixel_buds_init_derived.txt", Brand::Google),
         ("edifier_x5_pro_observed.txt", Brand::Edifier),
+        ("jbl_live_770nc_derived.txt", Brand::Jbl),
         ("cambridge_a100_init_derived.txt", Brand::CambridgeAudio),
         ("oppo_nord4_init_derived.txt", Brand::OnePlus),
         ("bose_qc_ultra_earbuds_init_derived.txt", Brand::Bose),

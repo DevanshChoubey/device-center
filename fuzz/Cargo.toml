@@ -125,5 +125,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "jbl_frame"
+path = "fuzz_targets/jbl_frame.rs"
+test = false
+doc = false
+bench = false
+
 # Not a member of the main workspace.
 [workspace]

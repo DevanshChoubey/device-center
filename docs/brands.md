@@ -50,7 +50,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | vivo and iQOO | Supported (Untested) | public projects, facts only ([vivo-id-audit.md](vivo-id-audit.md)); not in BudsLink | RFCOMM (vendor service UUID) | M6 (rest) | 43 models. **Settings in the app and `dcx`** (5, each tried on real earbuds by a public project): vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi. The other 38, every iQOO model among them, are named and not read: no project tried one. Not tested by us on hardware |
 | Jabra | Supported (Untested) | public projects, facts only (see the audit) | RFCOMM (serial UUID) | M6 (rest) | Elite 8 Active and Elite 10: batteries, firmware, noise control and equalizer presets, read and changed in the app and `dcx` (the HearThrough level on the Elite 8 Active only); Elite Active 75t and Elite 7 Active: read only, without the earbuds' batteries; 29 more models by name only, sent nothing, [jabra-id-audit.md](jabra-id-audit.md); not tested on hardware |
-| JBL and Harman | Research needed | None known | Not known | Later | None |
+| JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer), Tune Flex 2 (noise control and its level, equalizer presets), Wave Buds 2 (three noise control modes). **Read only:** TUNE BUDS. Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
 | Skullcandy | Research needed | None known | Not known | Later | None |
@@ -82,6 +82,10 @@ them.
   runs at most once per connection of the device; without a peer the device shows "no Edifier
   control channel found" until it reconnects. Not tried on a real device yet. The NeoBuds Pro 3 answers the same frames over RFCOMM (marcwgls), which
   this app does not open.
+- JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so
+  the session checks the address the device reports before it reads anything. Without that link, on
+  Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
+  a real device yet.
 - Windows (WinRT) and macOS (IOBluetooth) have a Bluetooth transport that opens RFCOMM links
   only. Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
   as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods and Beats

@@ -62,6 +62,8 @@ pub enum Brand {
     Vivo,
     /// iQOO, vivo's second brand (the same protocol).
     Iqoo,
+    /// JBL.
+    Jbl,
     /// Jabra.
     Jabra,
 }

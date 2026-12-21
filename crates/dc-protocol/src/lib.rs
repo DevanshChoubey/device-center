@@ -12,6 +12,7 @@ pub mod galaxy;
 pub mod gfps;
 pub mod hint;
 pub mod jabra;
+pub mod jbl;
 pub mod model;
 pub mod nothing;
 pub mod oppo;

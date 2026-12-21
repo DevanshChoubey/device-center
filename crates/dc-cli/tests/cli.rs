@@ -3173,6 +3173,67 @@ fn set_adaptive_on_a_buds_pro_is_refused_and_sends_nothing() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
+// derived-doc: the fixture's header names the sources of its frames; the changes are those of
+// docs/jbl-id-audit.md.
+const JBL_LIVE: &str = include_str!("../../dc-api/tests/fixtures/jbl_live_770nc_init_derived.txt");
+
+#[test]
+fn jbl_status_and_changes() {
+    let env = Env::new();
+    let fixture = env.fixture("jbl.txt", JBL_LIVE);
+    let out = env.run(&["--replay", path(&fixture), "status", "JBL Live 770NC"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery", "90%"),
+        ("Firmware", "4.9.0  read "),
+        ("Noise control", "Noise cancelling  read "),
+        ("Equalizer", "Bass  read "),
+        ("Spatial sound", "Music  read "),
+        ("Low-volume equalizer", "Off  read "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    let level = galaxy_line(&text, "Noise cancelling level");
+    assert!(level.contains("not verified on this model yet"), "{level}");
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = ["set", "JBL Live 770NC", "jbl"];
+    for (change, frames, code, says) in [
+        (
+            ["noise-control", "talkthru"],
+            "2400 out aa 91 07 10 01 00 02 00 03 01\n2450 in aa 91 07 12 01 00 02 00 03 01\n",
+            0,
+            "Confirmed",
+        ),
+        (
+            ["low-volume-equalizer", "on"],
+            "2400 out aa 9e 02 00 01\n2450 in aa ee 02 9e 01\n",
+            1,
+            "the device refused the change",
+        ),
+        (
+            ["noise-cancelling-level", "3"],
+            "",
+            1,
+            "this setting is not verified on this model yet",
+        ),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{JBL_LIVE}{frames}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        args.extend(change);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+    // clap refuses a level the device does not have
+    let out = env.run(&["set", "x", "jbl", "noise-cancelling-level", "8"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
 const ELITE_8_ACTIVE: &str =
     include_str!("../../dc-api/tests/fixtures/elite_8_active_init_derived.txt");
 

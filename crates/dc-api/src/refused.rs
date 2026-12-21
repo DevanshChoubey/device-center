@@ -20,6 +20,7 @@ use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
 use crate::jabra::JabraReadings;
+use crate::jbl::JblReadings;
 use crate::nothing::NothingReadings;
 use crate::oppo::OppoReadings;
 use crate::pixel_snapshot::PixelReadings;
@@ -73,6 +74,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         airpods,
         edifier,
         vivo,
+        jbl,
         jabra,
         settings: _,
     } = s;
@@ -127,6 +129,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = vivo {
         vivo_readings(r, reason);
+    }
+    if let Some(r) = jbl {
+        jbl_readings(r, reason);
     }
     if let Some(r) = jabra {
         jabra_readings(r, reason);
@@ -480,6 +485,22 @@ fn vivo_readings(r: &mut VivoReadings, reason: &str) {
     one(game_mode, reason);
     one(wear_detection, reason);
     one(places, reason);
+}
+
+fn jbl_readings(r: &mut JblReadings, reason: &str) {
+    let JblReadings {
+        noise_control,
+        noise_cancelling_level,
+        equalizer,
+        spatial_sound,
+        low_volume_equalizer,
+        link_refused: _,
+    } = r;
+    one(noise_control, reason);
+    one(noise_cancelling_level, reason);
+    one(equalizer, reason);
+    one(spatial_sound, reason);
+    one(low_volume_equalizer, reason);
 }
 
 fn jabra_readings(r: &mut JabraReadings, reason: &str) {

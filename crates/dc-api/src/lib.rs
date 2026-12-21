@@ -66,6 +66,7 @@ mod gfps_snapshot;
 mod headphones;
 mod hosts;
 pub mod jabra;
+pub mod jbl;
 pub mod json;
 mod manager;
 pub mod nothing;

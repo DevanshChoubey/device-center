@@ -408,7 +408,8 @@ fn own(setting: Setting, model: &'static str) -> Result<JabraSetting, ApiError> 
         | Setting::Sennheiser(_)
         | Setting::Airpods(_)
         | Setting::Edifier(_)
-        | Setting::Vivo(_) => "settings of another brand",
+        | Setting::Vivo(_)
+        | Setting::Jbl(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })
 }
