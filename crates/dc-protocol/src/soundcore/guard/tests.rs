@@ -346,12 +346,12 @@ fn a_command_that_is_not_built_has_its_own_reason() {
         .iter()
         .find(|m| m.id == SoundcoreModelId::SpaceA40)
         .unwrap();
-    for id in [0x0283, 0x0387] {
-        let Err(Refusal::NotForModel { reason, .. }) = check_model(a40, id) else {
-            panic!("{id:#06x}");
-        };
-        assert!(!reason.contains("sources"), "{reason}");
-    }
+    let Err(Refusal::NotForModel { reason, .. }) = check_model(a40, 0x0283) else {
+        panic!("02 83 is not refused");
+    };
+    assert!(!reason.contains("sources"), "{reason}");
+    // the write with those two sources is built now (captures/writes.rs), so it is listed
+    assert_eq!(check_model(a40, 0x0387), Ok(()));
 }
 
 // A request is refused when its frame is built, before a write is marked pending, or not at all.

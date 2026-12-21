@@ -16,7 +16,7 @@
 
 use thiserror::Error;
 
-use super::eq::{EqBlock, EqChange, EqError, EqLayout, Equalizer, encode_set};
+use super::eq::{EqBlock, EqChange, EqError, EqLayout, Equalizer, HearingBytes, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
 use super::models::{Body, Button, Feature, Flag, SoundcoreModel};
@@ -474,6 +474,13 @@ pub enum Request {
     SetEqualizer(Box<EqBlock>),
     /// Set the equalizer of a model with one channel and no `HearID` (`02 83`).
     SetEqualizerDrc(EqChange),
+    /// Set the equalizer of the Space A40 (`03 87`, in another arrangement than the block's).
+    SetEqualizerWithHearing {
+        /// The change.
+        change: EqChange,
+        /// The `HearID` bytes as reported, which go back.
+        hearing: HearingBytes,
+    },
 }
 
 fn frame(command: u16, body: Vec<u8>) -> Frame {
@@ -564,7 +571,21 @@ impl Request {
                 let body = vec![(current_raw & 0xF0) | set.mask()];
                 Ok(frame(cmd::SET_AMBIENT_CYCLE, body))
             }
-            Request::SetEqualizer(block) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
+            // two arrangements share this command, so the row decides which one a model takes
+            Request::SetEqualizer(block) => match model.layout.equalizer {
+                Some((_, EqLayout::Block)) => Ok(frame(cmd::SET_EQUALIZER, encode_set(block))),
+                Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(_))) | None => {
+                    Err(MessageError::NotOnModel { what: "equalizer" })
+                }
+            },
+            Request::SetEqualizerWithHearing { change, hearing } => match model.layout.equalizer {
+                Some((_, EqLayout::ShownWithHearing(_))) => {
+                    Ok(frame(cmd::SET_EQUALIZER, hearing.set_body(*change)?))
+                }
+                Some((_, EqLayout::Shown(_) | EqLayout::Block)) | None => {
+                    Err(MessageError::NotOnModel { what: "equalizer" })
+                }
+            },
             Request::SetEqualizerDrc(change) => {
                 let Some((_, EqLayout::Shown(format))) = model.layout.equalizer else {
                     return Err(MessageError::NotOnModel { what: "equalizer" });

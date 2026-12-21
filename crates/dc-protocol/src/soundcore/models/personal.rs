@@ -2,7 +2,9 @@
 //! scrubber (`soundcore/scrub.rs`); and whether a state names the model it is read as.
 
 use super::{Body, SoundcoreModel, StateLayout};
-use crate::soundcore::eq::{EQ_BLOCK_LENGTH, EqLayout};
+use std::ops::Range;
+
+use crate::soundcore::eq::{EQ_BLOCK_LENGTH, EqLayout, HearingBytes, TEST_IN_BLOCK};
 
 /// Some bytes of a state that say something about the user, and what a recording has in their place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +70,9 @@ impl SoundcoreModel {
         let equalizer = l.equalizer.into_iter().flat_map(|(start, layout)| {
             let read: Vec<_> = match layout {
                 EqLayout::Block => EQ_READ.to_vec(),
-                EqLayout::Shown(format) => format.read().collect(),
+                EqLayout::Shown(format) | EqLayout::ShownWithHearing(format) => {
+                    format.read().collect()
+                }
             };
             read.into_iter()
                 .map(move |(at, len)| (start.saturating_add(at), len))
@@ -108,6 +112,20 @@ impl SoundcoreModel {
     #[must_use]
     pub fn names_another(&self, body: &[u8]) -> bool {
         self.layout.code_in_serial && !self.is_named_by_serial(body)
+    }
+
+    /// Where a state of a model whose equalizer write carries the hearing test says that there is none. A recording keeps those
+    /// bytes: they are the same for everyone without a test, and the write is only built on them.
+    #[must_use]
+    pub(in crate::soundcore) fn untested(&self, body: &[u8]) -> Option<Range<usize>> {
+        let Some((start, EqLayout::ShownWithHearing(_))) = self.layout.equalizer else {
+            return None;
+        };
+        HearingBytes::decode(body.get(start..)?)?
+            .is_untested()
+            .then(|| {
+                start.saturating_add(TEST_IN_BLOCK.start)..start.saturating_add(TEST_IN_BLOCK.end)
+            })
     }
 
     /// What a recording has at `offset` of this model's state instead of the byte, if the byte is

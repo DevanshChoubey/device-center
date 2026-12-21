@@ -152,12 +152,12 @@ pub struct OffPowerOff {
     pub reason: &'static str,
 }
 
-/// A setting whose command has two sources for the model, and that this app does not build.
+/// A command that this app has for a setting and does not build for the model, with a reason of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotBuilt {
     /// The model.
     pub model: SoundcoreModelId,
-    /// The command id that this app would send for the setting.
+    /// The command id.
     pub id: u16,
     /// What the sources say, for the audit.
     pub others: &'static str,
@@ -357,7 +357,11 @@ pub fn mode_field_off(model: &SoundcoreModel, field: ModeField) -> Option<&'stat
 pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Refusal> {
     let off = match request {
         Request::SetEqualizer(block) => preset_off(EqPreset::from_id(block.preset_id)),
-        Request::SetEqualizerDrc(EqChange::Preset(preset)) => OFF_PRESETS
+        Request::SetEqualizerDrc(EqChange::Preset(preset))
+        | Request::SetEqualizerWithHearing {
+            change: EqChange::Preset(preset),
+            ..
+        } => OFF_PRESETS
             .iter()
             .find(|o| o.preset == *preset && !o.recorded_for.contains(&model.id))
             .map(|o| o.reason),
@@ -379,7 +383,11 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
         | Request::GetLdac
         | Request::GetHosts
         | Request::SetCycle { .. }
-        | Request::SetEqualizerDrc(EqChange::Custom(_)) => None,
+        | Request::SetEqualizerDrc(EqChange::Custom(_))
+        | Request::SetEqualizerWithHearing {
+            change: EqChange::Custom(_),
+            ..
+        } => None,
     };
     match model_off(model).or(off) {
         Some(reason) => Err(Refusal::Disabled { reason }),

@@ -2,10 +2,8 @@
 
 //! The Space series.
 
-use super::{
-    Body, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, flag, not_yet, shown,
-};
-use crate::soundcore::eq::EqFormat;
+use super::{Body, HEAD, Personal, SINGLE_DOUBLE_LONG, age_and_hear_id, blank, flag, not_yet};
+use crate::soundcore::eq::{EqFormat, EqLayout};
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
 use crate::soundcore::models::{
     Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
@@ -42,7 +40,7 @@ pub(in super::super) const SPACE_A40: SoundcoreModel = SoundcoreModel {
         ldac: Some(126),
         sound_modes: Some((117, &ModesFormat::THREE_LEVELS)),
         buttons: Some((104, &ButtonFormat::SPACE_A40)),
-        equalizer: Some(shown(32, &EqFormat::TWO_CHANNELS)),
+        equalizer: Some((32, EqLayout::ShownWithHearing(&EqFormat::TWO_CHANNELS))),
         ..HEAD
     },
     auto_power_off_minutes: &[30, 60, 90, 120],

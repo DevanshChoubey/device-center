@@ -329,7 +329,9 @@ pub(super) fn apply_state(
         match block.state() {
             Ok(eq) => observe(&mut readings.equalizer, eq, freshness),
             Err(EqError::HearIdSwitch(raw)) => readings.equalizer = invalid("HearID", raw),
-            Err(EqError::NoChannel | EqError::OutOfRange | EqError::Unknown) => {
+            Err(
+                EqError::NoChannel | EqError::OutOfRange | EqError::Unknown | EqError::HearingTest,
+            ) => {
                 readings.equalizer = invalid("equalizer", 0);
             }
         }
