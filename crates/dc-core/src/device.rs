@@ -62,6 +62,8 @@ pub enum Brand {
     Vivo,
     /// iQOO, vivo's second brand (the same protocol).
     Iqoo,
+    /// JBL.
+    Jbl,
 }
 
 /// A stable 16-byte device identifier.

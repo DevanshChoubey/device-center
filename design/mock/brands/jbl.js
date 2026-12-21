@@ -1,0 +1,68 @@
+/* JBL: demo devices and scenes of the settings page (gap G143). The format is described over pageKit in ../index.html.
+   Names, firmware and values are fictional. The app's side is crates/dc-app/src/view/brands/jbl.rs; what a model takes and every
+   reason are dc-api's (crates/dc-api/src/jbl.rs), as sentences. "kit.model": "fastpair" is a device read over Google Fast Pair, because its own
+   control link is not used; "nolink" is one without Fast Pair as well. */
+(() => {
+  const WORDS = { nc: "Noise cancelling", ambient: "Ambient Aware", talk: "TalkThru", off: "Off" };
+  const MODES = [["nc", "nc", "Noise Cancelling"], ["ambient", "transparency", "Ambient Aware"], ["talk", "transparency", "TalkThru"], ["off", "off", "Off"]];
+  const PRESETS = ["Jazz", "Vocal", "Bass", "Club", "Studio", "Extreme bass"].map(p => [p, p]);
+  const SPATIAL = ["Off", "Music", "Movie", "Game"].map(p => [p, p]);
+  const NO_LINK = "No JBL control link was found; close the JBL app on your phone, then reconnect the device to try again.";
+  const noise = (modes, more = []) => ({ title: "Noise control", rows: [
+    { type: "modes", key: "noise", title: "Noise control", value: "nc", options: modes, words: v => WORDS[v] || v }, ...more] });
+  const sound = more => ({ title: "Sound", rows: [{ type: "choice", key: "eq", title: "Equalizer", value: "Bass", options: PRESETS }, ...more] });
+  const level = { type: "slider", key: "level", title: "Noise cancelling level", value: 6, min: 1, max: 7, words: v => `${v} of 7` };
+  /* The Fast Pair page (fastpair.js) with one more group. */
+  const fastPair = d => ({ groups: [
+    { title: "Noise control", rows: [{ type: "value", title: "Noise control", value: null, sub: `${d.name} did not answer.` }] },
+    { title: "Google Fast Pair", rows: [{ type: "value", title: "Model ID", value: "0xAABBCC" }],
+      note: "Device Center reads only what the device shares through Google Fast Pair. The maker's app may have more settings." },
+    { title: "JBL controls", rows: [{ type: "reason", text: NO_LINK }] }],
+    readOnly: "Device Center found no setting it can change on this device." });
+  const page = own => (d, f) => {
+    const m = fv("kit.model", "");
+    if (m === "fastpair") return fastPair(d);
+    if (m === "nolink") {
+      Object.assign(d, { parts: d.parts.map(p => ({ ...p, pct: null })), about: {} }); // nothing is read
+      return { groups: [{ title: "Settings", rows: [{ type: "value", title: "Noise control", value: null, sub: NO_LINK }] }], note: " " };
+    }
+    return own(d, f);
+  };
+  const buds = (l, r, c) => [{ key: "l", label: "Left", pct: l }, { key: "r", label: "Right", pct: r }, { key: "c", label: "Case", pct: c }];
+  KIT.brand({
+    group: "JBL settings",
+    devices: [
+      { id: "jlive", name: "Train Cans", model: "JBL Live 770NC", brand: "JBL", cls: "headphones", tone: "#4fb0e8", about: { firmware: "4.9.0" },
+        parts: [{ key: "main", label: "Headphones", pct: 90 }],
+        page: page(() => ({ groups: [noise(MODES), sound([
+          { type: "choice", key: "spatial", title: "Spatial sound", value: "Music", options: SPATIAL },
+          { type: "switch", key: "low", title: "Low-volume equalizer", sub: "Changes the sound at low volume", value: "off" }])] })) },
+      { id: "jflex", name: "Park Buds", model: "JBL Tune Flex 2", brand: "JBL", cls: "earbuds", tone: "#7aa56b", about: { firmware: "3.5.0" }, parts: buds(100, 100, 40),
+        page: page(() => ({ groups: [noise(MODES, [level]), sound([])] })) },
+      { id: "jwave", name: "Beach Buds", model: "JBL Wave Buds 2", brand: "JBL", cls: "earbuds", tone: "#b67cff", about: { firmware: "2.7.0" }, parts: buds(100, 98, 61),
+        page: page(() => ({ groups: [noise(MODES.slice(0, 3), [{ type: "reason", text: "Switching noise control off is not verified on this model yet." }])] })) },
+      { id: "jtune", name: "Spare Buds", model: "JBL TUNE BUDS", brand: "JBL", cls: "earbuds", tone: "#93a0b8", about: { firmware: "6.1.0" }, parts: buds(null, 80, 70),
+        page: page(() => ({ groups: [{ title: "Noise control", rows: [{ type: "value", key: "noise", title: "Noise control", value: "talk", options: MODES, words: v => WORDS[v] || v }] }],
+          readOnly: "Changing noise control is not verified on this model yet." })) }],
+    scenes: {
+      "jbl": ["Headphones, all read", { dev: "jlive" }],
+      "jbl-wait": ["Mode waiting", { dev: "jlive", f: { noise: "nc>talk" } }],
+      "jbl-failed": ["Mode not confirmed", { dev: "jlive", f: { noise: "nc!talk" } }],
+      "jbl-refused": ["Preset refused", { dev: "jlive", f: { "eq.refused": "The device refused the change" } }],
+      "jbl-eq-wait": ["Preset waiting", { dev: "jlive", f: { eq: "Bass>Club" } }],
+      "jbl-eq-custom": ["A curve of the JBL app", { dev: "jlive", f: { eq: "Custom" } }],
+      "jbl-spatial-failed": ["Spatial sound not confirmed", { dev: "jlive", f: { spatial: "Music!Game" } }],
+      "jbl-buds": ["Earbuds with a level", { dev: "jflex" }],
+      "jbl-level-wait": ["Level waiting", { dev: "jflex", f: { level: "6>3" } }],
+      "jbl-threemodes": ["Off cannot be set", { dev: "jwave" }],
+      "jbl-threemodes-off": ["Off cannot be set, and it is off", { dev: "jwave", f: { noise: "off" } }],
+      "jbl-readonly": ["Only read", { dev: "jtune" }],
+      "jbl-fastpair": ["Read over Fast Pair", { dev: "jwave", f: { "kit.model": "fastpair" } }],
+      "jbl-nolink": ["No control link, no Fast Pair", { dev: "jlive", f: { "kit.model": "nolink" } }],
+      "jbl-reading": ["First read", { dev: "jlive", f: { "kit.state": "reading" } }],
+      "jbl-noanswer": ["No answer about the preset", { dev: "jlive", f: { "eq.read": "noanswer" } }],
+      "jbl-earlier": ["Values from earlier", { dev: "jlive", f: { "kit.state": "earlier" } }],
+      "jbl-stale": ["Connection lost", { dev: "jlive", f: { "kit.link": "stale" } }]
+    }
+  });
+})();

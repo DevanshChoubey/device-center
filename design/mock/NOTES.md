@@ -620,6 +620,33 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 
 **Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
 
+## OnePlus, OPPO and Realme: every other confirmed model (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval)
+
+The page was drawn only for a model each of whose settings had an approved row; the other 45 confirmed models (the Nord Buds 3
+Pro among them) had the notice "Settings for this model aren't in the app yet". These scenes add the missing forms. What a
+model has, what this app changes and each reason are `dc-api`'s; the approved scenes are unchanged. A setting the maker's data
+lists and this app has not ported still has no row, as on the Nord Buds 4.
+
+- **A preset without an agreed name** is a chip with its number, "Preset 4" (Nord Buds 3 Pro), like any other chip.
+- **A setting this app only reads** is its value with `dc-api`'s reason and "You can change it in the {brand} app.": noise control
+  (one row in place of the strip), the EQ preset (by its number where it has no name) and any switch. Dynamic bass, High-res
+  audio and Dual connection keep their approved lines.
+- **An equalizer whose presets this app does not know** is not read: a dash, and why.
+- **No noise control, or no equalizer:** no row, and no group without a row.
+- **Noise cancelling without its level:** the Nord Buds 3 Pro report Auto and "on" alike when read. The status line says "Noise
+  cancelling", the level row says why, and no level is marked until the earbuds report one.
+- **A model with gestures only** has More and what is under it; **a model with nothing to set** has a footnote that says so.
+
+States (`#scene=`): `oppo-nord3pro`, `-nord3pro-preset`, `-nord3pro-preset-wait`, `-nord3pro-level`, `-t500` (noise control read
+only), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
+(gestures only), `-battery` (nothing to set), `-t01-nc`.
+
+**New copy.** "Preset {n}"; "The earbuds have not said which level is on, so none is marked."; "{Reason}. You can change it in the
+{brand} app."; "Device Center does not know this model's presets yet, so it does not read them. You can change them in the
+{brand} app."; "Device Center reads only the battery and the firmware version of these earbuds."
+
+**Built (2026-12-21).** `view::oppo` and `screens::oppo`.
+
 ## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130; G129 NOT approved)
 
 G127 (Adaptive), G128 (low latency) and G130 (equalizer presets enabled): approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session, as drawn, then built the same day.
@@ -948,3 +975,22 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
 - **Refused (proposed, NOT in the app).** A device that turns the connection down stays on "Connecting…", as "did not answer" would
   be untrue. Proposed banner after the same five attempts: "{name} refused the connection. Device Center tries again every 30
   seconds."
+
+## JBL settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval; gap G143)
+
+Data and scenes: `brands/jbl.js`; scenes `jbl`…`jbl-stale`. A page of the kit with no new component. What a model takes and every reason are
+dc-api's (`crates/dc-api/src/jbl.rs`).
+- **Noise control:** Noise Cancelling, Ambient Aware, TalkThru, Off, by JBL's names. On the Tune Flex 2 the level under it, 1 to 7. A mode that is
+  not verified on the model is not a segment, and a line says so; it can still be the mode the earbuds report, and then no segment is on.
+- **Sound:** the six equalizer presets, spatial sound and the low-volume equalizer, on the models that have them verified. Off and a curve made in
+  JBL's app are only named ("Equalizer: Custom. No option is selected.").
+- **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
+- **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
+- **No control link and no Fast Pair:** one row with the reason.
+
+New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
+"Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Switching
+noise control off is not verified on this model yet.", "Changing noise control is not verified on this model yet.", "No JBL control link was found; close
+the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
+again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
+know.", "The JBL control link did not say which device it belongs to."

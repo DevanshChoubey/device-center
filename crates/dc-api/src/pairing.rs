@@ -930,6 +930,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Edifier
         | Kind::Vivo(..)
         | Kind::VivoListed(_)
+        | Kind::Jbl { .. }
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -979,25 +980,23 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Bose(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Bose,
-            support: if has_settings(model) {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
+            support: support_of(has_settings(model)),
         }),
         // As for Bose: a model with no setting to show pairs as a plain audio device.
         Kind::Airpods(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Apple,
-            support: if model.noise_control.is_some() {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
+            support: support_of(model.noise_control.is_some()),
         }),
         // The model is not known (the classic device lists Edifier's serial service only), so the
         // flow names the brand, as for a Nothing device whose name points at no model.
         Kind::Edifier => Some(known(EDIFIER_DEVICE, Brand::Edifier, Support::CliOnly)),
+        // As for Bose: a model that is only read pairs as a plain audio device.
+        Kind::Jbl { model, .. } => Some(known(
+            model.name,
+            Brand::Jbl,
+            support_of(model.has_settings()),
+        )),
         Kind::Galaxy(model, _) => Some(known(model.name, Brand::Samsung, galaxy_support())),
         // No session: it pairs as a plain audio device.
         Kind::GalaxyBudsOn => Some(known(buds_on::NAME, Brand::Samsung, Support::NotPorted)),
@@ -1021,6 +1020,15 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             Brand::Nothing,
             Support::CliOnly,
         )),
+    }
+}
+
+/// What the flow promises of a model of which something, or nothing, can be changed.
+fn support_of(has_settings: bool) -> Support {
+    if has_settings {
+        Support::CliOnly
+    } else {
+        Support::NotPorted
     }
 }
 

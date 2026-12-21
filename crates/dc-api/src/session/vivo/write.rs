@@ -426,6 +426,7 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         Setting::Galaxy(_)
         | Setting::Airpods(_)
         | Setting::Edifier(_)
+        | Setting::Jbl(_)
         | Setting::Pixel(_)
         | Setting::Nothing(_)
         | Setting::Soundcore(_)

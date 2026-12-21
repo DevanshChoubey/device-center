@@ -301,6 +301,7 @@ fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
         shown.iter().any(|t| t == "Custom presets"),
         "a list that was not read: {shown:?}"
     );
+    to_the_end(&mut rig);
     rig.click("Touch Controls");
     let id = rig.device().id;
     assert_eq!(rig.route(), Route::Sub(id, SubPage::OppoTouch));
@@ -321,6 +322,12 @@ fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
     assert_eq!(rig.written_chunks().len(), before, "it is on already");
 }
 
+/// Scrolls to the end of the page: More and the rows under it are below the window's first 780
+/// points, where a click does not reach them.
+fn to_the_end(rig: &mut Rig) {
+    rig.scroll(3_000.0);
+}
+
 const FIND: &str = "Find My Buds\u{2026}";
 const FIND_TITLE: &str = "Play a sound on Trail Buds?";
 
@@ -329,6 +336,7 @@ const FIND_TITLE: &str = "Play a sound on Trail Buds?";
 fn find_my_buds_asks_first() {
     let mut rig = nord("oppo_nord4_init_derived.txt");
     let before = rig.written_chunks().len();
+    to_the_end(&mut rig);
     for how in ["button", "escape"] {
         rig.click(FIND);
         assert!(rig.has(FIND_TITLE), "{how}: the dialog opened");
@@ -358,6 +366,7 @@ fn find_my_buds_asks_first() {
 fn a_start_the_session_refuses_says_nothing_was_played() {
     let mut rig = nord("oppo_nord4_init_derived.txt");
     let before = rig.written_chunks().len();
+    to_the_end(&mut rig);
     rig.click(FIND);
     rig.click("Play Sound");
     rig.advance_ms(1_000);
@@ -377,4 +386,44 @@ fn a_start_the_session_refuses_says_nothing_was_played() {
 fn an_unconfirmed_model_has_no_find_row() {
     let rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
     assert!(!rig.has(FIND));
+}
+
+// `oppo-nord3pro-preset` and `oppo-nord3pro-level` (design/mock/index.html): preset 4 by its number,
+// and noise cancelling whose level the earbuds did not say.
+#[test]
+fn nord_buds_3_pro_has_its_page() {
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let mut rig = Rig::new(
+            "oppo_nord3pro_init_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:01");
+        rig.show(Screen::Device);
+        assert!(rig.has("OnePlus Nord Buds 3 Pro"));
+        assert!(!rig.has(NOTICE), "the settings in place of the notice");
+        assert_eq!(
+            rig.drawn_mode_status(),
+            line("Noise cancelling \u{b7} confirmed by the device")
+        );
+        assert_eq!(
+            rig.sub_of("Noise cancelling level").as_deref(),
+            Some("The earbuds have not said which level is on, so none is marked.")
+        );
+        for level in ["Auto", "Low", "Mid", "High"] {
+            assert_eq!(rig.selected(level), Some(false), "{level}");
+        }
+        assert_eq!(rig.selected("Preset 4"), Some(true));
+        assert_eq!(rig.selected("Balanced"), Some(false));
+        assert_eq!(
+            rig.sub_of("Dual connection").as_deref(),
+            Some(ONEPLUS_DUAL_LINE)
+        );
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_nord3pro_{theme}"));
+        to_the_end(&mut rig);
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_nord3pro_end_{theme}"));
+        assert!(rig.has(FIND), "{theme}: an owner line names it");
+    }
 }
