@@ -707,7 +707,12 @@ impl Visitor for NotBusy {
     fn reading<T>(&mut self, reading: &mut Reading<T>) {
         if matches!(
             reading,
-            Reading::Error(ReadError::ControlChannelBusy | ReadError::NotConnected)
+            Reading::Error(
+                ReadError::ControlChannelBusy
+                    | ReadError::HeldBySystem
+                    | ReadError::ConnectionRefused
+                    | ReadError::NotConnected
+            )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);
         }
@@ -726,6 +731,8 @@ impl Visitor for NoReply {
             Reading::Error(error) => match error {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
+                | ReadError::HeldBySystem
+                | ReadError::ConnectionRefused
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply => true,

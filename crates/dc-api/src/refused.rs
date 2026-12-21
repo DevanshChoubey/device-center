@@ -19,6 +19,9 @@ use crate::cambridge::CambridgeReadings;
 use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
+use crate::huawei::HuaweiReadings;
+use crate::jabra::JabraReadings;
+use crate::jbl::JblReadings;
 use crate::nothing::NothingReadings;
 use crate::oppo::OppoReadings;
 use crate::pixel_snapshot::PixelReadings;
@@ -44,10 +47,12 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         listening_modes: _,
         link: _,
         silence: _,
+        awaiting_first_read: _,
         parts: _,
         battery,
         listening,
         equalizer,
+        ten_band_equalizer,
         firmware,
         speak_to_chat,
         speak_to_chat_config,
@@ -71,11 +76,17 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         airpods,
         edifier,
         vivo,
+        jbl,
+        huawei,
+        jabra,
         settings: _,
     } = s;
     parts(battery, reason);
     one(listening, reason);
     one(equalizer, reason);
+    if let Some(reading) = ten_band_equalizer {
+        one(reading, reason);
+    }
     one(firmware, reason);
     one(speak_to_chat, reason);
     one(speak_to_chat_config, reason);
@@ -124,6 +135,15 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = vivo {
         vivo_readings(r, reason);
+    }
+    if let Some(r) = jbl {
+        jbl_readings(r, reason);
+    }
+    if let Some(r) = huawei {
+        huawei_readings(r, reason);
+    }
+    if let Some(r) = jabra {
+        jabra_readings(r, reason);
     }
 }
 
@@ -453,8 +473,19 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
 }
 
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
-    let EdifierReadings { noise_control } = r;
+    let EdifierReadings {
+        noise_control,
+        sound_mode,
+        equalizer,
+        ldac,
+        noise_modes: _,
+        sound_modes: _,
+        eq_presets: _,
+    } = r;
     one(noise_control, reason);
+    one(sound_mode, reason);
+    one(equalizer, reason);
+    one(ldac, reason);
 }
 
 fn vivo_readings(r: &mut VivoReadings, reason: &str) {
@@ -474,4 +505,48 @@ fn vivo_readings(r: &mut VivoReadings, reason: &str) {
     one(game_mode, reason);
     one(wear_detection, reason);
     one(places, reason);
+}
+
+fn jbl_readings(r: &mut JblReadings, reason: &str) {
+    let JblReadings {
+        noise_control,
+        noise_cancelling_level,
+        equalizer,
+        spatial_sound,
+        low_volume_equalizer,
+        link_refused: _,
+    } = r;
+    one(noise_control, reason);
+    one(noise_cancelling_level, reason);
+    one(equalizer, reason);
+    one(spatial_sound, reason);
+    one(low_volume_equalizer, reason);
+}
+
+fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
+    let HuaweiReadings {
+        noise_control,
+        cancelling_level,
+        in_ear,
+        wear_detection,
+        low_latency,
+        eq_preset,
+    } = r;
+    one(noise_control, reason);
+    one(cancelling_level, reason);
+    parts(in_ear, reason);
+    one(wear_detection, reason);
+    one(low_latency, reason);
+    one(eq_preset, reason);
+}
+
+fn jabra_readings(r: &mut JabraReadings, reason: &str) {
+    let JabraReadings {
+        noise_mode,
+        hear_through_level,
+        equalizer,
+    } = r;
+    one(noise_mode, reason);
+    one(hear_through_level, reason);
+    one(equalizer, reason);
 }

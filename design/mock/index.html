@@ -627,7 +627,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
   <select id="m-devices"><option value="all">The mock's devices</option><option value="none">None (first run)</option></select>
   <h4>Mock devices</h4>
   <label>Headphones link (WH-1000XM4)</label>
-  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="connecting">Connecting (first read in flight)</option></select>
+  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="connecting">Connecting (first read in flight)</option><option value="refused">Refused by the device</option></select>
   <label>Battery reading</label>
   <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
   <label>Device answer to writes</label>
@@ -670,6 +670,9 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="brands/soundcore.js"></script>
 <script src="brands/xiaomi.js"></script>
 <script src="brands/vivo.js"></script>
+<script src="brands/jbl.js"></script>
+<script src="brands/huawei.js"></script>
+<script src="brands/jabra.js"></script>
 <script>
 /* =================================================================================
    Fictional data. Readings carry freshness (rule A2); unknown is null, never 0 (A1).
@@ -782,6 +785,10 @@ function view(id) {
   if (id === "xm4" && d.link === "connecting") {
     d.link = "unsupported"; d.gs = "connecting"; d.parts.forEach(p => { p.pct = null; p.note = "not read yet"; });
     d.freshText = d.freshShort = d.navNote = "Connecting…"; delete d.mode;
+  }
+  if (id === "xm4" && d.link === "refused") {
+    d.link = "unsupported"; d.gs = "refused"; d.parts.forEach(p => { p.pct = null; p.note = "the device refused the connection"; });
+    d.freshText = d.freshShort = d.navNote = "Connected"; delete d.mode;
   }
   if (id === "buds") d.mode = D.buds.mode;
   if (id === "gbp") viewGalaxy(d);
@@ -917,6 +924,7 @@ function modesBlock(d, compact) {
   if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";
   if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
+  else if (d.gs === "refused") status = `<div class="mode-status">the device refused the connection</div>`;
   else if (!can) status = `<div class="mode-status">${{ stale: "Mode from 14:29 · controls are off while disconnected", reconnecting: "Mode from " + (d.at || "14:29") + " · controls come back when it reconnects", silent: "Mode from 14:29 · controls are off while it is not responding" }[d.link] || "Last known mode · controls are off while not connected"}</div>`;
   else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;
   else if (p && p.state === "failed") status = `<div class="mode-status err">${d.name} did not confirm ${MODE_LABEL[p.value]}. Still on ${MODE_LABEL[d.mode]}. <button class="btn small" data-retry="1">Try again</button></div>`;
@@ -934,6 +942,7 @@ function hero(d) {
 }
 function linkBanner(d) {
   const fb = fBanner(d); if (fb) return fb;
+  if (d.gs === "refused") return `<div class="banner err">${I.warn}<span class="grow"><b>${d.name} refused the connection.</b> Device Center tries again every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect ${d.name} from it.</span></div>`;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the headphones answer.</span></div>`;
   if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Values below are from then. Turn ${d.name} on or bring them closer, then connect them in your Bluetooth settings.</span>${btBtn()}</div>`;
   if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29. Controls come back when ${d.name} answers.</span></div>`;
@@ -1331,8 +1340,8 @@ function pageGalaxy(d) {
   const wear = `<div class="group-title">Earbuds</div><div class="group">
       ${row({ title: "Left earbud", value: wearVal(d.wear.l) })}${row({ title: "Right earbud", value: wearVal(d.wear.r) })}</div>`;
   const ancNote = gnote("anc") || (gunrec("anc") != null ? gOut("anc") : null);
-  const anc = d.mode === "nc" && !gx() ? (ancNote ? `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span><span class="row-sub">${ancNote}</span></span><span class="row-value">—</span></div>` : `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span></span>${gSeg(d, "anc", [[0, "Level 0"], [1, "Level 1"]])}</div>${gMsg(["anc"])}`) : "";
-  const amb = d.mode === "ambient" ? `${gSlider(d, "amb", 0, 3, "Ambient level", g.amb)}${gMsg(["amb"])}` : "";
+  const anc = d.mode === "nc" && (!gx() || gx("levels")) ? (ancNote ? `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span><span class="row-sub">${ancNote}</span></span><span class="row-value">—</span></div>` : `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span></span>${gSeg(d, "anc", Array.from({ length: gx("levels") ? 5 : 2 }, (_, n) => [n, `Level ${n}`]))}</div>${gMsg(["anc"])}`) : "";
+  const amb = d.mode === "ambient" ? `${gx("ambient") && g.amb > gxModel().amb ? gxAmbLoud(g.amb) : gSlider(d, "amb", 0, gx("ambient") ? gxModel().amb : 3, "Ambient level", g.amb)}${gMsg(["amb"])}` : "";
   const tn = (sd) => gunrec("touch." + sd) != null ? "unrecognised (" + gunrec("touch." + sd) + ")" : TLN[g.touch[sd]];
   const touchSub = gnote("touch") ? "—" : tn("l") === tn("r") ? tn("l") : `left ${tn("l")}, right ${tn("r")}`;
   const eqSub = gnote("eq") ? "—" : gunrec("eq") != null ? gOut("eq") : EQL[g.eq];
@@ -1823,6 +1832,9 @@ const opTog = (d, k, title, sub, lock) => [fr(title, sub, (() => { const v = fva
    row, no control, and one footnote. The states (waiting, not confirmed, reading, not connected) are the Nord Buds 4's. */
 const RO_HIRES = b => `Read only: changing it drops the connection or is refused by the earbuds. Change it in the ${b} app.`;
 const RO_DUAL = b => `Read only: changing it can disconnect your other device. Change it in the ${b} app.`;
+const RO_DYN = b => `Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the ${b} app.`;
+const RO_LINK_GAME = b => `Game mode is changed only from dcx, once the earbuds' capabilities read on the connection settle which switch turns it; without them this app only reads it. You can change it in the ${b} app.`;
+const RO_LINK_3D = b => `3D audio is changed only from dcx, once the earbuds' capabilities read on the connection settle which way they switch it; without them this app only reads it. You can change it in the ${b} app.`;
 const OP_MODELS = {
   buds4: { model: "OnePlus Buds 4", brand: "OnePlus", adaptive: true, eq: ["Balanced", "Vocal", "Bass"], bass: true,
     sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES]],
@@ -1831,6 +1843,23 @@ const OP_MODELS = {
     sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES], ["op.vocal", "Vocal enhancement"]],
     controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["op.game", "Game mode", "Less audio delay, for games"], ["op.wind", "Wind noise reduction"], ["op.answer", "Auto answer"], ["ro", "Dual connection", "On", RO_DUAL]] },
   w3: { model: "Realme Buds Wireless 3", brand: "Realme", readOnly: true },
+  /* Every other confirmed model, approved 2026-12-21 by the coordinator, under the owner's delegation. What a model has, what this
+     app changes and each reason are dc-api's (dc_api::oppo::change_refusal): a setting it does not change is its value with the
+     reason. No row for what a model lacks: `noise: false` (no strip), `eq: false` (no equalizer). */
+  nord3pro: { model: "OnePlus Nord Buds 3 Pro", brand: "OnePlus", eq: ["Balanced", "Preset 4", "Bass"],
+    sound: [["ro", "Spatial audio", "Off", RO_LINK_3D], ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
+    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["ro", "Game mode", "Off", RO_LINK_GAME], ["ro", "Dual connection", "On", RO_DUAL]] },
+  t500: { model: "Realme Buds T500", brand: "Realme", noise: ["Noise cancelling", b => `Nothing shows noise control working on the Buds T500, so this app only reads it. You can change it in the ${b} app.`], eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
+    sound: [["ro", "Spatial audio", "Off", b => `Nothing shows 3D audio working on these earbuds, so this app only reads it. You can change it in the ${b} app.`], ["ro", "Dynamic bass", "Off", RO_DYN]],
+    controls: [["ro", "Game mode", "Off", RO_LINK_GAME], ["ro", "Dual connection", "On", RO_DUAL]] },
+  air5pro: { model: "OPPO Enco Air5 Pro", brand: "OPPO", eq: ["\u2014", b => `Device Center does not know this model's presets yet, so it does not read them. You can change them in the ${b} app.`],
+    eqRow: true, sound: [["ro", "Spatial audio", "Off", RO_LINK_3D], ["ro", "Dynamic bass", "Off", RO_DYN], ["ro", "High-res audio", "Off", RO_HIRES]],
+    controls: [["ro", "In-ear detection", "On", b => `Nothing shows in-ear detection working on the Enco Air5 Pro, so this app only reads it. You can change it in the ${b} app.`], ["ro", "Dual connection", "On", RO_DUAL]] },
+  t01: { model: "Realme Buds T01", brand: "Realme", noise: false, eq: ["Preset 1", b => `This app cannot name these earbuds' presets, so it only reads the preset. You can change it in the ${b} app.`], eqRow: true,
+    sound: [], controls: [["ro", "Game mode", "Off", RO_LINK_GAME]] },
+  t110: { model: "Realme Buds T110", brand: "Realme", noise: false, eq: false, sound: [], controls: [["ro", "Game mode", "Off", RO_LINK_GAME]] },
+  encobuds: { model: "OPPO Enco Buds", brand: "OPPO", noise: false, eq: false, sound: [], controls: [] },
+  air3neo: { model: "Realme Buds Air 3 Neo", brand: "Realme", noise: false, eq: false, sound: [], controls: [], battery: true },
   /* Approved by the owner 2026-12-17 (G125): a model no owner has confirmed yet. Its values are read; nothing is changed. */
   unconf: { model: "OPPO Enco Air3", brand: "OPPO", readOnly: "unconfirmed" }
 };
@@ -1846,7 +1875,7 @@ function pageOppoMore(d0, m) {
   const d = { ...d0, model: m.model, brand: m.brand }, live = isLiveish(d);
   const tail = `${oxGroups(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${oxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
-  if (!live) return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Settings", ["Noise control", "EQ preset", "Bass level"].map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
+  if (!live) return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Settings", (m.eqRow || m.eq === false || m.noise ? [...(m.noise === false ? [] : ["Noise control"]), ...(m.eq ? ["EQ preset"] : []), ...[...m.sound, ...m.controls].map(x => x[1])] : ["Noise control", "EQ preset", "Bass level"]).map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
   if (m.readOnly === "unconfirmed") {
     const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`), short = m.model.replace(`${m.brand} `, "");
     return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling")])}
@@ -1857,14 +1886,14 @@ function pageOppoMore(d0, m) {
     const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`);
     return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling")])}
       ${fgrp("Sound", [val("EQ preset", "Deep bass"), val("Bass level", "+2"), val("Spatial audio", "Off"), val("Dynamic bass", "On")])}
-      ${fgrp("Controls", [val("Game mode", "Off")], `Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change them in the ${m.brand} app.`)}${tail}`;
+      ${fgrp("Controls", [val("Game mode", "Off")], `Device Center only shows the settings of this model. Change them in the ${m.brand} app.`)}${tail}`;
   }
   const lock = opWaiting() || ["op.dyn", "op.game", "op.vocal", "op.wind", "op.answer", "op.bass"].some(k => fval(k, OP_MORE_DEF[k]).wait);
   const def = k => OP_DEF[k] ?? OP_MORE_DEF[k];
   const tog = ([k, title, a, b]) => k === "ro" ? opRO(title, a, b(m.brand)) : [fr(title, a || "", (() => { const v = fval(k, def(k)), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: lock && !v.wait }); })()),
     fmsg(k, def(k), `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
-  const eq = fval("op.eq", m.eq[0]);
-  const eqRows = [`<div class="row noicon side"><span class="row-main"><span class="row-title">EQ preset</span></span></div><div class="f-pick"><span class="chips">${m.eq.map(x => `<button class="chip ${eq.wait === x ? "pending" : ""}" aria-pressed="${x === eq.now}" ${x === eq.now ? "" : `data-fx="${fto("op.eq", eq.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`,
+  const eq = fval("op.eq", m.eq ? m.eq[0] : "");
+  const eqRows = m.eq === false ? [] : m.eqRow ? [opRO("EQ preset", m.eq[0], m.eq[1](m.brand))] : [`<div class="row noicon side"><span class="row-main"><span class="row-title">EQ preset</span></span></div><div class="f-pick"><span class="chips">${m.eq.map(x => `<button class="chip ${eq.wait === x ? "pending" : ""}" aria-pressed="${x === eq.now}" ${x === eq.now ? "" : `data-fx="${fto("op.eq", eq.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`,
     fmsg("op.eq", m.eq[0], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   /* The strip: the Nord Buds 4's, with Adaptive after Noise Cancelling where the model has it. */
   const v = fval("op.nc", OP_DEF["op.nc"]), now = v.now, fam = opFam(now), waitFam = opFam(v.wait);
@@ -1873,14 +1902,15 @@ function pageOppoMore(d0, m) {
     const target = k === "nc" ? (fam === "nc" ? now : "nc-auto") : k, on = fam === k, pend = waitFam === k && !on;
     return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${label}" aria-label="${label}" aria-pressed="${on}" ${lock ? "disabled" : on ? "" : `data-fx="${fto("op.nc", v.now, target)}"`}>${pend ? '<span class="spin"></span>' : ""}${icon}<span>${label}</span></button>`;
   }).join("");
-  const words = x => x === "adaptive" ? "Adaptive" : OP_NC[x];
+  const words = x => x === "adaptive" ? "Adaptive" : x === "nc-any" ? "Noise cancelling" : OP_NC[x];
   const status = v.wait ? `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span></div>` : v.bad ? `<div class="mode-status err">${d.name} did not confirm ${words(v.bad)}. Still on ${words(v.now)}. ${fbtn("Try again", fto("op.nc", v.now, v.bad))}</div>` : `<div class="mode-status">${words(now)} · confirmed by the device</div>`;
   const showLv = fam === "nc" || waitFam === "nc";
-  const levels = showLv ? `<div class="row noicon side"><span class="row-main"><span class="row-title">Noise cancelling level</span></span></div><div class="f-pick"><span class="chips">${OP_LEVELS.map(([k, l]) => `<button class="chip ${v.wait === k ? "pending" : ""}" aria-pressed="${k === now}" ${k === now ? "" : `data-fx="${fto("op.nc", v.now, k)}"`} ${lock ? "disabled" : ""}>${l}</button>`).join("")}</span></div>` : "";
-  const noise = `<div class="group-title">Noise control</div><div class="group"><div class="modes" style="--n:${segs.length}">${strip}</div>${status}${levels}</div>`;
+  const levels = showLv ? `<div class="row noicon side"><span class="row-main"><span class="row-title">Noise cancelling level</span>${now === "nc-any" ? `<span class="row-sub">The earbuds have not said which level is on, so none is marked.</span>` : ""}</span></div><div class="f-pick"><span class="chips">${OP_LEVELS.map(([k, l]) => `<button class="chip ${v.wait === k ? "pending" : ""}" aria-pressed="${k === now}" ${k === now ? "" : `data-fx="${fto("op.nc", v.now, k)}"`} ${lock ? "disabled" : ""}>${l}</button>`).join("")}</span></div>` : "";
+  const noise = m.noise === false ? "" : m.noise ? fgrp("Noise control", [opRO("Noise control", m.noise[0], m.noise[1](m.brand))]) : `<div class="group-title">Noise control</div><div class="group"><div class="modes" style="--n:${segs.length}">${strip}</div>${status}${levels}</div>`;
+  const NOTE = "Every setting shows what the earbuds last confirmed.", soundRows = [...eqRows, ...(m.bass ? opBass(d, lock) : []), ...m.sound.flatMap(tog)], controlRows = m.controls.flatMap(tog);
   return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${noise}
-    ${fgrp("Sound", [...eqRows, ...(m.bass ? opBass(d, lock) : []), ...m.sound.flatMap(tog)])}
-    ${fgrp("Controls", m.controls.flatMap(tog), "Every setting shows what the earbuds last confirmed.")}
+    ${soundRows.length ? fgrp("Sound", soundRows, controlRows.length ? "" : NOTE) : ""}
+    ${controlRows.length ? fgrp("Controls", controlRows, NOTE) : ""}${m.battery ? `<p class="footnote">Device Center reads only the battery and the firmware version of these earbuds.</p>` : ""}
     ${tail}`;
 }
 function pageOppo(d) {
@@ -1901,7 +1931,7 @@ function pageOppo(d) {
     fmsg("op.eq", OP_DEF["op.eq"], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${top}${opNoise(d, lock)}
     ${fgrp("Sound", [...eqRows, ...opTog(d, "op.spatial", "Spatial audio", "", lock),
-      opRO("Dynamic bass", "Off", "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.")])}
+      opRO("Dynamic bass", "Off", "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.")])}
     ${fgrp("Controls", [...opTog(d, "op.ear", "In-ear detection", "The earbuds pause music when one comes out", lock),
       opRO("Dual connection", "On", "Read only: changing it can disconnect your other device. Change it in the OnePlus app.")],
       earlier ? "Changes are off until the earbuds send current values." : "Every setting shows what the earbuds last confirmed.")}
@@ -1981,6 +2011,8 @@ function pageKit(d) {
   const f = key => fval(`${d.id}.${key}`, defs[key] ?? "").now;
   /* A setting whose value was unknown has a known one once a choice is confirmed. */
   Object.keys(S.f).filter(k => k.endsWith(".unrec") && /^[^>!]+$/.test(S.f[k.slice(0, -6)] ?? "")).forEach(k => delete S.f[k]);
+  /* A page without settings, such as while the model is not known: the line that says why. */
+  if (KIT.pages[d.id](d, f).notice) return `${hero(d)}${linkBanner(d)}<div class="banner info">${I.info}<span class="grow">${KIT.pages[d.id](d, f).notice}</span></div><div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const p = KIT.pages[d.id](d, f), rows = find(p), live = isLiveish(d), st = fv("kit.state", ""), unread = d.unread;
   const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
@@ -2015,17 +2047,17 @@ const OX_DEF = { "ox.hear": "off", "ox.l.single": "Play or pause", "ox.l.double"
   "ox.r.single": "Play or pause", "ox.r.double": "Next track", "ox.r.triple": "Nothing", "ox.r.hold": "Noise control" };
 const oxVal = v => `<span class="row-value">${v}</span>`;
 function oxGroups(d) {
-  if (!oxOn() || !isLiveish(d)) return "";
+  if (!oxOn() || !isLiveish(d) || fv("ox") === "gestures") return "";
   const st = fv("ox"), b = oxBrand(d), H = "Uses the hearing record saved on the earbuds";
   if (st === "reading") return fgrp("Hearing", [skValueRow("Hearing profile", 40)]) + fgrp("Custom EQ", [skValueRow("Custom presets", 120)]) + fgrp("Connected devices", [skValueRow("Connected devices", 120)]);
   const why = st === "noanswer" && `${d.name} did not answer.`;
   if (why) return fgrp("Hearing", [fr("Hearing profile", why, fdash)]) + fgrp("Custom EQ", [fr("Custom presets", why, fdash)]) + fgrp("Connected devices", [fr("Connected devices", why, fdash)]);
-  const hear = st === "ro" ? [fr("Hearing profile", `Read only: no owner has confirmed that changing it works on this model. Change it in the ${b} app.`, oxVal("Off"))] : opTogOx(d, "ox.hear", "Hearing profile", H);
+  const hear = st === "ro" ? [fr("Hearing profile", `Not confirmed on this model yet, so Device Center only shows it. Change it in the ${b} app.`, oxVal("Off"))] : opTogOx(d, "ox.hear", "Hearing profile", H);
   const eq = st === "empty" ? [fr("Custom presets", "The earbuds keep none.", oxVal("None"))]
     : [fr("Custom1", "62 Hz -2 · 250 Hz 0 · 1000 Hz +2 · 4000 Hz +1 · 8000 Hz 0 · 16000 Hz +3", oxVal("Not in use")), fr("Late night", "62 Hz +4 · 250 Hz +2 · 1000 Hz 0 · 4000 Hz 0 · 8000 Hz -1 · 16000 Hz -3", oxVal("Not in use"))];
   const dev = st === "empty" ? [fr("Connected devices", "The earbuds list no device.", oxVal("None"))]
     : [fr("Desk Laptop", "This computer", oxVal("Playing")), fr("Pocket Phone", "", oxVal("Connected")), fr("Old Tablet", "", oxVal("Not connected"))];
-  return fgrp("Hearing", hear) + fgrp("Custom EQ", eq, st === "empty" ? "" : `Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the ${b} app.`)
+  return fgrp("Hearing", hear) + fgrp("Custom EQ", eq, st === "empty" ? "" : `Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the ${b} app.`)
     + fgrp("Connected devices", dev, `The list comes from the earbuds. Device Center only reads it. Change it in the ${b} app.`);
 }
 const opTogOx = (d, k, title, sub) => [fr(title, sub, (() => { const v = fval(k, OX_DEF[k]), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: opWaiting() && !v.wait }); })()),
@@ -2065,6 +2097,7 @@ function oxBanner(d) {
   return "";
 }
 function oxFindRow(d) {
+  if (fv("ox") === "gestures") return "";
   if (!oxOn() || fv("ox") === "ro") return "";
   const f = fv("ox.find", "");
   const R = (sub, ctl) => `<div class="row"><span class="row-icon" style="--c:var(--orange)">${I.find}</span><span class="row-main"><span class="row-title">Find My Buds…</span><span class="row-sub">${sub}</span></span>${ctl || ""}</div>`;
@@ -2103,11 +2136,13 @@ function pageFEar(d) {
 /* ---------- 11. Galaxy settings proposed 2026-12-21 (G127 to G130) ----------
    G127, G128 and G130: approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session,
    and built. G129 (find my earbuds): proposed, NOT approved.
-   Drawn only by the scenes of those four groups: every one of them sets "gx.on", and without it each function
+   Added the same day, approved the same way: the five noise cancelling levels, the read-only low latency row and the Buds2
+   ambient level. Drawn only by the scenes of these groups: every one of them sets "gx.on", and without it each function
    here returns nothing, so the approved Galaxy screens stay as they are. Which models get which control is dc-protocol's
    decision (send_gate.rs and the guards); the models named here are examples. */
 const GX_MODELS = {
   pro: { name: "Galaxy Buds Pro" },
+  buds2: { name: "Galaxy Buds2", fw: "R177XXU0AXF1", amb: 2 },
   buds2pro: { name: "Galaxy Buds2 Pro", fw: "R510XXU0AWK2" },
   buds3fe: { name: "Galaxy Buds3 FE", fw: "R420XXU0AYH1", adaptive: "unconfirmed" },
   buds4pro: { name: "Galaxy Buds4 Pro", fw: "R640XXU0AZB1", adaptive: "offered" }
@@ -2115,7 +2150,7 @@ const GX_MODELS = {
 const gx = part => FX() && S.f["gx.on"] !== undefined && (!part || S.f["gx.on"] === part);
 const gxModel = () => GX_MODELS[gx() && S.f["gx.model"] || "pro"];
 const gName = () => gxModel().name;
-const GBP0 = structuredClone({ mode: D.gbp.mode, eq: D.gbp.eq, about: D.gbp.about });
+const GBP0 = structuredClone({ mode: D.gbp.mode, anc: D.gbp.anc, amb: D.gbp.amb, eq: D.gbp.eq, about: D.gbp.about });
 /* A scene starts from the mock's own readings, then its own (o.gbp) and a change in flight (o.pend). */
 function gxReset(o) {
   const m = GX_MODELS[(o.f || {})["gx.model"]];
@@ -2146,14 +2181,21 @@ function gxEq(d) {
     <div class="mode-status ${p && !wait && can ? "err" : ""}">${status}</div></div><p class="footnote">${d.name} has presets only. There are no band sliders.</p>`;
 }
 
+/* An ambient level above the slider's top (the extra-loud setting of another app): told, not set. */
+const gxAmbLoud = n => `<div class="row noicon"><span class="row-main"><span class="row-title">Ambient level</span><span class="row-sub">Level ${n}</span></span><span class="row-value">—</span></div>`;
+
 /* Low latency: a switch on the Sound page. Samsung's own app calls it Gaming mode. */
 function gxLatency(d) {
   if (!gx("latency")) return "";
+  /* Read only: a model whose low latency dc-api refuses. The value, and the reason in the card (approved wording). */
+  const note = "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same.";
+  if (fv("gx.latread", "ok") === "readonly") return fgrp("Games", [fr("Low latency", "Less audio delay, for games", '<span class="row-value">Off</span>'),
+    `<div class="status-line">Device Center cannot change this setting on ${gName()} yet.</div>`], note);
   const v = fval("gx.lat", "off"), can = isLiveish(d), why = fv("gx.latread", "ok") === "noanswer";
   const ctl = why ? fdash : fsw(v.now === "on", fto("gx.lat", v.now, v.now === "on" ? "off" : "on"), "Low latency", { pending: !!v.wait, disabled: !can || gWait() });
   return fgrp("Games", [fr("Low latency", why ? "The earbuds did not answer" : "Less audio delay, for games", ctl),
     can && !why && fmsg("gx.lat", "off", `Waiting for ${d.name} to confirm low latency…`, n => `${d.name} did not confirm low latency. Still ${n}.`)],
-    "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same.");
+    note);
 }
 
 /* Find my earbuds: the approved row and dialog of Commute Buds, plus the ringing states. Sensitive (rule A4): asked every time,
@@ -2346,6 +2388,11 @@ const SCENES = {
     "oppo-air7": ["Realme Buds Air 7: presets and switches", { ...OP, f: { "op.model": "air7", "op.nc": "nc-high", "op.eq": "Deep bass" } }],
     "oppo-w3": ["Realme Buds Wireless 3: read only", { ...OP, f: { "op.model": "w3" } }],
     "oppo-unconf": ["OPPO Enco Air3: not confirmed yet, read only", { ...OP, f: { "op.model": "unconf" } }] },
+  "OnePlus, OPPO and Realme: every other confirmed model": Object.fromEntries([["nord3pro", "Nord Buds 3 Pro: a preset without a name", { "op.model": "nord3pro" }], ["nord3pro-preset", "Preset 4 on", { "op.model": "nord3pro", "op.eq": "Preset 4" }],
+    ["nord3pro-preset-wait", "Preset 4 waiting", { "op.model": "nord3pro", "op.eq": "Balanced>Preset 4" }], ["nord3pro-level", "Noise cancelling, level not known", { "op.model": "nord3pro", "op.nc": "nc-any" }],
+    ["t500", "Noise control read only", { "op.model": "t500" }], ["air5pro", "Equalizer not known yet", { "op.model": "air5pro" }], ["t01", "No noise control, equalizer read only", { "op.model": "t01" }],
+    ["t110", "One setting", { "op.model": "t110" }], ["encobuds", "Gestures only", { "op.model": "encobuds", "ox.on": "1", ox: "gestures" }], ["battery", "Nothing but the battery", { "op.model": "air3neo" }], ["t01-nc", "Not connected", { "op.model": "t01", "conn.oppo": "down" }]]
+    .map(([id, l, f]) => [`oppo-${id}`, [l, { ...OP, f }]])),
   "OnePlus, OPPO and Realme: hearing profile, custom EQ, devices (G142)": OXS("", [
     ["extra", "Everything the earbuds report", {}], ["extra-wait", "Hearing profile waiting", { "ox.hear": "off>on" }], ["extra-failed", "Hearing profile not confirmed", { "ox.hear": "off!on" }],
     ["extra-readonly", "Not confirmed on this model: read only", { "op.model": "unconf", ox: "ro" }], ["extra-empty", "No custom preset, no device", { ox: "empty" }],
@@ -2365,7 +2412,13 @@ const SCENES = {
     ["-unconf-on", "Buds3 FE: Adaptive on, set in another app", { f: { "gx.model": "buds3fe" }, gbp: { mode: "adaptive" } }]]),
   "Galaxy low latency (approved, G128)": GXS("latency", "pro", [
     ["", "Off", {}], ["-wait", "Turning on, waiting", { f: { "gx.lat": "off>on" } }], ["-on", "On", { f: { "gx.lat": "on" } }], ["-failed", "Not confirmed", { f: { "gx.lat": "off!on" } }],
-    ["-stale", "Connection lost", { f: { "gx.lat": "on" }, mock: { glink: "stale" } }], ["-noanswer", "Not read", { f: { "gx.latread": "noanswer" } }]], "g-sound"),
+    ["-stale", "Connection lost", { f: { "gx.lat": "on" }, mock: { glink: "stale" } }], ["-noanswer", "Not read", { f: { "gx.latread": "noanswer" } }],
+    ["-readonly", "Buds Pro: cannot be changed on this model yet", { f: { "gx.latread": "readonly" } }]], "g-sound"),
+  "Galaxy Buds2 ambient level (approved)": GXS("ambient", "buds2", [
+    ["", "Buds2: level 1 of 2", { gbp: { mode: "ambient", amb: 1 } }], ["-wait", "Level waiting", { gbp: { mode: "ambient", amb: 1 }, pend: ["amb", 2] }],
+    ["-loud", "Level 3, set in another app", { gbp: { mode: "ambient", amb: 3 } }]]),
+  "Galaxy noise cancelling levels (approved, G127)": GXS("levels", "buds4pro", [
+    ["", "Buds4 Pro: five levels", { gbp: { anc: 4 } }], ["-wait", "Level waiting", { gbp: { anc: 4 }, pend: ["anc", 2] }], ["-failed", "Level not confirmed", { gbp: { anc: 4 }, pend: ["anc", 2, "failed"] }]]),
   "Galaxy find my earbuds (proposed, not approved, G129)": GXS("find", "pro", [
     ["", "Row, earbuds not worn", {}], ["-confirm", "Confirmation", { dialog: "gfind" }], ["-wait", "Starting", { f: { "gx.find": "wait" } }], ["-ringing", "Ringing, Stop", { f: { "gx.find": "ring" } }],
     ["-stop-wait", "Stopping", { f: { "gx.find": "stopwait" } }], ["-stop-failed", "Stop not confirmed", { f: { "gx.find": "stopfail" } }], ["-failed", "Start not confirmed", { f: { "gx.find": "startfail" } }],

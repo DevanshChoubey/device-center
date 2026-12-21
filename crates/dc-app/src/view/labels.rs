@@ -384,7 +384,7 @@ fn status(
             still: last_confirmed.mode,
         },
         WriteState::Confirmed(confirmed) => match refusal {
-            Some(error) => ModeStatus::Refused(error.to_string()),
+            Some(error) => ModeStatus::Refused(crate::view::kit::sentence(&error.to_string())),
             None => ModeStatus::Confirmed {
                 mode: confirmed.mode,
             },
@@ -682,11 +682,12 @@ mod tests {
     #[test]
     fn refusal_follows_failed_and_precedes_confirmed() {
         let refusal = ApiError::ControlChannelBusy;
-        let text = refusal.to_string();
+        // design/mock/NOTES.md "Strips and reasons" item 9: the text as a sentence.
+        let text = "Another app is using the device's control channel; close it and try again.";
         let b = mode_block(&studio_cans(72), &now(), Some(&refusal))
             .into_block()
             .unwrap();
-        assert_eq!(b.status, ModeStatus::Refused(text.clone()));
+        assert_eq!(b.status, ModeStatus::Refused(text.to_owned()));
         assert_eq!(b.status_text("Studio Cans"), text);
         assert!(b.status_is_error());
         let failed = with(not_confirmed(

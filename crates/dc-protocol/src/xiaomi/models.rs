@@ -146,8 +146,9 @@ const MI: &[u16] = &[0x2717];
 /// The vendor id of the earbuds ZMI makes for Xiaomi.
 const ZMI: &[u16] = &[0x5A4D];
 
-/// Why the battery of Xiaomi's one-piece headphones is not shown.
-const NO_BATTERY_LAYOUT: &str = "these headphones are recognised, but not supported yet: no source shows what their battery reports";
+/// Why the battery of Xiaomi's one-piece headphones is not shown: no source shows what they put in the
+/// three battery bytes.
+const NO_BATTERY_LAYOUT: &str = "these headphones are recognised, but their battery is not confirmed yet, so Device Center does not show it";
 
 const fn plain(name: &'static str, vid: &'static [u16], pids: &'static [u16]) -> XiaomiModel {
     with(name, vid, pids, Caps::BATTERY_ONLY)

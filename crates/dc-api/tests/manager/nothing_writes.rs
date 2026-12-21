@@ -77,7 +77,7 @@ struct Rig {
 async fn rig(text: &str) -> (Rig, DeviceSnapshot) {
     let transport = transport(text);
     let mut h = start(Arc::new(transport.clone()));
-    // the init (and its two pushes) is done by 600 ms
+    // the init (and its two pushes) is done by 800 ms
     let s = h
         .first("init", |s| {
             s.nothing.as_ref().is_some_and(|n| {
@@ -146,7 +146,7 @@ async fn bass_write_confirmed_by_the_read_back_reply() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 4
+                level: Some(4)
             },
             snapshot_at(1_040)
         )
@@ -172,14 +172,14 @@ async fn the_sets_own_state_reply_never_confirms() {
             value: WriteState::NotConfirmed {
                 requested: EnhancedBass {
                     enabled: true,
-                    level: 4
+                    level: Some(4)
                 },
                 last_confirmed: EnhancedBass {
                     enabled: true,
-                    level: 3
+                    level: Some(3)
                 }
             },
-            freshness: snapshot_at(180)
+            freshness: snapshot_at(480)
         }
     );
     assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
@@ -203,7 +203,7 @@ async fn a_later_state_push_confirms() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 4
+                level: Some(4)
             },
             live_at(1_020)
         )
@@ -212,7 +212,7 @@ async fn a_later_state_push_confirms() {
 
 const BASS_4: NothingSetting = NothingSetting::EnhancedBass(EnhancedBass {
     enabled: true,
-    level: 4,
+    level: Some(4),
 });
 
 // The recorded file holds both exchanges in a row (sequence numbers 12-15).
@@ -224,7 +224,7 @@ async fn recorded_writes_in_sequence() {
     rig.h.at(2_000).await;
     let bass = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: true,
-        level: 4,
+        level: Some(4),
     });
     assert_eq!(rig.set(&s.id, bass).await, Ok(WriteOutcome::Confirmed));
     rig.h.at(2_100).await;
@@ -240,7 +240,7 @@ async fn recorded_writes_in_sequence() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 4
+                level: Some(4)
             },
             snapshot_at(2_040)
         )
@@ -289,7 +289,7 @@ async fn no_reply_is_not_confirmed_and_not_resent() {
                 requested: NothingNoise::AncHigh,
                 last_confirmed: NothingNoise::AncLow
             },
-            freshness: live_at(500)
+            freshness: live_at(800)
         }
     );
     rig.h.at(6_600).await;
@@ -380,12 +380,12 @@ async fn refusals_send_nothing() {
 #[tokio::test(start_paused = true)]
 async fn waiting_frames_are_handled_before_the_set_is_built() {
     let mut lines: Vec<String> = INIT.lines().map(str::to_owned).collect();
-    let after = lines.iter().position(|l| l.starts_with("200 in ")).unwrap() + 1;
+    let after = lines.iter().position(|l| l.starts_with("500 in ")).unwrap() + 1;
     let write = [
-        "200 in 55 60 01 51 70 02 00 30 01 04 38 f1".to_owned(),
-        "200 out 55 60 01 51 f0 02 00 0c 00 04 e6 ad".to_owned(),
-        format!("200 out {BASS_GET}"),
-        "220 in 55 60 01 51 70 02 00 31 00 04 68 a1".to_owned(),
+        "500 in 55 60 01 51 70 02 00 30 01 04 38 f1".to_owned(),
+        "500 out 55 60 01 51 f0 02 00 0c 00 04 e6 ad".to_owned(),
+        format!("500 out {BASS_GET}"),
+        "520 in 55 60 01 51 70 02 00 31 00 04 68 a1".to_owned(),
     ];
     lines.splice(after..after, write);
     let text = lines.join("\n");
@@ -395,7 +395,7 @@ async fn waiting_frames_are_handled_before_the_set_is_built() {
     h.at(150).await;
     let off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
     let ticket = h.manager().set(&s.id, Setting::Nothing(off));
     assert_eq!(answer(&ticket).await, Ok(WriteOutcome::Confirmed));

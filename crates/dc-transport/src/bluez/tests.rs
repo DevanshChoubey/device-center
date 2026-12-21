@@ -357,3 +357,30 @@ fn a_service_the_device_does_not_have_is_not_an_unknown_error() {
         TransportError::ServiceNotFound
     );
 }
+
+#[test]
+fn a_connect_the_device_refused_is_named() {
+    // provenance: derived-doc, see `is_refused`: bluez fc302ab src/error.h
+    // ERR_BREDR_CONN_REFUSED, and glibc's strerror(ECONNREFUSED) in bluez 5.55.
+    for message in ["br-connection-refused", "Connection refused"] {
+        assert_eq!(
+            map_bluer_error(&err(ErrorKind::Failed, message), Stage::Connect),
+            TransportError::ConnectionRefused
+        );
+        assert!(matches!(
+            map_bluer_error(&err(ErrorKind::Failed, message), Stage::Register),
+            TransportError::Os(_)
+        ));
+    }
+    // Other failures of the same kind keep their text.
+    for message in [
+        "br-connection-page-timeout",
+        "br-connection-aborted-by-remote",
+        "br-connection-unknown",
+    ] {
+        assert!(matches!(
+            map_bluer_error(&err(ErrorKind::Failed, message), Stage::Connect),
+            TransportError::Os(_)
+        ));
+    }
+}

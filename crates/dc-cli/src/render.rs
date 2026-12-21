@@ -4,7 +4,7 @@
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, NcCycle,
     PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchFunction, TouchFunctions,
+    TenBandEqualizer, TenBandPreset, TouchFunction, TouchFunctions,
 };
 use dc_core::{
     Battery, Brand, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
@@ -109,8 +109,31 @@ pub(crate) fn listening(s: NcAsmSetting) -> String {
 }
 
 pub(crate) fn equalizer(e: Equalizer) -> String {
-    let bands: Vec<String> = e
-        .bands
+    format!("{}, bands {}", preset(e.preset), signed(&e.bands))
+}
+
+pub(crate) fn ten_band_equalizer(e: TenBandEqualizer) -> String {
+    format!("{}, bands {}", ten_band_preset(e.preset), signed(&e.bands))
+}
+
+fn ten_band_preset(p: TenBandPreset) -> String {
+    match p {
+        TenBandPreset::Off => "Off",
+        TenBandPreset::Heavy => "Heavy",
+        TenBandPreset::Clear => "Clear",
+        TenBandPreset::Hard => "Hard",
+        TenBandPreset::Soft => "Soft",
+        TenBandPreset::Custom => "Custom",
+        TenBandPreset::User1 => "User 1",
+        TenBandPreset::User2 => "User 2",
+        TenBandPreset::Unknown(raw) => return format!("unknown preset 0x{raw:02x}"),
+    }
+    .to_owned()
+}
+
+/// The gains with their sign: "+3 0 -2".
+fn signed(bands: &[i8]) -> String {
+    let bands: Vec<String> = bands
         .iter()
         .map(|b| {
             if *b > 0 {
@@ -120,7 +143,7 @@ pub(crate) fn equalizer(e: Equalizer) -> String {
             }
         })
         .collect();
-    format!("{}, bands {}", preset(e.preset), bands.join(" "))
+    bands.join(" ")
 }
 
 /// A code this version does not know, as an error rather than a guess.
@@ -271,6 +294,8 @@ fn read_error(e: &ReadError) -> String {
         | ReadError::NoReply
         | ReadError::LinkDropped
         | ReadError::ControlChannelBusy
+        | ReadError::HeldBySystem
+        | ReadError::ConnectionRefused
         | ReadError::NotReported
         | ReadError::InvalidValue { .. } => e.to_string(),
     }
@@ -345,10 +370,12 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_pixel::lines(pixel);
     }
     if let Some(gfps) = &s.gfps {
-        return crate::render_gfps::lines(gfps);
+        let mut lines = crate::render_gfps::lines(gfps);
+        lines.extend(crate::render_jbl::over_fast_pair(s));
+        return lines;
     }
     if let Some(bose) = &s.bose {
-        return crate::render_bose::lines(bose);
+        return crate::render_bose::lines(bose, s.model);
     }
     if let Some(nothing) = &s.nothing {
         return crate::render_nothing::lines(nothing);
@@ -370,6 +397,11 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_oppo::lines(oppo);
     }
     if let Some(cambridge) = &s.cambridge {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Another Melomania: named, and nothing of it is read.
+            let why = reading(&cambridge.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
         return crate::render_cambridge::lines(cambridge);
     }
     if let Some(xiaomi) = &s.xiaomi {
@@ -384,12 +416,27 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(edifier) = &s.edifier {
         return crate::render_edifier::lines(edifier);
     }
+    if let Some(huawei) = &s.huawei {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Known by name only: one line, not a list of guesses.
+            let why = reading(&huawei.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
+        return crate::render_huawei::lines(huawei);
+    }
+    if let Some(jabra) = &s.jabra {
+        return crate::render_jabra::lines(jabra);
+    }
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);
+    }
+    if let Some(jbl) = &s.jbl {
+        return crate::render_jbl::lines(jbl);
     }
     sony_lines(s)
 }
 
+/// The settings of a Sony device, after its noise control and equalizer.
 fn sony_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
@@ -479,23 +526,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair, Pixel, OPPO-family, Cambridge, Xiaomi,
-    // Sennheiser or AirPods device has none of the Sony noise control and equalizer lines: its own come with
-    // `settings_lines`.
-    if s.galaxy.is_none()
-        && s.nothing.is_none()
-        && s.soundcore.is_none()
-        && s.bose.is_none()
-        && s.gfps.is_none()
-        && s.pixel.is_none()
-        && s.oppo.is_none()
-        && s.cambridge.is_none()
-        && s.xiaomi.is_none()
-        && s.sennheiser.is_none()
-        && s.airpods.is_none()
-        && s.edifier.is_none()
-        && s.vivo.is_none()
-    {
+    if sony_only(s) {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -509,7 +540,10 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         ));
         lines.push((
             "Equalizer".to_owned(),
-            reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
+            match &s.ten_band_equalizer {
+                Some(ten) => reading(ten, |w| write_state(w, |e| ten_band_equalizer(*e))),
+                None => reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
+            },
         ));
     }
     lines.push((
@@ -518,6 +552,27 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     ));
     lines.extend(settings_lines(s));
     lines
+}
+
+/// Whether the device has the Sony noise control and equalizer lines: every other family has lines
+/// of its own, which come with `settings_lines`.
+fn sony_only(s: &DeviceSnapshot) -> bool {
+    s.galaxy.is_none()
+        && s.nothing.is_none()
+        && s.soundcore.is_none()
+        && s.bose.is_none()
+        && s.gfps.is_none()
+        && s.pixel.is_none()
+        && s.oppo.is_none()
+        && s.cambridge.is_none()
+        && s.xiaomi.is_none()
+        && s.sennheiser.is_none()
+        && s.airpods.is_none()
+        && s.edifier.is_none()
+        && s.vivo.is_none()
+        && s.huawei.is_none()
+        && s.jbl.is_none()
+        && s.jabra.is_none()
 }
 
 /// `  Label                      text`
@@ -570,7 +625,11 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Apple
             | Brand::Edifier
             | Brand::Vivo
-            | Brand::Iqoo,
+            | Brand::Iqoo
+            | Brand::Huawei
+            | Brand::Honor
+            | Brand::Jbl
+            | Brand::Jabra,
         )
         | None => model.to_owned(),
     }
@@ -594,6 +653,16 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     )
 }
 
+/// What to do about a device that refuses the connection (design/mock/NOTES.md "Why a connected
+/// device cannot be read", approved 2026-12-21). A command ends here, so it promises no retry.
+pub(crate) fn refused(s: &DeviceSnapshot) -> String {
+    format!(
+        "{} refused the connection. Another phone or computer may be using its controls. If so, \
+         close the headphone app there, or disconnect the device from it, and try again.",
+        device(s)
+    )
+}
+
 /// What to do about a busy control channel. A Galaxy or Pixel session has its own copy
 /// (provenance: owner-approved copy, 2026-11-30, applied to Pixel by plan call 12): it must not
 /// tell the user to stop `sonyd`.
@@ -610,7 +679,10 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.sennheiser.as_ref().map(drop))
         .or(s.airpods.as_ref().map(drop))
         .or(s.edifier.as_ref().map(drop))
-        .or(s.vivo.as_ref().map(drop));
+        .or(s.vivo.as_ref().map(drop))
+        .or(s.huawei.as_ref().map(drop))
+        .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop))
+        .or(s.jabra.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             let what = match s.class {
@@ -847,6 +919,20 @@ mod tests {
         assert_eq!(
             equalizer(e),
             "unknown preset 0x33, bands 0 +2 -3 +10 -10 +1"
+        );
+    }
+
+    // provenance: observed, the Soft preset of a LinkBuds Clip (mos9527
+    // tests/WF-LC900-2.0.3-equalizer, 6d6296ad); the wording is ours.
+    #[test]
+    fn ten_band_equalizer_names_its_preset_and_signs_its_bands() {
+        let e = TenBandEqualizer {
+            preset: TenBandPreset::Soft,
+            bands: [-3, -2, -1, 1, 1, 1, 0, 0, -2, -3],
+        };
+        assert_eq!(
+            ten_band_equalizer(e),
+            "Soft, bands -3 -2 -1 +1 +1 +1 0 0 -2 -3"
         );
     }
 

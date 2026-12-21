@@ -10,7 +10,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use dc_core::{Brand, DeviceId};
+use dc_protocol::galaxy::buds_on;
 use dc_protocol::hint::{NameMatch, sony_family_by_model};
+use dc_protocol::jabra::models::JabraModel;
 use dc_protocol::model::Family;
 use dc_transport::{AdapterState, BtAddr, Nearby, ScanEvent, ScanSession};
 use tokio::sync::watch;
@@ -61,6 +63,15 @@ pub(crate) fn sony_support(family: Family) -> Support {
     }
 }
 
+/// What the app can do with a Jabra model: settings, or nothing beyond plain audio.
+pub(crate) fn jabra_support(model: &JabraModel) -> Support {
+    if model.has_settings() {
+        Support::CliOnly
+    } else {
+        Support::NotPorted
+    }
+}
+
 /// The model a device name points at, with what the app can do with it, or `None`.
 ///
 /// Support follows the model's family, not `SettingsSupport`: Sony v1 and a Galaxy model with a
@@ -73,6 +84,11 @@ pub fn likely_model_by_name(name: &str) -> Option<Hint> {
             brand: Brand::Samsung,
             support: galaxy_support(),
         }),
+        NameMatch::GalaxyBudsOn => Some(Hint {
+            model: buds_on::NAME,
+            brand: Brand::Samsung,
+            support: Support::NotPorted,
+        }),
         NameMatch::Nothing(model) => Some(Hint {
             model: model.name,
             brand: Brand::Nothing,
@@ -83,10 +99,20 @@ pub fn likely_model_by_name(name: &str) -> Option<Hint> {
             brand: crate::vivo::brand_of(Some(model)),
             support: crate::vivo::support(model),
         }),
+        NameMatch::Huawei(model) => Some(Hint {
+            model: model.name,
+            brand: crate::huawei::brand(model),
+            support: crate::huawei::support(model),
+        }),
         NameMatch::Sony(model) => Some(Hint {
             model: model.name,
             brand: Brand::Sony,
             support: sony_support(sony_family_by_model(model)),
+        }),
+        NameMatch::Jabra(model) => Some(Hint {
+            model: model.name,
+            brand: Brand::Jabra,
+            support: jabra_support(model),
         }),
     }
 }

@@ -1,0 +1,304 @@
+//! Every expected text is the mock's (design/mock/brands/jabra.js, approved 2026-12-21 by the
+//! coordinator, under the owner's delegation; gap G146), drawn with the kit's approved lines
+//! (`view::kit`), and each test names the scene it checks. What each model reads and changes is
+//! derived-doc: docs/jabra-id-audit.md, "Models", which names a source per model.
+
+use dc_api::SettingsSupport;
+use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp, WriteState};
+
+use super::*;
+use crate::view::brands::has_page;
+use crate::view::fixtures::{at, live_at, now};
+use crate::view::galaxy::WriteLine;
+use crate::view::kit::{Choice, Group, Row, Slider, Value};
+
+const NAME: &str = "Peak Buds";
+const ELITE_8: &str = "Jabra Elite 8 Active";
+
+fn value<T>(value: WriteState<T>) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value,
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    }
+}
+
+fn live<T>(v: T) -> Reading<WriteState<T>> {
+    value(WriteState::Confirmed(v))
+}
+
+fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+    value(WriteState::Pending {
+        requested,
+        last_confirmed,
+        since: Timestamp::from_millis(0),
+    })
+}
+
+fn failed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+    value(WriteState::NotConfirmed {
+        requested,
+        last_confirmed,
+    })
+}
+
+fn no<T>(reason: &str) -> Reading<T> {
+    Reading::Unsupported {
+        reason: reason.to_owned(),
+    }
+}
+
+/// The values of the mock's Elite 8 Active (`jabra`).
+fn all() -> JabraReadings {
+    JabraReadings {
+        noise_mode: live(NoiseMode::Anc),
+        hear_through_level: live(level(3)),
+        equalizer: live(Equalizer::Preset(EqPreset::Neutral)),
+    }
+}
+
+fn device(model: &'static str, r: JabraReadings) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes([9; 16]),
+        Some(NAME.to_owned()),
+        Some(model),
+        Some(DeviceClass::Earbuds),
+    );
+    s.brand = Some(Brand::Jabra);
+    s.settings = SettingsSupport::CliOnly;
+    s.link = LinkState::Connected {
+        since: at("2026-11-25T14:00:00Z"),
+    };
+    s.jabra = Some(r);
+    s
+}
+
+fn drawn(s: &DeviceSnapshot) -> Page {
+    page(s, &Writes::new(), &now()).expect("a Jabra page")
+}
+
+fn groups(s: &DeviceSnapshot) -> (Vec<Group>, String) {
+    match drawn(s) {
+        Page::Groups { groups, footnote } => (groups, footnote.unwrap_or_default()),
+        other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
+    }
+}
+
+fn rows(s: &DeviceSnapshot) -> Vec<Row> {
+    groups(s).0.into_iter().flat_map(|g| g.rows).collect()
+}
+
+fn slider(rows: &[Row]) -> &Slider {
+    rows.iter()
+        .find_map(|r| {
+            if let Row::Slider(s) = r {
+                Some(s)
+            } else {
+                None
+            }
+        })
+        .expect("a slider")
+}
+
+fn choice(rows: &[Row]) -> &Choice {
+    rows.iter()
+        .find_map(|r| {
+            if let Row::Choice(c) = r {
+                Some(c)
+            } else {
+                None
+            }
+        })
+        .expect("a choice")
+}
+
+fn values(rows: &[Row]) -> Vec<(&str, Option<&str>)> {
+    rows.iter()
+        .filter_map(|r| {
+            if let Row::Value(Value { title, value, .. }) = r {
+                Some((title.as_str(), value.as_deref()))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn set(setting: JabraSetting) -> Setting {
+    Setting::Jabra(setting)
+}
+
+// `jabra`
+#[test]
+fn an_elite_8_active_has_every_setting() {
+    let (g, note) = groups(&device(ELITE_8, all()));
+    let names: Vec<&str> = g.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(names, ["Noise control", "Sound"]);
+    assert_eq!(note, "Every setting shows what the earbuds last confirmed.");
+    assert_eq!(g[1].note.as_deref(), Some(EQ_NOTE));
+
+    let Row::ModeStrip(strip) = &g[0].rows[0] else {
+        panic!("not a strip: {:?}", g[0].rows[0]);
+    };
+    assert_eq!(
+        [0, 1, 2].map(|i| strip.write(i)),
+        [
+            Some(set(JabraSetting::NoiseMode(NoiseMode::Off))),
+            Some(set(JabraSetting::NoiseMode(NoiseMode::HearThrough))),
+            // It is on.
+            None,
+        ]
+    );
+    let hear = slider(&g[0].rows);
+    assert_eq!((hear.words.as_str(), hear.enabled), ("3 of 4", true));
+    assert_eq!(
+        hear.write(4),
+        Some(set(JabraSetting::HearThroughLevel(level(4))))
+    );
+    let eq = choice(&g[1].rows);
+    let labels: Vec<&str> = eq.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Neutral",
+            "Bass boost",
+            "Smooth",
+            "Speech",
+            "Treble boost",
+            "Energize"
+        ]
+    );
+    assert_eq!(
+        eq.write(1),
+        Some(set(JabraSetting::Equalizer(EqPreset::BassBoost)))
+    );
+}
+
+// `jabra-eq-wait` and `jabra-eq-failed`
+#[test]
+fn a_preset_waits_and_may_fail() {
+    let preset = |p| Equalizer::Preset(p);
+    let mut r = all();
+    r.equalizer = pending(preset(EqPreset::BassBoost), preset(EqPreset::Neutral));
+    let waiting = rows(&device(ELITE_8, r));
+    let eq = choice(&waiting);
+    assert!(eq.options[0].on && eq.options[1].pending && !eq.enabled);
+    assert!(!slider(&waiting).enabled);
+
+    let mut r = all();
+    r.equalizer = failed(preset(EqPreset::BassBoost), preset(EqPreset::Neutral));
+    let failed = rows(&device(ELITE_8, r));
+    let eq = choice(&failed);
+    assert_eq!(
+        eq.line,
+        WriteLine::NotConfirmed {
+            text: format!("{NAME} did not confirm the change. Still Neutral.")
+        }
+    );
+    assert_eq!(
+        eq.retry,
+        Some(set(JabraSetting::Equalizer(EqPreset::BassBoost)))
+    );
+}
+
+// `jabra-custom`
+#[test]
+fn a_curve_that_is_no_preset_selects_none() {
+    let mut r = all();
+    r.equalizer = live(Equalizer::Custom([0, 180, 0, 0, 0]));
+    let rows = rows(&device(ELITE_8, r));
+    let eq = choice(&rows);
+    assert!(eq.enabled && eq.options.iter().all(|o| !o.on));
+    assert_eq!(
+        eq.notes,
+        ["EQ preset: custom curve. No option is selected."]
+    );
+}
+
+// `jabra-10`
+#[test]
+fn an_elite_10_has_no_level() {
+    let mut r = all();
+    r.hear_through_level = no("not read");
+    let rows = rows(&device("Jabra Elite 10", r));
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(matches!(
+        (&rows[0], &rows[1]),
+        (Row::ModeStrip(_), Row::Choice(_))
+    ));
+}
+
+// `jabra-read`
+#[test]
+fn a_model_that_is_only_read_shows_values() {
+    let mut r = all();
+    r.hear_through_level = no("not read");
+    let s = device("Jabra Elite Active 75t", r);
+    let (_, note) = groups(&s);
+    assert_eq!(note, READ_ONLY_NOTE);
+    let rows = rows(&s);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        values(&rows),
+        [
+            ("Noise control", Some("Noise Cancelling")),
+            ("EQ preset", Some("Neutral"))
+        ]
+    );
+}
+
+fn nothing(reason: &str) -> JabraReadings {
+    JabraReadings {
+        noise_mode: no(reason),
+        hear_through_level: no(reason),
+        equalizer: no(reason),
+    }
+}
+
+// `jabra-name`
+#[test]
+fn a_model_known_by_name_only_says_so() {
+    let s = device("Jabra Evolve2 85", nothing("not asked"));
+    let (g, note) = groups(&s);
+    assert_eq!(note, NAME_ONLY_NOTE);
+    assert_eq!(
+        g[0].rows,
+        [Row::Reason(
+            "Device Center knows the Jabra Evolve2 85 by name only, so it sends it nothing and \
+             shows neither its battery nor its settings."
+                .to_owned()
+        )]
+    );
+}
+
+// `jabra-other`
+#[test]
+fn another_product_has_one_reason() {
+    let s = device(dc_api::jabra::FAMILY_LABEL, nothing("another product"));
+    let (g, note) = groups(&s);
+    assert_eq!(note, OTHER_PRODUCT_NOTE);
+    assert_eq!(values(&g[0].rows), [("Model", None)]);
+}
+
+// `jabra-reading` and `jabra-noanswer`
+#[test]
+fn before_and_without_an_answer() {
+    let none = |why: ReadError| JabraReadings {
+        noise_mode: Reading::Error(why.clone()),
+        hear_through_level: Reading::Error(why.clone()),
+        equalizer: Reading::Error(why),
+    };
+    let mut s = device(ELITE_8, none(ReadError::NotReadYet));
+    // Only just connected: the answers are still on their way.
+    s.link = LinkState::Connected { since: now().at };
+    assert!(matches!(drawn(&s), Page::Loading { .. }));
+    let s = device(ELITE_8, none(ReadError::NoReply));
+    assert!(!matches!(drawn(&s), Page::Loading { .. }));
+}
+
+// The page replaces the notice that settings are in `dcx`, for every model.
+#[test]
+fn every_jabra_device_has_a_page() {
+    for model in [ELITE_8, "Jabra Elite 3", dc_api::jabra::FAMILY_LABEL] {
+        assert!(has_page(&device(model, nothing("none"))), "{model}");
+    }
+}

@@ -537,7 +537,7 @@ G123/G124 lines; values from an earlier link reuse G40 (h)'s banner.
   the Nord Buds 4 report noise control in the expected width; this is what a value outside the table shows.
 - `oppo-eq-unknown`: "The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OnePlus app). No option
   is selected." (`OppoEqPreset::Unknown`.)
-- Read-only rows: "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus
+- Read-only rows: "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus
   app." and "Read only: changing it can disconnect your other device. Change it in the OnePlus app."
 
 **Built (2026-12-16).** `view::oppo` and `screens::oppo`, matching the page point to point, with one difference: in
@@ -560,8 +560,7 @@ Drawn and built together in one pull request; the new rows and copy below were a
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
   is read only on every model; "{brand}" is OnePlus or Realme.
 - **Buds Wireless 3:** this app only reads them (`guard/lists.rs`), so their page has each value as a row and no control, and
-  the footnote "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change
-  them in the Realme app."
+  the footnote "Device Center only shows the settings of this model. Change them in the Realme app."
 
 States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adaptive`, `oppo-buds4-bass-wait`, `oppo-buds4-nodyn`,
 `oppo-air7`, `oppo-w3`; the other states are the Nord Buds 4's.
@@ -612,17 +611,46 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 
 | Where | Copy |
 | --- | --- |
-| Hearing profile | "Uses the hearing record saved on the earbuds"; "Read only: no owner has confirmed that changing it works on this model. Change it in the {brand} app." |
-| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
+| Hearing profile | "Uses the hearing record saved on the earbuds"; "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app." |
+| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
 | Connected devices | "This computer"; "The earbuds list no device."; "The list comes from the earbuds. Device Center only reads it. Change it in the {brand} app." |
-| Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only reads the gestures of the {model}: no owner has confirmed that changing them works. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
+| Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only shows the gestures of this model. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
 | Find My Buds… | "Device Center cannot tell whether they are in your ears."; "{name} accepted the sound at 14:32. Press Stop when you have found them."; "No sound was played: {reason}." |
 
 **Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
 
+## OnePlus, OPPO and Realme: every other confirmed model (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval)
+
+The page was drawn only for a model each of whose settings had an approved row; the other 45 confirmed models (the Nord Buds 3
+Pro among them) had the notice "Settings for this model aren't in the app yet". These scenes add the missing forms. What a
+model has, what this app changes and each reason are `dc-api`'s; the approved scenes are unchanged. A setting the maker's data
+lists and this app has not ported still has no row, as on the Nord Buds 4.
+
+- **A preset without an agreed name** is a chip with its number, "Preset 4" (Nord Buds 3 Pro), like any other chip.
+- **A setting this app only reads** is its value with `dc-api`'s reason and "You can change it in the {brand} app.": noise control
+  (one row in place of the strip), the EQ preset (by its number where it has no name) and any switch. Dynamic bass, High-res
+  audio and Dual connection keep their approved lines.
+- **An equalizer whose presets this app does not know** is not read: a dash, and why.
+- **No noise control, or no equalizer:** no row, and no group without a row.
+- **Noise cancelling without its level:** the Nord Buds 3 Pro report Auto and "on" alike when read. The status line says "Noise
+  cancelling", the level row says why, and no level is marked until the earbuds report one.
+- **A model with gestures only** has More and what is under it; **a model with nothing to set** has a footnote that says so.
+
+States (`#scene=`): `oppo-nord3pro`, `-nord3pro-preset`, `-nord3pro-preset-wait`, `-nord3pro-level`, `-t500` (noise control read
+only), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
+(gestures only), `-battery` (nothing to set), `-t01-nc`.
+
+**New copy.** "Preset {n}"; "The earbuds have not said which level is on, so none is marked."; "{Reason}. You can change it in the
+{brand} app."; "Device Center does not know this model's presets yet, so it does not read them. You can change them in the
+{brand} app."; "Device Center reads only the battery and the firmware version of these earbuds."
+
+**Built (2026-12-21).** `view::oppo` and `screens::oppo`.
+
 ## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130; G129 NOT approved)
 
 G127 (Adaptive), G128 (low latency) and G130 (equalizer presets enabled): approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session, as drawn, then built the same day.
+The scenes `galaxy-levels*`, `galaxy-latency-readonly` and `galaxy-ambient*`: approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval,
+subject to the coordinator's look at the pictures.
 G129 (find my earbuds) is proposed and not approved: no screen may be built from it before that (rule F7).
 
 Four Galaxy Buds settings the app could not show. They appear only through their four "Galaxy …" groups of "Show a state" (or
@@ -631,14 +659,21 @@ Which models get which control stays with the command audit (`docs/galaxy-id-aud
 examples, their names, firmware and values are fictional, and approving a picture does not enable a command.
 
 **1. Adaptive (G127).** A fourth segment, after Noise Cancelling as on the OnePlus Buds 4, with the same icon; with four modes
-"Ambient Sound" is "Ambient" (P0-7). No level row is drawn, because the levels of these models are disputed. (Since then a
-recording settled the Buds4 Pro's, 0 to 4: the app draws the approved level row there, with five segments. The scenes do not.)
+"Ambient Sound" is "Ambient" (P0-7). No level row is drawn in these scenes: when they were drawn the levels were disputed.
+A recording has since settled the Buds4 Pro's, 0 to 4. Its approved level row, with five segments, is in `galaxy-levels`,
+`-wait` and `-failed`; the app shows it on the Buds4 Pro whenever Noise Cancelling is confirmed.
 Scenes: `galaxy-adaptive`, `-wait`, `-on`, `-failed`, `-stale` (Buds4 Pro); `-model` (Buds2 Pro, which has no Adaptive: three
 modes and no line about it); `-unconf` (Buds3 FE: sources disagree, so three modes and the reason) and `-unconf-on` (Buds3 FE
 set to Adaptive elsewhere: the reading is shown, no segment is selected).
 
 **2. Low latency (G128).** A switch in a new "Games" group on the Sound page, after Balance.
 Scenes: `galaxy-latency`, `-wait`, `-on`, `-failed`, `-stale`, `-noanswer`. A model without it has no group.
+`galaxy-latency-readonly` (Buds Pro): a model that dc-api refuses the change for. The row shows the value and no switch, and the
+card says why. The other low latency scenes are drawn on the Buds Pro too, as examples of the switch only.
+
+**Ambient level of the Buds2.** The approved ambient slider with that model's own top, 0 to 2 (a real one acknowledges those three:
+`docs/galaxy-id-audit.md`, "Ambient level of the Buds2"). Level 3, which the extra-loud setting of another app can set, is told as
+"Level 3" with no slider. Scenes: `galaxy-ambient`, `-wait`, `-loud`. No other model's slider changes.
 
 **3. Find my earbuds (G129).** The approved "Find My Buds…" row and dialog of Commute Buds, on the Galaxy page above Disconnect.
 The dialog's "Stops" fact becomes "Effect" (rule A4). Refused before the dialog while an earbud is worn or that is not reported,
@@ -660,6 +695,8 @@ are not).** Lines not listed reuse approved wording.
 | `galaxy-adaptive-unconf` | "Device Center cannot set Adaptive on the {model} yet, because it has not been checked on this model. Use the Galaxy Wearable app." |
 | Low latency | Group "Games"; row "Low latency", "Less audio delay, for games"; footnote "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same." |
 | Low latency, change | "Waiting for {name} to confirm low latency…"; "{name} did not confirm low latency. Still off." |
+| Low latency, read only | Value "Off" or "On"; "Device Center cannot change this setting on {model} yet." |
+| Ambient level above the slider | "Level 3" |
 | Find, dialog | "The buds will play a loud sound until you stop it. **Take them out of your ears first.**"; fact "Effect": "Loud sound until you press Stop" |
 | Find, starting and ringing | "Starting…"; "**The earbuds should be ringing.** {name} accepted the sound at {time}. Press Stop when you have found them."; row "Sound started at {time}"; button "Stop"; sidebar "Find sound started" |
 | Find, stopping | "**Stopping the sound…** Waiting for {name} to confirm."; row "Stopping…"; sidebar "Stopping the sound" |
@@ -735,6 +772,11 @@ approval. Items 3 to 6: done as the coordinator asked on the same day.
 7. "Controls for this model are not supported yet." on the Add screen and in `dcx pair` ("controls not supported yet" in its list), where
    they said "not ported yet": approved 2026-12-21 by the coordinator, under the owner's delegation.
 8. The OnePlus, OPPO and Realme pages and the Galaxy pages show a refused change as a sentence too.
+9. The Sony WH-1000XM4 pages, its Touch Controls page included, show a refused change as a sentence too: approved 2026-12-21 by the
+   coordinator, under the owner's delegation. The mock draws no refusal there, so `index.html` is unchanged.
+10. The Galaxy pages show dc-api's reason for a setting it does not handle as a sentence ("Not available on Galaxy Buds."), without the
+   full stop inside a "More" line and in the device list: approved 2026-12-21 by the coordinator, under the owner's delegation. The
+   mock's own short words ("Not reported by this firmware") stay; it draws no other reason, so `index.html` is unchanged.
 
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 
@@ -751,8 +793,22 @@ Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its
 - "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
   earbuds out. No timer.". A model with a timer has the times as chips: Off, 5 minutes, 30 minutes, 1 hour, 3 hours.
 - "Voice notifications", a dash with dc-api's reason: the command is turned off until it is verified.
-- Read only, with dc-api's reason: the noise control of a model with adaptive ambient sound. One row with the reason: its ten-band equalizer.
-- Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
+
+**WH-1000XM6 and WF-1000XM6** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).
+Scenes `sonyv2-xm6`…`sonyv2-xm6-buds`; they replace `sonyv2-adaptive`, which had both settings read only. Existing kit rows only.
+- WH-1000XM6: the listening mode is the same strip, level and voice switch as on the other models. The equalizer is a "Preset" value
+  with the reason it cannot be chosen, then ten sliders "31 Hz" to "16 kHz" from -6 to +6, and under the card "A change to a band
+  selects the Custom preset."
+- WF-1000XM6: the listening mode, the level and the voice are values, the reason once on the mode. The ten gains are one value,
+  "Bands", with the reason.
+
+**WH-1000XM4C and LinkBuds Clip** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation).
+Scenes `sonyv2-readonly`, `sonyv2-readonly-noanswer`, `sonyv2-readonly-buds`. These models are only read, so every row is a value and
+one footnote says why: "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app." (the app is
+"Sony | Sound Connect" in its stores since October 2024, Headphones Connect before). They had the notice that the settings of the model
+are not supported yet, and no values. The LinkBuds Clip has no Touch Controls row: that page is drawn for models that take a change.
+
+**Also new.** Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
 
 **Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
 Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.
@@ -764,6 +820,11 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
 - **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
   ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
   not know.") stand in the row, with a dash and no strip.
+- **Edifier, named models** (`edifier-hp`…, `edifier-six`; added 2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation): existing kit rows only. The strip has
+  the modes the model takes; six modes are chips. "Sound" has the sound mode, the equalizer and LDAC where the model has them, as a
+  value without a control where it is only read. A model with nothing but batteries has the approved notice "Settings for this model
+  aren't supported yet; what it reports is shown".
+- **Other Melomania models** have no page: the approved notice "This model is recognised, but not supported yet" stands.
 - **Melomania A100** (`a100`…): the earbuds never say which noise control mode is on, and a touch on an earbud changes it. No segment
   is ever selected. The status line has the kit's words for a value that is none of the options: "Noise control: the earbuds do not
   say which mode is on. No option is selected.", and after a confirmed change "Noise control: the earbuds confirmed Transparency, and
@@ -777,8 +838,9 @@ A page of the kit, in `brands/nothing.js`; scenes `nothing`…`nothing-clip`. Wh
 are dc-api's (`crates/dc-api/src/nothing.rs`); a feature a model lacks, or that is not supported on it yet, has no row.
 - **Noise control:** Off, Transparency, Noise Cancelling, Adaptive, as on the OnePlus Buds 4, and under it the level (Low, Mid, High)
   while noise cancelling is on. Noise Cancelling from another mode asks for the highest level the model has. Then Personalised noise
-  cancelling.
-- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. **Custom EQ:** three sliders from -6 to +6 dB, or one
+  cancelling. The CMF Buds 2a has no levels, so no level row.
+- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. On the CMF Buds 2a the bass is
+  only read: on or off with the reason, and a dash for the level, "Not known on this model yet." (`nothing-cmf2a`). **Custom EQ:** three sliders from -6 to +6 dB, or one
   value where it is only read.
 - **Controls:** In-ear detection, Low latency, Multipoint. On a model that restarts when multipoint changes, dc-api refuses the change
   and `dcx` says why; the page shows the value and the same reason, and no switch. Elsewhere the line under the switch is the approved
@@ -811,8 +873,8 @@ may accept it only from its own buttons or a phone") are the ones `dcx` prints.
 
 ## Google Pixel Buds settings (G134, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
-Data: `brands/pixel.js`; app: `view::brands::pixel`. The app has one Pixel Buds entry for every model with the Maestro service
-(`docs/pixel-id-audit.md`), so the page follows what the buds report, not a model name.
+Data: `brands/pixel.js`; app: `view::brands::pixel`. What a page has follows what the buds report; what can be changed follows
+`dc_api::pixel::refusal`, which knows the models (`docs/pixel-id-audit.md`).
 - **Noise control:** Off, Transparency, Noise Cancelling, and Adaptive only where the buds have shown it. Otherwise the reason is
   under the card.
 - **Sound:** Volume EQ. **Equalizer:** seven preset chips, one slider per band (-6 to +6 dB, whole decibels; tenths set on a phone
@@ -832,12 +894,31 @@ selected."; "These buds have not shown Adaptive, neither as their mode nor in th
 once the buds report their noise control modes."; "These earbuds do not report noise control."; "noise control is not
 available right now; the buds may have to be worn".
 
+**More settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).** The settings dc-api
+reads on a Pixel Buds Pro, Pro 2 and 2a:
+- **Sound:** Balance (steps of 5), Mono audio, Conversation detection, Case alerts, Case return sound, and Volume notifications,
+  which is only shown on every model.
+- **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures, and Press-and-hold modes as a value:
+  the kit has no row to choose several, and at least two are needed.
+- **Connection:** Multipoint, with the Nothing page's lines.
+- A setting that is never changed on a model is a value with dc-api's reason. Where most settings are only shown for lack of proof (a
+  2a), the page's footnote says it once and those rows have no line; with old values or no link the rows keep it. On a model the app cannot tell, one line under "Other
+  settings" says why the rest is not read.
+
+Scenes: `pixel` (a Pro 2), `-quiet` (a Pro), `-shown` (a 2a), `-unknown`, `-multi-off`, `-multi-failed`, `-hold-wait`,
+`-balance-wait`. New copy: the row titles above; "Press and hold, left"; "Press and hold, right"; "Middle"; "30 to the left";
+"Voice assistant"; "The same sound in both earbuds"; "Pauses and lets sound in when you speak"; "When an earbud goes back in the
+case"; "Nod or shake your head to answer"; "This page only shows the modes. Change them with the dcx command-line tool."; "This
+notice protects your hearing, so Device Center only shows it."; "Not confirmed on this model yet, so Device Center only shows it.";
+"Device Center only shows the settings without a control on this model. Change them in the Pixel Buds app."; "This app could not tell which Pixel Buds model this is, and models differ here."; "Not read: this app could not
+tell which Pixel Buds model this is, and models differ here."
+
 ## Soundcore settings (2026-12-21, G131, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model has, and every reason, is dc-api's answer
 (`SoundcoreOffer`); the words of the values are those `dcx` prints. Scenes: `soundcore` (Liberty 4 NC), `-custom`, `-tenths`,
 `-hearid`, `-wait`, `-failed`, `-band-wait`, `-eq-failed`, `-reading`, `-noanswer`, `-earlier`, `-stale`, `-a40`, `-hearing`,
-`-alone`, `-p30i`, `-q20i`, `-modeonly`, `-readonly`.
+`-alone`, `-p30i`, `-p30i-manual`, `-p30i-transparency`, `-p30i-normal`, `-checking`, `-q20i`, `-modeonly`, `-readonly`.
 
 - A reason one row has is under its title; one that several rows of a group share is said once under the group; one about the
   whole model is the footnote.
@@ -851,6 +932,15 @@ Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model
 | Custom curve | "A band is sent when you let go of it, with the other seven."; "This curve has gains between whole decibels, which this app cannot send. Choose a preset, then Custom, to make a new one." |
 | Values | "HearID (set in the Soundcore app)"; "None ({n} remembered)" |
 
+**Options that need a mode** (P30i / R50i NC; approved 2026-12-21 by the coordinator, under the owner's delegation). An option that the
+device does not take in the noise control mode it reports keeps its value, is off, and says under its title what to turn on. Copy, dc-api's:
+"Turn on Noise Cancelling to change this."; "Turn on Noise Cancelling and choose the Manual type to change this."; "Choose the Manual type to
+change this."; the same two with "Multi scene"; "Turn on Noise Cancelling or Transparency to change this."
+
+**Model not known** (scene `soundcore-checking`; approved 2026-12-21 by the coordinator, under the owner's delegation). While a
+device that was tried by its name has not named its model, its page has no setting and no battery. New copy: "Model not known yet" in the place
+of the model, and "Device Center shows no controls until it knows the model." It is the page of every device that is not identified yet.
+
 ### Bose settings (G132, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 `brands/bose.js`, scenes `bose`…`bose-reads-headphones`. Pictures: `review/bose.*`, `review/bose-qc35ii.dark.png`,
@@ -859,6 +949,22 @@ Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model
 "Prompt language", "Announce battery level" and "Left earbud" / "Right earbud" with "In ear" / "Not in ear"; the group titles "Voice
 prompts", "Power" and "Readings"; "Answers calls while you wear the earbuds"; "The earbuds switch to transparency when one comes
 out"; and the noise cancelling level's reason, which is dc-api's.
+
+More models: scenes `bose-ultra-headphones`, `bose-nc700`, `bose-nc700-off`, `bose-left-out`, and new content for `bose-reads` and
+`bose-reads-headphones`; "Connect to two devices" on the QuietComfort Ultra Earbuds is now a value with its reason. Approved
+2026-12-21 by the coordinator, under the owner's delegation of mock approval, subject to the coordinator's look. Pictures:
+`review/bose-ultra-headphones.*`, `review/bose-nc700.*`. Kit rows only. New copy: "Answers calls while you wear the headphones";
+"The headphones pause music when you take them off"; "The level changes only while noise cancelling is on."; "The earbuds do not
+reliably report when this one is out."; and dc-api's reasons, said once per reading. Two lines have no scene: "This app does not know
+the names of this model's modes." (modes offered as "Mode 0", "Mode 1") and, under Sound on a model that does not report an
+equalizer changed elsewhere, "Equalizer read at {time}. A change made in another app shows here only after the next read."
+
+Plain words (2026-12-21, asked for by the coordinator): a setting that is only shown says "Not confirmed on this model yet, so Device
+Center only shows it." Where most rows have that reason, the footnote says it once, "Device Center only shows the settings without a
+control on this model. Change them in the Bose app.", and the rows are bare values (scene `bose-reads`). Values from earlier and a lost
+link keep their own footnote, and the rows then keep the reason. Voice prompts that the headphones never confirm say "The
+headphones do not confirm a change to this setting, so Device Center only shows it." (no scene). Sidetone and voice prompts are
+values on the QuietComfort Ultra Earbuds (scene `bose`), so `bose-unrec` is now drawn on the QuietComfort Ultra Headphones.
 
 ## Sennheiser settings (2026-12-21, gap G137)
 
@@ -892,8 +998,70 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
 - **New copy:** the gesture rows "Left single tap", "Left double tap", "Left triple tap", "Left touch and hold" and the same for the
   right (they name the earbud because the one-group page and the chips' spoken names have no group title); the actions "Play or
   pause", "Previous track", "Next track", "Volume up", "Volume down", "Nothing"; the presets "Standard", "Treble", "Voice", "Boost
-  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Device Center
-  does not change this setting on this model: two independent sources do not agree on how." and "Device Center only reads the settings
-  of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app."
-- Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
+  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Not confirmed on
+  this model yet, so Device Center only shows it." and "Device Center only shows the settings of this model. Change them in the Xiaomi
+  Earbuds app."
+- Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
+  without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
+  says that, and the reason is under each earbud's card.
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
+
+## Why a connected device cannot be read (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+- **Held by the computer (in the app, asked for by the coordinator 2026-12-21).** Where the page says "Another app is using the
+  device's control channel.", it says "The computer's own Bluetooth service is using the device's control channel." when BlueZ
+  itself holds it. Same banner, same places.
+- **No answer (in the app, existing copy).** A device whose channel times out through the first five attempts shows as connected
+  with the existing "did not answer" copy instead of "Connecting…". The attempts go on every 30 seconds.
+- **Refused (in the app and `dcx`, approved 2026-12-21 by the coordinator, under the owner's delegation).** After the same five
+  attempts, if the device itself refused the last one, the banner is "**{name} refused the connection.** Device Center tries again
+  every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect
+  {name} from it." Rows without a value say "{name} refused the connection." `dcx` says the same without the promise to try again,
+  as the command ends. Scene: Headphones link, "Refused by the device".
+  - Counts as a refusal: `ECONNREFUSED` on Linux (BlueZ's "br-connection-refused") and `WSAECONNREFUSED` (0x8007274D) on Windows.
+    macOS documents no code for it, so nothing counts there. Everything else keeps its text.
+  - The hint: Posandu/earbuds-control (`2cf358e`, README, "Connection refused" means another device holds the control connection,
+    most often a phone running the maker's app; Soundcore earbuds). It says "may", as other causes exist.
+
+## JBL settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval; gap G143)
+
+Data and scenes: `brands/jbl.js`; scenes `jbl`…`jbl-stale`. A page of the kit with no new component. What a model takes and every reason are
+dc-api's (`crates/dc-api/src/jbl.rs`).
+- **Noise control:** Noise Cancelling, Ambient Aware ("Ambient" in a strip of four), TalkThru, Off, by JBL's names. On the Tune Flex 2 the level under it, 1 to 7. A mode that is
+  not verified on the model is not a segment, and a line says so; it can still be the mode the earbuds report, and then no segment is on.
+- **Sound:** the six equalizer presets, spatial sound and the low-volume equalizer, on the models that have them verified. Off and a curve made in
+  JBL's app are only named ("Equalizer: Custom. No option is selected.").
+- **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
+- **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
+- **No control link and no Fast Pair:** one row with the reason.
+- Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
+
+New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
+"Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Switching
+noise control off is not confirmed on this model yet.", "Device Center only shows the settings of this model. Change them in the JBL Headphones app.", "No JBL control link was found; close
+the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
+again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
+know.", "The JBL control link did not say which device it belongs to."
+
+## Huawei and Honor (approved 2026-12-21 by the coordinator, under the owner's delegation, G144)
+
+`brands/huawei.js`: a FreeBuds 6i with every setting a Huawei model can have, and an HONOR CHOICE Earbuds X5s Pro, whose noise
+control mode is all that can be changed. A model without a setting has no row for it. The scenes are `huawei` (and `-off`, `-wait`,
+`-failed`, `-unrec`, `-reading`, `-noanswer`, `-busy`, `-stale`) and `huawei-honor`. Four are in `review/`.
+
+New copy: "Awareness"; the levels "Dynamic", "Cozy", "General", "Ultra"; "Available while noise cancelling is on."; "Wearing
+detection" with "The earbuds pause the music when you take one out"; "Left earbud in your ear" and "Right earbud in your ear",
+which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
+detection, read only). The names of modes, levels and presets are Huawei's own.
+
+## Add device: no line about dcx (2026-12-21)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line
+tool for now, once it is confirmed as that model. Untested on hardware." and "Its settings are in the dcx command-line tool for now." Every brand has its
+page now, so both are gone and the mock's own lines for a model with controls stand for every model that can be changed.
+
+## Jabra (approved 2026-12-21 by the coordinator, under the owner's delegation, G146)
+
+`brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
+level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
+`review/`.

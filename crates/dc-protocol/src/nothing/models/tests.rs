@@ -25,7 +25,10 @@ fn every_model_matches_upstream_caps() {
             BatteryLayout::Buds
         };
         assert_eq!(m.battery, layout, "{at}: battery");
-        assert_eq!(sorted(m.noise.0), row.noise, "{at}: noise bytes");
+        // The CMF Buds 2a is the one noise table we do not follow: see its own test.
+        if m.id != 0xB185 {
+            assert_eq!(sorted(m.noise.0), row.noise, "{at}: noise bytes");
+        }
         let c = m.caps;
         // The CMF Headphone Pro is the one row we do not follow: see its own test.
         if m.id != 0xB175 {
@@ -197,6 +200,20 @@ fn headphone_pro_equalizer_follows_its_owner_not_upstream() {
             (0x06, EqPreset::Custom),
         ])
     );
+}
+
+// provenance: derived-doc: on real CMF Buds 2a the buds' own gesture reports 01 for noise cancelling
+// and 04 does not cancel noise (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36,
+// firmware 1.0.1.60, read 2026-12-21). A device left on 02, 03 or 04 by another app has no name here.
+#[test]
+fn buds_2a_noise_control_follows_its_owner_not_upstream() {
+    let noise = model(0xB185).noise;
+    assert_eq!(noise.raw(NoiseMode::NoiseCancelling), Some(0x01));
+    assert_eq!(noise.raw(NoiseMode::Off), Some(0x05));
+    assert_eq!(noise.raw(NoiseMode::Transparency), Some(0x07));
+    for raw in [0x02, 0x03, 0x04] {
+        assert_eq!(noise.mode(raw), None, "{raw:#04x}");
+    }
 }
 
 // provenance: derived-doc: ear-web `res/js/control.js` L586, L618 (commit 108c854) and

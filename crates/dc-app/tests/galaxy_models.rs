@@ -27,7 +27,7 @@ use dc_app::view::galaxy::page::page;
 use dc_app::view::galaxy::{CycleMode, Side, WriteLine, ambient, noise};
 use dc_app::view::time::Now;
 use dc_app::writes::Writes;
-use dc_core::{Battery, Freshness, Percent, Reading, Timestamp, WriteState};
+use dc_core::{Battery, Freshness, Percent, ReadError, Reading, Timestamp, WriteState};
 use rig::Rig;
 
 fn base() -> Rig {
@@ -151,7 +151,7 @@ fn a_model_without_the_feature_says_so_in_the_row_it_already_has() {
     assert_eq!(on_calls.sidetone.state, None);
     assert_eq!(
         on_calls.sidetone.sub.as_deref(),
-        Some("not available on Galaxy Buds")
+        Some("Not available on Galaxy Buds.")
     );
     assert!(!on_calls.sidetone.enabled);
 }
@@ -449,8 +449,53 @@ fn the_level_controls_end_where_the_model_does() {
     assert_eq!(top("Galaxy Buds3 FE", Field::Anc), None);
     assert_eq!(top("Galaxy Buds Pro", Field::Amb), Some(3));
     assert_eq!(top("Galaxy Buds+", Field::Amb), Some(2));
+    // observed: dc-protocol galaxy/captures/buds2_ambient_level.txt (a real one acknowledges 0, 1 and 2).
+    assert_eq!(top("Galaxy Buds2", Field::Amb), Some(2));
     assert_eq!(top("Galaxy Buds", Field::Amb), Some(3));
     assert_eq!(top("Galaxy Buds Pro", Field::Eq), None);
+}
+
+// provenance: derived-doc: design/mock/index.html scenes `galaxy-ambient` ("1 of 2") and
+// `galaxy-ambient-loud` ("Level 3"). Only the Buds2's 3 is told as a level; anything else dc-api could
+// not read as one stays out of range.
+#[test]
+fn the_buds2_ambient_slider_ends_at_two_and_its_extra_loud_level_is_told() {
+    use dc_app::view::galaxy::page::AmbView;
+    let rig = base();
+    let shown = |model, level: Reading<WriteState<u8>>| {
+        let mut device = of_model(&rig, model);
+        let g = device.galaxy.as_mut().expect("a Galaxy device");
+        g.noise_control = live(NoiseControl::Ambient);
+        g.ambient_level = level;
+        let p = page(&device, &Writes::new(), &now_of(&rig), None).expect("a Galaxy page");
+        p.mode.expect("the Listening mode group").amb
+    };
+    let invalid = |raw| {
+        Reading::Error(ReadError::InvalidValue {
+            what: "ambient level",
+            raw,
+        })
+    };
+    let missing = |text: &str| Some(AmbView::Missing(text.to_owned()));
+    for value in 0..=2 {
+        assert_eq!(
+            shown("Galaxy Buds2", live(value)),
+            Some(AmbView::Slider {
+                top: 2,
+                value,
+                enabled: true,
+            })
+        );
+    }
+    assert_eq!(shown("Galaxy Buds2", invalid(3)), missing("Level 3"));
+    assert_eq!(
+        shown("Galaxy Buds2", invalid(4)),
+        missing("Out of range (4)")
+    );
+    assert_eq!(
+        shown("Galaxy Buds+", invalid(3)),
+        missing("Out of range (3)")
+    );
 }
 
 // Low latency: a switch on the seven models both sources list it for, the value and dc-api's reason

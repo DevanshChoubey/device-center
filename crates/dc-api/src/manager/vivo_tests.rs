@@ -68,7 +68,11 @@ fn a_listed_device_says_what_it_has() {
         Reading::Error(ReadError::NotConnected)
     );
     for (name, brand, reason) in [
-        ("iQOO TWS Air2", Brand::Iqoo, "no public project has tried"),
+        (
+            "iQOO TWS Air2",
+            Brand::Iqoo,
+            "not confirmed on this model yet, so Device Center reads nothing",
+        ),
         // A tried model without the service.
         (
             "vivo TWS 4",

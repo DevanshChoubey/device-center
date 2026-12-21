@@ -24,7 +24,7 @@ const A40_HEARING: (&str, &str) = (
     "Space A40",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt"),
 );
-const P30I: (&str, &str) = (
+pub(super) const P30I: (&str, &str) = (
     "P30i / R50i NC",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.65.txt"),
 );
@@ -46,7 +46,7 @@ const P40I: (&str, &str) = (
 );
 
 /// The body of the first state in a capture.
-fn body(capture: &str) -> Vec<u8> {
+pub(super) fn body(capture: &str) -> Vec<u8> {
     let line = capture
         .lines()
         .find_map(|l| l.strip_prefix("< 0101 "))
@@ -62,7 +62,7 @@ fn device((model, capture): (&str, &str)) -> DeviceSnapshot {
     soundcore_state(model, "Harbour Buds", Some(&body(capture)), when).expect("a state")
 }
 
-fn readings(s: &mut DeviceSnapshot) -> &mut SoundcoreReadings {
+pub(super) fn readings(s: &mut DeviceSnapshot) -> &mut SoundcoreReadings {
     s.soundcore.as_mut().expect("Soundcore readings")
 }
 
@@ -79,7 +79,7 @@ fn with_equalizer(state: WriteState<EqState>) -> DeviceSnapshot {
     s
 }
 
-fn drawn(s: &DeviceSnapshot) -> (Vec<Group>, Option<String>) {
+pub(super) fn drawn(s: &DeviceSnapshot) -> (Vec<Group>, Option<String>) {
     match page(s, &Writes::new(), &now()) {
         Some(Page::Groups { groups, footnote }) => (groups, footnote),
         other => panic!("not groups: {other:?}"),
@@ -105,7 +105,7 @@ fn titles(group: &Group) -> Vec<&str> {
     group.rows.iter().map(title).collect()
 }
 
-fn choice<'a>(groups: &'a [Group], name: &str) -> &'a Choice {
+pub(super) fn choice<'a>(groups: &'a [Group], name: &str) -> &'a Choice {
     groups
         .iter()
         .flat_map(|g| &g.rows)
@@ -235,7 +235,7 @@ fn a_liberty_4_nc_takes_almost_every_setting() {
     assert_eq!(
         group(&groups, "Equalizer").note.as_deref(),
         Some(
-            "Not offered: Rock. Sources disagree on this preset's curve, so this app does not set it."
+            "Not offered: Rock. Not confirmed on this model yet, so Device Center does not set it."
         )
     );
     let cycle = choice(&groups, "Noise control cycle");
@@ -391,9 +391,7 @@ fn a_reason_that_rows_share_is_said_once() {
     assert_eq!(shown(&groups, "Noise cancelling level"), (Some("3"), None));
     assert_eq!(
         noise.note.as_deref(),
-        Some(
-            "Only one source shows how to change this part of noise control on this model, so this app only shows it."
-        )
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
 }
 
@@ -481,7 +479,9 @@ fn a_model_that_is_only_read_shows_values_and_the_reason() {
     let (groups, footnote) = drawn(&device(P40I));
     assert_eq!(
         footnote.as_deref(),
-        Some("This app only shows this model: it cannot change its settings yet.")
+        Some(
+            "Device Center only shows the settings of this model. Change them in the Soundcore app."
+        )
     );
     assert!(
         groups

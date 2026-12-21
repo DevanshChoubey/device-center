@@ -1,0 +1,654 @@
+// The command numbers and payloads are facts from the sources each entry names, read 2026-12-20;
+// `docs/jbl-id-audit.md` has the same lines with licences and what else agrees. The code is ours.
+
+//! The JBL wire guard: which requests this app may send to which model, and which commands it
+//! must never send.
+//!
+//! [`encode`] is the only way a session builds bytes to send. Every command it builds is on
+//! [`SENT`], and a setting goes only to a model whose table entry has it.
+
+use thiserror::Error;
+
+use super::frame::{assemble, frames};
+use super::messages::{
+    ANC_LEVELS, BATTERY, EQUALIZER, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, NoiseMode, Request,
+    SPATIAL, SpatialSound, preset_payload,
+};
+use super::models::JblModel;
+use crate::wire::Source;
+
+/// A request we send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sent {
+    /// The command byte, then the sub-command (the first payload byte), or `00` when there is
+    /// none.
+    pub id: u16,
+    /// What it does, in our words.
+    pub what: &'static str,
+    /// The sources that agree on the command and its payload, two for each model it is sent to.
+    pub sources: &'static [Source],
+}
+
+/// A command that must never be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NeverSent {
+    /// The command byte.
+    pub command: u8,
+    /// What it does.
+    pub name: &'static str,
+    /// Why not.
+    pub why: &'static str,
+}
+
+/// A line of `Limplom/jblcli` `src/jblcli/drivers/hp_bes.py` (Live 770NC, captured).
+macro_rules! jblcli {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Limplom/jblcli/blob/",
+                "0376a543f1b874d045c5eb98abc0836fd4395139/src/jblcli/drivers/hp_bes.py#L",
+                $line
+            ),
+            date: "2026-12-20",
+        }
+    };
+}
+/// A line of `mauricioprado00/jbl-ctl` `jbl.py` (Live 770NC, captured).
+macro_rules! jbl_ctl {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/mauricioprado00/jbl-ctl/blob/",
+                "0927c9ff70715cd6d4aee3cd63da87ddfe6e0c4d/jbl.py#L",
+                $line
+            ),
+            date: "2026-12-20",
+        }
+    };
+}
+/// A line of `duskyme/jbl-tune-flex-ctrl` `TuneFlex2Commands.cs` (Tune Flex 2).
+macro_rules! flex_ctrl {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/duskyme/jbl-tune-flex-ctrl/blob/",
+                "b8bb0ed9081b5214e7669d7cb5204629cedba005/src/JblTuneFlexCtrl.Core/Protocol/TuneFlex2Commands.cs#L",
+                $line
+            ),
+            date: "2026-12-20",
+        }
+    };
+}
+/// A line of `edsuuu/OpenHeadphones` `src/protocol/jbl.rs` (Tune Flex 2).
+macro_rules! open_headphones {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/edsuuu/OpenHeadphones/blob/",
+                "dfb48e85d3b0394705d95a4cf999607b09679f6e/src/protocol/jbl.rs#L",
+                $line
+            ),
+            date: "2026-12-20",
+        }
+    };
+}
+/// A line of `AhmadRun/jbl-control` `bin/jbl/protocol.py` (Wave Buds 2).
+macro_rules! jbl_control {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/AhmadRun/jbl-control/blob/",
+                "a276b8561c15fc5a3effa76cb75500847219d750/bin/jbl/protocol.py#L",
+                $line
+            ),
+            date: "2026-12-20",
+        }
+    };
+}
+/// A line of `Omega-Destroyer/PairFree` `docs/jbl/PROTOCOL.md` (the maker's app, and reports).
+macro_rules! pairfree {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/",
+                "0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/docs/jbl/PROTOCOL.md#L",
+                $line
+            ),
+            date: "2026-12-20",
+        }
+    };
+}
+
+/// Every request we send. Those on a model are the ones its table entry allows.
+pub static SENT: &[Sent] = &[
+    Sent {
+        id: 0x1100,
+        what: "ask for the device information",
+        sources: &[
+            jblcli!(0x1100, "74", "req_device_info"),
+            flex_ctrl!(0x1100, "11", "GetDeviceInfo"),
+            open_headphones!(0x1100, "16", "INFO_REQUEST"),
+            pairfree!(0x1100, "114", "AA 11 00"),
+        ],
+    },
+    Sent {
+        id: 0x2500,
+        what: "ask for the batteries",
+        sources: &[
+            jblcli!(0x2500, "78", "req_battery"),
+            jbl_ctl!(0x2500, "177", "battery"),
+            flex_ctrl!(0x2500, "13", "GetBattery"),
+            open_headphones!(0x2500, "18", "BATTERY_REQUEST"),
+            pairfree!(0x2500, "141", "AA 25 01 00"),
+        ],
+    },
+    Sent {
+        id: 0x9111,
+        what: "ask for the noise control mode",
+        sources: &[
+            jblcli!(0x9111, "82", "req_anc"),
+            jbl_ctl!(0x9111, "131", "noise_control"),
+            flex_ctrl!(0x9111, "15", "GetNoiseMode"),
+            open_headphones!(0x9111, "17", "MODE_REQUEST"),
+            jbl_control!(0x9111, "134", "mode_get"),
+            pairfree!(0x9111, "155", "read"),
+        ],
+    },
+    Sent {
+        id: 0x9121,
+        what: "ask for the noise cancelling level",
+        sources: &[
+            flex_ctrl!(0x9121, "29", "GetAncLevel"),
+            pairfree!(0x9121, "338", "AA 91 01 21"),
+        ],
+    },
+    Sent {
+        id: 0xA201,
+        what: "ask for the equalizer curve in use (`FF`)",
+        sources: &[
+            jblcli!(0xA201, "113", "req_eq"),
+            jbl_ctl!(0xA201, "135", "eq"),
+            flex_ctrl!(0xA201, "79", "GetEq"),
+            open_headphones!(0xA201, "19", "EQ_REQUEST"),
+        ],
+    },
+    Sent {
+        id: 0x9D01,
+        what: "ask for spatial sound",
+        sources: &[
+            jblcli!(0x9D01, "95", "req_spatial"),
+            jbl_ctl!(0x9D01, "142", "spatial"),
+        ],
+    },
+    Sent {
+        id: 0x9E01,
+        what: "ask for the low-volume equalizer",
+        sources: &[
+            jblcli!(0x9E01, "105", "req_lowvol_eq"),
+            jbl_ctl!(0x9E01, "139", "dynamic_eq"),
+        ],
+    },
+    Sent {
+        id: 0x9110,
+        what: "set noise cancelling, Ambient Aware or TalkThru",
+        sources: &[
+            jblcli!(0x9110, "86", "set_anc"),
+            jbl_ctl!(0x9110, "199", "anc, ambient, talkthru"),
+            flex_ctrl!(0x9110, "27", "SetNoiseMode"),
+            open_headphones!(0x9110, "79", "Command::Mode"),
+            jbl_control!(0x9110, "138", "mode_set"),
+            pairfree!(0x9110, "156", "noise cancelling"),
+        ],
+    },
+    Sent {
+        id: 0x9113,
+        what: "switch noise control off",
+        sources: &[
+            jblcli!(0x9113, "88", "set_anc off"),
+            jbl_ctl!(0x9113, "202", "off"),
+            flex_ctrl!(0x9113, "19", "NoiseMode.Off"),
+            open_headphones!(0x9113, "78", "NoiseMode::Off"),
+        ],
+    },
+    Sent {
+        id: 0x9120,
+        what: "set the noise cancelling level (`04`, 1 to 7)",
+        sources: &[
+            flex_ctrl!(0x9120, "34", "SetAncLevel"),
+            open_headphones!(0x9120, "84", "Command::AncLevel"),
+        ],
+    },
+    Sent {
+        id: 0xA203,
+        what: "choose an equalizer preset (its category and whole curve)",
+        sources: &[
+            jblcli!(0xA203, "118", "set_eq_curve"),
+            jbl_ctl!(0xA203, "206", "eq"),
+            flex_ctrl!(0xA203, "87", "SetEq"),
+            open_headphones!(0xA203, "141", "encode_eq"),
+        ],
+    },
+    Sent {
+        id: 0x9D00,
+        what: "set spatial sound",
+        sources: &[
+            jblcli!(0x9D00, "99", "set_spatial"),
+            jbl_ctl!(0x9D00, "214", "spatial"),
+        ],
+    },
+    Sent {
+        id: 0x9E00,
+        what: "turn the low-volume equalizer on or off",
+        sources: &[
+            jblcli!(0x9E00, "109", "set_lowvol_eq"),
+            jbl_ctl!(0x9E00, "209", "dynamic-eq"),
+        ],
+    },
+];
+
+/// `PairFree` `docs/jbl/PROTOCOL.md` section 8, and the refusals of jblcli and jbl-tune-flex-ctrl.
+const DANGER: &str = "PairFree docs/jbl/PROTOCOL.md section 8 (0ebba78), never sent there either";
+/// One source, or a side effect.
+const NOT_OFFERED: &str = "docs/jbl-id-audit.md, \"Never sent\"";
+
+/// Every command we know and must never send.
+pub static NEVER_SENT: &[NeverSent] = &[
+    NeverSent {
+        command: 0x95,
+        name: "factory reset",
+        why: DANGER,
+    },
+    NeverSent {
+        command: 0x97,
+        name: "power off",
+        why: DANGER,
+    },
+    NeverSent {
+        command: 0xF0,
+        name: "firmware update",
+        why: DANGER,
+    },
+    NeverSent {
+        command: 0xAA,
+        name: "preserve settings",
+        why: DANGER,
+    },
+    NeverSent {
+        command: 0x13,
+        name: "read the usage statistics",
+        why: DANGER,
+    },
+    NeverSent {
+        command: 0x15,
+        name: "clear the usage statistics",
+        why: DANGER,
+    },
+    NeverSent {
+        command: 0x23,
+        name: "make the earbuds ring",
+        why: NOT_OFFERED,
+    },
+    NeverSent {
+        command: 0x36,
+        name: "make the earbuds ring (older models)",
+        why: NOT_OFFERED,
+    },
+    NeverSent {
+        command: 0x34,
+        name: "change the voice assistant (restarts the device)",
+        why: NOT_OFFERED,
+    },
+    NeverSent {
+        command: 0x80,
+        name: "change the audio and video mode (drops the link)",
+        why: NOT_OFFERED,
+    },
+    NeverSent {
+        command: 0x81,
+        name: "change the audio and video mode (drops the link)",
+        why: NOT_OFFERED,
+    },
+];
+
+/// Why the guard refused a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum Refusal {
+    /// The model does not have it, or it is not proven on this model.
+    #[error("the request is not proven on this model")]
+    NotOnModel,
+    /// The value is outside what the device accepts.
+    #[error("the value is not one the device accepts")]
+    InvalidValue,
+    /// The command is not on [`SENT`], or is on [`NEVER_SENT`]. No request this app builds is.
+    #[error("the command is not one this app may send")]
+    NotListed,
+    /// The frame could not be built.
+    #[error("the request does not fit in a frame")]
+    TooLong,
+}
+
+/// Whether `model` may be sent `request`.
+#[must_use]
+pub fn allowed(model: &JblModel, request: Request) -> bool {
+    match request {
+        Request::Info | Request::Battery | Request::NoiseMode => true,
+        Request::AncLevel | Request::SetAncLevel(_) => model.anc_level,
+        Request::Equalizer | Request::SetEqualizer(_) => model.equalizer,
+        Request::Spatial | Request::SetSpatial(_) => model.spatial,
+        Request::LowVolumeEq | Request::SetLowVolumeEq(_) => model.low_volume_eq,
+        Request::SetNoiseMode(mode) => model.noise_modes.contains(&mode),
+    }
+}
+
+/// The bytes of a request to `model`.
+///
+/// # Errors
+/// [`Refusal::NotOnModel`] and [`Refusal::InvalidValue`] as their texts say;
+/// [`Refusal::NotListed`] and [`Refusal::TooLong`], which no request this app builds reaches.
+pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
+    if !allowed(model, request) {
+        return Err(Refusal::NotOnModel);
+    }
+    let built = match request {
+        Request::Info => assemble(INFO_REQUEST, &[]),
+        Request::Battery => assemble(BATTERY, &[0x00]),
+        Request::NoiseMode => assemble(NOISE, &[0x11]),
+        Request::AncLevel => assemble(NOISE, &[0x21]),
+        Request::Equalizer => assemble(EQUALIZER, &[0x01, 0xFF]),
+        Request::Spatial => assemble(SPATIAL, &[0x01]),
+        Request::LowVolumeEq => assemble(LOW_VOLUME_EQ, &[0x01]),
+        Request::SetNoiseMode(mode) => {
+            let on = |m: NoiseMode| u8::from(mode == m);
+            match mode {
+                NoiseMode::Off => assemble(NOISE, &[0x13]),
+                NoiseMode::NoiseCancelling | NoiseMode::AmbientAware | NoiseMode::TalkThru => {
+                    let pairs = [
+                        0x10,
+                        1,
+                        on(NoiseMode::NoiseCancelling),
+                        2,
+                        on(NoiseMode::AmbientAware),
+                        3,
+                        on(NoiseMode::TalkThru),
+                    ];
+                    assemble(NOISE, &pairs)
+                }
+            }
+        }
+        Request::SetAncLevel(level) if ANC_LEVELS.contains(&level) => {
+            assemble(NOISE, &[0x20, 0x04, level])
+        }
+        Request::SetAncLevel(_) => return Err(Refusal::InvalidValue),
+        Request::SetEqualizer(preset) => {
+            let payload = preset_payload(preset).ok_or(Refusal::InvalidValue)?;
+            assemble(EQUALIZER, &payload)
+        }
+        Request::SetSpatial(sound) => {
+            // Off keeps the kind the maker's app sent with it (`00 01`).
+            let (on, kind) = match sound {
+                SpatialSound::Off => (0, 1),
+                SpatialSound::Music => (1, 1),
+                SpatialSound::Movie => (1, 2),
+                SpatialSound::Game => (1, 3),
+            };
+            assemble(SPATIAL, &[0x00, on, kind])
+        }
+        Request::SetLowVolumeEq(on) => assemble(LOW_VOLUME_EQ, &[0x00, u8::from(on)]),
+    };
+    let bytes = built.ok_or(Refusal::TooLong)?;
+    if listed(&bytes) {
+        Ok(bytes)
+    } else {
+        Err(Refusal::NotListed)
+    }
+}
+
+/// Whether the command and sub-command of the built frame are on [`SENT`], and the command is not
+/// on [`NEVER_SENT`].
+fn listed(bytes: &[u8]) -> bool {
+    let built = frames(bytes);
+    let [frame] = built.as_slice() else {
+        return false;
+    };
+    let sub = frame.payload.first().copied().unwrap_or_default();
+    // Asking for the batteries has a payload of `00`, no sub-command.
+    let id = u16::from_be_bytes([frame.command, sub]);
+    SENT.iter().any(|s| s.id == id) && !NEVER_SENT.iter().any(|n| n.command == frame.command)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::frame::tests::hex;
+    use super::super::messages::Equalizer;
+    use super::super::models::JBL_MODELS;
+    use super::*;
+
+    fn model(name: &str) -> &'static JblModel {
+        JBL_MODELS.iter().find(|m| m.name == name).unwrap()
+    }
+
+    /// Every request with every value, sendable or not.
+    fn every_request() -> Vec<Request> {
+        let mut all = vec![
+            Request::Info,
+            Request::Battery,
+            Request::NoiseMode,
+            Request::AncLevel,
+            Request::Equalizer,
+            Request::Spatial,
+            Request::LowVolumeEq,
+            Request::SetLowVolumeEq(true),
+            Request::SetLowVolumeEq(false),
+        ];
+        all.extend((0..=u8::MAX).map(Request::SetAncLevel));
+        all.extend(
+            [
+                NoiseMode::NoiseCancelling,
+                NoiseMode::AmbientAware,
+                NoiseMode::TalkThru,
+                NoiseMode::Off,
+            ]
+            .map(Request::SetNoiseMode),
+        );
+        all.extend(
+            [
+                Equalizer::Off,
+                Equalizer::Jazz,
+                Equalizer::Vocal,
+                Equalizer::Bass,
+                Equalizer::Club,
+                Equalizer::Studio,
+                Equalizer::ExtremeBass,
+                Equalizer::Custom,
+            ]
+            .map(Request::SetEqualizer),
+        );
+        all.extend(
+            [
+                SpatialSound::Off,
+                SpatialSound::Music,
+                SpatialSound::Movie,
+                SpatialSound::Game,
+            ]
+            .map(Request::SetSpatial),
+        );
+        all
+    }
+
+    fn id(bytes: &[u8]) -> u16 {
+        let frame = frames(bytes).remove(0);
+        u16::from_be_bytes([
+            frame.command,
+            frame.payload.first().copied().unwrap_or_default(),
+        ])
+    }
+
+    // Rule H2
+    #[test]
+    fn every_sent_request_has_two_sources_that_agree() {
+        for s in SENT {
+            assert!(s.sources.len() >= 2, "{:04X}", s.id);
+            for source in s.sources {
+                assert!(source.agrees_id(s.id), "{:04X}", s.id);
+            }
+            assert!(
+                !NEVER_SENT
+                    .iter()
+                    .any(|n| n.command == s.id.to_be_bytes()[0])
+            );
+        }
+    }
+
+    // Rule H1: a command on neither list, or on the denylist, is refused.
+    #[test]
+    fn a_command_off_the_list_is_refused() {
+        for n in NEVER_SENT {
+            for payload in [&[][..], &[0], &[1]] {
+                let bytes = assemble(n.command, payload).unwrap();
+                assert!(!listed(&bytes), "{:02X}", n.command);
+            }
+        }
+        assert!(!listed(&hex("aa 91 02 00 05")));
+        assert!(!listed(&hex("aa 77 01 01")));
+        assert!(!listed(&hex("aa 91 01 11 aa 95 00")));
+        assert!(listed(&hex("aa 91 01 11")));
+    }
+
+    #[test]
+    fn nothing_outside_the_list_can_be_built() {
+        for model in JBL_MODELS {
+            for request in every_request() {
+                if let Ok(bytes) = encode(model, request) {
+                    assert!(SENT.iter().any(|s| s.id == id(&bytes)), "{request:?}");
+                }
+            }
+        }
+    }
+
+    // provenance: derived-doc. Reads: duskyme (b8bb0ed) ProtocolTests.cs:13-14, :175-176, jblcli
+    // (0376a54) live770nc_capture.json. Noise control and level: duskyme :58-68, OpenHeadphones
+    // (dfb48e8) src/protocol/jbl.rs:305-308. Spatial and low-volume: jblcli hp_bes.py:95-110.
+    #[test]
+    fn requests_byte_for_byte() {
+        let (live, flex) = (model("JBL Live 770NC"), model("JBL Tune Flex 2"));
+        for (model, request, bytes) in [
+            (flex, Request::Info, "aa 11 00"),
+            (flex, Request::Battery, "aa 25 01 00"),
+            (flex, Request::NoiseMode, "aa 91 01 11"),
+            (flex, Request::AncLevel, "aa 91 01 21"),
+            (flex, Request::Equalizer, "aa a2 02 01 ff"),
+            (live, Request::Spatial, "aa 9d 01 01"),
+            (live, Request::LowVolumeEq, "aa 9e 01 01"),
+            (
+                flex,
+                Request::SetNoiseMode(NoiseMode::NoiseCancelling),
+                "aa 91 07 10 01 01 02 00 03 00",
+            ),
+            (
+                flex,
+                Request::SetNoiseMode(NoiseMode::AmbientAware),
+                "aa 91 07 10 01 00 02 01 03 00",
+            ),
+            (
+                flex,
+                Request::SetNoiseMode(NoiseMode::TalkThru),
+                "aa 91 07 10 01 00 02 00 03 01",
+            ),
+            (flex, Request::SetNoiseMode(NoiseMode::Off), "aa 91 01 13"),
+            (flex, Request::SetAncLevel(5), "aa 91 03 20 04 05"),
+            (
+                live,
+                Request::SetSpatial(SpatialSound::Game),
+                "aa 9d 03 00 01 03",
+            ),
+            (
+                live,
+                Request::SetSpatial(SpatialSound::Off),
+                "aa 9d 03 00 00 01",
+            ),
+            (live, Request::SetLowVolumeEq(true), "aa 9e 02 00 01"),
+        ] {
+            assert_eq!(encode(model, request), Ok(hex(bytes)), "{request:?}");
+        }
+    }
+
+    // provenance: observed (Live 770NC, the maker's app, 2026-12-14; jblcli 0376a54
+    // tests/fixtures/live770nc_capture.json `eq_set`)
+    #[test]
+    fn presets_are_the_captured_frames() {
+        for (preset, bytes) in [
+            (
+                Equalizer::Studio,
+                "aaa274000307000000003000000000000000000a01000000c0000000420a01000080bf000080420a01000080bf0000fa420a01000000bf00007a430a01000000000000fa430a010000000000007a440a01000000000000fa440a010000000000007a450a01000000000000fa450a010000000000007a460a",
+            ),
+            (
+                Equalizer::Bass,
+                "aaa274000303000000003000000000000000000a0100008040000000420a0100008040000080420a01000040400000fa420a010000204000007a430a010000003f0000fa430a010000000000007a440a01000000000000fa440a010000000000007a450a01000000000000fa450a010000000000007a460a",
+            ),
+            (
+                Equalizer::Club,
+                "aaa274000306000000003000000000000000000a0100000040000000420a010000c03f000080420a010000803f0000fa420a010000000000007a430a01000000000000fa430a010000000000007a440a01000000000000fa440a010000803f00007a450a010000803f0000fa450a010000004000007a460a",
+            ),
+            (
+                Equalizer::ExtremeBass,
+                "aaa274000309000000003000000000000000000a0100008040000000420a0100009040000080420a01000090400000fa420a010000604000007a430a01000080bf0000fa430a010000000000007a440a01000000000000fa440a010000004000007a450a01000000400000fa450a010000000000007a460a",
+            ),
+            (
+                Equalizer::Vocal,
+                "aaa274000302000000003000000000000000000a010000c0bf000000420a01000040c0000080420a01000040c00000fa420a010000803f00007a430a01000060400000fa430a010000604000007a440a01000040400000fa440a010000c03f00007a450a01000000000000fa450a010000c0bf00007a460a",
+            ),
+            (
+                Equalizer::Jazz,
+                "aaa274000301000000003000000000000000000a0100008040000000420a0100004040000080420a010000803f0000fa420a010000204000007a430a010000c0bf0000fa430a010000c0bf00007a440a01000000000000fa440a010000803f00007a450a01000040400000fa450a010000804000007a460a",
+            ),
+        ] {
+            for name in ["JBL Live 770NC", "JBL Tune Flex 2"] {
+                assert_eq!(
+                    encode(model(name), Request::SetEqualizer(preset)),
+                    Ok(hex(bytes)),
+                    "{preset:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_a_model_does_not_have_is_refused() {
+        let (flex, wave, tune) = (
+            model("JBL Tune Flex 2"),
+            model("JBL Wave Buds 2"),
+            model("JBL TUNE BUDS"),
+        );
+        for (model, request) in [
+            (flex, Request::SetSpatial(SpatialSound::Music)),
+            (flex, Request::LowVolumeEq),
+            (wave, Request::SetNoiseMode(NoiseMode::Off)),
+            (wave, Request::SetEqualizer(Equalizer::Bass)),
+            (wave, Request::SetAncLevel(3)),
+            (tune, Request::SetNoiseMode(NoiseMode::NoiseCancelling)),
+            (tune, Request::Equalizer),
+        ] {
+            assert_eq!(encode(model, request), Err(Refusal::NotOnModel));
+        }
+        for request in [
+            Request::SetAncLevel(0),
+            Request::SetAncLevel(8),
+            Request::SetEqualizer(Equalizer::Off),
+            Request::SetEqualizer(Equalizer::Custom),
+        ] {
+            assert_eq!(encode(flex, request), Err(Refusal::InvalidValue));
+        }
+    }
+}

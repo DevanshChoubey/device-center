@@ -1,12 +1,13 @@
 //! Every expected text is the mock's (design/mock/brands/bose.js, drawn by `pageKit`; approved
 //! 2026-12-21 by the coordinator, under the owner's delegation), and each test names its scene.
 //! Which rows a model has is `BudsLink`'s table (deviceConfigs/QC35.js, QC35SE.js,
-//! QCUltraEarbuds.js, c7d169b) less what docs/bose-id-audit.md turns off. The states every row
+//! QCUltraEarbuds.js, c7d169b), and for the other models docs/bose-id-audit.md "Models", less what
+//! its "Off" turns off. The states every row
 //! shares are the kit's own tests.
 
 use dc_api::SettingsSupport;
 use dc_api::bose::Cnc;
-use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Timestamp};
+use dc_core::{Brand, DeviceClass, DeviceId, LinkState, PartReading, ReadError, Timestamp};
 
 use super::*;
 use crate::view::fixtures::{live_at, lost, now};
@@ -14,6 +15,12 @@ use crate::view::galaxy::WriteLine;
 use crate::view::kit::{Choice, Group, Row, Slider, Switch, Value};
 
 const NAME: &str = "Harbour Buds";
+
+/// The mock's `SHOWN` and `ONLY` lines.
+const NOT_CONFIRMED_IN_MOCK: &str =
+    "Not confirmed on this model yet, so Device Center only shows it.";
+const ONLY_SHOWN_IN_MOCK: &str = "Device Center only shows the settings without a control on this \
+    model. Change them in the Bose app.";
 
 fn reading<T>(value: T) -> Reading<T> {
     Reading::Value {
@@ -362,8 +369,9 @@ fn the_qc35_family_has_its_own_rows() {
     );
 }
 
-// provenance: derived-doc: scenes `bose-reads` and `bose-reads-headphones`; the sentence is the
-// one the notice of these models has.
+// provenance: derived-doc: scenes `bose-reads` and `bose-reads-headphones`; docs/bose-id-audit.md
+// "Models" and "Off": the `QuietComfort` Earbuds II are read and never changed, and do not say
+// whether an earbud is in the ear; the `QuietComfort` Headphones (2nd Gen) give battery and firmware.
 #[test]
 fn a_model_with_nothing_to_change_shows_what_it_reports() {
     let mut buds = device(
@@ -372,26 +380,299 @@ fn a_model_with_nothing_to_change_shows_what_it_reports() {
         DeviceClass::Earbuds,
         SettingsSupport::ReadingsOnly,
         BoseReadings {
-            in_ear: vec![part(Part::Left, true), part(Part::Right, false)],
-            ..nothing()
+            in_ear: vec![
+                PartReading {
+                    part: Part::Left,
+                    reading: absent(),
+                },
+                PartReading {
+                    part: Part::Right,
+                    reading: absent(),
+                },
+            ],
+            multipoint: absent(),
+            auto_transparency: live(true),
+            ..ultra_headphones_readings()
         },
     );
     assert_eq!(
         layout(&buds),
-        owned(&[("Readings", &["Left earbud", "Right earbud", "Firmware"])])
+        owned(&[
+            ("Noise control", &["Mode", "Noise cancelling level"]),
+            ("Sound", &["EQ preset", "Bass", "Mid", "Treble"]),
+            ("On calls", &["Sidetone", "Auto answer"]),
+            ("Wearing", &["Auto pause", "Auto transparency"]),
+            (
+                "Voice prompts",
+                &["Voice prompts", "Prompt language", "Announce battery level"]
+            ),
+        ])
     );
-    assert_eq!(value(&buds, "Left earbud").value.as_deref(), Some("In ear"));
+    assert!(rows(&buds).iter().all(|r| matches!(r, Row::Value(_))));
+    for name in ["Mode", "EQ preset", "Sidetone", "Voice prompts"] {
+        let row = value(&buds, name);
+        assert!(row.value.is_some(), "{name}");
+        assert_eq!(row.sub, None, "{name}: the footnote says why");
+    }
+    assert_eq!(groups(&buds).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
     assert_eq!(
-        value(&buds, "Right earbud").value.as_deref(),
-        Some("Not in ear")
+        value(&buds, "Noise cancelling level").sub.as_deref(),
+        Some("The mode sets the noise cancelling level on this model."),
+        "no mode can be chosen here"
     );
-    assert_eq!(
-        groups(&buds).1.as_deref(),
-        Some("Settings for this model aren't supported yet; what it reports is shown.")
-    );
-    buds.model = Some("QuietComfort Ultra Headphones");
+    let sentence = "Settings for this model aren't supported yet; what it reports is shown.";
+    buds.model = Some("QuietComfort Headphones (2nd Gen)");
+    buds.class = Some(DeviceClass::Headphones);
     buds.bose = Some(nothing());
     assert_eq!(layout(&buds), owned(&[("Readings", &["Firmware"])]));
+    assert_eq!(groups(&buds).1.as_deref(), Some(sentence));
+}
+
+// provenance: derived-doc: docs/bose-id-audit.md "Models" (four models are sent nothing): the page
+// says so (`view::device::settings_notice`) and has no settings to draw.
+#[test]
+fn a_model_that_is_only_recognised_has_no_page() {
+    let s = device(
+        "Old Buds",
+        "SoundSport",
+        DeviceClass::Earbuds,
+        SettingsSupport::NotSupported,
+        nothing(),
+    );
+    assert_eq!(page(&s, &Writes::new(), &now()), None);
+}
+
+fn ultra_headphones_readings() -> BoseReadings {
+    BoseReadings {
+        noise_cancelling: live(Cnc {
+            level: 10,
+            enabled: true,
+        }),
+        audio_mode: live(QUIET),
+        eq: live(bands([0, 0, 0])),
+        spatial: live(SpatialMode::Off),
+        multipoint: live(true),
+        auto_answer: live(false),
+        auto_pause: live(true),
+        sidetone: live(Sidetone::Medium),
+        voice_prompts: live(prompts(Some(false))),
+        auto_power_off: live(60),
+        ..nothing()
+    }
+}
+
+/// The mock's Harbour Cans: a `QuietComfort` Ultra Headphones.
+fn ultra_headphones() -> DeviceSnapshot {
+    device(
+        "Harbour Cans",
+        "QuietComfort Ultra Headphones",
+        DeviceClass::Headphones,
+        SettingsSupport::CliOnly,
+        ultra_headphones_readings(),
+    )
+}
+
+/// The mock's Desk Cans: a Noise Cancelling Headphones 700.
+fn nc700(enabled: bool) -> DeviceSnapshot {
+    device(
+        "Desk Cans",
+        "Noise Cancelling Headphones 700",
+        DeviceClass::Headphones,
+        SettingsSupport::CliOnly,
+        BoseReadings {
+            noise_cancelling: live(Cnc { level: 6, enabled }),
+            eq: live(bands([0, 0, 0])),
+            multipoint: live(true),
+            sidetone: live(Sidetone::Medium),
+            auto_power_off: live(180),
+            ..nothing()
+        },
+    )
+}
+
+// provenance: derived-doc: scene `bose-ultra-headphones`; docs/bose-id-audit.md "Models" (4066): the
+// vendor's app changes everything here but the level and spatial audio.
+#[test]
+fn the_ultra_headphones_have_every_group_of_the_mock() {
+    let s = ultra_headphones();
+    assert_eq!(
+        layout(&s),
+        owned(&[
+            ("Noise control", &["Mode", "Noise cancelling level"]),
+            (
+                "Sound",
+                &["EQ preset", "Bass", "Mid", "Treble", "Spatial audio"]
+            ),
+            ("On calls", &["Sidetone", "Auto answer"]),
+            ("Wearing", &["Auto pause"]),
+            (
+                "Voice prompts",
+                &["Voice prompts", "Prompt language", "Announce battery level"]
+            ),
+            ("Connected devices", &["Connect to two devices"]),
+            ("Power", &["Auto power off"]),
+        ])
+    );
+    let values: Vec<_> = rows(&s)
+        .iter()
+        .filter(|r| matches!(r, Row::Value(_)))
+        .map(|r| title(r).to_owned())
+        .collect();
+    assert_eq!(values, ["Noise cancelling level", "Spatial audio"]);
+    assert_eq!(
+        switch(&s, "Auto answer").sub.as_deref(),
+        Some("Answers calls while you wear the headphones")
+    );
+    assert_eq!(
+        switch(&s, "Auto pause").sub.as_deref(),
+        Some("The headphones pause music when you take them off")
+    );
+    let off = choice(&s, "Auto power off");
+    let labels: Vec<_> = off.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Never", "5 min", "1 hour"]);
+}
+
+// provenance: derived-doc: scenes `bose-nc700` and `bose-nc700-off`; bosectl NOTES.md :53-125
+// (67386bf): a switch and a level of 0 to 10, which changes only while noise cancelling is on.
+#[test]
+fn the_nc700_takes_a_level_and_a_switch() {
+    let s = nc700(true);
+    assert_eq!(
+        layout(&s),
+        owned(&[
+            (
+                "Noise control",
+                &["Noise cancelling", "Noise cancelling level"]
+            ),
+            ("Sound", &["EQ preset", "Bass", "Mid", "Treble"]),
+            ("On calls", &["Sidetone"]),
+            ("Connected devices", &["Connect to two devices"]),
+            ("Power", &["Auto power off"]),
+        ])
+    );
+    let asked = |level, enabled| Setting::Bose(BoseSetting::NoiseCancelling { level, enabled });
+    assert_eq!(
+        switch(&s, "Noise cancelling").write(),
+        Some(asked(None, Some(false)))
+    );
+    let level = slider(&s, "Noise cancelling level");
+    assert_eq!((level.range.min, level.range.max), (0, 10));
+    assert_eq!((level.value, level.enabled), (6, true));
+    assert_eq!(level.write(10), Some(asked(Some(10), None)));
+    let two = value(&s, "Connect to two devices");
+    assert_eq!(two.value.as_deref(), Some("On"));
+    assert_eq!(
+        two.sub.as_deref(),
+        Some("This model does not let multipoint be switched.")
+    );
+
+    let s = nc700(false);
+    assert_eq!(
+        switch(&s, "Noise cancelling").write(),
+        Some(asked(None, Some(true)))
+    );
+    let level = slider(&s, "Noise cancelling level");
+    assert!(!level.enabled);
+    assert_eq!(
+        level.sub.as_deref(),
+        Some("The level changes only while noise cancelling is on.")
+    );
+}
+
+// provenance: derived-doc: docs/bose-id-audit.md "Models" (402F: level and mode) and "Off" (no
+// source shows its switch, nor a change of the equalizer).
+#[test]
+fn the_2020_earbuds_take_a_level_and_show_the_switch() {
+    let mut s = nc700(true);
+    s.model = Some("QuietComfort Earbuds");
+    s.class = Some(DeviceClass::Earbuds);
+    s.bose.as_mut().unwrap().audio_mode = live(AudioMode {
+        index: AudioMode::NONE_ACTIVE,
+        name: None,
+    });
+    assert!(slider(&s, "Noise cancelling level").enabled);
+    let row = value(&s, "Noise cancelling");
+    assert_eq!((row.value.as_deref(), row.sub), (Some("On"), None));
+    let bass = value(&s, "Bass");
+    assert_eq!((bass.value.as_deref(), bass.sub), (Some("0"), None));
+    assert_eq!(
+        groups(&s).1.as_deref(),
+        Some(ONLY_SHOWN_IN_MOCK),
+        "said once"
+    );
+    let mode = choice(&s, "Mode");
+    assert_eq!(on(&mode), [""; 0]);
+    assert_eq!(
+        mode.notes,
+        ["Mode: no saved mode active. No option is selected."]
+    );
+}
+
+// provenance: derived-doc: docs/bose-id-audit.md "Models" (4068): two modes, whose names are in no
+// source, so they are offered by number.
+#[test]
+fn modes_without_a_name_are_offered_by_number() {
+    let mut s = ultra_headphones();
+    s.model = Some("Ultra Open Earbuds");
+    s.class = Some(DeviceClass::Earbuds);
+    s.bose.as_mut().unwrap().audio_mode = live(AudioMode {
+        index: 1,
+        name: None,
+    });
+    let mode = choice(&s, "Mode");
+    let labels: Vec<_> = mode.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Mode 0", "Mode 1"]);
+    assert_eq!(on(&mode), ["Mode 1"]);
+    assert!(mode.sub.is_some());
+    assert_eq!(
+        mode.write(0),
+        Some(Setting::Bose(BoseSetting::AudioMode(0)))
+    );
+}
+
+// provenance: derived-doc: `BudsLink` issue 163 (a 4075 does not push a change made in the vendor's
+// app); rule A1: its equalizer is dated, and no other model's is.
+#[test]
+fn an_equalizer_that_is_not_pushed_is_dated() {
+    let mut s = ultra_headphones();
+    let note = |s: &DeviceSnapshot| {
+        groups(s)
+            .0
+            .into_iter()
+            .find(|g| g.title == "Sound")
+            .and_then(|g| g.note)
+    };
+    assert_eq!(note(&s), None);
+    s.model = Some("QuietComfort Headphones");
+    assert!(
+        note(&s)
+            .is_some_and(|n| n.starts_with("Equalizer read at 14:32. A change made in another"))
+    );
+}
+
+// provenance: derived-doc: scene `bose-left-out`; docs/bose-id-audit.md "Found": a clear left bit
+// says nothing, so the page never says "Not in ear" for it.
+#[test]
+fn a_left_earbud_that_is_not_reported_is_not_called_out() {
+    let s = with(|r| {
+        r.in_ear = vec![
+            PartReading {
+                part: Part::Left,
+                reading: Reading::Error(ReadError::NotReported),
+            },
+            part(Part::Right, false),
+        ];
+    });
+    let left = value(&s, "Left earbud");
+    assert_eq!(left.value, None);
+    assert_eq!(
+        left.sub.as_deref(),
+        Some("The earbuds do not reliably report when this one is out.")
+    );
+    assert_eq!(
+        value(&s, "Right earbud").value.as_deref(),
+        Some("Not in ear")
+    );
 }
 
 // provenance: derived-doc: scenes `bose`, `bose-mode-wait` and `bose-mode-own`; rule A5.
@@ -505,10 +786,10 @@ fn an_equalizer_of_another_size_has_no_control() {
 }
 
 // provenance: derived-upstream: boseBudsConfig.js VoicePrompt :103-127 (bits 0 to 6 of the list),
-// c7d169b; scene `bose`.
+// c7d169b; scene `bose-ultra-headphones`.
 #[test]
 fn voice_prompts_offer_the_languages_the_device_lists() {
-    let languages = choice(&ultra(), "Prompt language");
+    let languages = choice(&ultra_headphones(), "Prompt language");
     let labels: Vec<_> = languages.options.iter().map(|o| o.label.as_str()).collect();
     assert_eq!(
         labels,
@@ -532,7 +813,7 @@ fn voice_prompts_offer_the_languages_the_device_lists() {
         }))
     );
     assert_eq!(
-        switch(&ultra(), "Announce battery level").write(),
+        switch(&ultra_headphones(), "Announce battery level").write(),
         Some(Setting::Bose(BoseSetting::VoicePrompts {
             enabled: None,
             language: None,
@@ -542,18 +823,23 @@ fn voice_prompts_offer_the_languages_the_device_lists() {
 }
 
 // provenance: derived-doc: scenes `bose` and `devices-single` (the approved Bose lines), and
-// `bose-error`: a setting the device refused to report keeps its row and says why.
+// `bose-error`: a setting the device refused to report keeps its row and says why. The Ultra Earbuds
+// only show it: no source shows them accepting a change (docs/bose-id-audit.md, "Off").
 #[test]
 fn multipoint_says_what_turning_it_off_does() {
-    let two = switch(&ultra(), "Connect to two devices");
+    let shown = value(&ultra(), "Connect to two devices");
+    assert_eq!(shown.value.as_deref(), Some("On"));
+    assert_eq!(shown.sub.as_deref(), Some(NOT_CONFIRMED_IN_MOCK));
+    let two = switch(&ultra_headphones(), "Connect to two devices");
     assert_eq!(
         two.sub.as_deref(),
         Some("Turning it off disconnects the other device.")
     );
-    let s = with(|r| r.multipoint = live(false));
+    let mut s = ultra_headphones();
+    s.bose.as_mut().unwrap().multipoint = live(false);
     assert_eq!(
         switch(&s, "Connect to two devices").sub.as_deref(),
-        Some("The earbuds keep one connection at a time.")
+        Some("The headphones keep one connection at a time.")
     );
     let why = "the device reported an error for this request";
     let s = with(|r| {
@@ -562,18 +848,70 @@ fn multipoint_says_what_turning_it_off_does() {
         };
     });
     let row = value(&s, "Connect to two devices");
-    assert_eq!((row.value, row.sub.as_deref()), (None, Some(why)));
+    let line = "The device reported an error for this request.";
+    assert_eq!((row.value, row.sub.as_deref()), (None, Some(line)));
 }
 
 // provenance: derived-doc: scene `bose-unrec`; rule A3 (an unknown code is named, never mapped).
 #[test]
 fn an_unknown_code_selects_nothing() {
-    let s = with(|r| r.sidetone = live(Sidetone::Unknown(5)));
+    let mut s = ultra_headphones();
+    s.bose.as_mut().unwrap().sidetone = live(Sidetone::Unknown(5));
     let c = choice(&s, "Sidetone");
     assert_eq!(on(&c), [""; 0]);
     assert_eq!(
         c.notes,
         ["Sidetone: unrecognised value (0x05). No option is selected."]
+    );
+}
+
+// provenance: derived-doc: scene `bose`; docs/bose-id-audit.md "Off": no source shows a pair of the
+// Ultra Earbuds accepting a change of their sidetone or voice prompts. Both are still shown, with the
+// reason once per reading.
+#[test]
+fn the_ultra_earbuds_only_show_sidetone_and_voice_prompts() {
+    let s = ultra();
+    for (name, shown, sub) in [
+        ("Sidetone", "Medium", Some(NOT_CONFIRMED_IN_MOCK)),
+        ("Voice prompts", "On", Some(NOT_CONFIRMED_IN_MOCK)),
+        ("Prompt language", "English (US)", None),
+        ("Announce battery level", "Off", None),
+    ] {
+        let row = value(&s, name);
+        assert_eq!(
+            (row.value.as_deref(), row.sub.as_deref()),
+            (Some(shown), sub),
+            "{name}"
+        );
+    }
+}
+
+// provenance: derived-doc: scene `bose-reads`; docs/bose-id-audit.md "Off". Where most settings are
+// not confirmed the footnote says it once, also on a model that can change one; a lost link has a
+// footnote of its own, and the rows keep the reason.
+#[test]
+fn the_reason_most_rows_share_is_said_once() {
+    let mut s = ultra_headphones();
+    s.model = Some("QuietComfort Ultra Earbuds (2nd Gen)");
+    s.class = Some(DeviceClass::Earbuds);
+    assert!(choice(&s, "Mode").enabled);
+    assert_eq!(groups(&s).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
+    let sidetone = value(&s, "Sidetone");
+    assert_eq!(
+        (sidetone.value.as_deref(), sidetone.sub),
+        (Some("Medium"), None)
+    );
+    assert!(
+        value(&s, "Noise cancelling level").sub.is_some(),
+        "a reason of its own stays"
+    );
+
+    let gone = lost(s);
+    assert_ne!(groups(&gone).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
+    assert!(
+        value(&gone, "Sidetone")
+            .sub
+            .is_some_and(|sub| sub.starts_with(NOT_CONFIRMED_IN_MOCK))
     );
 }
 

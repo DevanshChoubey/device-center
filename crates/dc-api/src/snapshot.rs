@@ -24,6 +24,7 @@ pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig,
 };
+pub use dc_protocol::sony::v2::TenBandPreset;
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +33,16 @@ pub struct Equalizer {
     pub preset: EqPreset,
     /// Band gains, -10 to 10.
     pub bands: [i8; 6],
+}
+
+/// The state of a ten-band equalizer (Sony protocol v2): the preset and its ten band gains, each
+/// -6 to 6, at 31, 63, 125, 250 and 500 Hz and 1, 2, 4, 8 and 16 kHz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TenBandEqualizer {
+    /// The selected preset.
+    pub preset: TenBandPreset,
+    /// Band gains, -6 to 6, lowest frequency first.
+    pub bands: [i8; 10],
 }
 
 /// What each earbud's touch sensor does (Sony protocol v2). The device sets both in one message,
@@ -143,6 +154,11 @@ pub struct DeviceSnapshot {
     /// Whether the open link is answering. Always [`Silence::Answering`] unless `link` is
     /// connected. Front ends draw a silent link through [`DeviceSnapshot::shown`].
     pub silence: Silence,
+    /// Whether the session on this link still waits for a first reading: a reading that is
+    /// [`ReadError::NotReadYet`] may still come, however long the link has been up, so a front end
+    /// must not say the device did not answer. The session sets it when the link comes up and
+    /// clears it when its last first read was answered or given up. Always `false` with no session.
+    pub awaiting_first_read: bool,
     /// The battery parts the model reports (left, right, case, or the single battery), in the
     /// model's order. Empty when the model is not recognised. A front end lists every one of
     /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
@@ -154,6 +170,10 @@ pub struct DeviceSnapshot {
     pub listening: Reading<WriteState<NcAsmSetting>>,
     /// Equalizer.
     pub equalizer: Reading<WriteState<Equalizer>>,
+    /// The ten-band equalizer of the Sony models that have one; `None` on every other device. On
+    /// such a model [`DeviceSnapshot::equalizer`] is `Unsupported`.
+    #[serde(default)]
+    pub ten_band_equalizer: Option<Reading<WriteState<TenBandEqualizer>>>,
     /// Firmware version.
     pub firmware: Reading<String>,
     /// Speak-to-chat on or off.
@@ -227,6 +247,19 @@ pub struct DeviceSnapshot {
     /// the batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub vivo: Option<crate::vivo::VivoReadings>,
+    /// The readings only JBL devices have; `None` on every other device. On such a device the
+    /// batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`. A JBL device whose own control link is not used is read over Fast Pair: then
+    /// [`DeviceSnapshot::gfps`] is there too, and `link_refused` in here says why.
+    pub jbl: Option<crate::jbl::JblReadings>,
+    /// The readings only Huawei and Honor earbuds have; `None` on every other device. On such a
+    /// device the batteries and firmware are in the generic fields above, and every Sony-only field
+    /// is `Unsupported`.
+    pub huawei: Option<crate::huawei::HuaweiReadings>,
+    /// The readings only Jabra devices have; `None` on every other device. On such a device the
+    /// batteries, parts and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub jabra: Option<crate::jabra::JabraReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -260,6 +293,9 @@ impl DeviceSnapshot {
         stale(&mut self.paired_hosts, since);
         stale_write(&mut self.listening, since, end_writes);
         stale_write(&mut self.equalizer, since, end_writes);
+        if let Some(reading) = self.ten_band_equalizer.as_mut() {
+            stale_write(reading, since, end_writes);
+        }
         stale_write(&mut self.speak_to_chat, since, end_writes);
         stale_write(&mut self.speak_to_chat_config, since, end_writes);
         stale_write(&mut self.dsee, since, end_writes);
@@ -314,6 +350,15 @@ impl DeviceSnapshot {
         if let Some(v) = self.vivo.as_mut() {
             v.make_stale(since, end_writes);
         }
+        if let Some(j) = self.jbl.as_mut() {
+            j.make_stale(since, end_writes);
+        }
+        if let Some(h) = self.huawei.as_mut() {
+            h.make_stale(since, end_writes);
+        }
+        if let Some(j) = self.jabra.as_mut() {
+            j.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -349,10 +394,12 @@ impl DeviceSnapshot {
             listening_modes: &[],
             link: LinkState::NotConnected { last_seen: None },
             silence: Silence::Answering,
+            awaiting_first_read: false,
             parts: &[],
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),
             equalizer: Reading::Error(ReadError::NotConnected),
+            ten_band_equalizer: None,
             firmware: Reading::Error(ReadError::NotConnected),
             speak_to_chat: Reading::Error(ReadError::NotConnected),
             speak_to_chat_config: Reading::Error(ReadError::NotConnected),
@@ -376,6 +423,9 @@ impl DeviceSnapshot {
             airpods: None,
             edifier: None,
             vivo: None,
+            jbl: None,
+            huawei: None,
+            jabra: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -428,6 +478,9 @@ pub enum Setting {
     EqPreset(EqPreset),
     /// Set the six band gains of the current preset.
     EqBands([i8; 6]),
+    /// Set the ten band gains (each -6 to 6) of a ten-band equalizer, as the user's own preset
+    /// (Sony protocol v2; written whole).
+    TenBandEqBands([i8; 10]),
     /// Turn speak-to-chat on or off.
     SpeakToChat(bool),
     /// Set the speak-to-chat sensitivity and timeout together (written whole).
@@ -470,6 +523,12 @@ pub enum Setting {
     Edifier(crate::edifier::EdifierSetting),
     /// A vivo or iQOO setting; only a vivo session accepts it.
     Vivo(crate::vivo::VivoSetting),
+    /// A JBL setting; only a JBL session accepts it.
+    Jbl(crate::jbl::JblSetting),
+    /// A Huawei or Honor setting; only a Huawei session accepts it.
+    Huawei(crate::huawei::HuaweiSetting),
+    /// A Jabra setting; only a Jabra session accepts it.
+    Jabra(crate::jabra::JabraSetting),
 }
 
 /// How a write ended.

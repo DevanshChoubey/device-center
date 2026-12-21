@@ -34,7 +34,7 @@ fn batteries_and_the_settings() {
     }
     assert!(!rig.has("Settings for this model aren't in the app yet; use the `dcx` CLI"));
     // provenance: the fixture's reply to the settings read (EQ preset 0, low latency 0, gestures
-    // `04 08 08`, `01 01 01`, `02 02 03`, `03 04 05`), named as docs/xiaomi-id-audit.md "Sent" does
+    // `04 08 08`, `01 01 01`, `02 03 02`, `03 04 05`), named as docs/xiaomi-id-audit.md "Sent" does
     assert_eq!(rig.selected("EQ preset: Standard"), Some(true));
     assert_eq!(rig.selected("EQ preset: Bass"), Some(false));
     assert!(!rig.switch_on("Low latency"));
@@ -42,8 +42,8 @@ fn batteries_and_the_settings() {
         "Left single tap: Nothing",
         "Right single tap: Nothing",
         "Left double tap: Play or pause",
-        "Left triple tap: Previous track",
-        "Right triple tap: Next track",
+        "Left triple tap: Next track",
+        "Right triple tap: Previous track",
         "Left touch and hold: Volume up",
         "Right touch and hold: Volume down",
     ] {

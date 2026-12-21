@@ -138,7 +138,7 @@ fn read_at(s: &DeviceSnapshot, at: Freshness) -> bool {
 }
 
 /// Why a part of noise control is shown and not changed.
-const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so this app only shows it";
+const ONE_SOURCE: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// The settings [`read_session`] tries on every model: each kind of command and each part of noise control.
 const TRIED: [SoundcoreSetting; 13] = [
@@ -164,7 +164,7 @@ const TRIED: [SoundcoreSetting; 13] = [
 /// What each model answers to [`TRIED`], written out here. `None` is a setting it takes, which `recorded.rs` writes and confirms.
 fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiError> {
     use SoundcoreSetting as S;
-    const NO_COMMAND: &str = "this app has no command for this setting of this model that two independent sources confirm";
+    const NO_COMMAND: &str = "not confirmed on this model yet, so Device Center only shows it";
     // the recording (a3936_06.43.txt) has 02 86 on the Space A40
     const NOT_YET: &str = "this app does not read or change this setting on this model yet";
     let lacks = |feature| {
@@ -209,7 +209,7 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Liberty 4" | "Life Q30 / Q30", _) => {
             "the noise control mode is the only setting of this model that this app changes yet"
         }
-        _ => "this app only shows this model: it cannot change its settings yet",
+        _ => "Device Center only shows the settings of this model",
     };
     Some(ApiError::NotSupported { reason })
 }

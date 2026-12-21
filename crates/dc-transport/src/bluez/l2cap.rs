@@ -71,7 +71,7 @@ impl Drop for Claim {
     }
 }
 
-/// Connects `from` (the address of the adapter the device is on, psm 0) to `target`. Dropping the future only stops the wait (see the module documentation).
+/// Connects from the adapter at `from` to `target`. Dropping the future only stops the wait (see the module documentation).
 pub(super) async fn connect(
     runtime: &Handle,
     pending: &Pending,
@@ -152,7 +152,12 @@ async fn reason(packets: &SeqPacket) -> TransportError {
     }
 }
 
+/// `ECONNREFUSED` is the device's refusal (see `is_refused` in the parent module); the kernel's own
+/// connect timeout gives it too, but only after 40 s, when nobody waits any more.
 fn os(error: &io::Error) -> TransportError {
+    if error.kind() == io::ErrorKind::ConnectionRefused {
+        return TransportError::ConnectionRefused;
+    }
     TransportError::Os(sanitize(&error.to_string()))
 }
 
@@ -207,9 +212,9 @@ mod tests {
     }
 
     /// Notes when it is dropped, as a socket is closed.
-    struct Held(Arc<AtomicBool>);
+    struct Socket(Arc<AtomicBool>);
 
-    impl Drop for Held {
+    impl Drop for Socket {
         fn drop(&mut self) {
             self.0.store(true, Ordering::SeqCst);
         }
@@ -220,7 +225,7 @@ mod tests {
         let runtime = Handle::current();
         let pending = Pending::default();
         let closed = Arc::new(AtomicBool::new(false));
-        let socket = Held(Arc::clone(&closed));
+        let socket = Socket(Arc::clone(&closed));
         let slow = async move {
             sleep(Duration::from_secs(20)).await;
             Ok(socket)

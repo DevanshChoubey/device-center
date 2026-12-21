@@ -31,14 +31,17 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod confirm;
 mod device;
+mod level;
 mod reads;
 mod writes;
 
 pub(super) const QCUE: &str =
     include_str!("../../../../tests/fixtures/qc_ultra_earbuds_init_derived.txt");
 pub(super) const QC35II: &str = include_str!("../../../../tests/fixtures/qc35_ii_init_derived.txt");
-pub(super) const QCUH: &str =
+pub(super) const ULTRA_HEADPHONES: &str =
     include_str!("../../../../tests/fixtures/qc_ultra_headphones_init_derived.txt");
+pub(super) const QCH2: &str =
+    include_str!("../../../../tests/fixtures/qc_headphones_2_init_derived.txt");
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 const ID: [u8; 16] = [0xb0; 16];
@@ -226,7 +229,7 @@ fn bose_streams_parse_and_render_canonically() {
     for (text, model) in [
         (QCUE, "QuietComfort Ultra Earbuds"),
         (QC35II, "QuietComfort 35 II"),
-        (QCUH, "QuietComfort Ultra Headphones"),
+        (QCH2, "QuietComfort Headphones (2nd Gen)"),
     ] {
         let fixture = parse(text).unwrap();
         assert_eq!(render(&fixture), text);
@@ -252,7 +255,7 @@ fn out_functions(text: &str) -> Vec<u16> {
 // our deviation (plan call 5) is that the init never does.
 #[test]
 fn init_never_asks_serial_or_lists() {
-    for text in [QCUE, QC35II, QCUH] {
+    for text in [QCUE, QC35II, QCH2] {
         for function in out_functions(text) {
             assert!(
                 ![

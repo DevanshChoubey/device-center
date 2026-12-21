@@ -160,6 +160,14 @@ fn groups_of(
                     pal,
                 );
             }
+            Noise::ReadOnly { value, line } => {
+                row(
+                    ui,
+                    svgs,
+                    &spec(NOISE_GROUP, Some(line.as_str()), Some(value.as_str())),
+                    pal,
+                );
+            }
         });
     }
     for (title, controls) in [
@@ -213,7 +221,7 @@ fn level_rows(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Setting> {
-    row(ui, svgs, &spec(LEVEL_ROW, None, None), pal);
+    row(ui, svgs, &spec(LEVEL_ROW, levels.note, None), pal);
     let names: Vec<String> = levels.chips.iter().map(|c| c.label.to_owned()).collect();
     pick(ui, &levels.chips, &names, levels.enabled, tone, pal).and_then(|i| levels.write(i))
 }

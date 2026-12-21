@@ -172,7 +172,7 @@ fn eq_band_release_sends_six_bands_from_confirmed() {
     assert_eq!(slider_values(&rig), [10.0, 3.0, 0.0, -1.0, 1.0, 2.0]);
     assert!(rig.sliders().iter().all(|(_, disabled, _)| !disabled));
     // The control has no segment for Manual, so none is lit and the row names it (G3, G40).
-    assert_eq!(rig.count("Currently Manual"), 1);
+    assert_eq!(rig.sub_of("Preset").as_deref(), Some("Currently Manual"));
 }
 
 // derived-upstream: as above, `xm4_mock_write_eq_bass_derived.txt`: Clear Bass is band index 0.
@@ -479,7 +479,8 @@ fn a_refusal_shows_only_under_the_group_of_its_setting() {
     let mut rig = Rig::state("sound.dark");
     let pal = palette(Mode::Dark, Material::Solid);
     let busy = ApiError::ControlChannelBusy;
-    let text = busy.to_string();
+    // design/mock/NOTES.md "Strips and reasons" item 9: the text as a sentence.
+    let text = "Another app is using the device's control channel; close it and try again.";
     rig.refuse_write(Setting::Dsee(false), busy.clone());
     let lines: Vec<_> = rig
         .painted_texts()

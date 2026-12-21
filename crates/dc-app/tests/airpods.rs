@@ -48,10 +48,15 @@ fn the_page_has_the_settings_in_place_of_the_cli_notice() {
             false
         ))
     );
-    assert!(!rig.has("Adaptive") && !rig.has("Off"), "no such segment");
+    // By the whole label: the reasons name Adaptive and "Off Listening Mode".
+    assert_eq!(
+        (rig.count("Adaptive"), rig.count("Off")),
+        (0, 0),
+        "no such segment"
+    );
     assert_eq!(
         rig.sub_of("Conversational awareness").as_deref(),
-        Some("The earbuds report it only when they connect, not when it changes")
+        Some("The earbuds report it only when they connect, not when it changes.")
     );
     assert!(!rig.has("Listening mode") && !rig.has("Equalizer"));
     assert!(rig.drawn_switches().is_empty() && rig.sliders().is_empty());
@@ -88,4 +93,27 @@ fn a_mode_never_reported_is_not_confirmed_and_can_be_tried_again() {
         "{failed:?}"
     );
     assert!(rig.has("Try again"));
+}
+
+// Rule A1: the session waits 8 s for silent earbuds (3 s for the handshake, 5 s for the reports),
+// and until then "did not answer" is not true.
+#[test]
+fn did_not_answer_shows_only_once_the_session_stops_waiting() {
+    let mut rig = Rig::new(
+        "airpods_pro_2_silent_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    rig.advance_ms(5500);
+    // painted: the line is a row's description, not a label
+    let says_so = |rig: &Rig| {
+        rig.painted_texts()
+            .iter()
+            .any(|(text, _, _)| text.contains("did not answer"))
+    };
+    assert!(!says_so(&rig));
+    rig.advance_ms(3000);
+    assert!(says_so(&rig));
 }

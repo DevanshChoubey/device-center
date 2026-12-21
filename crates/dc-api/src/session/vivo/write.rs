@@ -415,6 +415,7 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -425,7 +426,10 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         | Setting::VoiceNotifications(_) => "Sony headphone settings",
         Setting::Galaxy(_)
         | Setting::Airpods(_)
+        | Setting::Huawei(_)
         | Setting::Edifier(_)
+        | Setting::Jbl(_)
+        | Setting::Jabra(_)
         | Setting::Pixel(_)
         | Setting::Nothing(_)
         | Setting::Soundcore(_)

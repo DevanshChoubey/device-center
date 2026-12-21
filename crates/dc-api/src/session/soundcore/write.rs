@@ -47,6 +47,7 @@ use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
 use tracing::debug;
 
+use super::mode_gap::option_off;
 use super::values::{ANOTHER_MODEL, NO_PROMPT, PROMPT_FIRMWARE_UNKNOWN};
 use super::{Session, Stop};
 use crate::session::reading::{time_out, update};
@@ -597,7 +598,7 @@ impl Session {
         // will never run (a lost link is not a shutdown).
         let refuse = |reply: oneshot::Sender<Result<WriteOutcome, ApiError>>, stop: Stop| {
             let _ = reply.send(Err(match stop {
-                Stop::LinkLost => ApiError::NotConnected,
+                Stop::LinkLost | Stop::NotThisModel => ApiError::NotConnected,
                 Stop::Closed => ApiError::Shutdown,
             }));
             stop
@@ -672,9 +673,13 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
+            | Setting::Jbl(_)
+            | Setting::Huawei(_)
+            | Setting::Jabra(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -705,6 +710,9 @@ impl Session {
                 return false;
             };
             result = request_for(setting, r, carry, model).and_then(|(request, want)| {
+                if let Some(reason) = option_off(model, r, setting) {
+                    return Err(ApiError::NotSupported { reason });
+                }
                 let mut slot = slot(r, &want).ok_or(ApiError::InvalidValue { what: "setting" })?;
                 slot.start(now)?;
                 Ok((request, want))

@@ -50,6 +50,15 @@ pub enum ApiError {
     /// Another program holds the device's control channel.
     #[error("another app is using the device's control channel; close it and try again")]
     ControlChannelBusy,
+    /// The computer's own Bluetooth service holds the device's control channel (BlueZ).
+    #[error(
+        "the computer's own Bluetooth service is using the device's control channel; turn off \
+         BlueZ's experimental features and try again"
+    )]
+    HeldBySystem,
+    /// The device refused the connection to its control channel; it is tried again.
+    #[error("the device refused the connection")]
+    ConnectionRefused,
     /// The Bluetooth link or stack failed.
     #[error("Bluetooth error: {0}")]
     Transport(String),

@@ -49,7 +49,7 @@ pub fn about(device: &DeviceSnapshot) -> About {
         Reading::Unsupported { reason } if reason == "not reported by this firmware" => {
             Firmware::Missing("Not reported by this firmware".to_owned())
         }
-        Reading::Unsupported { reason } => Firmware::Missing(reason.clone()),
+        Reading::Unsupported { reason } => Firmware::Missing(crate::view::kit::sentence(reason)),
         // The session says `NotReported` for a firmware the earbuds have not pushed, which is the
         // mock's `nofw` state (mock :1091).
         Reading::Error(ReadError::NotReadYet | ReadError::NotReported) => {
@@ -64,6 +64,8 @@ pub fn about(device: &DeviceSnapshot) -> About {
             | ReadError::FeatureNotOnModel
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::InvalidValue { .. }),
         ) => Firmware::Missing(e.to_string()),
     };

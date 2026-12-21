@@ -141,7 +141,7 @@ fn custom(ctx: &Ctx<'_>, o: &OppoReadings, now: &Now) -> Option<Extra> {
         row: CUSTOM_ROW,
         empty: NO_CUSTOM,
         note: format!(
-            "Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the {} app.",
+            "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {} app.",
             ctx.brand
         ),
     };

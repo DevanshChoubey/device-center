@@ -180,7 +180,7 @@ pub(crate) fn spinner_clock(ctx: &egui::Context) -> Option<f64> {
     ctx.data(|d| d.get_temp(egui::Id::new(SPINNER_CLOCK)))
 }
 
-/// A switch a sub page drew in the last frame, as the screen gave it to the widget.
+/// A switch a sub page, or a device page of the kit, drew in the last frame, as the screen gave it to the widget.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DrawnSwitch {
     /// The title of its row.
@@ -196,7 +196,7 @@ pub struct DrawnSwitch {
 /// Where the sub pages leave the switches they drew.
 const SWITCHES: &str = "dc-sub-switches";
 
-/// The switches the sub page drew in the last frame, in order. Read from the page, never
+/// The switches the page drew in the last frame, in order. Read from the page, never
 /// rebuilt in a test, so a screen that passes the widget the wrong state shows.
 pub fn drawn_switches(ctx: &egui::Context) -> Vec<DrawnSwitch> {
     ctx.data(|d| d.get_temp(egui::Id::new(SWITCHES)))

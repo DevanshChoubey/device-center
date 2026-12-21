@@ -238,8 +238,10 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   audible. In Ambient Sound move the level and Focus on voice. (3) Pick each preset, move one band
   and Clear Bass: the other bands keep their values. (4) Change DSEE, Speak-to-Chat, its
   sensitivity and duration, the pause and the auto power off; each confirms. Put everything back.
-  (5) A row with a dash gives a reason; record it. On a WH-1000XM6 or WF-1000XM6 the listening mode
-  is a value without a control, and the equalizer one row with its reason. (6) Disconnect: the
+  (5) A row with a dash gives a reason; record it. On a WF-1000XM6 the listening mode and
+  the bands are values with a reason and no control. On a WH-1000XM6 change the mode, the level and
+  one of the ten bands: each confirms, the other nine bands keep their values, the preset becomes
+  Custom, and the automatic ambient level and its sensitivity in Sony's app are as before. (6) Disconnect: the
   values stay, dated, and nothing can be changed.
 - **W-20 OnePlus Nord Buds 4 settings** (G105; `pending`, **needs a Nord Buds 4**). Pair and
   connect them and open their page. Record the firmware and `dcx status <id>`. (1) The page has

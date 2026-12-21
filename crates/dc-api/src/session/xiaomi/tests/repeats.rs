@@ -78,3 +78,22 @@ async fn a_late_answer_to_the_first_request_counts_once() {
     assert_eq!(e.state.borrow().model, Some("Redmi Buds 6 Play"));
     e.check();
 }
+
+// The handshake takes 3 s, so the 5 s of the target info end when the link is 8 s old.
+#[tokio::test(start_paused = true)]
+async fn the_target_info_is_awaited_after_a_slow_handshake() {
+    let mut lines: Lines = HANDSHAKE
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (if i < 6 { 0 } else { 3000 }, *l))
+        .collect();
+    lines.extend(ALL.iter().map(|(at, l)| (3000 + at, *l)));
+    let e = connect(&lines).await;
+    sleep(Duration::from_secs(7)).await;
+    assert!(e.state.borrow().awaiting_first_read);
+    assert_eq!(e.eq(), Reading::Error(ReadError::NotReadYet));
+    sleep(Duration::from_secs(1)).await;
+    assert!(!e.state.borrow().awaiting_first_read);
+    assert_eq!(e.eq(), Reading::Error(ReadError::NoReply));
+    e.check();
+}

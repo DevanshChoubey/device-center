@@ -32,10 +32,12 @@
 //!   setting). A reply to an earlier request still updates its reading but never settles a write,
 //!   and an owed read never blocks or refuses a write.
 //! - Upstream sends one packet at a time and waits up to 100 ms for its reply (`:60-87`), SETs
-//!   included. We send the SET and its GET back to back and the init reads one at a time. If a
-//!   device drops a request that arrives while it is busy, the read-back GET is lost: that write
-//!   ends `NotConfirmed` after 5 s and the next one is unaffected (hardware check in
-//!   `docs/devices.md`).
+//!   included. We leave 150 ms between the first three requests of a link and send the init reads
+//!   one at a time. A SET and its GET go back to back, except on the models known to drop the GET or
+//!   to answer it with the old value: there the GET waits, and is sent once more if it finds the old
+//!   value (`write::pace`). Elsewhere, if a device drops a request that arrives while it is busy, the
+//!   read-back GET is lost: that write ends `NotConfirmed` after 5 s and the next one is unaffected
+//!   (hardware check in `docs/devices.md`).
 //! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one battery
 //!   request, and no frame within 5 s of it marks the snapshot `Silence::Silent`. Any frame clears
 //!   it.
@@ -50,7 +52,7 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::nothing::frame::{Decoder, Frame, next_seq};
-use dc_protocol::nothing::message::{Message, MessageError, Request, decode, kind};
+use dc_protocol::nothing::message::{Message, MessageError, Request, kind};
 use dc_protocol::nothing::models::{NothingModel, model_by_id};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -63,6 +65,7 @@ mod write;
 
 use self::read::Feature;
 use self::write::PendingWrite;
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -74,6 +77,12 @@ const MAX_OWED: usize = 32;
 
 /// How long to wait for the reply to one request.
 const REPLY_WAIT: Duration = Duration::from_secs(2);
+
+/// The pause after each of the first two requests of a link, before the model is known.
+// derived-doc: a CMF Buds Pro 2 drops requests that arrive back to back, and 150 ms apart it takes
+// them: faustyu1/nothinx `BudsConnection.swift` L64-66, commit fd7b9c3; romangobb/
+// nothing-buds-windows `EarDevice.cs` L425-503, commit c75ef96 (B172). Read 2026-12-21.
+const INIT_GAP: Duration = Duration::from_millis(150);
 
 /// How long to wait for the CRC of a frame that is whole but for it, before taking the frame as
 /// sent without one. The two parts of a split frame arrive a few milliseconds apart.
@@ -201,6 +210,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -211,6 +221,7 @@ impl Session {
         let by_name = self.by_name;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             link_up(s, by_name, now);
         });
@@ -220,8 +231,12 @@ impl Session {
     async fn init(&mut self) -> Result<(), Stop> {
         if !self.protocol_sent {
             self.protocol_sent = true;
-            self.send(&Request::Protocol).await?;
-            self.send(&Request::ProtocolSet).await?;
+            for request in [Request::Protocol, Request::ProtocolSet] {
+                self.send(&request).await?;
+                let due = Instant::now().checked_add(INIT_GAP);
+                self.pump_until(due.unwrap_or_else(Instant::now), |_| false)
+                    .await?;
+            }
         }
         self.identify().await?;
         self.read_all().await
@@ -499,8 +514,9 @@ impl Session {
             debug!(kind = frame.kind, "frame cannot settle the write");
             return;
         }
-        match decode(frame) {
+        match read::decoded(self.model, frame) {
             Ok(Message::Model(id)) => self.model_reply(Reported::Id(id)),
+            Ok(message) if self.still_old(frame, &message, freshness) => {}
             Ok(message) => self.apply(message, freshness),
             Err(error) => self.undecodable(frame, error),
         }
@@ -566,6 +582,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             s.make_stale(now);

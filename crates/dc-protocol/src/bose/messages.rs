@@ -12,7 +12,7 @@
 use thiserror::Error;
 
 use super::frame::{Frame, FrameError, Operator, encode};
-use super::guard::{Refusal, check_model, read_off};
+use super::guard::{Refusal, check_model, cnc_switch_off, read_off};
 use super::models::{AnrValues, BoseCaps, BoseModel, SidetoneValues};
 
 /// Function ids (`CommandType`, `boseBudsConfig.js:38-77`).
@@ -601,6 +601,11 @@ fn out_of_range(what: &'static str, raw: impl Into<i32>) -> MessageError {
 pub fn encode_request(request: &Request, model: &BoseModel) -> Result<Vec<u8>, MessageError> {
     let (function, operator, payload) = parts(*request, &model.caps)?;
     check_model(function, operator, model)?;
+    if let Request::SetCnc { enabled: false, .. } = request
+        && let Some(reason) = cnc_switch_off(model)
+    {
+        return Err(Refusal::Disabled { reason }.into());
+    }
     Ok(encode(function, operator, &payload)?)
 }
 
@@ -641,17 +646,14 @@ fn parts(request: Request, caps: &BoseCaps) -> Result<(u16, Operator, Vec<u8>), 
             (f::ANR, Operator::SetGet, vec![code])
         }
         Request::SetCnc { level, enabled } => {
-            let m = caps
-                .audio_modes
-                .filter(|m| m.show_cnc)
-                .ok_or(MessageError::NotOnModel {
-                    what: "noise-cancelling level",
-                })?;
-            let on_step = level.checked_rem(m.cnc_step).is_some_and(|r| r == 0);
-            if level > m.cnc_max || !on_step {
+            let range = caps.cnc().ok_or(MessageError::NotOnModel {
+                what: "noise-cancelling level",
+            })?;
+            let on_step = level.checked_rem(range.step).is_some_and(|r| r == 0);
+            if level > range.max || !on_step {
                 return Err(out_of_range("noise-cancelling level", level));
             }
-            let sent = m.cnc_max.saturating_sub(level);
+            let sent = range.max.saturating_sub(level);
             (f::CNC, Operator::SetGet, vec![sent, bool_byte(enabled)])
         }
         Request::SetEqBand { band, gain } => {
@@ -842,7 +844,7 @@ fn gate(function: u16, model: &BoseModel) -> Gate {
             enabled: audio.is_some(),
             result_too: true,
         },
-        f::CNC => on(audio.is_some_and(|m| m.show_cnc)),
+        f::CNC => on(c.cnc().is_some()),
         f::SPATIAL => on(audio.is_some_and(|m| m.spatial)),
         f::DUAL_CONNECTION => on(c.dual_connection),
         f::SIDETONE => on(c.sidetone.is_some()),
@@ -954,9 +956,10 @@ fn decode_payload(function: u16, p: &[u8], model: &BoseModel) -> Result<Message,
         f::AUTO_PAUSE => Message::AutoPause(strict_bool(first, "auto pause")?),
         f::AUTO_TRANSPARENCY => Message::AutoTransparency(strict_bool(first, "auto transparency")?),
         f::VOICE_PROMPTS => Message::VoicePrompts(decode_voice(p)?),
-        // The vendor's app reads a longer reply as a two-byte time; no model listed here sends one.
+        // The vendor's app reads a longer reply as a two-byte time, low byte first and high byte
+        // third. Only one that fits our minutes is read.
         f::AUTO_POWER_OFF => match p {
-            [minutes] => Message::AutoPowerOff(*minutes),
+            [minutes] | [minutes, _, 0, ..] => Message::AutoPowerOff(*minutes),
             _ => {
                 return Err(MessageError::BadLength {
                     what: "auto power off",
@@ -1036,7 +1039,7 @@ fn decode_cnc(p: &[u8], c: &BoseCaps) -> Result<Message, MessageError> {
             len: p.len(),
         });
     };
-    let max = c.audio_modes.map_or(0, |m| m.cnc_max);
+    let max = c.cnc().map_or(0, |range| range.max);
     let level = max
         .checked_sub(*sent)
         .ok_or_else(|| out_of_range("noise-cancelling level", *sent))?;
@@ -1108,16 +1111,29 @@ mod tests {
     // by hand: block b sets bit b%8 of byte 3-b/8; blocks 0,1,5,9 = 00 00 02 23, block 31 = 80.
     // derived-doc: the vendor's app also subscribes block 2 (battery, in-ear): its mask is
     // 80 04 22 B7 (earshot bmap-from-bose-app-13.3.4.md, 2da98aa, read 2026-12-05), so 23 is 27.
+    // Which models have block 31 is in docs/bose-id-audit.md, "Models".
     #[test]
     fn notification_blocks_per_model() {
-        assert_eq!(notification_blocks(&qcue().caps), [0x80, 0x00, 0x02, 0x27]);
         for id in [
-            BoseModelId::Qc35,
-            BoseModelId::Qc35Ii,
+            BoseModelId::QcUltraEarbuds,
             BoseModelId::QcEarbudsIi,
             BoseModelId::QcUltraEarbuds2,
             BoseModelId::QcUltraHeadphones2,
             BoseModelId::QcUltraHeadphones,
+            BoseModelId::Qc45,
+            BoseModelId::QcHeadphones,
+            BoseModelId::QcEarbuds,
+            BoseModelId::UltraOpen,
+        ] {
+            let caps = &model_by_id(id).caps;
+            assert_eq!(notification_blocks(caps), [0x80, 0x00, 0x02, 0x27]);
+        }
+        for id in [
+            BoseModelId::Qc35,
+            BoseModelId::Qc35Ii,
+            BoseModelId::QcHeadphones2,
+            BoseModelId::SportEarbuds,
+            BoseModelId::Nc700,
         ] {
             assert_eq!(
                 notification_blocks(&model_by_id(id).caps),
@@ -1183,7 +1199,8 @@ mod tests {
     #[test]
     fn set_requests_match_upstream() {
         let b = |r, m| req(r, m).unwrap();
-        // The level is not written (guard `OFF`), so only its layout is checked here.
+        // The level, sidetone and voice prompts are not written on these earbuds (guard `OFF`), so
+        // only their layouts are checked here.
         let unsent = |r: Request| {
             let (function, operator, payload) = parts(r, &qcue().caps).unwrap();
             layout(function, operator, &payload).unwrap()
@@ -1218,29 +1235,23 @@ mod tests {
             [5, 0x0f, 2, 1, 2]
         );
         assert_eq!(
-            b(Request::SetSidetone(Sidetone::Low), qcue()),
+            unsent(Request::SetSidetone(Sidetone::Low)),
             [1, 0x0b, 2, 2, 1, 3]
         );
         assert_eq!(
-            b(
-                Request::SetVoicePrompts {
-                    enabled: true,
-                    language: Language::EnglishUs,
-                    battery_announce: None
-                },
-                qcue()
-            ),
+            unsent(Request::SetVoicePrompts {
+                enabled: true,
+                language: Language::EnglishUs,
+                battery_announce: None
+            }),
             [1, 3, 2, 1, 0x21]
         );
         assert_eq!(
-            b(
-                Request::SetVoicePrompts {
-                    enabled: true,
-                    language: Language::EnglishUs,
-                    battery_announce: Some(false)
-                },
-                qcue()
-            ),
+            unsent(Request::SetVoicePrompts {
+                enabled: true,
+                language: Language::EnglishUs,
+                battery_announce: Some(false)
+            }),
             [1, 3, 2, 2, 0x21, 0]
         );
         assert_eq!(
@@ -1253,7 +1264,8 @@ mod tests {
             b(Request::SetAutoTransparency(false), qcue()),
             [1, 0x1d, 2, 1, 0]
         );
-        assert_eq!(b(Request::SetMultipoint(true), qcue()), [1, 0x0a, 2, 1, 1]);
+        // Not written on these earbuds either (guard `OFF`); the bytes are upstream's.
+        assert_eq!(unsent(Request::SetMultipoint(true)), [1, 0x0a, 2, 1, 1]);
     }
 
     // derived-doc: plan Task 4 refusals (the model tables and the value sets of the plan).

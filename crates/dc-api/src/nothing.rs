@@ -31,9 +31,13 @@ use crate::session::reading::time_out;
 pub struct EnhancedBass {
     /// Whether it is on.
     pub enabled: bool,
-    /// The level, as the device reports it (half the wire byte).
-    pub level: u8,
+    /// The level (half the wire byte). `None` where the sources disagree on what the byte means
+    /// ([`BASS_LEVEL_UNKNOWN`]), and in a request to turn it off, which keeps the device's level.
+    pub level: Option<u8>,
 }
+
+/// Why a reading of enhanced bass has no level.
+pub const BASS_LEVEL_UNKNOWN: &str = "Not known on this model yet";
 
 /// A press that can be given an action, and the actions it takes.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -57,7 +61,7 @@ pub struct NothingChoices {
     pub eq: Vec<NothingEq>,
     /// The presets the model has that are turned off: asking for one is refused with the reason.
     pub eq_off: Vec<NothingEq>,
-    /// The highest enhanced bass level that can be asked for; `None` without enhanced bass.
+    /// The highest enhanced bass level that can be asked for; `None` where it cannot be changed.
     pub bass_max: Option<u8>,
     /// Whether multipoint can be changed from here: not on a model that restarts when it changes.
     pub multipoint_settable: bool,
@@ -377,7 +381,7 @@ impl NothingReadings {
                 .filter(|preset| *preset != NothingEq::Advanced)
                 .partition(|preset| guard::preset_off(model, *preset).is_some());
         }
-        if on(NothingFeature::Bass) {
+        if on(NothingFeature::Bass) && self.read_only_reason(NothingFeature::Bass).is_none() {
             choices.bass_max = caps.enhanced_bass.map(bass_max);
         }
         choices.multipoint_settable =
@@ -613,7 +617,9 @@ mod tests {
     // feature the model lacks is not in the list. Rows: `guard::OFF_ON_MODEL`.
     #[test]
     fn turned_off_features_say_so_and_offer_nothing() {
-        let n = NothingReadings::for_model(model_by_id(0xB185), &ReadError::NotReadYet);
+        // A CMF Buds (B168). A CMF Buds 2a stood here until real ones settled its noise control
+        // (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36).
+        let n = NothingReadings::for_model(model_by_id(0xB168), &ReadError::NotReadYet);
         let reason = n.off_reason(NothingFeature::Noise).unwrap();
         assert_eq!(
             n.noise_control,
@@ -634,7 +640,7 @@ mod tests {
     // `guard::READS_BY_MODEL`, `models::EXTRA_MODELS`.
     #[test]
     fn an_unchecked_feature_says_it_is_not_supported_yet() {
-        let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not supported on this model yet"));
+        let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not confirmed on this model yet, so Device Center does not show it"));
         let ear = NothingReadings::for_model(model_by_id(0xB171), &ReadError::NotReadYet);
         assert!(not_yet(&ear.gestures), "{:?}", ear.gestures);
         assert_eq!(ear.off_reason(NothingFeature::Gestures), None);
@@ -643,7 +649,7 @@ mod tests {
         for reading in [&clip.low_latency, &clip.in_ear_detection] {
             assert!(
                 matches!(reading, Reading::Unsupported { reason }
-                    if reason.contains("not supported yet")),
+                    if reason.contains("not confirmed yet")),
                 "{reading:?}"
             );
         }

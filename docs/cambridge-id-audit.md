@@ -17,7 +17,8 @@ of this.
 
 Both were read on 2026-12-05. From the second one only names, numbers and single frames were taken, no code. The maker's
 app was not opened for this audit. If BudsLink's ids also came from that app, the two sources are not independent; the
-test on real earbuds is what stands apart. PairFree has the same ids but took them from BudsLink, so it does not count.
+test on real earbuds is what stands apart. PairFree does not count either: its A100
+ids come from BudsLink, and its table of other models (below) from the maker's app, like the second source.
 
 ## Sent
 
@@ -56,6 +57,23 @@ The earbuds never say which noise control mode is on (`0010` gets no answer, and
 an earbud changes it. So the app confirms a change and shows no current mode. A write is sent once. The tests in
 `session/cambridge/tests.rs` cover earbuds that only acknowledge, that repeat old messages, that answer late and that
 send updates nobody asked for.
+
+## Other models
+
+Read 2026-12-21: PairFree, `data/identify.json`, `data/cambridge/devices.json` and `docs/cambridge/PROTOCOL.md` L253
+onwards, commit `0ebba78`. Only names were taken.
+
+The Melomania A100 SE, M100 (also sold as T100), P100, P100 SE, X100, 1+ and Touch are recognised by name and shown as
+"not supported yet". No link is opened to them and nothing is sent. An A100 SE was taken for an A100 before, because
+its name starts the same; it no longer is. What is missing:
+
+- **A100 SE, M100, P100, P100 SE, X100.** PairFree says they share one command set with another vendor number, read in
+  Melomania Connect 2.6.0 and tried on no device. One origin, no capture. Needed: a log of the maker's app with one of
+  them, showing the battery message and a noise control change.
+- **1+ and Touch.** An older protocol, with no public description.
+
+**No new A100 setting.** The equalizer, gaming mode and the rest have BudsLink, whose origin is not stated, and
+sources that read the maker's app. Those may be one origin, and no capture shows a payload.
 
 ## Open
 

@@ -315,10 +315,10 @@ fn hosts(hosts: &NothingHosts) -> String {
 
 /// "Off", or "On, level 3".
 fn bass(b: EnhancedBass) -> String {
-    if b.enabled {
-        format!("On, level {}", b.level)
-    } else {
-        "Off".to_owned()
+    match (b.enabled, b.level) {
+        (true, Some(level)) => format!("On, level {level}"),
+        (true, None) => "On, level not known on this model yet".to_owned(),
+        (false, _) => "Off".to_owned(),
     }
 }
 
@@ -348,6 +348,15 @@ mod tests {
             hosts(&list),
             "Desk\u{fffd}[2J (this computer), Phone, more not listed"
         );
+    }
+
+    // The sources disagree on every level of a CMF Buds 2a (docs/nothing-id-audit.md).
+    #[test]
+    fn a_bass_level_that_is_not_known_is_not_a_number() {
+        let read = |enabled, level| bass(EnhancedBass { enabled, level });
+        assert_eq!(read(true, None), "On, level not known on this model yet");
+        assert_eq!(read(false, None), "Off");
+        assert_eq!(read(true, Some(3)), "On, level 3");
     }
 
     #[test]
