@@ -46,7 +46,7 @@ use self::values::{
 };
 use self::write::Write;
 use super::SessionCommand;
-use super::reading::observe;
+use super::reading::{first_read_over, observe};
 use super::sony_v1::SessionEnd;
 use crate::xiaomi::{
     XiaomiReadings, batteries, fill_sony_fields, model_batteries, parts, settings_support,
@@ -189,6 +189,9 @@ impl Session {
         self.step(Phase::Challenged(challenge));
         self.send(Request::Challenge(challenge)).await?;
         loop {
+            if self.phase_due.is_none() && self.info.is_none() && self.read.is_none() {
+                first_read_over(&self.state);
+            }
             let due = [
                 self.phase_due,
                 self.info.as_ref().map(InfoAsked::next),
@@ -212,6 +215,7 @@ impl Session {
         let now = self.clock.now();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.xiaomi.is_none() {
                 xiaomi_unreadable(s, &ReadError::NotReadYet);
@@ -710,6 +714,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {

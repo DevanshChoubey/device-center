@@ -74,6 +74,7 @@ use self::values::{
     apply_sound_modes, apply_state, apply_undecodable, modes_off, visit,
 };
 use self::write::PendingWrite;
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -271,6 +272,7 @@ impl Session {
         let delay = Duration::from_millis(self.model.timing.connect_delay_ms);
         self.wait(delay).await?;
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -282,6 +284,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             if s.soundcore.is_none() {
                 soundcore_unreadable(s, model, &ReadError::NotReadYet);
@@ -773,6 +776,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             s.make_stale(now);

@@ -28,7 +28,7 @@ use crate::view::headphones::{
 use crate::view::kit::sentence;
 use crate::view::labels::{Face, ModeBlock, ModeButton, ModeStatus, earlier_status, mode_label};
 use crate::view::loading::battery_loading;
-use crate::view::skeleton::link_in_flight;
+use crate::view::skeleton::device_in_flight;
 use crate::view::time::{Now, clock_time};
 use crate::writes::Writes;
 
@@ -983,7 +983,7 @@ pub fn page(
         },
         None => fresh_line(&link, now, false),
     };
-    let loading = st == GalaxyStatus::Connecting && link_in_flight(&s.link, now);
+    let loading = st == GalaxyStatus::Connecting && device_in_flight(s, now);
     let hero = HeroView {
         fresh,
         batteries: hero_batteries(s, st),

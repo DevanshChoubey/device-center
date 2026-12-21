@@ -94,3 +94,19 @@ fn a_mode_never_reported_is_not_confirmed_and_can_be_tried_again() {
     );
     assert!(rig.has("Try again"));
 }
+
+// Rule A1: the session waits 8 s for silent earbuds (3 s for the handshake, 5 s for the reports),
+// and until then "did not answer" is not true.
+#[test]
+fn did_not_answer_shows_only_once_the_session_stops_waiting() {
+    let mut rig = Rig::new(
+        "airpods_pro_2_silent_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.show(Screen::Device);
+    rig.advance_ms(6500);
+    assert!(rig.rects_containing("did not answer").is_empty());
+    rig.advance_ms(3000);
+    assert!(!rig.rects_containing("did not answer").is_empty());
+}
