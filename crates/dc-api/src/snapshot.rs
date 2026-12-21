@@ -130,7 +130,9 @@ pub struct DeviceSnapshot {
     /// The maker, if the model is recognised.
     pub brand: Option<Brand>,
     /// The listening modes the model has, in the model's order. Empty when the model is not
-    /// recognised or its listening control is not ported. The mode last read is
+    /// recognised or its listening control is not ported. On Sony protocol v2 the device's own
+    /// function list decides, so it is empty until that list was read, and stays empty for a type
+    /// this app reads and does not write (`crate::sony::refuses_listening`). The mode last read is
     /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
     #[serde(deserialize_with = "listening_modes")]
     pub listening_modes: &'static [ListeningMode],
@@ -381,6 +383,12 @@ fn parts<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [Part], D::Error> {
     PARTS
         .keep(Deserialize::deserialize(d)?)
         .ok_or_else(|| D::Error::custom("too many different lists of parts"))
+}
+
+/// One kept copy of `modes`, for a list a session learned from the device; empty when too many
+/// different lists were asked for, so nothing is offered rather than a wrong list.
+pub(crate) fn keep_modes(modes: Vec<ListeningMode>) -> &'static [ListeningMode] {
+    MODES.keep(modes.into_boxed_slice()).unwrap_or(&[])
 }
 
 /// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
