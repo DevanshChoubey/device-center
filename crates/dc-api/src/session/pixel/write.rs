@@ -486,7 +486,8 @@ impl Session {
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
-            | Setting::Edifier(_) => {
+            | Setting::Edifier(_)
+            | Setting::Vivo(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: self.model.name,

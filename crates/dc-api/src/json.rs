@@ -27,6 +27,10 @@ use crate::soundcore::{
     Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings, TransparencyMode, TransportMode,
     VolumeLimit,
 };
+use crate::vivo::{
+    EqPreset as VivoEqPreset, NoiseLevel as VivoLevel, NoiseMode as VivoNoise, Place,
+    TransparencyKind, VivoReadings,
+};
 use crate::xiaomi::{
     EqPreset as XiaomiEqPreset, Gesture as XiaomiGesture, GestureAction as XiaomiAction,
     GestureKind as XiaomiGestureKind, NoiseControl as XiaomiNoise, XiaomiReadings,
@@ -131,6 +135,7 @@ words! {
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
         CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
         Edifier: "edifier", Oppo: "oppo", Dizo: "dizo",
+        Vivo: "vivo", Iqoo: "iqoo",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -186,6 +191,19 @@ words! {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
     };
     AntiWind { Off: "off", Max: "max", Auto: "auto" };
+    VivoNoise {
+        NoiseCancelling: "noise-cancelling", Off: "off", Transparency: "transparency",
+    };
+    VivoLevel {
+        Adaptive: "adaptive", Mild: "mild", Standard: "standard", Deep: "deep", Plane: "plane",
+        Metro: "metro", Bus: "bus",
+    } Unknown;
+    TransparencyKind { Standard: "standard", Voice: "voice" } Unknown;
+    VivoEqPreset {
+        Standard: "standard", Vocal: "vocal", Bass: "bass", Treble: "treble",
+        Audiobook: "audiobook", MasterHiFi: "master-hi-fi",
+    } Unknown;
+    Place { Worn: "worn", InCase: "in-case", Out: "out" };
     EdifierNoiseMode {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
     };
@@ -545,6 +563,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
         r.setting("noise_control", &e.noise_control);
+    } else if let Some(v) = &s.vivo {
+        vivo(&mut r, v);
     } else {
         sony(&mut r, s);
     }
@@ -705,6 +725,22 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
         "equalizer",
         reading(&h.equalizer, |w| written(w, |v| json!(v))),
     );
+}
+
+fn vivo(r: &mut Readings, v: &VivoReadings) {
+    r.setting("noise_control", &v.noise_control);
+    r.setting("noise_cancelling_level", &v.noise_level);
+    r.setting("transparency", &v.transparency);
+    r.setting("equalizer", &v.equalizer);
+    r.setting("game_mode", &v.game_mode);
+    r.setting("wear_detection", &v.wear_detection);
+    r.value("wear", &v.places);
+}
+
+impl Json for crate::vivo::Places {
+    fn json(&self) -> Value {
+        json!({ "left": self.left.json(), "right": self.right.json() })
+    }
 }
 
 fn airpods(r: &mut Readings, a: &AirpodsReadings) {

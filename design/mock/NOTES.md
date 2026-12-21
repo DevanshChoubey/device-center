@@ -856,3 +856,10 @@ drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, 
 | Model not read yet | the row "Model"; "The settings depend on the model, which the device names after it connects."; "Nothing is read or changed on a model Device Center does not know." |
 
 The list of phones and computers uses the words of the approved Connection page. No control for "sound mode": dc-api does not read it.
+
+## vivo settings (2026-12-21, approved by the coordinator, under the owner's delegation; gap G145)
+
+`brands/vivo.js`, drawn with the page kit, no new component. Three demo devices: a TWS 4 with every setting, a TWS Air3 Pro with noise
+control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelling level is off unless noise cancelling is on, and
+"Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
+mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.

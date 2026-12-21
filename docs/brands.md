@@ -48,6 +48,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | All 8 models and the Momentum Sport: battery. Six have settings, in the app and `dcx` (Momentum 4, Momentum 5, HDB 630, Accentum, Accentum Plus, Momentum True Wireless 4); what each reads and changes is under "Models" in [sennheiser-id-audit.md](sennheiser-id-audit.md). Not tested on hardware |
 | Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
+| vivo and iQOO | Supported (Untested) | public projects, facts only ([vivo-id-audit.md](vivo-id-audit.md)); not in BudsLink | RFCOMM (vendor service UUID) | M6 (rest) | 43 models. **Settings in the app and `dcx`** (5, each tried on real earbuds by a public project): vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi. The other 38, every iQOO model among them, are named and not read: no project tried one. Not tested by us on hardware |
 | Jabra | Research needed | None known | Not known | Later | None |
 | JBL and Harman | Research needed | None known | Not known | Later | None |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
@@ -233,6 +234,14 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 <summary>Cambridge Audio (<code>cambridgeBuds/</code>, 1)</summary>
 
 - Melomania A100
+
+</details>
+
+<details>
+<summary>vivo and iQOO (not in BudsLink, 43)</summary>
+
+- Settings: vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi
+- Named only: the 38 other models of `crates/dc-protocol/src/vivo/models.rs`
 
 </details>
 

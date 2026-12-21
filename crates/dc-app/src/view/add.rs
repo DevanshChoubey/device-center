@@ -139,6 +139,8 @@ impl Target {
                 {
                     ArtKind::Headphones
                 }
+                // vivo's and iQOO's headbands are the two models called "Headphones".
+                Brand::Vivo | Brand::Iqoo if h.model.ends_with("Headphones") => ArtKind::Headphones,
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -152,7 +154,9 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ArtKind::Earbuds,
+                | Brand::Dizo
+                | Brand::Vivo
+                | Brand::Iqoo => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -182,7 +186,9 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ToneKind::Neutral,
+                | Brand::Dizo
+                | Brand::Vivo
+                | Brand::Iqoo => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }
