@@ -282,6 +282,7 @@ impl DeviceSnapshot {
         if let Some(g) = self.gfps.as_mut() {
             stale_write(&mut g.noise_control, since, end_writes);
             stale(&mut g.noise_modes, since);
+            stale(&mut g.noise_modes_now, since);
             stale(&mut g.model_id, since);
         }
         if let Some(o) = self.oppo.as_mut() {
@@ -843,6 +844,7 @@ mod tests {
             value: vec![crate::AncState::Off],
             freshness: live,
         };
+        g.noise_modes_now = g.noise_modes.clone();
         g.model_id = Reading::Value {
             value: 7,
             freshness: live,
@@ -853,6 +855,9 @@ mod tests {
         let stale = Freshness::Stale { since: t(9) };
         assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
         assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(
+            matches!(g.noise_modes_now, Reading::Value { freshness, .. } if freshness == stale)
+        );
         assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
     }
 

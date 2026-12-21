@@ -69,6 +69,10 @@ pub(super) fn apply_anc(g: &mut GfpsReadings, status: AncStatus, freshness: Fres
         value: status.ui_toggles.listed(),
         freshness,
     };
+    g.noise_modes_now = Reading::Value {
+        value: status.settable_now(),
+        freshness,
+    };
 }
 
 /// A late reply while a write is pending: the noise control reading keeps showing the write as
@@ -150,6 +154,7 @@ pub(super) fn not_read_yet(s: &mut DeviceSnapshot) {
     if let Some(g) = s.gfps.as_mut() {
         fix(&mut g.noise_control);
         fix(&mut g.noise_modes);
+        fix(&mut g.noise_modes_now);
         fix(&mut g.model_id);
     }
 }
@@ -167,5 +172,6 @@ pub(super) fn no_reply(s: &mut DeviceSnapshot) {
     if let Some(g) = s.gfps.as_mut() {
         fix(&mut g.noise_control);
         fix(&mut g.noise_modes);
+        fix(&mut g.noise_modes_now);
     }
 }
