@@ -896,3 +896,13 @@ async fn busy_reset_keeps_unsupported_and_other_errors() {
 }
 
 mod protocol;
+
+// The protocol info is asked for three times, 5 s each: the readings are awaited until the last.
+#[tokio::test(start_paused = true)]
+async fn the_readings_are_awaited_until_the_last_attempt_ends() {
+    let h = start(NO_REPLY, xm4(), None).await;
+    h.at(14_000).await;
+    assert!(h.state.borrow().awaiting_first_read);
+    h.at(15_100).await;
+    assert!(!h.state.borrow().awaiting_first_read);
+}

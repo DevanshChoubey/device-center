@@ -29,7 +29,7 @@ use super::write::Expected;
 use crate::DeviceSnapshot;
 use crate::pixel::{PixelEqPreset, PixelReadings, preset_of};
 use crate::pixel_snapshot::{Visit, visit_pixel};
-use crate::session::reading::{time_out, update};
+use crate::session::reading::{asked_again, time_out, update};
 
 /// Why a reading has no value, when it is not one of the link's own errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -396,6 +396,7 @@ impl Visit for NewLink {
             Reading::Error(error) => match error {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
+                | ReadError::HeldBySystem
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply
@@ -407,6 +408,15 @@ impl Visit for NewLink {
         if earlier {
             *reading = Reading::Error(ReadError::NotReadYet);
         }
+    }
+}
+
+/// The buds are asked again after they did not reply: those readings are awaited once more.
+pub(super) struct AskedAgain;
+
+impl Visit for AskedAgain {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        asked_again(reading);
     }
 }
 
@@ -432,6 +442,7 @@ fn unanswered<T>(reading: &Reading<T>) -> bool {
         Reading::Error(error) => match error {
             ReadError::NotConnected
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
             | ReadError::NotReadYet
             | ReadError::LinkDropped
             | ReadError::NoReply => true,

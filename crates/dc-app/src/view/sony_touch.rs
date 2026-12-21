@@ -46,6 +46,9 @@ pub const OFF_NOTE: &str = "Changes are off while not connected.";
 pub const NOT_CONNECTED: &str = "Not connected";
 /// `stouch-busy`.
 pub const BUSY: &str = "Another app is using the device's control channel.";
+/// The computer's own Bluetooth service holds the channel (`ReadError::HeldBySystem`).
+pub const HELD: &str =
+    "The computer's own Bluetooth service is using the device's control channel.";
 /// `stouch-limited` (`ST_LIMITED`), and any other reason this app does not read the setting on
 /// this model or link.
 pub const NOT_ON_MODEL: &str = "Device Center does not read touch controls on this model.";
@@ -309,6 +312,7 @@ fn no_value<T>(s: &DeviceSnapshot, r: &Reading<T>, now: &Now) -> Option<NoValue>
                 format!("{name} did not answer.")
             }
             ReadError::ControlChannelBusy => BUSY.to_owned(),
+            ReadError::HeldBySystem => HELD.to_owned(),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 format!("{name} sent a value Device Center could not read.")
             }

@@ -7,6 +7,8 @@
 mod words;
 
 #[cfg(test)]
+mod mode_tests;
+#[cfg(test)]
 mod tests;
 
 use dc_api::soundcore::{
@@ -17,9 +19,9 @@ use dc_api::soundcore::{
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
 
-use self::words::sentence;
 use crate::view::kit::{
     CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Kit, Page, Range, Segment, has, on_off,
+    sentence,
 };
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -247,6 +249,7 @@ impl<'a, 'b> Rows<'a, 'b> {
         if let Some(sub) = sub {
             row.sub(sub);
         }
+        row.locked(self.offer.off_in_this_mode(to(asked)));
     }
 
     fn switch(
@@ -261,7 +264,9 @@ impl<'a, 'b> Rows<'a, 'b> {
         if let Some(reason) = self.offer.refusal(to(true)) {
             self.shown_only(title, reading, |on| on_off(*on), &reason);
         } else {
-            self.kit.switch(title, reading, |on| setting(to(on)));
+            self.kit
+                .switch(title, reading, |on| setting(to(on)))
+                .locked(self.offer.off_in_this_mode(to(true)));
         }
     }
 

@@ -122,6 +122,25 @@ fn a_touch_control_takes_what_its_press_does() {
     assert!(!double.contains(&GestureAction::GamingMode));
 }
 
+// derived-upstream: OpenSCQ30 a3959/structures/sound_modes.rs:21-43, b9d2bab. The mode is the snapshot's own: the
+// recorded state (a3959_01.65.txt) is in Normal, and nothing is said of a mode that is not read.
+#[test]
+fn the_reported_mode_decides_which_options_are_off() {
+    const P30I: &str =
+        include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.65.txt");
+    let level = SoundcoreSetting::ManualLevel(3);
+    let normal = read("P30i / R50i NC", &body(P30I));
+    assert!(normal.off_in_this_mode(level).is_some());
+    assert_eq!(normal.off_in_this_mode(MODE), None);
+    // the setting is still one the model takes
+    assert_eq!(normal.refusal(level), None);
+    let mut cancelling = body(P30I);
+    (cancelling[64], cancelling[67]) = (0, 0);
+    let cancelling = read("P30i / R50i NC", &cancelling);
+    assert_eq!(cancelling.off_in_this_mode(level), None);
+    assert_eq!(unread("P30i / R50i NC").off_in_this_mode(level), None);
+}
+
 // Another brand's device, and a Soundcore one the table does not have, are offered nothing.
 #[test]
 fn only_a_soundcore_model_of_the_table_has_an_offer() {

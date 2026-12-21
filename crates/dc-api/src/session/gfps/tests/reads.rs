@@ -383,3 +383,24 @@ async fn only_a_device_with_noise_control_has_settings() {
         h.close().await;
     }
 }
+
+// The GET follows the battery, so its 5 s end later than the link's first 5 s; after a battery
+// that came too late the noise control is awaited again.
+#[tokio::test(start_paused = true)]
+async fn the_noise_control_is_awaited_for_5_s_after_a_late_battery() {
+    let battery = frame_hex(0x03, 0x03, &[0xd2]);
+    let text = format!("# provenance: derived-upstream\n6000 in {battery}\n6001 out {OUT_GET}\n");
+    let h = start(&text, None).await;
+    let noise = |s: &DeviceSnapshot| s.gfps.as_ref().unwrap().noise_control.clone();
+    for (at, awaited, reading) in [
+        (4_900, true, ReadError::NotReadYet),
+        (5_500, false, ReadError::NoReply),
+        (10_500, true, ReadError::NotReadYet),
+        (11_500, false, ReadError::NoReply),
+    ] {
+        h.at(at).await;
+        let s = h.state.borrow().clone();
+        assert_eq!(s.awaiting_first_read, awaited, "at {at}");
+        assert_eq!(noise(&s), error(reading), "at {at}");
+    }
+}
