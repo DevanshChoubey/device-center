@@ -300,9 +300,16 @@ values! {
         AutoPowerOff::After(time) => json!({ "after": time.json() }),
     };
     PairedHost: |v| json!({ "name": v.name, "connected": v.connected, "playing": v.playing });
-    crate::CycleSet: |v| json!({
-        "off": v.off, "ambient": v.ambient, "noise_cancelling": v.anc,
-    });
+    // Most models' cycles cannot hold adaptive, so the key is there only when it is in the cycle.
+    crate::CycleSet: |v| {
+        let mut set = json!({
+            "off": v.off, "ambient": v.ambient, "noise_cancelling": v.anc,
+        });
+        if v.adaptive {
+            set["adaptive"] = json!(true);
+        }
+        set
+    };
     NoiseCycle: |v| json!({ "left": v.left.json(), "right": v.right.json() });
     crate::oppo::CustomPreset: |v| json!({
         "id": v.id, "name": v.name, "selected": v.selected, "min": v.min, "max": v.max,

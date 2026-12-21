@@ -421,16 +421,17 @@ fn legacy_touch_bytes_come_in_two_lengths() {
 }
 
 // BudsLink reads the cycle byte in the new order when the model has adaptive noise control and
-// PairFree when the model is a Buds3 or newer: the models where both read the old order are the
-// only ones read.
+// PairFree when the model is a Buds3 or newer: the models where both read the old order are read
+// so. The newer order is read where a recording or every source has it: the Buds3 Pro, Buds4 and
+// Buds4 Pro (`new_cycle_order_settled`; not read at all until 2026-12-21).
 #[test]
-fn noise_cycle_is_read_only_where_both_sources_give_the_old_order() {
+fn noise_cycle_is_read_only_where_its_order_is_settled() {
     for m in GALAXY_MODELS
         .iter()
         .filter(|m| m.caps.noise_control && !m.caps.legacy_header)
     {
         let mut p = zeros(20, 64);
-        p[21] = 0x25; // right: off, anc; left: ambient
+        p[21] = 0x25; // old order: right off, anc; left ambient. New: right ambient, off; left adaptive
         let got = extended(m, &p).noise_cycle;
         let reads = matches!(
             m.id,
@@ -446,12 +447,39 @@ fn noise_cycle_is_read_only_where_both_sources_give_the_old_order() {
                     left: CycleSet {
                         off: false,
                         ambient: true,
-                        anc: false
+                        anc: false,
+                        adaptive: false,
                     },
                     right: CycleSet {
                         off: true,
                         ambient: false,
-                        anc: true
+                        anc: true,
+                        adaptive: false,
+                    },
+                }),
+                "{}",
+                m.name
+            );
+        } else if matches!(
+            m.id,
+            GalaxyModelId::Buds3Pro | GalaxyModelId::Buds4 | GalaxyModelId::Buds4Pro
+        ) {
+            // provenance: derived-upstream: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:468-479
+            // (9896f5e), BudsLink galaxyBudsSocket.js:385-393 (a7fce99).
+            assert_eq!(
+                got,
+                Present(NoiseCycle {
+                    left: CycleSet {
+                        off: false,
+                        ambient: false,
+                        anc: false,
+                        adaptive: true,
+                    },
+                    right: CycleSet {
+                        off: true,
+                        ambient: true,
+                        anc: false,
+                        adaptive: false,
                     },
                 }),
                 "{}",

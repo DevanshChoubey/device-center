@@ -66,6 +66,35 @@ fn a_mode_the_sources_disagree_on_is_not_offered() {
     );
 }
 
+// provenance: derived-upstream: GalaxyBudsClient Buds4DeviceSpec.cs:19 and Buds4ProDeviceSpec.cs:19
+// (`NoiseControlAdaptive`), 9896f5e; BudsLink GalaxyBuds4.js:9 and GalaxyBuds4Pro.js:9
+// (`adaptiveNoiseControl`), a7fce99. Only BudsLink lists it for the Buds3 Pro and Buds3 FE.
+#[test]
+fn adaptive_is_offered_on_the_buds4_family_only() {
+    for model in &GALAXY_MODELS {
+        let takes = matches!(model.name, "Galaxy Buds4" | "Galaxy Buds4 Pro");
+        assert_eq!(
+            modes(model.name).contains(&NoiseControl::Adaptive),
+            takes,
+            "{}",
+            model.name
+        );
+        // A cycle with Adaptive is taken on the same models (send_gate.rs `writes_new_cycle`).
+        let side = CycleSet {
+            off: false,
+            ambient: false,
+            anc: true,
+            adaptive: true,
+        };
+        let cycle = GalaxySetting::NoiseCycle(NoiseCycle {
+            left: side,
+            right: side,
+        });
+        let answer = galaxy_can_set(&snapshot_of(Some(model.name)), &cycle);
+        assert_eq!(answer.is_ok(), takes, "{}", model.name);
+    }
+}
+
 #[test]
 fn every_mode_offered_is_one_the_protocol_frames_and_no_other_is() {
     for model in &GALAXY_MODELS {
@@ -119,6 +148,18 @@ fn a_disputed_setting_is_refused_as_not_supported_yet() {
             model: "Galaxy Buds3"
         })
     );
+}
+
+// provenance: derived-upstream: GalaxyBudsClient Buds4Pro/DeviceSpecTests.cs:12-18 (9896f5e), the Buds4
+// firmware has no handler for 0x95; its Buds4 Pro does not list the feature either (`:27`).
+#[test]
+fn double_tap_for_volume_is_not_offered_on_the_buds4_family() {
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
+        assert_eq!(
+            galaxy_can_set_feature(&snapshot_of(Some(model)), GalaxyFeature::OutsideDoubleTap),
+            Err(GalaxyRefusal::NotSupportedYet { model })
+        );
+    }
 }
 
 #[test]

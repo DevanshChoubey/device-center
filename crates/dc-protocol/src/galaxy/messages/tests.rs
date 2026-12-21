@@ -68,11 +68,13 @@ fn pro_extended_status_decodes() {
             off: true,
             ambient: false,
             anc: true,
+            adaptive: false,
         },
         right: CycleSet {
             off: false,
             ambient: true,
             anc: true,
+            adaptive: false,
         },
     };
     assert_eq!(s.noise_cycle, Field::Present(cycle));
@@ -367,6 +369,7 @@ fn encodes_settings() {
         off: a,
         ambient: m,
         anc: c,
+        adaptive: false,
     };
     let cases: Vec<(Request, &str)> = vec![
         (Request::SetAmbientLevel(3), "fd 04 00 84 03 3f e7 dd"),
@@ -485,6 +488,7 @@ fn ranges_are_checked() {
         off: false,
         ambient: false,
         anc: false,
+        adaptive: false,
     };
     let one = CycleSet { off: true, ..none };
     for cycle in [
@@ -571,13 +575,17 @@ fn features_the_model_lacks_are_refused() {
 }
 
 // derived-upstream: galaxyBudsSocket.js setNcCycleLegacy :794-813 vs setNcCycle :815-843 (the
-// newer encoding is not ported), c7d169b; `noiseTouchAndHoldNewVersion` per deviceConfigs.
+// newer encoding), c7d169b; `noiseTouchAndHoldNewVersion` per deviceConfigs. The Buds4 Pro was
+// refused here until 2026-12-21; the newer encoding is now settled for it (`send_gate.rs`
+// `writes_new_cycle`: GalaxyBudsClient 9896f5e, PairFree 0ebba78 from Samsung's plugin), so it sends
+// that one, never the legacy six bytes.
 #[test]
 fn newer_touch_and_hold_models_do_not_get_the_legacy_cycle() {
     let cycle = CycleSet {
         off: true,
         ambient: true,
         anc: true,
+        adaptive: false,
     };
     let req = Request::SetNoiseCycle(NoiseCycle {
         left: cycle,
@@ -589,6 +597,11 @@ fn newer_touch_and_hold_models_do_not_get_the_legacy_cycle() {
         .collect();
     assert_ne!(newer.len(), 0);
     for m in newer {
+        if m.id == GalaxyModelId::Buds4Pro {
+            // ambient 1, off 4, noise cancelling 8, the same on both sides.
+            assert_eq!(req.frame(m).unwrap().payload, [13, 13], "{}", m.name);
+            continue;
+        }
         assert!(
             matches!(req.frame(m), Err(MessageError::NotPorted { .. })),
             "{}",
@@ -616,11 +629,13 @@ fn no_ring_request_exists() {
                 off: true,
                 ambient: false,
                 anc: false,
+                adaptive: false,
             },
             right: CycleSet {
                 off: true,
                 ambient: false,
                 anc: false,
+                adaptive: false,
             },
         }),
         Request::AllData,
@@ -793,11 +808,12 @@ fn touch_values() -> Vec<Request> {
 }
 
 fn noise_cycle_values() -> Vec<Request> {
-    let sets: Vec<CycleSet> = (0..8u8)
+    let sets: Vec<CycleSet> = (0..16u8)
         .map(|n| CycleSet {
             off: n & 1 != 0,
             ambient: n & 2 != 0,
             anc: n & 4 != 0,
+            adaptive: n & 8 != 0,
         })
         .collect();
     let mut all = Vec::new();

@@ -18,7 +18,7 @@ use dc_core::{LinkState, ReadError, Reading, Timestamp, WriteState};
 use super::noise::stale_of;
 use super::{
     CYCLE_REFUSED, Cell, CycleMode, Field, Side, WriteLine, can_change_field, cell, cycle_toggle,
-    field_of, out_of_range, unrecognised, write_line,
+    field_of, out_of_range, unrecognised, value_label, write_line,
 };
 use crate::writes::Writes;
 
@@ -520,11 +520,28 @@ fn chips_of(side: Side, shown: CycleSet, asked: Option<CycleSet>, enabled: bool)
     ]
 }
 
+/// The row of a cycle with Adaptive in it, which the chips cannot draw: the modes by name.
+fn adaptive_cycle(shown: NoiseCycle, stale: bool) -> CycleBody {
+    let modes = value_label(&GalaxySetting::NoiseCycle(shown));
+    let read = if stale {
+        "Last read: "
+    } else {
+        "The cycle is "
+    };
+    CycleBody::Missing(format!(
+        "{read}{modes}. Device Center shows it but does not offer it yet."
+    ))
+}
+
 fn cycle_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> CycleGroup {
     let r = &g.noise_cycle;
     let enabled = can_change_field(s, Field::Cycle, r, writes);
     let asked = pending_request(r);
+    let adaptive = |c: &NoiseCycle| c.left.adaptive || c.right.adaptive;
     let (body, changeable) = match split(cell(r)) {
+        Ok(shown) if adaptive(&shown) || asked.is_some_and(adaptive) => {
+            (adaptive_cycle(shown, stale_of(r).is_some()), None)
+        }
         Ok(shown) => (
             CycleBody::Chips {
                 left: chips_of(Side::Left, shown.left, asked.map(|a| a.left), enabled),

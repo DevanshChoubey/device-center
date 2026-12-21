@@ -2920,3 +2920,73 @@ fn edifier_status_and_noise_control_report() {
         assert!(text.contains(says), "{text}");
     }
 }
+
+// provenance: derived-upstream: GalaxyBudsClient (9896f5e), Buds4Pro_rev4.bin, the frame recorded from
+// a Buds4 Pro: left 70, right 89, noise cancelling, cycle left noise cancelling and ambient, right noise
+// cancelling and adaptive (Buds4Pro/ExtendedStatusUpdateTests.cs:160-191).
+const GALAXY_BUDS4_PRO_STATUS: &str = "fd 41 10 61 04 0d 46 59 01 01 11 00 00 00 ff 22 01 00 67 01 67 01 07 00 04 9a 00 02 04 10 00 00 00 00 11 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 00 00 ff 01 01 00 00 00 0c 00 01 38 25 dd";
+
+fn buds4_pro_init() -> String {
+    format!(
+        "# provenance: derived-doc\n# model: Galaxy Buds4 Pro\n\
+         # address: 02:00:00:00:00:02\n# name: Pocket Four\n\
+         0 out {GALAXY_OUT_STATUS}\n40 in {GALAXY_BUDS4_PRO_STATUS}\n\
+         41 out {GALAXY_OUT_MANAGER_INFO}\n"
+    )
+}
+
+#[test]
+fn a_buds4_pro_shows_and_takes_adaptive() {
+    let env = Env::new();
+    let fixture = env.fixture("four.txt", &buds4_pro_init());
+    let out = env.run(&["--replay", path(&fixture), "status", "Pocket Four"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let text = stdout(&out);
+    let cycle = galaxy_line(&text, "Noise control cycle");
+    assert!(
+        cycle.starts_with(
+            "Left Ambient Sound, Noise Cancelling; right Noise Cancelling, Adaptive  read "
+        ),
+        "{cycle}"
+    );
+
+    // 0x78 with mode 3 (BudsLink galaxyBudsConfig.js:127-132, a7fce99), and its acknowledgement
+    let tail = format!(
+        "1000 out fd 04 00 78 03 93 b1 dd\n1000 out {GALAXY_OUT_STATUS}\n\
+         1100 in fd 05 00 42 78 03 5e c2 dd\n"
+    );
+    let fixture = env.fixture("four-set.txt", &format!("{}{tail}", buds4_pro_init()));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Four",
+        "noise-control",
+        "adaptive",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn set_adaptive_on_a_buds_pro_is_refused_and_sends_nothing() {
+    let env = Env::new();
+    // the stream holds no SET frame: a refusal sends nothing
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "noise-control",
+        "adaptive",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("daptive noise control is not available on Galaxy Buds Pro"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}

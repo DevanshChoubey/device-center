@@ -162,13 +162,89 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 - noise cancelling level: Buds FE, Buds Core, Buds3 Pro, Buds3 FE, Buds4 Pro (BudsLink 0 to 4 or
   none, PairFree two levels or none);
 - voice detection: Buds3 FE; one-earbud control: Buds2, Buds3; sidetone: Buds3; double tap for
-  volume: Buds FE, Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro;
+  volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro;
 - touch and hold options: Buds3, Buds3 FE, Buds4, Buds4 Pro (four bytes or other codes); the
   option codes themselves are checked on every model (0 to 6 on the Buds, 1 to 6 elsewhere);
-- noise cycle (0x79): Buds3 and Buds4 (newer layout); Buds2, Buds2 Pro and Buds Core accept only
+- noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds2, Buds2 Pro and Buds Core accept only
   a cycle whose off and noise-cancelling bits agree on each side, because BudsLink writes
   `[off, ambient, anc]` and PairFree `[anc, ambient, off]`;
 - mode byte (0x78): ambient on the Buds3, adaptive on the Buds3, Buds3 Pro and Buds3 FE.
 
 The Buds Pro is unchanged except for the option-code check. It has the same noise cycle byte
 order doubt; that is not changed here.
+
+## Adaptive and the noise cycle (added 2026-12-21)
+
+Read again in BudsLink a7fce99, GalaxyBudsClient 9896f5e and PairFree 0ebba78. None was run, and
+nothing here was tried on hardware by us.
+
+Independence: PairFree's older Galaxy data comes from GalaxyBudsClient, so the two count as one there.
+For the Buds4 family PairFree read Samsung's own plugin (`docs/samsung/PROTOCOL.md` section 12), and its
+Buds3 Pro reports are owners' recordings; both are independent of GalaxyBudsClient, whose Buds4 data
+comes from Samsung's app and firmware and from a recorded frame. BudsLink names no source.
+
+### Adaptive, mode 3 of 0x78 (`NOISE_CONTROLS`)
+
+All three give 3 as adaptive (BudsLink `galaxyBudsConfig.js:127-132`, GalaxyBudsClient
+`Constants.cs:368-378`, PairFree `messages.json:32`). A 3 the earbuds report is read on every model
+with the mode byte.
+
+| Model | BudsLink | GalaxyBudsClient | Settable here |
+|---|---|---|---|
+| Buds3 | no | no | no |
+| Buds3 Pro | yes (`GalaxyBuds3Pro.js:9`) | no (`Buds3ProDeviceSpec.cs`) | no |
+| Buds3 FE | yes (`GalaxyBuds3Fe.js:9`) | no (`Buds3FeDeviceSpec.cs`) | no |
+| Buds4 | yes (`GalaxyBuds4.js:9`) | yes (`Buds4DeviceSpec.cs:19`) | yes |
+| Buds4 Pro | yes (`GalaxyBuds4Pro.js:9`) | yes (`Buds4ProDeviceSpec.cs:19`) | yes |
+
+The Buds3 Pro is close: an owner's state (PairFree `data/samsung/reports/SM-R630_R630XXU0AZG2.txt`)
+has adaptive in the touch-and-hold cycle on both sides (byte 21 = 0xbb), so the earbuds know the
+mode. What is missing is the mode byte itself. A capture must show, on a Buds3 Pro with Adaptive
+chosen in Samsung's app, byte 12 of a 0x61 state = 3 or a 0x77 update with 3; best, Samsung's app
+sending `78 03` and the earbuds' `42 78 03`. The Buds3 FE needs the same. PairFree offers adaptive on no model.
+
+### The noise cycle: state byte 21 and 0x79
+
+Newer order, each side: 1 ambient, 2 adaptive, 4 off, 8 noise cancelling. In byte 21 the right
+earbud is the low four bits and the left the high four; 0x79 takes two bytes, left then right.
+
+| Model | Read | Written | Why |
+|---|---|---|---|
+| Buds4 Pro | newer | newer | All three agree on both (BudsLink `galaxyBudsSocket.js:385-393`, `:815-848`; GalaxyBudsClient `ExtendedStatusUpdateDecoder.cs:468-479`, `TouchAndHoldNoiseControlsEncoder.cs:16-22`; PairFree `PROTOCOL.md:302-303`, `SamsungSession.kt:565-576`). Recorded state: 0x9a (`Buds4Pro_rev4.bin`) |
+| Buds4 | newer | newer | GalaxyBudsClient and PairFree (Samsung's plugin) agree on both; BudsLink reads the newer order but would write the legacy form (its config lacks the flag). No recording |
+| Buds3 Pro | newer | refused | Two recorded states hold 0x99 and 0xbb, with bits the old order lacks. Writing: GalaxyBudsClient's encoder leaves the ambient bit out (`:35-45`: ambient and off is 4, noise cancelling and ambient 8), BudsLink's keeps it, PairFree waits for a report |
+| Buds3 FE | not read | refused | BudsLink and PairFree read the newer order, GalaxyBudsClient the old; no recording. Writing as the Buds3 Pro |
+| Buds3 | not read | refused | BudsLink and GalaxyBudsClient read the old order, PairFree the newer; no recording |
+
+A side with fewer than two modes is refused: GalaxyBudsClient says only cycles of two or more are
+valid (`Constants.cs:383-384`). The acknowledgement echoes the request
+(`TouchAndHoldNoiseControlsAckParameter.cs:18-22`).
+
+To settle the Buds3 family, a capture must hold a 0x61 state after the cycle was set in Samsung's app
+to ambient and off on the left and noise cancelling and ambient on the right (newer order: 0x59;
+old order: 0x36), and the 0x79 the app sent for it (expected `05 09`; `04 08` if GalaxyBudsClient's
+encoder is right).
+
+### Double tap for volume (0x95) on the Buds4
+
+Refused since 2026-12-21; it was sent before. BudsLink lists it (`GalaxyBuds4.js:18`), but
+GalaxyBudsClient dropped it: "R540XXU0AZK2 [...] has no SET_SIDE_DOUBLE_TAP handler"
+(`GalaxyBudsClient.Tests/Buds4Pro/DeviceSpecTests.cs:12-18`, and no `DoubleTapVolume` in
+`Buds4DeviceSpec.cs`). PairFree's row for the model (`devices.json:686`) is GalaxyBudsClient's older list
+(754b6fd), not a second source for it. The status byte is still read. To enable it, a capture of a
+Buds4 must show 0x95 sent, byte 32 of the next 0x61 state following it, and the volume changing on a
+double tap: an acknowledgement alone proves nothing, as this firmware acknowledges 0x82 and ignores it.
+
+### Buds Pro byte order of 0x79: still contested
+
+BudsLink still writes each side `[off, ambient, anc]` (`galaxyBudsSocket.js:794-813`), GalaxyBudsClient
+still `[anc, ambient, off]` (`TouchAndHoldNoiseControlsEncoder.cs:47-53`, read back the same way in
+`TouchAndHoldNoiseControlsAckParameter.cs:25-34`); PairFree's is GalaxyBudsClient's
+(`SamsungSession.kt:551`), so it is one source against one. The reading of byte 21 is not in doubt:
+both read bit 0 as off and bit 2 as noise cancelling. What the Buds Pro is sent is unchanged. The same
+holds for the Buds2, Buds2 Pro and Buds Core, where cycles the two orders write differently are refused.
+
+One capture settles it: the cycle set to ambient and off on both sides, which is `01 01 00 01 01 00`
+if off comes first and `00 01 01 00 01 01` if noise cancelling does. Either the 0x79 Samsung's app
+sends for it, or our own write followed by the 0x61 state: byte 21 is 0x33 if the order we sent was
+right and 0x66 (ambient and noise cancelling) if it was reversed.

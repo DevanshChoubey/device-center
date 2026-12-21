@@ -21,13 +21,13 @@
 
 mod rig;
 
-use dc_api::{DeviceSnapshot, WearState};
-use dc_app::view::galaxy::controls::{self, TouchBody};
+use dc_api::{CycleSet, DeviceSnapshot, NoiseControl, NoiseCycle, WearState};
+use dc_app::view::galaxy::controls::{self, CycleBody, TouchBody};
 use dc_app::view::galaxy::page::page;
-use dc_app::view::galaxy::{WriteLine, ambient, noise};
+use dc_app::view::galaxy::{CycleMode, Side, WriteLine, ambient, noise};
 use dc_app::view::time::Now;
 use dc_app::writes::Writes;
-use dc_core::{Battery, Freshness, Percent, Reading, Timestamp};
+use dc_core::{Battery, Freshness, Percent, Reading, Timestamp, WriteState};
 use rig::Rig;
 
 fn base() -> Rig {
@@ -265,4 +265,81 @@ fn a_level_above_the_slider_is_told_and_the_equalizer_note_names_the_model() {
         dc_app::view::galaxy::sound::eq_note(&device),
         "Galaxy Buds has presets only. There are no band sliders."
     );
+}
+
+fn live<T>(value: T) -> Reading<WriteState<T>> {
+    Reading::Value {
+        value: WriteState::Confirmed(value),
+        freshness: Freshness::Live {
+            received_at: Timestamp::from_millis(0),
+        },
+    }
+}
+
+// Adaptive has no control on any Galaxy page until a mock is approved (rule F6). The models that
+// take it are dc-api's answer (`galaxy_noise_modes`).
+#[test]
+fn adaptive_is_told_and_never_offered() {
+    let rig = base();
+    let writes = Writes::new();
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
+        let mut device = of_model(&rig, model);
+        assert_eq!(
+            mode_labels(&rig, &device),
+            ["Noise Cancelling", "Ambient Sound", "Off"],
+            "{model}"
+        );
+        // A cycle with no Adaptive in it: the chips show it and take no click.
+        let CycleBody::Chips { left, right } = controls::page(&device, &writes).cycle.body else {
+            panic!("{model}: chips");
+        };
+        assert!(left.iter().chain(&right).all(|c| !c.enabled), "{model}");
+
+        let g = device.galaxy.as_mut().expect("galaxy readings");
+        g.noise_control = live(NoiseControl::Adaptive);
+        let side = |ambient, adaptive| CycleSet {
+            off: false,
+            ambient,
+            anc: true,
+            adaptive,
+        };
+        g.noise_cycle = live(NoiseCycle {
+            left: side(true, false),
+            right: side(false, true),
+        });
+        let p = page(&device, &writes, &now_of(&rig), None).expect("a Galaxy page");
+        let mode = p.mode.expect("the Listening mode group");
+        assert!(mode.block.buttons.iter().all(|b| !b.on), "{model}");
+        // The chips have no place for Adaptive, so the row names the modes instead.
+        let cycle = controls::page(&device, &writes).cycle;
+        assert_eq!(
+            cycle.body,
+            CycleBody::Missing(
+                "The cycle is left Ambient Sound, Noise Cancelling; right Noise Cancelling, \
+                 Adaptive. Device Center shows it but does not offer it yet."
+                    .to_owned()
+            ),
+            "{model}"
+        );
+        assert_eq!(cycle.retry, None);
+        for side in [Side::Left, Side::Right] {
+            assert_eq!(cycle.toggle(side, CycleMode::Off), Ok(None), "{model}");
+        }
+    }
+}
+
+// The Buds4 firmware has no handler for the double tap message (send_gate.rs, derived-upstream:
+// GalaxyBudsClient 9896f5e): the Controls page shows what was read, with a switch that is off limits.
+#[test]
+fn double_tap_for_volume_has_no_control_on_the_buds4() {
+    let rig = base();
+    let row = |model| {
+        controls::page(&of_model(&rig, model), &Writes::new())
+            .panel
+            .into_iter()
+            .find(|r| r.title == controls::DTAP_TITLE)
+            .expect("the double tap row")
+    };
+    assert!(row("Galaxy Buds Pro").enabled);
+    assert!(!row("Galaxy Buds4").enabled);
 }

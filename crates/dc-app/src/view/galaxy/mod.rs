@@ -11,7 +11,7 @@
 
 use dc_api::{
     AmbientCustom, ApiError, ConversationTimeout, DeviceSnapshot, GalaxyEq, GalaxyFeature,
-    GalaxyReadings, GalaxySetting, NoiseControl, NoiseCycle, TouchAction, WearState,
+    GalaxyReadings, GalaxyRefusal, GalaxySetting, NoiseControl, NoiseCycle, TouchAction, WearState,
     galaxy_can_set, galaxy_can_set_feature,
 };
 use dc_core::{LinkState, ReadError, Reading, WriteState};
@@ -323,6 +323,9 @@ fn cycle_side_label(c: dc_api::CycleSet) -> String {
     }
     if c.anc {
         names.push("Noise Cancelling");
+    }
+    if c.adaptive {
+        names.push("Adaptive");
     }
     if names.is_empty() {
         "none".to_owned()
@@ -655,7 +658,7 @@ pub fn cycle_toggle(
         CycleMode::Anc => &mut set.anc,
     };
     *bit = !*bit;
-    if set.off || set.ambient || set.anc {
+    if set.off || set.ambient || set.anc || set.adaptive {
         Ok(next)
     } else {
         Err(CYCLE_REFUSED)
@@ -705,10 +708,22 @@ pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
         | Field::Sidetone
         | Field::Bal
         | Field::Touch
-        | Field::Cycle
         | Field::Custom => galaxy_can_set_feature(s, feature_of(f)),
+        // Where a cycle can hold Adaptive the page has no chip for it (that needs an approved
+        // mock), so the cycle is told and not changed here; `dcx set` changes it.
+        Field::Cycle => galaxy_can_set_feature(s, feature_of(f)).and_then(|()| {
+            match s.model.filter(|_| takes_adaptive(s)) {
+                Some(model) => Err(GalaxyRefusal::NotSupportedYet { model }),
+                None => Ok(()),
+            }
+        }),
     };
     answer.err().map(|refusal| refusal.reason())
+}
+
+/// Whether the device's model takes the Adaptive mode, which no Galaxy page has a control for.
+fn takes_adaptive(s: &DeviceSnapshot) -> bool {
+    dc_api::galaxy_noise_modes(s).contains(&NoiseControl::Adaptive)
 }
 
 /// [`can_change`] for the control of `f`: also the device's model takes a change of it

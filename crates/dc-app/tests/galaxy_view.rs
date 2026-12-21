@@ -180,6 +180,7 @@ fn every_setting_belongs_to_its_field() {
         off: true,
         ambient: false,
         anc: false,
+        adaptive: false,
     };
     let cases = [
         (GalaxySetting::NoiseControl(NoiseControl::Off), Field::Mode),
@@ -262,11 +263,13 @@ fn value_labels_match_gval() {
         off: false,
         ambient: true,
         anc: true,
+        adaptive: false,
     };
     let off = CycleSet {
         off: true,
         ambient: false,
         anc: false,
+        adaptive: false,
     };
     assert_eq!(
         value_label(&GalaxySetting::NoiseCycle(NoiseCycle {
@@ -325,11 +328,13 @@ fn cycle_toggle_refuses_an_empty_side() {
         off: false,
         ambient: false,
         anc: true,
+        adaptive: false,
     };
     let two = CycleSet {
         off: false,
         ambient: true,
         anc: true,
+        adaptive: false,
     };
     let shown = NoiseCycle {
         left: two,
@@ -348,7 +353,8 @@ fn cycle_toggle_refuses_an_empty_side() {
             left: CycleSet {
                 off: false,
                 ambient: false,
-                anc: true
+                anc: true,
+                adaptive: false,
             },
             right: one,
         }

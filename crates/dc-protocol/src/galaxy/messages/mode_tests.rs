@@ -362,12 +362,18 @@ fn one_earbud_sidetone_and_double_tap_per_model() {
     }
     expect(M::Buds3, Request::SetSidetone(true), NotPorted);
     expect(M::Buds, Request::SetSidetone(true), NotOnModel);
-    // Double tap for volume: the Buds FE and Buds4 Pro are disputed.
-    for id in [M::BudsPlus, M::Buds2, M::Buds3, M::Buds3Fe, M::Buds4] {
+    // Double tap for volume: the Buds FE and the Buds4 family are disputed.
+    // provenance: derived-upstream: the Buds4 was sent 0x95 here until 2026-12-21; GalaxyBudsClient
+    // no longer lists the feature for it, as its firmware has no handler for the id
+    // (Buds4Pro/DeviceSpecTests.cs:12-18, 9896f5e). BudsLink still does (GalaxyBuds4.js:18, a7fce99).
+    for id in [M::BudsPlus, M::Buds2, M::Buds3, M::Buds3Fe] {
         expect(id, Request::SetOutsideDoubleTap(true), Sent(0x95, &[1]));
     }
     expect(M::BudsFe, Request::SetOutsideDoubleTap(true), NotPorted);
-    expect(M::Buds4Pro, Request::SetOutsideDoubleTap(true), NotPorted);
+    for on in [false, true] {
+        expect(M::Buds4, Request::SetOutsideDoubleTap(on), NotPorted);
+        expect(M::Buds4Pro, Request::SetOutsideDoubleTap(on), NotPorted);
+    }
     expect(M::Buds, Request::SetOutsideDoubleTap(true), NotOnModel);
 }
 
@@ -446,7 +452,12 @@ fn touch_lock_per_model() {
 
 #[test]
 fn noise_cycle_per_model() {
-    let side = |off, ambient, anc| CycleSet { off, ambient, anc };
+    let side = |off, ambient, anc| CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    };
     let cycle = |left, right| Request::SetNoiseCycle(NoiseCycle { left, right });
     // Off and noise cancelling, and all three, read the same in both byte orders.
     let anc_off = side(true, false, true);
@@ -463,20 +474,64 @@ fn noise_cycle_per_model() {
         // An empty side is refused first.
         expect(id, cycle(side(false, false, false), anc_off), OutOfRange(0));
     }
-    // A newer layout than the one we encode.
-    for id in [
-        M::BudsFe,
-        M::Buds3,
-        M::Buds3Pro,
-        M::Buds3Fe,
-        M::Buds4,
-        M::Buds4Pro,
-    ] {
+    // The old layout has no byte for adaptive.
+    let adaptive_anc = CycleSet {
+        adaptive: true,
+        ..side(false, false, true)
+    };
+    for id in [M::BudsPro, M::Buds2, M::Buds2Pro, M::BudsCore] {
+        expect(id, cycle(anc_off, adaptive_anc), NotOnModel);
+    }
+    // A newer layout, or a disputed one.
+    for id in [M::BudsFe, M::Buds3, M::Buds3Pro, M::Buds3Fe] {
         expect(id, cycle(anc_off, anc_off), NotPorted);
+        expect(id, cycle(anc_off, adaptive_anc), NotPorted);
     }
     for id in [M::Buds, M::BudsPlus, M::BudsLive] {
         expect(id, cycle(anc_off, anc_off), NotOnModel);
     }
+}
+
+// provenance: derived-upstream: two bytes, left then right, each 1 ambient, 2 adaptive, 4 off, 8
+// noise cancelling: GalaxyBudsClient TouchAndHoldNoiseControlsEncoder.cs:16-22 and Constants.cs:380-411
+// (9896f5e), PairFree PROTOCOL.md:302-303 (0ebba78, from Samsung's plugin); [9, 12] is the case of
+// PairFree's SamsungBuds4Test.kt:131-134. Both models were refused here until 2026-12-21, when
+// BudsLink's legacy form for the Buds4 was the only write source read against PairFree.
+#[test]
+fn the_buds4_family_takes_the_newer_noise_cycle() {
+    let side = |off, ambient, anc, adaptive| CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive,
+    };
+    let cycle = |left, right| Request::SetNoiseCycle(NoiseCycle { left, right });
+    let anc_ambient = side(false, true, true, false);
+    let anc_off = side(true, false, true, false);
+    let anc_adaptive = side(false, false, true, true);
+    let ambient_off = side(true, true, false, false);
+    let all = side(true, true, true, true);
+    for id in [M::Buds4, M::Buds4Pro] {
+        expect(id, cycle(anc_ambient, anc_off), Sent(0x79, &[9, 12]));
+        expect(id, cycle(anc_ambient, anc_adaptive), Sent(0x79, &[9, 10]));
+        expect(id, cycle(ambient_off, all), Sent(0x79, &[5, 15]));
+        // Two modes or more a side (Constants.cs:383-384): one or none is refused.
+        let one = side(false, false, false, true);
+        expect(id, cycle(one, anc_off), OutOfRange(2));
+        let none = side(false, false, false, false);
+        expect(id, cycle(anc_off, none), OutOfRange(0));
+        // The acknowledgement echoes the request (TouchAndHoldNoiseControlsAckParameter.cs:18-22).
+        let sent = cycle(anc_ambient, anc_off);
+        assert!(sent.acknowledged_by(model(id), 0x79, &[9, 12]));
+        assert!(!sent.acknowledged_by(model(id), 0x79, &[12, 9]));
+    }
+    let frame = cycle(anc_ambient, anc_off)
+        .frame(model(M::Buds4Pro))
+        .unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 05 00 79 09 0c 8d 3d dd")
+    );
 }
 
 // The Buds Pro keeps every behaviour it had for the settings above (the check covers the other
@@ -497,11 +552,13 @@ fn the_buds_pro_still_encodes_what_it_did() {
                 off: false,
                 ambient: true,
                 anc: true,
+                adaptive: false,
             },
             right: CycleSet {
                 off: true,
                 ambient: true,
                 anc: false,
+                adaptive: false,
             },
         }),
         Sent(0x79, &[0, 1, 1, 1, 1, 0]),

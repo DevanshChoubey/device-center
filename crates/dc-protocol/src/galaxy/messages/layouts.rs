@@ -362,6 +362,53 @@ fn cycle_from_byte(b: u8) -> NoiseCycle {
     }
 }
 
+/// The newer order of the same byte: right in the low four bits, left in the high four, each a
+/// [`CycleSet::from_new_bits`].
+fn new_cycle_from_byte(b: u8) -> NoiseCycle {
+    NoiseCycle {
+        left: CycleSet::from_new_bits(b >> 4),
+        right: CycleSet::from_new_bits(b & 0x0F),
+    }
+}
+
+/// The noise cycle of byte 21, in the order that is settled for the model; else not read.
+fn noise_cycle(p: &[u8], model: &GalaxyModel) -> Field<NoiseCycle> {
+    if old_cycle_order_agreed(model) {
+        byte(p, 21).map(cycle_from_byte)
+    } else if new_cycle_order_settled(model.id) {
+        byte(p, 21).map(new_cycle_from_byte)
+    } else {
+        Field::NotInLayout
+    }
+}
+
+/// Whether byte 21 is in the newer order on this model, by a recording or by every source.
+///
+/// - Buds4 Pro: BudsLink, GalaxyBudsClient and PairFree agree, and GalaxyBudsClient's recorded
+///   state holds 0x9a (`Buds4Pro_rev4.bin`, 9896f5e).
+/// - Buds3 Pro: BudsLink and PairFree; two recorded states hold 0x99 and 0xbb (PairFree
+///   `data/samsung/reports/SM-R630_*.txt`, 0ebba78), whose bits 3 and 7 the old order does not have.
+///   GalaxyBudsClient still reads the old order for it (`ExtendedStatusUpdateDecoder.cs:468-493`).
+/// - Buds4: the same three as the Buds4 Pro, PairFree's from Samsung's plugin; no recording.
+///
+/// Not the Buds3 (BudsLink and GalaxyBudsClient read the old order, PairFree the new) nor the
+/// Buds3 FE (GalaxyBudsClient reads the old order, and there is no recording).
+fn new_cycle_order_settled(id: GalaxyModelId) -> bool {
+    match id {
+        GalaxyModelId::Buds3Pro | GalaxyModelId::Buds4 | GalaxyModelId::Buds4Pro => true,
+        GalaxyModelId::Buds
+        | GalaxyModelId::BudsPlus
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsPro
+        | GalaxyModelId::Buds2
+        | GalaxyModelId::Buds2Pro
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Fe
+        | GalaxyModelId::BudsCore => false,
+    }
+}
+
 /// Whether the touch-and-hold noise cycle byte (21) is in the order `CycleSet` holds (bit 0 off,
 /// 1 ambient, 2 anc; the left side four bits up), and both sources say so for this model.
 ///
@@ -369,10 +416,9 @@ fn cycle_from_byte(b: u8) -> NoiseCycle {
 /// modes, when the model has adaptive noise control; PairFree (`newCycleLayout`) when the model is
 /// a Buds3 or newer by GalaxyBudsClient's order (Buds3 is 9, the Core 8). They agree on the Pro,
 /// Buds2, Buds2 Pro and Buds Core (the old order) and on the Buds3 Pro, Buds3 FE, Buds4 and
-/// Buds4 Pro (the new order, which `CycleSet` cannot hold: it has no adaptive). They disagree on
-/// the Buds3. The Buds FE's BudsLink config says it has the new touch-and-hold
+/// Buds4 Pro (the new order, see [`new_cycle_order_settled`]). They disagree on the Buds3. The Buds FE's BudsLink config says it has the new touch-and-hold
 /// (`GalaxyBudsFe.js:27`, with the comment "Is new? Delete this line") although its read code
-/// takes the old order, so its own author doubts it. Those are not read.
+/// takes the old order, so its own author doubts it (still there in a7fce99). Those are not read.
 fn old_cycle_order_agreed(model: &GalaxyModel) -> bool {
     let caps = &model.caps;
     let budslink_old = !caps.adaptive_noise_control && !caps.noise_touch_and_hold_new_version;
@@ -415,10 +461,7 @@ fn modern(
         touch_lock: touch_lock(p, caps),
         touch: byte(p, 11).map(nibbles),
         noise_control: noise_control(p, caps, 12),
-        noise_cycle: has(
-            old_cycle_order_agreed(model),
-            byte(p, 21).map(cycle_from_byte),
-        ),
+        noise_cycle: noise_cycle(p, model),
         ambient_level: ambient_level(p, caps, 23),
         anc_level: has(
             caps.noise_reduction_adjustments,
