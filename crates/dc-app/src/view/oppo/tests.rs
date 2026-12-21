@@ -109,6 +109,7 @@ pub(super) fn trail() -> DeviceSnapshot {
         gestures: dc_api::oppo::OppoGestures::default(),
         // found by its name, as a snapshot saved before the product id was kept
         product_id: None,
+        find: dc_api::FindSound::Quiet,
     });
     s
 }
@@ -190,6 +191,7 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(model.product_id),
+        find: dc_api::FindSound::Quiet,
     });
     s
 }

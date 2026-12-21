@@ -135,18 +135,6 @@ pub(super) fn start<T: Clone + PartialEq>(
     }
 }
 
-/// The device reported `reported`, and the write keeps waiting.
-pub(super) fn keep_pending<T>(reading: &mut Reading<WriteState<T>>, reported: T, now: Freshness) {
-    if let Reading::Value {
-        value: WriteState::Pending { last_confirmed, .. },
-        freshness,
-    } = reading
-    {
-        *last_confirmed = reported;
-        *freshness = now;
-    }
-}
-
 pub(super) fn not_read_yet<T>(reading: &mut Reading<T>) {
     if matches!(reading, Reading::Error(_)) {
         *reading = Reading::Error(ReadError::NotReadYet);

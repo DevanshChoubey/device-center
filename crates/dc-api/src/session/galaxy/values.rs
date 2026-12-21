@@ -652,6 +652,8 @@ pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
         outside_double_tap,
         ambient_custom,
         low_latency,
+        // What this app sent, not a reading: `find` keeps it.
+        find: _,
     } = g;
     for part in wear {
         v.reading(&mut part.reading);

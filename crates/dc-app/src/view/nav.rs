@@ -128,6 +128,20 @@ pub struct Nav {
     pub badge: usize,
 }
 
+impl Nav {
+    /// The note of each device whose earbuds may ring after a stop that could not be sent
+    /// (`AppCore::find_note`), in place of what the snapshot alone says.
+    #[must_use]
+    pub fn with_find_notes(mut self, note: impl Fn(DeviceId) -> Option<&'static str>) -> Self {
+        for item in &mut self.connected {
+            if let (NavSub::Status { what, .. }, Some(note)) = (&mut item.sub, note(item.id)) {
+                note.clone_into(what);
+            }
+        }
+        self
+    }
+}
+
 /// The lowest known part: the one the ring and the status line report.
 fn lowest(parts: &[BatteryView]) -> Option<&BatteryView> {
     parts

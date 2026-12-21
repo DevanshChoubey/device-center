@@ -78,6 +78,8 @@ pub enum Step {
     Show(Screen),
     /// Click the widget with this label.
     Click(&'static str),
+    /// Click the first button with this name, where the page has it twice (a banner's and a row's).
+    ClickFirst(&'static str),
     /// Scroll the content by this many points.
     Scroll(f32),
 }
@@ -613,8 +615,9 @@ impl Rig {
                 Step::At(time) => rig.at(time),
                 Step::Show(screen) => rig.show(screen),
                 Step::Click(label) if with_ui_steps => rig.click(label),
+                Step::ClickFirst(label) if with_ui_steps => rig.click_first(label),
                 Step::Scroll(points) if with_ui_steps => rig.scroll(points),
-                Step::Click(_) | Step::Scroll(_) => break,
+                Step::Click(_) | Step::ClickFirst(_) | Step::Scroll(_) => break,
             }
         }
         rig
@@ -692,6 +695,19 @@ impl Rig {
         } else {
             self.harness.get_by_label(label).click();
         }
+        self.settle_spinning();
+    }
+
+    /// Clicks the first button with this name: a page can have it twice (a banner's and a row's).
+    ///
+    /// # Panics
+    /// When no button has this name.
+    pub fn click_first(&mut self, name: &str) {
+        self.harness
+            .query_all_by_role_and_label(egui::accesskit::Role::Button, name)
+            .next()
+            .unwrap_or_else(|| panic!("no button is named {name:?}"))
+            .click();
         self.settle_spinning();
     }
 

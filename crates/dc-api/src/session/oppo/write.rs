@@ -566,7 +566,8 @@ impl Session {
             let left = due.saturating_duration_since(Instant::now());
             self.ask(back, left).await?;
             let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
-            self.pump_until(again.min(due), Self::settled).await?;
+            self.pump_until(again.min(due), |s| s.settled() || s.stop_held().is_some())
+                .await?;
         }
         self.conclude(None);
         // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
@@ -582,8 +583,8 @@ impl Session {
     /// Find my earbuds: refused before any byte where it may not be sent, else sent once. Only the
     /// earbuds' acknowledgement with status 0 confirms it; another status refuses it; no answer, or
     /// one with no status byte, leaves it not confirmed. Nothing is sent again and no reading
-    /// changes.
-    async fn find(
+    /// changes; the snapshot says what is known of the sound ([`super::find`]).
+    pub(super) async fn find(
         &mut self,
         action: FindAction,
         reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -598,7 +599,9 @@ impl Session {
         };
         self.refused = None;
         self.ack_status = None;
-        let answered = self.exchange(request, ACK_WAIT).await?;
+        let before = self.sound_asked(action);
+        // A write that settles meanwhile does not end this wait.
+        let answered = self.exchange_until(request, ACK_WAIT, |_| false).await?;
         self.refused = None;
         let outcome = match self.ack_status.take().filter(|_| answered) {
             Some(0) => Ok(WriteOutcome::Confirmed),
@@ -608,12 +611,13 @@ impl Session {
             None => Ok(WriteOutcome::NotConfirmed),
         };
         debug!(?outcome, "find finished");
+        self.sound_answered(action, before, &outcome);
         let _ = reply.send(outcome);
         Ok(())
     }
 
     /// The request of find my earbuds, checked as [`Self::begin`] checks a write; nothing is marked.
-    fn find_request(&self, setting: OppoSetting) -> Result<Request, ApiError> {
+    pub(super) fn find_request(&self, setting: OppoSetting) -> Result<Request, ApiError> {
         let Some(model) = self.model else {
             return Err(self.no_model());
         };

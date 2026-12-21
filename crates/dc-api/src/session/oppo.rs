@@ -52,7 +52,6 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
-use dc_protocol::oppo::answer::answer;
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
@@ -65,6 +64,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
+mod answers;
+mod find;
 mod paced;
 mod probe;
 mod reads;
@@ -279,6 +280,9 @@ impl Session {
         info!("session started");
         self.start();
         let Err(stop) = self.serve().await;
+        if matches!(stop, Stop::Closed) {
+            self.stop_ringing_before_close().await;
+        }
         self.finish(stop);
         info!(?stop, "session ended");
         SessionEnd {
@@ -422,9 +426,14 @@ impl Session {
     /// write waits, else held for up to [`HOLD_LIMIT`] until the session is idle (the held queue
     /// is bounded, rule D2); a refresh is remembered and runs when the session is idle.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        if matches!(&command, Some(SessionCommand::Set(setting, _)) if find::is_stop(setting)) {
+            self.cancel_held_start();
+        }
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
-            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+            Some(SessionCommand::Set(setting, reply))
+                if self.write.is_some() && !find::is_stop(&setting) =>
+            {
                 // One write at a time, never queued behind another write.
                 let _ = reply.send(Err(ApiError::WritePending));
                 Ok(())
@@ -506,6 +515,7 @@ impl Session {
     /// that were waiting are handled first; an unanswered request turns what it asks about from
     /// "not read yet" into `NoReply`.
     async fn ask(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
+        self.send_held_stop().await?;
         self.drain()?;
         self.exchange(request, wait).await
     }
@@ -513,6 +523,18 @@ impl Session {
     /// [`Self::ask`] without the drain: the caller has drained and must not await before this.
     /// The wait also ends when the earbuds report the value of the write in flight.
     async fn exchange(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
+        self.exchange_until(request, wait, |s| s.write.is_some() && s.settled())
+            .await
+    }
+
+    /// Sends one request and waits up to `wait` for its reply, or until `over`. Returns whether the
+    /// reply came.
+    async fn exchange_until(
+        &mut self,
+        request: Request,
+        wait: Duration,
+        over: impl Fn(&Self) -> bool,
+    ) -> Result<bool, Stop> {
         self.awaiting = None;
         self.seq = self.next_seq();
         let seq = self.seq;
@@ -535,7 +557,7 @@ impl Session {
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
         let done = self
             .pump_until(due, |s| {
-                s.awaiting.as_ref().is_none_or(|a| a.answered) || (s.write.is_some() && s.settled())
+                s.awaiting.as_ref().is_none_or(|a| a.answered) || over(s)
             })
             .await?;
         let answered = self.awaiting.take().is_some_and(|a| a.answered);
@@ -642,38 +664,6 @@ impl Session {
                 }
             }
         }
-    }
-
-    /// A request of the earbuds gets its answer at once, ahead of any request of ours that follows
-    /// (derived-private: PN-OPPO-400, PN-OPPO-402). Only a frame the earbuds sent is answered. It is
-    /// not a request of ours: nothing waits for a reply, and the request in flight is untouched. A
-    /// clock outside what four bytes of Unix seconds hold gives no time answer: no time is made up.
-    fn answer(&self, frame: &Frame) {
-        let Some(answer) = answer(frame, self.unix_seconds(frame)) else {
-            return;
-        };
-        match answer.encode() {
-            // The channel is bounded and the link task drains it; a full one drops this answer.
-            Ok(bytes) => match self.tx.try_send(bytes) {
-                Ok(()) => debug!(
-                    command = answer.command,
-                    "answered a request of the earbuds"
-                ),
-                // Some earbuds drop the link when an answer does not come, so it is a warning.
-                Err(error) => warn!(command = answer.command, %error, "answer not sent"),
-            },
-            Err(error) => debug!(%error, "answer not sent"),
-        }
-    }
-
-    /// The clock in the whole seconds of a time answer, or `None` when four bytes do not hold it; the
-    /// log then says why a time request gets no answer.
-    fn unix_seconds(&self, frame: &Frame) -> Option<u32> {
-        let seconds = u32::try_from(self.clock.now().as_millis().div_euclid(1000)).ok();
-        if seconds.is_none() && frame.command == 0x0500 {
-            debug!("time request not answered: the clock does not fit");
-        }
-        seconds
     }
 
     /// What a noise mode read says where the earbuds answer the level Auto chose, not Auto

@@ -262,6 +262,9 @@ pub struct DeviceSnapshot {
     pub jabra: Option<crate::jabra::JabraReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
+    /// Which stops of find my earbuds the Galaxy earbuds never answered. For the session only.
+    #[serde(default)]
+    pub find_answers: crate::FindAnswers,
 }
 
 /// Marks a reading stale as of `since`.
@@ -439,6 +442,7 @@ impl DeviceSnapshot {
             huawei: None,
             jabra: None,
             settings: SettingsSupport::Full,
+            find_answers: crate::FindAnswers::default(),
         }
     }
 }

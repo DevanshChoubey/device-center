@@ -59,7 +59,7 @@ pub fn shell(ui: &mut Ui, core: &mut AppCore, svgs: &mut Svgs, pal: &Palette, ch
         pos2(window.min.x + column, window.max.y - SIDEBAR_MARGIN_BOTTOM),
     );
     let main_rect = Rect::from_min_max(pos2(window.min.x + column, window.min.y), window.max);
-    let nav = nav::nav(core.devices(), &Now { at, tz });
+    let nav = nav::nav(core.devices(), &Now { at, tz }).with_find_notes(|id| core.find_note(id));
     let route = *core.route();
     // Under every control, so a control wins where they overlap.
     chrome::drag_region(ui, window, chrome);

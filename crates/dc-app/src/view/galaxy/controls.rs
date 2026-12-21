@@ -297,6 +297,7 @@ fn unread() -> GalaxyReadings {
         outside_double_tap: no(),
         ambient_custom: no(),
         low_latency: no(),
+        find: dc_api::FindSound::Quiet,
     }
 }
 

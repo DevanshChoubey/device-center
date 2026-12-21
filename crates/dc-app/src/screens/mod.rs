@@ -52,15 +52,16 @@
 //! # Dialogs
 //!
 //! A sensitive action (rule A4) is confirmed in a dialog the shell owns (`AppCore` keeps which one
-//! is open). A screen only returns [`Intent::OpenForget`]; the dialog's own screen
-//! ([`confirm::show`]) draws it over everything and returns [`Intent::ConfirmDialog`] or
+//! is open). A screen only returns [`Intent::OpenForget`]; the dialog's own
+//! screen ([`confirm::show`]) draws it over everything and returns [`Intent::ConfirmDialog`] or
 //! [`Intent::CancelDialog`]. The confirmation token is made when the dialog opens, from the
 //! device's snapshot at that moment, and a dialog whose device is gone or no longer backs the
 //! action is closed with nothing sent. The page shows a forget as pending from
 //! `AppCore::forget_pending` and a refusal from `AppCore::forget_refusal`, and the device leaves
 //! the list only when the manager stops reporting it.
 //!
-//! Find my earbuds has its own dialog of the same kind (`oppo::find::dialog`, [`FindIntent`]):
+//! Find my earbuds has its own dialog of the same kind for each brand's mock ([`confirm::show`] for
+//! Galaxy earbuds, `oppo::find::dialog`), with one [`FindIntent`] and one state (`crate::finds`):
 //! only one dialog is open at a time, and Cancel is [`Intent::CancelDialog`] for both.
 //!
 //! # A page entered
@@ -121,12 +122,12 @@ pub enum Intent {
     /// opens it only if the device's snapshot backs a forget, and makes the
     /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.
     OpenForget(DeviceId),
-    /// Confirm the open dialog: the shell calls `forget` once, with the confirmation made when
-    /// the dialog opened.
+    /// Confirm the open Forget dialog: the shell calls `forget` once, with the confirmation made
+    /// when the dialog opened.
     ConfirmDialog,
     /// Cancel the open dialog: nothing is sent.
     CancelDialog,
-    /// Find my earbuds: a step of it (gap G142).
+    /// Find my earbuds: a step of it (gaps G129 and G142).
     Find(FindIntent),
     /// A choice on Settings > Appearance. The shell applies it at once: it is the app's own
     /// preference, not a device state, so nothing waits for a device.
@@ -171,7 +172,7 @@ pub enum FindIntent {
     Open(DeviceId),
     /// Confirm the open dialog: one start, with that confirmation.
     Confirm,
-    /// Stop the sound. Nothing is asked first.
+    /// Stop the sound. Nothing is asked first, and it never waits behind a change of a setting.
     Stop(DeviceId),
 }
 
@@ -203,7 +204,7 @@ pub(crate) fn note_banner(
     pal: &crate::theme::tokens::Palette,
 ) -> Option<Intent> {
     use crate::view::headphones::{BannerAction, BannerTone};
-    use crate::widgets::banner::{BannerKind, banner_with_actions};
+    use crate::widgets::banner::{BannerButton, BannerKind, banner_with_actions};
     use crate::widgets::button::BtnKind;
     // A button that cannot act is never drawn (G56): no panel found, no settings button.
     let actions: Vec<BannerAction> = note.shown_actions(core.bluetooth_settings_available());
@@ -212,7 +213,14 @@ pub(crate) fn note_banner(
         BannerTone::Info => BannerKind::Info,
         BannerTone::Err => BannerKind::Err,
     };
-    let buttons: Vec<(&str, BtnKind)> = actions
+    // "Stop" alone does not say what it stops, so its accessible name has the device's (as the
+    // row's button does).
+    let stop = core
+        .devices()
+        .iter()
+        .find(|d| d.id == id)
+        .map(crate::view::device::stop_sound_name);
+    let buttons: Vec<BannerButton<'_>> = actions
         .iter()
         .map(|a| {
             let kind = if a.primary() {
@@ -220,7 +228,17 @@ pub(crate) fn note_banner(
             } else {
                 BtnKind::Plain
             };
-            (a.label(), kind)
+            BannerButton {
+                label: a.label(),
+                kind,
+                name: match a {
+                    BannerAction::StopSound => stop.as_deref(),
+                    BannerAction::Connect
+                    | BannerAction::TryConnect
+                    | BannerAction::TryDisconnect
+                    | BannerAction::OpenBluetoothSettings => None,
+                },
+            }
         })
         .collect();
     let (_, clicked) = banner_with_actions(ui, kind, &note.bold, &note.rest, &buttons, svgs, pal);
@@ -236,6 +254,7 @@ pub(crate) fn action_intent(id: DeviceId, action: crate::view::headphones::Banne
         BannerAction::Connect | BannerAction::TryConnect => Intent::Connect(id),
         BannerAction::TryDisconnect => Intent::Disconnect(id),
         BannerAction::OpenBluetoothSettings => Intent::OpenBluetoothSettings,
+        BannerAction::StopSound => Intent::Find(FindIntent::Stop(id)),
     }
 }
 

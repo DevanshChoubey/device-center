@@ -93,6 +93,9 @@ fn a_stop_is_on_the_page_while_they_may_ring() {
         let b = banner(&s, Some(ring), &now()).expect("a banner");
         assert!(b.stop, "{ring:?}");
     }
+    // The coordinator's ruling of 2026-12-21: also while an earlier stop waits, on the banner.
+    let b = banner(&s, Some(Ring::Stopping(None)), &now()).expect("a banner");
+    assert!(b.stop);
     assert_eq!(banner(&s, None, &now()), None);
     assert_eq!(banner(&s, Some(Ring::Starting), &now()), None);
 }

@@ -569,8 +569,8 @@ pub(crate) fn disconnect_row(
     clicked.then_some(Intent::Disconnect(device.id))
 }
 
-/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8). Shared with
-/// the find-my-earbuds row.
+/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8). Shared
+/// with the find my earbuds rows.
 pub(crate) fn busy(ui: &mut Ui, text: &str, pal: &Palette) {
     let words = galley(ui, text, STATUS_LINE, pal.text_2a, f32::INFINITY);
     let size = vec2(

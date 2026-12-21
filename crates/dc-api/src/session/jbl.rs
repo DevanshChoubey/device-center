@@ -44,11 +44,11 @@ use tracing::{Instrument as _, debug, info, info_span};
 mod values;
 
 use self::values::{
-    command_of, error_of, feature, invalid, keep_pending, level, no_value, not_on_model,
-    not_read_yet, own, raw_level, read_request, set_request, start, unanswered,
+    command_of, error_of, feature, invalid, level, no_value, not_on_model, not_read_yet, own,
+    raw_level, read_request, set_request, start, unanswered,
 };
 use super::SessionCommand;
-use super::reading::{first_read_over, observe, time_out, update};
+use super::reading::{fail, first_read_over, observe, reopen, waiting_since};
 use super::sony_v1::SessionEnd;
 use crate::jbl::{
     JblReadings, JblSetting, NO_IDENTITY, NOT_OPENED, OTHER_DEVICE, OTHER_PRODUCT, for_setting,
@@ -489,7 +489,7 @@ impl Session {
                 && command == command_of(self.model, set_request(w.setting))
         }) && let Some(write) = self.write.take()
         {
-            self.readings(|j| for_setting!(j, write.setting, |r, _v| update(r, time_out)));
+            self.readings(|j| for_setting!(j, write.setting, |r, v| fail(r, v)));
             let _ = write.reply.send(Err(CHANGE_REFUSED));
         }
     }
@@ -543,9 +543,8 @@ impl Session {
                 return;
             }
         };
-        let confirmed = write
-            .as_ref()
-            .is_some_and(|w| w.sent.is_some() && w.setting == value);
+        // A change still waiting for its turn is met by this report as well, and is not sent then.
+        let confirmed = write.as_ref().is_some_and(|w| w.setting == value);
         // Another value after the change went out: ask once more, now.
         if let Some(write) = write.as_mut()
             && write.sent.is_some()
@@ -558,10 +557,11 @@ impl Session {
         let freshness = self.now_read();
         self.readings(|j| {
             for_setting!(j, value, |r, v| {
-                if waiting {
-                    keep_pending(r, v, freshness);
-                } else {
-                    observe(r, v, freshness);
+                let since = waiting_since(r);
+                observe(r, v, freshness);
+                // Another value may be older than the change: only the read-back or the time ends it.
+                if waiting && let Some(since) = since {
+                    reopen(r, since);
                 }
             });
         });
@@ -649,7 +649,7 @@ impl Session {
         };
         let setting = write.setting;
         self.readings(|j| {
-            for_setting!(j, setting, |r, _v| update(r, time_out));
+            for_setting!(j, setting, |r, v| fail(r, v));
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }

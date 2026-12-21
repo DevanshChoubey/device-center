@@ -44,12 +44,24 @@ const ACTS_MAX_WIDTH: f32 = 180.0;
 /// `.f-acts { gap: 8px }`, across and down.
 const ACTS_GAP: f32 = 8.0;
 
+/// A button of a banner.
+#[derive(Clone, Copy, Debug)]
+pub struct BannerButton<'a> {
+    /// The word on it.
+    pub label: &'a str,
+    /// How it looks.
+    pub kind: BtnKind,
+    /// The accessible name and tooltip, when the word alone does not say what it acts on.
+    pub name: Option<&'a str>,
+}
+
 /// One button of a banner: its index among the actions, label, kind and width.
 #[derive(Clone, Copy)]
 struct Act<'a> {
     index: usize,
     label: &'a str,
     kind: BtnKind,
+    name: Option<&'a str>,
     width: f32,
 }
 
@@ -95,8 +107,14 @@ fn paint_rows(
             let rect = egui::Rect::from_min_size(pos2(x, y), vec2(button.width, BTN_SMALL_HEIGHT));
             // A child that never advances this ui: the banner is already allocated.
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            if btn(&mut child, button.label, button.kind, true, true, pal).clicked() {
+            let response = btn(&mut child, button.label, button.kind, true, true, pal);
+            if response.clicked() {
                 clicked = clicked.or(Some(button.index));
+            }
+            if let Some(name) = button.name {
+                ui.ctx()
+                    .accesskit_node_builder(response.id, |node| node.set_label(name.to_owned()));
+                response.on_hover_text(name);
             }
             x += button.width + ACTS_GAP;
         }
@@ -114,7 +132,7 @@ fn acts_height(rows: usize) -> f32 {
 }
 
 /// As [`banner`], with small buttons at the right end of the banner (`.banner .grow` then
-/// `.f-acts`, design/mock/index.html `fBanner`): each a label and its kind, wrapped into rows
+/// `.f-acts`, design/mock/index.html `fBanner`), wrapped into rows
 /// of at most 180 points, each row right-aligned. Returns the banner's response and the index of
 /// the button clicked, if one was.
 pub fn banner_with_actions(
@@ -122,7 +140,7 @@ pub fn banner_with_actions(
     kind: BannerKind,
     bold: &str,
     rest: &str,
-    actions: &[(&str, BtnKind)],
+    actions: &[BannerButton<'_>],
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> (Response, Option<usize>) {
@@ -156,11 +174,12 @@ pub fn banner_with_actions(
     let acts: Vec<Act<'_>> = actions
         .iter()
         .enumerate()
-        .map(|(index, (label, kind))| Act {
+        .map(|(index, button)| Act {
             index,
-            label,
-            kind: *kind,
-            width: galley(ui, label, BTN_SMALL, pal.text, f32::INFINITY)
+            label: button.label,
+            kind: button.kind,
+            name: button.name,
+            width: galley(ui, button.label, BTN_SMALL, pal.text, f32::INFINITY)
                 .size()
                 .x
                 + 2.0 * BTN_SMALL_PAD_X,
@@ -219,6 +238,7 @@ mod tests {
                     index,
                     label: "",
                     kind: BtnKind::Plain,
+                    name: None,
                     width: *width,
                 })
                 .collect();

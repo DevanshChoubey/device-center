@@ -62,9 +62,10 @@ impl LinkBanner {
             .copied()
             .filter(|a| match a {
                 BannerAction::OpenBluetoothSettings => false,
-                BannerAction::Connect | BannerAction::TryConnect | BannerAction::TryDisconnect => {
-                    true
-                }
+                BannerAction::Connect
+                | BannerAction::TryConnect
+                | BannerAction::TryDisconnect
+                | BannerAction::StopSound => true,
             })
             .collect();
         if kept.is_empty() && self.retry_without_settings {
@@ -85,6 +86,8 @@ pub enum BannerAction {
     TryDisconnect,
     /// Open the system's Bluetooth settings (`btBtn`).
     OpenBluetoothSettings,
+    /// Stop the sound of find my earbuds (`gxStop`, G129).
+    StopSound,
 }
 
 impl BannerAction {
@@ -94,13 +97,14 @@ impl BannerAction {
             BannerAction::Connect => "Connect",
             BannerAction::TryConnect | BannerAction::TryDisconnect => "Try again",
             BannerAction::OpenBluetoothSettings => "Open Bluetooth settings",
+            BannerAction::StopSound => "Stop",
         }
     }
 
-    /// Whether the button is `.btn.primary` (a Connect is; the others are plain).
+    /// Whether the button is `.btn.primary` (a Connect and a Stop are; the others are plain).
     pub fn primary(self) -> bool {
         match self {
-            BannerAction::Connect | BannerAction::TryConnect => true,
+            BannerAction::Connect | BannerAction::TryConnect | BannerAction::StopSound => true,
             BannerAction::TryDisconnect | BannerAction::OpenBluetoothSettings => false,
         }
     }
