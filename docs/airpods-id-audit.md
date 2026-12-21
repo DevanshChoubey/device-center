@@ -51,7 +51,9 @@ with Fast Pair is handled here, before Fast Pair).
 
 The request for reports goes out once the handshake is answered, and no sooner than 250 ms after the handshake.
 BudsLink sends it after the 250 ms alone (`airpodsSocket.js:54-73`), but earbuds that have only just connected take
-longer to answer and drop what comes before (see Seen on real devices). librepods'
+longer to answer and drop what comes before (see Seen on real devices). With no answer for 3 s the request goes out
+anyway, once, and once more if the answer comes later. With no report, every value is "no reply" 5 s after the last
+request: 8 s after the handshake when nothing comes. librepods'
 capture has `FE` as the third mask byte (L35) and says `FF FF FF FF` works too (L41). MagicPodsCore sends `EF`, then
 `FF` (`device/AapDevice.cpp:205-206`); its enum says to always use `FF` and records an iPhone sending `FE`, then `FF`
 (`enums/AapNotificationsMode.h:22-39`). Nobody knows what the mask bytes mean; we send `FF`, the one value both
@@ -138,6 +140,11 @@ Read on 2026-12-21. Everything here was recorded by other people; this app itsel
 | One battery, and off, noise cancelling and transparency | Max (`200A`) | [BudsLink #156](https://github.com/maniacx/BudsLink/issues/156) |
 | Left and right batteries, and modes `02` and `03` reported, over PSM `0x1001`. The table gives this model no noise control, as BudsLink does | Beats Studio Buds | [librepods #376](https://github.com/librepods-org/librepods/issues/376) |
 | A direct connect to PSM `0x1001` and the handshake work, the BlueZ profile route does not | Beats Studio Buds Plus | [BudsLink #69](https://github.com/maniacx/BudsLink/issues/69) |
+
+**Seen answering the handshake:** AirPods Pro, Pro 2nd Gen USB-C and Pro 3rd Gen (capod captures; Pro 3 also in
+LinuxPods), and Beats Studio Buds Plus (BudsLink #69, 18 bytes). mhijazi1/librepods has the answer from 15 sessions
+without naming the model. No answer was found recorded for any other model, which does not mean they stay silent; the
+request after 3 s is for them.
 
 ## Left out
 
