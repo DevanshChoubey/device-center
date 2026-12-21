@@ -2,14 +2,18 @@
 //! anything is sent, `dcx` names Device, Model, Part and Effect and asks; it refuses without a
 //! terminal before the device manager starts, and an answer is never taken after Ctrl-C. Only a
 //! yes makes the [`Confirmation`] that `DeviceManager::find_earbuds` needs; the start is sent once
-//! and never again. Stopping it (`oppo find stop`) is an ordinary `dcx set`.
+//! and never again. The session stops the sound when it closes, so `dcx` then waits for Enter, the
+//! end of input or Ctrl-C and stops it itself. `oppo find stop` is an ordinary `dcx set`.
 
 pub(crate) mod galaxy;
 #[cfg(test)]
 mod tests;
 
-use dc_api::oppo::{find_refusal, model};
-use dc_api::{Confirmation, DeviceManager, DeviceSnapshot, FIND_EFFECT, Ticket, WriteOutcome};
+use dc_api::oppo::{FindAction, OppoSetting, find_refusal, model};
+use dc_api::{
+    ApiError, Confirmation, DeviceManager, DeviceSnapshot, FIND_EFFECT, Setting, Ticket,
+    WriteOutcome,
+};
 
 use crate::app::App;
 use crate::args::{Change, Command};
@@ -80,43 +84,83 @@ pub(crate) fn start(app: &App, query: &str) -> Result<u8, Failure> {
         .build()
         .map_err(|e| Failure::new(1, format!("Cannot ask for a confirmation: {e}")))?;
     let mut terminal = StdTerminal::default();
+    let mut interrupt = Interrupt::ctrl_c();
     let sent = runtime.block_on(run_start_with(
         manager,
         &s,
         &mut terminal,
-        Interrupt::ctrl_c(),
+        Interrupt::new(interrupt.fire()),
     ));
     let Some(ticket) = sent else {
         let _ = terminal.write_err("Nothing was sent.\n");
         return Ok(DECLINED);
     };
     match crate::wait_for_write(app, &s, &ticket)? {
-        Ok(outcome) => {
-            let (line, code) = outcome_line(outcome, &s.id.short());
-            crate::say(&line)?;
-            Ok(code)
-        }
+        Ok(started) => runtime
+            .block_on(stop_after_wait(
+                manager,
+                &s,
+                &mut terminal,
+                interrupt,
+                started,
+            ))
+            .map_err(|e| Failure::new(1, crate::api_error(&s, &e))),
         Err(e) => Err(Failure::new(1, crate::api_error(&s, &e))),
     }
 }
 
 /// What `dcx` says once the start is answered, and its exit code. The earbuds report no ringing
 /// state, so an acknowledgement is all that is known: never that they ring (rule A1).
-fn outcome_line(outcome: WriteOutcome, short_id: &str) -> (String, u8) {
+fn outcome_line(outcome: WriteOutcome) -> (&'static str, u8) {
     match outcome {
         WriteOutcome::Confirmed => (
-            format!(
-                "The earbuds acknowledged the start. They report no ringing state, so this cannot \
-                 show whether they ring. Stop it with `dcx set {short_id} oppo find stop`."
-            ),
+            "The earbuds acknowledged the start. They report no ringing state, so this cannot \
+             show whether they ring. Press Enter to stop.",
             0,
         ),
         WriteOutcome::NotConfirmed => (
             "Not confirmed: the earbuds did not acknowledge it, so they may or may not be ringing. \
-             It is not sent again."
-                .to_owned(),
+             It is not sent again. Press Enter to stop.",
             NOT_CONFIRMED,
         ),
+    }
+}
+
+/// Says how the start ended, waits for the person, and sends one stop. The exit code: 0 once the
+/// earbuds acknowledged both, 3 when one was not acknowledged. An error is the refusal of the stop.
+async fn stop_after_wait(
+    m: &DeviceManager,
+    s: &DeviceSnapshot,
+    t: &mut impl Terminal,
+    mut interrupt: Interrupt<'_>,
+    started: WriteOutcome,
+) -> Result<u8, ApiError> {
+    let (line, start_code) = outcome_line(started);
+    let _ = t.write(&format!("{line}\n"));
+    tokio::select! {
+        biased;
+        () = interrupt.fire() => {}
+        // Any line, and the end of input: nobody is left to stop them later.
+        _ = t.read_line() => {}
+    }
+    let stop = Setting::Oppo(OppoSetting::Find(FindAction::Stop));
+    match galaxy::answer(&m.set(&s.id, stop)).await {
+        Ok(WriteOutcome::Confirmed) => {
+            let _ = t.write("The earbuds acknowledged the stop.\n");
+            Ok(start_code)
+        }
+        Ok(WriteOutcome::NotConfirmed) => {
+            let _ = t.write(&format!(
+                "Not confirmed: the stop was sent, but the earbuds did not acknowledge it. If \
+                 they still ring, run `dcx set {} oppo find stop`.\n",
+                s.id.short()
+            ));
+            Ok(NOT_CONFIRMED)
+        }
+        Err(e) => {
+            let _ = t.write_err("The stop was not sent, so the earbuds may still ring.\n");
+            Err(e)
+        }
     }
 }
 

@@ -269,13 +269,13 @@ fn sound_stale_presets_disabled() {
 fn sound_stale_values_say_as_of() {
     let rig = sound(".stale");
     assert!(shows(&rig, "as of 14:29"), "{:?}", rig.painted_texts());
-    // The equalizer's line and the balance's line each carry it.
+    // The equalizer's line, the balance's line and the low latency row (G128) each carry it.
     let n = rig
         .painted_texts()
         .iter()
         .filter(|(t, ..)| t.contains("as of 14:29"))
         .count();
-    assert_eq!(n, 2, "{:?}", rig.painted_texts());
+    assert_eq!(n, 3, "{:?}", rig.painted_texts());
     let live = sound("");
     assert!(!shows(&live, "as of"), "{:?}", live.painted_texts());
 }
@@ -309,6 +309,174 @@ fn a_preset_click_sends_nothing() {
     assert!(!rig.core().write_pending(id));
     assert_eq!(rig.selected("Bass boost"), Some(false));
     assert_eq!(rig.selected("Dynamic"), Some(true));
+}
+
+// ---- the presets and low latency where dc-api takes them (G130, G128) ----
+//
+// provenance: derived-doc: design/mock/index.html `gxEq` and `gxLatency` (scenes `galaxy-eq*` and
+// `galaxy-latency*`) and design/mock/NOTES.md "Galaxy settings not in the app yet", approved
+// 2026-12-21. The models are the fixtures' (gen_galaxy.py `RECORDED`).
+
+const GAMES_NOTE: &str = "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same.";
+
+/// The writes of message `id` the app sent (a standard frame's id is its fourth byte).
+fn sent(rig: &Rig, id: u8) -> usize {
+    rig.written_chunks()
+        .iter()
+        .filter(|c| c.get(3) == Some(&id))
+        .count()
+}
+
+#[test]
+fn presets_that_can_be_set_are_enabled_and_say_what_is_confirmed() {
+    let rig = sound(".eq");
+    for p in PRESETS {
+        assert!(!rig.disabled(p), "{p}");
+        assert_eq!(rig.selected(p), Some(p == "Dynamic"), "{p}");
+    }
+    assert!(shows(&rig, "Dynamic \u{b7} confirmed by the device"));
+    assert!(!shows(&rig, EQ_OFF));
+    assert!(!shows(&rig, "dcx"), "the interim line is gone");
+    assert!(shows(
+        &rig,
+        "Galaxy Buds2 Pro has presets only. There are no band sliders."
+    ));
+}
+
+#[test]
+fn a_preset_waits_and_the_confirmed_one_stays_on() {
+    let rig = sound(".eq-pending");
+    assert!(shows(
+        &rig,
+        "Waiting for Galaxy Buds2 Pro to confirm Bass boost\u{2026}"
+    ));
+    let (presets, dashes) = drawn(&rig);
+    for p in &presets {
+        assert_eq!(p.on, p.label == "Dynamic", "{}", p.label);
+        assert_eq!(p.pending, p.label == "Bass boost", "{}", p.label);
+        assert!(!p.enabled, "{}", p.label);
+    }
+    assert!(
+        !dashes.is_empty(),
+        "the waiting preset has the dashed outline"
+    );
+    assert_eq!(sent(&rig, 0x86), 1);
+}
+
+#[test]
+fn a_preset_not_confirmed_offers_try_again_which_sends_one_request() {
+    let mut rig = sound(".eq-failed");
+    assert!(shows(
+        &rig,
+        "Galaxy Buds2 Pro did not confirm Bass boost. Still on Dynamic."
+    ));
+    assert_eq!(rig.selected("Dynamic"), Some(true));
+    assert_eq!(rig.count("Try again"), 1);
+    assert_eq!(sent(&rig, 0x86), 1, "no silent retry");
+    rig.click("Try again");
+    rig.advance_ms(500);
+    assert_eq!(sent(&rig, 0x86), 2, "exactly one more request");
+}
+
+#[test]
+fn a_preset_from_before_the_link_dropped_is_dated_and_off() {
+    let rig = sound(".eq-stale");
+    assert!(shows(
+        &rig,
+        "Preset from 14:29 \u{b7} controls are off while disconnected"
+    ));
+    assert!(!shows(&rig, "confirmed by the device"));
+    for p in PRESETS {
+        assert!(rig.disabled(p), "{p}");
+    }
+}
+
+// The approved unrecognised line (mock :1082); a preset can still be picked over it.
+#[test]
+fn an_unrecognised_preset_selects_none_and_can_be_replaced() {
+    let rig = sound(".eq-unrec");
+    assert!(shows(
+        &rig,
+        "Equalizer: unrecognised value (9). No preset is selected."
+    ));
+    for p in PRESETS {
+        assert_eq!(rig.selected(p), Some(false), "{p}");
+        assert!(!rig.disabled(p), "{p}");
+    }
+}
+
+/// The low latency switch the page drew, as (on, pending, enabled).
+fn latency_switch(rig: &Rig) -> Option<(bool, bool, bool)> {
+    rig.drawn_switches()
+        .into_iter()
+        .rfind(|s| s.title == "Low latency")
+        .map(|s| (s.on, s.pending, s.enabled))
+}
+
+#[test]
+fn low_latency_is_a_switch_where_it_can_be_set() {
+    for (variant, on) in [(".latency", false), (".latency-on", true)] {
+        let rig = sound(variant);
+        assert_eq!(latency_switch(&rig), Some((on, false, true)), "{variant}");
+        for text in ["Games", "Less audio delay, for games", GAMES_NOTE] {
+            assert!(shows(&rig, text), "{variant}: {text}");
+        }
+    }
+}
+
+#[test]
+fn low_latency_waits_then_offers_try_again_which_sends_one_request() {
+    let rig = sound(".latency-pending");
+    assert_eq!(
+        latency_switch(&rig),
+        Some((false, true, false)),
+        "still the confirmed value"
+    );
+    assert!(shows(
+        &rig,
+        "Waiting for Galaxy Buds2 Pro to confirm low latency\u{2026}"
+    ));
+    let mut rig = sound(".latency-failed");
+    assert_eq!(latency_switch(&rig), Some((false, false, true)));
+    assert!(shows(
+        &rig,
+        "Galaxy Buds2 Pro did not confirm low latency. Still off."
+    ));
+    assert_eq!(sent(&rig, 0x85), 1, "no silent retry");
+    rig.click("Try again");
+    rig.advance_ms(500);
+    assert_eq!(sent(&rig, 0x85), 2, "exactly one more request");
+}
+
+#[test]
+fn stale_low_latency_is_off_limits_and_dated() {
+    let rig = sound(".latency-stale");
+    assert_eq!(latency_switch(&rig), Some((true, false, false)));
+    assert!(shows(
+        &rig,
+        "Less audio delay, for games \u{b7} as of 14:29"
+    ));
+}
+
+#[test]
+fn low_latency_that_was_not_answered_is_a_dash_and_no_switch() {
+    let rig = sound(".latency-noanswer");
+    assert_eq!(latency_switch(&rig), None);
+    assert!(shows(&rig, "Low latency"));
+    assert!(shows(&rig, "The earbuds did not answer"));
+}
+
+// Read-only on the Buds Pro (dc-protocol send_gate.rs: the sources disagree): the value, dc-api's
+// own reason (`GalaxyRefusal::NotSupportedYet`) and no switch.
+#[test]
+fn low_latency_of_the_buds_pro_is_a_value_with_its_reason() {
+    let rig = sound("");
+    assert_eq!(latency_switch(&rig), None);
+    assert!(shows(&rig, "Low latency"));
+    assert!(shows(
+        &rig,
+        "Device Center cannot change this setting on Galaxy Buds Pro yet."
+    ));
 }
 
 /// The texts the Galaxy About page paints for the rig's device. The page is drawn through
@@ -390,6 +558,21 @@ mod snapshots {
     fn sound_states() {
         let mut results = egui_kittest::SnapshotResults::new();
         for v in ["", "noreply", "unrec", "invalid", "stale"] {
+            pair(&mut results, "sound", v);
+        }
+        for v in [
+            "eq",
+            "eq-pending",
+            "eq-failed",
+            "eq-stale",
+            "eq-unrec",
+            "latency",
+            "latency-on",
+            "latency-pending",
+            "latency-failed",
+            "latency-stale",
+            "latency-noanswer",
+        ] {
             pair(&mut results, "sound", v);
         }
     }

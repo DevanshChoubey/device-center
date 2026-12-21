@@ -63,6 +63,8 @@ fn fill<T>(reading: &mut Reading<T>, value: Reading<T>) {
 
 /// A connected device of the model with everything it reports read.
 fn device(id: u16) -> DeviceSnapshot {
+    use NothingPress::{Double, Hold, Single};
+
     let mut s = nothing_snapshot(NAME, id).unwrap();
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
@@ -91,7 +93,6 @@ fn device(id: u16) -> DeviceSnapshot {
             treble: -2,
         }),
     );
-    use NothingPress::{Double, Hold, Single};
     let table = match id {
         HEADPHONE_1 => vec![
             gesture(NothingControl::Wheel, Hold, NothingAction::NoiseCycle),
@@ -149,7 +150,9 @@ fn strip(s: &DeviceSnapshot) -> ModeStrip {
         .into_iter()
         .find_map(|r| match r {
             Row::ModeStrip(m) => Some(m),
-            _ => None,
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
         })
         .unwrap()
 }
@@ -164,28 +167,36 @@ fn find<T>(s: &DeviceSnapshot, title: &str, of: impl Fn(Row) -> Option<(String, 
 fn choice(s: &DeviceSnapshot, title: &str) -> Option<Choice> {
     find(s, title, |r| match r {
         Row::Choice(c) => Some((c.title.clone(), c)),
-        _ => None,
+        Row::ModeStrip(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+            None
+        }
     })
 }
 
 fn switch(s: &DeviceSnapshot, title: &str) -> Option<Switch> {
     find(s, title, |r| match r {
         Row::Switch(c) => Some((c.title.clone(), c)),
-        _ => None,
+        Row::ModeStrip(_) | Row::Choice(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+            None
+        }
     })
 }
 
 fn slider(s: &DeviceSnapshot, title: &str) -> Option<Slider> {
     find(s, title, |r| match r {
         Row::Slider(c) => Some((c.title.clone(), c)),
-        _ => None,
+        Row::ModeStrip(_) | Row::Choice(_) | Row::Switch(_) | Row::Value(_) | Row::Reason(_) => {
+            None
+        }
     })
 }
 
 fn value(s: &DeviceSnapshot, title: &str) -> Option<Value> {
     find(s, title, |r| match r {
         Row::Value(c) => Some((c.title.clone(), c)),
-        _ => None,
+        Row::ModeStrip(_) | Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Reason(_) => {
+            None
+        }
     })
 }
 
@@ -196,12 +207,17 @@ fn labels(c: &Choice) -> Vec<&str> {
 fn status(m: &ModeStrip) -> &str {
     match &m.block.status {
         ModeStatus::Line { text, .. } | ModeStatus::Note(text) => text,
-        other => panic!("{other:?}"),
+        other @ (ModeStatus::LastKnown
+        | ModeStatus::Earlier { .. }
+        | ModeStatus::Waiting { .. }
+        | ModeStatus::Failed { .. }
+        | ModeStatus::Confirmed { .. }
+        | ModeStatus::Refused(_)) => panic!("{other:?}"),
     }
 }
 
-fn nothing(setting: NothingSetting) -> Option<Setting> {
-    Some(Setting::Nothing(setting))
+fn nothing(setting: NothingSetting) -> Setting {
+    Setting::Nothing(setting)
 }
 
 // Scene `nothing`.
@@ -224,7 +240,7 @@ fn the_nothing_ear_has_its_settings() {
     assert_eq!(labels(&level), ["Low", "Mid", "High"]);
     assert_eq!(
         level.write(0),
-        nothing(NothingSetting::NoiseControl(NothingNoise::AncLow))
+        Some(nothing(NothingSetting::NoiseControl(NothingNoise::AncLow)))
     );
     let eq = choice(&s, "EQ preset").unwrap();
     assert_eq!(labels(&eq), ["Balanced", "More treble", "Custom"]);
@@ -275,7 +291,7 @@ fn a_mode_change_is_the_strips() {
         n.noise_control = live(NothingNoise::Transparency);
     });
     let m = strip(&s);
-    let high = nothing(NothingSetting::NoiseControl(NothingNoise::AncHigh));
+    let high = Some(nothing(NothingSetting::NoiseControl(NothingNoise::AncHigh)));
     assert_eq!(m.write(2), high, "the strongest level the model has");
     assert_eq!(choice(&s, "Noise cancelling level"), None);
     let waits = with(EAR, |n| {
@@ -352,11 +368,11 @@ fn enhanced_bass_is_a_switch_and_a_level() {
     assert_eq!((level.range, level.words.as_str()), (Range::new(1, 5), "3"));
     assert_eq!(
         level.write(4),
-        nothing(NothingSetting::EnhancedBass(bass(true, 5)))
+        Some(nothing(NothingSetting::EnhancedBass(bass(true, 5))))
     );
     assert_eq!(
         switch(&s, "Enhanced bass").unwrap().write(),
-        nothing(NothingSetting::EnhancedBass(bass(false, 3)))
+        Some(nothing(NothingSetting::EnhancedBass(bass(false, 3))))
     );
     let waits = with(EAR, |n| {
         n.enhanced_bass = pending(bass(true, 5), bass(true, 3));
@@ -377,7 +393,7 @@ fn enhanced_bass_is_a_switch_and_a_level() {
     let zero = with(EAR, |n| n.enhanced_bass = live(bass(false, 0)));
     assert_eq!(
         switch(&zero, "Enhanced bass").unwrap().write(),
-        nothing(NothingSetting::EnhancedBass(bass(true, 1)))
+        Some(nothing(NothingSetting::EnhancedBass(bass(true, 1))))
     );
 }
 
@@ -443,11 +459,11 @@ fn the_curve_is_a_slider_per_band_or_a_value() {
     assert_eq!(treble.range, Range::new(-6, 6));
     assert_eq!(
         treble.write(12),
-        nothing(NothingSetting::CustomEq(NothingCurve {
+        Some(nothing(NothingSetting::CustomEq(NothingCurve {
             bass: 3,
             mid: 0,
             treble: 6
-        }))
+        })))
     );
     // One band waits, the others stay confirmed.
     let curve = |bass| NothingCurve {
@@ -492,11 +508,11 @@ fn gestures_are_chosen_or_shown() {
     );
     assert_eq!(
         double.write(0),
-        nothing(NothingSetting::Gesture(gesture(
+        Some(nothing(NothingSetting::Gesture(gesture(
             NothingControl::Left,
             NothingPress::Double,
             NothingAction::PlayPause
-        )))
+        ))))
     );
     let hold = choice(&s, "Right: press and hold").unwrap();
     assert_eq!(hold.sub.as_deref(), Some("One setting for both earbuds"));

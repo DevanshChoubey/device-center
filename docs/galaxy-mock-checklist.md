@@ -21,6 +21,13 @@ last until the session answers, `-failed`, `-back`, `-away`, `-unknown`, `-worn`
 the view (`tests/galaxy_find.rs`). The new row is also on every `galaxy-device.*` state below, above Disconnect; the
 default state has both earbuds worn, so it says "Both earbuds are in your ears. Take them out first."
 
+Added 2026-12-21 (G127, G128, G130): the `adaptive*` states of the device page and the `eq*` and `latency*` states of
+the Sound page, on the Buds4 Pro, Buds3 FE and Buds2 Pro. The equalizer states are back for a model whose presets can
+be set; the Buds Pro keeps the read-only presets. The mock draws the low latency scenes on the Buds Pro, where dc-api
+refuses the change, so the app draws them on the Buds2 Pro. The `galaxy-sound.*` rows of the Buds Pro now also draw its
+low latency as a value with the reason, and `galaxy-device.*.stale` and `.reconnecting` now date the mode as the mock does
+(:905): compare those again.
+
 Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `NOTES.md`) now draws the Galaxy Sound presets read-only with the reason line under them, by the controller's ruling, so the `galaxy-sound.*` rows below match the mock again.
 
 | id | mock anchor | panel settings | result |
@@ -61,6 +68,14 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.dark.find-unconfirmed` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-stop-failed` | as above, after the wait | built; not compared yet (no snapshot made) |
 | `galaxy-device.dark.find-put-in` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-refused` | an earbud goes in while the dialog is open, then Play Sound | built; not compared yet (no snapshot made) |
 | `galaxy-device.dark.find-lost` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-lost` | the link drops after the start | built; not compared yet (no snapshot made) |
+| `galaxy-device.dark.adaptive` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive.dark.png` | scene `galaxy-adaptive` | not compared yet |
+| `galaxy-device.dark.adaptive-on` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-on.dark.png` | scene `galaxy-adaptive-on` | not compared yet |
+| `galaxy-device.dark.adaptive-pending` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-wait.dark.png` | scene `galaxy-adaptive-wait` | not compared yet |
+| `galaxy-device.dark.adaptive-failed` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-failed.dark.png` | scene `galaxy-adaptive-failed` | not compared yet |
+| `galaxy-device.dark.adaptive-stale` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-stale.dark.png` | scene `galaxy-adaptive-stale` | not compared yet |
+| `galaxy-device.dark.adaptive-model` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-model.dark.png` | scene `galaxy-adaptive-model` | not compared yet |
+| `galaxy-device.dark.adaptive-unconf` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-unconf.dark.png` | scene `galaxy-adaptive-unconf` | not compared yet |
+| `galaxy-device.dark.adaptive-unconf-on` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-unconf-on.dark.png` | scene `galaxy-adaptive-unconf-on` | not compared yet |
 | `galaxy-device.light` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
 | `galaxy-device.light.snapshot` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.snapshot.light.png` | m-glink: Snapshot (polled) | ✅ with gap G80 (part 2b: after #61 the capsule reads "Connected · last read 1 min ago" with a grey dot, as the mock; the age is the fixture's 1 min against the mock's 2 min; sidebar lists one device, G80) |
 | `galaxy-device.light.stale` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.stale.light.png` | m-glink: Stale (link dropped) | ✅ with gap G6, G37 |
@@ -97,6 +112,14 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.light.find-unconfirmed` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-stop-failed` | as above, after the wait | built; not compared yet (no snapshot made) |
 | `galaxy-device.light.find-put-in` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-refused` | an earbud goes in while the dialog is open, then Play Sound | built; not compared yet (no snapshot made) |
 | `galaxy-device.light.find-lost` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-lost` | the link drops after the start | built; not compared yet (no snapshot made) |
+| `galaxy-device.light.adaptive` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive.light.png` | scene `galaxy-adaptive` | not compared yet |
+| `galaxy-device.light.adaptive-on` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-on.light.png` | scene `galaxy-adaptive-on` | not compared yet |
+| `galaxy-device.light.adaptive-pending` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-wait.light.png` | scene `galaxy-adaptive-wait` | not compared yet |
+| `galaxy-device.light.adaptive-failed` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-failed.light.png` | scene `galaxy-adaptive-failed` | not compared yet |
+| `galaxy-device.light.adaptive-stale` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-stale.light.png` | scene `galaxy-adaptive-stale` | not compared yet |
+| `galaxy-device.light.adaptive-model` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-model.light.png` | scene `galaxy-adaptive-model` | not compared yet |
+| `galaxy-device.light.adaptive-unconf` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-unconf.light.png` | scene `galaxy-adaptive-unconf` | not compared yet |
+| `galaxy-device.light.adaptive-unconf-on` | mock `gxView`, `gxModeNote` (G127); review `design/mock/review/galaxy-adaptive-unconf-on.light.png` | scene `galaxy-adaptive-unconf-on` | not compared yet |
 | `galaxy-home.dark` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G80 |
 | `galaxy-home.dark.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.dark.png` | m-glink: Control channel in use | ✅ with gap G80 (part 2b: the Needs attention row now draws the red warning triangle, as mock :990; row text, card, sidebar and badge match) |
 | `galaxy-home.dark.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.dark.png` | m-glink: Stale (link dropped) | ✅ with gap G80 |
@@ -146,6 +169,17 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-sound.dark.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ✅ with gap G6, G78 (sound: also G79) |
 | `galaxy-sound.dark.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
 | `galaxy-sound.dark.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
+| `galaxy-sound.dark.eq` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq.dark.png` | scene `galaxy-eq` | not compared yet |
+| `galaxy-sound.dark.eq-pending` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq-wait.dark.png` | scene `galaxy-eq-wait` | not compared yet |
+| `galaxy-sound.dark.eq-failed` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq-failed.dark.png` | scene `galaxy-eq-failed` | not compared yet |
+| `galaxy-sound.dark.eq-stale` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq-stale.dark.png` | scene `galaxy-eq-stale` | not compared yet |
+| `galaxy-sound.dark.eq-unrec` | mock `gxEq` (G130) with the unrecognised line of :1082 | no scene: scene `galaxy-eq` with the equalizer value 9 | not compared yet |
+| `galaxy-sound.dark.latency` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency.dark.png` | scene `galaxy-latency` | not compared yet |
+| `galaxy-sound.dark.latency-on` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-on.dark.png` | scene `galaxy-latency-on` | not compared yet |
+| `galaxy-sound.dark.latency-pending` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-wait.dark.png` | scene `galaxy-latency-wait` | not compared yet |
+| `galaxy-sound.dark.latency-failed` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-failed.dark.png` | scene `galaxy-latency-failed` | not compared yet |
+| `galaxy-sound.dark.latency-stale` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-stale.dark.png` | scene `galaxy-latency-stale` | not compared yet |
+| `galaxy-sound.dark.latency-noanswer` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-noanswer.dark.png` | scene `galaxy-latency-noanswer` | not compared yet |
 | `galaxy-sound.light` | mock :1082-1083 | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G79 |
 | `galaxy-sound.light.noreply` | mock :1082-1083 | m-gread: The earbuds did not answer | ✅ match |
 | `galaxy-sound.light.unrec` | mock :1082-1083 | m-gread: Unrecognised values | ✅ with gap G79 |
@@ -153,6 +187,17 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-sound.light.stale` | mock :1082-1083 | m-glink: Stale (link dropped) | ✅ with gap G6, G78 (sound: also G79) |
 | `galaxy-sound.light.bal-pending` | mock :1082-1083 | m-write: Never confirms (write waiting) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
 | `galaxy-sound.light.bal-failed` | mock :1082-1083 | m-write: Never confirms (after the wait) | blocked: rig cannot drag; covered by the drag tests `bal_pending_slider_disabled` and `bal_failed_still` in tests/galaxy_sound_about.rs |
+| `galaxy-sound.light.eq` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq.light.png` | scene `galaxy-eq` | not compared yet |
+| `galaxy-sound.light.eq-pending` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq-wait.light.png` | scene `galaxy-eq-wait` | not compared yet |
+| `galaxy-sound.light.eq-failed` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq-failed.light.png` | scene `galaxy-eq-failed` | not compared yet |
+| `galaxy-sound.light.eq-stale` | mock `gxEq` (G130); review `design/mock/review/galaxy-eq-stale.light.png` | scene `galaxy-eq-stale` | not compared yet |
+| `galaxy-sound.light.eq-unrec` | mock `gxEq` (G130) with the unrecognised line of :1082 | no scene: scene `galaxy-eq` with the equalizer value 9 | not compared yet |
+| `galaxy-sound.light.latency` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency.light.png` | scene `galaxy-latency` | not compared yet |
+| `galaxy-sound.light.latency-on` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-on.light.png` | scene `galaxy-latency-on` | not compared yet |
+| `galaxy-sound.light.latency-pending` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-wait.light.png` | scene `galaxy-latency-wait` | not compared yet |
+| `galaxy-sound.light.latency-failed` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-failed.light.png` | scene `galaxy-latency-failed` | not compared yet |
+| `galaxy-sound.light.latency-stale` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-stale.light.png` | scene `galaxy-latency-stale` | not compared yet |
+| `galaxy-sound.light.latency-noanswer` | mock `gxLatency` (G128); review `design/mock/review/galaxy-latency-noanswer.light.png` | scene `galaxy-latency-noanswer` | not compared yet |
 | `galaxy-controls.dark` | mock :1088-1090 | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
 | `galaxy-controls.dark.noreply` | mock :1088-1090 | m-gread: The earbuds did not answer | ✅ match |
 | `galaxy-controls.dark.noreply2` | mock :1088-1090 | m-gread: The earbuds did not answer (no pushes yet) | ✅ match |

@@ -81,7 +81,8 @@ pub enum OppoEqPreset {
     ClearBass,
     /// `bass` (Buds 4).
     Bass,
-    /// An id the model's table does not list (a custom EQ, for example).
+    /// An id with no name: one the model's table does not list (a custom EQ, for example), or lists
+    /// without a name.
     Unknown(u8),
 }
 
@@ -284,6 +285,8 @@ impl OppoModel {
             Brand::Edifier => "Edifier",
             Brand::Oppo => "OPPO",
             Brand::Dizo => "DIZO",
+            Brand::Vivo => "vivo",
+            Brand::Iqoo => "iQOO",
         };
         format!("{brand} {}", self.name)
     }

@@ -198,7 +198,11 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
         ],
         // `view::galaxy::sound`.
         Scope::Sub(SubPage::GalaxySound) => {
-            vec![freshness_of(&g.eq), freshness_of(&g.stereo_balance)]
+            vec![
+                freshness_of(&g.eq),
+                freshness_of(&g.stereo_balance),
+                freshness_of(&g.low_latency),
+            ]
         }
         // `view::galaxy::ambient::page`.
         Scope::Sub(SubPage::GalaxyAmbient) => {
@@ -742,6 +746,8 @@ pub fn brand_label(brand: Brand) -> &'static str {
         Brand::Edifier => "Edifier",
         Brand::Oppo => "OPPO",
         Brand::Dizo => "DIZO",
+        Brand::Vivo => "vivo",
+        Brand::Iqoo => "iQOO",
         Brand::Bose => "Bose",
         Brand::Soundcore => "Soundcore",
         Brand::Nothing => "Nothing",

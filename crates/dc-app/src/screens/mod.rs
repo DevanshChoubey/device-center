@@ -61,7 +61,7 @@
 //! the list only when the manager stops reporting it.
 //!
 //! Find my earbuds has its own dialog of the same kind for each brand's mock ([`confirm::show`] for
-//! Galaxy earbuds, [`oppo::find::dialog`]), with one [`FindIntent`] and one state (`crate::finds`):
+//! Galaxy earbuds, `oppo::find::dialog`), with one [`FindIntent`] and one state (`crate::finds`):
 //! only one dialog is open at a time, and Cancel is [`Intent::CancelDialog`] for both.
 //!
 //! # A page entered

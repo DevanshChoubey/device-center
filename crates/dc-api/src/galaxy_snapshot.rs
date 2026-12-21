@@ -6,7 +6,7 @@
 //! `Unsupported`, and every Galaxy-only reading of any other device is absent
 //! ([`DeviceSnapshot::galaxy`] is `None`).
 
-use dc_core::{Freshness, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_core::{Freshness, Part, PartReading, ReadError, Reading, WriteState};
 use dc_protocol::galaxy::models::{GalaxyCaps, GalaxyModel};
 
 pub use dc_protocol::galaxy::messages::{

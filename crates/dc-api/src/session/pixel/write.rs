@@ -27,14 +27,16 @@ use std::time::Duration;
 
 use dc_core::{Freshness, Reading, WriteState};
 use dc_protocol::pixel::messages::{
-    AncState, EqBands, EqPreset, NoiseMode, Request, SettingId, SettingValue, decode_setting,
+    AncState, EqBands, EqPreset, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelSide,
+    PixelSwitch, Request, SettingId, SettingValue, decode_setting,
 };
+use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::pixel::rpc::{PacketType, Status};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
-use super::values::{apply_value, finish_write};
+use super::values::{apply_value, finish_write, setting_name};
 use super::{Awaited, Session, Stop};
 use crate::pixel::{PixelEqPreset, PixelReadings, PixelSetting};
 use crate::{ApiError, Setting, WriteOutcome};
@@ -54,6 +56,18 @@ const NO_ADAPTIVE: &str =
 /// Why a setting the buds refused to report cannot be written.
 const NOT_REPORTED: &str =
     "these buds do not report this setting, so a change could not be confirmed";
+
+/// Why the settings that differ between models are not written on a model without evidence.
+const NOT_SHOWN_ON_MODEL: &str =
+    "no source shows this change working on this Pixel Buds model, so this app does not send it";
+/// The same on buds whose model is not known.
+const MODEL_NOT_KNOWN: &str =
+    "this app could not tell which Pixel Buds model this is, and models differ here";
+/// Why the loud-sound notice is never changed.
+const SAFETY_NOTICE: &str = "this notice protects your hearing, so this app only shows it";
+/// Why one bud's action cannot be sent alone, when the other's is one this app cannot send back.
+const OTHER_BUD_UNKNOWN: &str =
+    "these buds take both sides at once, and the other bud has an action this app does not know";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const NOISE_CONTROL: &str = "noise control";
@@ -88,6 +102,14 @@ pub(crate) enum Expected {
     VolumeEq(bool),
     /// The current EQ.
     Eq(EqBands),
+    /// The press-and-hold modes.
+    HoldModes(GestureLoop),
+    /// The press-and-hold actions of both buds.
+    HoldActions(HoldActions),
+    /// The balance.
+    Balance(i8),
+    /// A setting that is on or off.
+    Switch(PixelSwitch, bool),
 }
 
 impl Expected {
@@ -97,6 +119,16 @@ impl Expected {
             Self::Anc(want) => matches!(value, SettingValue::AncState(got) if *got == want),
             Self::VolumeEq(want) => matches!(value, SettingValue::VolumeEq(got) if *got == want),
             Self::Eq(want) => matches!(value, SettingValue::CurrentEq(got) if *got == want),
+            Self::HoldModes(want) => {
+                matches!(value, SettingValue::GestureLoop(got) if *got == want)
+            }
+            Self::HoldActions(want) => {
+                matches!(value, SettingValue::HoldActions(got) if *got == want)
+            }
+            Self::Balance(want) => matches!(value, SettingValue::Balance(got) if *got == want),
+            Self::Switch(switch, want) => {
+                matches!(value, SettingValue::Switch(id, got) if *id == switch && *got == want)
+            }
         }
     }
 }
@@ -194,6 +226,72 @@ fn adaptive_offered(current: &PixelReadings) -> Result<(), ApiError> {
     }
 }
 
+/// Whether `id`, a setting beyond upstream's three, may be written on `model`.
+fn writable(model: &PixelModel, id: SettingId) -> Result<(), ApiError> {
+    if id == SettingId::Switch(PixelSwitch::VolumeNotifications) {
+        return Err(ApiError::NotSupported {
+            reason: SAFETY_NOTICE,
+        });
+    }
+    if model.more_writes.contains(&id) {
+        Ok(())
+    } else {
+        Err(ApiError::NotSupported {
+            reason: if model.product_id.is_some() {
+                NOT_SHOWN_ON_MODEL
+            } else {
+                MODEL_NOT_KNOWN
+            },
+        })
+    }
+}
+
+/// The write of one bud's press-and-hold action, and what both hold after it.
+fn hold_request(
+    model: &PixelModel,
+    side: PixelSide,
+    action: HoldAction,
+    current: &PixelReadings,
+) -> Result<(Request, HoldActions), ApiError> {
+    if matches!(action, HoldAction::Unknown(_)) {
+        return Err(ApiError::InvalidValue {
+            what: "press-and-hold action",
+        });
+    }
+    let feature = setting_name(SettingId::HoldActions);
+    usable(&current.hold_actions, feature)?;
+    let Some(now) = current.hold_actions.value().map(|w| *w.shown()) else {
+        return Err(ApiError::StateUnknown { feature });
+    };
+    let (want, other) = match side {
+        PixelSide::Left => (
+            HoldActions {
+                left: action,
+                ..now
+            },
+            now.right,
+        ),
+        PixelSide::Right => (
+            HoldActions {
+                right: action,
+                ..now
+            },
+            now.left,
+        ),
+    };
+    let both = model.hold_names_both;
+    if both && matches!(other, HoldAction::Unknown(_)) {
+        return Err(ApiError::NotSupported {
+            reason: OTHER_BUD_UNKNOWN,
+        });
+    }
+    let request = Request::WriteHold {
+        left: (both || side == PixelSide::Left).then_some(want.left),
+        right: (both || side == PixelSide::Right).then_some(want.right),
+    };
+    Ok((request, want))
+}
+
 /// Checks `setting` against the model and the readings and builds its request, the setting it
 /// writes and the value a read-back must show. Nothing is sent and nothing is changed.
 ///
@@ -201,11 +299,14 @@ fn adaptive_offered(current: &PixelReadings) -> Result<(), ApiError> {
 /// - [`ApiError::NotSupported`] when Adaptive is asked for and the buds have not shown it.
 /// - [`ApiError::StateUnknown`] when the modes (for Adaptive), the last saved EQ (for `LastSaved`)
 ///   or the reading to write has not been reported on this link.
-/// - [`ApiError::InvalidValue`] for the `Custom` preset.
+/// - [`ApiError::NotSupported`] when nothing shows the change working on this model.
+/// - [`ApiError::InvalidValue`] for the `Custom` preset, fewer than two press-and-hold modes, an
+///   unknown press-and-hold action or a balance outside -100 to 100.
 /// - [`ApiError::NotSupported`] when the buds refuse to report the setting, so a change could not
 ///   be confirmed.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
 pub(crate) fn request_for(
+    model: &PixelModel,
     setting: PixelSetting,
     current: &PixelReadings,
 ) -> Result<(Request, SettingId, Expected), ApiError> {
@@ -246,6 +347,50 @@ pub(crate) fn request_for(
                 Expected::Eq(bands),
             ))
         }
+        PixelSetting::Switch(switch, on) => {
+            let id = SettingId::Switch(switch);
+            writable(model, id)?;
+            usable(current.switch(switch), setting_name(id))?;
+            let request = Request::WriteSwitch(switch, on);
+            Ok((request, id, Expected::Switch(switch, on)))
+        }
+        PixelSetting::HoldAction(side, action) => {
+            let id = SettingId::HoldActions;
+            writable(model, id)?;
+            let (request, want) = hold_request(model, side, action, current)?;
+            Ok((request, id, Expected::HoldActions(want)))
+        }
+        PixelSetting::HoldModes(modes) => {
+            let id = SettingId::AncGestureLoop;
+            writable(model, id)?;
+            let flags = [modes.active, modes.off, modes.aware, modes.adaptive];
+            if flags.into_iter().filter(|on| *on).count() < 2 {
+                return Err(ApiError::InvalidValue {
+                    what: "press-and-hold modes (at least two are needed)",
+                });
+            }
+            usable(&current.hold_modes, setting_name(id))?;
+            Ok((
+                Request::WriteGestureLoop(modes),
+                id,
+                Expected::HoldModes(modes),
+            ))
+        }
+        PixelSetting::Balance(balance) => {
+            let id = SettingId::Balance;
+            writable(model, id)?;
+            if !(-100..=100).contains(&balance) {
+                return Err(ApiError::InvalidValue {
+                    what: "balance (-100 to 100)",
+                });
+            }
+            usable(&current.balance, setting_name(id))?;
+            Ok((
+                Request::WriteBalance(balance),
+                id,
+                Expected::Balance(balance),
+            ))
+        }
     }
 }
 
@@ -278,6 +423,21 @@ fn start(
         Expected::Anc(want) => pending(&mut p.noise_control, want, now, NOISE_CONTROL),
         Expected::VolumeEq(want) => pending(&mut p.volume_eq, want, now, VOLUME_EQ),
         Expected::Eq(want) => pending(&mut p.eq, want, now, EQUALIZER),
+        Expected::HoldModes(want) => {
+            let name = setting_name(SettingId::AncGestureLoop);
+            pending(&mut p.hold_modes, want, now, name)
+        }
+        Expected::HoldActions(want) => {
+            let name = setting_name(SettingId::HoldActions);
+            pending(&mut p.hold_actions, want, now, name)
+        }
+        Expected::Balance(want) => {
+            pending(&mut p.balance, want, now, setting_name(SettingId::Balance))
+        }
+        Expected::Switch(switch, want) => {
+            let name = setting_name(SettingId::Switch(switch));
+            pending(p.switch_mut(switch), want, now, name)
+        }
     }
 }
 
@@ -326,7 +486,8 @@ impl Session {
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
-            | Setting::Edifier(_) => {
+            | Setting::Edifier(_)
+            | Setting::Vivo(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: self.model.name,
@@ -356,6 +517,7 @@ impl Session {
             });
         };
         let now = self.clock.now();
+        let model = self.model;
         let mut result = Err(ApiError::StateUnknown {
             feature: "settings",
         });
@@ -363,7 +525,7 @@ impl Session {
             let Some(p) = s.pixel.as_mut() else {
                 return false;
             };
-            result = request_for(pixel, p).and_then(|(request, id, expected)| {
+            result = request_for(model, pixel, p).and_then(|(request, id, expected)| {
                 // What the guard refuses is never marked pending (no setting here is: rule H1).
                 request
                     .frame(channel, FIRST_WRITE_CALL_ID)

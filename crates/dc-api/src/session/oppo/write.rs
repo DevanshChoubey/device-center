@@ -29,7 +29,7 @@ use std::time::Duration;
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::bitmap::{Capabilities, DUAL_HOSTS};
 use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
-use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
+use dc_protocol::oppo::guard::{NOT_CONFIRMED, set_eq_preset, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
 use dc_protocol::oppo::models::{
     FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel, SPEAKER_NOT_SUPPORTED,
@@ -221,7 +221,7 @@ pub(crate) fn request_for(
             let id = model.preset_id(preset).ok_or(ApiError::InvalidValue {
                 what: "equalizer preset",
             })?;
-            let request = Request::SetEqPreset(id);
+            let request = set_eq_preset(model, id);
             allowed(model, &request, link)?;
             usable(&current.eq_preset, EQUALIZER)?;
             Ok(request)
@@ -679,6 +679,7 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Vivo(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,

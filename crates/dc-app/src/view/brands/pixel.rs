@@ -98,7 +98,9 @@ fn answered<T: Clone>(reading: &Reading<WriteState<T>>, refused: bool) -> Readin
             value: WriteState::Confirmed(last_confirmed),
             freshness,
         },
-        reading => reading,
+        reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+            reading
+        }
     }
 }
 
@@ -130,7 +132,7 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, p: &PixelReadings, refused: bool) 
     );
     if link_is_connected(s)
         && p.noise_control.value().is_some()
-        && let Some(note) = no_adaptive(p)
+        && let Some(note) = no_adaptive(s.model, p)
     {
         k.group_note(note);
     }
@@ -146,12 +148,12 @@ fn asked_mode(state: AncState) -> NoiseMode {
 }
 
 /// Why there is no Adaptive segment: dc-api's reason where the buds reported their modes.
-fn no_adaptive(p: &PixelReadings) -> Option<String> {
+fn no_adaptive(model: Option<&str>, p: &PixelReadings) -> Option<String> {
     let modes = p.noise_modes.value();
     if modes.is_some_and(|modes| modes.contains(&NoiseMode::Adaptive)) {
         return None;
     }
-    let refusal = refusal(p, PixelSetting::NoiseControl(NoiseMode::Adaptive))?;
+    let refusal = refusal(model, p, PixelSetting::NoiseControl(NoiseMode::Adaptive))?;
     Some(match (modes, refusal) {
         (Some(_), ApiError::NotSupported { reason }) => sentence(reason),
         (Some(_) | None, _) => {
@@ -264,12 +266,7 @@ fn is_preset(name: Option<PixelEqPreset>) -> bool {
 }
 
 fn tenths(bands: EqBands, index: usize) -> i32 {
-    bands
-        .tenths()
-        .get(index)
-        .copied()
-        .map(i32::from)
-        .unwrap_or_default()
+    bands.tenths().get(index).copied().map_or(0, i32::from)
 }
 
 /// Band `index` at `gain` tenths, which every stop of [`GAINS`] has as whole decibels; the others

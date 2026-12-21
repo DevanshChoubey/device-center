@@ -33,9 +33,8 @@ pub struct SennheiserReadings {
     pub noise_cancelling: Reading<WriteState<bool>>,
     /// Whether adaptive noise cancelling is on.
     pub adaptive: Reading<WriteState<bool>>,
-    /// The anti-wind setting, as the device last reported it. A change waiting to be confirmed is
-    /// not shown here; the change itself says how it went.
-    pub anti_wind: Reading<AntiWind>,
+    /// The anti-wind setting.
+    pub anti_wind: Reading<WriteState<AntiWind>>,
     /// Whether transparency is on. On the True Wireless models and the Accentum it wins over noise
     /// cancelling, which can stay on underneath.
     pub transparency: Reading<WriteState<bool>>,
@@ -126,6 +125,47 @@ pub fn can_change(model: &SennheiserModel, setting: SennheiserSetting) -> bool {
         && (setting != SennheiserSetting::AntiWind(AntiWind::Auto) || model.anti_wind_auto)
 }
 
+/// Whether this app changes any setting of `model`.
+#[must_use]
+pub fn has_settings(model: &SennheiserModel) -> bool {
+    !model.changeable.is_empty()
+}
+
+/// Why `setting` is only shown on `model`, by the rule the session refuses with ([`can_change`]);
+/// `None` when it can be changed.
+#[must_use]
+pub fn refused(model: &SennheiserModel, setting: SennheiserSetting) -> Option<&'static str> {
+    (!can_change(model, setting))
+        .then_some("Not confirmed on this model yet, so Device Center only shows it")
+}
+
+/// Whether the device ignores its transparency level now: the headphones do while adaptive noise
+/// cancelling is on (`docs/sennheiser-id-audit.md`, "What confirms a write").
+#[must_use]
+pub fn transparency_level_ignored(h: &SennheiserReadings) -> bool {
+    h.adaptive.value().is_some_and(|on| *on.shown())
+}
+
+/// Whether transparency is on, on this link, on a model where it wins over noise cancelling
+/// ([`SennheiserModel::transparency_wins`]): noise cancelling is not heard, and turning it on is
+/// refused.
+#[must_use]
+pub fn noise_cancelling_covered(model: &SennheiserModel, h: &SennheiserReadings) -> bool {
+    model.transparency_wins()
+        && match &h.transparency {
+            Reading::Value {
+                value,
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+            } => *value.shown(),
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => false,
+        }
+}
+
 /// The feature a setting belongs to; `None` when the model has no transparency level at all.
 pub(crate) fn feature(model: &SennheiserModel, setting: SennheiserSetting) -> Option<Feature> {
     match setting {
@@ -153,7 +193,7 @@ pub fn model_of(s: &DeviceSnapshot) -> Option<&'static SennheiserModel> {
 /// others, and devices of no known model, only report their batteries.
 pub(crate) fn settings_support(model: Option<&SennheiserModel>) -> SettingsSupport {
     match model {
-        Some(m) if !m.changeable.is_empty() => SettingsSupport::CliOnly,
+        Some(m) if has_settings(m) => SettingsSupport::CliOnly,
         Some(_) | None => SettingsSupport::ReadingsOnly,
     }
 }
@@ -308,7 +348,7 @@ impl SennheiserReadings {
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         stale_write(&mut self.noise_cancelling, since, end_writes);
         stale_write(&mut self.adaptive, since, end_writes);
-        update(&mut self.anti_wind, |old| old.make_stale(since));
+        stale_write(&mut self.anti_wind, since, end_writes);
         for switch in Switch::ALL {
             stale_write(self.switch_mut(switch), since, end_writes);
         }

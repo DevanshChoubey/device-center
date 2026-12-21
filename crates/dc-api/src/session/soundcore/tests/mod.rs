@@ -31,6 +31,7 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod controls;
 mod headphones;
+mod offer;
 mod older_firmware;
 mod other_model;
 mod reads;

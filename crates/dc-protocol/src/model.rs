@@ -55,7 +55,8 @@ pub const SPP_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x11, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
 ]);
 /// Bose BMAP service UUID (`boseBudsDevice.js:20` `BoseBudsUUID`,
-/// `00000000-deca-fade-deca-deafdecacaff`).
+/// `00000000-deca-fade-deca-deafdecacaff`). Other makers list it too (`docs/bose-id-audit.md`), so it never
+/// names a Bose device by itself: `bose::models::match_bose` also needs Bose's vendor id and a known product.
 pub const BOSE_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x00, 0x00, 0xde, 0xca, 0xfa, 0xde, 0xde, 0xca, 0xde, 0xaf, 0xde, 0xca, 0xca, 0xff,
 ]);
@@ -266,6 +267,8 @@ pub struct SonyCaps {
     /// The noise control steps through a chosen set of modes (`ambientSoundControlButtonMode`).
     /// Protocol v2 only.
     pub nc_cycle: bool,
+    /// The model is only read: nothing is changed on it, because only one source knows it (ours).
+    pub read_only: bool,
 }
 
 impl SonyCaps {
@@ -286,6 +289,7 @@ impl SonyCaps {
         no_noise_cancelling: false,
         touch_functions: &[],
         nc_cycle: false,
+        read_only: false,
     };
 }
 
@@ -501,14 +505,15 @@ mod tests {
         assert_eq!(m.profile_uuid, uuid(V2));
     }
 
-    // derived-upstream: sonyConfig.js SonyConfiguration lists 23 configs with distinct names, c7d169b
+    // derived-upstream: sonyConfig.js SonyConfiguration lists 23 configs with distinct names, c7d169b;
+    // plus WH-1000XM4C, which upstream does not have (duckysilicon/BudsLink 61fb995)
     #[test]
-    fn table_has_23_unique_names() {
+    fn table_has_24_unique_names() {
         let mut names: Vec<&str> = SONY_MODELS.iter().map(|m| m.name).collect();
-        assert_eq!(names.len(), 23);
+        assert_eq!(names.len(), 24);
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 23);
+        assert_eq!(names.len(), 24);
     }
 
     // derived-upstream: cfg/LinkBuds.js pattern /^LinkBuds$/, cfg/LinkBudsS.js pattern /.*LinkBuds S.*/, cfg/LinkBudsFit.js pattern /.*LinkBuds Fit.*/, c7d169b
@@ -535,6 +540,31 @@ mod tests {
             uuids: &u,
         });
         assert_eq!(r, MatchResult::NotSupported);
+    }
+
+    // provenance: observed, the name and modalias BlueZ gives for a real WH-1000XM4C, which offers
+    // the v2 service (BudsLink issue 158 and duckysilicon/BudsLink 61fb995, read 2026-12-21). It
+    // is another model: its noise control is of a type the WH-1000XM4 does not have.
+    #[test]
+    fn xm4c_is_not_an_xm4() {
+        let u = [uuid(V2)];
+        let named = |name: &str, modalias: &str| {
+            matched(match_device(&DeviceFacts {
+                name: Some(name),
+                modalias: Some(modalias),
+                uuids: &u,
+            }))
+            .model
+            .name
+        };
+        assert_eq!(named("WH-1000XM4C", "usb:v054Cp1020d0112"), "WH-1000XM4C");
+        // By either fact alone: a renamed device, and a modalias that says nothing.
+        assert_eq!(named("Studio Cans", "usb:v054Cp1020d0112"), "WH-1000XM4C");
+        assert_eq!(named("WH-1000XM4C", "bluetooth:v0000p0000"), "WH-1000XM4C");
+        assert_eq!(named("WH-1000XM4", "usb:v054Cp0D58d0C00"), "WH-1000XM4");
+        // One source knows its settings, so none is changed.
+        assert!(model("WH-1000XM4C").caps.read_only);
+        assert!(!model("WH-1000XM4").caps.read_only);
     }
 
     // derived-upstream: cfg/Sony-ULT.js pattern /^(Sony ULT|ULT WEAR)$/, c7d169b
@@ -607,7 +637,7 @@ mod tests {
         const FULL: Dual = Some((true, true, true));
         const IND: Dual = Some((true, false, false));
         // (name, speakToChatConfig, automaticPowerOffByTime, dualConnection)
-        let table: [(&str, bool, bool, Dual); 23] = [
+        let table: [(&str, bool, bool, Dual); 24] = [
             ("LinkBuds", true, false, FULL),     // LinkBuds.js
             ("LinkBuds Fit", true, false, FULL), // LinkBudsFit.js
             ("LinkBuds S", true, false, FULL),   // LinkBudsS.js
@@ -623,14 +653,16 @@ mod tests {
             ("WF-SP800N", false, false, None),   // WF-SP800N.js
             ("WH-1000XM2", false, false, None),  // WH-1000XM2.js
             ("WH-1000XM3", false, true, None),   // WH-1000XM3.js
-            ("WH-1000XM4", true, false, IND),    // WH-1000XM4.js
-            ("WH-1000XM5", true, false, FULL),   // WH-1000XM5.js
-            ("WH-1000XM6", true, false, FULL),   // WH-1000XM6.js
-            ("WH-CH720N", false, false, IND),    // WH-CH720N.js
-            ("WH-XB900N", false, true, None),    // WH-XB900N.js
-            ("WH-XB910N", false, false, IND),    // WH-XB910N.js
-            ("WI-C100", false, false, None),     // WI-C100.js
-            ("WI-SP600N", false, false, None),   // WI-SP600N.js
+            // not upstream; duckysilicon/BudsLink 61fb995 WH-1000XM4C.js (no speakToChatConfig)
+            ("WH-1000XM4C", false, false, IND),
+            ("WH-1000XM4", true, false, IND),  // WH-1000XM4.js
+            ("WH-1000XM5", true, false, FULL), // WH-1000XM5.js
+            ("WH-1000XM6", true, false, FULL), // WH-1000XM6.js
+            ("WH-CH720N", false, false, IND),  // WH-CH720N.js
+            ("WH-XB900N", false, true, None),  // WH-XB900N.js
+            ("WH-XB910N", false, false, IND),  // WH-XB910N.js
+            ("WI-C100", false, false, None),   // WI-C100.js
+            ("WI-SP600N", false, false, None), // WI-SP600N.js
         ];
         assert_eq!(table.len(), SONY_MODELS.len());
         for (name, cfg, by_time, dual) in table {

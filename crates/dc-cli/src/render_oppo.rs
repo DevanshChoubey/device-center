@@ -198,7 +198,7 @@ fn eq_preset(p: OppoEqPreset) -> String {
         OppoEqPreset::Vocal => "vocal".to_owned(),
         OppoEqPreset::ClearBass => "clear bass".to_owned(),
         OppoEqPreset::Bass => "bass".to_owned(),
-        OppoEqPreset::Unknown(id) => format!("preset {id} (not in this model's list)"),
+        OppoEqPreset::Unknown(id) => format!("preset {id} (no name known)"),
     }
 }
 
@@ -234,6 +234,7 @@ mod tests {
             hosts: e(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
+            find: dc_api::FindSound::Quiet,
         }
     }
 
@@ -630,6 +631,7 @@ mod tests {
             hosts: unsupported(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,
+            find: dc_api::FindSound::Quiet,
         });
         assert!(crate::select::settled(&s));
         let lines = crate::render::status_lines(&s);
@@ -652,7 +654,8 @@ mod tests {
         );
         assert_eq!(
             eq_preset(OppoEqPreset::Unknown(9)),
-            "preset 9 (not in this model's list)"
+            // Local wording: a model's list can hold a preset without a name (Nord Buds 3 Pro, T01).
+            "preset 9 (no name known)"
         );
     }
 }

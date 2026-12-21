@@ -39,7 +39,9 @@ use crate::widgets::battery::batteries_with;
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
+use crate::widgets::modes::{
+    ModeStatusLine, ModesOutcome, mode_status_line, modes_galaxy, modes_loading,
+};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
 use crate::widgets::slider::{RangeOutcome, range, slider_row_columns};
@@ -228,12 +230,13 @@ fn setting(s: GalaxySetting) -> Setting {
 }
 
 /// The noise control a mode button sets.
-fn noise_control_of(mode: ListeningMode) -> Option<NoiseControl> {
+fn noise_control_of(mode: ListeningMode) -> NoiseControl {
     match mode {
-        ListeningMode::NoiseCancelling => Some(NoiseControl::NoiseReduction),
-        ListeningMode::Ambient => Some(NoiseControl::Ambient),
-        ListeningMode::Off => Some(NoiseControl::Off),
-        ListeningMode::Wind => None,
+        ListeningMode::NoiseCancelling => NoiseControl::NoiseReduction,
+        ListeningMode::Ambient => NoiseControl::Ambient,
+        ListeningMode::Off => NoiseControl::Off,
+        // `ADAPTIVE_SEGMENT`: no Galaxy model has Wind.
+        ListeningMode::Wind => NoiseControl::Adaptive,
     }
 }
 
@@ -258,9 +261,7 @@ fn listening(
         let outcome = modes_galaxy(ui, &mode.block, &display_name(device), tone, svgs, pal);
         match outcome {
             ModesOutcome::Pick(picked) => {
-                if let Some(nc) = noise_control_of(picked) {
-                    ask(GalaxySetting::NoiseControl(nc));
-                }
+                ask(GalaxySetting::NoiseControl(noise_control_of(picked)));
             }
             ModesOutcome::TryAgain => {
                 // `mode_retry` is `None` while the mode cannot be changed (plan :727).
@@ -270,9 +271,20 @@ fn listening(
             }
             ModesOutcome::None | ModesOutcome::Ambient(_) | ModesOutcome::Voice => {}
         }
+        // `.status-line` with no padding above it: the box of the line over it.
+        if let Some(note) = &mode.adaptive_note {
+            let line = ModeStatusLine {
+                text: note,
+                error: false,
+                retry: None,
+            };
+            let (response, _) = mode_status_line(ui, &line, pal);
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, note));
+        }
         if let Some(anc) = &mode.anc {
             match anc {
                 AncView::Segments {
+                    top,
                     on,
                     pending,
                     enabled,
@@ -291,8 +303,9 @@ fn listening(
                             tone,
                             wrap: false,
                         };
-                        let clicked =
-                            seg_galaxy(ui, &["Level 0", "Level 1"], *on, *enabled, galaxy, pal);
+                        let names: Vec<String> = (0..=*top).map(|n| format!("Level {n}")).collect();
+                        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                        let clicked = seg_galaxy(ui, &names, *on, *enabled, galaxy, pal);
                         if let Some(level) = clicked.filter(|c| Some(*c) != *on)
                             && let Ok(level) = u8::try_from(level)
                         {
@@ -305,8 +318,13 @@ fn listening(
         }
         if let Some(amb) = &mode.amb {
             match amb {
-                AmbView::Slider { value, enabled } => {
-                    if let RangeOutcome::Released(v) = ambient_row(ui, *value, *enabled, pal)
+                AmbView::Slider {
+                    top,
+                    value,
+                    enabled,
+                } => {
+                    if let RangeOutcome::Released(v) =
+                        ambient_row(ui, (*value, *top), *enabled, pal)
                         && let Ok(v) = u8::try_from(v)
                         && v != *value
                     {
@@ -355,10 +373,10 @@ fn named_text(ui: &Ui, key: &str, rect: Rect, text: &str) {
 
 /// The ambient level row (`.slider-row`, mock :1035 `gSlider`): the label, the slider 0 to 3 and
 /// "N of 3".
-fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOutcome {
+fn ambient_row(ui: &mut Ui, (level, top): (u8, u8), enabled: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
     let shown = i8::try_from(level).unwrap_or(0);
-    let text = format!("{level} of 3");
+    let text = format!("{level} of {top}");
     let value = galley(ui, &text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let columns = slider_row_columns(
         width - 2.0 * SLIDER_ROW_PAD_X,
@@ -406,7 +424,15 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
             .max_rect(slider)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    range(&mut track, shown, 0, 3, false, enabled, pal)
+    range(
+        &mut track,
+        shown,
+        0,
+        i8::try_from(top).unwrap_or(0),
+        false,
+        enabled,
+        pal,
+    )
 }
 
 /// "More": the five rows that open a sub page (mock :1059-1065).

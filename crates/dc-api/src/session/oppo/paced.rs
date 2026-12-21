@@ -99,6 +99,12 @@ pub(super) fn paced_by_name(name: Option<&str>) -> Option<&'static OppoModel> {
     all_models().find(|m| m.session == SessionRules::Paced && m.label() == name)
 }
 
+/// The model with this name, where its link needs care before the product id reply names it.
+pub(super) fn quirky_by_name(name: Option<&str>) -> Option<&'static OppoModel> {
+    let name = name?;
+    all_models().find(|m| (m.ends_silent_link() || m.repeats_first_read()) && m.label() == name)
+}
+
 impl Session {
     /// The next sequence number of the counter.
     pub(super) fn next_seq(&self) -> u8 {

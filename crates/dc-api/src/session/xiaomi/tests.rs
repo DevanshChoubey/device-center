@@ -25,6 +25,7 @@ use crate::xiaomi::{EqPreset, FAMILY_LABEL, GestureAction, NoiseControl, Side, X
 use crate::{Setting, WriteOutcome};
 
 mod repeats;
+mod reports;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
@@ -56,6 +57,15 @@ const READ: &str = "out fe dc ba c4 f3 00 07 03 00 02 00 07 00 2f ef";
 const SETTINGS: &str = "in fe dc ba 04 f3 00 19 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 04 \
                         05 03 00 07 00 03 00 2f 00 ef";
 const BATTERY: &str = "in fe dc ba c7 0e 00 06 03 04 00 64 c6 64 ef";
+
+/// Our answer to [`BATTERY`], [`PUSH_BASS`] and [`PUSH_TRANSPARENCY`]: the report's number and nothing else.
+/// provenance: derived-doc: Sam11112222/xiaomi-buds-watch-control
+/// app/src/test/java/ProtocolSelfTest.java:57 (`FEDCBA040E00020003EF`, from the official app's log with a
+/// Redmi Buds 8 Pro), c4f9e0f; derived-upstream: BudsLink redmiBudsSocket.js:213, :226, a7fce99. Read
+/// 2026-12-21.
+const BATTERY_TAKEN: &str = "out fe dc ba 04 0e 00 02 00 03 ef";
+const PUSH_BASS_TAKEN: &str = "out fe dc ba 04 f4 00 02 00 09 ef";
+const PUSH_TRANSPARENCY_TAKEN: &str = "out fe dc ba 04 f4 00 02 00 4e ef";
 
 const SET_BASS: &str = "out fe dc ba c4 f2 00 05 04 03 00 07 05 ef";
 const ACK: &str = "in fe dc ba 04 f2 00 02 00 04 ef";
@@ -236,7 +246,7 @@ fn confirmed<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
 
 #[tokio::test(start_paused = true)]
 async fn the_handshake_names_the_model_and_reads_its_settings() {
-    let e = connect(&initialised(&[(100, BATTERY)])).await;
+    let e = connect(&initialised(&[(100, BATTERY), (100, BATTERY_TAKEN)])).await;
     let s = e.state.borrow().clone();
     assert_eq!(s.model, Some("Redmi Buds 6 Play"));
     assert_eq!(s.firmware.value().map(String::as_str), Some("2.0.2.2"));
@@ -391,7 +401,12 @@ async fn a_late_answer_to_an_earlier_question_does_not_confirm() {
 
 #[tokio::test(start_paused = true)]
 async fn a_report_before_the_acknowledgement_does_not_confirm_one_after_does() {
-    let e = connect(&initialised(&[(60, SET_BASS), (65, PUSH_BASS)])).await;
+    let e = connect(&initialised(&[
+        (60, SET_BASS),
+        (65, PUSH_BASS),
+        (65, PUSH_BASS_TAKEN),
+    ]))
+    .await;
     assert_eq!(e.set(BASS).await, NOT_CONFIRMED);
     e.check();
 
@@ -400,6 +415,7 @@ async fn a_report_before_the_acknowledgement_does_not_confirm_one_after_does() {
         (70, ACK),
         (70, ASK_EQ),
         (75, PUSH_BASS),
+        (75, PUSH_BASS_TAKEN),
     ]))
     .await;
     assert_eq!(e.set(BASS).await, CONFIRMED);
@@ -415,7 +431,7 @@ async fn a_report_before_the_acknowledgement_does_not_confirm_one_after_does() {
 
 #[tokio::test(start_paused = true)]
 async fn a_report_nobody_asked_for_is_shown_live() {
-    let e = connect(&initialised(&[(100, PUSH_BASS)])).await;
+    let e = connect(&initialised(&[(100, PUSH_BASS), (100, PUSH_BASS_TAKEN)])).await;
     sleep(Duration::from_millis(100)).await;
     assert!(matches!(
         e.eq(),
@@ -591,6 +607,7 @@ async fn noise_control_is_switched_and_read_back() {
     let e = connect(&six_lite(&[
         (60, SET_TRANSPARENCY),
         (70, PUSH_TRANSPARENCY),
+        (70, PUSH_TRANSPARENCY_TAKEN),
         (80, NOISE_ACK),
         (80, ASK_NOISE),
         (90, NOISE_TRANSPARENCY),
@@ -689,7 +706,7 @@ async fn a_model_takes_only_the_changes_two_sources_show() {
 #[tokio::test(start_paused = true)]
 async fn headphones_are_named_and_their_battery_is_not_guessed() {
     let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
-    lines.extend([(10, INFO_HEADPHONES), (20, BATTERY)]);
+    lines.extend([(10, INFO_HEADPHONES), (20, BATTERY), (20, BATTERY_TAKEN)]);
     let e = connect(&lines).await;
     let s = e.state.borrow().clone();
     assert_eq!(s.model, Some("Redmi Headphones Neo"));

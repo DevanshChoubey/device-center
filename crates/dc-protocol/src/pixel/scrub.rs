@@ -56,8 +56,10 @@ const RUNTIME_BATTERY: u32 = 6;
 /// The payload field that holds a setting (a message in a reply, a write or the stream, the
 /// setting id in a read request).
 const PAYLOAD_SETTING: u32 = 4;
-/// The setting fields we decode: gesture loop, ANC state, volume EQ, current EQ, last saved EQ.
-const SETTING_KNOWN: [u32; 5] = [12, 13, 15, 16, 18];
+/// The setting fields we decode: gesture loop, ANC state, volume EQ, current EQ, last saved EQ,
+/// then the balance and the switches of [`super::extra`]. None of them can hold an identifier.
+/// Press-and-hold (7) is left out: it can carry bytes this app does not read.
+const SETTING_KNOWN: [u32; 15] = [12, 13, 15, 16, 18, 17, 2, 4, 11, 19, 21, 22, 27, 28, 29];
 /// The RPC fields holding the service and the method, both little-endian 32 bit.
 const RPC_SERVICE: u32 = 3;
 const RPC_METHOD: u32 = 4;

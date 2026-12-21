@@ -1,0 +1,59 @@
+# Pixel Buds Pro 2, release_5.203, with Google's app on a phone (one frame, named below, is from
+# another app): the settings BudsLink does not have. derived-doc: github.com/tedsluis/opencontrolpixelbudspro2
+# at 29ca74da0b8bd4767b5b19b76ddfa3c952c74487, PROTOCOL.md section 4.5, the findings of the captures named,
+# and SettingsFixtures.kt of its tests, read 2026-12-21 (facts only). Each write was answered with status OK.
+# No identifier is in any of these frames. ">" is what the phone sent, "<" what the buds sent.
+#
+# CAP-036: the answers to reading settings 2, 4, 7, 11, 17, 19, 22, 27, 28 and 29
+< 7e 00 a5 03 2a 04 22 02 10 01 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae db ec 86 01 7e
+< 7e 00 a5 03 2a 04 22 02 20 01 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 38 a9 9e f0 7e
+< 7e 00 a5 03 2a 10 22 0e 3a 0c 0a 04 22 02 08 05 12 04 22 02 08 05 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 1d ff 38 c9 7e
+< 7e 00 a5 03 2a 04 22 02 58 01 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 6e 85 eb 5c 7e
+< 7e 00 a5 03 2a 05 22 03 88 01 0a 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 00 1f ee ab 7e
+< 7e 00 a5 03 2a 05 22 03 98 01 00 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 6b fb b0 db 7e
+< 7e 00 a5 03 2a 05 22 03 b0 01 01 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae e7 5d f8 aa 7e
+< 7e 00 a5 03 2a 05 22 03 d8 01 01 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 77 45 0d 3f 7e
+< 7e 00 a5 03 2a 05 22 03 e0 01 01 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 6e a1 ef e0 7e
+< 7e 00 a5 03 2a 05 22 03 e8 01 02 08 01 10 15 1d ea 71 de 7d 5e 25 51 ae d0 ae 89 84 82 17 7e
+#
+# CAP-024: in-ear detection on
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 10 01 06 7a 3a 8b 7e
+#
+# CAP-020: touch controls off
+> 7e 00 4b 03 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 20 00 53 90 8d 4b 7e
+#
+# CAP-021: press and hold, left bud, voice assistant
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 0a 22 08 3a 06 0a 04 22 02 08 06 bc ae 58 b0 7e
+#
+# CAP-021: press and hold, right bud, noise control
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 0a 22 08 3a 06 12 04 22 02 08 05 f0 7f d4 c6 7e
+#
+# CAP-019: multipoint off
+> 7e 00 4b 03 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 04 22 02 58 00 ad 63 6b ac 7e
+#
+# CAP-056: press-and-hold modes without Adaptive
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 0c 22 0a 62 08 08 01 10 01 18 01 20 00 da 27 92 7c 7e
+#
+# CAP-070: balance 4 to the right (sent by that project's app)
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 05 22 03 88 01 07 e9 b8 6e 25 7e
+#
+# CAP-022: balance fully left
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 06 22 04 88 01 c8 01 73 e6 5c b3 7e
+#
+# CAP-022: mono on
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 05 22 03 98 01 01 ac be 2b d0 7e
+#
+# CAP-019: conversation detection off
+> 7e 00 4b 03 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 05 22 03 b0 01 00 22 5f c3 b7 7e
+#
+# CAP-024: case alerts on
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 05 22 03 d8 01 01 6c 33 b1 a0 7e
+#
+# CAP-024: case return sound off
+> 7e 00 3b 03 10 13 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 05 22 03 e0 01 00 d2 b7 ce fd 7e
+#
+# CAP-069: head gestures off
+> 7e 00 4b 03 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 05 22 03 e8 01 01 bc 10 6b a2 7e
+#
+# CAP-020: head gestures on
+> 7e 00 4b 03 10 15 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 05 22 03 e8 01 02 06 41 62 3b 7e

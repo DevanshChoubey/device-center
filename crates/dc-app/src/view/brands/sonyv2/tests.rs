@@ -68,7 +68,7 @@ fn xm5() -> DeviceSnapshot {
 fn groups(s: &DeviceSnapshot) -> Vec<Group> {
     match page(s, &Writes::new(), &now()).expect("the device has a page") {
         Page::Groups { groups, .. } => groups,
-        other => panic!("not groups: {other:?}"),
+        other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
     }
 }
 
@@ -84,7 +84,9 @@ fn strip(rows: &[Row]) -> &ModeStrip {
     rows.iter()
         .find_map(|r| match r {
             Row::ModeStrip(m) => Some(m),
-            _ => None,
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
         })
         .expect("the strip")
 }
@@ -93,7 +95,12 @@ fn choice<'a>(rows: &'a [Row], title: &str) -> &'a Choice {
     rows.iter()
         .find_map(|r| match r {
             Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the choice")
 }
@@ -102,7 +109,12 @@ fn switch<'a>(rows: &'a [Row], title: &str) -> &'a Switch {
     rows.iter()
         .find_map(|r| match r {
             Row::Switch(s) if s.title == title => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the switch")
 }
@@ -111,7 +123,12 @@ fn slider<'a>(rows: &'a [Row], title: &str) -> &'a Slider {
     rows.iter()
         .find_map(|r| match r {
             Row::Slider(s) if s.title == title => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the slider")
 }
@@ -121,7 +138,12 @@ fn plain(rows: &[Row], title: &str) -> (Option<String>, Option<String>) {
     rows.iter()
         .find_map(|r| match r {
             Row::Value(v) if v.title == title => Some((v.value.clone(), v.sub.clone())),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the value row")
 }
@@ -281,6 +303,23 @@ fn the_adaptive_type_shows_values_and_why_they_cannot_change() {
     );
 }
 
+// provenance: derived-upstream, mos9527 docs/device-support/WF-C700N.md, 6d6296a (firmware 2.0.5
+// confirms noise-control changes it does not make; 2.0.7 fixes it).
+#[test]
+fn a_firmware_that_does_not_change_the_mode_shows_it_and_says_which_one_does() {
+    let mut s = device("WF-C700N", DeviceClass::Earbuds);
+    s.listening_modes = &[];
+    s.firmware = Reading::Value {
+        value: "2.0.5".to_owned(),
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    };
+    let group = groups(&s).remove(0);
+    let (value, sub) = plain(&group.rows, "Listening mode");
+    assert_eq!(value.as_deref(), Some("Ambient Sound"));
+    let why = sub.expect("the reason");
+    assert!(why.contains("2.0.5") && why.contains("2.0.7"), "{why}");
+}
+
 // Scene sonyv2: the five presets of the approved page, the bands with their frequencies, and
 // Clear Bass, which is the first of the six gains on the wire (sonySocketV2.js _parseEqualizer).
 #[test]
@@ -398,7 +437,7 @@ fn an_unknown_sensitivity_locks_the_duration() {
     });
     let rows = rows(&s);
     let sensitivity = choice(&rows, "Sensitivity");
-    assert!(on(sensitivity).is_empty());
+    assert_eq!(on(sensitivity), [] as [&str; 0]);
     assert!(sensitivity.enabled);
     assert_eq!(
         sensitivity.notes,

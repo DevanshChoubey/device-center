@@ -96,7 +96,7 @@ agree, with these notes:
 - **Buds T01, equalizer: disputed name.** Our row calls id 1 Balanced (PN-OPPO-114); PairFree gives 0 Balanced, 1 Bass Boost+,
   2 Bright (`realme.json`, `PROTOCOL.md` L250). Checked again on 2026-12-21: no public repository or issue shows a reading
   (PairFree issue 362: its maintainer has not tried a T01). So since then the app names no preset of this model: a reading
-  shows as an unknown preset with its id. The equalizer stays read only. Needed to settle it: a reading of `010F` next to
+  shows the preset's number. The equalizer stays read only. Needed to settle it: a reading of `010F` next to
   what realme Link shows, for each of the three presets.
 - **Buds Air 3S, Air 3 Neo and T100: another noise form.** realme Link writes their noise mode as `01 02 <mask>`, not `01 01`
   (PairFree `PROTOCOL.md` L248, `noise_write_type` 2). Our rows have no noise control, so nothing is sent; a row that
@@ -260,7 +260,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Dual connection `11`, every model, on the app's page; in `dcx`, every model not in section "Changed only where the link's bitmap settles it" | It can disconnect the other device. Since 2026-12-17 `dcx` changes it on the rows whose owner line names it, where the link's bitmap lists switch changes; the switch read confirms it |
 | Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data lists it (`bassEngine`, PN-OPPO-27); the owner's test does not name it and no firmware note covers it |
 | Dynamic bass `1D`, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3, Nord Buds 3 Pro | No owner confirmation names bass boost (PN-OPPO-6 to PN-OPPO-10) |
-| Equalizer, Nord Buds 3 and Nord Buds 3 Pro | Their preset ids are 3 to 5 (PN-OPPO-3, PN-OPPO-4); the guard sends `0406` ids 0 to 3 only |
+| Equalizer, Nord Buds 3 | Its preset ids are 3 to 5 (PN-OPPO-4); the guard sends `0406` ids 0 to 3, and no owner has shown 4 and 5 working on it. The Nord Buds 3 Pro has its own id list (section "Owners' recordings") |
 | Equalizer, in-ear detection `04` and game mode `06`, Buds Pro 2 | Its owner confirmation names only noise control among its settings, and says low latency does not work yet (PN-OPPO-10) |
 | Dynamic bass `1D`, Buds Ace, Buds Pro 4, Buds Pro 2R, BulletsWireless Z2 ANC, Bullets Wireless Z3, Nord Buds 2 | No owner confirmation names bass boost (PN-OPPO-72 to PN-OPPO-81) |
 | Game mode `06`, Buds Pro 2R | Its owner says low latency does not work yet (PN-OPPO-75) |
@@ -544,7 +544,8 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   a `Confirmation` naming the device and `FIND_EFFECT` sends it. `dcx set <device> oppo find start` names Device,
   Model, Part ("Both earbuds") and Effect and asks; without a terminal it refuses before the device manager starts.
   The start needs `dcx`'s own device manager: while Device Center runs, `dcx` does not hand the start to it and says
-  "Close Device Center and try again.", sending nothing. Stopping it asks nothing; it is an ordinary `dcx set`, which
+  "Close Device Center and try again.", sending nothing. The sound ends with the connection, so after the start `dcx` waits for Enter, the end of input or Ctrl-C and then
+  sends the stop. Stopping it from elsewhere asks nothing; it is an ordinary `dcx set`, which
   the running app hands to `DeviceManager::set` (`Call::Set`) like any other change.
 - **What confirms it.** The earbuds' acknowledgement `8400` with status `00` (PN-OPPO-420, a capture): confirmed.
   Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and
@@ -645,14 +646,20 @@ Read on 2026-12-21: public repositories whose authors own the earbuds. Facts and
 | Buds Pro report Off as `01` | GazzasaurusRex, `tests/fixtures/opo_sessions.json` | Reads both forms |
 | Buds 4 and Buds Pro 2 report Off as `08 00` and Transparency as `00 01` | GazzasaurusRex, the same file | As before |
 | The Buds Pro's `8100` reply counts one payload byte too few; the frame's own length is right | GazzasaurusRex, `docs/protocols/OPOv1.md` L44 | Takes the frame's length, for `8100` alone |
-| With Auto on, `010C 01 01` on the Nord Buds 3 Pro answers the level Auto chose; only the push `0204 03` says `80` | S1M0N38, `docs/wire.md` L67 | **Open:** the app can show the level until the first push |
-| Nord Buds 3 Pro presets `03` Balanced, `04` Serenade, `05` Bass were set and read back | GazzasaurusRex, `docs/devices/oneplus-nord-buds-3-pro.md`; S1M0N38 (ids 0 to 6) | **Open:** the guard still refuses an id above 3 |
+| With Auto on, `010C 01 01` on the Nord Buds 3 Pro answers the level Auto chose; only the push `0204 03` says `80` | S1M0N38, `docs/wire.md` L67 | A read level shows as noise cancelling with no level until a push names the mode; a change to a level is confirmed by the push. The Nord Buds 3 Pro only |
+| Nord Buds 3 Pro presets `03`, `04`, `05` were set and read back | GazzasaurusRex, `docs/devices/oneplus-nord-buds-3-pro.md` L118 to L132; S1M0N38, `docs/wire.md` L74 to L81 (ids 0 to 6) | Changes them, since 2026-12-21, by an id list for this model alone (`guard::PRESETS_BY_MODEL`); every other model still takes 0 to 3. Both call `03` Balanced and `05` Bass. `04` is Serenade in one and Clear Vocals in the other, so the app shows its number |
+| A Nord Buds 3 Pro link can be up and deliver nothing | S1M0N38, `docs/wire.md` L83 to L90: the author's client asks `0100` and calls the link silent after 3 s; a healthy link answers | The 8 s rule of the Nord Buds 4 ends such a link and opens it again. Any byte within the 8 s keeps it. Known by the name or an earlier link |
+| The first query to a Nord Buds 3 Pro sometimes gets no answer | toreluntang, `README.md` L29 (over Bluetooth LE) | Sends the first read, `0100`, once more after 3 s; no write is ever repeated |
 
 **Nord Buds 4 (`067014`).** No raw recording is public. One client whose author tests on a Nord Buds 4, on Windows
 (akashlr92/NordBudsWidget `a40d341`), uses the channel `0000079A`, the reads `0100`, `0105`, `0106`, `010C 01 01`, `010F`,
 `010D`, `0112`, `0122`, `0124` and the writes `0400`, `0403`, `0404 01 01`, `0406` with presets 0 Balanced, 1 Serenade, 2
 Bass, as our row does. It reads both noise forms. Its notes describe earbuds that connect and send nothing until the link
 is reopened, which the 8 s rule covers. Whether the earbuds need the answers of section "Answers" is not shown there.
+PairFree issue 408 is a second open report: a realme Buds T500 Pro closes the link 2 to 3 s after it opens, each time after
+the same 168 bytes sent and 371 received; no frame is public, so the message it stops at is not known. BudsLink issues 50,
+134, 144 and 175 and PairFree issues 413, 417, 427 and 442 (read 2026-12-21) hold no frame.
+
 Needed: a recording of the app with a Nord Buds 4, from the open of the link, with a change of each noise mode.
 
 ## Added OnePlus rows (derived-private)
@@ -669,7 +676,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 | Buds Pro 2 | `062014` | PN-OPPO-5, owner line PN-OPPO-10 | noise control | equalizer, `04`, `06`, `11`, `18`, `1D` |
 | Buds 3 | `063C14` | PN-OPPO-1, owner line PN-OPPO-6 | noise control, equalizer, `04` | `11`, `18`, `1B`, `1D` |
 | Buds Pro 3 | `064014` | PN-OPPO-2, owner line PN-OPPO-7 | noise control, equalizer, `04` | `11`, `18`, `1D` |
-| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04` | equalizer, `06`, `11`, `18`, `1B`, `1D` |
+| Nord Buds 3 Pro | `064414` | PN-OPPO-3, owner line PN-OPPO-8 | noise control, `04`, equalizer (since 2026-12-21) | `06`, `11`, `18`, `1B`, `1D` |
 | Nord Buds 3 | `065014` | PN-OPPO-4, owner line PN-OPPO-9 | noise control | equalizer, `06`, `11`, `1B`, `1D` |
 
 - **Tiers.** A write is on only where the owner line names the feature and the command already has a second source in
@@ -682,7 +689,8 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 - **Equalizer.** Only Balanced, Clear Vocals (`Vocal`) and Bass map to our presets (PN-OPPO-17). Bold (mode 13), the
   firmware-gated Buds 3 slot 3 and the Buds Pro 3 and Buds Pro 2 slot 7 read as an unknown preset. The Nord Buds 3 and
   3 Pro number their presets 3 to 5. `0406` with an id above 3 stays refused by the guard (and a guard test pins it),
-  so their equalizer is read only until that is decided.
+  so the Nord Buds 3's equalizer is read only. The Nord Buds 3 Pro has its own id list since 2026-12-21 (section
+  "Owners' recordings").
 - **Game mode `06`** is in the rows without game sound (Buds Pro 2, Nord Buds 3, Nord Buds 3 Pro), read only. That
   it is `06` and not `28` on those rows is an inference from the missing game-sound flag; the bitmap that decides is
   not read (PN-OPPO-18), so no second source backs a write. It is left out of the Buds 3 and Buds Pro 3, which have

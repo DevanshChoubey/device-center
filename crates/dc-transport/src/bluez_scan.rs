@@ -573,7 +573,7 @@ async fn look_up(conn: &Mutex<Conn>) -> Result<Adapter, LookupFailure> {
         // Another lookup may have opened one meanwhile: keep that one.
         lock(conn).session.get_or_insert(fresh).clone()
     };
-    let found = call(session.default_adapter()).await;
+    let found = call(crate::bluez::adapters::preferred(&session)).await;
     lock(conn).adapter = found.as_ref().ok().cloned();
     found
 }

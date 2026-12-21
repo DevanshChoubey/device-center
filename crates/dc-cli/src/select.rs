@@ -2,6 +2,7 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::Switch;
+use dc_api::pixel::PixelSwitch;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
 /// The shortest id prefix `dcx` accepts.
@@ -111,6 +112,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                     .edifier
                     .as_ref()
                     .is_some_and(|e| waiting(&e.noise_control))
+                && vivo_settled(s)
         }
     }
 }
@@ -163,7 +165,11 @@ fn pixel_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&p.volume_eq)
         || waiting(&p.eq)
         || waiting(&p.eq_preset)
-        || waiting(&p.last_saved_eq))
+        || waiting(&p.last_saved_eq)
+        || waiting(&p.hold_modes)
+        || waiting(&p.hold_actions)
+        || waiting(&p.balance)
+        || PixelSwitch::ALL.iter().any(|s| waiting(p.switch(*s))))
 }
 
 /// Whether every Bose reading has this link's answer (a device without them has none to wait
@@ -320,6 +326,20 @@ fn airpods_settled(s: &DeviceSnapshot) -> bool {
     !(waiting(&a.noise_control) || waiting(&a.conversational_awareness))
 }
 
+/// Whether connected vivo earbuds have answered everything their model reads on this link.
+fn vivo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(v) = &s.vivo else {
+        return true;
+    };
+    !(waiting(&v.noise_control)
+        || waiting(&v.noise_level)
+        || waiting(&v.transparency)
+        || waiting(&v.equalizer)
+        || waiting(&v.game_mode)
+        || waiting(&v.wear_detection)
+        || waiting(&v.places))
+}
+
 fn oppo_settled(s: &DeviceSnapshot) -> bool {
     let Some(o) = &s.oppo else {
         return true;
@@ -410,12 +430,26 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || s.edifier
             .as_ref()
             .is_some_and(|e| pending(&e.noise_control))
+        || s.vivo.as_ref().is_some_and(|v| {
+            pending(&v.noise_control)
+                || pending(&v.noise_level)
+                || pending(&v.transparency)
+                || pending(&v.equalizer)
+                || pending(&v.game_mode)
+                || pending(&v.wear_detection)
+        })
         || s.xiaomi.as_ref().is_some_and(|x| {
             pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
         })
-        || s.pixel
-            .as_ref()
-            .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))
+        || s.pixel.as_ref().is_some_and(|p| {
+            pending(&p.noise_control)
+                || pending(&p.volume_eq)
+                || pending(&p.eq)
+                || pending(&p.hold_modes)
+                || pending(&p.hold_actions)
+                || pending(&p.balance)
+                || PixelSwitch::ALL.iter().any(|s| pending(p.switch(*s)))
+        })
         || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
@@ -545,6 +579,7 @@ mod tests {
                 read(WriteState::Confirmed(dc_api::oppo::GestureAction::None))
             }),
             product_id: None,
+            find: dc_api::FindSound::Quiet,
         });
         s
     }

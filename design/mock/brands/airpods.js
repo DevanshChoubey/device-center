@@ -1,7 +1,50 @@
 /* AirPods and Beats: demo devices and scenes of the settings page. The format is described over pageKit in ../index.html.
-   Names, firmware and values are fictional. */
-KIT.brand({
-  group: "AirPods and Beats settings",
-  devices: [],
-  scenes: {}
-});
+   Names and values are fictional. The modes each model has, and which of them can be chosen, are dc-api's
+   (crates/dc-api/src/airpods.rs `mode_choices`). A mode that cannot be chosen has no segment and a line that says why. */
+(() => {
+  const NO_OFF = "Off works only while Off Listening Mode is on in the earbuds' settings, which Device Center cannot read. Turn noise control off on an iPhone, iPad or Mac.";
+  const NO_ADAPTIVE = "Device Center shows Adaptive but cannot turn it on yet. Turn it on with an iPhone, iPad or Mac.";
+  const VALUES_ONLY = "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac.";
+  const BATTERY_ONLY = "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac.";
+  const OFF = ["off", "off", "Off"], TRANSPARENCY = ["transparency", "transparency", "Transparency"], NC = ["nc", "nc", "Noise Cancelling"];
+  const WORDS = { off: "Off", transparency: "Transparency", nc: "Noise cancelling", adaptive: "Adaptive" };
+  const noise = options => ({ type: "modes", key: "noise", title: "Noise control", value: "nc", options, words: v => WORDS[v] });
+  const ear = value => ({ type: "value", key: "ear", title: "Ear detection", value });
+  const buds = (l, r, c) => [{ key: "l", label: "Left", pct: l }, { key: "r", label: "Right", pct: r }, { key: "case", label: "Case", pct: c }];
+  /* No mode to select: the row says why, and nothing about choosing one. */
+  const lines = (d, texts) => fv(`${d.id}.noise.read`, "") ? [] : texts.map(text => ({ type: "reason", text }));
+  KIT.brand({
+    group: "AirPods and Beats settings",
+    devices: [
+      { id: "appro", name: "Studio Pods", model: "Apple AirPods Pro 2nd Gen", brand: "Apple", cls: "earbuds", parts: buds(99, 100, 17),
+        page: d => ({ groups: [
+          { title: "Noise control", rows: [noise([TRANSPARENCY, NC]), ...lines(d, [NO_OFF, NO_ADAPTIVE])] },
+          { title: "Controls", rows: [ear("Both in the ear"),
+            { type: "value", title: "Conversational awareness", value: null, sub: "The earbuds report it only when they connect, not when it changes" }] }] }) },
+      { id: "apmax", name: "Desk Max", model: "Apple AirPods Max", brand: "Apple", cls: "headphones", parts: [{ key: "main", label: "Headphones", pct: 80 }],
+        page: () => ({ groups: [{ title: "Noise control", rows: [noise([OFF, TRANSPARENCY, NC])] }] }) },
+      { id: "ap3", name: "Walk Pods", model: "Apple AirPods 3rd Gen", brand: "Apple", cls: "earbuds", parts: buds(71, 68, 45),
+        page: () => ({ readOnly: VALUES_ONLY, groups: [{ title: "Controls", rows: [ear("One in the ear, one out of the ear")] }] }) },
+      { id: "solo4", name: "Gym Beats", model: "Apple Beats Solo 4", brand: "Apple", cls: "headphones", parts: [{ key: "main", label: "Headphones", pct: 62 }],
+        page: () => ({ readOnly: BATTERY_ONLY, groups: [] }) },
+      { id: "sbuds", name: "Trip Buds", model: "Apple Beats Studio Buds", brand: "Apple", cls: "earbuds", parts: buds(83, 80, 60),
+        page: () => ({ readOnly: BATTERY_ONLY, groups: [{ title: "Settings", rows: [
+          { type: "value", title: "Noise control", value: null, sub: "No source shows that Beats Studio Buds reports its noise control mode" }] }] }) }
+    ],
+    scenes: {
+      "airpods": ["AirPods Pro 2nd Gen", { dev: "appro" }],
+      "airpods-wait": ["Mode waiting", { dev: "appro", f: { noise: "nc>transparency" } }],
+      "airpods-failed": ["Mode not confirmed", { dev: "appro", f: { noise: "nc!transparency" } }],
+      "airpods-adaptive": ["Adaptive is on", { dev: "appro", f: { noise: "adaptive" } }],
+      "airpods-off": ["Off is on", { dev: "appro", f: { noise: "off" } }],
+      "airpods-ear": ["No earbud moved yet", { dev: "appro", f: { "ear.read": "none:The earbuds report this when one is put in or taken out" } }],
+      "airpods-noanswer": ["Mode did not come", { dev: "appro", f: { "noise.read": "noanswer" } }],
+      "airpods-reading": ["Reading", { dev: "appro", f: { "kit.state": "reading" } }],
+      "airpods-stale": ["Link lost", { dev: "appro", f: { "kit.link": "stale" } }],
+      "airpods-max": ["AirPods Max: Off can be chosen", { dev: "apmax" }],
+      "airpods-values": ["AirPods 3rd Gen: readings only", { dev: "ap3" }],
+      "airpods-battery": ["Beats Solo 4: battery only", { dev: "solo4" }],
+      "airpods-unread": ["Beats Studio Buds: noise control not read", { dev: "sbuds" }]
+    }
+  });
+})();
