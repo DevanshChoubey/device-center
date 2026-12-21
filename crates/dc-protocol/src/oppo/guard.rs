@@ -27,7 +27,7 @@ mod lists;
 
 pub use lists::{
     ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES,
-    INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, SENT, SWITCHES,
+    INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL, SENT, SWITCHES,
 };
 
 /// A command we send.
@@ -209,6 +209,36 @@ pub enum Refusal {
 pub fn encode(command: u16, seq: u8, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
     check(command, payload)?;
     frame::assemble(command, seq, payload).map_err(|_| Refusal::Payload(command))
+}
+
+/// Encodes `0406 [id]` for the model `product_id`: only an id [`PRESETS_BY_MODEL`] lists for it.
+/// [`encode`] keeps refusing every id above 3.
+///
+/// # Errors
+/// [`Refusal::Payload`] for any other model or id.
+pub fn encode_model_preset(product_id: u32, seq: u8, id: u8) -> Result<Vec<u8>, Refusal> {
+    let command = 0x0406;
+    if !model_presets(product_id).is_some_and(|ids| ids.contains(&id)) {
+        return Err(Refusal::Payload(command));
+    }
+    frame::assemble(command, seq, &[id]).map_err(|_| Refusal::Payload(command))
+}
+
+/// The preset ids [`PRESETS_BY_MODEL`] lists for a model, if it does.
+fn model_presets(product_id: u32) -> Option<&'static [u8]> {
+    PRESETS_BY_MODEL
+        .iter()
+        .find(|(model, _)| *model == product_id)
+        .map(|(_, ids)| *ids)
+}
+
+/// The request that sets preset `id` on `model`: its own form where the model has its own id list.
+#[must_use]
+pub fn set_eq_preset(model: &OppoModel, id: u8) -> Request {
+    match model_presets(model.product_id) {
+        Some(_) => Request::SetModelEqPreset(model.product_id, id),
+        None => Request::SetEqPreset(id),
+    }
 }
 
 fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {
@@ -552,7 +582,7 @@ fn by_link(model: &OppoModel, request: &Request) -> Option<&'static ByLink> {
 fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static str> {
     let target = match request {
         Request::SetFeatureSwitch(feature, _) => Some(Target::Switch(*feature)),
-        Request::SetEqPreset(_) => Some(Target::Equalizer),
+        Request::SetEqPreset(_) | Request::SetModelEqPreset(..) => Some(Target::Equalizer),
         Request::SetNoiseControl(_) => Some(Target::NoiseControl),
         Request::SetBassLevel(_) => None,
         Request::SetGesture { .. } => Some(Target::Gestures),

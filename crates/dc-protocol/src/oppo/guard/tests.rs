@@ -527,7 +527,8 @@ fn added_requests_pass_with_their_bytes() {
         for (_, preset) in m.eq_presets {
             let passes = Request::SetEqPreset(*preset).encode(1).is_ok();
             assert_eq!(passes, *preset <= 3, "{} {preset}", m.name);
-            if !passes {
+            // provenance: observed: the Nord Buds 3 Pro's own list (`PRESETS_BY_MODEL`).
+            if !passes && id != NORD_BUDS_3_PRO {
                 assert!(write_off(m, &Request::SetEqPreset(*preset)).is_some());
             }
         }
@@ -570,7 +571,9 @@ fn added_writes_that_are_off() {
     // Equalizer: on where the owner line names it and the ids are 0 to 3.
     assert!(!off(BUDS_3, &Request::SetEqPreset(1)));
     assert!(!off(BUDS_PRO_3, &Request::SetEqPreset(3)));
-    for id in [BUDS_PRO_2, NORD_BUDS_3_PRO, NORD_BUDS_3] {
+    // provenance: observed: the Nord Buds 3 Pro's presets (`PRESETS_BY_MODEL`).
+    assert!(!off(NORD_BUDS_3_PRO, &Request::SetEqPreset(3)));
+    for id in [BUDS_PRO_2, NORD_BUDS_3] {
         assert!(off(id, &Request::SetEqPreset(3)), "{id:#x}");
     }
     // Wear detection as named; 3D audio is read only (spatial_audio_is_read_only_where_the_bitmap_picks_it).
@@ -993,9 +996,12 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
             m.name
         );
     }
-    // The rest of the row is not opened by the bitmap: the Nord Buds 3 Pro's equalizer stays off.
+    // The rest of the row is not opened by the bitmap: the Nord Buds 3's equalizer stays off.
+    // provenance: observed: the Nord Buds 3 Pro's is on, on any link (`PRESETS_BY_MODEL`).
+    let nord3 = by_id(0x06_5014);
+    assert!(write_off_on_link(nord3, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_some());
     let nord3pro = by_id(0x06_4414);
-    assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_some());
+    assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_none());
     assert!(
         CAPS_NOT_READ.contains("capabilities are not read yet")
             && CAPS_DISPUTED.contains("capability bit is disputed")
