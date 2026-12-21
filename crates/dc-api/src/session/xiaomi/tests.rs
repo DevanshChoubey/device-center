@@ -78,6 +78,8 @@ const EQ_BASS_AGAIN: &str = "in fe dc ba 04 f3 00 06 00 06 03 00 07 05 ef";
 /// An answer numbered as the settings read: it answers that, not the read-back.
 const EQ_BASS_LATE: &str = "in fe dc ba 04 f3 00 06 00 03 03 00 07 05 ef";
 const PUSH_BASS: &str = "in fe dc ba c7 f4 00 05 09 03 00 07 05 ef";
+/// [`PUSH_BASS`] with the preset of [`EQ_STANDARD`].
+const PUSH_STANDARD: &str = "in fe dc ba c7 f4 00 05 09 03 00 07 00 ef";
 const SET_DOUBLE_LEFT_NEXT: &str = "out fe dc ba c4 f2 00 07 04 05 00 02 01 03 ff ef";
 const ASK_GESTURES: &str = "out fe dc ba c4 f3 00 03 05 00 02 ef";
 const GESTURES_NEXT: &str = "in fe dc ba 04 f3 00 11 00 05 0e 00 02 04 08 08 01 03 01 02 03 02 03 \
@@ -365,6 +367,20 @@ async fn earbuds_that_keep_the_old_preset_are_asked_again_and_not_believed() {
         ));
     });
     assert_eq!(outcome, NOT_CONFIRMED);
+    e.check();
+    let failed = WriteState::NotConfirmed {
+        requested: EqPreset::Bass,
+        last_confirmed: EqPreset::Standard,
+    };
+    assert_eq!(e.eq().value(), Some(&failed));
+
+    // The old preset reported again does not hide that.
+    let mut again = lines.clone();
+    again.extend([(7000, PUSH_STANDARD), (7000, PUSH_BASS_TAKEN)]);
+    let e = connect(&again).await;
+    assert_eq!(e.set(BASS).await, NOT_CONFIRMED);
+    sleep(Duration::from_secs(5)).await;
+    assert_eq!(e.eq().value(), Some(&failed));
     e.check();
 
     // The second answer has the change.

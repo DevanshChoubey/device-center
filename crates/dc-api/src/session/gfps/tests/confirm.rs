@@ -87,6 +87,15 @@ async fn old_reports_sent_again_decide_nothing() {
     r.wait(5_000).await;
     assert_eq!(settled(answer), NOT_CONFIRMED);
     assert!(not_confirmed(&r, AncState::Off, AncState::Transparency));
+
+    // The same report again does not hide that; the state asked for confirms it after all.
+    r.receive(notify(0xe8, TRANSPARENCY)).await;
+    assert!(not_confirmed(&r, AncState::Off, AncState::Transparency));
+    r.receive(notify(0xe8, OFF)).await;
+    assert_eq!(
+        r.noise_control().value(),
+        Some(&WriteState::Confirmed(AncState::Off))
+    );
 }
 
 // The first answer that arrives belongs to the change that already ended, so it decides nothing.
