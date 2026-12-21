@@ -655,3 +655,12 @@ Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put togethe
 are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
+
+### Bose settings (G132, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+`brands/bose.js`, scenes `bose`…`bose-reads-headphones`. Pictures: `review/bose.*`, `review/bose-qc35ii.dark.png`,
+`review/bose-reads.light.png`. Approved lines are reused for "Connect to two devices", "Sidetone", "On calls", "EQ preset",
+"Spatial audio" and the pause line. New copy: the row titles "Mode", "Bass", "Mid", "Treble", "Auto pause", "Auto transparency",
+"Prompt language", "Announce battery level" and "Left earbud" / "Right earbud" with "In ear" / "Not in ear"; the group titles "Voice
+prompts", "Power" and "Readings"; "Answers calls while you wear the earbuds"; "The earbuds switch to transparency when one comes
+out"; and the noise cancelling level's reason, which is dc-api's.
