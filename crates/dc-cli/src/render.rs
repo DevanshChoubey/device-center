@@ -215,9 +215,9 @@ pub(crate) fn paired_hosts(hosts: &[PairedHost]) -> String {
         .filter(|h| h.connected)
         .map(|h| {
             if h.playing {
-                format!("{} (playing)", h.name)
+                format!("{} (playing)", printable(&h.name))
             } else {
-                h.name.clone()
+                printable(&h.name)
             }
         })
         .collect();
@@ -493,7 +493,10 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
             reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
         ));
     }
-    lines.push(("Firmware".to_owned(), reading(&s.firmware, String::clone)));
+    lines.push((
+        "Firmware".to_owned(),
+        reading(&s.firmware, |f| printable(f)),
+    ));
     lines.extend(settings_lines(s));
     lines
 }
@@ -561,7 +564,9 @@ pub(crate) fn list_line(s: &DeviceSnapshot) -> String {
     format!(
         "{}  {:<20}  {:<16}  {}",
         s.id.short(),
-        s.name.as_deref().unwrap_or("(no name)"),
+        s.name
+            .as_deref()
+            .map_or_else(|| "(no name)".to_owned(), printable),
         s.model
             .map_or_else(|| model_text(s, "not recognised").to_owned(), |_| model(s)),
         link_of(s)
@@ -968,6 +973,38 @@ mod tests {
             ]),
             "Desk Laptop (playing), Pocket Phone"
         );
+    }
+
+    // Rule D5: text from a device is untrusted. The input is made up, with an escape sequence and a
+    // line break; U+FFFD is `printable`'s own replacement (its doc comment).
+    #[test]
+    fn text_from_a_device_cannot_control_the_terminal() {
+        let evil = "Desk\u{1b}[2J\nLaptop";
+        let shown = "Desk\u{fffd}[2J\u{fffd}Laptop";
+        let host = |playing| PairedHost {
+            name: evil.to_owned(),
+            connected: true,
+            playing,
+        };
+        assert_eq!(paired_hosts(&[host(false)]), shown);
+        assert_eq!(paired_hosts(&[host(true)]), format!("{shown} (playing)"));
+
+        let mut s = snapshot();
+        s.name = Some(evil.to_owned());
+        s.firmware = Reading::Value {
+            value: evil.to_owned(),
+            freshness: Freshness::Live {
+                received_at: dc_core::Timestamp::from_millis(1),
+            },
+        };
+        assert!(list_line(&s).contains(shown));
+        let lines = status_lines(&s);
+        assert!(
+            lines
+                .iter()
+                .any(|(l, t)| l == "Firmware" && t.contains(shown))
+        );
+        assert!(lines.iter().all(|(_, t)| !t.contains(char::is_control)));
     }
 
     #[test]
