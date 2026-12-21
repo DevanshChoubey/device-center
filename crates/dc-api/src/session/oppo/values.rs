@@ -19,6 +19,7 @@ use crate::DeviceSnapshot;
 use crate::oppo::{
     CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, GESTURES_NOT_LISTED, HOSTS_CAPS_NOT_READ,
     HOSTS_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
+    put_readings,
 };
 use crate::session::reading::{observe, time_out, update};
 use crate::snapshot::SettingsSupport;
@@ -155,6 +156,8 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
     if let Some(o) = s.oppo.as_mut() {
         // An earlier link's capabilities say nothing about this one's.
         o.link_switches.clear();
+        // A sound an earlier link left behind can still be stopped.
+        o.find = o.find.link_ended();
         restart_write(&mut o.noise_control, now);
         restart_write(&mut o.eq_preset, now);
         restart_write(&mut o.bass_level, now);
@@ -206,7 +209,10 @@ pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
             reading: Reading::Error(ReadError::NotReadYet),
         })
         .collect();
-    s.oppo = Some(OppoReadings::for_model(Some(model), &ReadError::NotReadYet));
+    put_readings(
+        s,
+        OppoReadings::for_model(Some(model), &ReadError::NotReadYet),
+    );
 }
 
 /// The product id is not in the table: nothing of the model can be read.
@@ -221,7 +227,7 @@ pub(super) fn unrecognised(s: &mut DeviceSnapshot, id: u32) {
     s.parts = parts(None);
     s.battery = Vec::new();
     fill_sony_fields(s, None);
-    s.oppo = Some(OppoReadings::unrecognised(&reason));
+    put_readings(s, OppoReadings::unrecognised(&reason));
 }
 
 /// The product id is a speaker's: it is named, never as earbuds, and has no battery part and no
@@ -233,7 +239,7 @@ pub(super) fn recognised_speaker(s: &mut DeviceSnapshot, speaker: &'static Speak
     s.settings = SettingsSupport::NotSupported;
     s.parts = parts(None);
     s.battery = Vec::new();
-    s.oppo = Some(OppoReadings::unrecognised(SPEAKER_NOT_SUPPORTED));
+    put_readings(s, OppoReadings::unrecognised(SPEAKER_NOT_SUPPORTED));
     fill_sony_fields(s, None);
 }
 
@@ -755,5 +761,7 @@ pub(super) fn stale(s: &mut DeviceSnapshot, now: Timestamp) {
     update(&mut s.firmware, |old| old.make_stale(now));
     if let Some(o) = s.oppo.as_mut() {
         o.make_stale(now, true);
+        // The earbuds may go on ringing, and the snapshot says so.
+        o.find = o.find.link_ended();
     }
 }

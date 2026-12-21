@@ -363,6 +363,17 @@ def fixtures():
     for field, s, mid, payload in writes:
         add(f'write_{field}_never', f'a {field} write the earbuds acknowledge and never report',
             lines=session(s) + writing(s, mid, payload))
+    # Find my earbuds: 0xA0 starts and 0xA1 stops, no payload (BudsLink a7fce99 galaxyBudsSocket.js
+    # :889-899; GalaxyBudsClient 9896f5e SppMessageEnums.cs:190-191); the earbuds send 0xA1 when they
+    # stop (GalaxyBudsClient SppMessageReceiver.cs:79-80) and nothing for a start.
+    out_ = with_(b, wear_l=2, wear_r=2)
+    start, stop = (1000, 'out', frame(0xA0, [])), (2000, 'out', frame(0xA1, []))
+    add('find', 'find my earbuds: a start, then a stop the earbuds confirm',
+        lines=session(out_) + [start, stop, (2500, 'in', frame(0xA1, []))])
+    add('find_silent', 'find my earbuds: a start, then a stop the earbuds never confirm',
+        lines=session(out_) + [start, stop])
+    add('find_put_in', 'the left earbud goes into the ear at 14:28:03',
+        lines=session(out_) + [(3000, 'in', push60(with_(out_, wear_l=1)))])
     # The earbuds report another balance than asked for.
     add('write_bal_other', 'a balance write answered with another balance (18 for 32)',
         lines=session(b) + writing(b, 0x8F, [32], with_(b, bal=18)))

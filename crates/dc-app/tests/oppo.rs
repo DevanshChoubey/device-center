@@ -381,6 +381,56 @@ fn a_start_the_session_refuses_says_nothing_was_played() {
     assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
 }
 
+const STOP: &str = "Stop the sound on Trail Buds";
+// provenance: derived-private, PN-OPPO-420 (`0400 01` starts, `0400 00` stops), numbered after the
+// init of the fixture.
+const START_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0b, 0x01, 0, 0x01];
+const STOP_FRAME: [u8; 10] = [0xaa, 0x08, 0, 0, 0x00, 0x04, 0x0c, 0x01, 0, 0x00];
+
+fn sent(rig: &Rig, frame: [u8; 10]) -> usize {
+    let written = rig.written_chunks();
+    written.iter().filter(|c| c.as_slice() == frame).count()
+}
+
+/// The Nord Buds 4 after a start it accepted.
+fn ringing() -> Rig {
+    let mut rig = nord("oppo_nord4_find_derived.txt");
+    to_the_end(&mut rig);
+    rig.click(FIND);
+    rig.click("Play Sound");
+    rig.at("14:28:02");
+    assert_eq!(sent(&rig, START_FRAME), 1);
+    rig
+}
+
+// The coordinator's rulings of 2026-12-21: a Stop button's name says the device, on the banner as on
+// the row, and an acknowledged stop ends the sound.
+#[test]
+fn a_ringing_device_has_a_stop_that_names_it() {
+    let mut rig = ringing();
+    assert!(rig.has("The earbuds should be ringing."));
+    assert_eq!(rig.count(STOP), 2, "on the banner and on the row");
+    assert_eq!(rig.count("Stop"), 0, "its name says what it stops");
+    // the banner is at the top, the row at the end
+    rig.scroll(-3_000.0);
+    rig.click_first(STOP);
+    rig.advance_ms(1_000);
+    assert_eq!(sent(&rig, STOP_FRAME), 1);
+    assert_eq!(rig.core().find_ring(rig.device().id), None);
+    assert!(!rig.has("The earbuds should be ringing."));
+}
+
+// The OS takes the link from under the session, so the stop goes first.
+#[test]
+fn disconnect_stops_the_sound_first() {
+    let mut rig = ringing();
+    rig.click("Disconnect Trail Buds from this computer");
+    rig.advance_ms(3_000);
+    assert_eq!(sent(&rig, STOP_FRAME), 1);
+    assert!(!matches!(rig.device().link, LinkState::Connected { .. }));
+    assert_eq!(rig.core().find_ring(rig.device().id), None);
+}
+
 // The Enco Free4 is not one an owner line names: its page has no way to ring it.
 #[test]
 fn an_unconfirmed_model_has_no_find_row() {

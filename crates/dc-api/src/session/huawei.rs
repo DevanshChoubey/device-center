@@ -102,8 +102,6 @@ struct Write {
     setting: HuaweiSetting,
     /// When it is given up.
     due: Instant,
-    /// The device reported another value since it was sent.
-    reported: bool,
     /// The value was asked for after the device's answer to the change.
     asked: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -523,13 +521,9 @@ impl Session {
 
     fn heard(&mut self, heard: Heard) {
         match heard {
-            Heard::Nothing => {}
+            // Another value may precede the change; it waits until its time is over.
+            Heard::Nothing | Heard::Another => {}
             Heard::Wanted => self.conclude(WriteOutcome::Confirmed),
-            Heard::Another => {
-                if let Some(write) = self.write.as_mut() {
-                    write.reported = true;
-                }
-            }
         }
     }
 
@@ -548,7 +542,6 @@ impl Session {
                 self.write = Some(Write {
                     setting,
                     due: after_reply_wait(),
-                    reported: false,
                     asked: false,
                     reply,
                 });
@@ -646,14 +639,13 @@ impl Session {
         let Some(write) = &self.write else {
             return;
         };
-        let reported = write.reported;
         let feature = write.setting.feature();
         self.readings(|h| match feature {
-            Feature::NoiseControl => expire(&mut h.noise_control, reported),
-            Feature::CancellingLevel => expire(&mut h.cancelling_level, reported),
-            Feature::WearDetection => expire(&mut h.wear_detection, reported),
-            Feature::LowLatency => expire(&mut h.low_latency, reported),
-            Feature::Equalizer => expire(&mut h.eq_preset, reported),
+            Feature::NoiseControl => expire(&mut h.noise_control),
+            Feature::CancellingLevel => expire(&mut h.cancelling_level),
+            Feature::WearDetection => expire(&mut h.wear_detection),
+            Feature::LowLatency => expire(&mut h.low_latency),
+            Feature::Equalizer => expire(&mut h.eq_preset),
             Feature::InEar => {}
         });
         self.conclude(WriteOutcome::NotConfirmed);

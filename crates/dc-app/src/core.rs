@@ -310,8 +310,8 @@ impl AppCore {
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         let writes = self.writes.poll();
         changed |= !writes.is_empty();
+        changed |= self.finds.poll();
         changed |= !self.forgets.poll().is_empty();
-        changed |= self.finds.poll(self.clock.now());
         let links = self.link_requests.poll();
         changed |= !links.is_empty();
         let add_wake = self.add.poll(self.clock.now());

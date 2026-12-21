@@ -113,6 +113,7 @@ fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(m.product_id),
         link_switches: Vec::new(),
+        find: dc_api::FindSound::Quiet,
     });
     s
 }
@@ -332,6 +333,7 @@ fn not_connected(m: &OppoModel) -> OppoReadings {
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(m.product_id),
         link_switches: Vec::new(),
+        find: dc_api::FindSound::Quiet,
     }
 }
 

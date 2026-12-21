@@ -25,6 +25,7 @@ pub mod about;
 pub mod ambient;
 pub mod controls;
 pub mod ear;
+pub mod find;
 pub mod home;
 pub mod noise;
 pub mod page;
@@ -226,7 +227,7 @@ pub enum Field {
     Custom,
     /// Low latency (the mock's `gxLatency`, G128), on the Sound page.
     LowLatency,
-    /// Find my earbuds. No page has a control for it (no mock shows one); it has no reading.
+    /// Find my earbuds. It has no reading; its row and banner are [`find`]'s.
     Find,
 }
 

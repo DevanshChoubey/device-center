@@ -545,7 +545,8 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   a `Confirmation` naming the device and `FIND_EFFECT` sends it. `dcx set <device> oppo find start` names Device,
   Model, Part ("Both earbuds") and Effect and asks; without a terminal it refuses before the device manager starts.
   The start needs `dcx`'s own device manager: while Device Center runs, `dcx` does not hand the start to it and says
-  "Close Device Center and try again.", sending nothing. Stopping it asks nothing; it is an ordinary `dcx set`, which
+  "Close Device Center and try again.", sending nothing. The sound ends with the connection, so after the start `dcx` waits for Enter, the end of input or Ctrl-C and then
+  sends the stop. Stopping it from elsewhere asks nothing; it is an ordinary `dcx set`, which
   the running app hands to `DeviceManager::set` (`Call::Set`) like any other change.
 - **What confirms it.** The earbuds' acknowledgement `8400` with status `00` (PN-OPPO-420, a capture): confirmed.
   Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and

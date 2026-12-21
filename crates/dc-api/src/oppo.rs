@@ -29,6 +29,7 @@ pub use dc_protocol::oppo::models::{
 };
 
 use crate::DeviceSnapshot;
+use crate::find_sound::FindSound;
 use crate::session::reading::time_out;
 
 /// The readings only OPPO-family earbuds have. Battery, parts and firmware are in the generic
@@ -90,6 +91,11 @@ pub struct OppoReadings {
     /// again once the link ends: another link's say nothing. Read it with [`switch_refusal`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_switches: Vec<LinkSwitch>,
+    /// The find-my-earbuds sound this app started. Not a reading: the earbuds report no ringing
+    /// state, so it only says what was sent and what they answered. Kept when the link ends, as
+    /// they may go on ringing.
+    #[serde(default)]
+    pub find: FindSound,
 }
 
 /// Whether the earbuds' capabilities, read on this link, let a switch be changed.
@@ -722,6 +728,7 @@ impl OppoReadings {
             }),
             product_id: model.map(|m| m.product_id),
             link_switches: Vec::new(),
+            find: FindSound::Quiet,
         }
     }
 
@@ -748,6 +755,7 @@ impl OppoReadings {
             gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
             link_switches: Vec::new(),
+            find: FindSound::Quiet,
         }
     }
 
@@ -821,12 +829,20 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
         })
         .collect();
     s.firmware = error(why);
-    s.oppo = Some(if speaker {
+    let readings = if speaker {
         // Still true with no link: these are not failed reads.
         OppoReadings::unrecognised(SPEAKER_NOT_SUPPORTED)
     } else {
         OppoReadings::for_model(model, why)
-    });
+    };
+    put_readings(s, readings);
+}
+
+/// Gives the snapshot these readings. The earbuds may go on ringing whatever is read from them, so
+/// what is known of their sound stays.
+pub(crate) fn put_readings(s: &mut DeviceSnapshot, readings: OppoReadings) {
+    let find = s.oppo.as_ref().map(|o| o.find).unwrap_or_default();
+    s.oppo = Some(OppoReadings { find, ..readings });
 }
 
 /// The Sony-only fields of an OPPO-family device: `Unsupported`, naming the model (or the family

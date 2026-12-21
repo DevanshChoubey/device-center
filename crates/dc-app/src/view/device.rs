@@ -820,6 +820,12 @@ pub fn display_name(snapshot: &DeviceSnapshot) -> String {
     }
 }
 
+/// The accessible name of a button that stops the find-my-earbuds sound: "Stop" alone does not say
+/// on which device.
+pub fn stop_sound_name(snapshot: &DeviceSnapshot) -> String {
+    format!("Stop the sound on {}", display_name(snapshot))
+}
+
 #[cfg(test)]
 mod tests {
     use dc_api::DeviceSnapshot;

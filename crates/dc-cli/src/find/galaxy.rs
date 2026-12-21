@@ -120,7 +120,7 @@ async fn run_with(
 }
 
 /// The answer to a request, without blocking the thread the terminal is read on.
-async fn answer(ticket: &Ticket<WriteOutcome>) -> Result<WriteOutcome, ApiError> {
+pub(super) async fn answer(ticket: &Ticket<WriteOutcome>) -> Result<WriteOutcome, ApiError> {
     loop {
         if let Some(answer) = ticket.poll() {
             return answer;

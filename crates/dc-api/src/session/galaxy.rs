@@ -102,12 +102,14 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
 
 mod find;
+mod pushes;
 mod values;
 mod write;
 
 pub(crate) use self::values::{Stale, StaleKeepingWrites, visit_galaxy};
 
-use self::find::Ring;
+use self::find::{Beeping, overdue};
+use self::pushes::{is_held_push, pushed_setting};
 use self::values::{
     NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
     apply_status_update, apply_touch, apply_touch_lock, pushed_mode, revision_of, trusted_charging,
@@ -206,8 +208,7 @@ struct Session {
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
-    /// Whether this session made the earbuds beep (find my earbuds).
-    ring: Ring,
+    beeping: Beeping,
 }
 
 impl Session {
@@ -243,7 +244,7 @@ impl Session {
             last_status: None,
             newer: Vec::new(),
             deferred: VecDeque::new(),
-            ring: Ring::Quiet,
+            beeping: Beeping::default(),
         }
     }
 
@@ -273,6 +274,7 @@ impl Session {
     fn start(&mut self) {
         let now = self.clock.now();
         let model = self.model;
+        self.take_over_beeping();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.awaiting_first_read = true;
@@ -362,12 +364,14 @@ impl Session {
                 self.command(command).await?;
                 continue;
             }
+            let stop_due = self.stop_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = overdue(stop_due) => self.stop_overdue(),
             }
         }
     }
@@ -415,9 +419,11 @@ impl Session {
                 self.handle_frame(frame).await?;
                 continue;
             }
+            let stop_due = self.stop_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
-                command = self.commands.recv() => self.hold(command)?,
+                command = self.commands.recv() => self.stop_or_hold(command).await?,
+                () = overdue(stop_due) => self.stop_overdue(),
                 () = sleep_until(deadline) => return Ok(false),
             }
         }
@@ -684,7 +690,7 @@ impl Session {
             }
             Message::FindStopped => {
                 debug!("the earbuds stopped beeping");
-                self.ring = Ring::Quiet;
+                self.beeping_stopped();
             }
             Message::Ack { id, value } => self.apply_ack(id, &value, freshness),
             Message::Unknown { id, len } => debug!(id, len, "message not handled"),
@@ -726,6 +732,7 @@ impl Session {
     /// The session ends: every value turns stale, a write in flight is not confirmed, queued
     /// writes are refused.
     fn finish(&mut self, stop: Stop) {
+        self.leave_beeping();
         let now = self.clock.now();
         let link = match stop {
             Stop::LinkLost => LinkState::Lost { at: now },
@@ -758,43 +765,6 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
-
-/// The pushes a write in flight holds while it waits for the answer to its own 0x61.
-fn is_held_push(message: &Message) -> bool {
-    matches!(
-        message,
-        Message::NoiseControl(_)
-            | Message::AmbientOn(_)
-            | Message::NoiseReduction(_)
-            | Message::AmbientLevel(_)
-            | Message::TouchLock(_)
-            | Message::Touch(_)
-    )
-}
-
-/// The setting a push reports, as the request that writes it. An on/off push (0x81, 0x9B) reports
-/// the noise control mode only on a model whose noise control it is (see [`pushed_mode`]).
-fn pushed_setting(model: &GalaxyModel, message: &Message) -> Option<Request> {
-    match message {
-        Message::NoiseControl(mode) if model.caps.noise_control => {
-            Some(Request::SetNoiseControl(*mode))
-        }
-        Message::AmbientOn(_) | Message::NoiseReduction(_) => {
-            pushed_mode(model, message).map(Request::SetNoiseControl)
-        }
-        Message::AmbientLevel(level) => Some(Request::SetAmbientLevel(*level)),
-        Message::TouchLock(locked) => Some(Request::SetTouchLock(*locked)),
-        Message::Touch(raw) => Some(Request::SetTouch(*raw)),
-        Message::NoiseControl(_)
-        | Message::ExtendedStatus(_)
-        | Message::Status(_)
-        | Message::Firmware(_)
-        | Message::FirmwareRead(_)
-        | Message::FindStopped
-        | Message::Ack { .. }
-        | Message::Unknown { .. } => None,
-    }
-}
 
 /// An owed 0x61: its number in the order sent, and when it is forgotten.
 #[derive(Debug)]

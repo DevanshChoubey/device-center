@@ -670,6 +670,7 @@ mod tests {
             }),
             product_id: None,
             link_switches: Vec::new(),
+            find: dc_api::FindSound::Quiet,
         });
         s
     }
