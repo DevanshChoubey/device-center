@@ -368,7 +368,7 @@ impl Kind {
                 s
             }
             // The brand, model and parts; the supervisor takes the link from here once the device
-            // is connected. The CLI reads and writes it; the approved mock has no Pixel screens.
+            // is connected. The CLI and the app read and write it (G134).
             Self::Pixel(model) => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
