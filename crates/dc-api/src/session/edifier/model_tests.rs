@@ -198,9 +198,18 @@ async fn a_sound_mode_is_confirmed_by_the_read_back_and_not_by_the_answer() {
     ];
     let taken: &[_] = &[(3100, "in bb ec 08 00 02 02 06 b9")];
     let refused: &[_] = &[(3100, "in bb ec 08 00 02 00 06 b7")];
-    for (reply, outcome, mode) in [
-        (taken, WriteOutcome::Confirmed, SoundMode::Spatial),
-        (refused, WriteOutcome::NotConfirmed, SoundMode::Music),
+    // The device's own mode is shown with the change that was not made (`WriteState::observe`).
+    let kept = WriteState::NotConfirmed {
+        requested: SoundMode::Spatial,
+        last_confirmed: SoundMode::Music,
+    };
+    for (reply, outcome, state) in [
+        (
+            taken,
+            WriteOutcome::Confirmed,
+            WriteState::Confirmed(SoundMode::Spatial),
+        ),
+        (refused, WriteOutcome::NotConfirmed, kept),
     ] {
         let e = connect("Fit900NB", &[FIT900, &change, reply]).await;
         assert_eq!(e.percent(), Some(96));
@@ -209,7 +218,7 @@ async fn a_sound_mode_is_confirmed_by_the_read_back_and_not_by_the_answer() {
         assert_eq!(confirmed(&r.sound_mode), Some(SoundMode::Music));
         assert!(matches!(r.equalizer, Reading::Unsupported { .. }));
         assert_eq!(e.set(SPATIAL).await, Ok(outcome));
-        assert_eq!(confirmed(&e.readings().sound_mode), Some(mode));
+        assert_eq!(e.readings().sound_mode.value(), Some(&state));
         e.check();
     }
 }
