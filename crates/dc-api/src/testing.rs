@@ -113,7 +113,7 @@ pub enum ReplayError {
     /// The `address` header is not an address.
     #[error("the fixture's address header is not of the form 02:00:00:00:00:01")]
     BadAddress,
-    /// The `model` header names no model in the table, or one without a modalias prefix.
+    /// The `model` header names no model in the table.
     #[error("the fixture's model `{0}` is not in the model table")]
     UnknownModel(String),
     /// Two fixtures replay the same address.
@@ -403,9 +403,10 @@ fn services_of(
             .find(|m| m.name == model)
             .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
         // A model without a known product id is recognised by the device's name, so its fixture
-        // names the device after it.
-        let modalias = entry.modalias_prefix.map(|p| format!("bluetooth:{p}"));
-        Ok((vec![service], modalias))
+        // names the device after it. The table still asks for a modalias: product 0000 is no
+        // model's.
+        let prefix = entry.modalias_prefix.unwrap_or("v054Cp0000");
+        Ok((vec![service], Some(format!("bluetooth:{prefix}"))))
     }
 }
 
