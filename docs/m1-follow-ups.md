@@ -140,8 +140,10 @@ settled.
 
 Not in that plan, each still to do:
 
-- Ten-band equalizer (WF-1000XM6, WH-1000XM6).
-- Writing noise control on the noise-adaptation ASM type `0x19` (LinkBuds Fit, both XM6).
+- Ten-band equalizer: done for the WH-1000XM6 (2026-12-21). Still to do: writing it on the WF-1000XM6, and choosing a preset
+  (`docs/sony-id-audit.md` says what is missing).
+- Writing noise control on the noise-adaptation ASM type `0x19`: done for the WH-1000XM6 (2026-12-21). Still to do: LinkBuds Fit,
+  WF-1000XM6.
 - Listening mode / BGM.
 - Done 2026-12-06 (touch controls, `dcx` and the app, G124): button modes and the ambient sound button (`68 30`).
 - Voice-notification volume.
@@ -227,7 +229,7 @@ models stay Untested.
   paired-device list for multipoint, the serial number, find my earbuds, the fit test and
   firmware update. Ring and fit test need the A4 design (a confirmation naming device, part and
   effect) before they can be added.
-- Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
+- Settings page in the app: built 2026-12-21 (docs/m2-mock-gaps.md, G133).
 - Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
   direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
 - A push of a different value while a write waits ends the write as `NotConfirmed`, the

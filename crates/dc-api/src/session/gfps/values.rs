@@ -13,18 +13,33 @@ use crate::DeviceSnapshot;
 use crate::gfps_snapshot::{GfpsReadings, gfps_unreadable};
 use crate::session::reading::observe;
 
+/// Left, right and case all at zero. Earbuds that flat would be off, not connected; `JLab` `JBuds`
+/// Lux ANC headphones sent it when full (`docs/gfps-id-audit.md`).
+pub(super) fn no_level_at_all(levels: &[Level]) -> bool {
+    let zero = Level::Percent {
+        percent: 0,
+        charging: false,
+    };
+    levels.len() > 1 && levels.iter().all(|level| *level == zero)
+}
+
 /// The battery readings of `parts` from `levels`, all `Live` at `freshness`.
 pub(super) fn readings_of(
     parts: &[Part],
     levels: &[Level],
     freshness: Freshness,
 ) -> Vec<PartReading<CoreBattery>> {
+    let no_level = no_level_at_all(levels);
     parts
         .iter()
         .zip(levels)
         .map(|(part, level)| PartReading {
             part: *part,
-            reading: level_reading(*level, freshness),
+            reading: if no_level {
+                Reading::Error(ReadError::NotReported)
+            } else {
+                level_reading(*level, freshness)
+            },
         })
         .collect()
 }
@@ -67,6 +82,10 @@ pub(super) fn apply_anc(g: &mut GfpsReadings, status: AncStatus, freshness: Fres
     }
     g.noise_modes = Reading::Value {
         value: status.ui_toggles.listed(),
+        freshness,
+    };
+    g.noise_modes_now = Reading::Value {
+        value: status.settable_now(),
         freshness,
     };
 }
@@ -150,6 +169,7 @@ pub(super) fn not_read_yet(s: &mut DeviceSnapshot) {
     if let Some(g) = s.gfps.as_mut() {
         fix(&mut g.noise_control);
         fix(&mut g.noise_modes);
+        fix(&mut g.noise_modes_now);
         fix(&mut g.model_id);
     }
 }
@@ -167,5 +187,6 @@ pub(super) fn no_reply(s: &mut DeviceSnapshot) {
     if let Some(g) = s.gfps.as_mut() {
         fix(&mut g.noise_control);
         fix(&mut g.noise_modes);
+        fix(&mut g.noise_modes_now);
     }
 }

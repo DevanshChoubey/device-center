@@ -1,40 +1,22 @@
-//! A Sony protocol v2 device (a WH-1000XM5) through the app's pages. dc-api reads, writes and
-//! confirms a v2 device's settings and the `dcx` CLI shows the confirmation, but the approved mock
-//! has no v2 screens or listening-mode list, so the app draws what the session read and no
-//! control (mock first, screen later). The one exception is Touch Controls (G124, a deliberate
-//! partial override of G66): a v2 model with touch controls has that row and About under More,
-//! and its page says the other settings are in the `dcx` CLI (`pageWalk`); every other v2 page
-//! says to use the `dcx` CLI. Touch Controls itself is `tests/sony_touch.rs`.
+//! A Sony protocol v2 device (a WH-1000XM5) through the app's pages: its settings on the device
+//! page (G141, `view::brands::sonyv2`; design/mock/brands/sonyv2.js), with Touch Controls (G124),
+//! Connection and About under More. Touch Controls itself is `tests/sony_touch.rs`. The WH-1000XM6
+//! and WF-1000XM6 sessions are written by `fixtures/gen_sony_xm6.py`; their values are the mock's.
 //!
 //! The session is `fixtures/sony_v2_xm5_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/xm5_init_derived.txt` (derived-upstream, sonySocketV2.js,
-//! c7d169b; its values are synthetic, not observed). The notice is the Galaxy Buds Pro's sentence;
-//! every other expectation is those rules, not output of the app.
+//! c7d169b; its values are synthetic, not observed). Every expected value is that fixture's (its
+//! header names them), every text the mock's; none is output of the app.
 
 mod rig;
 
 use dc_api::testing::ReplayOptions;
-use dc_app::route::SubPage;
+use dc_app::route::{Route, SubPage};
+use dc_core::Reading;
 use rig::{Rig, Screen, ThemeMode};
 
-/// What a v2 page says in place of the settings.
+/// What a page says in place of settings the app does not draw.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
-/// The footnote of a v2 device page with Touch Controls (design/mock/index.html `pageWalk`).
-const PAGE_NOTE: &str =
-    "The other settings of this model have no screen yet. They are in the dcx command.";
-
-/// Every control and group a Sony v1 device page draws.
-const SETTINGS_UI: [&str; 9] = [
-    "Listening mode",
-    "Noise Cancelling",
-    "Ambient Sound",
-    "Focus on voice",
-    "Controls & Gestures",
-    "Equalizer",
-    "DSEE",
-    "Speak-to-Chat",
-    "More",
-];
 
 fn xm5() -> Rig {
     let mut rig = Rig::new(
@@ -46,36 +28,65 @@ fn xm5() -> Rig {
     rig
 }
 
-// our rule A1 and the mock-first rule: the mock has no v2 settings screens but Touch Controls
-// (G124), so no other control is drawn: the WH-1000XM5 has a noise control cycle, so its page has
-// More with Touch Controls and About, and the footnote says where the other settings are (the
-// CLI confirms v2 writes, rule A5).
+// Scene `sonyv2`: every setting shows what the headphones confirmed (rule A5), in place of the
+// notice (G141, which closes G66).
 #[test]
-fn a_v2_device_page_shows_touch_controls_or_the_notice_by_model() {
+fn a_v2_device_page_shows_its_settings() {
     let mut rig = xm5();
     rig.show(Screen::Device);
     assert!(rig.has("Studio Cans"), "the device is listed");
-    assert_eq!(rig.count(PAGE_NOTE), 1, "the footnote, once");
-    assert!(!rig.has(NOTICE), "no notice beside the More rows");
-    assert_eq!(rig.count("More"), 1, "one More group (G124)");
-    assert_eq!(rig.count("Touch Controls"), 1);
-    assert_eq!(rig.count("About"), 1);
-    for text in SETTINGS_UI.iter().filter(|t| **t != "More") {
-        assert!(!rig.has(text), "{text} is on the page");
+    assert!(!rig.has(NOTICE), "no notice beside the settings");
+    // derived-upstream: the fixture's 67 17 (Ambient, voice on, level 12), as
+    // dc-api tests/v2.rs `assert_xm5_rest`.
+    assert!(rig.has("Listening mode"));
+    assert!(rig.has("Ambient level"));
+    assert!(rig.switch_on("Focus on voice"));
+    // derived-upstream: 57 00 10 06 (Bright, Clear Bass 0, bands 2 3 0 -1 1).
+    assert_eq!(rig.selected("Preset: Bright"), Some(true));
+    assert_eq!(rig.selected("Preset: Off"), Some(false));
+    let sliders: Vec<f64> = rig
+        .sliders()
+        .into_iter()
+        .map(|(_, _, value)| value)
+        .collect();
+    assert_eq!(sliders, [12.0, 2.0, 3.0, 0.0, -1.0, 1.0, 0.0]);
+    // derived-upstream: e7 01 01, f7 01 00, 27 05 10, f7 0c 01, fb 0c 01 02.
+    assert!(rig.switch_on("DSEE"));
+    assert!(rig.switch_on("Pause when you take them off"));
+    assert!(rig.switch_on("Auto power off"));
+    assert!(!rig.switch_on("Speak-to-Chat"));
+    assert_eq!(rig.selected("Sensitivity: High"), Some(true));
+    assert_eq!(rig.selected("Duration: Long"), Some(true));
+    // A setting the wire guard turns off keeps its row, with dc-api's reason and no value.
+    let Reading::Unsupported { reason } = &rig.device().voice_notifications else {
+        panic!("voice notifications have a value");
+    };
+    assert_eq!(rig.subs_of("Voice notifications"), [reason.clone()]);
+}
+
+// More: Touch Controls (the WH-1000XM5 has the noise control cycle, G124), Connection and About.
+#[test]
+fn a_v2_device_page_has_touch_controls_connection_and_about_by_model() {
+    let mut rig = xm5();
+    rig.show(Screen::Device);
+    assert_eq!(rig.count("More"), 1, "one More group");
+    for row in ["Touch Controls", "Connection", "About"] {
+        assert_eq!(rig.count(row), 1, "{row}");
     }
-    assert!(rig.drawn_switches().is_empty(), "no switch");
-    assert_eq!(rig.sliders().len(), 0, "no slider");
-    // A v2 model with neither touch setting keeps the notice and no More group (the Sony ULT;
+    // A v2 model with neither touch setting has no Touch Controls row (the Sony ULT;
     // derived-upstream: deviceConfigs/Sony-ULT.js, c7d169b, has neither flag).
     let mut ult = rig.device().clone();
     ult.model = Some("Sony ULT");
     let painted = rig::painted_screen(ThemeMode::Dark, |ui, svgs, pal| {
         dc_app::screens::headphones::show(ui, rig.core(), &ult, svgs, pal);
     });
-    assert!(painted.has(NOTICE), "the notice");
-    assert!(!painted.has("More"));
+    assert!(!painted.has(NOTICE));
+    assert!(painted.has("Listening mode"));
+    assert!(painted.has("More"));
+    assert!(painted.has("Connection"));
+    assert!(painted.has("About"));
     assert!(!painted.has("Touch Controls"));
-    assert!(!painted.has(PAGE_NOTE));
+    assert!(!painted.has("Equalizer"), "the model has none");
 }
 
 // our rule A1: what the session read is shown: the battery the init exchange delivered.
@@ -86,19 +97,27 @@ fn a_v2_device_page_still_shows_what_the_session_read() {
     assert!(rig.has("80%"), "the battery the session read");
 }
 
+// The WH-1000XM4's sub pages are not this device's: its settings are on its page.
 #[test]
-fn a_v2_sub_page_shows_the_notice_and_no_controls() {
+fn a_v1_settings_page_of_a_v2_device_goes_to_the_device_page() {
     for page in [SubPage::Sound, SubPage::Controls, SubPage::Battery] {
         let mut rig = xm5();
         rig.show(Screen::Sub(page));
-        assert!(rig.has(NOTICE), "{page:?}");
-        assert!(rig.drawn_switches().is_empty(), "{page:?}");
-        assert_eq!(rig.sliders().len(), 0, "{page:?}");
-        assert!(!rig.has("Equalizer"), "{page:?}");
+        assert_eq!(rig.route(), Route::Device(rig.device().id), "{page:?}");
     }
 }
 
-// G124 (`pageWalk`): the About row opens the About page, which draws the model and the firmware
+// Scenes `codec` and `devices`: the Connection page draws its groups on a v2 device too.
+#[test]
+fn a_v2_connection_page_draws_its_groups() {
+    let mut rig = xm5();
+    rig.show(Screen::Sub(SubPage::Connection));
+    assert!(!rig.has(NOTICE));
+    assert!(rig.has(dc_app::view::connection::devices::GROUP));
+    assert!(rig.has(dc_app::view::connection::devices::ADDRESS));
+}
+
+// The About row opens the About page, which draws the model and the firmware
 // the session read, and no control.
 #[test]
 fn a_v2_about_page_with_touch_controls_shows_what_was_read() {
@@ -109,4 +128,101 @@ fn a_v2_about_page_with_touch_controls_shows_what_was_read() {
     assert!(rig.has("1.2.3"), "the firmware the init exchange delivered");
     assert!(rig.drawn_switches().is_empty(), "no switch");
     assert_eq!(rig.sliders().len(), 0);
+}
+
+/// A WH-1000XM6 or WF-1000XM6 session on the device page, in a window that shows all of it.
+fn xm6_page(fixture: &str, mode: ThemeMode) -> Rig {
+    let mut rig = Rig::new(fixture, ReplayOptions::default(), mode);
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    rig.resize(1140.0, 2800.0, 1.0);
+    rig
+}
+
+const XM6: &str = "sony_v2_xm6_init_derived.txt";
+const XM6_NC: &str = "sony_v2_xm6_nc_write_derived.txt";
+const XM6_BAND: &str = "sony_v2_xm6_band_write_derived.txt";
+const WF_XM6: &str = "sony_v2_wf_xm6_init_derived.txt";
+
+// Scene `sonyv2-xm6`: the ambient level, then the ten bands; the preset is shown.
+#[test]
+fn the_xm6_headphones_draw_their_ten_bands() {
+    let rig = xm6_page(XM6, ThemeMode::Dark);
+    let sliders: Vec<f64> = rig.sliders().iter().map(|(_, _, value)| *value).collect();
+    assert_eq!(
+        sliders,
+        [12.0, 4.0, 3.0, 1.0, 0.0, 0.0, -1.0, 0.0, 2.0, 3.0, 1.0]
+    );
+    assert!(rig.sliders().iter().all(|(_, off, _)| !off));
+    assert!(rig.has("Custom"));
+    assert!(rig.has("A change to a band selects the Custom preset."));
+}
+
+// Scene `sonyv2-xm6`, a click on the strip: the frame is the fixture's, and the page follows the
+// read-back (rule A5).
+#[test]
+fn the_xm6_noise_control_changes_from_the_strip() {
+    let mut rig = xm6_page(XM6_NC, ThemeMode::Dark);
+    assert_eq!(rig.selected("Ambient Sound"), Some(true));
+    rig.click("Noise Cancelling");
+    rig.advance_ms(100);
+    assert_eq!(rig.selected("Noise Cancelling"), Some(true));
+    assert!(!rig.has("Ambient level"), "the level is Ambient Sound's");
+}
+
+// Scene `sonyv2-xm6`, a band let go at its end.
+#[test]
+fn an_xm6_band_changes_from_its_slider() {
+    let mut rig = xm6_page(XM6_BAND, ThemeMode::Dark);
+    // After the ambient level: 31, 63, 125, 250, 500 Hz, then 1 kHz.
+    let at = rig.drag_nth_slider_to_max(6);
+    rig.release_at(at);
+    rig.advance_ms(100);
+    let bands: Vec<f64> = rig.sliders().iter().skip(1).map(|(_, _, v)| *v).collect();
+    assert_eq!(bands, [4.0, 3.0, 1.0, 0.0, 0.0, 6.0, 0.0, 2.0, 3.0, 1.0]);
+}
+
+// Scene `sonyv2-xm6-buds`: values and reasons, and no slider or strip.
+#[test]
+fn the_xm6_earbuds_show_values_and_why() {
+    let rig = xm6_page(WF_XM6, ThemeMode::Dark);
+    assert_eq!(rig.sliders().len(), 0);
+    assert!(!rig.has("Noise Cancelling"), "no strip");
+    let listening = dc_api::sony::refuses_listening(rig.device()).expect("only read");
+    assert_eq!(rig.subs_of("Listening mode"), [listening.to_owned()]);
+    let bands = dc_api::sony::refuses_ten_bands("WF-1000XM6").expect("only read");
+    assert_eq!(rig.subs_of("Bands"), [bands.to_owned()]);
+}
+
+#[cfg(feature = "snapshots")]
+mod snapshots {
+    use super::*;
+
+    fn pair(name: &str, fixture: &str, steps: impl Fn(&mut Rig)) {
+        let mut results = egui_kittest::SnapshotResults::new();
+        for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+            let mut rig = xm6_page(fixture, mode);
+            steps(&mut rig);
+            rig.snapshot(&format!("{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+
+    #[test]
+    fn sonyv2_xm6() {
+        pair("sonyv2_xm6", XM6, |_| {});
+    }
+
+    #[test]
+    fn sonyv2_xm6_mode_wait() {
+        pair("sonyv2_xm6_mode_wait", XM6_NC, |rig| {
+            rig.click("Noise Cancelling");
+            rig.advance_ms(5);
+        });
+    }
+
+    #[test]
+    fn sonyv2_xm6_buds() {
+        pair("sonyv2_xm6_buds", WF_XM6, |_| {});
+    }
 }

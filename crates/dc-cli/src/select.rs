@@ -1,6 +1,7 @@
 //! Picking the device a command names, and knowing when a device's readings have settled.
 
 use dc_api::DeviceSnapshot;
+use dc_api::sennheiser::Switch;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
 /// The shortest id prefix `dcx` accepts.
@@ -300,11 +301,19 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
     let Some(h) = &s.sennheiser else {
         return true;
     };
-    !(waiting(&h.noise_cancelling) || waiting(&h.adaptive) || waiting(&h.anti_wind))
+    !(waiting(&h.noise_cancelling)
+        || waiting(&h.adaptive)
+        || waiting(&h.anti_wind)
+        || Switch::ALL.iter().any(|s| waiting(h.switch(*s)))
+        || waiting(&h.transparency_level)
+        || waiting(&h.auto_power_off)
+        || waiting(&h.equalizer)
+        || waiting(&h.paired_devices))
 }
 
 /// Whether a connected AirPods or Beats device has reported every setting its model has on this
-/// link (a value, or no reply within the session's 5 s).
+/// link (a value, or no reply within the session's 5 s). Ear detection is not waited for: it is
+/// reported when an earbud moves, and that may be never.
 fn airpods_settled(s: &DeviceSnapshot) -> bool {
     let Some(a) = &s.airpods else {
         return true;
@@ -389,9 +398,14 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || bose_pending(s)
         || oppo_pending(s)
         || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
-        || s.sennheiser
-            .as_ref()
-            .is_some_and(|h| pending(&h.noise_cancelling) || pending(&h.adaptive))
+        || s.sennheiser.as_ref().is_some_and(|h| {
+            pending(&h.noise_cancelling)
+                || pending(&h.adaptive)
+                || Switch::ALL.iter().any(|s| pending(h.switch(*s)))
+                || pending(&h.transparency_level)
+                || pending(&h.auto_power_off)
+                || pending(&h.equalizer)
+        })
         || s.airpods
             .as_ref()
             .is_some_and(|a| pending(&a.noise_control))

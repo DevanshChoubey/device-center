@@ -19,6 +19,7 @@ use crate::{
     TenBandEqualizer, TenBandPreset,
 };
 
+mod modes;
 mod silence;
 mod streams;
 mod touch;
@@ -33,7 +34,7 @@ const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this
 const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
 // ours: the six-band reading of a ten-band model, whose equalizer is `ten_band_equalizer`.
 const TEN_BANDS: &str =
-    "this model has a ten-band equalizer, shown on its own; its presets cannot be chosen yet";
+    "Choosing a preset of this model's ten-band equalizer is not supported yet.";
 
 /// The last line of `xm5_init_derived.txt`'s host reply: `37 02 00 00`, device seq 0.
 const XM5_HOSTS_NONE: &str = "280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n";

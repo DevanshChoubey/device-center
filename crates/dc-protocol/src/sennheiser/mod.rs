@@ -3,9 +3,9 @@
 // `docs/sennheiser-id-audit.md`. Only numbers and values are taken; the code is ours.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Sennheiser headphones and earbuds: the model, the batteries, and noise control and adaptive noise
-//! cancelling on the Momentum 4. Everything else has no second source that saw it on a real device,
-//! so it is left out (`docs/sennheiser-id-audit.md`).
+//! Sennheiser headphones and earbuds: the model, the batteries, noise control, and the settings each
+//! model was seen to take. What no source saw on a real device of a model is left out for that model
+//! (`docs/sennheiser-id-audit.md`).
 
 pub mod frame;
 pub mod guard;

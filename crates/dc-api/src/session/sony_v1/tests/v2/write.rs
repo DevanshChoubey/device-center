@@ -320,7 +320,7 @@ async fn v2_listening_refused_on_adaptive_ambient_type() {
     assert_eq!(
         outcome.await.unwrap(),
         Err(ApiError::NotSupported {
-            reason: dc_protocol::sony::v2::ADAPTIVE_READ_ONLY,
+            reason: dc_protocol::sony::v2::ADAPTIVE_AMBIENT,
         })
     );
     quiet_after(&h, 1000).await;
@@ -455,6 +455,83 @@ async fn v2_adaptive_ambient_mode_is_written_and_confirmed_on_the_xm6() {
     let outcome = h.set(Setting::Listening(requested)).await;
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(h.state.borrow().listening, value(requested, 1030));
+}
+
+// provenance: as `ADAPTIVE_NC`. The device pushes other bytes (auto on, sensitivity low) after the
+// init reply (auto off, standard): the write sends back the pushed ones, the latest of this link.
+// Frames framed by refit.py, not by our encoder.
+#[tokio::test(start_paused = true)]
+async fn v2_adaptive_ambient_write_echoes_the_latest_report() {
+    let exchange = "900 in 3e 0c 01 00 00 00 09 69 19 01 01 01 01 0c 01 02 ab 3c\n\
+900 out 3e 01 00 00 00 00 00 01 3c\n\
+1000 out 3e 0c 01 00 00 00 09 68 19 01 01 00 00 0c 01 02 a8 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 19 8d 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 00 00 00 00 09 67 19 01 01 00 00 0c 01 02 a6 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+    let text = format!("{}{exchange}", xm6_init());
+    let mut h = start_v2(&text, model("WH-1000XM6"), None).await;
+    hosts_done(&mut h).await;
+    quiet_after(&h, 1000).await;
+    let requested = NcAsmSetting {
+        mode: ListeningMode::NoiseCancelling,
+        focus_on_voice: false,
+        ambient_level: 12,
+    };
+    let outcome = h.set(Setting::Listening(requested)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, value(requested, 1030));
+}
+
+/// A session over a closed link whose device listed the adaptive-ambient type (0x6D) and has
+/// reported nothing yet.
+pub(super) fn adaptive_session(model: &'static ModelEntry) -> Session {
+    let (_to_session, rx) = mpsc::channel(1);
+    let (tx, _from_session) = mpsc::channel(1);
+    let (state, _watch) = watch::channel(DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(model.name),
+        Some(model.class),
+    ));
+    let (_commands, command_rx) = mpsc::channel(COMMAND_CAPACITY);
+    let clock = Clock::from_source(Arc::new(|| Timestamp::from_millis(0)));
+    let mut session = Session::new(
+        dc_transport::Link { rx, tx },
+        model,
+        clock,
+        state,
+        command_rx,
+    );
+    session.protocol = Protocol::V2 { context: None };
+    session.learn_support(&[0x28, 0x57, 0x6D]);
+    session
+}
+
+// provenance: ours (rule A2): before the first report of this link there is nothing to send back,
+// so no SET is built; a new support list (a new init) forgets the bytes of the one before.
+#[tokio::test]
+async fn v2_adaptive_ambient_write_before_the_first_report_builds_nothing() {
+    let mut session = adaptive_session(model("WH-1000XM6"));
+    let set = Setting::Listening(NcAsmSetting {
+        mode: ListeningMode::NoiseCancelling,
+        focus_on_voice: false,
+        ambient_level: 12,
+    });
+    let unknown = ApiError::StateUnknown {
+        feature: "noise control",
+    };
+    assert_eq!(session.prepare(set).unwrap_err(), unknown);
+    let report = [0x67, 0x19, 0x01, 0x01, 0x01, 0x01, 0x0c, 0x01, 0x02];
+    session.apply_payload(MessageType::Command1, &report);
+    let (_, payload, ..) = session.prepare(set).unwrap();
+    assert_eq!(
+        payload,
+        [0x68, 0x19, 0x01, 0x01, 0x00, 0x00, 0x0c, 0x01, 0x02]
+    );
+    session.learn_support(&[0x28, 0x57, 0x6D]);
+    assert_eq!(session.prepare(set).unwrap_err(), unknown);
 }
 
 // provenance: ours: a six-band model has no ten bands, so nothing is sent. The models with ten

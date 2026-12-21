@@ -7,14 +7,21 @@
 //! The AirPods and Beats session. `docs/airpods-id-audit.md` names the evidence.
 //!
 //! - The model is known from the modalias before the link opens.
-//! - After connecting, the handshake goes out, then, 250 ms later, the request for every report.
-//!   The device answers nothing before the handshake, and asks nothing: every value is a report,
-//!   so every value is `Live`. A value with no report within 5 s of the request is `NoReply`.
+//! - After connecting, the handshake goes out, then, once the device answered it and 250 ms have
+//!   passed, the request for every report. A device that has only just connected can take over a
+//!   second to answer, and drops what it is sent before that. With no answer for 3 s the request
+//!   goes out anyway, once, and again if the answer comes after all: not every model was seen
+//!   answering. The device asks nothing: every value is a report, so every value is `Live`. A
+//!   value with no report within 5 s of the last request is `NoReply`: 8 s after the handshake
+//!   when nothing comes.
 //! - Only noise control is changed. The device answers a change with a report of the mode it
 //!   took (librepods and `MagicPodsCore`), so that report is what confirms it. Another mode keeps
 //!   the change waiting, until 5 s pass: then it is not confirmed, and the reported mode is shown
-//!   as confirmed. A change to the mode the device last reported on this link is confirmed without
-//!   sending anything.
+//!   as confirmed, unless it is the mode the change replaces: AirPods 4 with ANC report that after
+//!   a change they made. A change to the mode the device last reported on this link is confirmed
+//!   without sending anything.
+//! - Ear detection is reported when an earbud moves. No source shows a report right after the
+//!   request, so none is owed: without one the reading stays `NotReadYet`.
 //! - There is no silence check (rule H6): an idle device sends nothing.
 
 use std::convert::Infallible;
@@ -24,7 +31,7 @@ use std::time::Duration;
 use dc_core::Part;
 use dc_core::{Battery, Clock, Freshness, LinkState, Percent, ReadError, Reading, WriteState};
 use dc_protocol::airpods::messages::{
-    Cell, Charging, Component, Level, Message, NoiseMode, Raw, Request, decode,
+    Cell, Charging, Component, Level, Message, NoiseMode, Placement, Raw, Request, decode,
 };
 use dc_protocol::airpods::models::AirpodsModel;
 use dc_transport::Link;
@@ -40,10 +47,15 @@ use crate::airpods::{
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
-/// How long after the handshake the request for reports goes out.
+/// How long after the handshake the request for reports goes out at the earliest.
 const AFTER_HANDSHAKE: Duration = Duration::from_millis(250);
+/// How long the handshake may go unanswered before the request for reports goes out anyway: real
+/// devices took up to 2 s (`docs/airpods-id-audit.md`).
+const UNANSWERED: Duration = Duration::from_secs(3);
 /// What an invalid noise control mode is called.
 const NOISE: &str = "noise control mode";
+/// What an invalid ear detection byte is called.
+const EAR_DETECTION: &str = "ear detection";
 
 /// Drives one AirPods or Beats device of `model` over `link` until the link closes or
 /// [`SessionCommand::Close`] arrives (or every command sender is dropped). On return every value
@@ -84,6 +96,18 @@ enum Stop {
 enum Stage {
     /// The handshake is to be sent.
     Handshake,
+    /// The handshake is not answered yet.
+    Unanswered {
+        /// Once it is answered, the request for reports goes out no earlier than this.
+        ask: Instant,
+        /// Without an answer, the request goes out anyway at this time.
+        anyway: Instant,
+    },
+    /// The reports were asked for though the handshake is not answered.
+    AskedAnyway {
+        /// What has not come by this time had no reply; `None` once that is said.
+        due: Option<Instant>,
+    },
     /// The request for reports goes out at this time.
     AskAt(Instant),
     /// The reports were asked for; what has not come by this time had no reply.
@@ -99,7 +123,9 @@ struct Write {
     mode: NoiseMode,
     /// When it is given up.
     due: Instant,
-    /// The device reported another mode since it was sent.
+    /// The mode the device was in before.
+    before: NoiseMode,
+    /// The device last reported a third mode since it was sent.
     reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
@@ -135,6 +161,8 @@ impl Session {
             let due = [
                 match self.stage {
                     Stage::AskAt(at) | Stage::WaitUntil(at) => Some(at),
+                    Stage::Unanswered { anyway, .. } => Some(anyway),
+                    Stage::AskedAnyway { due } => due,
                     Stage::Handshake | Stage::Running => None,
                 },
                 self.write.as_ref().map(|w| w.due),
@@ -167,6 +195,7 @@ impl Session {
             }
             if let Some(a) = s.airpods.as_mut() {
                 not_read_yet(&mut a.noise_control);
+                not_read_yet(&mut a.ear_detection);
             }
         });
     }
@@ -177,13 +206,27 @@ impl Session {
         match self.stage {
             Stage::Handshake => {
                 self.send(Request::Handshake).await?;
-                self.stage = Stage::AskAt(now.checked_add(AFTER_HANDSHAKE).unwrap_or(now));
+                self.stage = Stage::Unanswered {
+                    ask: now.checked_add(AFTER_HANDSHAKE).unwrap_or(now),
+                    anyway: now.checked_add(UNANSWERED).unwrap_or(now),
+                };
+            }
+            Stage::Unanswered { anyway, .. } if anyway <= now => {
+                debug!("handshake not answered; asking for reports anyway");
+                self.send(Request::Notifications).await?;
+                self.stage = Stage::AskedAnyway {
+                    due: Some(now.checked_add(REPLY_WAIT).unwrap_or(now)),
+                };
             }
             Stage::AskAt(at) if at <= now => {
                 self.send(Request::Notifications).await?;
                 self.stage = Stage::WaitUntil(now.checked_add(REPLY_WAIT).unwrap_or(now));
             }
-            Stage::AskAt(_) | Stage::WaitUntil(_) | Stage::Running => {}
+            Stage::Unanswered { .. }
+            | Stage::AskedAnyway { .. }
+            | Stage::AskAt(_)
+            | Stage::WaitUntil(_)
+            | Stage::Running => {}
         }
         Ok(())
     }
@@ -200,10 +243,21 @@ impl Session {
 
     fn timer(&mut self) {
         let now = Instant::now();
-        if let Stage::WaitUntil(at) = self.stage
-            && at <= now
-        {
-            self.stage = Stage::Running;
+        let silent = match self.stage {
+            Stage::WaitUntil(at) if at <= now => Some(Stage::Running),
+            // An answer that comes later is still followed by the request.
+            Stage::AskedAnyway { due: Some(at) } if at <= now => {
+                Some(Stage::AskedAnyway { due: None })
+            }
+            Stage::Handshake
+            | Stage::Unanswered { .. }
+            | Stage::AskedAnyway { .. }
+            | Stage::AskAt(_)
+            | Stage::WaitUntil(_)
+            | Stage::Running => None,
+        };
+        if let Some(next) = silent {
+            self.stage = next;
             self.state.send_modify(|s| {
                 for part in &mut s.battery {
                     no_reply(&mut part.reading);
@@ -226,7 +280,13 @@ impl Session {
             received_at: self.clock.now(),
         };
         match message {
-            Message::HandshakeAck | Message::Other => {}
+            Message::HandshakeAck => match self.stage {
+                Stage::Unanswered { ask, .. } => self.stage = Stage::AskAt(ask),
+                // What was asked before the answer may have been dropped.
+                Stage::AskedAnyway { .. } => self.stage = Stage::AskAt(Instant::now()),
+                Stage::Handshake | Stage::AskAt(_) | Stage::WaitUntil(_) | Stage::Running => {}
+            },
+            Message::Other => {}
             Message::Battery(cells) => {
                 self.initialised = true;
                 self.battery(cells, freshness);
@@ -235,6 +295,12 @@ impl Session {
                 self.initialised = true;
                 if self.model.noise_control.is_some() {
                     self.noise_control(mode, freshness);
+                }
+            }
+            Message::EarDetection(placements) => {
+                self.initialised = true;
+                if self.model.ear_detection {
+                    self.readings(|a| a.ear_detection = worn(placements, freshness));
                 }
             }
             // Reported once, when reports are asked for, and never on a change (librepods
@@ -304,7 +370,7 @@ impl Session {
                 self.conclude(WriteOutcome::Confirmed);
             }
             Some(write) => {
-                write.reported = true;
+                write.reported = mode != write.before;
                 self.readings(|a| keep_pending(&mut a.noise_control, mode, freshness));
             }
             None => self.readings(|a| observe(&mut a.noise_control, mode, freshness)),
@@ -321,8 +387,8 @@ impl Session {
         while let Ok(packet) = self.rx.try_recv() {
             self.receive(&packet);
         }
-        let mode = match self.begin(setting) {
-            Ok(Begin::Send(mode)) => mode,
+        let (mode, before) = match self.begin(setting) {
+            Ok(Begin::Send { mode, before }) => (mode, before),
             Ok(Begin::AlreadySo) => {
                 let _ = reply.send(Ok(WriteOutcome::Confirmed));
                 return Ok(());
@@ -336,6 +402,7 @@ impl Session {
         self.write = Some(Write {
             mode,
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
+            before,
             reported: false,
             reply,
         });
@@ -380,7 +447,8 @@ impl Session {
         let reported = write.reported;
         self.readings(|a| {
             update(&mut a.noise_control, |old| match old {
-                // The device reported that it is in another mode.
+                // The device reported that it is in a third mode. A report of the mode before can
+                // be old news, so it does not say the change was refused.
                 Reading::Value { value, freshness } if reported => Reading::Value {
                     value: WriteState::Confirmed(*value.shown()),
                     freshness,
@@ -433,8 +501,8 @@ impl Session {
 
 /// What a change asks of the device.
 enum Begin {
-    /// Send it.
-    Send(NoiseMode),
+    /// Send it; the device was in mode `before`.
+    Send { mode: NoiseMode, before: NoiseMode },
     /// The device reported this mode on this link already.
     AlreadySo,
 }
@@ -488,10 +556,11 @@ fn start(
             if *value == WriteState::Confirmed(mode) {
                 return Ok(Begin::AlreadySo);
             }
+            let before = *value.shown();
             match value.clone().request(mode, now) {
                 Ok(pending) => {
                     *value = pending;
-                    Ok(Begin::Send(mode))
+                    Ok(Begin::Send { mode, before })
                 }
                 Err(_) => Err(ApiError::WritePending),
             }
@@ -527,6 +596,21 @@ fn not_read_yet<T>(reading: &mut Reading<T>) {
 fn no_reply<T>(reading: &mut Reading<T>) {
     if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
         *reading = Reading::Error(ReadError::NoReply);
+    }
+}
+
+/// The placements of the two earbuds, the most worn first: the order on the wire is that of a role
+/// that moves between them, so it means nothing to a person.
+fn worn(placements: [Raw<Placement>; 2], freshness: Freshness) -> Reading<[Placement; 2]> {
+    match placements {
+        [Ok(a), Ok(b)] => Reading::Value {
+            value: if a <= b { [a, b] } else { [b, a] },
+            freshness,
+        },
+        [Err(raw), _] | [_, Err(raw)] => Reading::Error(ReadError::InvalidValue {
+            what: EAR_DETECTION,
+            raw: u32::from(raw),
+        }),
     }
 }
 

@@ -152,10 +152,11 @@ impl Protocol {
     }
 
     /// Keeps what a received payload says that a later write must send back unchanged: the
-    /// adaptive-ambient bytes (v2, once the support list is known).
-    pub(super) fn note(&mut self, kind: MessageType, payload: &[u8]) {
+    /// adaptive-ambient bytes (v2, once the support list is known). Returns whether it was such a
+    /// payload.
+    pub(super) fn note(&mut self, kind: MessageType, payload: &[u8]) -> bool {
         match self {
-            Self::V1 | Self::V2 { context: None } => {}
+            Self::V1 | Self::V2 { context: None } => false,
             Self::V2 {
                 context: Some(context),
             } => context.note_adaptive(kind, payload),

@@ -9,13 +9,15 @@
 //! - At connect: protocol get (`C001`), protocol set (`F001`), model id (`C01C`). The model is
 //!   the id the device reports; with no reply in 2 s, the name's guess.
 //! - Then, each only if the model has it: battery, equalizer, firmware, in-ear detection, low
-//!   latency, personalised ANC, noise control, enhanced bass, spatial audio, multipoint.
+//!   latency, personalised ANC, noise control, enhanced bass, spatial audio, multipoint. Ours
+//!   come after: the custom equalizer curve, the gestures and the paired devices, on the models
+//!   the guard lists (`READS_BY_MODEL`).
 //! - Pushes: battery (`E001`), noise control (`E003`), multipoint (`E006`), bass (`7051`) and
 //!   latency (`7040`) states.
 //!
 //! Our deviations, not upstream:
-//! - Never sent: serial number (`C006`), device clock (`F00A`, owner ruling 3), gestures
-//!   (`C018`), noise control config (`C01D`), paired devices (`C028`).
+//! - Never sent: serial number (`C006`), device clock (`F00A`, owner ruling 3), noise control
+//!   config (`C01D`).
 //! - One request in flight; each waits up to 2 s for its reply type. A reply that comes later
 //!   still applies; a request with no reply makes its reading `Error(NoReply)`. When the init
 //!   ends nothing is "not read yet".
@@ -37,6 +39,9 @@
 //! - Silence check (our addition; see `watchdog`): 60 s with no frame while idle sends one battery
 //!   request, and no frame within 5 s of it marks the snapshot `Silence::Silent`. Any frame clears
 //!   it.
+//! - The ear (1) announces a CRC on its replies and sends none (capture named in
+//!   `dc_protocol::nothing::frame`). A reply that lacks only its CRC is taken 100 ms after its
+//!   last byte.
 //! - A frame that does not decode is logged by type and changes only a reading that has no value.
 
 use std::collections::VecDeque;
@@ -69,6 +74,10 @@ const MAX_OWED: usize = 32;
 
 /// How long to wait for the reply to one request.
 const REPLY_WAIT: Duration = Duration::from_secs(2);
+
+/// How long to wait for the CRC of a frame that is whole but for it, before taking the frame as
+/// sent without one. The two parts of a split frame arrive a few milliseconds apart.
+const CRC_WAIT: Duration = Duration::from_millis(100);
 
 /// Drives one Nothing or CMF device over `link` until the link closes or
 /// [`SessionCommand::Close`] arrives (or every command sender is dropped).
@@ -112,6 +121,8 @@ struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
     decoder: Decoder,
+    /// When to take the frame that lacks only its CRC, if the decoder holds one.
+    crc_due: Option<Instant>,
     /// Frames decoded from received bytes and not handled yet, in arrival order.
     inbox: VecDeque<Frame>,
     /// The next sequence number to send.
@@ -158,6 +169,7 @@ impl Session {
             rx: link.rx,
             tx: link.tx,
             decoder: Decoder::new(),
+            crc_due: None,
             inbox: VecDeque::new(),
             seq: 1,
             by_name,
@@ -307,12 +319,14 @@ impl Session {
                 continue;
             }
             let silence_due = self.watchdog.deadline();
+            let crc_due = self.crc_due;
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => match command {
                     Some(command) => self.command(command).await?,
                     None => return Err(Stop::Closed),
                 },
+                () = until(crc_due) => self.take_without_crc(),
                 () = until(silence_due) => self.watchdog_due().await?,
             }
         }
@@ -342,9 +356,11 @@ impl Session {
                 self.handle_frame(&frame);
                 continue;
             }
+            let crc_due = self.crc_due;
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk)?,
                 command = self.commands.recv() => self.hold(command)?,
+                () = until(crc_due) => self.take_without_crc(),
                 () = sleep_until(deadline) => return Ok(false),
             }
         }
@@ -382,7 +398,18 @@ impl Session {
                 Err(error) => debug!(%error, "frame dropped"),
             }
         }
+        self.crc_due = if self.decoder.lacks_only_crc() {
+            Instant::now().checked_add(CRC_WAIT)
+        } else {
+            None
+        };
         Ok(())
+    }
+
+    /// The CRC did not come: the frame that lacked only that is taken as it is.
+    fn take_without_crc(&mut self) {
+        self.crc_due = None;
+        self.inbox.extend(self.decoder.take_without_crc());
     }
 
     /// Sends a request and returns its sequence number; `None` for a request that cannot be built
@@ -430,7 +457,10 @@ impl Session {
             | Request::Latency
             | Request::InEar
             | Request::Spatial
-            | Request::Dual => Some(request.reply_kind()),
+            | Request::Dual
+            | Request::CustomEq
+            | Request::Gestures
+            | Request::PairedDevices => Some(request.reply_kind()),
             Request::Protocol
             | Request::ProtocolSet
             | Request::SetAnc(_)
@@ -440,7 +470,9 @@ impl Session {
             | Request::SetLatency(_)
             | Request::SetInEar(_)
             | Request::SetSpatial(_)
-            | Request::SetDual(_) => None,
+            | Request::SetDual(_)
+            | Request::SetCustomEq { .. }
+            | Request::SetGesture(_) => None,
         }
     }
 

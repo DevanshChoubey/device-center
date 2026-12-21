@@ -3,6 +3,8 @@
 // and error offsets :97, the payload layouts :501-760), commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. Each layout has a second source that saw it on a real
 // device; see `docs/sennheiser-id-audit.md`. The code is ours.
+// The switches, dials, auto power off, equalizer and paired devices: BudsLink a7fce99 and the
+// captures of real devices named in the same audit, read 2026-12-21.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The requests this app sends to Sennheiser devices and the messages it reads.
@@ -25,6 +27,184 @@ pub enum Reports {
     Battery,
     /// Noise control.
     NoiseControl,
+    /// The transparency switch.
+    Transparency,
+    /// The equalizer and bass boost.
+    Equalizer,
+}
+
+/// A setting that is on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Switch {
+    /// Transparency: outside sound comes through.
+    Transparency,
+    /// Playback pauses while transparency is on.
+    PauseInTransparency,
+    /// The device notices whether it is worn.
+    OnHead,
+    /// Playback pauses when the device is taken off.
+    SmartPause,
+    /// Calls are answered when the device is put on.
+    AutoAnswer,
+    /// Comfort call: some outside sound comes through during calls.
+    ComfortCall,
+    /// Bass boost.
+    BassBoost,
+}
+
+impl Switch {
+    /// Every switch.
+    pub const ALL: [Self; 7] = [
+        Self::Transparency,
+        Self::PauseInTransparency,
+        Self::OnHead,
+        Self::SmartPause,
+        Self::AutoAnswer,
+        Self::ComfortCall,
+        Self::BassBoost,
+    ];
+
+    /// What it is called in a message.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Transparency => "transparency",
+            Self::PauseInTransparency => "pause in transparency",
+            Self::OnHead => "on-head detection",
+            Self::SmartPause => "smart pause",
+            Self::AutoAnswer => "auto answer",
+            Self::ComfortCall => "comfort call",
+            Self::BassBoost => "bass boost",
+        }
+    }
+
+    /// The command that changes it.
+    #[must_use]
+    pub const fn change(self) -> u16 {
+        match self {
+            Self::Transparency => 0x1804,
+            Self::PauseInTransparency => 0x1800,
+            Self::OnHead => 0x0400,
+            Self::SmartPause => 0x080C,
+            Self::AutoAnswer => 0x080A,
+            Self::ComfortCall => 0x0814,
+            Self::BassBoost => 0x1008,
+        }
+    }
+
+    /// The command that asks for it.
+    #[must_use]
+    pub const fn question(self) -> u16 {
+        match self {
+            Self::Transparency => 0x1805,
+            Self::PauseInTransparency => 0x1801,
+            Self::OnHead => 0x0401,
+            Self::SmartPause => 0x080D,
+            Self::AutoAnswer => 0x080B,
+            Self::ComfortCall => 0x0815,
+            Self::BassBoost => 0x1009,
+        }
+    }
+}
+
+/// A dial from 0 to 100 that says how much outside sound comes through. Models have one or the
+/// other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dial {
+    /// One dial for noise cancelling and transparency: 0 cancels the most, 100 lets the most in.
+    NoiseControl,
+    /// A dial for transparency alone.
+    Transparency,
+}
+
+impl Dial {
+    const fn change(self) -> u16 {
+        match self {
+            Self::NoiseControl => 0x1A02,
+            Self::Transparency => 0x1802,
+        }
+    }
+
+    const fn question(self) -> u16 {
+        match self {
+            Self::NoiseControl => 0x1A03,
+            Self::Transparency => 0x1803,
+        }
+    }
+}
+
+/// When the device turns itself off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PowerOff {
+    /// Never.
+    Never,
+    /// After 15 minutes.
+    Minutes15,
+    /// After 30 minutes.
+    Minutes30,
+    /// After an hour.
+    Minutes60,
+}
+
+impl PowerOff {
+    const ALL: [Self; 4] = [
+        Self::Never,
+        Self::Minutes15,
+        Self::Minutes30,
+        Self::Minutes60,
+    ];
+
+    /// The minutes; 0 for never.
+    #[must_use]
+    pub const fn minutes(self) -> u8 {
+        match self {
+            Self::Never => 0,
+            Self::Minutes15 => 15,
+            Self::Minutes30 => 30,
+            Self::Minutes60 => 60,
+        }
+    }
+
+    const fn seconds(self) -> [u8; 2] {
+        match self {
+            Self::Never => [0, 0],
+            Self::Minutes15 => [0x03, 0x84],
+            Self::Minutes30 => [0x07, 0x08],
+            Self::Minutes60 => [0x0E, 0x10],
+        }
+    }
+}
+
+/// How many bands the equalizer this app reads has.
+pub const EQ_BANDS: usize = 5;
+/// The furthest a band goes up or down, in tenths of a decibel.
+pub const EQ_LIMIT: i8 = 60;
+/// The gain of each band, lowest first, in tenths of a decibel.
+pub type Gains = [i8; EQ_BANDS];
+
+/// The most paired devices that are read.
+pub const MAX_PAIRED: u8 = 16;
+
+/// A phone or computer the device is paired with. Its name is personal, so [`std::fmt::Debug`]
+/// leaves it out.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Paired {
+    /// Its place in the device's list.
+    pub index: u8,
+    /// Its name; empty when the device has none.
+    pub name: String,
+    /// Whether it is connected to the device now.
+    pub connected: bool,
+}
+
+impl std::fmt::Debug for Paired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Paired")
+            .field("index", &self.index)
+            .field("name", &"<redacted>")
+            .field("connected", &self.connected)
+            .finish()
+    }
 }
 
 /// A request.
@@ -46,6 +226,33 @@ pub enum Request {
     Modes,
     /// Turn adaptive noise cancelling on or off.
     SetAdaptive(bool),
+    /// Change the anti-wind setting.
+    SetAntiWind(AntiWind),
+    /// Ask whether a switch is on.
+    Switch(Switch),
+    /// Turn a switch on or off.
+    SetSwitch(Switch, bool),
+    /// Ask where a dial is.
+    Dial(Dial),
+    /// Turn a dial, 0 to 100.
+    SetDial(Dial, u8),
+    /// Ask when the device turns itself off.
+    PowerOff,
+    /// Change when the device turns itself off.
+    SetPowerOff(PowerOff),
+    /// Ask for the gains of the equalizer.
+    Equalizer,
+    /// Change the gain of one equalizer band.
+    SetBand {
+        /// The band, 0 the lowest.
+        band: u8,
+        /// The gain in tenths of a decibel.
+        gain: i8,
+    },
+    /// Ask how many devices it is paired with.
+    PairedCount,
+    /// Ask about one paired device.
+    Paired(u8),
 }
 
 impl Request {
@@ -60,7 +267,17 @@ impl Request {
             Self::NoiseCancelling => 0x1A05,
             Self::SetNoiseCancelling(_) => 0x1A04,
             Self::Modes => 0x1A01,
-            Self::SetAdaptive(_) => 0x1A00,
+            Self::SetAdaptive(_) | Self::SetAntiWind(_) => 0x1A00,
+            Self::Switch(switch) => switch.question(),
+            Self::SetSwitch(switch, _) => switch.change(),
+            Self::Dial(dial) => dial.question(),
+            Self::SetDial(dial, _) => dial.change(),
+            Self::PowerOff => 0x0601,
+            Self::SetPowerOff(_) => 0x0600,
+            Self::Equalizer => 0x1003,
+            Self::SetBand { .. } => 0x1001,
+            Self::PairedCount => 0x1400,
+            Self::Paired(_) => 0x1401,
         }
     }
 
@@ -75,11 +292,28 @@ impl Request {
             | Self::Battery
             | Self::Charging
             | Self::NoiseCancelling
-            | Self::Modes => encode(command, &[]),
+            | Self::Modes
+            | Self::Switch(_)
+            | Self::Dial(_)
+            | Self::PairedCount => encode(command, &[]),
+            // The first timer; and "any byte" for the equalizer, which refuses an empty question.
+            Self::PowerOff | Self::Equalizer => encode(command, &[0]),
             Self::Subscribe(Reports::Battery) => encode(command, &[0x03]),
             Self::Subscribe(Reports::NoiseControl) => encode(command, &[0x0D]),
-            Self::SetNoiseCancelling(on) => encode(command, &[u8::from(on)]),
+            Self::Subscribe(Reports::Transparency) => encode(command, &[0x0C]),
+            Self::Subscribe(Reports::Equalizer) => encode(command, &[0x08]),
             Self::SetAdaptive(on) => encode(command, &[ADAPTIVE, u8::from(on)]),
+            Self::SetAntiWind(wind) => encode(command, &[ANTI_WIND, wind.raw()]),
+            Self::SetNoiseCancelling(on) | Self::SetSwitch(_, on) => {
+                encode(command, &[u8::from(on)])
+            }
+            Self::SetDial(_, level) => encode(command, &[level]),
+            Self::SetPowerOff(after) => {
+                let [high, low] = after.seconds();
+                encode(command, &[0, high, low])
+            }
+            Self::SetBand { band, gain } => encode(command, &[band, gain.to_be_bytes()[0]]),
+            Self::Paired(index) => encode(command, &[index]),
         }
     }
 }
@@ -98,6 +332,16 @@ pub enum AntiWind {
     Max,
     /// Automatic.
     Auto,
+}
+
+impl AntiWind {
+    const fn raw(self) -> u8 {
+        match self {
+            Self::Off => 0,
+            Self::Max => 1,
+            Self::Auto => 2,
+        }
+    }
 }
 
 /// The level of one battery.
@@ -132,6 +376,15 @@ pub enum Origin {
     Report,
 }
 
+/// Why the gains of the equalizer could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BadGains {
+    /// Not five bands, but this many.
+    Bands(usize),
+    /// A gain further than [`EQ_LIMIT`].
+    Gain(i8),
+}
+
 /// A message from the device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
@@ -148,6 +401,18 @@ pub enum Message {
     NoiseCancelling(Origin, Raw<bool>),
     /// The noise control modes; `Err` with the length when the pairs do not add up.
     Modes(Origin, Result<Modes, usize>),
+    /// Whether a switch is on.
+    Switch(Origin, Switch, Raw<bool>),
+    /// Where a dial is, 0 to 100.
+    Dial(Origin, Dial, Raw<u8>),
+    /// When the device turns itself off; `Err` with the seconds when it is no time we know.
+    PowerOff(Result<PowerOff, u16>),
+    /// The gains of the equalizer; `Err` with the number of bands, or a gain out of range.
+    Equalizer(Origin, Result<Gains, BadGains>),
+    /// How many devices it is paired with.
+    PairedCount(u16),
+    /// One paired device; `Err` with the length when the answer cannot be read.
+    Paired(Result<Paired, usize>),
     /// The device took the change with this command number (which does not say that it made it).
     Acknowledged(u16),
     /// The device refused the request with this command number.
@@ -176,9 +441,86 @@ pub fn decode(frame: &Frame) -> Message {
         (_, 0x0602, _) => Message::Charging(origin, payload.iter().map(|b| charging(*b)).collect()),
         (_, 0x1A05, [raw]) => Message::NoiseCancelling(origin, flag(*raw)),
         (_, 0x1A01, _) => Message::Modes(origin, modes(payload)),
-        (Origin::Answer, 0x1A04 | 0x1A00, []) => Message::Acknowledged(question),
-        _ => Message::Other,
+        (_, 0x1A03, [raw]) => Message::Dial(origin, Dial::NoiseControl, percent(*raw)),
+        (_, 0x1803, [raw]) => Message::Dial(origin, Dial::Transparency, percent(*raw)),
+        (Origin::Answer, 0x0601, [0, high, low]) => {
+            Message::PowerOff(power_off(u16::from_be_bytes([*high, *low])))
+        }
+        // The report has a number of its own, `1082`.
+        (Origin::Answer, 0x1003, _) | (Origin::Report, 0x1002, _) => {
+            Message::Equalizer(origin, gains(payload))
+        }
+        (Origin::Answer, 0x1400, [high, low]) => {
+            Message::PairedCount(u16::from_be_bytes([*high, *low]))
+        }
+        (Origin::Answer, 0x1401, _) => Message::Paired(paired(payload)),
+        (Origin::Answer, 0x1A04 | 0x1A00 | 0x1A02 | 0x1802 | 0x0600 | 0x1001, []) => {
+            Message::Acknowledged(question)
+        }
+        (_, _, _) => switch(origin, question, payload),
     }
+}
+
+/// A switch, or the acknowledgement of a change to one.
+fn switch(origin: Origin, question: u16, payload: &[u8]) -> Message {
+    for s in Switch::ALL {
+        if question == s.question()
+            && let [raw] = payload
+        {
+            return Message::Switch(origin, s, flag(*raw));
+        }
+        if question == s.change() && origin == Origin::Answer && payload.is_empty() {
+            return Message::Acknowledged(question);
+        }
+    }
+    Message::Other
+}
+
+const fn percent(raw: u8) -> Raw<u8> {
+    match raw {
+        0..=100 => Ok(raw),
+        other => Err(other),
+    }
+}
+
+fn power_off(seconds: u16) -> Result<PowerOff, u16> {
+    PowerOff::ALL
+        .into_iter()
+        .find(|p| p.seconds() == seconds.to_be_bytes())
+        .ok_or(seconds)
+}
+
+fn gains(payload: &[u8]) -> Result<Gains, BadGains> {
+    let raw: [u8; EQ_BANDS] = payload
+        .try_into()
+        .map_err(|_| BadGains::Bands(payload.len()))?;
+    let gains = raw.map(|b| i8::from_be_bytes([b]));
+    match gains
+        .iter()
+        .find(|g| g.unsigned_abs() > EQ_LIMIT.unsigned_abs())
+    {
+        Some(far) => Err(BadGains::Gain(*far)),
+        None => Ok(gains),
+    }
+}
+
+/// Index, priority, whether it is connected, and the name up to a NUL. Control characters in the
+/// name are dropped.
+fn paired(payload: &[u8]) -> Result<Paired, usize> {
+    let bad = payload.len();
+    let [index, _, connected, name @ ..] = payload else {
+        return Err(bad);
+    };
+    let connected = flag(*connected).map_err(|_| bad)?;
+    let name = name.split(|b| *b == 0).next().unwrap_or_default();
+    Ok(Paired {
+        index: *index,
+        name: String::from_utf8_lossy(name)
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect(),
+        connected,
+    })
 }
 
 /// An error answer, if it is to a command we send.
@@ -305,6 +647,186 @@ mod tests {
         assert_eq!(decode(&frame(0x1386, &[])), Message::Failed(0x1206));
         // an error to a command we never send is nothing to us
         assert_eq!(decode(&frame(0x2D82, &[])), Message::Other);
+    }
+
+    // provenance: observed, Ariazonaa/momentum-control tests/CapturedPackets at dee4ab1 (a real
+    // Momentum 4, firmware 3.37.3): 2026-09-18_fw3.37.3_stage4-state.json,
+    // 2026-09-19_fw3.37.3_auto-power-off.json, 2026-09-19_fw3.37.3_eq-band-bass-boost.json,
+    // 2026-09-18_fw3.37.3_stage5-notifications.json; read 2026-12-21. The computer's name is the
+    // capture's own placeholder.
+    #[test]
+    fn captured_settings_of_a_momentum_4() {
+        let answer = Origin::Answer;
+        for (command, payload, message) in [
+            (
+                0x1B03,
+                &[0x64][..],
+                Message::Dial(answer, Dial::NoiseControl, Ok(100)),
+            ),
+            (
+                0x1905,
+                &[1],
+                Message::Switch(answer, Switch::Transparency, Ok(true)),
+            ),
+            (
+                0x0501,
+                &[1],
+                Message::Switch(answer, Switch::OnHead, Ok(true)),
+            ),
+            (
+                0x090B,
+                &[0],
+                Message::Switch(answer, Switch::AutoAnswer, Ok(false)),
+            ),
+            (
+                0x090D,
+                &[0],
+                Message::Switch(answer, Switch::SmartPause, Ok(false)),
+            ),
+            (
+                0x0915,
+                &[1],
+                Message::Switch(answer, Switch::ComfortCall, Ok(true)),
+            ),
+            (
+                0x1109,
+                &[1],
+                Message::Switch(answer, Switch::BassBoost, Ok(true)),
+            ),
+            (
+                0x1089,
+                &[1],
+                Message::Switch(Origin::Report, Switch::BassBoost, Ok(true)),
+            ),
+            (
+                0x0701,
+                &[0, 0x03, 0x84],
+                Message::PowerOff(Ok(PowerOff::Minutes15)),
+            ),
+            (
+                0x0701,
+                &[0, 0x0E, 0x10],
+                Message::PowerOff(Ok(PowerOff::Minutes60)),
+            ),
+            (0x0701, &[0, 0, 0], Message::PowerOff(Ok(PowerOff::Never))),
+            (
+                0x1103,
+                &[0x3C, 0x3C, 0x16, 0x16, 0x0A],
+                Message::Equalizer(answer, Ok([60, 60, 22, 22, 10])),
+            ),
+            (
+                0x1082,
+                &[0xE2, 0xF6, 0x16, 0x16, 0],
+                Message::Equalizer(Origin::Report, Ok([-30, -10, 22, 22, 0])),
+            ),
+            (0x1500, &[0, 4], Message::PairedCount(4)),
+            (
+                0x1501,
+                &[0, 0, 1, 0x50, 0x43, 0x2D, 0x41, 0],
+                Message::Paired(Ok(Paired {
+                    index: 0,
+                    name: "PC-A".to_owned(),
+                    connected: true,
+                })),
+            ),
+            (0x1101, &[], Message::Acknowledged(0x1001)),
+            (0x0700, &[], Message::Acknowledged(0x0600)),
+            (0x0500, &[], Message::Acknowledged(0x0400)),
+        ] {
+            assert_eq!(decode(&frame(command, payload)), message, "{command:#x}");
+        }
+    }
+
+    // provenance: observed, the requests of the same captures, and stage6-8-anc-writes.json (1A00
+    // with one pair, 1A02, 1804) and th-tw-level.json (1803)
+    #[test]
+    fn captured_changes_of_a_momentum_4() {
+        for (request, bytes) in [
+            (Request::SetAntiWind(AntiWind::Max), &[0x1A, 0x00, 1, 1][..]),
+            (
+                Request::SetDial(Dial::NoiseControl, 100),
+                &[0x1A, 0x02, 0x64],
+            ),
+            (
+                Request::SetSwitch(Switch::Transparency, true),
+                &[0x18, 0x04, 1],
+            ),
+            (
+                Request::SetSwitch(Switch::PauseInTransparency, false),
+                &[0x18, 0x00, 0],
+            ),
+            (Request::SetSwitch(Switch::OnHead, false), &[0x04, 0x00, 0]),
+            (
+                Request::SetSwitch(Switch::SmartPause, true),
+                &[0x08, 0x0C, 1],
+            ),
+            (
+                Request::SetSwitch(Switch::AutoAnswer, true),
+                &[0x08, 0x0A, 1],
+            ),
+            (
+                Request::SetSwitch(Switch::ComfortCall, false),
+                &[0x08, 0x14, 0],
+            ),
+            (
+                Request::SetSwitch(Switch::BassBoost, false),
+                &[0x10, 0x08, 0],
+            ),
+            (
+                Request::SetPowerOff(PowerOff::Minutes30),
+                &[0x06, 0x00, 0, 0x07, 0x08],
+            ),
+            (Request::PowerOff, &[0x06, 0x01, 0]),
+            (Request::Equalizer, &[0x10, 0x03, 0]),
+            (
+                Request::SetBand { band: 4, gain: 10 },
+                &[0x10, 0x01, 4, 0x0A],
+            ),
+            (
+                Request::SetBand { band: 0, gain: -30 },
+                &[0x10, 0x01, 0, 0xE2],
+            ),
+            (Request::Dial(Dial::Transparency), &[0x18, 0x03]),
+            (Request::PairedCount, &[0x14, 0x00]),
+            (Request::Paired(3), &[0x14, 0x01, 3]),
+        ] {
+            let frame = request.encode().unwrap();
+            assert_eq!(frame.get(6..).unwrap(), bytes, "{request:?}");
+        }
+    }
+
+    #[test]
+    fn settings_out_of_range_are_not_taken() {
+        assert_eq!(
+            decode(&frame(0x1B03, &[101])),
+            Message::Dial(Origin::Answer, Dial::NoiseControl, Err(101))
+        );
+        assert_eq!(
+            decode(&frame(0x0701, &[0, 0, 1])),
+            Message::PowerOff(Err(1))
+        );
+        // eight bands, as the Momentum 5 has, and a gain no band has
+        assert_eq!(
+            decode(&frame(0x1103, &[0; 8])),
+            Message::Equalizer(Origin::Answer, Err(BadGains::Bands(8)))
+        );
+        assert_eq!(
+            decode(&frame(0x1103, &[0, 0, 0, 0, 0x80])),
+            Message::Equalizer(Origin::Answer, Err(BadGains::Gain(-128)))
+        );
+        assert_eq!(decode(&frame(0x1501, &[0, 0])), Message::Paired(Err(2)));
+        assert_eq!(decode(&frame(0x1905, &[1, 1])), Message::Other);
+        assert!(Request::SetDial(Dial::NoiseControl, 101).encode().is_err());
+        assert!(Request::SetBand { band: 5, gain: 0 }.encode().is_err());
+        assert!(Request::SetBand { band: 0, gain: 61 }.encode().is_err());
+        assert!(Request::Paired(MAX_PAIRED).encode().is_err());
+    }
+
+    // A paired device's name never reaches a log.
+    #[test]
+    fn a_paired_name_is_not_in_debug() {
+        let message = decode(&frame(0x1501, b"\0\0\x01Alice\0"));
+        assert!(!format!("{message:?}").contains("Alice"));
     }
 
     #[test]

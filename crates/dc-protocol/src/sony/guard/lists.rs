@@ -721,7 +721,7 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         "PTV2T1.NCASM_SET_PARAM / type 0x19 (adaptive ambient)",
         "noise control on inquiry 0x19 (68 19 01 on mode voice level auto sensitivity)",
         "https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L2439",
-        "Sony-Sound-Studio discovery.rs L2439-2453, confirmed on a WH-1000XM6, firmware 3.1.5 (docs/research/v2-ncasm-19-schema.md); mos9527 ProtocolV2T1.hpp L6040-6058 and HeadphonesV2.cpp L411-428 (6d6296ad) send the same layout, reported working on WH-1000XM6 and WF-1000XM6; BudsLink sonySocketV2.js L413-450",
+        "Sony-Sound-Studio discovery.rs L2439-2453, confirmed on a WH-1000XM6, firmware 3.1.5 (docs/research/v2-ncasm-19-schema.md); mos9527 ProtocolV2T1.hpp L6040-6058 and HeadphonesV2.cpp L411-428 (6d6296ad) send the same layout; built for the WH-1000XM6 only (SonyCaps::adaptive_ambient_writes); BudsLink sonySocketV2.js L413-450",
         [0x68, 0x19],
     ),
     // ---- protocol v2, Command 2 ----

@@ -53,6 +53,7 @@ mod probe;
 mod values;
 mod write;
 
+pub(crate) use self::write::request_for;
 use self::write::{FIRST_WRITE_CALL_ID, PendingWrite};
 
 use self::values::{

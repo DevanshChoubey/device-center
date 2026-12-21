@@ -305,7 +305,7 @@ fn keep_failed(still_kept: bool) -> &'static str {
 /// Whether the device's page has the Microphone row: the pages that draw settings (a Galaxy
 /// device's, and a Sony v1 device's).
 pub fn has_page(device: &DeviceSnapshot) -> bool {
-    crate::view::galaxy::is_galaxy(device) || crate::view::device::settings_in_app(device)
+    crate::view::galaxy::is_galaxy(device) || crate::view::device::generic_pages(device)
 }
 
 /// The "More" row's line (mock `fRows`).

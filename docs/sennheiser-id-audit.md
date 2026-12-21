@@ -1,13 +1,13 @@
 # Sennheiser message audit
 
-Every message the Sennheiser port sends or reads, checked against a second source. Written 2026-12-05. The lists are
+Every message the Sennheiser port sends or reads, checked against a second source. Written 2026-12-05, extended 2026-12-21. The lists are
 in `crates/dc-protocol/src/sennheiser/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its tests check
 it.
 
-**Result.** Eight commands are sent, with eleven payloads. Six models are recognised from the model id they report,
-and their batteries are read. On the Momentum 4 Wireless, noise cancelling, adaptive noise cancelling and anti-wind
-are read, and noise cancelling and adaptive noise cancelling are changed in `dcx`. Everything else BudsLink supports
-is left out, because no second source saw it on a real device. The owner has tested none of this.
+**Result.** 32 commands are sent, each with a fixed set of payloads. Nine models are recognised from the model id they
+report, and their batteries are read. Six have settings, changed in `dcx`: Momentum 4, Momentum 5, HDB 630, Accentum,
+Accentum Plus and Momentum True Wireless 4. What each has is under "Models". A setting is on for a model only when a
+source changed it on a real device of that model. The owner has tested none of this.
 
 ## Facts only
 
@@ -31,7 +31,29 @@ BudsLink's Sennheiser ids trace to a file taken out of Sennheiser's app and publ
 | rohit746/sennheiser-control-mac, `docs/PROTOCOL.md` | `9024a8b` | MIT | Reads of a real Accentum (model id `ACAEBT Black`); it says its writes were never tried |
 | xndbogdan/sennheiser-control, `crates/protocol/src/product.rs` | `f96ff51` | MIT (declared in its manifest) | The model ids in Sennheiser's app (vendor-derived; the author owns a Momentum 4 only) |
 
-All were read on 2026-12-05. Only numbers, names and single frames were taken, no code. Oein/sennheiser-desktop-client
+Read on 2026-12-21, for the settings and the newer models:
+
+| Source | Commit | Licence | Where its facts come from |
+| :--- | :--- | :--- | :--- |
+| BudsLink, `senhBuds/` | `a7fce99` | GPL-3.0-or-later | As above; the numbers, now with configs for the HDB 630 and the Momentum 5 |
+| Ariazonaa/momentum-control, `tests/CapturedPackets/` | `dee4ab1` | MIT | Frames of a real Momentum 4 (3.37.3, 3.38.3) and a real Momentum 5 (6.21.5), changes with their read-back |
+| innerpulsenet/mo4, `docs/PROTOCOL.md` | `c1ab451` | MIT | A real Momentum 4 (3.38.3): anti-wind changed alone and read back (L451-L453) |
+| DanSmith888/omarchy-momentum4, `PROTOCOL.md` | `3710f15` | MIT | A real Momentum 4 (3.38.3): changes, read-back, restore; the commands that take it offline (L112, L193) |
+| Asfax03L/momentum-5-control, `docs/MOMENTUM5.md` | `ec29ea8` | Apache-2.0 | Captures of the official app with a real Momentum 5, each change then made from a computer |
+| hatemosphere/hdb630-control-macos, `docs/02-gaia-v3-commands.md` | `af0a230` | None (numbers only) | A real HDB 630 (3.33.3): "verified by write + readback" (`README.md` L146). BudsLink credits it |
+| jeffsmith82/sennheiser-controls, `core/src/gaia.rs` | `6a16264` | GPL-3.0 | Captures of the official app with a real HDB 630: `1A04`, `1A00`, `1A02`, `1008` |
+| gabors0/smartcontrol-linux, `docs/PROTOCOL.md` | `786b396` | None (numbers only) | A real Momentum True Wireless 4 (5.22.1): "verified" is sent and seen, "read" is read only (L56-L86) |
+| onlyilkr/sennsei, `docs/PROTOCOL.md` | `d1f4165` | MIT | A real Accentum Wireless SE (3.12.14): `1A04`, `1804` changed and read back (L112-L114, L142) |
+| krishnakorambil-11 (Accentum control for Windows), `README.md` | `e956c6e` | None (numbers only) | An Accentum: `1A04`, `1804` in its "verified command map" |
+| Mefgner/SennheiserControl, `README.md`, `control.py` | `5ca1ad1` | None (numbers only) | Its own capture of the official app with an Accentum Plus (L196-L205) |
+| andr3-santos/momentum-menu, `README.md` | `4dbe1c4` | MIT | A real Momentum 4 on 2.13.42: `1000` and `1003` are refused there (L101) |
+| xndbogdan/sennheiser-control | `37d0c24` | MIT (declared in its manifest) | The id `MSPORT1` (`product.rs` L81), and that the CX models are BLE only (`PROTOCOL.md` L590) |
+| isg32/openhd350b, `docs/devices/` | `316ef54` | MIT | Command tables of the official app: the CX 400 and Momentum True Wireless 2 use vendor `0494` |
+
+Several of these projects read one another, so a shared number is not counted as two sources; what counts is that each
+one made the change on its own device and read it back, or captured the official app making it.
+
+All of the first table were read on 2026-12-05. Only numbers, names and single frames were taken, no code. Oein/sennheiser-desktop-client
 was read but does not count: it shares the vendor-app origin and has no licence. PairFree and powerdock were not used;
 powerdock vendors xndbogdan's crate.
 
@@ -51,15 +73,31 @@ channel power it off.
 | Command | BudsLink line (`senhBudsConfig.js`) | Payloads | Second source (a real device) |
 | :--- | :--- | :--- | :--- |
 | `1206` | 32 | none | skurtz L80: `M4AEBT PRIDE` |
-| `0007` | 35 | `03` battery, `0D` noise control | sandrolucy L241 (`00 07 03`), L113-L115 (`03` battery, `0D` noise control) |
+| `0007` | 35 | `03` battery, `0D` noise control, `0C` transparency, `08` equalizer and bass boost | sandrolucy L241 (`00 07 03`), L112-L115; Ariazonaa `register-features-2-12.json` (`0C`), `stage5-notifications.json` (`08`) |
 | `0603` | 41 | none | skurtz L72 |
 | `0602` | 45 | none; earbuds only | sandrolucy L121 |
-| `1A05` | 53 | none; Momentum 4 only | skurtz L74 |
-| `1A04` | 54 | `00`, `01`; Momentum 4 only | skurtz L73: sent and acknowledged, read back after |
-| `1A01` | 59 | none; Momentum 4 only | skurtz L76 |
-| `1A00` | 60 | `03 00`, `03 01` (adaptive); Momentum 4 only | skurtz L75: `1A 00 03 01` |
+| `1A05` | 53 | none; models with noise cancelling | skurtz L74 |
+| `1A04` | 54 | `00`, `01`; models with noise cancelling | skurtz L73: sent and acknowledged, read back after |
+| `1A01` | 59 | none; models with noise cancelling | skurtz L76 |
+| `1A00` | 60 | `03 00`, `03 01` (adaptive); `01 00`, `01 01`, `01 02` (anti-wind) | skurtz L75: `1A 00 03 01`; Ariazonaa `stage6-8-anc-writes.json` L45: `1A 00 01 01`; innerpulsenet L451 |
+| `1A03`, `1A02` | 65, 66 | none; `00` to `64` | Ariazonaa `stage4-state.json` L27, `th-tw-level.json` L21-L61 (`1E`, `46`, read back) |
+| `1805`, `1804` | 71, 72 | none; `00`, `01` | Ariazonaa `stage4-state.json` L34, `stage6-8-anc-writes.json` L92; gabors0 L59 |
+| `1803`, `1802` | 77, 78 | none; `00` to `64`; True Wireless 4 only | gabors0 L60 |
+| `1801`, `1800` | 110, 111 | none; `00`, `01` | Ariazonaa `autopause.json` L13-L21, `M5/m5-6.21.5-parity.json` L140-L150 |
+| `0401`, `0400` | 115, 116 | none; `00`, `01` | Ariazonaa `behavior-setters.json` L13-L37 |
+| `080D`, `080C` | 120, 121 | none; `00`, `01` | Ariazonaa `behavior-setters.json` L45-L69 |
+| `080B`, `080A` | 125, 126 | none; `00`, `01` | Ariazonaa `behavior-setters.json` L77-L101 |
+| `0815`, `0814` | 105, 106 | none; `00`, `01` | Ariazonaa `behavior-setters.json` L109-L133 |
+| `1009`, `1008` | 89, 90 | none; `00`, `01` | Ariazonaa `eq-band-bass-boost.json` L37-L53 |
+| `0601`, `0600` | 130, 131 | `00`; `00` and 0, 900, 1800 or 3600 seconds | Ariazonaa `auto-power-off.json` L13-L69 |
+| `1003` | not in BudsLink | `00` | Ariazonaa `eq-band-bass-boost.json` L21; DanSmith888 L157 |
+| `1001` | 146 | band `00` to `04`, gain `C4` to `3C` (-6.0 to 6.0 dB); Momentum 4 only | Ariazonaa `eq-band-bass-boost.json` L13, `sound-mode-preset-curve.json`; the limits from `1000` (`stage4-state.json` L62) |
+| `1400`, `1401` | 181, 190 | none; an index `00` to `0F` | Ariazonaa `stage4-state.json` L153-L190 |
 
-`1A00` with mode `01` (anti-wind) or `02` is refused: anti-wind was never seen changed on a real device, and mode `02`
+The `1A03` dispute is settled: skurtz found it always `00`, but with adaptive on, when the headphones ignore the dial
+(innerpulsenet L289, hatemosphere `docs/02` "Transparency"). Three other authors changed it and read it back.
+
+`1A00` with mode `02` is refused: it
 means something different in each source (transparency in skurtz, "comfort" in BudsLink, unknown in xndbogdan).
 Qualcomm's vendor (`001D`), which has the serial number and firmware update, cannot be built at all.
 
@@ -70,7 +108,8 @@ Qualcomm's vendor (`001D`), which has the serial number and firmware update, can
 | `2C02`, `2C01` | Ring an earbud, stop ringing | A sensitive action this app does not offer |
 | `1402`, `1403`, `1405` | Connect, disconnect, remove a paired device | Changes the device's connections or deletes data |
 | `0040` | Factory reset | Deletes every setting |
-| `1A02` | Transparency level | BudsLink drives it on the Momentum 4; skurtz found it dead there |
+| `1002` | Equalizer band | A question on newer firmware, a change on older firmware (xndbogdan `PROTOCOL.md`, onlyilkr L124); `1003` asks for the whole curve instead |
+| `0607`, `0613` | Power commands | They took a real Momentum 4 offline (DanSmith888 L112-L113, L193) |
 
 ## Read
 
@@ -81,7 +120,13 @@ Qualcomm's vendor (`001D`), which has the serial number and firmware update, can
 | `0702`, `0682` | Earbuds: left, right; `01` charging | sandrolucy L125, L201 |
 | `1B05`, `1A85` | `00` off, `01` on | skurtz L74; sandrolucy L144-L145 |
 | `1B01`, `1A81` | `(mode, state)` pairs: mode `01` anti-wind (`00` off, `01` max, `02` auto), mode `03` adaptive | skurtz L76, L96-L112 |
-| `0107`, `1B04`, `1B00` | Empty acknowledgements | sandrolucy L243; skurtz L73, L75 |
+| `1B03`, `1A83`, `1903`, `1883` | One percent | Ariazonaa `th-tw-level.json`; gabors0 L60 |
+| `1905`, `1901`, `0501`, `090D`, `090B`, `0915`, `1109`, and the reports `1885`, `1089` | `00` off, `01` on | The captures under "Sent"; `stage5-notifications.json` |
+| `0701` | Timer `00`, then seconds (big-endian) | Ariazonaa `auto-power-off.json` |
+| `1103`, `1082` | One signed gain per band, in tenths of a decibel | Ariazonaa `eq-band-bass-boost.json` |
+| `1500` | A count (2 bytes) | Ariazonaa `stage4-state.json` L153 |
+| `1501` | Index, priority, `01` connected, the name up to a NUL | Ariazonaa `stage4-state.json` L160-L190 |
+| Every change's acknowledgement (its number plus `0100`) | Empty | The same captures |
 
 A mode an answer leaves out is "not reported"; a report may carry only what changed, so a mode it leaves out keeps
 its value. A level of `00` is taken for "not reported" too, to be safe. Charging `02` ("charged" in xndbogdan only) is unknown.
@@ -90,35 +135,69 @@ not read: BudsLink asks `1202`, the other sources `1201`.
 
 ## Models
 
-| Model id | Name | Batteries | Settings | Second source |
-| :--- | :--- | :--- | :--- | :--- |
-| `M4AEBT` | Momentum 4 Wireless | one | noise cancelling, adaptive, anti-wind (read) | skurtz (observed) |
-| `ACAEBT` | Accentum Wireless | one | none | rohit (observed) |
-| `ACPAEBT` | Accentum Plus Wireless | one | none | xndbogdan L77 (vendor-derived) |
-| `ATW1` | Accentum True Wireless | left, right, case | none | xndbogdan L78 (vendor-derived) |
-| `MTW3` | Momentum True Wireless 3 | left, right, case | none | xndbogdan L79 (vendor-derived) |
-| `MTW4` | Momentum True Wireless 4 | left, right, case | none | xndbogdan L80 (vendor-derived); the battery layout is observed by sandrolucy |
+| Model id | Name | Batteries | Settings changed | Read only | Evidence |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `M4AEBT` | Momentum 4 Wireless | one | noise cancelling, adaptive, anti-wind, transparency and its level, pause in transparency, on-head detection, smart pause, auto answer, comfort call, bass boost, auto power off, equalizer | paired devices | Ariazonaa, innerpulsenet, DanSmith888, skurtz |
+| `M5AEBT` | Momentum 5 Wireless | one | as the Momentum 4 but the equalizer; anti-wind has no "auto" | paired devices | Ariazonaa `M5/`, Asfax03L L194-L313 |
+| `HDBT` | HDB 630 | one | as the Momentum 4 but the equalizer and the transparency switch | paired devices | hatemosphere `docs/02` L49-L173, jeffsmith82, BudsLink `HDB630.js` |
+| `ACAEBT` | Accentum Wireless | one | noise cancelling, transparency | none | onlyilkr L112-L113, krishnakorambil-11 |
+| `ACPAEBT` | Accentum Plus Wireless | one | noise cancelling, adaptive, transparency level, bass boost | none | Mefgner L200-L205 (captured), BudsLink `AccentumPlusWireless.js` |
+| `MTW4` | Momentum True Wireless 4 | left, right, case | noise cancelling, transparency and its level, anti-wind (off, max), bass boost, auto power off | on-head detection, smart pause, auto answer | gabors0 L58-L81, sandrolucy L144-L151 |
+| `MTW3` | Momentum True Wireless 3 | left, right, case | none | none | xndbogdan (vendor-derived) |
+| `ATW1` | Accentum True Wireless | left, right, case | none | none | xndbogdan (vendor-derived) |
+| `MSPORT1` | Momentum Sport | left, right, case | none | none | xndbogdan L81 (vendor-derived); v1ctor2310 `0c0c254` lists it with the same layout |
 
-The vendor-derived ids (xndbogdan) come from the same app as BudsLink's file, so for the Accentum Plus, Accentum True
-Wireless, Momentum True Wireless 3 and 4 the id has one origin. This is accepted because nothing sent to these models
-lacks a source that saw it on a real device: they get only the model id question, the battery reports and the battery
-and charging questions, all seen on a Momentum 4 or a Momentum True Wireless 4. A wrong id would only leave a model
-unrecognised or misnamed. The Momentum 4 and Accentum ids were seen on real devices.
+The ids of the Accentum Plus, Accentum True Wireless, Momentum True Wireless 3, Momentum Sport and HDB 630 have one
+origin (the vendor's app). This is accepted because a wrong id would only leave a model unrecognised or misnamed. The
+Momentum 4, Momentum 5, Accentum and Momentum True Wireless 4 ids were seen on real devices.
 
-HDB 630 (`HDBT`) and Momentum Wireless 5 are left out: BudsLink is their only source (and its Momentum Wireless 5 entry
-names its id `modalais`, so BudsLink itself never matches it). A device with another model id is listed as "Sennheiser
-headphones or earbuds" and nothing more is sent: the battery layout of an unknown model is not known.
+Why something is off:
 
-The Accentum and the True Wireless models have no settings here, although Oein and sandrolucy saw noise cancelling and
-transparency work on them: they use two separate switches, which interact (a change of transparency is not reported
-as a change of noise cancelling), and nobody saw this app's single switch confirmed on them.
+- **Momentum 5 equalizer.** Eight bands (Asfax03L changed them), but every capture of its `1003` holds zeros, so nobody
+  has shown that it follows a change. Without a read-back a change could not be confirmed, and zeros could be wrong.
+- **HDB 630 equalizer.** hatemosphere reads zeros from `1003` and takes it for preset storage. Its transparency switch
+  (`1804`) is in no source for this model.
+- **Momentum 5 anti-wind "auto".** It is acknowledged and reads back as "max" (Ariazonaa `m5-6.21.5-hardware.json`).
+- **Accentum equalizer, bass boost, auto power off; Accentum Plus equalizer.** The first uses the older equalizer
+  commands (onlyilkr L169); the rest were not seen read back.
+- **Momentum True Wireless 4 equalizer.** gabors0 changes it, but reads it with `1002`, which this app never sends. Its
+  smart pause, auto answer and on-head detection were read and never changed. Its list of paired devices has two
+  readings of the count.
+- **Momentum True Wireless 3, Accentum True Wireless, Momentum Sport.** No public source changed anything on them.
+- **Sound mode (`0803`), sidetone, prompts, touch lock, finding an earbud (`2C02`).** Not offered. The equalizer and bass
+  boost are heard only while the sound mode is the equalizer.
+
+Not supported, and not recognised:
+
+| Models | Why |
+| :--- | :--- |
+| CX 400BT, Momentum True Wireless 1 and 2, HD 350BT, 450BT, 458BT | An older protocol, GAIA vendor `0494` (isg32 `docs/devices/`; WhiteAls/bt-gaia-control `4caa872`) |
+| CX True Wireless, CX Plus True Wireless, Sport True Wireless | Bluetooth Low Energy only (xndbogdan `PROTOCOL.md` L590); no public capture |
+| Momentum 3 Wireless, PXC 550-II | An older protocol (xndbogdan `PROTOCOL.md`); no public capture |
+
+A device with another model id is listed as "Sennheiser headphones or earbuds" and nothing more is sent: the battery
+layout of an unknown model is not known.
+
+**Two switches.** On the Momentum True Wireless 4 and the Accentum, noise cancelling and transparency are two switches,
+and transparency wins: a real Accentum read back `1A05` = 1 and `1805` = 1 after `1804 [01]` (onlyilkr L139-L147),
+gabors0 L59 says the same of a real Momentum True Wireless 4, and sandrolucy (3.6) keeps the two apart and shows
+transparency first. So transparency is asked before noise cancelling, the mode shown is transparency when it is on,
+noise cancelling that is on is not shown while transparency is not known (rule A1), and turning noise cancelling on
+under transparency is refused.
 
 ## What confirms a write
 
 | Setting | Confirmed by | Limits |
 | :--- | :--- | :--- |
 | Noise cancelling | Reading `1A05` back after the acknowledgement, within 5 s | The acknowledgement is empty, and a report (`1A85`) may be lost (sandrolucy L145), so neither counts |
-| Adaptive | Reading `1A01` back, the pair `03` | As above |
+| Adaptive, anti-wind | Reading `1A01` back, the pair `03` or `01` | As above |
+| Every switch, level, time and the equalizer | Its own question, from "Sent" | As above. The equalizer needs the whole curve to match |
+
+A change can move other settings. These are read again once it is confirmed: transparency and noise cancelling after
+each other on the models with two switches (sandrolucy: a change of transparency is not reported as a change of noise
+cancelling), the level and transparency after each other and after anti-wind on the headphones (Ariazonaa
+`stage6-8-anc-writes.json`: both went to 0), and smart pause, auto answer and auto power off after on-head detection
+(hatemosphere `docs/02` L165). The level is ignored while adaptive is on, so that change ends as not confirmed.
 
 A change is sent once, after the request in flight. The value is read back after the acknowledgement; without an
 acknowledgement the change runs out, and nothing more is sent. An answer with the old value asks again a second later; an error
@@ -133,7 +212,8 @@ answer late and send reports nobody asked for.
   BudsLink, which matches it there. If BlueZ does not list it, the device is not recognised (it fails safe); no
   name-only match was added.
 - **Silence check.** None (rule H6): nobody has shown that an idle device answers a request.
-- **Reports.** The app asks for battery reports and, on the Momentum 4, noise control reports. A change made on the
+- **Reports.** The app asks for reports of the battery and of the noise control, transparency and equalizer a model
+  has. The other settings are not reported and are read at connecting and on a refresh. A change made on the
   device shows when a report comes; sandrolucy saw reports get lost, so `dcx status` shows when each value was read.
-- **Owner decisions.** Whether a vendor-derived second source (as for Sony) may cover the anti-wind change, the
-  Accentum Plus, Accentum True Wireless and Momentum True Wireless 3 ids, and the HDB 630.
+- **Older Momentum 4 firmware.** `1003` is refused on 2.13.42 (andr3-santos L101), so the equalizer has no value there and
+  a change of it is refused before anything is sent. Between that and 3.18.0 nobody has said what `1003` answers.

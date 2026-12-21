@@ -10,7 +10,7 @@ use super::super::models::SONY_MODELS;
 use super::super::v1::{
     EqPreset, ListeningMode, Message, MessageError, NcAsmSetting, READ_ONLY_MODEL, Request,
 };
-use super::{ADAPTIVE_READ_ONLY, Context, TEN_BANDS_READ_ONLY, TenBandPreset, decode, payload};
+use super::{ADAPTIVE_AMBIENT, Context, TEN_BANDS_READ_ONLY, TenBandPreset, decode, payload};
 use crate::model::SonyCaps;
 
 const C1: MessageType = MessageType::Command1;
@@ -271,27 +271,54 @@ fn adaptive_ambient_reports_are_read() {
 #[test]
 fn adaptive_ambient_is_written_with_the_reported_last_bytes() {
     let context = adaptive(&[0x67, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, 0x01, 0x02]);
-    for model in ["WH-1000XM6", "WF-1000XM6"] {
-        for (request, want) in [
-            (
-                setting(ListeningMode::NoiseCancelling, false, 5),
-                [0x68, 0x19, 0x01, 0x01, 0x00, 0x00, 0x05, 0x01, 0x02],
+    for (request, want) in [
+        (
+            setting(ListeningMode::NoiseCancelling, false, 5),
+            [0x68, 0x19, 0x01, 0x01, 0x00, 0x00, 0x05, 0x01, 0x02],
+        ),
+        (
+            setting(ListeningMode::Ambient, true, 20),
+            [0x68, 0x19, 0x01, 0x01, 0x01, 0x01, 0x14, 0x01, 0x02],
+        ),
+        (
+            setting(ListeningMode::Off, false, 5),
+            [0x68, 0x19, 0x01, 0x00, 0x00, 0x00, 0x05, 0x01, 0x02],
+        ),
+    ] {
+        assert_eq!(
+            payload(&request, &caps("WH-1000XM6"), &context),
+            Ok(want.to_vec()),
+            "{request:?}"
+        );
+    }
+}
+
+// provenance: derived-doc, as above. A later report (a push, `69 19`) replaces the bytes: a write
+// sends back the latest ones, never the first.
+#[test]
+fn the_latest_report_decides_the_last_bytes() {
+    let mut context = adaptive(&[0x67, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00]);
+    for (auto, sensitivity) in [(0x01, 0x02), (0x01, 0x01), (0x00, 0x00)] {
+        let report = [0x69, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, auto, sensitivity];
+        assert!(context.note_adaptive(C1, &report));
+        assert_eq!(
+            payload(
+                &setting(ListeningMode::Off, false, 5),
+                &caps("WH-1000XM6"),
+                &context
             ),
-            (
-                setting(ListeningMode::Ambient, true, 20),
-                [0x68, 0x19, 0x01, 0x01, 0x01, 0x01, 0x14, 0x01, 0x02],
-            ),
-            (
-                setting(ListeningMode::Off, false, 5),
-                [0x68, 0x19, 0x01, 0x00, 0x00, 0x00, 0x05, 0x01, 0x02],
-            ),
-        ] {
-            assert_eq!(
-                payload(&request, &caps(model), &context),
-                Ok(want.to_vec()),
-                "{model} {request:?}"
-            );
-        }
+            Ok(vec![
+                0x68,
+                0x19,
+                0x01,
+                0x00,
+                0x00,
+                0x00,
+                0x05,
+                auto,
+                sensitivity
+            ])
+        );
     }
 }
 
@@ -316,12 +343,17 @@ fn adaptive_ambient_writes_are_refused_without_a_report_or_a_second_source() {
     context.note_adaptive(C1, &[0x67, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x03]);
     assert!(context.awaits_adaptive());
 
-    assert_eq!(
-        payload(&on, &caps("LinkBuds Fit"), &adaptive(known)),
-        Err(MessageError::NotPorted {
-            what: ADAPTIVE_READ_ONLY
-        })
-    );
+    // The WF-1000XM6: BudsLink and one other client have the write, but no report from that model
+    // shows it, so it is only read (docs/sony-id-audit.md).
+    for model in ["WF-1000XM6", "LinkBuds Fit"] {
+        assert_eq!(
+            payload(&on, &caps(model), &adaptive(known)),
+            Err(MessageError::NotPorted {
+                what: ADAPTIVE_AMBIENT
+            }),
+            "{model}"
+        );
+    }
     assert!(matches!(
         payload(
             &setting(ListeningMode::Wind, false, 5),

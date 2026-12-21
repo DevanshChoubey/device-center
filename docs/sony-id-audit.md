@@ -144,7 +144,7 @@ The guard passes these ids, but a request is built only for the models named bel
 | model | ten-band equalizer | noise control of type 0x19 |
 | :--- | :--- | :--- |
 | WH-1000XM6 | read and written | read and written |
-| WF-1000XM6 | read only: BudsLink alone has the write; mos9527 marks its equalizer unfinished on this model | read and written: BudsLink, and mos9527 reports it working on the device (`docs/device-support`) |
+| WF-1000XM6 | read only: BudsLink alone has the write; mos9527 marks its equalizer unfinished on this model | read only: BudsLink and mos9527 have the write, but no frame or read-back from this model is published, and we cannot show that the two are independent |
 | LinkBuds Fit | six bands, unchanged | read only: only BudsLink's table has the model |
 | LinkBuds Clip | read only | the device lists no noise control |
 | any other model whose device lists type 0x19 | not applicable | read only |
@@ -154,7 +154,9 @@ The guard passes these ids, but a request is built only for the models named bel
   WH-1000XM6 and Sony-Sound-Studio type `04`; a device that lists another type is refused.
 - The last two bytes of `68 19` (automatic ambient level, sensitivity) are sent back as the device
   last reported them on this link. Before it has reported them, or if it reports a value no source
-  names, the write is refused and nothing is guessed.
+  names, the write is refused and nothing is guessed. A later report, pushed or asked for, replaces
+  the bytes, so a write always carries the latest. Sony-Sound-Studio does the same by reading the
+  state again before each write (`discovery.rs` L2425-2453).
 - A six-band request of type `04` stays turned off: the evidence for the type is ten-band only.
 
 ### Not enough evidence, refused
@@ -166,6 +168,9 @@ The guard passes these ids, but a request is built only for the models named bel
   BudsLink's table lacks `30` to `33`, and Sony-Sound-Studio deliberately does not send them.
   Missing: a second client or a capture that selects one, and which type byte (`00` or `04`).
 - **Ten bands on the WF-1000XM6.** Missing: the same on that model.
+- **Noise control of type `19` on the WF-1000XM6.** The WH-1000XM6 evidence (Sony-Sound-Studio's
+  confirmed writes) is not from this model. Missing: a capture, or a write with its read-back, from
+  a WF-1000XM6.
 - **Every setting of the LinkBuds Clip.** One source. Missing: a second client or a capture of the
   requests; the published capture holds received frames only.
 

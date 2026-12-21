@@ -289,12 +289,16 @@ impl Context {
     /// Keeps the adaptive-ambient bytes of a received noise-control message of type `0x19`. A
     /// message of that type whose bytes cannot be used forgets the earlier ones. Any other
     /// payload changes nothing.
-    pub fn note_adaptive(&mut self, kind: MessageType, payload: &[u8]) {
+    ///
+    /// Returns whether `payload` was such a message, so a caller can ask again what it may write.
+    pub fn note_adaptive(&mut self, kind: MessageType, payload: &[u8]) -> bool {
         if kind == MessageType::Command1
             && matches!(payload, [OP_RET_NC_ASM | OP_NTFY_NC_ASM, ASM_NA, ..])
         {
             self.adaptive = AdaptiveAmbient::from_report(payload);
+            return true;
         }
+        false
     }
 
     /// Whether a noise-control write needs the adaptive-ambient bytes and the device has not
@@ -322,9 +326,9 @@ pub const LIMITED_TOUCH: &str =
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
-/// The error for a noise-control write on the adaptive-ambient type, on a model for which only
-/// one source has it.
-pub const ADAPTIVE_READ_ONLY: &str = "changing noise control is turned off on this model: no second source confirms the command for its adaptive ambient sound yet";
+/// The error for a noise-control write on the adaptive-ambient type, on a model for which no
+/// second, independent source confirms the command. Its state is read.
+pub const ADAPTIVE_AMBIENT: &str = "Changing noise control is not supported yet on this model, because no second source confirms the command for its adaptive ambient sound.";
 
 /// The error for a noise-control request on a device that listed no ambient-sound type.
 const NO_NC: MessageError = MessageError::NotListed {
@@ -549,7 +553,7 @@ fn set_nc_asm(
     adaptive: Option<AdaptiveAmbient>,
 ) -> Result<Vec<u8>, MessageError> {
     if asm == ASM_NA && !caps.adaptive_ambient_writes {
-        return not_ported(ADAPTIVE_READ_ONLY);
+        return not_ported(ADAPTIVE_AMBIENT);
     }
     let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let mode = setting.mode;

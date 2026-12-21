@@ -172,7 +172,8 @@ const FEATURE_NC_CYCLE: &str = "The noise control cycle";
 /// Both touch settings on a v1 link: upstream reads and writes them in `sonySocketV2.js` only.
 const V2_ONLY: &str = "touch controls are read and set on protocol v2 only";
 /// The ten-band equalizer on a v1 link, which has no such message.
-const TEN_BANDS_V2_ONLY: &str = "the ten-band equalizer is read and set on protocol v2 only";
+const TEN_BANDS_V2_ONLY: &str =
+    "The ten-band equalizer is not supported yet on this connection: only protocol v2 has it.";
 
 /// The settings read at init after the state, in read order.
 const SETTING_READS: [Want; 9] = [
@@ -1163,7 +1164,9 @@ impl Session {
     }
 
     fn apply_payload(&mut self, kind: MessageType, payload: &[u8]) {
-        self.protocol.note(kind, payload);
+        if self.protocol.note(kind, payload) {
+            self.offer_modes();
+        }
         match self.protocol.decode(kind, payload) {
             Ok(message) => self.apply(message),
             Err(error) => self.apply_error(kind, payload, &error),

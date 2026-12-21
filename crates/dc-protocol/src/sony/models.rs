@@ -224,8 +224,6 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 active_fix: true,
             }),
             nc_cycle: true,
-            // ours: two sources, docs/sony-id-audit.md
-            adaptive_ambient_writes: true,
             ..SonyCaps::NONE
         },
     },

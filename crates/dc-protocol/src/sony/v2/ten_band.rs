@@ -23,7 +23,7 @@ const TYPE_PRESET: u8 = 0x00;
 pub(super) const TYPE_ERRORCODE: u8 = 0x04;
 
 /// The error for a ten-band write on a model for which only one source has it.
-pub const TEN_BANDS_READ_ONLY: &str = "the ten-band equalizer is only read on this model: no second source confirms changing it there yet";
+pub const TEN_BANDS_READ_ONLY: &str = "Changing the ten-band equalizer is not supported yet on this model, because no second source confirms the command there.";
 /// The error for a six-band request on the inquiry type only ten-band models are known to use.
 pub(super) const SIX_BANDS_ON_ERRORCODE: &str = "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command";
 

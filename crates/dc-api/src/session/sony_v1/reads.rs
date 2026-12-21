@@ -11,13 +11,14 @@
 
 use dc_core::{Part, PartReading, ReadError, Reading};
 use dc_protocol::model::ModelEntry;
-use dc_protocol::sony::v1::{BatteryKind, asm_type_for};
+use dc_protocol::sony::v1::{BatteryKind, ListeningMode, NcAsmSetting, asm_type_for};
 use dc_protocol::sony::v2::{self, TouchListing};
 
 use super::protocol::Protocol;
 use super::values::{Want, battery_kinds, parts_of, unsupported};
 use super::{FEATURE_EQUALIZER, Session, has_setting};
-use crate::DeviceSnapshot;
+use crate::snapshot::keep_modes;
+use crate::{DeviceSnapshot, Setting};
 
 /// An empty v2 support list (`_getCurrentState` :1370-1371 reads nothing more).
 pub(super) const NOTHING_LISTED: &str = "the device reported no supported functions";
@@ -37,7 +38,7 @@ pub(crate) const NO_NC_CYCLE: &str = v2::NO_NC_CYCLE;
 /// says how to choose one (`docs/sony-id-audit.md`), so the ten bands have their own reading and
 /// setting.
 pub(super) const TEN_BANDS: &str =
-    "this model has a ten-band equalizer, shown on its own; its presets cannot be chosen yet";
+    "Choosing a preset of this model's ten-band equalizer is not supported yet.";
 
 fn unsupported_because<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {
@@ -217,8 +218,42 @@ impl Session {
                 self.protocol
                     .learn(ids, self.model.caps.equalizer_ten_bands);
                 self.mark_unlisted();
+                self.offer_modes();
             }
         }
+    }
+
+    /// Puts the modes a write is accepted for now into the snapshot. Asked again after each report
+    /// of the adaptive-ambient type: its SET is refused until the device has reported the bytes it
+    /// carries.
+    pub(super) fn offer_modes(&self) {
+        let modes = keep_modes(self.accepted_modes());
+        self.state.send_if_modified(|s| {
+            let changed = s.listening_modes != modes;
+            s.listening_modes = modes;
+            changed
+        });
+    }
+
+    /// The listening modes a write is accepted for on this link, in the order the front ends list
+    /// them. Asked of the write path itself, so what is offered is what would be sent: empty when
+    /// the device listed no noise control, or a type whose write is refused.
+    fn accepted_modes(&self) -> Vec<ListeningMode> {
+        use ListeningMode::{Ambient, NoiseCancelling, Off, Wind};
+        if !self.listed() || !self.listening_on() {
+            return Vec::new();
+        }
+        [NoiseCancelling, Wind, Ambient, Off]
+            .into_iter()
+            .filter(|mode| {
+                let setting = NcAsmSetting {
+                    mode: *mode,
+                    focus_on_voice: false,
+                    ambient_level: 1,
+                };
+                self.prepare(Setting::Listening(setting)).is_ok()
+            })
+            .collect()
     }
 
     /// Marks `Unsupported` what the v2 list rules out (nothing on v1 or before the list).

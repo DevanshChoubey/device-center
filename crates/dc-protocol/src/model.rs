@@ -565,10 +565,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(names(|c| c.ten_band_writes), ["WH-1000XM6"]);
-        assert_eq!(
-            names(|c| c.adaptive_ambient_writes),
-            ["WF-1000XM6", "WH-1000XM6"]
-        );
+        assert_eq!(names(|c| c.adaptive_ambient_writes), ["WH-1000XM6"]);
         assert_eq!(names(|c| c.read_only), ["LinkBuds Clip"]);
     }
 
