@@ -18,6 +18,7 @@ use dc_core::{LinkState, ReadError, Reading, WriteState};
 
 use crate::theme::tokens::ToneFamily;
 use crate::view::device::display_name;
+use crate::view::kit::sentence;
 use crate::writes::Writes;
 
 pub mod about;
@@ -473,7 +474,7 @@ pub enum Cell<T> {
     /// No value, and this is why, in the mock's words (:1005-1011).
     Missing(&'static str),
     /// No value, because dc-api says the app does not handle it: its `Unsupported { reason }`
-    /// sentence, verbatim (rule A1; "not ported yet" is not "not on this model").
+    /// sentence, verbatim (rule A1; "not supported yet" is not "not on this model").
     Unsupported(String),
     /// No value, because the read failed: the error's own message, as the device page shows it
     /// (G8, `view/device.rs` `read_error_note`).
@@ -612,7 +613,7 @@ pub fn write_line(
         return WriteLine::NotConfirmed { text };
     }
     refusal
-        .map(|e| WriteLine::Refused(e.to_string()))
+        .map(|e| WriteLine::Refused(sentence(&e.to_string())))
         .or_else(|| not_offered(s, g, fields))
         .unwrap_or(WriteLine::None)
 }

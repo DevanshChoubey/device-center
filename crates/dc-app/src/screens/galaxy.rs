@@ -281,40 +281,10 @@ fn listening(
             let (response, _) = mode_status_line(ui, &line, pal);
             response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, note));
         }
-        if let Some(anc) = &mode.anc {
-            match anc {
-                AncView::Segments {
-                    top,
-                    on,
-                    pending,
-                    enabled,
-                } => {
-                    let spec = RowSpec {
-                        icon: None,
-                        title: "Noise cancelling level",
-                        sub: None,
-                        value: None,
-                        chevron: false,
-                        danger: false,
-                    };
-                    row_with(ui, svgs, &spec, pal, |ui| {
-                        let galaxy = GalaxySeg {
-                            pending: *pending,
-                            tone,
-                            wrap: false,
-                        };
-                        let names: Vec<String> = (0..=*top).map(|n| format!("Level {n}")).collect();
-                        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                        let clicked = seg_galaxy(ui, &names, *on, *enabled, galaxy, pal);
-                        if let Some(level) = clicked.filter(|c| Some(*c) != *on)
-                            && let Ok(level) = u8::try_from(level)
-                        {
-                            ask(GalaxySetting::AncLevel(level));
-                        }
-                    });
-                }
-                AncView::Missing(why) => missing_row(ui, "Noise cancelling level", why, svgs, pal),
-            }
+        if let Some(anc) = &mode.anc
+            && let Some(level) = anc_row(ui, anc, tone, svgs, pal)
+        {
+            ask(GalaxySetting::AncLevel(level));
         }
         if let Some(amb) = &mode.amb {
             match amb {
@@ -345,6 +315,51 @@ fn listening(
         }
     });
     intent
+}
+
+/// The noise cancelling level under the segments: the level clicked, if it is another one.
+fn anc_row(
+    ui: &mut Ui,
+    anc: &AncView,
+    tone: Color32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<u8> {
+    let mut picked = None;
+    match anc {
+        AncView::Segments {
+            top,
+            on,
+            pending,
+            enabled,
+        } => {
+            let spec = RowSpec {
+                icon: None,
+                title: "Noise cancelling level",
+                sub: None,
+                value: None,
+                chevron: false,
+                danger: false,
+            };
+            row_with(ui, svgs, &spec, pal, |ui| {
+                let galaxy = GalaxySeg {
+                    pending: *pending,
+                    tone,
+                    wrap: false,
+                };
+                let names: Vec<String> = (0..=*top).map(|n| format!("Level {n}")).collect();
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                let clicked = seg_galaxy(ui, &names, *on, *enabled, galaxy, pal);
+                if let Some(level) = clicked.filter(|c| Some(*c) != *on)
+                    && let Ok(level) = u8::try_from(level)
+                {
+                    picked = Some(level);
+                }
+            });
+        }
+        AncView::Missing(why) => missing_row(ui, "Noise cancelling level", why, svgs, pal),
+    }
+    picked
 }
 
 /// A row with no value: "—" and the reason under the title (mock :1034, :1049).

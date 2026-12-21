@@ -93,15 +93,17 @@ fn short_label(mode: ListeningMode) -> &'static str {
 
 /// The strip's label when it has four modes or more (mock `modesBlock`: `short`, design/mock/
 /// index.html:859, UX review P0-7): the long names drop to "Wind" and "Ambient"; the full name
-/// stays in the tooltip, the accessible name and the status line.
+/// stays in the tooltip, the accessible name and the status line. Any other face has the short
+/// label it was given.
 fn strip_label(button: &ModeButton, many: bool) -> &str {
-    if !many || button.face != Face::Mode {
+    if !many {
         return button.label;
     }
-    match button.mode {
-        ListeningMode::Wind => "Wind",
-        ListeningMode::Ambient => "Ambient",
-        ListeningMode::NoiseCancelling | ListeningMode::Off => button.label,
+    match (button.face, button.mode) {
+        (Face::Mode, ListeningMode::Wind) => "Wind",
+        (Face::Mode, ListeningMode::Ambient) => "Ambient",
+        (Face::Mode, ListeningMode::NoiseCancelling | ListeningMode::Off)
+        | (Face::Kept | Face::Adaptive, _) => button.short.unwrap_or(button.label),
     }
 }
 
@@ -431,14 +433,16 @@ fn segments(
                 button.label,
             )
         });
-        let hovered = response.hovered() && button.enabled;
+        // The one that is on has nothing to send: full strength, and no hover, pointer or click.
+        let clickable = button.enabled && !button.on;
+        let hovered = response.hovered() && clickable;
         paint_segment(ui, svgs, rect, button, (label, &form), tone, hovered, pal);
         // The full name, as the mock's `title`, for the short label.
         let response = response.on_hover_text(button.label);
-        if button.enabled {
+        if clickable {
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
-        if response.clicked() && button.enabled && !busy && !button.on {
+        if response.clicked() && clickable && !busy {
             picked = Some(index);
         }
     }

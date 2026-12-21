@@ -391,7 +391,8 @@ fn cycle_toggle_refuses_an_empty_side() {
     assert_eq!(more.left, two);
 }
 
-// derived-doc: ruling 19 (a refused request shows the manager's own sentence, no "Try again"),
+// derived-doc: ruling 19 (a refused request shows the manager's own words, no "Try again"; as a
+// sentence since the coordinator's ruling of 2026-12-21, NOTES.md),
 // commit ad7aa27 (mock :1025 draws a refusal as an error status line).
 #[test]
 fn refused_write_shows_the_api_sentence() {
@@ -400,7 +401,9 @@ fn refused_write_shows_the_api_sentence() {
     let busy = ApiError::ControlChannelBusy;
     assert_eq!(
         write_line(&s, g, Some(&busy), &[Field::Eq]),
-        WriteLine::Refused(ApiError::ControlChannelBusy.to_string())
+        WriteLine::Refused(
+            "Another app is using the device's control channel; close it and try again.".to_owned()
+        )
     );
     assert_eq!(write_line(&s, g, None, &[Field::Eq]), WriteLine::None);
 }
@@ -567,8 +570,8 @@ fn cells_name_their_reason() {
 #[test]
 fn an_unsupported_reason_is_shown_verbatim_never_as_not_on_this_model() {
     for reason in [
-        "the advanced touch lock on Galaxy Buds Pro is not ported yet",
-        "this model's status layout is not ported yet",
+        "the advanced touch lock on Galaxy Buds Pro is not supported yet",
+        "this model's status layout is not supported yet",
     ] {
         let r: Reading<WriteState<u8>> = Reading::Unsupported {
             reason: reason.to_owned(),

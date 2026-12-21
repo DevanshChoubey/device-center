@@ -540,7 +540,7 @@ pub(crate) const GESTURES_NOT_LISTED: &str =
 /// Why a setting the source lists for a model, and this app leaves out on purpose, is neither read
 /// nor changed ([`OppoModel::switch_not_ported`], [`OppoModel::bass_level_not_ported`]). It is not
 /// called missing: the source says the model has it (rule A1).
-pub(crate) const NOT_PORTED: &str = "not ported yet";
+pub(crate) const NOT_PORTED: &str = "not supported yet";
 
 /// `Unsupported` as not ported where `out` says the model's setting is left out on purpose, else
 /// as [`gate_by`].
@@ -560,7 +560,7 @@ fn not_ported_or<T>(
 
 /// Why the equalizer of a model whose presets have no name of ours yet is neither read nor
 /// changed. It is not called missing: the model has one (rule A1).
-pub(crate) const EQ_NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
+pub(crate) const EQ_NOT_PORTED: &str = "this model's equalizer presets are not supported yet";
 
 /// The equalizer reading of a model: `error`, `Unsupported` as not ported where the model has an
 /// equalizer with no preset of ours, or as not on the model.

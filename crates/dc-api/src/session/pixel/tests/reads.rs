@@ -255,7 +255,7 @@ async fn runtime_push_without_battery_still_times_the_battery_out() {
 }
 
 // derived-upstream: googleBudsSocket.js:174-187 (the last saved EQ read; a non-OK status is only logged, `:183-185`,
-// c7d169b); ours (plan call 7): the reading says the buds do not report it, with the status.
+// c7d169b); ours (plan call 7): the reading says the buds do not report it (the log has the status).
 #[tokio::test(start_paused = true)]
 async fn refused_last_saved_is_unsupported() {
     let text = init(0, &[(LAST_SAVED, LAST_SAVED_FP)], &[]);
@@ -269,7 +269,7 @@ async fn refused_last_saved_is_unsupported() {
     assert_eq!(
         p.last_saved_eq,
         Reading::Unsupported {
-            reason: "the buds do not report last saved equalizer (status 9)".to_owned()
+            reason: "these earbuds do not report the last saved equalizer".to_owned()
         }
     );
     // a static preset match needs no last saved EQ (googleBudsDevice.js:392-401)
@@ -603,7 +603,7 @@ async fn server_error_read_reply_is_a_refusal_not_no_reply() {
     assert_eq!(
         pixel(&s).last_saved_eq,
         Reading::Unsupported {
-            reason: "the buds do not report last saved equalizer (status 9)".to_owned()
+            reason: "these earbuds do not report the last saved equalizer".to_owned()
         }
     );
     // it answered at 240, long before the 3 s wait could run out
@@ -627,7 +627,7 @@ async fn refused_runtime_subscription_is_unsupported_battery() {
         assert_eq!(
             part.reading,
             Reading::Unsupported {
-                reason: "the buds refused battery updates (status 9)".to_owned()
+                reason: "the buds refused battery updates".to_owned()
             }
         );
     }
@@ -643,7 +643,7 @@ async fn refused_runtime_subscription_is_unsupported_battery() {
 // ours (plan call 7, cross-brand ruling "reset per-link errors at link start"): what the buds
 // refused or did not report on an earlier link says nothing about this one. With no reply on
 // this link every such reading is `NoReply`, and a write is refused as unknown state, not as
-// "the buds do not report this".
+// "these earbuds do not report this".
 #[tokio::test(start_paused = true)]
 async fn errors_of_an_earlier_link_do_not_survive_into_the_next() {
     let text = format!(
@@ -654,7 +654,7 @@ async fn errors_of_an_earlier_link_do_not_survive_into_the_next() {
     let mut h = start_seeded(&text, None, |s| {
         let p = s.pixel.as_mut().unwrap();
         p.volume_eq = Reading::Unsupported {
-            reason: "the buds do not report volume EQ (status 9)".to_owned(),
+            reason: "these earbuds do not report volume EQ".to_owned(),
         };
         p.last_saved_eq = Reading::Error(ReadError::NotReported);
         p.noise_control = Reading::Error(ReadError::InvalidValue {

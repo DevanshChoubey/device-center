@@ -305,7 +305,7 @@ input[type=range]:disabled { opacity: .4; }
 .mode svg { width: 20px; height: 20px; flex-shrink: 0; }
 .mode span { font-size: 13px; font-weight: 600; min-width: 0; line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container grp (max-width: 640px) { .modes:not(.six) .mode svg { display: none; } }   /* under 640 pt of content: no icons, one-line labels */
-.mode.on { background: var(--tone); color: var(--on-tone); box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); }
+.mode.on { background: var(--tone); color: var(--on-tone); box-shadow: 0 6px 20px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.3); cursor: default; }   /* confirmed: full strength while the strip can be used, and nothing to click */
 .mode.pending { outline: 2px dashed var(--tone); outline-offset: -3px; color: var(--text); }
 .mode .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--tone); border-right-color: transparent; animation: spin .8s linear infinite; }
 .mode:disabled { cursor: default; opacity: .45; }
@@ -1251,7 +1251,7 @@ function viewGalaxy(d) {
   const gs = un ? "unported" : g === "busy" || g === "connecting" ? g : g === "off" ? "unread" : null;
   if (gs) {
     d.gs = gs; if (gs !== "unread") d.link = "unsupported"; d.wear = null; delete d.modes; delete d.mode;
-    const T = { unported: ["not ported yet", "Connected · controls not ported yet", "Not ported yet", "Not supported yet"],
+    const T = { unported: ["not supported yet", "Connected · controls not supported yet", "Not supported yet", "Not supported yet"],
       busy: ["not read", "Connected for audio · control channel in use", "Controls in use elsewhere", "Control channel in use"],
       connecting: ["not read yet", "Connecting…", "Connecting…", "Connecting…"],
       unread: ["not read yet", "", "", "Not read yet"] }[gs];
@@ -1277,7 +1277,7 @@ function gLinkBanner(d) {
   if (d.gs === "unread" && FX()) return fBanner(d);
   if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer.</span>${btBtn()}</div>`;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the earbuds answer.</span></div>`;
-  if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not ported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
+  if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not supported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
   return linkBanner(d);
 }
 /* A reading with no value says why (rule A1). */
@@ -1318,7 +1318,7 @@ function gOnOff(f) { const w = gnote(f); return w ? (w === "The earbuds did not 
 
 function pageGalaxy(d) {
   const can = isLiveish(d), g = D.gbp;
-  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
+  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not supported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
   const forget = `<div class="group-title"> </div><div class="group">${gxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   if (reading(d)) return `${hero(d)}${gBanner(d)}
       <div class="group-title">Earbuds</div><div class="group">${skValueRow("Left earbud", 90)}${skValueRow("Right earbud", 90)}</div>
@@ -1393,7 +1393,7 @@ const DEFAULT_TARGET = { "success-checking": "xm5", "success-noinfo": "xm5", "su
 const TARGETS = {
   gbp: { name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", cls: "earbuds", tone: "#ec6aa5", tag: ["Likely Galaxy Buds Pro", "likely"], sub: "From its name only. Confirmed as a Galaxy Buds Pro, or not, once it is paired.", btn: "Pair", tip: "galaxy" },
   xm5: { name: "WH-1000XM5", model: "Sony WH-1000XM5", cls: "headphones", tone: "#6c7bff", tag: ["Likely WH-1000XM5", "likely"], sub: "From its name only. Confirmed as a Sony WH-1000XM5, or not, once it is paired.", btn: "Pair", tip: "xm5" },
-  buds2: { name: "Galaxy Buds2", model: "Samsung Galaxy Buds2", cls: "earbuds", tone: "#93a0b8", tag: ["Likely Galaxy Buds2", "warn"], sub: "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" },
+  buds2: { name: "Galaxy Buds2", model: "Samsung Galaxy Buds2", cls: "earbuds", tone: "#93a0b8", tag: ["Likely Galaxy Buds2", "warn"], sub: "From its name only. Controls for this model are not supported yet. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" },
   tv: { name: "Living room TV", model: "Not recognised", cls: "mic", tone: "#93a0b8", tag: ["Not an audio device", ""], sub: "Seen in this scan. Does not look like an audio device. Pairs without controls.", btn: "Pair as audio", tip: "other" },
   audio: { name: "Speaker 3C", model: "Not recognised", cls: "mic", tone: "#93a0b8", tag: ["Not recognised", ""], sub: "Its name matches no model Device Center knows. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" }
 };
@@ -1800,7 +1800,7 @@ function opNoise(d, lock) {
   const fam = opFam(now), waitFam = opFam(v.wait);
   const strip = [["off", I.off, "Off"], ["transparency", I.ambient, "Transparency"], ["nc", I.nc, "Noise Cancelling"]].map(([k, icon, label]) => {
     const target = k === "nc" ? (fam === "nc" ? now : "nc-auto") : k, on = fam === k, pend = waitFam === k && !on;
-    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${label}" aria-label="${label}" aria-pressed="${on}" ${on || lock ? "disabled" : `data-fx="${fto("op.nc", v.now, target)}"`}>${pend ? '<span class="spin"></span>' : ""}${icon}<span>${label}</span></button>`;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${label}" aria-label="${label}" aria-pressed="${on}" ${lock ? "disabled" : on ? "" : `data-fx="${fto("op.nc", v.now, target)}"`}>${pend ? '<span class="spin"></span>' : ""}${icon}<span>${label}</span></button>`;
   }).join("");
   let status;
   if (unrec) status = `<div class="mode-status">Noise control: unrecognised value (0x02). No option is selected.</div>`;
@@ -1871,7 +1871,7 @@ function pageOppoMore(d0, m) {
   const segs = [["off", I.off, "Off"], ["transparency", I.ambient, "Transparency"], ["nc", I.nc, "Noise Cancelling"], ...(m.adaptive ? [["adaptive", I.adaptive, "Adaptive"]] : [])];
   const strip = segs.map(([k, icon, label]) => {
     const target = k === "nc" ? (fam === "nc" ? now : "nc-auto") : k, on = fam === k, pend = waitFam === k && !on;
-    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${label}" aria-label="${label}" aria-pressed="${on}" ${on || lock ? "disabled" : `data-fx="${fto("op.nc", v.now, target)}"`}>${pend ? '<span class="spin"></span>' : ""}${icon}<span>${label}</span></button>`;
+    return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${label}" aria-label="${label}" aria-pressed="${on}" ${lock ? "disabled" : on ? "" : `data-fx="${fto("op.nc", v.now, target)}"`}>${pend ? '<span class="spin"></span>' : ""}${icon}<span>${label}</span></button>`;
   }).join("");
   const words = x => x === "adaptive" ? "Adaptive" : OP_NC[x];
   const status = v.wait ? `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span></div>` : v.bad ? `<div class="mode-status err">${d.name} did not confirm ${words(v.bad)}. Still on ${words(v.now)}. ${fbtn("Try again", fto("op.nc", v.now, v.bad))}</div>` : `<div class="mode-status">${words(now)} · confirmed by the device</div>`;
@@ -1920,51 +1920,55 @@ function pageOppo(d) {
        scenes: { "acme-wait": ["Mode waiting", { dev: "acme", f: { nc: "off>nc" } }] } });
 
    Rows (key: the row's name in a scene's f; value: what the earbuds confirmed to begin with; words: value => text in a sentence):
-     { type: "modes",  key, title, value, options: [[value, face, label], ...], words }   face: off, transparency, nc, adaptive, wind
+     { type: "modes",  key, title, value, options: [[value, face, label, short], ...], words }   face: off, transparency, nc, adaptive, wind
+       short (optional): drawn from four segments on; the tooltip, the accessible name and the status line keep the label
      { type: "choice", key, title, sub, value, options: [[value, label], ...], words }
      { type: "switch", key, title, sub, value: "on" | "off" }
      { type: "slider", key, title, sub, value, min, max, step, words }
      { type: "value",  title, value, sub }     value null: a dash
      { type: "reason", text }
    Any control: locked: "why it cannot be used now", readOnly: "why it is never changed" (value and reason, no control). page.readOnly:
-   nothing on this model can be changed, the text is the footnote. f(key) is a row's confirmed value now, for rows that depend on it.
+   nothing on this model can be changed, the text is the footnote. A reason may be a fragment, as dc-api's are: it is shown as a sentence (kitSay). f(key) is a row's confirmed value now, for rows that depend on it.
    A scene's f, by row key: "a>b" b waits, "a!b" b was not confirmed, "a" confirmed; "key.read": "noanswer" | "busy" | "bad" |
-   "notlisted" | "none:<reason>" no value; "key.unrec": "0x02" a value this app does not know; "key.refused": the refusal's text.
+   "notlisted" | "none:<reason>" no value; "key.unrec": "0x02" a value this app does not know, from which
+   the user can still choose one, "0x02 locked" one dc-api does not take a change from (StateUnknown); "key.refused": the refusal's text.
    Whole page: "kit.state": "reading" | "earlier" | "noanswer" | "busy" | "bad"; "kit.link": "stale" (lost) | "off" | "reconnecting";
    "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!". */
 const KIT_FACE = { off: "off", transparency: "ambient", nc: "nc", adaptive: "adaptive", wind: "wind" };
 const kitWord = d => d.cls === "headphones" ? "headphones" : "earbuds";
+/* A reason as a sentence, as view/kit `sentence`: first letter upper-case, unless the first word is a name with its own spelling, and a full stop. */
+const kitSay = t => { if (!t) return t; t = t.replaceAll("device-center", "Device Center"); const w = t.split(/\s/)[0], own = w === "dcx" || /^.+[A-Z0-9]/.test(w), s = own ? t : t[0].toUpperCase() + t.slice(1); return /[.!?…]$/.test(s) ? s : s + "."; };
 function kitRow(d, r, c) {
-  if (r.type === "reason") return [`<div class="status-line">${r.text}</div>`];
+  if (r.type === "reason") return [`<div class="status-line">${kitSay(r.text)}</div>`];
   const val = (v, sub) => fr(r.title, sub, `<span class="row-value">${v == null ? "—" : v}</span>`);
-  if (r.type === "value" && !r.key) return [val(r.value, r.sub)];
-  const k = `${d.id}.${r.key}`, v = fval(k, String(r.value)), read = c.read || fv(k + ".read", ""), unrec = fv(k + ".unrec", "");
-  const label = x => { const o = (r.options || []).find(o => o[0] === x); return o ? o[o.length - 1] : x; };
+  if (r.type === "value" && !r.key) return [val(r.value, r.value == null ? kitSay(r.sub) : r.sub)];
+  const k = `${d.id}.${r.key}`, v = fval(k, String(r.value)), read = c.read || fv(k + ".read", ""), code = fv(k + ".unrec", ""), refusesUnrec = code.endsWith(" locked"), unrec = code.replace(" locked", "");
+  const label = x => { const o = (r.options || []).find(o => o[0] === x); return o ? r.type === "modes" ? o[2] : o[o.length - 1] : x; };
   const words = r.words || (r.type === "switch" ? x => x : label), shown = r.type === "switch" ? (v.now === "on" ? "On" : "Off") : words(v.now);
-  if (read) return [val(null, read.startsWith("none:") ? read.slice(5) : c.live ? ST_LINE[read](d) : "Not connected")];
+  if (read) return [val(null, read.startsWith("none:") ? kitSay(read.slice(5)) : c.live ? ST_LINE[read](d) : "Not connected")];
   if (r.type === "value") return [val(unrec ? `unrecognised value (${unrec})` : shown, r.sub)];
   if (c.readOnly) return [val(unrec ? `unrecognised value (${unrec})` : shown, "")];
-  if (r.readOnly) return [val(unrec ? `unrecognised value (${unrec})` : shown, r.readOnly)];
-  const off = c.lock || !!r.locked || (!!unrec && r.type === "modes"), now = unrec ? null : v.now, refused = fv(k + ".refused", "");
+  if (r.readOnly) return [val(unrec ? `unrecognised value (${unrec})` : shown, kitSay(r.readOnly))];
+  const off = c.lock || !!r.locked || refusesUnrec, now = unrec ? null : v.now, refused = kitSay(fv(k + ".refused", "")), still = unrec ? `unrecognised value (${unrec})` : words(v.now);
   const none = unrec ? `${r.title}: unrecognised value (${unrec}). No option is selected.` : !r.options || r.options.some(o => o[0] === now) ? "" : `${r.title}: ${words(now)}. No option is selected.`;
   const again = x => c.lock || r.locked ? fbtn("Try again", x).replace("<button", "<button disabled") : fbtn("Try again", x);
   const line = v.wait ? fwait(`Waiting for ${d.name} to confirm${r.type === "slider" ? " " + words(v.wait) : ""}…`)
-    : v.bad ? `<div class="status-line err" role="status">${d.name} did not confirm the change. Still ${words(v.now)}. ${again(fto(k, v.now, v.bad))}</div>` : refused ? ferr(refused) : "";
-  const sub = r.locked || r.sub || "";
+    : v.bad ? `<div class="status-line err" role="status">${d.name} did not confirm the change. Still ${still}. ${again(fto(k, v.now, v.bad))}</div>` : refused ? ferr(refused) : "";
+  const sub = kitSay(r.locked) || r.sub || "";
   if (r.type === "modes") {
-    const strip = r.options.map(([x, face, l]) => { const on = x === now, pend = v.wait === x && !on;
-      return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${l}" aria-label="${l}" aria-pressed="${on}" ${on || off ? "disabled" : `data-fx="${fto(k, v.now, x)}"`}>${pend ? '<span class="spin"></span>' : ""}${I[KIT_FACE[face]]}<span>${l}</span></button>`; }).join("");
+    const strip = r.options.map(([x, face, l, short]) => { const on = x === now, pend = v.wait === x && !on;
+      return `<button class="mode ${on ? "on" : ""} ${pend ? "pending" : ""}" title="${l}" aria-label="${l}" aria-pressed="${on}" ${off ? "disabled" : on ? "" : `data-fx="${fto(k, v.now, x)}"`}>${pend ? '<span class="spin"></span>' : ""}${I[KIT_FACE[face]]}<span>${r.options.length > 3 && short || l}</span></button>`; }).join("");
     const st = (t, err) => `<div class="mode-status ${err ? "err" : ""}">${t}</div>`;
-    const status = v.wait ? st(`<span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span>`) : v.bad ? st(`${d.name} did not confirm ${words(v.bad)}. Still on ${words(v.now)}. ${again(fto(k, v.now, v.bad))}`, 1)
+    const status = v.wait ? st(`<span>Waiting for ${d.name} to confirm ${words(v.wait)}…</span>`) : v.bad ? st(`${d.name} did not confirm ${words(v.bad)}. Still on ${still}. ${again(fto(k, v.now, v.bad))}`, 1)
       : refused ? st(refused, 1) : none ? st(none) : c.old ? st(`Mode from 14:29${c.why}`) : st(`${words(now)} · confirmed by the device`);
-    return [`<div class="modes" style="--n:${r.options.length}">${strip}</div>${status}`, r.locked && `<div class="status-line">${r.locked}</div>`];
+    return [`<div class="modes" style="--n:${r.options.length}">${strip}</div>${status}`, r.locked && `<div class="status-line">${kitSay(r.locked)}</div>`];
   }
   if (r.type === "choice") return [`<div class="row noicon side"><span class="row-main"><span class="row-title">${r.title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span></div><div class="f-pick"><span class="chips">${r.options.map(([x, l]) =>
       `<button class="chip ${v.wait === x ? "pending" : ""}" aria-label="${r.title}: ${l ?? x}" aria-pressed="${x === now}" ${x === now ? "" : `data-fx="${fto(k, v.now, x)}"`} ${off ? "disabled" : ""}>${l ?? x}</button>`).join("")}</span></div>`,
     none && `<div class="status-line">${none}</div>`, line];
   if (r.type === "switch") return [fr(r.title, sub, fsw(v.now === "on", fto(k, v.now, v.now === "on" ? "off" : "on"), r.title, { pending: !!v.wait, disabled: off && !v.wait })), line];
   if (r.type === "slider") return [fr(r.title, sub, `<span class="row-value">${shown}</span>`),
-    `<div class="slider-row"><input type="range" min="${r.min}" max="${r.max}" step="${r.step || 1}" value="${v.now}" aria-label="${r.title}" data-kslide="${k}:${v.now}" ${off ? "disabled" : ""}></div>`, line];
+    `<div class="slider-row"><input type="range" min="${r.min}" max="${r.max}" step="${r.step || 1}" value="${v.now}" aria-label="${r.title}" aria-valuetext="${shown}" data-kslide="${k}:${v.now}" ${off ? "disabled" : ""}></div>`, line];
   return [];
 }
 function kitSkeleton(r) {
@@ -1975,18 +1979,20 @@ function kitSkeleton(r) {
 function pageKit(d) {
   const find = p => p.groups.flatMap(g => g.rows).filter(Boolean), defs = D[d.id].kitDefs || {};
   const f = key => fval(`${d.id}.${key}`, defs[key] ?? "").now;
+  /* A setting whose value was unknown has a known one once a choice is confirmed. */
+  Object.keys(S.f).filter(k => k.endsWith(".unrec") && /^[^>!]+$/.test(S.f[k.slice(0, -6)] ?? "")).forEach(k => delete S.f[k]);
   const p = KIT.pages[d.id](d, f), rows = find(p), live = isLiveish(d), st = fv("kit.state", ""), unread = d.unread;
   const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const out = body => `${hero(d)}${linkBanner(d)}${body}${tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
   if (st === "reading") return out(p.groups.map(g => fgrp(g.title, g.rows.filter(Boolean).map(kitSkeleton))).join("") + foot(`Changes are off until the ${word} answer.`));
-  if (ST_LINE[st] || unread) return out(fgrp("Settings", rows.filter(r => r.type !== "reason").flatMap(r => fr(r.title, live ? ST_LINE[st](d) : "Not connected", fdash))) + foot(live ? p.readOnly : "Changes are off while not connected."));
+  if (ST_LINE[st] || unread) return out(fgrp("Settings", rows.filter(r => r.type !== "reason").flatMap(r => fr(r.title, live ? ST_LINE[st](d) : "Not connected", fdash))) + foot(live ? kitSay(p.readOnly) : "Changes are off while not connected."));
   const earlier = st === "earlier", old = earlier || !live;
   const lock = old || rows.some(r => r.key && fval(`${d.id}.${r.key}`, String(r.value)).wait);
   const why = live ? "" : d.link === "reconnecting" ? " · controls come back when it reconnects" : d.link === "silent" ? " · controls are off while it is not responding" : " · controls are off while disconnected";
   const c = { live, lock, old, why, readOnly: p.readOnly };
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : "";
-  const note = p.readOnly || (!live ? "Changes are off while not connected." : earlier ? `Changes are off until the ${word} send current values.` : p.note || `Every setting shows what the ${word} last confirmed.`);
+  const note = kitSay(p.readOnly) || (!live ? "Changes are off while not connected." : earlier ? `Changes are off until the ${word} send current values.` : p.note || `Every setting shows what the ${word} last confirmed.`);
   return out(top + p.groups.filter(g => g.rows.some(Boolean)).map(g => fgrp(g.title, g.rows.filter(Boolean).flatMap(r => kitRow(d, r, c)), g.note)).join("") + foot(old ? `Values from ${live || d.link === "stale" ? "14:29" : d.at || d.seen}. ${note}` : note));
 }
 document.addEventListener("change", e => {

@@ -158,6 +158,10 @@ struct Awaiting {
     answered: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one link, each set at its own moment"
+)]
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -406,6 +410,8 @@ impl Session {
                 command = self.commands.recv() => self.hold(command)?,
                 () = sleep_until(wake) => {
                     if Instant::now() >= deadline {
+                        // Both can fall due at once; nothing more is asked on a silent link.
+                        self.check_silent()?;
                         return Ok(false);
                     }
                 }

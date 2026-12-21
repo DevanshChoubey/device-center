@@ -1074,6 +1074,22 @@ impl Rig {
         found
     }
 
+    /// The value each slider has for a screen reader, from the top.
+    pub fn slider_words(&self) -> Vec<String> {
+        let mut found: Vec<(f32, String)> = self
+            .harness
+            .query_all_by_role(egui::accesskit::Role::Slider)
+            .map(|n| {
+                (
+                    n.rect().top(),
+                    n.accesskit_node().value().unwrap_or_default(),
+                )
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|(_, words)| words).collect()
+    }
+
     /// Presses the `n`th slider (see [`Rig::sliders`]) at its middle and drags it past its
     /// maximum end (above the top of a vertical slider, right of a horizontal one), keeping the
     /// button down, then draws frames until idle. Returns where the button is held, for

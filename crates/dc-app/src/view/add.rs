@@ -215,6 +215,39 @@ impl Target {
     }
 }
 
+/// What the app can do with a model that dc-api can change. dc-api knows that a session changes the
+/// model's settings and not whether this app has a page for them: that is said here, so a new page
+/// changes this list too (`tests/add.rs` compares it with the pages).
+#[must_use]
+pub fn support_here(brand: Brand, model: &str, support: Support) -> Support {
+    if support != Support::CliOnly {
+        return support;
+    }
+    let has_page = match brand {
+        Brand::Sony
+        | Brand::Samsung
+        | Brand::Google
+        | Brand::Nothing
+        | Brand::Soundcore
+        | Brand::CambridgeAudio
+        | Brand::Apple
+        | Brand::Edifier
+        | Brand::Bose
+        | Brand::Sennheiser
+        | Brand::Vivo
+        | Brand::Iqoo
+        | Brand::Xiaomi => true,
+        Brand::OnePlus | Brand::Oppo | Brand::Realme | Brand::Dizo => {
+            crate::view::oppo::draws(brand, model)
+        }
+    };
+    if has_page {
+        Support::InApp
+    } else {
+        Support::CliOnly
+    }
+}
+
 /// Tag colours (mock `.tag`, `.tag.ok`, `.tag.warn`, `.tag.likely`, :367-374).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TagKind {
@@ -451,7 +484,10 @@ impl ConfirmFacts {
             || "Not recognised".to_owned(),
             |m| format!("Likely {m} (from its name)"),
         );
-        let controls = match target.hint.map(|h| h.support) {
+        let controls = match target
+            .hint
+            .map(|h| support_here(h.brand, h.model, h.support))
+        {
             Some(Support::InApp) => CONTROLS_IN_APP,
             Some(Support::CliOnly) => CONTROLS_CLI,
             Some(Support::NotPorted) | None => CONTROLS_NONE,
@@ -725,7 +761,7 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
                 Support::NotPorted => (
                     format!("Likely {}", h.model),
                     TagKind::Warn,
-                    "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device."
+                    "From its name only. Controls for this model are not supported yet. Pairs as a normal audio device."
                         .to_owned(),
                     RowButton::PairAsAudio,
                 ),
@@ -978,7 +1014,7 @@ fn recognised_sub(support: Support) -> &'static str {
         Support::CliOnly => {
             "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
         }
-        Support::NotPorted => "Controls for this model are not ported yet.",
+        Support::NotPorted => "Controls for this model are not supported yet.",
     }
 }
 
@@ -1101,6 +1137,7 @@ fn success_page(
     listed: bool,
 ) -> FlowPage {
     let label = brand_model_label(brand, model);
+    let support = support_here(brand, model, support);
     let mut steps = vec![
         paired_step(listed, false),
         step(
@@ -1413,6 +1450,61 @@ mod tests {
         };
         assert_eq!(target.art(), ArtKind::Earbuds);
         assert_eq!(target.tone(), ToneKind::Neutral);
+    }
+
+    // A model whose settings only `dcx` changes still says so.
+    #[test]
+    fn a_model_without_a_page_is_sent_to_the_command_line() {
+        let target = Target {
+            id: dc_core::DeviceId::from_bytes([7; 16]),
+            name: "Travel Buds".to_owned(),
+            hint: Some(Hint {
+                model: "Buds Pro 2",
+                brand: Brand::OnePlus,
+                support: Support::CliOnly,
+            }),
+            audio_looking: true,
+        };
+        assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_CLI);
+        let page = flow_page(&AddView::Success {
+            target,
+            model: "Buds Pro 2",
+            brand: Brand::OnePlus,
+            support: Support::CliOnly,
+            listed: true,
+        });
+        let Some(page) = page else {
+            panic!("a success has a page");
+        };
+        assert_eq!(
+            page.steps[1].sub.as_deref(),
+            Some(
+                "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
+            )
+        );
+        assert!(page.steps.iter().all(|s| s.kind != StepKind::Busy));
+    }
+
+    // Per model for the OPPO family: the Nord Buds 4 has its page (G105) and the Buds Pro 2 has none
+    // (docs/devices.md, checked against the page by `view::oppo`'s tests). What has no controls anywhere stays so.
+    #[test]
+    fn support_follows_the_pages_of_the_app() {
+        let here = |brand, model| support_here(brand, model, Support::CliOnly);
+        assert_eq!(here(Brand::OnePlus, "Nord Buds 4"), Support::InApp);
+        assert_eq!(here(Brand::OnePlus, "Buds Pro 2"), Support::CliOnly);
+        assert_eq!(here(Brand::Nothing, "Nothing Ear (a)"), Support::InApp);
+        for (brand, model) in [
+            (Brand::Sennheiser, "Momentum 4 Wireless"),
+            (Brand::Bose, "QuietComfort Ultra Earbuds"),
+            (Brand::Xiaomi, "Redmi Buds 6 Play"),
+            (Brand::Vivo, "vivo TWS 4"),
+        ] {
+            assert_eq!(here(brand, model), Support::InApp, "{model}");
+        }
+        assert_eq!(
+            support_here(Brand::Soundcore, "P40i", Support::NotPorted),
+            Support::NotPorted
+        );
     }
 
     #[test]

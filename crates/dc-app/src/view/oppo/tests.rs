@@ -344,7 +344,7 @@ fn the_page_has_the_mock_rows() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
         ]
     );
     assert_eq!(
@@ -733,7 +733,7 @@ fn a_refused_change_is_said_under_its_control() {
     let g = groups(&p);
     assert_eq!(
         eq(g).line,
-        WriteLine::Refused(ApiError::NotConnected.to_string())
+        WriteLine::Refused("The device is not connected; connect it and try again.".to_owned())
     );
     assert_eq!(switch_row(g, "Spatial audio").line, WriteLine::None);
 }
@@ -750,7 +750,7 @@ fn the_buds_4_page_has_adaptive_and_the_bass_level() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
             ("Adaptive", false, false, true),
         ]
     );
