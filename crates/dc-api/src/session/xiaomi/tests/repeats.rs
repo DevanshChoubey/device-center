@@ -24,7 +24,9 @@ const INFO_6_PRO_REAL: &str = "in fe dc ba 04 02 00 3e 00 03 11 00 52 65 64 6d 6
                                20 36 20 50 72 6f 05 01 13 99 13 99 02 02 64 05 03 27 17 50 9e 02 \
                                04 01 02 05 00 03 06 13 99 02 08 01 04 07 5f 64 ff 02 0d 05 02 0e \
                                03 02 0f 01 ef";
-const READ_4: &str = "out fe dc ba c4 f3 00 07 04 00 07 00 0b 00 2f ef";
+/// Our settings read of a 6 Pro, `READ_6_PRO` with number 4: the gestures are read since the model's row has
+/// them (`CAPS_6_PRO`, from BudsLink `RedmiBuds6Pro.js` `gestureOptions`, a7fce99).
+const READ_4: &str = "out fe dc ba c4 f3 00 09 04 00 02 00 07 00 0b 00 2f ef";
 // provenance: derived-doc, the same log's three answers (`03000700`, `04000b0100`, `03002f00`) in
 // one frame, as our one request asks for them
 const SETTINGS_4: &str = "in fe dc ba 04 f3 00 0f 00 04 03 00 07 00 04 00 0b 01 00 03 00 2f 00 ef";

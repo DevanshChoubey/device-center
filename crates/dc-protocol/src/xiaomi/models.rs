@@ -312,10 +312,11 @@ pub static XIAOMI_MODELS: [XiaomiModel; 38] = [
     // BudsLink lists 0x5066 here and under the Xiaomi Buds 3; it is a Xiaomi Buds 3 edition.
     plain("Redmi Buds 3", MI, &[0x5027, 0x502A]),
     with("Redmi Buds 3 Pro", ZMI, &[0xEA0A, 0xEA0B], CAPS_3_PRO),
+    // 0x5034 is web1n's (README.md:19, dd9c92d); BudsLink has the other two.
     with(
         "Redmi Buds 4",
         MI,
-        &[0x5037, 0x505D],
+        &[0x5034, 0x5037, 0x505D],
         reads(true, &[], true),
     ),
     with("Redmi Buds 4 Active", MI, &[0x5069, 0x505F], CAPS_4_ACTIVE),
