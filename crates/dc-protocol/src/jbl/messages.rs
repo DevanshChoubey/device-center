@@ -304,9 +304,9 @@ pub fn decode(frame: &Frame) -> Message {
         (INFO, _) => Message::Info(info(p)),
         (BATTERY, _) => Message::Battery(batteries(p)),
         (NOISE, [0x12, pairs @ ..]) => Message::NoiseMode(noise_mode(pairs)),
-        (NOISE, [0x22, pairs @ ..]) => anc_level(pairs).map_or(Message::Other(NOISE), |level| {
-            Message::AncLevel(level)
-        }),
+        (NOISE, [0x22, pairs @ ..]) => {
+            anc_level(pairs).map_or(Message::Other(NOISE), |level| Message::AncLevel(level))
+        }
         (EQUALIZER, [0x04, category, ..]) if OWN_CURVES.contains(category) => {
             Message::Other(EQUALIZER)
         }
@@ -328,7 +328,23 @@ pub fn decode(frame: &Frame) -> Message {
 fn info(p: &[u8]) -> Result<Info, Unreadable> {
     let read = || {
         let (_, rest) = p.split_at_checked(16)?;
-        let [id_low, id_high, _, _, a5, a4, a3, a2, a1, a0, f0, f1, f2, ..] = rest else {
+        let [
+            id_low,
+            id_high,
+            _,
+            _,
+            a5,
+            a4,
+            a3,
+            a2,
+            a1,
+            a0,
+            f0,
+            f1,
+            f2,
+            ..,
+        ] = rest
+        else {
             return None;
         };
         Some(Info {
@@ -465,16 +481,21 @@ mod tests {
         let Message::Battery(Ok(b)) = read("aa250d0100005a5a0000000000000000") else {
             panic!("no battery");
         };
-        assert_eq!((b.left, b.right), (unit(90, Some(false)), unit(90, Some(false))));
+        assert_eq!(
+            (b.left, b.right),
+            (unit(90, Some(false)), unit(90, Some(false)))
+        );
         assert_eq!(b.case.level, Level::NotReported);
 
-        let Message::Battery(Ok(b)) = read("aa 25 0d 01 00 00 64 64 00 28 f8 10 64 00 28 00") else {
+        let Message::Battery(Ok(b)) = read("aa 25 0d 01 00 00 64 64 00 28 f8 10 64 00 28 00")
+        else {
             panic!("no battery");
         };
         assert_eq!(b.left, unit(100, Some(false)));
         assert_eq!(b.case, unit(40, Some(false)));
 
-        let Message::Battery(Ok(b)) = read("aa 25 0d 01 ff 00 ff 50 00 46 ff ff 27 10 86 01") else {
+        let Message::Battery(Ok(b)) = read("aa 25 0d 01 ff 00 ff 50 00 46 ff ff 27 10 86 01")
+        else {
             panic!("no battery");
         };
         assert_eq!(
@@ -575,9 +596,15 @@ mod tests {
             read("aa 9d 03 02 00 03"),
             Message::Spatial(Ok(SpatialSound::Off))
         );
-        assert!(matches!(read("aa 9d 03 02 01 04"), Message::Spatial(Err(_))));
+        assert!(matches!(
+            read("aa 9d 03 02 01 04"),
+            Message::Spatial(Err(_))
+        ));
         assert_eq!(read("aa 9e 02 02 01"), Message::LowVolumeEq(Ok(true)));
-        assert!(matches!(read("aa 9e 02 02 02"), Message::LowVolumeEq(Err(_))));
+        assert!(matches!(
+            read("aa 9e 02 02 02"),
+            Message::LowVolumeEq(Err(_))
+        ));
     }
 
     #[test]

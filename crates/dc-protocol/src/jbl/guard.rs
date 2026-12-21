@@ -9,7 +9,7 @@
 
 use thiserror::Error;
 
-use super::frame::assemble;
+use super::frame::{assemble, frames};
 use super::messages::{
     ANC_LEVELS, BATTERY, EQUALIZER, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, NoiseMode, Request,
     SPATIAL, SpatialSound, preset_payload,
@@ -331,6 +331,9 @@ pub enum Refusal {
     /// The value is outside what the device accepts.
     #[error("the value is not one the device accepts")]
     InvalidValue,
+    /// The command is not on [`SENT`], or is on [`NEVER_SENT`]. No request this app builds is.
+    #[error("the command is not one this app may send")]
+    NotListed,
     /// The frame could not be built.
     #[error("the request does not fit in a frame")]
     TooLong,
@@ -353,7 +356,7 @@ pub fn allowed(model: &JblModel, request: Request) -> bool {
 ///
 /// # Errors
 /// [`Refusal::NotOnModel`] and [`Refusal::InvalidValue`] as their texts say;
-/// [`Refusal::TooLong`], which no request this app builds reaches.
+/// [`Refusal::NotListed`] and [`Refusal::TooLong`], which no request this app builds reaches.
 pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
     if !allowed(model, request) {
         return Err(Refusal::NotOnModel);
@@ -404,12 +407,29 @@ pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
         }
         Request::SetLowVolumeEq(on) => assemble(LOW_VOLUME_EQ, &[0x00, u8::from(on)]),
     };
-    built.ok_or(Refusal::TooLong)
+    let bytes = built.ok_or(Refusal::TooLong)?;
+    if listed(&bytes) {
+        Ok(bytes)
+    } else {
+        Err(Refusal::NotListed)
+    }
+}
+
+/// Whether the command and sub-command of the built frame are on [`SENT`], and the command is not
+/// on [`NEVER_SENT`].
+fn listed(bytes: &[u8]) -> bool {
+    let built = frames(bytes);
+    let [frame] = built.as_slice() else {
+        return false;
+    };
+    let sub = frame.payload.first().copied().unwrap_or_default();
+    // Asking for the batteries has a payload of `00`, no sub-command.
+    let id = u16::from_be_bytes([frame.command, sub]);
+    SENT.iter().any(|s| s.id == id) && !NEVER_SENT.iter().any(|n| n.command == frame.command)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::frame::frames;
     use super::super::frame::tests::hex;
     use super::super::messages::Equalizer;
     use super::super::models::JBL_MODELS;
@@ -483,8 +503,27 @@ mod tests {
             for source in s.sources {
                 assert!(source.agrees_id(s.id), "{:04X}", s.id);
             }
-            assert!(!NEVER_SENT.iter().any(|n| n.command == s.id.to_be_bytes()[0]));
+            assert!(
+                !NEVER_SENT
+                    .iter()
+                    .any(|n| n.command == s.id.to_be_bytes()[0])
+            );
         }
+    }
+
+    // Rule H1: a command on neither list, or on the denylist, is refused.
+    #[test]
+    fn a_command_off_the_list_is_refused() {
+        for n in NEVER_SENT {
+            for payload in [&[][..], &[0], &[1]] {
+                let bytes = assemble(n.command, payload).unwrap();
+                assert!(!listed(&bytes), "{:02X}", n.command);
+            }
+        }
+        assert!(!listed(&hex("aa 91 02 00 05")));
+        assert!(!listed(&hex("aa 77 01 01")));
+        assert!(!listed(&hex("aa 91 01 11 aa 95 00")));
+        assert!(listed(&hex("aa 91 01 11")));
     }
 
     #[test]

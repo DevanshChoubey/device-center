@@ -168,9 +168,11 @@ pub(crate) fn rfcomm_service(profile: LinkProfile) -> Result<Uuid128, TransportE
         LinkProfile::L2cap { .. } => Err(TransportError::Unsupported {
             reason: "L2CAP not available on Windows",
         }),
-        LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => Err(TransportError::Unsupported {
-            reason: "Bluetooth LE (GATT) devices are not supported on Windows yet",
-        }),
+        LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => {
+            Err(TransportError::Unsupported {
+                reason: "Bluetooth LE (GATT) devices are not supported on Windows yet",
+            })
+        }
     }
 }
 

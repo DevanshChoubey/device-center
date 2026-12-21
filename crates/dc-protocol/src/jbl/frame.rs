@@ -142,8 +142,14 @@ pub(super) mod tests {
         let info = hex("aa 06 10 00 02 00 1a 02 01 64 00 1b 02 00 64 00 1c 02 00 3e");
         assert_eq!(frames(&info)[0].payload.len(), 16);
         assert_eq!(frames(&hex("aa a2 02 01 ff"))[0].payload, [0x01, 0xFF]);
-        assert_eq!(assemble(0xA2, &[0x01, 0xFF]).unwrap(), hex("aa a2 02 01 ff"));
-        assert_eq!(assemble(0xA2, &[0x03, 0x07]).unwrap(), hex("aa a2 02 00 03 07"));
+        assert_eq!(
+            assemble(0xA2, &[0x01, 0xFF]).unwrap(),
+            hex("aa a2 02 01 ff")
+        );
+        assert_eq!(
+            assemble(0xA2, &[0x03, 0x07]).unwrap(),
+            hex("aa a2 02 00 03 07")
+        );
     }
 
     #[test]
