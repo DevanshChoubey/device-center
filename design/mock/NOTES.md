@@ -655,3 +655,18 @@ Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put togethe
 are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
+
+## Generic Google Fast Pair device (approved 2026-12-21 by the coordinator, under the owner's delegation; gap G140)
+
+Data and scenes: `brands/fastpair.js`. States (`#scene=`): `fastpair`, `-wait`, `-failed`, `-refused`, `-notworn`, `-some`,
+`-unrec`, `-one`, `-nomodes`, `-silent`, `-bare`, `-stale`, `-earlier`, `-reading`, `-busy`.
+
+The device lists its own modes, so the strip has two to four segments: those it accepts at this moment, and the one that is on.
+Only Pixel Buds were ever seen answering about noise control, so the page never promises it: three other devices never answer, and
+their page is `fastpair-silent`. While reading, noise control is one placeholder and not a strip.
+
+New copy: "Device Center reads only what the device shares through Google Fast Pair. The maker's app may have more settings."; "Device
+Center found no setting it can change on this device."; "The device lists no noise control modes" with "Not offered"; "The device lists
+no other mode"; "Not accepted right now: Adaptive, Noise cancelling"; "Not reported" for a model ID or a battery that was never sent.
+The device's own reasons ("The device does not allow this change right now; it may have to be worn", "The device refused the change; it
+may accept it only from its own buttons or a phone") are the ones `dcx` prints.
