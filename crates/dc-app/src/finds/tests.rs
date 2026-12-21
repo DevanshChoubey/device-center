@@ -21,7 +21,7 @@ fn confirmation(n: u8) -> Confirmation {
 /// One device in `ring`, with no command waiting.
 fn ringing(ring: Ring) -> Finds {
     let mut finds = Finds::new();
-    finds.finds.insert(id(1), Find { ring, ticket: None });
+    finds.by_device.insert(id(1), Find { ring, ticket: None });
     finds
 }
 

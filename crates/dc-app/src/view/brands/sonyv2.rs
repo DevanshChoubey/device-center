@@ -77,7 +77,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         k.group(ENHANCEMENTS);
         k.switch(DSEE, &s.dsee, Setting::Dsee).sub(DSEE_SUB);
     }
-    speak_to_chat(&mut k, s, &has);
+    speak_to_chat(&mut k, s, has);
     if has.pause_when_taken_off {
         k.group(WEARING);
         let sub = by_class(s, PAUSE_SUB, PAUSE_SUB_EARBUDS);
@@ -215,13 +215,13 @@ fn equalizer(k: &mut Kit<'_>, s: &DeviceSnapshot) {
         return;
     };
     for (i, title) in BANDS.iter().enumerate() {
-        band(k, &field, &shown, title, i.saturating_add(1));
+        band(k, &field, shown, title, i.saturating_add(1));
     }
-    band(k, &field, &shown, CLEAR_BASS_ROW, CLEAR_BASS);
+    band(k, &field, shown, CLEAR_BASS_ROW, CLEAR_BASS);
 }
 
 /// One gain. The six go out together, the other five as last confirmed.
-fn band(k: &mut Kit<'_>, field: &Field<Equalizer>, shown: &Equalizer, title: &str, index: usize) {
+fn band(k: &mut Kit<'_>, field: &Field<Equalizer>, shown: Equalizer, title: &str, index: usize) {
     let Some(confirmed) = shown.bands.get(index).copied() else {
         return;
     };
@@ -242,7 +242,7 @@ fn band(k: &mut Kit<'_>, field: &Field<Equalizer>, shown: &Equalizer, title: &st
     );
 }
 
-fn speak_to_chat(k: &mut Kit<'_>, s: &DeviceSnapshot, has: &SonySettings) {
+fn speak_to_chat(k: &mut Kit<'_>, s: &DeviceSnapshot, has: SonySettings) {
     k.group(SPEAK_TO_CHAT);
     if has.speak_to_chat {
         k.switch(SPEAK_TO_CHAT, &s.speak_to_chat, Setting::SpeakToChat)
@@ -269,7 +269,7 @@ fn speak_to_chat(k: &mut Kit<'_>, s: &DeviceSnapshot, has: &SonySettings) {
             ("High", Speak2ChatSensitivity::High),
             ("Low", Speak2ChatSensitivity::Low),
         ],
-        sensitivity_words,
+        |v| sensitivity_words(*v),
         |sensitivity| {
             Setting::SpeakToChatConfig(SpeakToChatConfig {
                 sensitivity,
@@ -287,7 +287,7 @@ fn speak_to_chat(k: &mut Kit<'_>, s: &DeviceSnapshot, has: &SonySettings) {
             ("Long", Speak2ChatTimeout::Long),
             ("Off", Speak2ChatTimeout::Off),
         ],
-        duration_words,
+        |v| duration_words(*v),
         |timeout| Setting::SpeakToChatConfig(SpeakToChatConfig { timeout, ..from }),
     )
     .sub(DURATION_SUB)
@@ -303,22 +303,22 @@ fn both_lock(this: &str, other: &str) -> String {
     )
 }
 
-fn sensitivity_words(v: &Speak2ChatSensitivity) -> String {
+fn sensitivity_words(v: Speak2ChatSensitivity) -> String {
     match v {
         Speak2ChatSensitivity::Auto => "Auto".to_owned(),
         Speak2ChatSensitivity::High => "High".to_owned(),
         Speak2ChatSensitivity::Low => "Low".to_owned(),
-        Speak2ChatSensitivity::Unknown(code) => unrecognised(u32::from(*code)),
+        Speak2ChatSensitivity::Unknown(code) => unrecognised(u32::from(code)),
     }
 }
 
-fn duration_words(v: &Speak2ChatTimeout) -> String {
+fn duration_words(v: Speak2ChatTimeout) -> String {
     match v {
         Speak2ChatTimeout::Short => "Short".to_owned(),
         Speak2ChatTimeout::Standard => "Standard".to_owned(),
         Speak2ChatTimeout::Long => "Long".to_owned(),
         Speak2ChatTimeout::Off => "Off".to_owned(),
-        Speak2ChatTimeout::Unknown(code) => unrecognised(u32::from(*code)),
+        Speak2ChatTimeout::Unknown(code) => unrecognised(u32::from(code)),
     }
 }
 

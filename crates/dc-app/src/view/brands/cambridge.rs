@@ -57,7 +57,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     let mut k = Kit::new(s, writes, now);
     k.group(NOISE);
-    k.modes(NOISE, &noise(s, mono, writes), &SEGMENTS, words, to);
+    k.modes(NOISE, &noise(s, mono, writes), &SEGMENTS, |v| words(*v), to);
     k.group("Sound");
     k.switch("Mono", mono, |on| {
         Setting::Cambridge(CambridgeSetting::Mono(on))
@@ -80,14 +80,14 @@ fn to(shown: Shown) -> Setting {
     Setting::Cambridge(CambridgeSetting::NoiseControl(mode))
 }
 
-fn words(shown: &Shown) -> String {
+fn words(shown: Shown) -> String {
     match shown {
         Shown::Unsaid => "the earbuds do not say which mode is on".to_owned(),
         Shown::Changed(mode) => format!(
             "the earbuds confirmed {}, and a touch on an earbud can change it",
-            mode_words(*mode)
+            mode_words(mode)
         ),
-        Shown::Mode(mode) => mode_words(*mode).to_owned(),
+        Shown::Mode(mode) => mode_words(mode).to_owned(),
     }
 }
 

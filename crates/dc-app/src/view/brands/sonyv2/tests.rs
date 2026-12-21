@@ -68,7 +68,7 @@ fn xm5() -> DeviceSnapshot {
 fn groups(s: &DeviceSnapshot) -> Vec<Group> {
     match page(s, &Writes::new(), &now()).expect("the device has a page") {
         Page::Groups { groups, .. } => groups,
-        other => panic!("not groups: {other:?}"),
+        other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
     }
 }
 
@@ -84,7 +84,9 @@ fn strip(rows: &[Row]) -> &ModeStrip {
     rows.iter()
         .find_map(|r| match r {
             Row::ModeStrip(m) => Some(m),
-            _ => None,
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
         })
         .expect("the strip")
 }
@@ -93,7 +95,12 @@ fn choice<'a>(rows: &'a [Row], title: &str) -> &'a Choice {
     rows.iter()
         .find_map(|r| match r {
             Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the choice")
 }
@@ -102,7 +109,12 @@ fn switch<'a>(rows: &'a [Row], title: &str) -> &'a Switch {
     rows.iter()
         .find_map(|r| match r {
             Row::Switch(s) if s.title == title => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the switch")
 }
@@ -111,7 +123,12 @@ fn slider<'a>(rows: &'a [Row], title: &str) -> &'a Slider {
     rows.iter()
         .find_map(|r| match r {
             Row::Slider(s) if s.title == title => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the slider")
 }
@@ -121,7 +138,12 @@ fn plain(rows: &[Row], title: &str) -> (Option<String>, Option<String>) {
     rows.iter()
         .find_map(|r| match r {
             Row::Value(v) if v.title == title => Some((v.value.clone(), v.sub.clone())),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the value row")
 }
@@ -398,7 +420,7 @@ fn an_unknown_sensitivity_locks_the_duration() {
     });
     let rows = rows(&s);
     let sensitivity = choice(&rows, "Sensitivity");
-    assert!(on(sensitivity).is_empty());
+    assert_eq!(on(sensitivity), [] as [&str; 0]);
     assert!(sensitivity.enabled);
     assert_eq!(
         sensitivity.notes,

@@ -18,8 +18,8 @@ use crate::{
     AutoPowerOff, PairedHost, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 
-mod modes;
 mod hosts;
+mod modes;
 mod silence;
 mod streams;
 mod touch;

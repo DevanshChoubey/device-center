@@ -83,7 +83,8 @@ pub(super) fn own(setting: Setting, model: &'static str) -> Result<EdifierSettin
         | Setting::Cambridge(_)
         | Setting::Xiaomi(_)
         | Setting::Sennheiser(_)
-        | Setting::Airpods(_) => "settings of another brand",
+        | Setting::Airpods(_)
+        | Setting::Vivo(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })
 }

@@ -114,6 +114,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                         || waiting(&e.equalizer)
                         || waiting(&e.ldac)
                 })
+                && vivo_settled(s)
         }
     }
 }
@@ -327,6 +328,20 @@ fn airpods_settled(s: &DeviceSnapshot) -> bool {
     !(waiting(&a.noise_control) || waiting(&a.conversational_awareness))
 }
 
+/// Whether connected vivo earbuds have answered everything their model reads on this link.
+fn vivo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(v) = &s.vivo else {
+        return true;
+    };
+    !(waiting(&v.noise_control)
+        || waiting(&v.noise_level)
+        || waiting(&v.transparency)
+        || waiting(&v.equalizer)
+        || waiting(&v.game_mode)
+        || waiting(&v.wear_detection)
+        || waiting(&v.places))
+}
+
 fn oppo_settled(s: &DeviceSnapshot) -> bool {
     let Some(o) = &s.oppo else {
         return true;
@@ -416,6 +431,14 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             .is_some_and(|a| pending(&a.noise_control))
         || s.edifier.as_ref().is_some_and(|e| {
             pending(&e.noise_control) || pending(&e.sound_mode) || pending(&e.equalizer)
+        })
+        || s.vivo.as_ref().is_some_and(|v| {
+            pending(&v.noise_control)
+                || pending(&v.noise_level)
+                || pending(&v.transparency)
+                || pending(&v.equalizer)
+                || pending(&v.game_mode)
+                || pending(&v.wear_detection)
         })
         || s.xiaomi.as_ref().is_some_and(|x| {
             pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)

@@ -46,6 +46,8 @@ use dc_protocol::sennheiser::scrub::SennheiserScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::{is_vendor_uuid, model_of_vendor_uuid};
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
+use dc_protocol::vivo::models::VIVO_UUID;
+use dc_protocol::vivo::scrub::VivoScrubber;
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_protocol::xiaomi::scrub::XiaomiScrubber;
 use dc_transport::{
@@ -470,6 +472,7 @@ impl Transport for Tap {
                     None if service == EDIFIER_UUID => {
                         TapScrubber::Edifier(EdifierScrubber::serial())
                     }
+                    None if service == VIVO_UUID => TapScrubber::Vivo(VivoScrubber::new()),
                     None if is_cambridge && service == SPP_UUID => {
                         TapScrubber::Cambridge(CambridgeScrubber::new())
                     }
@@ -548,6 +551,8 @@ enum TapScrubber {
     Airpods(AirpodsScrubber),
     /// Edifier, over GATT or serial.
     Edifier(EdifierScrubber),
+    /// vivo and iQOO frames.
+    Vivo(VivoScrubber),
 }
 
 impl TapScrubber {
@@ -566,6 +571,7 @@ impl TapScrubber {
             TapScrubber::Sennheiser(s) => s.push(bytes),
             TapScrubber::Airpods(s) => s.push(bytes),
             TapScrubber::Edifier(s) => s.push(bytes),
+            TapScrubber::Vivo(s) => s.push(bytes),
         }
     }
 
@@ -584,6 +590,7 @@ impl TapScrubber {
             TapScrubber::Sennheiser(s) => s.finish(),
             TapScrubber::Airpods(s) => s.finish(),
             TapScrubber::Edifier(s) => s.finish(),
+            TapScrubber::Vivo(s) => s.finish(),
         }
     }
 }

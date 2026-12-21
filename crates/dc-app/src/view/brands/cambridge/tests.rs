@@ -56,7 +56,9 @@ fn strip(s: &DeviceSnapshot, writes: &Writes) -> ModeStrip {
     rows.into_iter()
         .find_map(|r| match r {
             Row::ModeStrip(m) => Some(m),
-            _ => None,
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
         })
         .expect("a strip")
 }
@@ -66,7 +68,11 @@ fn switch(s: &DeviceSnapshot, writes: &Writes) -> Switch {
     rows.into_iter()
         .find_map(|r| match r {
             Row::Switch(m) => Some(m),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("a switch")
 }

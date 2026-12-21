@@ -434,8 +434,8 @@ const BANDS: [Band; 3] = [
 ];
 
 /// "+3 dB".
-fn gain_words(gain: &i32) -> String {
-    format!("{} dB", signed(gain))
+fn gain_words(gain: i32) -> String {
+    format!("{} dB", signed(&gain))
 }
 
 /// The custom curve: a slider per band. Each sends the whole curve with its own band changed.
@@ -451,7 +451,7 @@ fn curve(k: &mut Kit<'_>, n: &NothingReadings) {
         k.value(CURVE, field, |c| {
             BANDS
                 .iter()
-                .map(|b| format!("{} {}", b.title, gain_words(&i32::from((b.of)(*c)))))
+                .map(|b| format!("{} {}", b.title, gain_words(i32::from((b.of)(*c)))))
                 .collect::<Vec<_>>()
                 .join(", ")
         })
@@ -464,7 +464,7 @@ fn curve(k: &mut Kit<'_>, n: &NothingReadings) {
             band.title,
             field.clone().map(band.of),
             Range::new(max.saturating_neg(), max),
-            gain_words,
+            |gain| gain_words(*gain),
             |gain| {
                 // The slider's range is dc-api's, so the gain fits.
                 let gain = i8::try_from(gain).unwrap_or((band.of)(shown));

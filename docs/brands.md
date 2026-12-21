@@ -45,9 +45,10 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Realme | Supported (Untested) | upstream `opoBuds/`; private protocol notes (owner-held) for the others | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 45 models: 24 confirmed, 21 unconfirmed, as for OPPO and OnePlus. Read only although confirmed: Buds Wireless 3 (`200005`), Buds Air 3 Neo, Buds T200 Lite. Per model: [devices.md](devices.md); per setting: [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | DIZO | Supported (Untested) | private protocol notes (owner-held) | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 3 models, none confirmed: their entries carry no settings, so the app and `dcx` read the battery only. Per model: [devices.md](devices.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 38 models: battery and firmware (two headphones: firmware only); 24 read settings; eight change some of them, in `dcx` only, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
-| Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | 9 models: battery; the Momentum 4 Wireless, Momentum 5 Wireless, HDB 630, Accentum Wireless, Accentum Plus Wireless and Momentum True Wireless 4 have settings, changed in `dcx` only, [devices.md](devices.md), [sennheiser-id-audit.md](sennheiser-id-audit.md); not tested on hardware |
+| Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | All 8 models and the Momentum Sport: battery. Six have settings, in the app and `dcx` (Momentum 4, Momentum 5, HDB 630, Accentum, Accentum Plus, Momentum True Wireless 4); what each reads and changes is under "Models" in [sennheiser-id-audit.md](sennheiser-id-audit.md). Not tested on hardware |
 | Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group. 13 named models have their own protocol (some over RFCOMM), 28 are named only, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono; seven other Melomania models are recognised and not opened, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
+| vivo and iQOO | Supported (Untested) | public projects, facts only ([vivo-id-audit.md](vivo-id-audit.md)); not in BudsLink | RFCOMM (vendor service UUID) | M6 (rest) | 43 models. **Settings in the app and `dcx`** (5, each tried on real earbuds by a public project): vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi. The other 38, every iQOO model among them, are named and not read: no project tried one. Not tested by us on hardware |
 | Jabra | Research needed | None known | Not known | Later | None |
 | JBL and Harman | Research needed | None known | Not known | Later | None |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
@@ -216,9 +217,9 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 <summary>Sennheiser (<code>senhBuds/</code>, 8)</summary>
 
 - Accentum Wireless, Accentum Plus Wireless, Accentum True Wireless
-- HDB 630 (not supported: one source)
+- HDB 630
 - Momentum True Wireless 3, Momentum True Wireless 4
-- Momentum 4 Wireless, Momentum Wireless 5 (not supported: one source)
+- Momentum 4 Wireless, Momentum Wireless 5 (listed as Momentum 5 Wireless)
 
 </details>
 
@@ -233,6 +234,14 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 <summary>Cambridge Audio (<code>cambridgeBuds/</code>, 1)</summary>
 
 - Melomania A100
+
+</details>
+
+<details>
+<summary>vivo and iQOO (not in BudsLink, 43)</summary>
+
+- Settings: vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi
+- Named only: the 38 other models of `crates/dc-protocol/src/vivo/models.rs`
 
 </details>
 
