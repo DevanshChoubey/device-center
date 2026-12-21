@@ -175,7 +175,8 @@ impl CustomCurve {
 /// Why a custom equalizer curve is never changed: no owner's confirmation names custom curves (the
 /// confirmations name the equalizer, and their test only selects presets), and saving a curve also
 /// selects it, which one source denies (`docs/oppo-id-audit.md`, "Custom equalizer").
-pub const CUSTOM_EQ_NOT_NAMED: &str = "no owner confirmation names custom equalizer curves on these earbuds, so this app only reads them";
+pub const CUSTOM_EQ_NOT_NAMED: &str =
+    "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why the custom equalizer is not read on a link whose command bitmap does not list it (bit 34).
 /// The next link reads it again where its bitmap allows.

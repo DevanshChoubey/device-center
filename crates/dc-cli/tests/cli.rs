@@ -1848,7 +1848,10 @@ fn dc_set_oppo_eq_custom_is_refused_and_sends_nothing() {
     ]);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("only reads them"), "{text}");
+    assert!(
+        text.contains("not confirmed on this model yet, so Device Center only shows it"),
+        "{text}"
+    );
     assert!(!text.contains("Confirmed"), "{text}");
     // A gain outside the range the earbuds reported is named as such.
     let out = env.run(&[
@@ -2114,7 +2117,10 @@ fn dc_set_oppo_gesture_refuses_voice_assistant_as_disputed() {
     let out = env.run(&args);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("sources disagree"), "{text}");
+    assert!(
+        text.contains("not confirmed on this model yet, so Device Center does not set it"),
+        "{text}"
+    );
     assert!(!text.contains("Confirmed"), "{text}");
 }
 

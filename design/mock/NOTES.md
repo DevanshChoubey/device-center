@@ -537,7 +537,7 @@ G123/G124 lines; values from an earlier link reuse G40 (h)'s banner.
   the Nord Buds 4 report noise control in the expected width; this is what a value outside the table shows.
 - `oppo-eq-unknown`: "The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OnePlus app). No option
   is selected." (`OppoEqPreset::Unknown`.)
-- Read-only rows: "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus
+- Read-only rows: "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus
   app." and "Read only: changing it can disconnect your other device. Change it in the OnePlus app."
 
 **Built (2026-12-16).** `view::oppo` and `screens::oppo`, matching the page point to point, with one difference: in
@@ -560,8 +560,7 @@ Drawn and built together in one pull request; the new rows and copy below were a
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
   is read only on every model; "{brand}" is OnePlus or Realme.
 - **Buds Wireless 3:** this app only reads them (`guard/lists.rs`), so their page has each value as a row and no control, and
-  the footnote "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change
-  them in the Realme app."
+  the footnote "Device Center only shows the settings of this model. Change them in the Realme app."
 
 States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adaptive`, `oppo-buds4-bass-wait`, `oppo-buds4-nodyn`,
 `oppo-air7`, `oppo-w3`; the other states are the Nord Buds 4's.
@@ -612,10 +611,10 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 
 | Where | Copy |
 | --- | --- |
-| Hearing profile | "Uses the hearing record saved on the earbuds"; "Read only: no owner has confirmed that changing it works on this model. Change it in the {brand} app." |
-| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
+| Hearing profile | "Uses the hearing record saved on the earbuds"; "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app." |
+| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
 | Connected devices | "This computer"; "The earbuds list no device."; "The list comes from the earbuds. Device Center only reads it. Change it in the {brand} app." |
-| Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only reads the gestures of the {model}: no owner has confirmed that changing them works. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
+| Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only shows the gestures of this model. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
 | Find My Buds… | "Device Center cannot tell whether they are in your ears."; "{name} accepted the sound at 14:32. Press Stop when you have found them."; "No sound was played: {reason}." |
 
 **Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.

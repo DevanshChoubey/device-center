@@ -259,8 +259,8 @@ fn note(ctx: &Ctx<'_>, sides: &[SideGroup; 2], any_stale: bool) -> Option<String
         unconfirmed::note(ctx.model, ctx.brand)
     } else {
         format!(
-            "Device Center only reads the gestures of the {}: no owner has confirmed that changing them works. Change them in the {} app.",
-            ctx.model.name, ctx.brand
+            "Device Center only shows the gestures of this model. Change them in the {} app.",
+            ctx.brand
         )
     })
 }
