@@ -58,7 +58,8 @@ use self::write::{FIRST_WRITE_CALL_ID, PendingWrite};
 
 use self::values::{
     NewLink, NoReply, apply_battery, apply_change, apply_firmware, apply_gap, apply_no_reply,
-    apply_runtime_refused, apply_value, not_reported, refused, undecodable, visit,
+    apply_runtime_refused, apply_value, not_reported, refused, setting_name, status_number,
+    undecodable, visit,
 };
 use super::sony_v1::SessionEnd;
 use super::watchdog::Watchdog;
@@ -540,8 +541,11 @@ impl Session {
     fn runtime_refused(&mut self, packet: &RpcPacket) {
         self.runtime_seen = true;
         self.battery_due = None;
-        let status = packet.status;
-        self.state.send_modify(|s| apply_runtime_refused(s, status));
+        debug!(
+            status = status_number(packet.status),
+            "battery updates refused"
+        );
+        self.state.send_modify(apply_runtime_refused);
     }
 
     /// A settings-change push: the settings it carries, `Live`.
@@ -656,7 +660,12 @@ impl Session {
                 Err(error) => undecodable(id, &error, packet.payload.len()),
             }
         } else {
-            refused(id, packet.status)
+            debug!(
+                setting = setting_name(id),
+                status = status_number(packet.status),
+                "read refused"
+            );
+            refused(id)
         };
         let gesture = &mut self.gesture;
         self.state.send_modify(|s| {

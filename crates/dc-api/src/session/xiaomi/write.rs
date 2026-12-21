@@ -32,19 +32,13 @@ use tracing::debug;
 use super::{Parsed, Session, Stop, current, parse};
 use crate::session::reading::{observe, time_out, update};
 use crate::xiaomi::{
-    Changes, EqPreset, Gesture, GestureAction, NoiseControl, Side, XiaomiReadings, XiaomiSetting,
+    EqPreset, Gesture, GestureAction, NoiseControl, Side, XiaomiFeature, XiaomiReadings,
+    XiaomiSetting, read_only_reason,
 };
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
 /// How long after a read-back with another value the setting is asked for again.
 const ASK_AGAIN: Duration = Duration::from_secs(1);
-
-/// Why nothing is changed on a model.
-const READ_ONLY: &str = "device-center only reads the settings of this model: two independent \
-                         sources do not show how to change any of them";
-/// Why one setting is not changed on a model that takes others.
-const NOT_CHANGED: &str = "device-center does not change this setting on this model: two \
-                           independent sources do not agree on how";
 
 /// What the change should end in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,19 +151,14 @@ impl Session {
             });
         };
         let changes = model.caps.changes;
-        if changes == Changes::NONE {
-            return Err(ApiError::NotSupported { reason: READ_ONLY });
-        }
-        let taken = match setting {
-            XiaomiSetting::NoiseControl(_) => changes.noise_control,
-            XiaomiSetting::EqPreset(_) => !changes.eq_presets.is_empty(),
-            XiaomiSetting::LowLatency(_) => changes.low_latency,
-            XiaomiSetting::Gesture { kind, .. } => !changes.gestures.of(kind).is_empty(),
+        let asked = match setting {
+            XiaomiSetting::NoiseControl(_) => XiaomiFeature::NoiseControl,
+            XiaomiSetting::EqPreset(_) => XiaomiFeature::EqPreset,
+            XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
+            XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(kind),
         };
-        if !taken {
-            return Err(ApiError::NotSupported {
-                reason: NOT_CHANGED,
-            });
+        if let Some(reason) = read_only_reason(model, asked) {
+            return Err(ApiError::NotSupported { reason });
         }
         let (wanted, change) = match setting {
             XiaomiSetting::NoiseControl(mode) => {
@@ -353,8 +342,7 @@ impl Session {
             Config::EqPreset => update(&mut x.eq_preset, time_out),
             Config::LowLatency => update(&mut x.low_latency, time_out),
             Config::Gestures => update(&mut x.gestures, time_out),
-            // It holds what the earbuds reported, not what was asked for.
-            Config::NoiseControl => {}
+            Config::NoiseControl => update(&mut x.noise_control, time_out),
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -411,17 +399,10 @@ fn feature(config: Config) -> &'static str {
     }
 }
 
-/// Marks the reading as waiting for `wanted`, if the earbuds reported it on this link. The noise
-/// control reading has no such mark and keeps what they reported.
+/// Marks the reading as waiting for `wanted`, if the earbuds reported it on this link.
 fn mark_pending(x: &mut XiaomiReadings, wanted: Wanted, now: dc_core::Timestamp) -> bool {
     match wanted {
-        Wanted::NoiseControl(_) => matches!(
-            x.noise_control,
-            Reading::Value {
-                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
-                ..
-            }
-        ),
+        Wanted::NoiseControl(mode) => pend(&mut x.noise_control, |_| Some(mode), now),
         Wanted::EqPreset(p) => pend(&mut x.eq_preset, |_| Some(p), now),
         Wanted::LowLatency(on) => pend(&mut x.low_latency, |_| Some(on), now),
         Wanted::Gesture { kind, side, action } => pend(
@@ -471,7 +452,7 @@ fn revert(x: &mut XiaomiReadings, config: Config) {
         Config::EqPreset => back(&mut x.eq_preset),
         Config::LowLatency => back(&mut x.low_latency),
         Config::Gestures => back(&mut x.gestures),
-        Config::NoiseControl => {}
+        Config::NoiseControl => back(&mut x.noise_control),
     }
 }
 
@@ -497,11 +478,7 @@ fn store(x: &mut XiaomiReadings, parsed: Parsed, freshness: Freshness, confirmed
         (Parsed::EqPreset(p), false) => keep(&mut x.eq_preset, p, freshness),
         (Parsed::LowLatency(on), false) => keep(&mut x.low_latency, on, freshness),
         (Parsed::Gestures(g), false) => keep(&mut x.gestures, g, freshness),
-        (Parsed::NoiseControl(mode), _) => {
-            x.noise_control = Reading::Value {
-                value: mode,
-                freshness,
-            };
-        }
+        (Parsed::NoiseControl(mode), true) => observe(&mut x.noise_control, mode, freshness),
+        (Parsed::NoiseControl(mode), false) => keep(&mut x.noise_control, mode, freshness),
     }
 }

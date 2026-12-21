@@ -9,7 +9,7 @@ use dc_core::{Reading, WriteState};
 
 use super::*;
 use crate::view::fixtures::{live_at, lost, now, studio_cans};
-use crate::view::kit::{Choice, Group, ModeStrip, Row, Slider, Switch};
+use crate::view::kit::{Choice, Group, ModeStrip, Row, Slider, Switch, sentence};
 
 fn value<T>(value: WriteState<T>) -> Reading<WriteState<T>> {
     Reading::Value {
@@ -266,6 +266,30 @@ fn the_level_is_there_in_ambient_sound_only() {
     assert_eq!(group.rows.len(), 1);
 }
 
+// Scene sonyv2-buds: four modes have the approved short labels; the full names stay.
+#[test]
+fn the_long_modes_have_short_labels() {
+    let labels = [
+        ListeningMode::NoiseCancelling,
+        ListeningMode::Wind,
+        ListeningMode::Ambient,
+        ListeningMode::Off,
+    ]
+    .map(|mode| {
+        let segment = segment(mode);
+        (segment.label, segment.short)
+    });
+    assert_eq!(
+        labels,
+        [
+            ("Noise Cancelling", None),
+            ("Wind Noise Reduction", Some("Wind")),
+            ("Ambient Sound", Some("Ambient")),
+            ("Off", None),
+        ]
+    );
+}
+
 // A device can report 0 for the level; the slider then starts there instead of hiding it.
 #[test]
 fn a_level_below_the_slider_is_its_lowest_end() {
@@ -291,7 +315,7 @@ fn the_adaptive_type_shows_values_and_why_they_cannot_change() {
     assert_eq!(group.rows.len(), 3);
     assert_eq!(
         plain(&group.rows, "Listening mode"),
-        (Some("Ambient Sound".to_owned()), Some(reason.to_owned()))
+        (Some("Ambient Sound".to_owned()), Some(sentence(reason)))
     );
     assert_eq!(
         plain(&group.rows, "Ambient level"),
@@ -301,6 +325,23 @@ fn the_adaptive_type_shows_values_and_why_they_cannot_change() {
         plain(&group.rows, "Focus on voice"),
         (Some("On".to_owned()), None)
     );
+}
+
+// provenance: derived-upstream, mos9527 docs/device-support/WF-C700N.md, 6d6296a (firmware 2.0.5
+// confirms noise-control changes it does not make; 2.0.7 fixes it).
+#[test]
+fn a_firmware_that_does_not_change_the_mode_shows_it_and_says_which_one_does() {
+    let mut s = device("WF-C700N", DeviceClass::Earbuds);
+    s.listening_modes = &[];
+    s.firmware = Reading::Value {
+        value: "2.0.5".to_owned(),
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    };
+    let group = groups(&s).remove(0);
+    let (value, sub) = plain(&group.rows, "Listening mode");
+    assert_eq!(value.as_deref(), Some("Ambient Sound"));
+    let why = sub.expect("the reason");
+    assert!(why.contains("2.0.5") && why.contains("2.0.7"), "{why}");
 }
 
 // Scene sonyv2: the five presets of the approved page, the bands with their frequencies, and
@@ -372,11 +413,11 @@ fn an_equalizer_that_is_not_ported_is_one_row_with_the_reason() {
     assert_eq!(group.rows.len(), 1);
     assert_eq!(
         plain(&group.rows, "Equalizer"),
-        (None, Some("a reason from dc-api".to_owned()))
+        (None, Some("A reason from dc-api.".to_owned()))
     );
     assert_eq!(
         plain(&rows(&s), "Voice notifications"),
-        (None, Some("turned off for the test".to_owned()))
+        (None, Some("Turned off for the test.".to_owned()))
     );
 }
 

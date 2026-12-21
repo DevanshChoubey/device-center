@@ -431,6 +431,9 @@ impl EqPreset {
     }
 }
 
+/// The error for any change on a model that is only read ([`SonyCaps::read_only`]).
+pub const READ_ONLY_MODEL: &str = "this model is only read: no second source confirms its settings can be changed with these commands yet";
+
 /// Refuses a touch sensor function this table does not name: it is never sent.
 fn check_touch(left: TouchFunction, right: TouchFunction) -> Result<(), MessageError> {
     for function in [left, right] {
@@ -602,6 +605,50 @@ impl Request {
         }
     }
 
+    /// Refuses a request that changes a setting on a model that is only read
+    /// ([`SonyCaps::read_only`]).
+    pub(super) fn check_writable(&self, caps: &SonyCaps) -> Result<(), MessageError> {
+        if caps.read_only && self.is_set() {
+            return Err(MessageError::NotPorted {
+                what: READ_ONLY_MODEL,
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether the request changes something on the device.
+    fn is_set(&self) -> bool {
+        match self {
+            Request::SetNcAsm(_)
+            | Request::SetEqPreset(_)
+            | Request::SetEqBands { .. }
+            | Request::SetSpeakToChat(_)
+            | Request::SetSpeakToChatConfig(_)
+            | Request::SetPauseWhenTakenOff(_)
+            | Request::SetAutoPowerOff(_)
+            | Request::SetDsee(_)
+            | Request::SetVoiceNotifications(_)
+            | Request::SetTouchFunctions { .. }
+            | Request::SetNcCycle(_) => true,
+            Request::ProtocolInfo
+            | Request::Firmware
+            | Request::SupportFunctions
+            | Request::SupportFunctions2
+            | Request::Battery(_)
+            | Request::Equalizer
+            | Request::NcAsm { .. }
+            | Request::SpeakToChat
+            | Request::SpeakToChatConfig
+            | Request::PauseWhenTakenOff
+            | Request::AutoPowerOff
+            | Request::Dsee
+            | Request::VoiceNotifications
+            | Request::PairedHosts
+            | Request::TouchFunctions
+            | Request::NcCycle => false,
+        }
+    }
+
     /// The command payload for this request on a model with the given capabilities. Validates
     /// first and never substitutes a value.
     ///
@@ -622,6 +669,7 @@ impl Request {
 
     pub(super) fn build_unguarded(&self, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
         self.validate()?;
+        self.check_writable(caps)?;
         Ok(match self {
             Request::ProtocolInfo => vec![OP_GET_PROTOCOL_INFO, 0x00],
             Request::Firmware => vec![OP_GET_DEVICE_INFO, DEVICE_INFO_FIRMWARE],

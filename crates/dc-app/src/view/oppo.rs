@@ -949,10 +949,11 @@ fn noise_group(ctx: &Ctx<'_>, r: &Reading<WriteState<NoiseMode>>) -> Noise {
         buttons.push(ModeButton {
             mode,
             label,
+            short: None,
             face,
             on,
             pending: asked.is_some_and(|m| family(m) == f) && !on,
-            enabled: enabled && !on,
+            enabled,
         });
         targets.push((mode, to));
     }
