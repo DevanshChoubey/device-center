@@ -76,6 +76,21 @@ impl AirpodsModel {
     }
 }
 
+/// The product ids of the models two sources say have the adaptive mode: BudsLink
+/// `deviceConfigs/*.js` (`adaptiveSupported: true`, a7fce99) and CAPod
+/// (`d4rken-org/capod`, GPL-3.0) `PodModel.kt` (`hasAdaptiveAnc`, 1c2bb94), read 2026-12-21. `AirPods`
+/// Max 2 (`202D`) is left out: CAPod says it has it, BudsLink that it does not.
+const ADAPTIVE: [u16; 6] = [0x201B, 0x2036, 0x2030, 0x2014, 0x2024, 0x2027];
+
+impl AirpodsModel {
+    /// Whether the model is known to have the adaptive noise control mode. The mode is read on every
+    /// model with noise control, and set on none (`docs/airpods-id-audit.md`, "Never sent").
+    #[must_use]
+    pub fn has_adaptive(&self) -> bool {
+        ADAPTIVE.contains(&self.product_id)
+    }
+}
+
 /// Every model this app knows.
 pub static AIRPODS_MODELS: &[AirpodsModel] = &[
     AirpodsModel {
@@ -451,6 +466,34 @@ mod tests {
         for id in UNREAD_NOISE_CONTROL {
             assert!(AIRPODS_MODELS.iter().any(|m| m.product_id == id));
         }
+    }
+
+    #[test]
+    fn six_models_have_adaptive() {
+        // provenance: derived-upstream: BudsLink a7fce99 deviceConfigs/{AirPods4thGenANC,
+        // AirPods5thGen, AirPods5thGenWirelessCase, AirPodsPro2ndGen, AirPodsPro2ndGenUsbC,
+        // AirPodsPro3rdGen}.js:8, and CAPod 1c2bb94 PodModel.kt:121, :157, :184, :239, :277, :315.
+        let adaptive: Vec<_> = AIRPODS_MODELS
+            .iter()
+            .filter(|m| m.has_adaptive())
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(
+            adaptive,
+            [
+                "AirPods 4th Gen with ANC",
+                "AirPods 5th Gen",
+                "AirPods 5th Gen with Wireless Charging Case",
+                "AirPods Pro 2nd Gen",
+                "AirPods Pro 2nd Gen USB-C",
+                "AirPods Pro 3rd Gen",
+            ]
+        );
+        assert!(
+            AIRPODS_MODELS
+                .iter()
+                .all(|m| !m.has_adaptive() || m.noise_control.is_some())
+        );
     }
 
     // provenance: derived-upstream, MagicPodsCore AapModelIds.h:39 and CAPod Beats360.kt:66.

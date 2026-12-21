@@ -691,6 +691,32 @@ are off while not connected.", "Values from 14:29. Changes are off until the ear
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
 
+## AirPods and Beats settings (G135; approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+`brands/airpods.js`, drawn by the page kit. Scenes: `airpods` and `-wait`, `-failed`, `-adaptive`, `-off`, `-ear`, `-noanswer`,
+`-reading`, `-stale` (AirPods Pro 2nd Gen), `-max` (AirPods Max), `-values` (AirPods 3rd Gen), `-battery` (Beats Solo 4),
+`-unread` (Beats Studio Buds).
+
+- **Noise control.** Only modes that can be chosen have a segment, as on the Galaxy page: Transparency and Noise Cancelling,
+  and Off on the models where it is free. The others have a line under the strip. A device that is in such a mode says so and
+  has no segment selected ("Noise control: Adaptive. No option is selected.").
+- **Ear detection** never says left or right: the earbuds report two places without saying whose they are.
+- **Conversational awareness** is a dash with the reason `dcx` gives.
+- **Nothing to change**: the readings and one footnote; with no reading but the battery, the footnote alone.
+
+New copy (everything else is the approved OPPO and Galaxy wording):
+
+| Where | Copy |
+| --- | --- |
+| Off cannot be chosen | "Off works only while Off Listening Mode is on in the earbuds' settings, which Device Center cannot read. Turn noise control off on an iPhone, iPad or Mac." |
+| Adaptive cannot be chosen | "Device Center shows Adaptive but cannot turn it on yet. Turn it on with an iPhone, iPad or Mac." |
+| Ear detection | "Both in the ear", "One in the ear, one out of the ear"; places: "in the ear", "out of the ear", "in the case", "not connected" |
+| Ear detection, nothing reported yet | "The earbuds report this when one is put in or taken out" |
+| Conversational awareness | "The earbuds report it only when they connect, not when it changes" ("The headphones" on AirPods Max 2) |
+| Noise control not read (Studio Buds, Solo Pro, Studio 3, Beats 360) | "No source shows that {model} reports its noise control mode" (dc-api's reason) |
+| Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
+| Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
+
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 
 `brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer-failed`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit
