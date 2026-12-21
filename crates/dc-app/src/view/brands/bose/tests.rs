@@ -7,7 +7,7 @@
 
 use dc_api::SettingsSupport;
 use dc_api::bose::Cnc;
-use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Timestamp};
+use dc_core::{Brand, DeviceClass, DeviceId, LinkState, PartReading, ReadError, Timestamp};
 
 use super::*;
 use crate::view::fixtures::{live_at, lost, now};
