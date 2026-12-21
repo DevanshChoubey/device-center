@@ -1465,15 +1465,16 @@ mod tests {
         assert_eq!(target.tone(), ToneKind::Neutral);
     }
 
-    // A model whose settings only `dcx` changes still says so.
+    // Every model has a page now, but the name of two realme models does not say which one it is, so the
+    // Add flow promises no page for it (`view::oppo::draws`).
     #[test]
-    fn a_model_without_a_page_is_sent_to_the_command_line() {
+    fn a_name_two_models_share_is_sent_to_the_command_line() {
         let target = Target {
             id: dc_core::DeviceId::from_bytes([7; 16]),
             name: "Travel Buds".to_owned(),
             hint: Some(Hint {
-                model: "Buds Pro 2",
-                brand: Brand::OnePlus,
+                model: "Buds Wireless 3",
+                brand: Brand::Realme,
                 support: Support::CliOnly,
             }),
             audio_looking: true,
@@ -1481,8 +1482,8 @@ mod tests {
         assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_CLI);
         let page = flow_page(&AddView::Success {
             target,
-            model: "Buds Pro 2",
-            brand: Brand::OnePlus,
+            model: "Buds Wireless 3",
+            brand: Brand::Realme,
             support: Support::CliOnly,
             listed: true,
         });
@@ -1498,13 +1499,14 @@ mod tests {
         assert!(page.steps.iter().all(|s| s.kind != StepKind::Busy));
     }
 
-    // Per model for the OPPO family: the Nord Buds 4 has its page (G105) and the Buds Pro 2 has none
-    // (docs/devices.md, checked against the page by `view::oppo`'s tests). What has no controls anywhere stays so.
+    // Every known OPPO-family model has its page, found by name unless two models share it (checked
+    // against the page by `view::oppo`'s tests). What has no controls anywhere stays so.
     #[test]
     fn support_follows_the_pages_of_the_app() {
         let here = |brand, model| support_here(brand, model, Support::CliOnly);
         assert_eq!(here(Brand::OnePlus, "Nord Buds 4"), Support::InApp);
-        assert_eq!(here(Brand::OnePlus, "Buds Pro 2"), Support::CliOnly);
+        assert_eq!(here(Brand::OnePlus, "Buds Pro 2"), Support::InApp);
+        assert_eq!(here(Brand::Realme, "Buds Wireless 3"), Support::CliOnly);
         assert_eq!(here(Brand::Nothing, "Nothing Ear (a)"), Support::InApp);
         for (brand, model) in [
             (Brand::Sennheiser, "Momentum 4 Wireless"),

@@ -475,20 +475,7 @@ impl Kind {
             }
             Self::Jbl { model, .. } => jbl_listed(id, name, model),
             Self::Huawei(model) => huawei_listed(id, name, model, link),
-            Self::Galaxy(model, _) => {
-                let mut s = DeviceSnapshot::not_connected(
-                    id,
-                    name,
-                    Some(model.name),
-                    Some(DeviceClass::Earbuds),
-                );
-                s.brand = Some(Brand::Samsung);
-                galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
-                // Every Galaxy model has a session: the CLI reads and writes it, and the supervisor
-                // follows the link.
-                s.settings = SettingsSupport::CliOnly;
-                s
-            }
+            Self::Galaxy(model, _) => galaxy_listed(id, name, model),
             // The brand, model and parts; the supervisor takes the link from here once the device
             // is connected. The CLI and the app read and write it (G134).
             Self::Pixel(model) => {
@@ -733,6 +720,22 @@ pub(super) fn not_identified_snapshot(
     s.paired_hosts = Reading::Error(ReadError::NotReadYet);
     s.touch_functions = Reading::Error(ReadError::NotReadYet);
     s.nc_cycle = Reading::Error(ReadError::NotReadYet);
+    s
+}
+
+/// The snapshot of a Galaxy model when it is first listed.
+fn galaxy_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static GalaxyModel,
+) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    s.brand = Some(Brand::Samsung);
+    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+    // Every Galaxy model has a session: the CLI reads and writes it, and the supervisor
+    // follows the link.
+    s.settings = SettingsSupport::CliOnly;
     s
 }
 
