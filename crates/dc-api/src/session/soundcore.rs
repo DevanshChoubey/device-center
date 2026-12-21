@@ -60,14 +60,18 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+pub(crate) mod offer;
 mod probe;
 mod values;
 mod write;
 
+#[cfg(feature = "testing")]
+pub(crate) use self::values::apply_state as state_applied;
+
 use self::values::{
     NoReply, NotBusy, apply_another_model, apply_hosts, apply_hosts_discarded,
     apply_hosts_no_reply, apply_layout_not_ported, apply_ldac, apply_ldac_no_reply,
-    apply_sound_modes, apply_state, apply_undecodable, visit,
+    apply_sound_modes, apply_state, apply_undecodable, modes_off, visit,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -694,8 +698,13 @@ impl Session {
         };
         let waiting = !self.settled();
         self.sound_modes = Some(*pushed);
-        self.state
-            .send_modify(|s| apply_sound_modes(s, pushed, freshness));
+        let model = self.model;
+        self.state.send_modify(|s| {
+            apply_sound_modes(s, pushed, freshness);
+            if let Some(r) = s.soundcore.as_mut() {
+                r.reported_off.noise_control = modes_off(model, pushed);
+            }
+        });
         if waiting && self.settled() {
             self.push_settled = self.push_settled.wrapping_add(1);
         }

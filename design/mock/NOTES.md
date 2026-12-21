@@ -782,3 +782,22 @@ option is selected."; "EQ preset: Custom. No option is selected."; "EQ preset: c
 selected."; "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes."; "Adaptive is offered
 once the buds report their noise control modes."; "The buds do not report noise control (status 5)."; "noise control is not
 available right now; the buds may have to be worn".
+
+## Soundcore settings (2026-12-21, G131, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model has, and every reason, is dc-api's answer
+(`SoundcoreOffer`); the words of the values are those `dcx` prints. Scenes: `soundcore` (Liberty 4 NC), `-custom`, `-tenths`,
+`-hearid`, `-wait`, `-failed`, `-band-wait`, `-eq-failed`, `-reading`, `-noanswer`, `-earlier`, `-stale`, `-a40`, `-hearing`,
+`-alone`, `-p30i`, `-q20i`, `-modeonly`, `-readonly`.
+
+- A reason one row has is under its title; one that several rows of a group share is said once under the group; one about the
+  whole model is the footnote.
+- "Custom" starts from the curve of the preset that plays, so the sound stays as it is, and shows the eight bands. A band is a
+  slider in whole decibels; each release sends the whole curve. A curve with gains between whole decibels is shown as values.
+
+| Where | New copy |
+| --- | --- |
+| Subtitles | "Used by the Manual type"; "Used by the Transportation type"; "Used by the Multi scene type"; "Set by the earbuds in the Adaptive type"; "What a touch control set to Noise control steps through"; "Choosing one turns HearID off"; "Change it in the Soundcore app"; "Hearing protection: change it in the Soundcore app" |
+| Options left out | "Not offered: {names}. {reason}" |
+| Custom curve | "A band is sent when you let go of it, with the other seven."; "This curve has gains between whole decibels, which this app cannot send. Choose a preset, then Custom, to make a new one." |
+| Values | "HearID (set in the Soundcore app)"; "None ({n} remembered)" |
