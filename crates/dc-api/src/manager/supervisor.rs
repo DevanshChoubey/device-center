@@ -57,6 +57,7 @@ use tracing::{Instrument as _, Span, debug, info};
 use super::EVENTS_CLOSED_HINT;
 use super::link_change::Gate;
 use super::refusal::Refusal;
+use super::steady::ShortSessions;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled, refusal};
 use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
@@ -390,6 +391,7 @@ pub(super) async fn run(
         os_connected,
         gate,
         attempt: 0,
+        short: ShortSessions::default(),
         discovered: false,
         parked: false,
         busy_since: None,
@@ -419,6 +421,8 @@ struct Supervisor {
     cancel: watch::Receiver<bool>,
     /// Index into the backoff schedule of the next delay.
     attempt: usize,
+    /// Decides whether a session that worked starts the schedule over.
+    short: ShortSessions,
     /// Whether a GATT open that could run LE discovery was made already.
     discovered: bool,
     /// Whether the device was found to offer no control channel.
@@ -511,8 +515,9 @@ impl Supervisor {
     /// The control channel opened: run the session, then handle the drop.
     async fn opened(&mut self, link: dc_transport::Link) -> Result<(), Exit> {
         self.busy_since = None;
+        let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
-        if end.initialised {
+        if end.initialised && self.short.starts_over(opened.elapsed()) {
             self.attempt = 0;
         }
         self.lost().await
