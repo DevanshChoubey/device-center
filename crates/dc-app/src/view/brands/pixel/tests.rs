@@ -291,7 +291,7 @@ fn a_refused_change_says_the_reason_of_the_buds() {
     let (groups, _) = groups_with(&s, &writes);
     assert_eq!(
         strip(&groups[0].rows).block.status,
-        ModeStatus::Refused(WHY.to_owned())
+        ModeStatus::Refused(crate::view::kit::sentence(WHY))
     );
     // without the refusal it was left unanswered
     let (groups, _) = groups_with(&s, &Writes::new());
@@ -402,30 +402,30 @@ fn last_saved_has_a_chip_only_when_it_is_its_own_curve() {
 fn buds_that_report_less_say_so_once_per_reading() {
     fn no<T>(what: &str) -> Reading<T> {
         Reading::Unsupported {
-            reason: format!("the buds do not report {what} (status 5)"),
+            reason: format!("these earbuds do not report {what}"),
         }
     }
     let mut p = readings();
     p.noise_control = no("noise control");
-    p.eq = no("equalizer");
-    p.last_saved_eq = no("last saved equalizer");
+    p.eq = no("the equalizer");
+    p.last_saved_eq = no("the last saved equalizer");
     let rows = rows(p);
     assert_eq!(
         values(&rows),
         [
             (
                 "Noise control",
-                Some("The buds do not report noise control (status 5)."),
+                Some("These earbuds do not report noise control."),
                 None
             ),
             (
                 "Equalizer",
-                Some("The buds do not report equalizer (status 5)."),
+                Some("These earbuds do not report the equalizer."),
                 None
             ),
             (
                 "Last saved equalizer",
-                Some("The buds do not report last saved equalizer (status 5)."),
+                Some("These earbuds do not report the last saved equalizer."),
                 None
             ),
         ]

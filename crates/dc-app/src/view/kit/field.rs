@@ -3,6 +3,7 @@
 use dc_api::DeviceSnapshot;
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
 
+use super::sentence;
 use crate::view::device::{display_name, link_is_connected};
 use crate::view::sony_touch::{BUSY, NOT_CONNECTED};
 
@@ -136,7 +137,7 @@ impl<T> Field<T> {
     pub(super) fn no_value(&self, s: &DeviceSnapshot) -> String {
         let name = display_name(s);
         match &self.reading {
-            Reading::Unsupported { reason } => reason.clone(),
+            Reading::Unsupported { reason } => sentence(reason),
             Reading::Value { .. } | Reading::Error(_) if !link_is_connected(s) => {
                 NOT_CONNECTED.to_owned()
             }

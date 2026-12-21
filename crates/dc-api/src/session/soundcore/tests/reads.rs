@@ -202,7 +202,7 @@ async fn another_state_length_is_unsupported() {
             matches!(s.firmware, Reading::Unsupported { .. })
         })
         .await;
-    let reason = "this firmware's status layout is not ported (158 bytes, expected 159)";
+    let reason = "this firmware's status layout is not supported yet (158 bytes, expected 159)";
     assert_eq!(
         s.firmware,
         Reading::Unsupported {
