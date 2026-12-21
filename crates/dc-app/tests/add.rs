@@ -589,7 +589,7 @@ fn the_add_flow_and_the_device_pages_agree() {
 }
 
 // G51, rewritten from `success_not_ported_names_it`: a Galaxy model the app had no screens for. Every
-// Galaxy model has them now, so its success is the Buds Pro's, and nothing says "not ported yet".
+// Galaxy model has them now, so its success is the Buds Pro's, and nothing says "not supported yet".
 #[test]
 fn success_of_another_galaxy_model_has_controls() {
     let (mut rig, _) = on(script(false, vec![(BUDS2, galaxy_pairs())]));
@@ -603,7 +603,7 @@ fn success_of_another_galaxy_model_has_controls() {
             "Add another device",
         ],
     );
-    hides(&rig, &["Controls for this model are not ported yet."]);
+    hides(&rig, &["Controls for this model are not supported yet."]);
 }
 
 /// The Galaxy Buds Pro script whose paired list never shows the device: paired, never listed.
