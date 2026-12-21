@@ -150,7 +150,7 @@ pub enum GalaxyRefusal {
         /// The model's name.
         model: &'static str,
     },
-    /// Equalizer changes are turned off in this version ([`GALAXY_EQ_OFF`]).
+    /// Equalizer changes are turned off on this model in this version ([`GALAXY_EQ_OFF`]).
     EqualizerOff,
     /// The value asked for is not one the model lists (a touch option it has no number for, a
     /// level above its highest).

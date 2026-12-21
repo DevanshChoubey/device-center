@@ -210,6 +210,12 @@ text (the earbuds did not answer, unrecognised value). The equalizer has no pend
 state any more. Balance is the only writable control on the page. Restore the old behaviour only
 after the equalizer id and payload are checked on real hardware.
 
+Added 2026-12-21 (proposed, not owner-approved): on the Buds2, Buds2 Pro, Buds3 Pro, Buds4 and Buds4 Pro
+the right equalizer message is known to work and `dcx` sends it, so the line above would be false there.
+On those models it reads "This page only shows the preset. Change it with the dcx command-line tool."
+The page is otherwise unchanged: the presets stay disabled on every model. Making them clickable needs an
+approved mock.
+
 ## UX review P0 (proposed, controller rulings 2026-12-01; not owner-approved)
 
 Source: `docs/reviews/2026-12-01-ux-review.md`, section 2, P0-1 to P0-7. Where the controller ruled

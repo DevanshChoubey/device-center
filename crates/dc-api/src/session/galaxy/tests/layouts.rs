@@ -14,7 +14,7 @@
 //! Lockstep replay makes every request part of the expectation: anything sent that the script does
 //! not list is a mismatch, and so is a request that is missing.
 
-use dc_protocol::galaxy::messages::{NoiseControl, Request};
+use dc_protocol::galaxy::messages::{GalaxyEq, NoiseControl, Request};
 
 use super::*;
 
@@ -518,7 +518,7 @@ async fn the_buds2_mode_write_is_confirmed_by_its_acknowledgement() {
 }
 
 // Buds3 (later layout): a mode it has is written with 0x78; one the sources disagree on (ambient sound) is
-// refused before a byte is sent, and so is the equalizer, which is never encoded.
+// refused before a byte is sent.
 #[tokio::test(start_paused = true)]
 async fn the_buds3_writes_a_mode_it_has_and_refuses_one_it_lacks() {
     let model = model_of(GalaxyModelId::Buds3);
@@ -566,7 +566,7 @@ async fn the_first_buds_refuse_noise_cancelling() {
 }
 
 // A write the protocol does not encode is an honest `NotSupported`, with nothing sent: the touch
-// lock of the Buds2 has the advanced form, whose wire form is not ported, and the equalizer is off.
+// lock of the Buds2 has the advanced form, whose wire form is not ported.
 #[tokio::test(start_paused = true)]
 async fn a_write_the_protocol_refuses_is_not_supported() {
     let mut h = session(GalaxyModelId::Buds2, BUDS2, "").await;
@@ -578,15 +578,96 @@ async fn a_write_the_protocol_refuses_is_not_supported() {
             reason: "this model's form of this setting is not ported yet"
         })
     );
-    let eq = h
-        .set(Setting::Galaxy(GalaxySetting::Eq(
-            dc_protocol::galaxy::messages::GalaxyEq::BassBoost,
-        )))
-        .await;
-    assert!(matches!(
-        eq.await.unwrap(),
-        Err(ApiError::NotSupported { .. })
-    ));
+    quiet(&h, 5_000).await;
+}
+
+// The equalizer on a model it is not shown to work on: refused with its reason, nothing sent.
+// (Moved from the Buds2, which takes it now.)
+#[tokio::test(start_paused = true)]
+async fn the_live_refuses_the_equalizer_and_nothing_is_sent() {
+    let mut h = session(GalaxyModelId::BudsLive, LIVE, "").await;
+    h.init_done().await;
+    let answer = h.set(eq_setting(GalaxyEq::BassBoost)).await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::NotSupported {
+            reason: crate::GALAXY_EQ_OFF
+        })
+    );
+    quiet(&h, 5_000).await;
+}
+
+// ---- the equalizer (0x86) --------------------------------------------------------------------
+
+// observed: dc-protocol galaxy/captures/buds2_equalizer.txt, a real Galaxy Buds2: the write of bass
+// boost and of treble boost, and the acknowledgement of each.
+const SET_BASS: &str = "fd 04 00 86 01 1f a1 dd";
+const ACK_BASS: &str = "fd 05 54 42 86 01 d2 d2 dd";
+const ACK_TREBLE: &str = "fd 05 54 42 86 05 56 92 dd";
+
+fn eq_setting(eq: GalaxyEq) -> Setting {
+    Setting::Galaxy(GalaxySetting::Eq(eq))
+}
+
+fn eq(h: &Harness) -> Reading<WriteState<GalaxyEq>> {
+    h.state.borrow().galaxy.as_ref().unwrap().eq.clone()
+}
+
+/// A Buds2 link on Dynamic (byte 9 of [`BUDS2`] is 3) that is asked for bass boost at 1 s and then
+/// gets `replies`.
+async fn bass_boost_on_a_buds2(replies: &str) -> (Harness, Result<WriteOutcome, ApiError>) {
+    let model = model_of(GalaxyModelId::Buds2);
+    let tail = format!(
+        "1000 out {SET_BASS}\n1000 out {}\n{replies}",
+        wire(model, 0x61, &[])
+    );
+    let mut h = session(GalaxyModelId::Buds2, BUDS2, &tail).await;
+    h.init_done().await;
+    assert_eq!(eq(&h), confirmed(GalaxyEq::Dynamic, snapshot_at(40)));
+    h.at(1_000).await;
+    let answer = h.set(eq_setting(GalaxyEq::BassBoost)).await;
+    let answer = answer.await.unwrap();
+    (h, answer)
+}
+
+// Rule H5: the acknowledgement that names 0x86 and the preset is what the earbuds are seen to send.
+#[tokio::test(start_paused = true)]
+async fn the_buds2_equalizer_write_is_confirmed_by_its_acknowledgement() {
+    let (h, answer) = bass_boost_on_a_buds2(&format!("1100 in {ACK_BASS}\n")).await;
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    assert_eq!(eq(&h), confirmed(GalaxyEq::BassBoost, live_at(1_100)));
+    quiet(&h, 8_000).await;
+}
+
+// The acknowledgement of another preset, and one with no value, confirm nothing.
+#[tokio::test(start_paused = true)]
+async fn another_equalizer_acknowledgement_does_not_confirm() {
+    let empty = wire(model_of(GalaxyModelId::Buds2), 0x42, &[0x86]);
+    for reply in [ACK_TREBLE, empty.as_str()] {
+        let (h, answer) = bass_boost_on_a_buds2(&format!("1100 in {reply}\n")).await;
+        assert_eq!(answer, Ok(WriteOutcome::NotConfirmed), "{reply}");
+        quiet(&h, 12_000).await;
+    }
+}
+
+// Silence is not success, and the write is not sent again.
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_equalizer_write_is_not_confirmed() {
+    let (h, answer) = bass_boost_on_a_buds2("").await;
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    quiet(&h, 12_000).await;
+}
+
+// A code we have no name for (6 is the custom curve on the Buds4 family) is refused, nothing sent.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_equalizer_value_is_not_sent() {
+    let mut h = session(GalaxyModelId::Buds2, BUDS2, "").await;
+    h.init_done().await;
+    let answer = h.set(eq_setting(GalaxyEq::Unknown(6))).await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::InvalidValue { what: "equalizer" })
+    );
     quiet(&h, 5_000).await;
 }
 

@@ -127,12 +127,12 @@ pub fn show(
     let tone = super::page_tone(core, device);
     // "Try again" follows every other control: off while the link is not live or any write
     // waits (plan :727).
-    // Equalizer changes are turned off (`dc_api::GALAXY_EQ_OFF`): no preset click, no "Try again".
+    // This page only shows the equalizer (`eq_read_only_line`): no preset click, no "Try again".
     let eq_can = false;
     let bal_can = can_change_field(device, Field::Bal, &g.stereo_balance, &core.writes);
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let eq = equalizer(g);
+    let eq = equalizer(device, g);
     let bal = balance(device, g, &core.writes);
 
     let mut picked: Option<GalaxySetting> = None;

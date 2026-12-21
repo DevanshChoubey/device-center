@@ -46,7 +46,8 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `ALL_DATA` | 0x26 | (none) | `DEBUG_GET_ALL_DATA` / 38; Budsy `debugGetAllData = 38` | send (empty request, Buds+ to Buds Core only), parse (firmware version only), mask | yes (two non-BudsLink sources); see Notes |
 | `DEBUG_SERIAL` (scrub) | 0x29 | `DEBUG_SERIAL` / 0x29 | `DEBUG_SERIAL_NUMBER` / 41 | mask (never requested) | yes |
 | `CRADLE_SERIAL` (scrub) | 0xCD | `CRADLE_SERIAL` / 0xCD | `CRADLE_SERIAL_NUMBER` / 205 | mask | yes |
-| `EQUALIZER` (removed) | **0x56** | `EQUALIZER` / 0x56 | **`RFTESTMODE` / 86** (also `HiddenCmds` `TWU_AT_CMD_ID_RF_TEST`); `EQUALIZER` is **134 (0x86)** | was send | **NO** |
+| `EQUALIZER` | 0x86 | (0x56, wrong) | `EQUALIZER` / 134 | send (five models only, see "0x86") | GalaxyBudsClient and two captures; BudsLink is not a source |
+| `EQUALIZER` (removed 2026-12-01) | **0x56** | `EQUALIZER` / 0x56 | **`RFTESTMODE` / 86** (also `HiddenCmds` `TWU_AT_CMD_ID_RF_TEST`); `EQUALIZER` is **134 (0x86)** | was send | **NO** |
 
 Ids our code does not use but lists in the scrubber's `KNOWN_IDS` are all in the table. `0x56` was
 also in `KNOWN_IDS`; it is removed (an unknown id is zeroed in a recording).
@@ -57,6 +58,9 @@ also in `KNOWN_IDS`; it is removed (an unknown id is zeroed in a recording).
   GalaxyBudsClient's `EQUALIZER = 134` (0x86). It was a send. Disabled: `Request::SetEq` returns
   `MessageError::Disabled` and encodes nothing; the constant is deleted; no corrected value is
   on the wire. It comes back only after a hardware check of 0x86 on a real Galaxy Buds Pro.
+  Update 2026-12-21: that sentence still binds the Buds Pro, where the write stays refused. 0x86 is
+  sent to five other models that have their own evidence (section "0x86" below). 0x56 stays
+  forbidden everywhere.
 - No other id we send or parse disagrees. No parse-only mismatch.
 - This audit does not check payloads, only ids. Payload layouts are BudsLink's and
   stay `derived-upstream` until a device confirms them (`docs/devices.md`).
@@ -248,3 +252,67 @@ One capture settles it: the cycle set to ambient and off on both sides, which is
 if off comes first and `00 01 01 00 01 01` if noise cancelling does. Either the 0x79 Samsung's app
 sends for it, or our own write followed by the 0x61 state: byte 21 is 0x33 if the order we sent was
 right and 0x66 (ambient and noise cancelling) if it was reversed.
+
+## 0x86 `EQUALIZER` (added 2026-12-21)
+
+0x56 is still never sent. The equalizer write is 0x86 (134) with one byte: 0 off, 1 bass boost, 2 soft,
+3 dynamic, 4 clear, 5 treble boost. It goes only to the models `send_gate::equalizer` lists; on every
+other model `Request::SetEq` is `MessageError::Disabled` and nothing is sent. The nine-band custom curve
+(137) and the custom preset are not sent to any model.
+
+GalaxyBudsClient (commit 9896f5eac3bee0a45e4e29f1fceb265dce0935f7) gives the id
+(`SppMessageEnums.cs:164`) and the payload (`Encoder/SetEqualizerEncoder.cs:17-36`) for every model.
+134 is not one of its `LegacyMsgIds`, so no older meaning of the id is known. The table is about the
+other source.
+
+| model | sent? | second source |
+| :--- | :--- | :--- |
+| Buds2 | yes | Capture: `galaxy/captures/buds2_equalizer.txt`, all six values, each acknowledged |
+| Buds4 Pro | yes | Capture: `galaxy/captures/buds4_pro_equalizer.txt`, all six values, each acknowledged |
+| Buds2 Pro | yes | Owner's report: Gadgetbridge commit 84e452bd6b8dc8b313b51fcfe1f5111db4863a48 (same id, one byte, 0 to 5; the author lists the equalizer as working and lists untested items apart) |
+| Buds3 Pro | yes | Two owners' reports of the write acknowledged: akafrmn/omarchy-galaxy-buds-pro pull request 6 (firmware R630XXU0AZG2, bass boost and off) and jcarmog/galaxybook-settings `PLAN.md`, commit 277defa475e134eb60904e8b74f4d7c108158b3d |
+| Buds4 | yes | Samsung's own Buds4 plugin, as PairFree read it: `docs/samsung/PROTOCOL.md:321-323`, commit 0ebba78 (134, the same numbering, 6 is custom) |
+| Buds Pro | no | See "What would settle the refused models" |
+| Buds (2019) | no | Another payload, below; no report from real earbuds read |
+| Buds+, Buds Live, Buds FE, Buds Core, Buds3, Buds3 FE | no | None that is known to be independent of GalaxyBudsClient |
+
+How independent these are:
+
+- The two captures are bytes real earbuds sent and answered, recorded by matthewbpt/headphone-bridge
+  (commit e0af0c874141ed715eb6491fb80c1ed91ccb2659). In a third file there, Samsung's own app set
+  treble boost on the Buds2 and the next status had 5 at byte 9, the byte we read.
+- The Buds2 Pro and Buds3 Pro projects may have taken the id from GalaxyBudsClient. What counts is
+  that real earbuds took the write. Only bass boost and off are named one by one for the Buds3 Pro.
+- PairFree's section 6 (messages) comes from GalaxyBudsClient and is not a second source. Its section
+  12 (Buds4) is its own reading of Samsung's plugin and is. The Buds4 has no capture of its own.
+- Budsy, OtoControl, galaxy-buds-suite and GalaxyHub derive from GalaxyBudsClient. LiveBudsCli,
+  the `galaxy_buds_rs` crate and Gadgetbridge's Buds Live code use the same id, but say neither where
+  it is from nor that the equalizer was tried on real earbuds, so they are not counted.
+
+What confirms a write (rule H5): the acknowledgement 0x42 `[0x86, value]`, seen after each of the
+twelve captured writes. The earbuds sent no status of their own after it: the preset shows in the
+extended status at the next connect. An acknowledgement with another value, or none, confirms nothing. For
+the Buds4 and Buds2 Pro the form is GalaxyBudsClient's `AcknowledgementDecoder.cs` and their
+siblings' captures; if one answers in another way the write ends as not confirmed.
+
+The first Buds (2019) take two bytes in GalaxyBudsClient, `[on, type]`: type 5 to 9 for the five
+presets and 0 to 4 for their Dolby variants (`GalaxyBudsRFCommProtocol.md:104-125`). Gadgetbridge
+sends the same. Whether it got that from GalaxyBudsClient is not known, and neither names a check on
+real earbuds. A one-byte write must not be sent to them.
+
+The custom preset is 7 in GalaxyBudsClient for the Buds3 and Buds4 families, and 6 in Samsung's plugin
+and on a real Buds4 Pro and Buds3 Pro. We never send it; read back, it shows as an unrecognised value.
+
+### What would settle the refused models
+
+- **Buds Pro**: a capture (`btmon`, or a phone's HCI log) from a real one where one frame,
+  `fd 04 00 86 01 1f a1 dd`, is sent and the earbuds answer 0x42 with `86 01`; after a reconnect the
+  extended status has 1 at byte 9; the same for the values 2 to 5 and for off
+  (`fd 04 00 86 00 3e b1 dd`); and the earbuds keep their name and link throughout, which 0x56 broke.
+  A log of Samsung's own app changing the preset does as well and sends nothing of ours.
+  Gadgetbridge issue 2642 (codeberg.org, about the SM-R190) seems to report a working equalizer, but
+  the site could not be reached for this check, only a search engine's extract, so it is not
+  counted. Reading it first-hand is the cheapest next step.
+- **Buds+, Buds Live, Buds FE, Buds Core, Buds3, Buds3 FE**: the same capture on that model.
+- **Buds (2019)**: a log of Samsung's own app choosing each preset, with Dolby on and off, showing both
+  bytes, the acknowledgement and the extended status after it (bytes 10 and 11).

@@ -374,7 +374,7 @@ fn encodes_settings() {
     let cases: Vec<(Request, &str)> = vec![
         (Request::SetAmbientLevel(3), "fd 04 00 84 03 3f e7 dd"),
         (Request::SetAncLevel(0), "fd 04 00 83 00 cb 4e dd"),
-        // No SetEq case: equalizer writes are turned off (see `equalizer_requests_are_refused`).
+        // No SetEq case: the Buds Pro does not take one (see `equalizer_requests_are_refused`).
         (Request::SetTouchLock(true), "fd 04 00 90 01 ca 08 dd"),
         (
             Request::SetDetectConversations(false),
@@ -529,7 +529,7 @@ fn unknown_values_are_not_sent() {
             raw: 9
         }
     );
-    // An equalizer request is refused before its value is looked at.
+    // On the Buds Pro an equalizer request is refused before its value is looked at.
     assert_eq!(
         err(Request::SetEq(GalaxyEq::Unknown(9))),
         MessageError::Disabled { what: "equalizer" }
@@ -729,7 +729,8 @@ fn message_errors_display_no_payload() {
 //
 // Incident: v0.1.3 sent `EQUALIZER = 0x56` for an EQ preset. 0x56 (86) is Samsung's RF test-mode
 // command (`RFTESTMODE = 86`, `TWU_AT_CMD_ID_RF_TEST`); the real equalizer id is 0x86 (134).
-// BudsLink has the same wrong id. These tests encode every `Request` value and pin the ids that
+// BudsLink has the same wrong id. 0x86 is now sent, to the models it is shown to work on
+// (`send_gate::equalizer`); 0x56 never is. These tests encode every `Request` value and pin the ids that
 // may reach the wire.
 
 // One entry per `Request` variant, written once: the macro makes the `Kind` enum and `KINDS`
@@ -1002,20 +1003,162 @@ fn no_encoded_request_uses_a_denied_id() {
     }
 }
 
-// The hotfix: no equalizer request reaches the wire, on any model, with any value.
+/// The models the equalizer write is shown to work on.
+// provenance: observed for the Buds2 and Buds4 Pro (galaxy/captures/*_equalizer.txt); derived-doc for
+// the Buds2 Pro (Gadgetbridge 84e452b), the Buds3 Pro (two owners' reports) and the Buds4 (PairFree
+// PROTOCOL.md:321-323, 0ebba78, from Samsung's plugin): docs/galaxy-id-audit.md, "0x86".
+const EQ_MODELS: [GalaxyModelId; 5] = [
+    GalaxyModelId::Buds2,
+    GalaxyModelId::Buds2Pro,
+    GalaxyModelId::Buds3Pro,
+    GalaxyModelId::Buds4,
+    GalaxyModelId::Buds4Pro,
+];
+
+// The hotfix still holds on every model the equalizer write is not shown to work on: no equalizer
+// request reaches the wire, with any value. The Buds Pro is one of them.
 #[test]
 fn equalizer_requests_are_refused() {
+    let mut refused = 0;
+    for m in GALAXY_MODELS.iter().filter(|m| !EQ_MODELS.contains(&m.id)) {
+        refused += 1;
+        for r in values_of(Kind::Eq) {
+            assert_eq!(
+                r.frame(m),
+                Err(MessageError::Disabled { what: "equalizer" }),
+                "{r:?} must not encode on {}",
+                m.name
+            );
+        }
+    }
+    assert_eq!(refused, 8);
+    assert!(!EQ_MODELS.contains(&GalaxyModelId::BudsPro));
+}
+
+// provenance: derived-doc, GalaxyBudsClient SetEqualizerEncoder.cs:17-36 (9896f5e): one byte, 0 off,
+// else the preset number plus one; the captures below show the same bytes. Rule A3: an Unknown(raw)
+// is never written. 0x56, the RF test command, is never the id.
+#[test]
+fn the_equalizer_is_0x86_and_one_byte_where_it_is_sent() {
+    for id in EQ_MODELS {
+        let m = model(id);
+        for (eq, byte) in [
+            (GalaxyEq::Off, 0),
+            (GalaxyEq::BassBoost, 1),
+            (GalaxyEq::Soft, 2),
+            (GalaxyEq::Dynamic, 3),
+            (GalaxyEq::Clear, 4),
+            (GalaxyEq::TrebleBoost, 5),
+        ] {
+            assert_eq!(
+                Request::SetEq(eq).frame(m),
+                Ok(Frame {
+                    id: 0x86,
+                    payload: vec![byte]
+                }),
+                "{eq:?} on {}",
+                m.name
+            );
+        }
+        // 6 is the custom curve on the Buds4 family; we do not write it.
+        for raw in [6, 7, 9, 255] {
+            assert_eq!(
+                Request::SetEq(GalaxyEq::Unknown(raw)).frame(m),
+                Err(MessageError::Unknown {
+                    what: "equalizer",
+                    raw
+                }),
+                "{}",
+                m.name
+            );
+        }
+    }
+}
+
+// No request, on any model, is 0x56, and only equalizer requests are 0x86.
+#[test]
+fn the_rf_test_id_is_never_encoded_and_0x86_is_only_the_equalizer() {
     for m in &GALAXY_MODELS {
         for r in every_request() {
-            if matches!(r, Request::SetEq(_)) {
-                assert!(
-                    r.frame(m).is_err(),
-                    "{r:?} must not encode on {} (EQ writes are turned off)",
+            let Ok(frame) = r.frame(m) else { continue };
+            assert_ne!(frame.id, 0x56, "{r:?} on {}", m.name);
+            assert_eq!(
+                frame.id == 0x86,
+                kind_of(&r) == Kind::Eq,
+                "{r:?} on {}",
+                m.name
+            );
+        }
+    }
+    assert!(NEVER_SENT_IDS.iter().any(|(id, _)| *id == 0x56));
+}
+
+// provenance: observed, by another project on real earbuds (each file's header has the source): the
+// app sent bass boost, soft, dynamic, clear, treble boost and off, and the earbuds acknowledged
+// each with its number. Our frames are the bytes that were sent, and each answer confirms its own
+// request and no other.
+#[test]
+fn the_observed_equalizer_writes_are_ours_and_their_answers_confirm_them() {
+    let order = [
+        GalaxyEq::BassBoost,
+        GalaxyEq::Soft,
+        GalaxyEq::Dynamic,
+        GalaxyEq::Clear,
+        GalaxyEq::TrebleBoost,
+        GalaxyEq::Off,
+    ];
+    for (id, capture) in [
+        (
+            GalaxyModelId::Buds2,
+            include_str!("../captures/buds2_equalizer.txt"),
+        ),
+        (
+            GalaxyModelId::Buds4Pro,
+            include_str!("../captures/buds4_pro_equalizer.txt"),
+        ),
+    ] {
+        let m = model(id);
+        let side = |dir: &str| -> Vec<Vec<u8>> {
+            capture
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .filter_map(|line| line.split_once(' ').unwrap().1.split_once(' '))
+                .filter(|(d, _)| *d == dir)
+                .map(|(_, bytes)| hex(bytes))
+                .collect()
+        };
+        let (sent, answers) = (side("out"), side("in"));
+        assert_eq!((sent.len(), answers.len()), (6, 6), "{}", m.name);
+        for (i, eq) in order.into_iter().enumerate() {
+            let frame = Request::SetEq(eq).frame(m).unwrap();
+            assert_eq!(encode(Framing::Standard, &frame).unwrap(), sent[i]);
+            for (j, answer) in answers.iter().enumerate() {
+                let ack = decode_frame(Framing::Standard, answer).unwrap();
+                assert_eq!(ack.id, 0x42);
+                let (named, value) = ack.payload.split_first().unwrap();
+                assert_eq!(
+                    Request::SetEq(eq).acknowledged_by(m, *named, value),
+                    i == j,
+                    "{eq:?}, answer {j}, {}",
                     m.name
                 );
             }
         }
     }
+}
+
+// Rule H5: an acknowledgement with no value, of another id, or on a model we send nothing to is not a
+// confirmation.
+#[test]
+fn only_an_equalizer_acknowledgement_with_the_value_confirms() {
+    let soft = Request::SetEq(GalaxyEq::Soft);
+    let buds2 = model(GalaxyModelId::Buds2);
+    // provenance: observed, galaxy/captures/buds2_equalizer.txt (`42 86 02`)
+    assert!(soft.acknowledged_by(buds2, 0x86, &[2]));
+    assert!(!soft.acknowledged_by(buds2, 0x86, &[]));
+    assert!(!soft.acknowledged_by(buds2, 0x86, &[0]));
+    assert!(!soft.acknowledged_by(buds2, 0x78, &[2]));
+    assert!(!soft.acknowledged_by(pro(), 0x86, &[2]));
 }
 
 // Wire safety, rule "every id we send needs two independent sources": every allowlisted id names a

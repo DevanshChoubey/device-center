@@ -9,8 +9,9 @@
 //! The same for every model: a noise control write is the 0x78 mode byte, 0x80 (ambient sound on or
 //! off, Buds and Buds+) or 0x98 (noise cancelling on or off, Buds Live), as `Request::frame` picks
 //! it from the model, and its 0x42 acknowledgement, 0x77, 0x81 or 0x9B push, or a status that shows the
-//! mode confirms it. A request the protocol refuses (a mode the model lacks, a wire form not ported,
-//! the equalizer) is refused before a byte is sent, as `FeatureNotOnModel`, `InvalidValue` or an honest
+//! mode confirms it. The equalizer (0x86) is confirmed by its 0x42 acknowledgement, or by a status that
+//! shows the preset. A request the protocol refuses (a mode the model lacks, a wire form not ported,
+//! the equalizer on a model it is not shown to work on) is refused before a byte is sent, as `FeatureNotOnModel`, `InvalidValue` or an honest
 //! `NotSupported`.
 //!
 //! Galaxy has no per-setting GET (plan call 1). A write sends the SET once and then one 0x61. It

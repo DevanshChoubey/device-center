@@ -1407,8 +1407,8 @@ fn a_sony_setting_on_a_galaxy_device_is_refused_with_its_reason() {
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
 
-// galaxy-rf-hotfix: BudsLink's equalizer id (0x56) is Samsung's RF test command, so `dcx` refuses
-// the change and says why. The stream holds no SET frame: a refusal sends nothing.
+// galaxy-rf-hotfix: BudsLink's equalizer id (0x56) is Samsung's RF test command, and the right one
+// (0x86) is not checked on a Buds Pro, so `dcx` refuses the change there and says why. The stream holds no SET frame: a refusal sends nothing.
 #[test]
 fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
     let env = Env::new();
@@ -1430,6 +1430,40 @@ fn a_galaxy_equalizer_change_is_refused_with_its_reason() {
         stderr(&out)
     );
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
+}
+
+// derived-doc: PairFree data/samsung/test_vectors.json (46e760b), `SM-R177` (Buds2), revision 10,
+// equalizer Dynamic (byte 9 is 3).
+const GALAXY_BUDS2_STATUS: &str = "fd 28 10 61 0a 03 64 64 01 01 11 33 00 03 3f 22 01 00 3c 01 3c 01 02 00 03 66 00 01 00 10 00 00 00 00 11 02 01 01 00 00 00 be a3 dd";
+// observed: dc-protocol galaxy/captures/buds2_equalizer.txt, a real Galaxy Buds2.
+const GALAXY_SET_BASS: &str = "fd 04 00 86 01 1f a1 dd";
+const GALAXY_ACK_BASS: &str = "fd 05 54 42 86 01 d2 d2 dd";
+
+// A model the equalizer is shown to work on: sent once, and confirmed by the earbuds' answer.
+#[test]
+fn a_buds2_equalizer_change_is_sent_and_confirmed() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "buds2.txt",
+        &format!(
+            "# provenance: derived-doc\n# model: Galaxy Buds2\n\
+             # address: 02:00:00:00:00:03\n# name: Pocket Two\n\
+             0 out {GALAXY_OUT_STATUS}\n40 in {GALAXY_BUDS2_STATUS}\n\
+             41 out {GALAXY_OUT_MANAGER_INFO}\n41 out {GALAXY_OUT_ALL_DATA}\n\
+             1000 out {GALAXY_SET_BASS}\n1000 out {GALAXY_OUT_STATUS}\n1100 in {GALAXY_ACK_BASS}\n"
+        ),
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Two",
+        "eq-preset",
+        "bass-boost",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
 }
 
 // Rewritten from `set_on_an_unported_model_is_refused_with_its_reason`: a Buds Live has a session,
