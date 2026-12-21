@@ -11,6 +11,7 @@ pub mod gaia;
 pub mod galaxy;
 pub mod gfps;
 pub mod hint;
+pub mod huawei;
 pub mod model;
 pub mod nothing;
 pub mod oppo;

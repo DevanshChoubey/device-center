@@ -198,6 +198,8 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
         dc_core::Brand::Dizo => "DIZO",
         dc_core::Brand::Vivo => "vivo",
         dc_core::Brand::Iqoo => "iQOO",
+        dc_core::Brand::Huawei => "Huawei",
+        dc_core::Brand::Honor => "Honor",
     }
 }
 

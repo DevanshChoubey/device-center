@@ -1056,3 +1056,55 @@ async fn edifier_link_uses_its_own_scrubber() {
     assert_eq!(bytes, [&state[..], &masked].concat());
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
+
+// rule D7: a Huawei link is on the serial port service, which any maker may use, so the name picks its
+// scrubber. The battery report passes; a frame this app does not read (2B 31, the names of the user's
+// other devices) has its fields zeroed and its CRC made again. provenance: observed by others: the
+// battery frame is librebuds c7b0833 test-vectors/round2/battery.jsonl; the other is built from the
+// frame layout with a name of ours.
+#[tokio::test(start_paused = true)]
+async fn huawei_link_uses_its_own_scrubber() {
+    use dc_protocol::huawei::frame::crc;
+    use dc_protocol::model::SPP_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x10]);
+    let device = PairedDevice {
+        addr,
+        name: Some("HUAWEI FreeBuds 5".to_owned()),
+        modalias: None,
+        uuids: vec![SPP_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let battery = [
+        0x5a, 0x00, 0x14, 0x00, 0x01, 0x08, 0x01, 0x01, 0x64, 0x02, 0x03, 0x64, 0x64, 0x59, 0x03,
+        0x03, 0x00, 0x00, 0x00, 0x04, 0x02, 0x14, 0x0a, 0xa5, 0x88,
+    ];
+    let framed = |name: &[u8; 5]| {
+        let mut raw = vec![0x5a, 0x00, 0x0a, 0x00, 0x2b, 0x31, 0x09, 0x05];
+        raw.extend(name);
+        let sum = crc(&raw).to_be_bytes();
+        raw.extend(sum);
+        raw
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&battery[..], &framed(b"phone")].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let profile = LinkProfile::Rfcomm { service: SPP_UUID };
+    let mut link = tapped.open(addr, profile).await.unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&battery[..], &framed(&[0; 5])].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}

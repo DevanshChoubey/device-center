@@ -3172,3 +3172,66 @@ fn set_adaptive_on_a_buds_pro_is_refused_and_sends_nothing() {
     );
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
+
+// provenance: observed by others: `FreeBuds` 5 frames of librebuds c7b0833 test-vectors/round2 (its
+// serial numbers were made up there); the change and its answer are HuaweiPods bb3ffac
+// HuaweiWearDetectionControllerTest.kt:28-36. The times are ours.
+const FREEBUDS_5: &str = "\
+# provenance: derived-doc
+# model: HUAWEI FreeBuds 5
+# address: 02:00:00:00:00:03
+# name: HUAWEI FreeBuds 5
+0 out 5a 00 43 00 01 07 00 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 00 09 00 0a 00 0b 00 0c 00 0d 00 0e 00 0f 00 10 00 11 00 12 00 13 00 14 00 15 00 16 00 17 00 18 00 19 00 1a 00 1b 00 1c 00 1d 00 1e 00 1f 00 8b e9
+0 out 5a 00 09 00 01 08 01 00 02 00 03 00 fb b9
+40 in 5a 00 76 00 01 07 02 02 01 41 03 09 48 4c 31 52 48 45 49 4e 4d 07 20 48 61 72 6d 6f 6e 79 4f 53 20 35 2e 30 2e 30 2e 32 30 38 28 46 30 30 31 48 30 30 33 43 39 30 29 09 10 54 45 53 54 53 45 52 49 41 4c 30 30 30 30 30 31 0a 0f 42 54 46 54 30 30 31 33 2d 30 30 30 31 34 31 0f 08 42 54 46 54 30 30 31 33 18 10 54 45 53 54 42 55 44 53 45 52 49 41 4c 30 30 31 19 01 00 a9 83
+40 out 5a 00 05 00 2b 2a 01 00 42 7e
+40 out 5a 00 05 00 2b 11 01 00 77 2a
+40 out 5a 00 05 00 2b 6c 02 00 b8 20
+40 out 5a 00 05 00 2b 4a 02 00 8c 46
+50 in 5a 00 14 00 01 08 01 01 64 02 03 64 64 59 03 03 00 00 00 04 02 14 0a a5 88
+50 in 5a 00 07 00 2b 2a 01 02 03 01 50 43
+60 in 5a 00 06 00 2b 11 01 01 01 df e2
+60 in 5a 00 06 00 2b 6c 02 01 00 ed 60
+60 in 5a 00 14 00 2b 4a 01 01 01 02 01 01 03 04 01 02 03 09 04 01 01 08 00 74 2d
+";
+
+#[test]
+fn freebuds_status_and_a_change_confirmed_by_reading_it_back() {
+    let env = Env::new();
+    let device = "HUAWEI FreeBuds 5";
+    let fixture = env.fixture("freebuds.txt", FREEBUDS_5);
+    let out = env.run(&["--replay", path(&fixture), "status", device]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, case", "89%"),
+        ("Noise control", "Noise cancelling  live, "),
+        ("Noise cancelling level", "Dynamic  live, "),
+        ("Wearing detection", "On  read "),
+        ("Low latency", "Off  read "),
+        ("Equalizer", "Default  read "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(!text.contains("TESTSERIAL"), "{text}");
+
+    // The answer to the change confirms nothing; the value read back does, or does not.
+    for (value, code, says) in [
+        ("00 cf c3", 0, "Confirmed"),
+        ("01 df e2", 3, "Not confirmed: still on On"),
+    ] {
+        let tail = format!(
+            "300 out 5a 00 06 00 2b 10 01 01 00 b9 77\n\
+             310 in 5a 00 09 00 2b 10 7f 04 00 01 86 a0 72 9d\n\
+             310 out 5a 00 05 00 2b 11 01 00 77 2a\n\
+             320 in 5a 00 06 00 2b 11 01 01 {value}\n"
+        );
+        let fixture = env.fixture("wear.txt", &format!("{FREEBUDS_5}{tail}"));
+        let args = ["--replay", path(&fixture), "set", device, "huawei"];
+        let out = env.run(&[&args[..], &["wear-detection", "off"]].concat());
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}

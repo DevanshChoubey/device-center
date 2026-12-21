@@ -925,3 +925,14 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app."
 - Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
+
+## Huawei and Honor (approved 2026-12-21 by the coordinator, under the owner's delegation, G144)
+
+`brands/huawei.js`: a FreeBuds 6i with every setting a Huawei model can have, and an HONOR CHOICE Earbuds X5s Pro, whose noise
+control mode is all that can be changed. A model without a setting has no row for it. The scenes are `huawei` (and `-off`, `-wait`,
+`-failed`, `-unrec`, `-reading`, `-noanswer`, `-busy`, `-stale`) and `huawei-honor`. Four are in `review/`.
+
+New copy: "Awareness"; the levels "Dynamic", "Cozy", "General", "Ultra"; "Available while noise cancelling is on."; "Wearing
+detection" with "The earbuds pause the music when you take one out"; "Left earbud in your ear" and "Right earbud in your ear",
+which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
+detection, read only). The names of modes, levels and presets are Huawei's own.

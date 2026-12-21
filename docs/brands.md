@@ -55,7 +55,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Marshall | Research needed | None known | Not known | Later | None |
 | Skullcandy | Research needed | None known | Not known | Later | None |
 | Shokz | Research needed | None known | Not known | Later | None |
-| Huawei FreeBuds | Research needed | None known | Not known | Later | None |
+| Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 14 change settings, 7 battery and firmware only, 11 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
+| Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars and EarLink, facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 4 battery and firmware only, 10 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Audio-Technica | Research needed | None known | Not known | Later | None |
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
@@ -242,6 +243,15 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 
 - Settings: vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi
 - Named only: the 38 other models of `crates/dc-protocol/src/vivo/models.rs`
+
+</details>
+
+<details>
+<summary>Huawei and Honor (not in BudsLink, 45)</summary>
+
+- Settings: HUAWEI FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC, Pro 2, Pro 3, Pro 4, Pro 5, FreeClip 2; HONOR CHOICE Earbuds X5 Pro, X5s Pro
+- Batteries and firmware: HUAWEI FreeClip, FreeBuds Pro, SE, SE 2, Studio, FreeLace Pro, FreeLace Pro 2; HONOR Earbuds 4
+- Named only: the 21 other models of `crates/dc-protocol/src/huawei/models.rs`
 
 </details>
 

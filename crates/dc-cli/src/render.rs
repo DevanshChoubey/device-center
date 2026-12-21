@@ -384,6 +384,14 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(edifier) = &s.edifier {
         return crate::render_edifier::lines(edifier);
     }
+    if let Some(huawei) = &s.huawei {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Known by name only: one line, not a list of guesses.
+            let why = reading(&huawei.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
+        return crate::render_huawei::lines(huawei);
+    }
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);
     }
@@ -495,6 +503,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         && s.airpods.is_none()
         && s.edifier.is_none()
         && s.vivo.is_none()
+        && s.huawei.is_none()
     {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
@@ -570,7 +579,9 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Apple
             | Brand::Edifier
             | Brand::Vivo
-            | Brand::Iqoo,
+            | Brand::Iqoo
+            | Brand::Huawei
+            | Brand::Honor,
         )
         | None => model.to_owned(),
     }
@@ -610,7 +621,8 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.sennheiser.as_ref().map(drop))
         .or(s.airpods.as_ref().map(drop))
         .or(s.edifier.as_ref().map(drop))
-        .or(s.vivo.as_ref().map(drop));
+        .or(s.vivo.as_ref().map(drop))
+        .or(s.huawei.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             let what = match s.class {

@@ -62,6 +62,10 @@ pub enum Brand {
     Vivo,
     /// iQOO, vivo's second brand (the same protocol).
     Iqoo,
+    /// Huawei (`FreeBuds`, `FreeClip` and `FreeLace`).
+    Huawei,
+    /// Honor.
+    Honor,
 }
 
 /// A stable 16-byte device identifier.

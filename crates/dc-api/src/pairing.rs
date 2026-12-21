@@ -928,6 +928,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Edifier
         | Kind::Vivo(..)
         | Kind::VivoListed(_)
+        | Kind::Huawei(_)
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -994,6 +995,12 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             name: EDIFIER_DEVICE,
             brand: Brand::Edifier,
             support: Support::CliOnly,
+        }),
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        Kind::Huawei(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: crate::huawei::brand(model),
+            support: crate::huawei::support(model),
         }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
@@ -1419,6 +1426,36 @@ mod airpods_tests {
                 Some(Recognition::Model {
                     name: model(name).name,
                     brand: Brand::Apple,
+                    support
+                })
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod huawei_tests {
+    use super::*;
+    use dc_protocol::huawei::models::model_by_name;
+
+    #[test]
+    fn huawei_and_honor_earbuds_say_what_the_app_can_do_with_them() {
+        for (name, brand, support) in [
+            ("HUAWEI FreeBuds 5", Brand::Huawei, Support::CliOnly),
+            (
+                "HONOR CHOICE Earbuds X5s Pro",
+                Brand::Honor,
+                Support::CliOnly,
+            ),
+            ("HUAWEI FreeClip", Brand::Huawei, Support::NotPorted),
+            ("HONOR Earbuds X9", Brand::Honor, Support::NotPorted),
+        ] {
+            let kind = Kind::Huawei(model_by_name(name).unwrap());
+            assert_eq!(
+                recognise_listed(kind, None),
+                Some(Recognition::Model {
+                    name,
+                    brand,
                     support
                 })
             );

@@ -18,7 +18,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, `huawei`, `honor`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -165,6 +165,18 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `equalizer` | `standard`, `vocal`, `bass`, `treble`, `audiobook`, `master-hi-fi`, or `{"unknown": n}` |
 | `game_mode`, `wear_detection` | On or off |
 | `wear` | `left` and `right`: `worn`, `in-case`, `out` |
+
+### Huawei and Honor
+
+A reading the model lacks is `unsupported` with the reason.
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `noise-cancelling`, `awareness`, `off` |
+| `noise_cancelling_level` | `dynamic`, `cozy`, `general`, `ultra` (`unsupported` while noise cancelling is not on) |
+| `in_ear_left`, `in_ear_right` | Whether the earbud is worn, true or false. The earbuds say it only when it changes: an error with `not-reported` until then |
+| `wear_detection`, `low_latency` | On or off |
+| `equalizer` | `default`, `bass`, `treble`, `voice`, `sport`, `movie`, `game`, `podcast`, `adaptive` |
 
 ### Nothing and CMF
 

@@ -113,8 +113,21 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                     .as_ref()
                     .is_some_and(|e| waiting(&e.noise_control))
                 && vivo_settled(s)
+                && huawei_settled(s)
         }
     }
+}
+
+/// Whether every Huawei or Honor setting has this link's answer. Which earbud is worn is only ever
+/// pushed, never asked for, so it is not waited for.
+fn huawei_settled(s: &DeviceSnapshot) -> bool {
+    !s.huawei.as_ref().is_some_and(|h| {
+        waiting(&h.noise_control)
+            || waiting(&h.cancelling_level)
+            || waiting(&h.wear_detection)
+            || waiting(&h.low_latency)
+            || waiting(&h.eq_preset)
+    })
 }
 
 /// Whether a connected Fast Pair device has said what it will say: the battery parts it has
@@ -402,6 +415,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             .as_ref()
             .is_some_and(|e| pending(&e.noise_control))
         || vivo_pending(s)
+        || huawei_pending(s)
         || xiaomi_pending(s)
         || pixel_pending(s)
         || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control))
@@ -431,6 +445,17 @@ fn vivo_pending(s: &DeviceSnapshot) -> bool {
             || pending(&v.equalizer)
             || pending(&v.game_mode)
             || pending(&v.wear_detection)
+    })
+}
+
+/// Whether a write to a Huawei or Honor setting waits for the device.
+fn huawei_pending(s: &DeviceSnapshot) -> bool {
+    s.huawei.as_ref().is_some_and(|h| {
+        pending(&h.noise_control)
+            || pending(&h.cancelling_level)
+            || pending(&h.wear_detection)
+            || pending(&h.low_latency)
+            || pending(&h.eq_preset)
     })
 }
 

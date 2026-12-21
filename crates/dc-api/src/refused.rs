@@ -19,6 +19,7 @@ use crate::cambridge::CambridgeReadings;
 use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
+use crate::huawei::HuaweiReadings;
 use crate::nothing::NothingReadings;
 use crate::oppo::OppoReadings;
 use crate::pixel_snapshot::PixelReadings;
@@ -72,6 +73,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         airpods,
         edifier,
         vivo,
+        huawei,
         settings: _,
     } = s;
     parts(battery, reason);
@@ -125,6 +127,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = vivo {
         vivo_readings(r, reason);
+    }
+    if let Some(r) = huawei {
+        huawei_readings(r, reason);
     }
 }
 
@@ -475,4 +480,21 @@ fn vivo_readings(r: &mut VivoReadings, reason: &str) {
     one(game_mode, reason);
     one(wear_detection, reason);
     one(places, reason);
+}
+
+fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
+    let HuaweiReadings {
+        noise_control,
+        cancelling_level,
+        in_ear,
+        wear_detection,
+        low_latency,
+        eq_preset,
+    } = r;
+    one(noise_control, reason);
+    one(cancelling_level, reason);
+    parts(in_ear, reason);
+    one(wear_detection, reason);
+    one(low_latency, reason);
+    one(eq_preset, reason);
 }

@@ -381,7 +381,8 @@ fn own(setting: Setting, model: Option<&'static str>) -> Result<XiaomiSetting, A
         | Setting::Sennheiser(_)
         | Setting::Airpods(_)
         | Setting::Edifier(_)
-        | Setting::Vivo(_) => "settings of another brand",
+        | Setting::Vivo(_)
+        | Setting::Huawei(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {
         feature,

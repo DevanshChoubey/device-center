@@ -141,6 +141,8 @@ impl Target {
                 }
                 // vivo's and iQOO's headbands are the two models called "Headphones".
                 Brand::Vivo | Brand::Iqoo if h.model.ends_with("Headphones") => ArtKind::Headphones,
+                // The FreeBuds Studio are Huawei's only headband here.
+                Brand::Huawei if h.model.contains("Studio") => ArtKind::Headphones,
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -156,7 +158,9 @@ impl Target {
                 | Brand::Oppo
                 | Brand::Dizo
                 | Brand::Vivo
-                | Brand::Iqoo => ArtKind::Earbuds,
+                | Brand::Iqoo
+                | Brand::Huawei
+                | Brand::Honor => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -188,7 +192,9 @@ impl Target {
                 | Brand::Oppo
                 | Brand::Dizo
                 | Brand::Vivo
-                | Brand::Iqoo => ToneKind::Neutral,
+                | Brand::Iqoo
+                | Brand::Huawei
+                | Brand::Honor => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }
@@ -236,7 +242,9 @@ pub fn support_here(brand: Brand, model: &str, support: Support) -> Support {
         | Brand::Sennheiser
         | Brand::Vivo
         | Brand::Iqoo
-        | Brand::Xiaomi => true,
+        | Brand::Xiaomi
+        | Brand::Huawei
+        | Brand::Honor => true,
         Brand::OnePlus | Brand::Oppo | Brand::Realme | Brand::Dizo => {
             crate::view::oppo::draws(brand, model)
         }

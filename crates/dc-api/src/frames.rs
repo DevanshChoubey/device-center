@@ -34,6 +34,8 @@ use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
+use dc_protocol::huawei::models::{HuaweiModel, match_huawei};
+use dc_protocol::huawei::scrub::HuaweiScrubber;
 use dc_protocol::model::{
     BOSE_UUID, DeviceFacts, GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID,
     SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
@@ -283,6 +285,8 @@ pub(crate) struct Tap {
     cambridge: Arc<Mutex<HashSet<BtAddr>>>,
     /// The same for every paired device that is tried as a Soundcore model by its name, on the SPP UUID.
     soundcore: Arc<Mutex<HashMap<BtAddr, &'static SoundcoreModel>>>,
+    /// The same for every paired Huawei and Honor device, which also connect on the SPP UUID.
+    huawei: Arc<Mutex<HashSet<BtAddr>>>,
 }
 
 impl Tap {
@@ -297,6 +301,7 @@ impl Tap {
             bose: Arc::new(Mutex::new(HashSet::new())),
             cambridge: Arc::new(Mutex::new(HashSet::new())),
             soundcore: Arc::new(Mutex::new(HashMap::new())),
+            huawei: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -362,6 +367,15 @@ pub(crate) fn maybe_soundcore_of(device: &PairedDevice) -> Option<&'static Sound
     })
 }
 
+/// The Huawei or Honor model a paired device matches; the manager and the tap both ask here.
+pub(crate) fn huawei_of(device: &PairedDevice) -> Option<&'static HuaweiModel> {
+    match_huawei(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 /// The Galaxy model a paired device matches, if any. The one place the facts of a device are
 /// turned into the "is this a Galaxy device" decision: the device manager (which opens the
 /// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
@@ -392,6 +406,7 @@ impl Transport for Tap {
         let bose = Arc::clone(&self.bose);
         let cambridge = Arc::clone(&self.cambridge);
         let soundcore = Arc::clone(&self.soundcore);
+        let huawei = Arc::clone(&self.huawei);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -435,6 +450,11 @@ impl Transport for Tap {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .extend(named);
+            let huaweis = devices.iter().filter(|d| huawei_of(d).is_some());
+            huawei
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(huaweis.map(|d| d.addr));
             Ok(devices)
         })
     }
@@ -474,6 +494,11 @@ impl Transport for Tap {
                     .unwrap_or_else(PoisonError::into_inner)
                     .get(&addr)
                     .copied();
+                let is_huawei = self
+                    .huawei
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&addr);
                 let service = match profile {
                     LinkProfile::Rfcomm { service } => service,
                     // Only AirPods and Beats are reached over L2CAP.
@@ -518,6 +543,9 @@ impl Transport for Tap {
                             Some(model) => SoundcoreScrubber::for_model(rules, model),
                             None => SoundcoreScrubber::new(rules),
                         })
+                    }
+                    None if is_huawei && service == SPP_UUID => {
+                        TapScrubber::Huawei(HuaweiScrubber::new())
                     }
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
@@ -596,6 +624,8 @@ enum TapScrubber {
     Edifier(EdifierScrubber),
     /// vivo and iQOO frames.
     Vivo(VivoScrubber),
+    /// Huawei and Honor frames.
+    Huawei(HuaweiScrubber),
 }
 
 impl TapScrubber {
@@ -615,6 +645,7 @@ impl TapScrubber {
             TapScrubber::Airpods(s) => s.push(bytes),
             TapScrubber::Edifier(s) => s.push(bytes),
             TapScrubber::Vivo(s) => s.push(bytes),
+            TapScrubber::Huawei(s) => s.push(bytes),
         }
     }
 
@@ -634,6 +665,7 @@ impl TapScrubber {
             TapScrubber::Airpods(s) => s.finish(),
             TapScrubber::Edifier(s) => s.finish(),
             TapScrubber::Vivo(s) => s.finish(),
+            TapScrubber::Huawei(s) => s.finish(),
         }
     }
 }
