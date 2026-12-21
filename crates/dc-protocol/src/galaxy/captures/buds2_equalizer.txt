@@ -1,0 +1,24 @@
+# provenance: observed (by another project, on its author's earbuds)
+# source: matthewbpt/headphone-bridge, crates/fixtures/galaxy-buds2/real-equalizer.frames,
+#   commit e0af0c874141ed715eb6491fb80c1ed91ccb2659, read 2026-12-21. Copyright (c) 2026 Matthew
+#   Tompsett, MIT or Apache-2.0.
+# model: Galaxy Buds2 (SM-R177)
+# firmware: extended status revision 11
+# os: Linux (frame log of that app)
+# date: 2026-10-18
+# note: only the equalizer writes (0x86, out) and the acknowledgements that name them (0x42 86, in),
+#   bytes unchanged, times in ms from the first write. Left out: the connect, the app's manager
+#   info (0x88) after each write, which the earbuds answered with a bare 0x88 00, and log frames.
+# note: in order: bass boost, soft, dynamic, clear, treble boost, off
+0 out fd 04 00 86 01 1f a1 dd
+527 in fd 05 54 42 86 01 d2 d2 dd
+2410 out fd 04 00 86 02 7c 91 dd
+2470 in fd 05 14 42 86 02 b1 e2 dd
+4854 out fd 04 00 86 03 5d 81 dd
+4876 in fd 05 d4 42 86 03 90 f2 dd
+7224 out fd 04 00 86 04 ba f1 dd
+7269 in fd 05 94 42 86 04 77 82 dd
+9493 out fd 04 00 86 05 9b e1 dd
+9524 in fd 05 54 42 86 05 56 92 dd
+14018 out fd 04 00 86 00 3e b1 dd
+14083 in fd 05 d4 42 86 00 f3 c2 dd

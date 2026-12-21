@@ -102,8 +102,8 @@ pub const SENT_IDS: [SentId; 17] = [
     gbc(0x98, "SET_NOISE_REDUCTION", "SET_NOISE_REDUCTION", 152),
 ];
 
-/// One message id we send that BudsLink does not have: two other sources that agree on the value,
-/// and why it is safe to send.
+/// One message id we send that BudsLink does not have, or has under another value: two other
+/// sources that agree on the value, and why it is safe to send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OtherSentId {
     /// The id.
@@ -120,6 +120,10 @@ pub struct OtherSentId {
 
 /// Message ids we send that BudsLink does not have. Each needs two sources besides BudsLink that
 /// agree on the value, one of them `GalaxyBudsClient` or a capture (`docs/galaxy-id-audit.md`).
+///
+/// The equalizer is here because BudsLink's id for it, 0x56, is the RF test command: BudsLink is not
+/// a source for 0x86. The id alone lets no model through: `messages/send_gate.rs` `equalizer` lists
+/// the models the write is shown to work on.
 // derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs:68`
 // (`DEBUG_GET_ALL_DATA = 38`) and `Interface/ViewModels/Pages/HomePageViewModel.cs:31-46` (sent
 // on every connect, every 12 s and after each status update), commit
@@ -127,22 +131,40 @@ pub struct OtherSentId {
 // `Sources/Bluetooth/MessageId.swift:7` (`debugGetAllData = 38`) and `BluetoothManager.swift:875`
 // (sent for the About screen), commit c2b4ebb50638daa320a05261831a57be6744d37e; both read
 // 2026-12-09.
-pub const OTHER_SENT_IDS: [OtherSentId; 1] = [OtherSentId {
-    id: 0x26,
-    name: "DEBUG_GET_ALL_DATA",
-    second: Source::GalaxyBudsClient {
+// derived-doc (0x86): GalaxyBudsClient `SppMessageEnums.cs:164` (`EQUALIZER = 134`) and
+// `Encoder/SetEqualizerEncoder.cs:17-36`, commit 9896f5eac3bee0a45e4e29f1fceb265dce0935f7, read
+// 2026-12-21. observed (0x86): the two files in `galaxy/captures`, real Galaxy Buds2 and Buds4 Pro.
+pub const OTHER_SENT_IDS: [OtherSentId; 2] = [
+    OtherSentId {
+        id: 0x26,
         name: "DEBUG_GET_ALL_DATA",
-        value: 38,
-    },
-    third: Source::Command {
-        name: "debugGetAllData = 38",
-        id: 38,
-        url: "https://github.com/vedatkilic/galaxy-buds-mac/blob/c2b4ebb50638daa320a05261831a57be6744d37e/Sources/Bluetooth/MessageId.swift#L7",
-        date: "2026-12-09",
-    },
-    why: "a read with an empty payload: both clients send it as an ordinary request on connect; \
+        second: Source::GalaxyBudsClient {
+            name: "DEBUG_GET_ALL_DATA",
+            value: 38,
+        },
+        third: Source::Command {
+            name: "debugGetAllData = 38",
+            id: 38,
+            url: "https://github.com/vedatkilic/galaxy-buds-mac/blob/c2b4ebb50638daa320a05261831a57be6744d37e/Sources/Bluetooth/MessageId.swift#L7",
+            date: "2026-12-09",
+        },
+        why: "a read with an empty payload: both clients send it as an ordinary request on connect; \
           the reply carries the firmware version (and the earbuds' addresses, which we drop)",
-}];
+    },
+    OtherSentId {
+        id: 0x86,
+        name: "EQUALIZER",
+        second: Source::GalaxyBudsClient {
+            name: "EQUALIZER",
+            value: 134,
+        },
+        third: Source::Observed {
+            capture: "crates/dc-protocol/src/galaxy/captures/buds2_equalizer.txt",
+        },
+        why: "a preset number, 0 to 5: real Galaxy Buds2 and Buds4 Pro answered each one with an \
+          acknowledgement that names it, and it is undone by sending another",
+    },
+];
 
 /// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
 /// find-my-earbuds and similar. Values and names are copied exactly.
