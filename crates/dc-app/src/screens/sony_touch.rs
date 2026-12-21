@@ -207,6 +207,17 @@ pub(crate) fn pick<V>(
             enabled,
         })
         .collect();
+    pick_specs(ui, &specs, names, tone, pal)
+}
+
+/// [`pick`] of chips that are ready to draw. Shared with the page kit.
+pub(crate) fn pick_specs(
+    ui: &mut Ui,
+    specs: &[ChipSpec<'_>],
+    names: &[String],
+    tone: Color32,
+    pal: &Palette,
+) -> Option<usize> {
     let (side, bottom) = PICK_PAD;
     let width = ui.available_width();
     let top_left = ui.cursor().min + vec2(side, 0.0);
@@ -218,7 +229,7 @@ pub(crate) fn pick<V>(
             ))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    let clicked = chips_left(&mut inner, &specs, tone, pal);
+    let clicked = chips_left(&mut inner, specs, tone, pal);
     // `chips_left` ids its chips from the id the next widget of this `ui` would take (after its
     // own allocation), so that id still names them here.
     let base = inner.auto_id_with("chips");

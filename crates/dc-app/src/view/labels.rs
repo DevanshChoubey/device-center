@@ -277,7 +277,7 @@ pub fn mode_block(snapshot: &DeviceSnapshot, now: &Now, refusal: Option<&ApiErro
 
 /// The line for a mode that cannot be changed, by the state of the link
 /// (design/mock/index.html:867).
-fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
+pub(super) fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
     let own = match mode {
         Freshness::Live { received_at } => *received_at,
         Freshness::Snapshot { read_at } => *read_at,

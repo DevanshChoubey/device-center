@@ -125,6 +125,13 @@ pub fn show(
             let forget = forget(ui, core, device, svgs, pal);
             return open.or(write).or(go).or(forget);
         }
+        // A brand whose settings the page kit draws (`view::brands`).
+        if crate::view::brands::has_page(device) {
+            let write = super::kit::show(ui, core, device, svgs, pal);
+            let go = more(ui, core, device, &now, svgs, pal);
+            let forget = forget(ui, core, device, svgs, pal);
+            return open.or(write).or(go).or(forget);
+        }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
@@ -418,7 +425,7 @@ fn more(
 ) -> Option<Intent> {
     let rows = if crate::view::sony_touch::has_page(device) {
         touch_more_rows(device, now)
-    } else if crate::view::oppo::has_page(device) {
+    } else if crate::view::oppo::has_page(device) || crate::view::brands::has_page(device) {
         about_more_rows(device)
     } else {
         more_rows(device)
