@@ -685,7 +685,6 @@ fn find_starts_and_stops_with_an_empty_payload() {
     ];
     for id in [
         GalaxyModelId::Buds,
-        GalaxyModelId::BudsPlus,
         GalaxyModelId::BudsLive,
         GalaxyModelId::BudsPro,
         GalaxyModelId::Buds2,
@@ -735,6 +734,21 @@ fn find_is_not_started_where_only_the_worn_start_is_known() {
         );
         assert_eq!(Request::Find(false).frame(m).unwrap().id, 0xA1);
     }
+}
+
+// provenance: derived-doc, Gadgetbridge a0948ee DeviceType.java:505-509 has no Buds+, and no other
+// source of its 0xA0 is shown to be independent of GalaxyBudsClient (docs/galaxy-id-audit.md).
+#[test]
+fn find_is_not_started_on_the_buds_plus() {
+    let plus = model(GalaxyModelId::BudsPlus);
+    assert_eq!(
+        Request::Find(true).frame(plus),
+        Err(MessageError::Unproven {
+            what: "find my earbuds",
+            reason: FIND_NOT_INDEPENDENT,
+        })
+    );
+    assert_eq!(Request::Find(false).frame(plus).unwrap().id, 0xA1);
 }
 
 // provenance: derived-doc, GalaxyBudsClient 9896f5e SppMessageReceiver.cs:79-80 (an incoming 161

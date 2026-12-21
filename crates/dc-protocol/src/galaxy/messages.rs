@@ -25,7 +25,7 @@ mod find;
 mod layouts;
 mod values;
 
-pub use find::FIND_ONLY_WHILE_WORN;
+pub use find::{FIND_NOT_INDEPENDENT, FIND_ONLY_WHILE_WORN};
 pub use values::{
     AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle,
     TouchAndHold, Wear, WearState,
@@ -551,7 +551,8 @@ impl Request {
     /// (`send_gate.rs` lists each case);
     /// [`MessageError::Disabled`] for the equalizer, which is never encoded;
     /// [`MessageError::Unproven`] for a start of find my earbuds on a model the sources only show
-    /// the start for that also rings worn earbuds.
+    /// the start for that also rings worn earbuds, and on the Buds+, whose sources may not be
+    /// independent.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
         let disputes = send_gate::disputes(model.id);

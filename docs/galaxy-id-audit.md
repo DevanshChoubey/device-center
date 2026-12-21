@@ -43,7 +43,7 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `OUTSIDE_DOUBLE_TAP` | 0x95 | `OUTSIDE_DOUBLE_TAP` / 0x95 | `OUTSIDE_DOUBLE_TAP` / 149 | send | yes |
 | `SET_NOISE_REDUCTION` | 0x98 | `SET_NOISE_REDUCTION` / 0x98 | `SET_NOISE_REDUCTION` / 152 (PairFree's `set_noise_reduction`, see "0x80 and 0x98") | send (Buds Live only) | yes (id and name) |
 | `NOISE_REDUCTION` | 0x9B | `NOISE_REDUCTION_MODE_UPDATE` / 0x9B | `NOISE_REDUCTION_MODE_UPDATE` / 155 | parse | yes |
-| `FIND_START` | 0xA0 | `FIND_MY_EARBUDS_START` / 0xA0 | `FIND_MY_EARBUDS_START` / 160 | send (six models, after a confirmation) | yes; see "Find my earbuds" |
+| `FIND_START` | 0xA0 | `FIND_MY_EARBUDS_START` / 0xA0 | `FIND_MY_EARBUDS_START` / 160 | send (five models, after a confirmation) | yes; see "Find my earbuds" |
 | `FIND_STOP` | 0xA1 | `FIND_MY_EARBUDS_STOP` / 0xA1 | `FIND_MY_EARBUDS_STOP` / 161 | send, parse | yes; see "Find my earbuds" |
 | `ALL_DATA` | 0x26 | (none) | `DEBUG_GET_ALL_DATA` / 38; Budsy `debugGetAllData = 38` | send (empty request, Buds+ to Buds Core only), parse (firmware version only), mask | yes (two non-BudsLink sources); see Notes |
 | `DEBUG_SERIAL` (scrub) | 0x29 | `DEBUG_SERIAL` / 0x29 | `DEBUG_SERIAL_NUMBER` / 41 | mask (never requested) | yes |
@@ -198,14 +198,14 @@ of someone who wears the earbuds. No request frames it and `frame::encode` refus
 the independent pair for five models. BudsLink says one of its Galaxy values is "from GBC"
 (`GalaxyBudsPro.js:14`), so it may not be independent of GalaxyBudsClient; whether Budsy is, is not
 known. PairFree (0ebba78, `data/samsung/messages.json:61-65`) has the same ids but takes them from
-GalaxyBudsClient and is not counted. The Buds+ therefore rests on GalaxyBudsClient, BudsLink and Budsy,
-none of them shown to be independent; it is the weakest of the six.
+GalaxyBudsClient and is not counted. For the Buds+ only GalaxyBudsClient, BudsLink and Budsy show 0xA0,
+none of them shown to be independent of the others, so rule H2 is not met and its start is refused.
 
 | Model | Start | Why |
 | :--- | :--- | :--- |
 | Buds, Buds Live, Buds Pro | 0xA0 | GalaxyBudsClient, BudsLink, Gadgetbridge |
-| Buds+ | 0xA0 | GalaxyBudsClient, BudsLink, Budsy (see above) |
-| Buds2, Buds2 Pro | 0xA0 | Gadgetbridge, Budsy; GalaxyBudsClient below revision 9 (Buds2, `Buds2DeviceSpec.cs:31`) and 4 (Buds2 Pro, `Buds2ProDeviceSpec.cs:37`). On newer firmware GalaxyBudsClient and BudsLink send 0xA6, and Budsy says newer models ignore 0xA0 while worn, which is what we want |
+| Buds+ | refused | GalaxyBudsClient, BudsLink and Budsy send 0xA0 (see "Independence"). Missing: a source shown to be independent of them, or a capture |
+| Buds2, Buds2 Pro | 0xA0 | Gadgetbridge, Budsy; GalaxyBudsClient below revision 9 (Buds2, `Buds2DeviceSpec.cs:31`) and 4 (Buds2 Pro, `Buds2ProDeviceSpec.cs:37`). On newer firmware GalaxyBudsClient and BudsLink send 0xA6, and Budsy says newer models ignore 0xA0 while worn. **Newer firmware may therefore ignore our start altogether**; `dcx` says the start is not confirmed and that it cannot show whether they beep |
 | Buds FE, Core, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro | refused | The start GalaxyBudsClient and BudsLink agree on is 0xA6; only Budsy sends 0xA0. Missing: a second independent source, or a capture, of 0xA0 on one of them |
 
 A stop (0xA1) is sent to every model: all sources agree on it and it can only make them quiet.

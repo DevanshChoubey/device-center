@@ -22,6 +22,13 @@ use crate::galaxy::models::GalaxyModelId;
 pub const FIND_ONLY_WHILE_WORN: &str = "the start command two sources agree on for this model also \
      rings earbuds that are in your ears, so ringing these earbuds is not supported";
 
+/// Why a start is refused on the Buds+: `GalaxyBudsClient`, `BudsLink` and Budsy send 0xA0 to it, but
+/// none of them is shown to be independent of the others, and Gadgetbridge does not list the model
+/// (rule H2).
+pub const FIND_NOT_INDEPENDENT: &str = "the sources for this model's start command may all come \
+     from one another, so ringing these earbuds is not supported until a second independent source \
+     or a real Buds+ confirms it";
+
 /// The id that starts or stops the beeping on `model`.
 ///
 /// Every model is named, so a new one does not compile until it is looked at here.
@@ -31,11 +38,14 @@ pub(super) fn id(model: GalaxyModelId, start: bool) -> Result<u8, MessageError> 
     }
     match model {
         GalaxyModelId::Buds
-        | GalaxyModelId::BudsPlus
         | GalaxyModelId::BudsLive
         | GalaxyModelId::BudsPro
         | GalaxyModelId::Buds2
         | GalaxyModelId::Buds2Pro => Ok(id::FIND_START),
+        GalaxyModelId::BudsPlus => Err(MessageError::Unproven {
+            what: "find my earbuds",
+            reason: FIND_NOT_INDEPENDENT,
+        }),
         GalaxyModelId::BudsFe
         | GalaxyModelId::BudsCore
         | GalaxyModelId::Buds3
