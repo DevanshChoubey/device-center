@@ -45,6 +45,9 @@ mod id {
     pub(super) const AMBIENT_CUSTOM: u8 = 0x82;
     pub(super) const ANC_LEVEL: u8 = 0x83;
     pub(super) const AMBIENT_LEVEL: u8 = 0x84;
+    /// Low latency (`ADJUST_SOUND_SYNC = 133`, `GalaxyBudsClient`). On the 2019 Buds the same id is
+    /// the ambient voice focus, so it is never sent to that model.
+    pub(super) const LOW_LATENCY: u8 = 0x85;
     pub(super) const MANAGER_INFO: u8 = 0x88;
     pub(super) const SIDETONE: u8 = 0x8B;
     pub(super) const STEREO_BALANCE: u8 = 0x8F;
@@ -217,6 +220,8 @@ pub struct ExtendedStatus {
     pub ambient_custom: Field<AmbientCustom>,
     /// Sidetone, byte 36, revision 9 and later.
     pub sidetone: Field<bool>,
+    /// Low latency, byte 8 (10 on the Buds+). Not on the 2019 Buds.
+    pub low_latency: Field<bool>,
     /// Which parts are charging. Not on the Pro (no byte).
     pub charging: Field<Charging>,
 }
@@ -462,6 +467,9 @@ pub enum Request {
     SetOutsideDoubleTap(bool),
     /// Custom ambient sound (0x82).
     SetAmbientCustom(AmbientCustom),
+    /// Low latency on or off (0x85): the switch the earbuds keep. The phone's "a game is running"
+    /// message (0x87) is not sent, see `docs/galaxy-id-audit.md`.
+    SetLowLatency(bool),
 }
 
 /// The touch-and-hold frame: both earbuds' option codes, each through the model's table.
@@ -498,6 +506,17 @@ fn custom_ambient_payload(
             within("custom ambient tone", custom.tone, TONE_MAX)?,
         ],
     ))
+}
+
+/// The low latency frame: one byte, 1 on and 0 off.
+fn low_latency_payload(
+    model: &GalaxyModel,
+    disputes: send_gate::Disputes,
+    on: bool,
+) -> Result<(u8, Vec<u8>), MessageError> {
+    disputes.low_latency()?;
+    needs(model.caps.low_latency, "low latency")?;
+    Ok((id::LOW_LATENCY, vec![u8::from(on)]))
 }
 
 fn needs(has: bool, what: &'static str) -> Result<(), MessageError> {
@@ -601,6 +620,7 @@ impl Request {
                 (id::OUTSIDE_DOUBLE_TAP, vec![u8::from(*on)])
             }
             Request::SetAmbientCustom(custom) => custom_ambient_payload(model, disputes, *custom)?,
+            Request::SetLowLatency(on) => low_latency_payload(model, disputes, *on)?,
         };
         check_sent(id)?;
         Ok(Frame { id, payload })
@@ -633,7 +653,8 @@ impl Request {
             | Request::SetSidetone(_)
             | Request::SetOneEarbud(_)
             | Request::SetOutsideDoubleTap(_)
-            | Request::SetAmbientCustom(_) => self.frame(model).is_ok_and(|sent| {
+            | Request::SetAmbientCustom(_)
+            | Request::SetLowLatency(_) => self.frame(model).is_ok_and(|sent| {
                 sent.id == id
                     && sent.id != id::SET_AMBIENT_MODE
                     && !sent.payload.is_empty()

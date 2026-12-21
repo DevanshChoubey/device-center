@@ -157,6 +157,7 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
         one_earbud,
         outside_double_tap,
         ambient_custom,
+        low_latency,
     } = r;
     parts(wear, reason);
     one(noise_control, reason);
@@ -173,6 +174,7 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
     one(one_earbud, reason);
     one(outside_double_tap, reason);
     one(ambient_custom, reason);
+    one(low_latency, reason);
 }
 
 fn pixel_readings(r: &mut PixelReadings, reason: &str) {

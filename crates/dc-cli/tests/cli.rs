@@ -1151,6 +1151,8 @@ fn galaxy_status_shows_every_reading_with_freshness() {
         ("Noise control with one earbud", "Off"),
         ("Double tap volume", "On"),
         ("Ambient customization", "On, left 3, right 2, tone 2"),
+        // derived-doc: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:340 (byte 8), 9896f5e; it is 00
+        ("Low latency", "Off"),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(

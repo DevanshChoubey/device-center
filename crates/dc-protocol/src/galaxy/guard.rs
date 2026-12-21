@@ -102,8 +102,8 @@ pub const SENT_IDS: [SentId; 17] = [
     gbc(0x98, "SET_NOISE_REDUCTION", "SET_NOISE_REDUCTION", 152),
 ];
 
-/// One message id we send that BudsLink does not have: two other sources that agree on the value,
-/// and why it is safe to send.
+/// One message id we send that BudsLink does not have for this use: two other sources that agree
+/// on the value, and why it is safe to send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OtherSentId {
     /// The id.
@@ -118,8 +118,9 @@ pub struct OtherSentId {
     pub why: &'static str,
 }
 
-/// Message ids we send that BudsLink does not have. Each needs two sources besides BudsLink that
-/// agree on the value, one of them `GalaxyBudsClient` or a capture (`docs/galaxy-id-audit.md`).
+/// Message ids we send that BudsLink does not have for this use. Each needs two sources besides
+/// BudsLink that agree on the value, one of them `GalaxyBudsClient` or a capture
+/// (`docs/galaxy-id-audit.md`).
 // derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs:68`
 // (`DEBUG_GET_ALL_DATA = 38`) and `Interface/ViewModels/Pages/HomePageViewModel.cs:31-46` (sent
 // on every connect, every 12 s and after each status update), commit
@@ -127,22 +128,48 @@ pub struct OtherSentId {
 // `Sources/Bluetooth/MessageId.swift:7` (`debugGetAllData = 38`) and `BluetoothManager.swift:875`
 // (sent for the About screen), commit c2b4ebb50638daa320a05261831a57be6744d37e; both read
 // 2026-12-09.
-pub const OTHER_SENT_IDS: [OtherSentId; 1] = [OtherSentId {
-    id: 0x26,
-    name: "DEBUG_GET_ALL_DATA",
-    second: Source::GalaxyBudsClient {
+//
+// 0x85, low latency (read 2026-12-21). BudsLink knows the id only as the 2019 Buds' voice focus
+// (`LegacyMsgIds.AMBIENT_VOICE_FOCUS`, galaxyBudsConfig.js:117, a7fce99), so it is no source here.
+// Second: GalaxyBudsClient commit 9896f5e, `SppMessageEnums.cs:163` (`ADJUST_SOUND_SYNC = 133`),
+// written as one boolean byte in `AdvancedPageViewModel.cs:104-105`. Third: PairFree commit 0ebba78,
+// `docs/samsung/PROTOCOL.md:410-422`: Samsung's own app of each model "writes message 133 with 1 or
+// 0". PairFree's name and number in messages.json come from GalaxyBudsClient; that section does
+// not: it was read from the Samsung apps, which GalaxyBudsClient's lists do not match model for model.
+pub const OTHER_SENT_IDS: [OtherSentId; 2] = [
+    OtherSentId {
+        id: 0x26,
         name: "DEBUG_GET_ALL_DATA",
-        value: 38,
+        second: Source::GalaxyBudsClient {
+            name: "DEBUG_GET_ALL_DATA",
+            value: 38,
+        },
+        third: Source::Command {
+            name: "debugGetAllData = 38",
+            id: 38,
+            url: "https://github.com/vedatkilic/galaxy-buds-mac/blob/c2b4ebb50638daa320a05261831a57be6744d37e/Sources/Bluetooth/MessageId.swift#L7",
+            date: "2026-12-09",
+        },
+        why: "a read with an empty payload: both clients send it as an ordinary request on connect; \
+              the reply carries the firmware version (and the earbuds' addresses, which we drop)",
     },
-    third: Source::Command {
-        name: "debugGetAllData = 38",
-        id: 38,
-        url: "https://github.com/vedatkilic/galaxy-buds-mac/blob/c2b4ebb50638daa320a05261831a57be6744d37e/Sources/Bluetooth/MessageId.swift#L7",
-        date: "2026-12-09",
+    OtherSentId {
+        id: 0x85,
+        name: "ADJUST_SOUND_SYNC",
+        second: Source::GalaxyBudsClient {
+            name: "ADJUST_SOUND_SYNC",
+            value: 133,
+        },
+        third: Source::Command {
+            name: "Gaming mode: message 133 with 1 or 0 (Samsung's own apps)",
+            id: 133,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/docs/samsung/PROTOCOL.md#L410",
+            date: "2026-12-21",
+        },
+        why: "a reversible on/off setting, one byte, that the earbuds keep and report in their status; \
+              never sent to the 2019 Buds, where the id is the voice focus",
     },
-    why: "a read with an empty payload: both clients send it as an ordinary request on connect; \
-          the reply carries the firmware version (and the earbuds' addresses, which we drop)",
-}];
+];
 
 /// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
 /// find-my-earbuds and similar. Values and names are copied exactly.

@@ -589,3 +589,88 @@ async fn a_write_the_protocol_refuses_is_not_supported() {
     ));
     quiet(&h, 5_000).await;
 }
+
+fn low_latency(s: &DeviceSnapshot) -> Reading<WriteState<bool>> {
+    s.galaxy.as_ref().unwrap().low_latency.clone()
+}
+
+fn set_low_latency(on: bool) -> Setting {
+    Setting::Galaxy(GalaxySetting::LowLatency(on))
+}
+
+// Low latency: one byte with 0x85, confirmed by the extended status alone (no acknowledgement here).
+// derived-doc: GalaxyBudsClient SppMessageEnums.cs:163 and ExtendedStatusUpdateDecoder.cs:299 (Buds+,
+// byte 10), :340 (later, byte 8), 9896f5e; PairFree docs/samsung/PROTOCOL.md:412-414, 0ebba78. The
+// recordings hold 0 there, so the 1 is a change.
+#[tokio::test(start_paused = true)]
+async fn a_low_latency_write_is_confirmed_by_the_next_status() {
+    for (id, status, at) in [
+        (GalaxyModelId::BudsPlus, PLUS, 10),
+        (GalaxyModelId::BudsLive, LIVE, 8),
+        (GalaxyModelId::Buds2Pro, BUDS2_PRO, 8),
+    ] {
+        let model = model_of(id);
+        let mut reply = payload_of(status);
+        assert_eq!(reply[at], 0);
+        reply[at] = 1;
+        let tail = format!(
+            "1000 out {}\n1000 out {}\n1100 in {}\n",
+            wire(model, 0x85, &[1]),
+            wire(model, 0x61, &[]),
+            wire(model, 0x61, &reply),
+        );
+        let mut h = session(id, status, &tail).await;
+        h.init_done().await;
+        h.at(1_000).await;
+        assert_eq!(
+            low_latency(&h.state.borrow()),
+            confirmed(false, snapshot_at(40))
+        );
+        let answer = h.set(set_low_latency(true)).await;
+        assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+        assert_eq!(
+            low_latency(&h.state.borrow()),
+            confirmed(true, snapshot_at(1100))
+        );
+        quiet(&h, 8_000).await;
+    }
+}
+
+// Only one source has the switch for the Buds Pro and Buds FE (send_gate.rs `Disputes::low_latency`):
+// the value is read, the write is refused and nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn a_single_source_low_latency_write_is_refused_and_still_read() {
+    for (id, status) in [(GalaxyModelId::BudsPro, PRO), (GalaxyModelId::BudsFe, FE)] {
+        let mut h = session(id, status, "").await;
+        h.init_done().await;
+        assert_eq!(
+            low_latency(&h.state.borrow()),
+            confirmed(false, snapshot_at(40))
+        );
+        let answer = h.set(set_low_latency(true)).await;
+        assert_eq!(
+            answer.await.unwrap(),
+            Err(ApiError::NotSupported {
+                reason: "this model's form of this setting is not ported yet"
+            })
+        );
+        quiet(&h, 5_000).await;
+    }
+}
+
+// 0x85 is the voice focus on the first Buds: no reading, no write, nothing sent.
+#[tokio::test(start_paused = true)]
+async fn the_first_buds_have_no_low_latency() {
+    let mut h = session(GalaxyModelId::Buds, BUDS, "").await;
+    let s = h.until("the first status", has_left_battery).await;
+    assert!(matches!(low_latency(&s), Reading::Unsupported { .. }));
+    let answer = h.set(set_low_latency(true)).await;
+    assert!(matches!(
+        answer.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            model: "Galaxy Buds",
+            ..
+        })
+    ));
+    quiet(&h, 5_000).await;
+}

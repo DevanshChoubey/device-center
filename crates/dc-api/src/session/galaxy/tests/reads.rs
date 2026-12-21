@@ -45,6 +45,7 @@ fn freshnesses(s: &DeviceSnapshot) -> Vec<(&'static str, Option<Freshness>)> {
         ("one earbud", f(&g.one_earbud)),
         ("outside double tap", f(&g.outside_double_tap)),
         ("ambient custom", f(&g.ambient_custom)),
+        ("low latency", f(&g.low_latency)),
     ]);
     out
 }
@@ -169,6 +170,8 @@ async fn init_reads_every_pro_reading_as_snapshot() {
         )
     );
     assert_eq!(g.sidetone, confirmed(false, at));
+    // derived-doc: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:340 (byte 8), 9896f5e; it is 0x00.
+    assert_eq!(g.low_latency, confirmed(false, at));
     // our rule A2: every reading but the firmware (no 0x68 yet) is a snapshot at 40, and the
     // link shows connected from the start (rule D3)
     let s = h.state.borrow().clone();

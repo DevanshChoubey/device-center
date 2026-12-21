@@ -13,8 +13,12 @@
 //! says the model has the setting) and nothing reaches the earbuds. The disagreements are
 //! listed per flag.
 //!
-//! The Galaxy Buds Pro has no flag: its settings are unchanged (the brief for this check covers
-//! the other twelve models). The doubts about it that this check found are in the commit message.
+//! The Galaxy Buds Pro has one flag, low latency (0x85); its other settings are unchanged (the
+//! brief for this check covers the other twelve models). The doubts about it that this check found
+//! are in the commit message.
+//!
+//! Low latency is not a BudsLink feature. Its two sources are GalaxyBudsClient's feature lists and
+//! PairFree's reading of Samsung's own apps, see [`Disputes::low_latency`].
 //!
 //! [`disputes`] matches every [`GalaxyModelId`] without a wildcard arm, so a new model does not
 //! compile until it is looked at here.
@@ -55,16 +59,23 @@ pub(super) struct Disputes {
     ambient_mode: bool,
     /// The adaptive mode of the mode byte (0x78).
     adaptive_mode: bool,
+    /// Low latency (0x85), see [`Disputes::low_latency`].
+    low_latency: bool,
 }
 
 /// The disagreements for one model.
 pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
     let none = Disputes::default();
     match id {
-        // The Buds Pro: unchanged, out of scope here. The Buds and Buds+: ambient level 4
-        // (BudsLink GalaxyBuds.js:13, PairFree devices.json:24) and 2 on the Buds+
-        // (GalaxyBudsPlus.js:15, devices.json:65) agree.
-        GalaxyModelId::BudsPro | GalaxyModelId::Buds | GalaxyModelId::BudsPlus => none,
+        // The Buds and Buds+: ambient level 4 (BudsLink GalaxyBuds.js:13, PairFree
+        // devices.json:24) and 2 on the Buds+ (GalaxyBudsPlus.js:15, devices.json:65) agree.
+        GalaxyModelId::Buds | GalaxyModelId::BudsPlus => none,
+        GalaxyModelId::BudsPro => Disputes {
+            // Samsung's app (`atticmgr`) has the switch, PairFree PROTOCOL.md:421-422;
+            // GalaxyBudsClient's BudsProDeviceSpec.cs does not list `AdjustSoundSync`.
+            low_latency: true,
+            ..none
+        },
         // BudsLink has no ambient volume; GalaxyBudsClient lists the feature (highest step 0).
         GalaxyModelId::BudsLive => Disputes {
             ambient_level: true,
@@ -91,6 +102,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             anc_level: true,
             // BudsLink: no double tap volume; GalaxyBudsClient: feature.
             double_tap: true,
+            // Samsung's app (`pearlmgr`) has the switch, PairFree PROTOCOL.md:412-414;
+            // GalaxyBudsClient's BudsFeDeviceSpec.cs does not list `AdjustSoundSync`.
+            low_latency: true,
             ..none
         },
         GalaxyModelId::Buds3 => Disputes {
@@ -141,6 +155,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // BudsLink: no level adjustment; GalaxyBudsClient: feature.
             anc_level: true,
             cycle_order: true,
+            // Samsung's app (`pianomgr`) has the switch, PairFree PROTOCOL.md:421-422;
+            // GalaxyBudsClient's BudsCoreDeviceSpec.cs does not list `AdjustSoundSync`.
+            low_latency: true,
             ..none
         },
         GalaxyModelId::Buds4 => Disputes {
@@ -154,6 +171,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // PairFree PROTOCOL.md:302-303: the Buds4 family writes the cycle as two bytes in the
             // newer bits; BudsLink encodes the legacy form for the Buds4.
             cycle_layout: true,
+            // GalaxyBudsClient lists `AdjustSoundSync` (Buds4DeviceSpec.cs); PairFree read
+            // Samsung's plugin for this family and names no such switch or write.
+            low_latency: true,
             ..none
         },
         GalaxyModelId::Buds4Pro => Disputes {
@@ -164,6 +184,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // PairFree PROTOCOL.md:304-306: six bytes and no tone; BudsLink four with a tone.
             custom_ambient: true,
             touch: true,
+            // GalaxyBudsClient lists `AdjustSoundSync` (Buds4ProDeviceSpec.cs); PairFree read
+            // Samsung's plugin for this family and names no such switch or write.
+            low_latency: true,
             ..none
         },
     }
@@ -233,6 +256,16 @@ impl Disputes {
         refuse(
             self.custom_ambient,
             "custom ambient sound of this model: the sources disagree",
+        )
+    }
+
+    /// Low latency (0x85): written only where GalaxyBudsClient's feature list has
+    /// `AdjustSoundSync` and PairFree found the switch, and its one-byte write, in Samsung's own app
+    /// for the model (`docs/galaxy-id-audit.md`, "0x85"). One of the two is missing here.
+    pub(super) fn low_latency(self) -> Result<(), MessageError> {
+        refuse(
+            self.low_latency,
+            "low latency of this model: only one source has it",
         )
     }
 

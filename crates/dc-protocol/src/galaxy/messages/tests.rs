@@ -654,7 +654,8 @@ fn no_ring_request_exists() {
         | Request::SetSidetone(_)
         | Request::SetOneEarbud(_)
         | Request::SetOutsideDoubleTap(_)
-        | Request::SetAmbientCustom(_) => true,
+        | Request::SetAmbientCustom(_)
+        | Request::SetLowLatency(_) => true,
     };
     for r in &samples {
         assert!(listed(r));
@@ -747,6 +748,7 @@ kinds!(
     OneEarbud,
     OutsideDoubleTap,
     AmbientCustom,
+    LowLatency,
 );
 
 fn kind_of(r: &Request) -> Kind {
@@ -768,6 +770,7 @@ fn kind_of(r: &Request) -> Kind {
         Request::SetOneEarbud(_) => Kind::OneEarbud,
         Request::SetOutsideDoubleTap(_) => Kind::OutsideDoubleTap,
         Request::SetAmbientCustom(_) => Kind::AmbientCustom,
+        Request::SetLowLatency(_) => Kind::LowLatency,
     }
 }
 
@@ -878,6 +881,7 @@ fn values_of(kind: Kind) -> Vec<Request> {
         Kind::OneEarbud => bools(Request::SetOneEarbud),
         Kind::OutsideDoubleTap => bools(Request::SetOutsideDoubleTap),
         Kind::AmbientCustom => ambient_custom_values(),
+        Kind::LowLatency => bools(Request::SetLowLatency),
     }
 }
 

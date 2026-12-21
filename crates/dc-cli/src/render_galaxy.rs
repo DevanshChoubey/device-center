@@ -55,6 +55,7 @@ pub(crate) fn lines(g: &GalaxyReadings) -> Vec<(String, String)> {
                 write_state(w, |v| ambient_custom(*v))
             }),
         ),
+        setting("Low latency", switch_line(&g.low_latency)),
     ]
 }
 
@@ -82,6 +83,7 @@ pub(crate) fn confirmed_value(
         GalaxySetting::OneEarbud(_) => confirmed(&g.one_earbud, |v| switch(*v)),
         GalaxySetting::OutsideDoubleTap(_) => confirmed(&g.outside_double_tap, |v| switch(*v)),
         GalaxySetting::AmbientCustom(_) => confirmed(&g.ambient_custom, |v| ambient_custom(*v)),
+        GalaxySetting::LowLatency(_) => confirmed(&g.low_latency, |v| switch(*v)),
     }
 }
 

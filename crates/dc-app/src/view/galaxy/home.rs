@@ -234,6 +234,7 @@ fn field_freshness(g: &GalaxyReadings, f: Field) -> Option<Freshness> {
         Field::Touch => freshness_of(&g.touch_and_hold),
         Field::Cycle => freshness_of(&g.noise_cycle),
         Field::Custom => freshness_of(&g.ambient_custom),
+        Field::LowLatency => freshness_of(&g.low_latency),
     }
 }
 

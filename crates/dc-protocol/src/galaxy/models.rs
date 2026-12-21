@@ -139,6 +139,11 @@ pub struct GalaxyCaps {
     pub quick_launch_advance: bool,
     /// Find-my-earbuds ring while wearing (`fmgRingWhileWearing`).
     pub fmg_ring_while_wearing: bool,
+    /// Low latency, Samsung's "Gaming mode" ("Minimize audio delay"). Not a BudsLink key: from
+    /// `GalaxyBudsClient` (`AdjustSoundSync`) and `PairFree`'s reading of Samsung's own apps
+    /// (`docs/galaxy-id-audit.md`, "0x85"). It says the status reports the switch; whether it may
+    /// be written is `messages/send_gate.rs`'s.
+    pub low_latency: bool,
     /// Highest ambient volume level (`ambientVolumeMax`); 0 when upstream has none.
     pub ambient_volume_max: u8,
     /// Number of noise reduction levels (`noiseReductionLevels`); 0 when upstream has none.
@@ -182,6 +187,7 @@ impl GalaxyCaps {
         lighting_control: false,
         quick_launch_advance: false,
         fmg_ring_while_wearing: false,
+        low_latency: false,
         ambient_volume_max: 0,
         noise_reduction_levels: 0,
         ambient_customize_volume: 0,
@@ -319,6 +325,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_volume_max: 3,
             noise_reduction_levels: 1,
             ambient_customize_volume: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -350,6 +357,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_sidetone: true,
             double_tap_volume: true,
             ambient_volume_max: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: PLUS_TOUCH,
@@ -363,6 +371,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             case_battery: true,
             noise_cancellation: true,
             stereo_pan: true,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: LIVE_TOUCH,
@@ -389,6 +398,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -416,6 +426,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -442,6 +453,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -462,6 +474,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             advanced_touch_lock_for_calls: true,
             advanced_touch_is_pinch: true,
             fmg_ring_while_wearing: true,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -496,6 +509,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_volume_max: 4,
             noise_reduction_levels: 4,
             ambient_customize_volume: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -527,6 +541,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 4,
             noise_reduction_levels: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -553,6 +568,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             fmg_ring_while_wearing: true,
             ambient_volume_max: 2,
             ambient_customize_volume: 2,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -577,6 +593,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             advanced_touch_lock_for_calls: true,
             advanced_touch_is_pinch: true,
             fmg_ring_while_wearing: true,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,
@@ -610,6 +627,7 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             ambient_volume_max: 4,
             noise_reduction_levels: 4,
             ambient_customize_volume: 4,
+            low_latency: true,
             ..GalaxyCaps::NONE
         },
         touch: STANDARD_TOUCH,

@@ -296,6 +296,7 @@ fn unread() -> GalaxyReadings {
         one_earbud: no(),
         outside_double_tap: no(),
         ambient_custom: no(),
+        low_latency: no(),
     }
 }
 

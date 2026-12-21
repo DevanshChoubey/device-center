@@ -771,6 +771,7 @@ fn galaxy_stale(device: &mut DeviceSnapshot, since: Timestamp) {
     old(&mut g.eq, since);
     old(&mut g.stereo_balance, since);
     old(&mut g.ambient_custom, since);
+    old(&mut g.low_latency, since);
     old(&mut g.sidetone, since);
     old(&mut g.touch_and_hold, since);
     old(&mut g.touch_lock, since);

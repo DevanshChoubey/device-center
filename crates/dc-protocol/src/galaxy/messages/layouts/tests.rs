@@ -501,6 +501,45 @@ fn features_the_model_lacks_are_not_in_its_layout() {
     assert!(matches!(buds3.stereo_balance, Present(0)));
 }
 
+// derived-doc: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:299 (Buds+, byte 10) and :340 (Buds
+// Live and later, byte 8), commit 9896f5e; PairFree docs/samsung/PROTOCOL.md:414 (the same places,
+// read from Samsung's own apps), commit 0ebba78. The 2019 Buds have the ambient type in byte 8 and no
+// such switch in either source.
+#[test]
+fn the_low_latency_switch_is_byte_10_on_the_plus_and_byte_8_later() {
+    for m in &GALAXY_MODELS {
+        let at = match m.id {
+            GalaxyModelId::Buds => {
+                let ones = vec![1; 64];
+                assert_eq!(extended(m, &ones).low_latency, NotInLayout, "{}", m.name);
+                continue;
+            }
+            GalaxyModelId::BudsPlus => 10,
+            GalaxyModelId::BudsLive
+            | GalaxyModelId::BudsPro
+            | GalaxyModelId::Buds2
+            | GalaxyModelId::Buds2Pro
+            | GalaxyModelId::BudsFe
+            | GalaxyModelId::Buds3
+            | GalaxyModelId::Buds3Pro
+            | GalaxyModelId::Buds3Fe
+            | GalaxyModelId::BudsCore
+            | GalaxyModelId::Buds4
+            | GalaxyModelId::Buds4Pro => 8,
+        };
+        // No revision gate: revision 1 carries it too.
+        let mut p = zeros(1, 64);
+        assert_eq!(extended(m, &p).low_latency, Present(false), "{}", m.name);
+        p[at] = 1;
+        assert_eq!(extended(m, &p).low_latency, Present(true), "{}", m.name);
+        p[at] = 2;
+        let odd = extended(m, &p).low_latency;
+        assert_eq!(odd, OutOfRange { raw: 2 }, "{}", m.name);
+        let short = extended(m, &p[..at]).low_latency;
+        assert_eq!(short, Field::Absent, "{}", m.name);
+    }
+}
+
 // ---- 0x60 ----
 
 // derived-upstream: galaxyBudsSocket.js _parseStatusUpdate :492-510 (batteries 1 and 2, wear 5,

@@ -243,6 +243,7 @@ pub(super) fn apply_extended(
         one_earbud,
         ambient_custom,
         sidetone,
+        low_latency,
         charging,
     } = *status;
     let charging = ChargingOf::of_field(charging);
@@ -382,6 +383,14 @@ pub(super) fn apply_extended(
         has.ambient_custom,
         ambient_custom,
         "custom ambient sound",
+        freshness,
+        |v| v,
+    );
+    setting(
+        &mut g.low_latency,
+        has.low_latency,
+        low_latency,
+        "low latency",
         freshness,
         |v| v,
     );
@@ -617,6 +626,7 @@ pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
         one_earbud,
         outside_double_tap,
         ambient_custom,
+        low_latency,
     } = g;
     for part in wear {
         v.reading(&mut part.reading);
@@ -635,6 +645,7 @@ pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
     v.write(one_earbud);
     v.write(outside_double_tap);
     v.write(ambient_custom);
+    v.write(low_latency);
 }
 
 /// The link dropped at `.0`: a pending write is not confirmed and every value is stale.

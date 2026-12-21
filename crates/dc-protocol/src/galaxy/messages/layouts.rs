@@ -70,6 +70,7 @@ fn blank(revision: Field<u8>) -> ExtendedStatus {
         one_earbud: Field::NotInLayout,
         ambient_custom: Field::NotInLayout,
         sidetone: Field::NotInLayout,
+        low_latency: Field::NotInLayout,
         charging: Field::NotInLayout,
     }
 }
@@ -148,6 +149,17 @@ fn ambient_level(p: &[u8], caps: &GalaxyCaps, at: usize) -> Field<u8> {
         caps.ambient_sound_volume,
         byte(p, at).and_then(|b| at_most(b, caps.ambient_volume_max)),
     )
+}
+
+/// The low latency switch at byte `at`: 10 on the Buds+, 8 on the Buds Live and later, on every
+/// revision. BudsLink does not read it.
+// derived-doc: GalaxyBudsClient ExtendedStatusUpdateDecoder.cs:299 (Buds+, `Payload[10] == 1`) and
+// :340 (Buds Live and later, `Payload[8] == 1`), commit 9896f5e; PairFree
+// docs/samsung/PROTOCOL.md:414 (read from Samsung's own apps: byte 10 on the Buds+, byte 8 on
+// later models) and, for the Buds4 family, :278 (Samsung's plugin has bytes 0 to 39 in the
+// same places), commit 0ebba78. Read 2026-12-21.
+fn low_latency(p: &[u8], caps: &GalaxyCaps, at: usize) -> Field<bool> {
+    has(caps.low_latency, byte(p, at).and_then(on_off))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -237,6 +249,7 @@ fn plus(p: &[u8], caps: &GalaxyCaps, base: ExtendedStatus) -> ExtendedStatus {
             caps.ambient_sidetone,
             since(base.revision, 8, byte(p, 19).and_then(on_off)),
         ),
+        low_latency: low_latency(p, caps, 10),
         ..base
     }
 }
@@ -258,6 +271,7 @@ fn live(p: &[u8], caps: &GalaxyCaps, base: ExtendedStatus) -> ExtendedStatus {
         touch: byte(p, 11).map(nibbles),
         noise_control: noise_control(p, caps, 12),
         stereo_balance: stereo_balance(p, caps, base.revision, 22, 7),
+        low_latency: low_latency(p, caps, 8),
         ..base
     }
 }
@@ -461,6 +475,7 @@ fn modern(
                 byte(p, tail.sidetone.0).and_then(on_off),
             ),
         ),
+        low_latency: low_latency(p, caps, 8),
         charging,
         ..base
     }

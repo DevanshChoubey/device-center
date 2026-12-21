@@ -140,8 +140,8 @@ fn the_equalizer_is_off_on_every_model() {
 
 #[test]
 fn the_buds_pro_settings_are_unchanged() {
-    // The Buds Pro has no dispute in send_gate.rs: every feature its table lists is allowed,
-    // except the equalizer.
+    // The Buds Pro has one dispute in send_gate.rs, low latency (tested on its own): every other
+    // feature its table lists is allowed, except the equalizer.
     let s = snapshot_of(Some("Galaxy Buds Pro"));
     for feature in [
         GalaxyFeature::NoiseControl,
@@ -160,6 +160,29 @@ fn the_buds_pro_settings_are_unchanged() {
     ] {
         assert_eq!(galaxy_can_set_feature(&s, feature), Ok(()), "{feature:?}");
     }
+}
+
+// send_gate.rs `Disputes::low_latency`, from GalaxyBudsClient (9896f5e) and PairFree's reading of
+// Samsung's apps (0ebba78): both have it for the Buds2, one of them for the Buds Pro and Buds4,
+// neither for the first Buds.
+#[test]
+fn low_latency_is_taken_only_where_both_sources_have_it() {
+    let ask = |name| galaxy_can_set_feature(&snapshot_of(Some(name)), GalaxyFeature::LowLatency);
+    assert_eq!(ask("Galaxy Buds2"), Ok(()));
+    for model in ["Galaxy Buds Pro", "Galaxy Buds4"] {
+        assert_eq!(
+            ask(model),
+            Err(GalaxyRefusal::NotSupportedYet { model }),
+            "{model}"
+        );
+    }
+    assert_eq!(
+        ask("Galaxy Buds"),
+        Err(GalaxyRefusal::NotOnModel {
+            model: "Galaxy Buds",
+            feature: "low latency"
+        })
+    );
 }
 
 #[test]
