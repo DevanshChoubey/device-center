@@ -368,3 +368,43 @@ fn an_unconfirmed_model_has_no_find_row() {
     let rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
     assert!(!rig.has(FIND));
 }
+
+// `oppo-nord3pro-preset` and `oppo-nord3pro-level` (design/mock/index.html): preset 4 by its number,
+// and noise cancelling whose level the earbuds did not say.
+#[test]
+fn nord_buds_3_pro_has_its_page() {
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let mut rig = Rig::new(
+            "oppo_nord3pro_init_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:01");
+        rig.show(Screen::Device);
+        assert!(rig.has("OnePlus Nord Buds 3 Pro"));
+        assert!(!rig.has(NOTICE), "the settings in place of the notice");
+        assert_eq!(
+            rig.drawn_mode_status(),
+            line("Noise cancelling \u{b7} confirmed by the device")
+        );
+        assert_eq!(
+            rig.sub_of("Noise cancelling level").as_deref(),
+            Some("The earbuds have not said which level is on, so none is marked.")
+        );
+        for level in ["Auto", "Low", "Mid", "High"] {
+            assert_eq!(rig.selected(level), Some(false), "{level}");
+        }
+        assert_eq!(rig.selected("Preset 4"), Some(true));
+        assert_eq!(rig.selected("Balanced"), Some(false));
+        assert_eq!(
+            rig.sub_of("Dual connection").as_deref(),
+            Some(ONEPLUS_DUAL_LINE)
+        );
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_nord3pro_{theme}"));
+        to_the_end(&mut rig);
+        #[cfg(feature = "snapshots")]
+        rig.snapshot(&format!("oppo_nord3pro_end_{theme}"));
+        assert!(rig.has(FIND), "{theme}: an owner line names it");
+    }
+}

@@ -139,6 +139,29 @@ async fn presets_3_to_5_are_changed_and_preset_4_has_no_name() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// A preset without an agreed name is changed by its number, and only one the model lists.
+#[tokio::test(start_paused = true)]
+async fn preset_4_is_changed_by_its_number_and_an_unlisted_one_is_refused() {
+    let script = reading(0x01, 0x03)
+        .push_step(at(0x0406, &[4], &[0], 1000))
+        .push_step(step(0x010F, &[], &[0, 4]));
+    let mut h = start(&script.text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    let preset = |id| Setting::Oppo(OppoSetting::EqPreset(OppoEqPreset::Unknown(id)));
+    let refused = h.set(preset(2)).await.await.unwrap();
+    assert_eq!(
+        refused,
+        Err(crate::ApiError::InvalidValue {
+            what: "equalizer preset"
+        })
+    );
+    let outcome = h.set(preset(4)).await.await.unwrap();
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 /// The snapshot of the earbuds before their first link: only the name says which model they are.
 fn named() -> DeviceSnapshot {
     let mut seed = DeviceSnapshot::not_connected(
