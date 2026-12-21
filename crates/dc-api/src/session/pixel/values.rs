@@ -19,8 +19,8 @@
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
 use dc_protocol::pixel::messages::{
-    AncState, ChargeState, EqBands, GestureLoop, MessageError, NoiseMode, PartBattery,
-    PixelSwitch, RuntimeBattery, SettingId, SettingValue, SettingsChange,
+    AncState, ChargeState, EqBands, GestureLoop, MessageError, NoiseMode, PartBattery, PixelSwitch,
+    RuntimeBattery, SettingId, SettingValue, SettingsChange,
 };
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::pixel::rpc::Status;
