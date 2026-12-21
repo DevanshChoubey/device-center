@@ -252,9 +252,7 @@ fn the_nothing_ear_has_its_settings() {
     assert_eq!(personal.value, None);
     assert_eq!(
         personal.sub.as_deref(),
-        Some(
-            "Personalised noise cancelling is turned off for this model until it is checked on a real device: the sources we have disagree on whether it has it."
-        )
+        Some("Not confirmed on this model yet, so Device Center does not show it.")
     );
     // The model has none, and what is not supported on it yet has no row either.
     for title in ["Spatial audio", "Custom EQ", "Gestures", "Paired devices"] {
@@ -436,17 +434,13 @@ fn what_is_turned_off_or_only_read_says_why() {
     assert_eq!(noise.value, None);
     assert_eq!(
         noise.sub.as_deref(),
-        Some(
-            "Noise control is turned off for this model until it is checked on a real device: the sources we have disagree on its commands."
-        )
+        Some("Not confirmed on this model yet, so Device Center does not show it.")
     );
     let latency = value(&s, "Low latency").unwrap();
     assert_eq!(latency.value.as_deref(), Some("Off"));
     assert_eq!(
         latency.sub.as_deref(),
-        Some(
-            "Low latency mode can only be read on this model until it is checked on a real device: the sources we have disagree on its command."
-        )
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
 }
 
@@ -487,7 +481,7 @@ fn the_curve_is_a_slider_per_band_or_a_value() {
     assert!(
         row.sub
             .unwrap()
-            .starts_with("The custom equalizer curve can only be read")
+            .starts_with("Not confirmed on this model yet, so Device Center only shows it")
     );
 }
 
@@ -562,9 +556,7 @@ fn gestures_are_chosen_or_shown() {
         .and_then(|g| g.note);
     assert_eq!(
         note.as_deref(),
-        Some(
-            "Gestures can only be read on this model until changing them is checked on a real device."
-        )
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
 }
 
@@ -591,7 +583,7 @@ fn a_model_with_no_checked_command_says_so() {
     assert_eq!(
         footnote.as_deref(),
         Some(
-            "The settings of this model are not supported yet: we have no checked source for its commands."
+            "The settings of this model are not confirmed yet, so Device Center does not show them."
         )
     );
 }

@@ -5,9 +5,7 @@
   const LEVEL = { low: "Low", mid: "Mid", high: "High" };
   const BASIC = [["balanced", "Balanced"], ["voice", "Voice"], ["treble", "More treble"], ["morebass", "More bass"], ["custom", "Custom"]];
   const CMF = [["dirac", "Dirac"], ["rock", "Rock"], ["electronic", "Electronic"], ["pop", "Pop"], ["vocals", "Enhance vocals"], ["classical", "Classical"], ["custom", "Custom"]];
-  const off = (what, why) => `${what} is turned off for this model until it is checked on a real device: ${why}.`;
-  const only = what => `${what} can only be read on this model until it is checked on a real device: the sources we have disagree on its command.`;
-  const EQ_RO = only("The equalizer"), LAT_RO = only("Low latency mode");
+  const OFF = "Not confirmed on this model yet, so Device Center does not show it.", ONLY = "Not confirmed on this model yet, so Device Center only shows it.";
   const RESTARTS = "Changing multipoint restarts this device, so it can only be read here.";
   const dash = (title, sub) => ({ type: "value", title, value: null, sub });
   const sw = (key, title, value, sub, readOnly) => ({ type: "switch", key, title, value, sub, readOnly });
@@ -50,7 +48,7 @@
     devices: [
       { id: "ntear", name: "Pocket Buds", model: "Nothing Ear", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "2.0.9.98" },
         page: (d, f) => ({ groups: [
-          { title: "Noise control", rows: [...noise(f), dash("Personalised noise cancelling", off("Personalised noise cancelling", "the sources we have disagree on whether it has it"))] },
+          { title: "Noise control", rows: [...noise(f), dash("Personalised noise cancelling", OFF)] },
           { title: "Sound", rows: [eq("balanced", BASIC.filter(o => o[0] !== "voice" && o[0] !== "morebass")),
             { type: "reason", text: "Voice and More bass are turned off for this model until they are checked on a real device." }, ...bass(f)] },
           { title: "Controls", rows: [wear, latency(), multi(f)] }] }) },
@@ -61,13 +59,13 @@
           curve,
           { title: "Controls", rows: [wear, latency(), multi(f, RESTARTS)] },
           { title: "Gestures", rows: [["Left: double press", "Next track"], ["Left: triple press", "Previous track"], ["Left: press and hold", "Noise control"], ["Right: double press", "Next track"], ["Right: triple press", "Previous track"], ["Right: press and hold", "Noise control"]].map(([title, value]) => ({ type: "value", title, value })),
-            note: "Gestures can only be read on this model until changing them is checked on a real device." }] }) },
+            note: ONLY }] }) },
       { id: "ntpro2", name: "Studio Buds", model: "CMF Buds Pro 2", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.70" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: noise(f) },
-          { title: "Sound", rows: [eq("custom", CMF), ...bass(f), dash("Spatial audio", off("Spatial audio", "the sources we have do not agree on its command"))] },
+          { title: "Sound", rows: [eq("custom", CMF), ...bass(f), dash("Spatial audio", OFF)] },
           curve,
-          { title: "Controls", rows: [wear, latency(LAT_RO), multi(f, RESTARTS)] },
+          { title: "Controls", rows: [wear, latency(ONLY), multi(f, RESTARTS)] },
           { title: "Gestures", rows: [...side("l", "Left"), ...side("r", "Right"), press("c1", "Case dial: single press", "play", DIAL), press("c2", "Case dial: double press", "next", DIAL), press("c3", "Case dial: triple press", "prev", DIAL),
             press("ch", "Case dial: press and hold", "assist", "cycle ncoff troff nctr assist lat none"), press("ct", "Case dial: turn", "vol", "vol none"), press("cc2", "Case dial in a call: double press", "mute", "mute none"), press("cc3", "Case dial in a call: triple press", "hang", "hang none")] },
           paired("earbuds", [["Laptop", "This computer"], ["Work phone", "Paired"]])] }) },
@@ -75,21 +73,21 @@
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: noise(f, "transparency") },
           { title: "Sound", rows: [eq("balanced", BASIC), ...bass(f)] },
-          { title: "Custom EQ", rows: [{ type: "value", title: "Custom EQ", value: "Bass +3 dB, Mid 0 dB, Treble -2 dB", sub: "The custom equalizer curve can only be read on this model until it is checked on a real device: the sources we have disagree on its frequencies." }] },
+          { title: "Custom EQ", rows: [{ type: "value", title: "Custom EQ", value: "Bass +3 dB, Mid 0 dB, Treble -2 dB", sub: ONLY }] },
           { title: "Controls", rows: [sw("wear", "In-ear detection", "on"), latency(), multi(f, undefined, "headphones")] },
           { title: "Gestures", rows: [press("wh", "Wheel: press and hold", "cycle", "none cycle ncoff troff nctr"), press("b1", "Button: single press", "nctr", BTN), press("bh", "Button: press and hold", "assist", BTN)] },
           paired("headphones", [["Laptop", "This computer"], ["Work phone", "Not connected"]])] }) },
       { id: "ntcmf", name: "Gym Buds 2a", model: "CMF Buds 2a", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.21" },
         page: (d, f) => ({ groups: [
-          { title: "Noise control", rows: [dash("Noise control", off("Noise control", "the sources we have disagree on its commands"))] },
+          { title: "Noise control", rows: [dash("Noise control", OFF)] },
           { title: "Sound", rows: [eq("pop", CMF), ...bass(f)] },
-          { title: "Controls", rows: [latency(LAT_RO), multi(f)] }] }) },
+          { title: "Controls", rows: [latency(ONLY), multi(f)] }] }) },
       { id: "ntopen", name: "Park Buds", model: "Nothing Ear (open)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.33" },
         page: () => ({ groups: [
-          { title: "Sound", rows: [eq("balanced", BASIC, EQ_RO)] },
-          { title: "Controls", rows: [latency(LAT_RO)] }] }) },
+          { title: "Sound", rows: [eq("balanced", BASIC, ONLY)] },
+          { title: "Controls", rows: [latency(ONLY)] }] }) },
       { id: "ntclip", name: "Clip Buds", model: "CMF Clip Pro", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.4" },
-        page: () => ({ groups: [], readOnly: "The settings of this model are not supported yet: we have no checked source for its commands." }) }
+        page: () => ({ groups: [], readOnly: "The settings of this model are not confirmed yet, so Device Center does not show them." }) }
     ],
     scenes: {
       "nothing": ["Nothing Ear", { dev: "ntear" }],

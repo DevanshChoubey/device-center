@@ -2560,8 +2560,7 @@ fn set_nothing_not_confirmed_names_the_value_it_is_still_on() {
 fn a_turned_off_nothing_feature_says_why() {
     let env = Env::new();
     let fixture = env.fixture("ear.txt", NOTHING_INIT);
-    let why = "personalised noise cancelling is turned off for this model until it is checked on a \
-               real device";
+    let why = "not confirmed on this model yet, so Device Center does not show it";
     let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
     let text = stdout(&out);
     let line = status_line(&text, "Personalised ANC");
