@@ -87,7 +87,9 @@ fn strip(rows: &[Row]) -> &ModeStrip {
     rows.iter()
         .find_map(|r| match r {
             Row::ModeStrip(m) => Some(m),
-            _ => None,
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
         })
         .expect("the strip")
 }
@@ -96,7 +98,11 @@ fn presets(rows: &[Row]) -> &Choice {
     rows.iter()
         .find_map(|r| match r {
             Row::Choice(c) => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the presets")
 }
@@ -105,7 +111,11 @@ fn sliders(rows: &[Row]) -> Vec<&Slider> {
     rows.iter()
         .filter_map(|r| match r {
             Row::Slider(s) => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .collect()
 }
@@ -114,13 +124,17 @@ fn values(rows: &[Row]) -> Vec<(&str, Option<&str>, Option<&str>)> {
     rows.iter()
         .filter_map(|r| match r {
             Row::Value(v) => Some((v.title.as_str(), v.sub.as_deref(), v.value.as_deref())),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_) => None,
         })
         .collect()
 }
 
-fn set(setting: PixelSetting) -> Option<Setting> {
-    Some(Setting::Pixel(setting))
+fn set(setting: PixelSetting) -> Setting {
+    Setting::Pixel(setting)
 }
 
 #[test]
@@ -143,7 +157,7 @@ fn every_reading_has_its_row() {
     );
     assert_eq!(
         strip.write(3),
-        set(PixelSetting::NoiseControl(NoiseMode::Adaptive))
+        Some(set(PixelSetting::NoiseControl(NoiseMode::Adaptive)))
     );
     let choice = presets(&rows);
     let labels: Vec<&str> = choice.options.iter().map(|o| o.label.as_str()).collect();
@@ -162,7 +176,7 @@ fn every_reading_has_its_row() {
     assert!(choice.options[1].on);
     assert_eq!(
         choice.write(6),
-        set(PixelSetting::EqPreset(PixelEqPreset::LastSaved))
+        Some(set(PixelSetting::EqPreset(PixelEqPreset::LastSaved)))
     );
     let curve: Vec<(&str, &str)> = sliders(&rows)
         .iter()
@@ -291,7 +305,7 @@ fn a_preset_write_speaks_on_the_preset_row_only() {
     );
     assert_eq!(
         choice.retry,
-        set(PixelSetting::EqPreset(PixelEqPreset::Clarity))
+        Some(set(PixelSetting::EqPreset(PixelEqPreset::Clarity)))
     );
     assert!(sliders(&rows).iter().all(|b| b.line == WriteLine::None));
 }
@@ -313,7 +327,10 @@ fn a_band_write_speaks_on_its_own_row_only() {
     p.eq = failed(want, bands([5, 3, 0, 0, 0]));
     let rows = rows(p);
     assert_eq!(presets(&rows).line, WriteLine::None);
-    assert_eq!(sliders(&rows)[3].retry, set(PixelSetting::EqBands(want)));
+    assert_eq!(
+        sliders(&rows)[3].retry,
+        Some(set(PixelSetting::EqBands(want)))
+    );
 }
 
 // observed: Pixel Buds Pro 2, release_5.203: the phone set 0.1, 0.0, 0.3, 0.2, 0.2 dB (dc-protocol,
@@ -389,7 +406,7 @@ fn buds_that_report_less_say_so_once_per_reading() {
         ]
     );
     assert!(rows.iter().any(|r| matches!(r, Row::Switch(_))));
-    assert!(sliders(&rows).is_empty());
+    assert_eq!(sliders(&rows), [] as [&Slider; 0]);
 }
 
 // dc-api's raw number of a reply that did not decode is its length, never a mode

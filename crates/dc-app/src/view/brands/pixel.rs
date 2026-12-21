@@ -98,7 +98,9 @@ fn answered<T: Clone>(reading: &Reading<WriteState<T>>, refused: bool) -> Readin
             value: WriteState::Confirmed(last_confirmed),
             freshness,
         },
-        reading => reading,
+        reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+            reading
+        }
     }
 }
 
@@ -264,12 +266,7 @@ fn is_preset(name: Option<PixelEqPreset>) -> bool {
 }
 
 fn tenths(bands: EqBands, index: usize) -> i32 {
-    bands
-        .tenths()
-        .get(index)
-        .copied()
-        .map(i32::from)
-        .unwrap_or_default()
+    bands.tenths().get(index).copied().map_or(0, i32::from)
 }
 
 /// Band `index` at `gain` tenths, which every stop of [`GAINS`] has as whole decibels; the others

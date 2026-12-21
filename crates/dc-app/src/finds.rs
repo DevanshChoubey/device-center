@@ -52,7 +52,8 @@ struct Find {
 #[derive(Default)]
 pub struct Finds {
     dialog: Option<(DeviceId, Confirmation)>,
-    finds: BTreeMap<DeviceId, Find>,
+    /// The sound asked for on each device.
+    by_device: BTreeMap<DeviceId, Find>,
     refusals: BTreeMap<DeviceId, ApiError>,
 }
 
@@ -65,7 +66,7 @@ impl Finds {
     /// Opens the dialog for `id` with the confirmation made for it. Refused (`false`) while one is
     /// open or the device's earbuds may be ringing.
     pub fn open(&mut self, id: DeviceId, confirmation: Confirmation) -> bool {
-        if self.dialog.is_some() || self.finds.contains_key(&id) {
+        if self.dialog.is_some() || self.by_device.contains_key(&id) {
             return false;
         }
         self.dialog = Some((id, confirmation));
@@ -93,14 +94,14 @@ impl Finds {
             ring: Ring::Starting,
             ticket: Some(manager.find_earbuds(&id, confirmation)),
         };
-        self.finds.insert(id, find);
+        self.by_device.insert(id, find);
         true
     }
 
     /// Sends one stop, `stop`, to a device whose earbuds may be ringing. `false`, with nothing sent,
     /// for any other device and while a command waits.
     pub fn stop(&mut self, manager: &DeviceManager, id: DeviceId, stop: Setting) -> bool {
-        let Some(find) = self.finds.get_mut(&id).filter(|f| f.ring.can_stop()) else {
+        let Some(find) = self.by_device.get_mut(&id).filter(|f| f.ring.can_stop()) else {
             return false;
         };
         let started = match find.ring {
@@ -119,23 +120,23 @@ impl Finds {
     /// Takes in the answers that arrived, at `now`. Never blocks. `true` when something changed.
     pub fn poll(&mut self, now: Timestamp) -> bool {
         let answered: Vec<(DeviceId, Result<WriteOutcome, ApiError>)> = self
-            .finds
+            .by_device
             .iter()
             .filter_map(|(id, f)| Some((*id, f.ticket.as_ref()?.poll()?)))
             .collect();
         let changed = !answered.is_empty();
         for (id, answer) in answered {
-            let Some(find) = self.finds.get_mut(&id) else {
+            let Some(find) = self.by_device.get_mut(&id) else {
                 continue;
             };
             find.ticket = None;
             match after(find.ring, answer, now) {
                 After::Ring(ring) => find.ring = ring,
                 After::Quiet => {
-                    self.finds.remove(&id);
+                    self.by_device.remove(&id);
                 }
                 After::Refused(error) => {
-                    self.finds.remove(&id);
+                    self.by_device.remove(&id);
                     self.refusals.insert(id, error);
                 }
             }
@@ -147,14 +148,14 @@ impl Finds {
     /// a refusal belonged to the old link. A command that waits is left to its answer.
     pub fn link_changed(&mut self, id: DeviceId) {
         self.refusals.remove(&id);
-        if let Some(find) = self.finds.get_mut(&id).filter(|f| f.ticket.is_none()) {
+        if let Some(find) = self.by_device.get_mut(&id).filter(|f| f.ticket.is_none()) {
             find.ring = Ring::LinkLost;
         }
     }
 
     /// Keeps the listed devices only, and closes the dialog of one that is not among `connected`.
     pub fn retain(&mut self, listed: &[DeviceId], connected: &[DeviceId]) {
-        self.finds.retain(|id, _| listed.contains(id));
+        self.by_device.retain(|id, _| listed.contains(id));
         self.refusals.retain(|id, _| listed.contains(id));
         if self.dialog().is_some_and(|id| !connected.contains(&id)) {
             self.cancel();
@@ -163,7 +164,7 @@ impl Finds {
 
     /// What is known of the device's sound; `None` when nothing may be ringing.
     pub fn ring(&self, id: DeviceId) -> Option<Ring> {
-        self.finds.get(&id).map(|f| f.ring)
+        self.by_device.get(&id).map(|f| f.ring)
     }
 
     /// Why the device's last start was refused, with nothing played.

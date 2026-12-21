@@ -245,7 +245,11 @@ mod tests {
     fn value_row(row: &Row) -> (&str, Option<&str>, Option<&str>) {
         match row {
             Row::Value(v) => (&v.title, v.value.as_deref(), v.sub.as_deref()),
-            other => panic!("{other:?}"),
+            other @ (Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_)) => panic!("{other:?}"),
         }
     }
 
