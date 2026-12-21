@@ -323,6 +323,7 @@ fn all_requests() -> Vec<Request> {
             right: 0,
             tone: 0,
         }),
+        Request::SetLowLatency(true),
     ]
 }
 

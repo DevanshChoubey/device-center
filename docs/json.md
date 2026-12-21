@@ -82,6 +82,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `touch_and_hold` | `left` and `right`: `voice-assistant`, `noise-control`, `volume`, `spotify`, `other` |
 | `ambient_customization` | `enabled`, `left`, `right`, `tone` |
 | `detect_conversations`, `touch_lock`, `sidetone`, `noise_control_with_one_earbud`, `double_tap_volume` | On or off |
+| `low_latency` | On or off: the switch the earbuds keep (Samsung's "Gaming mode"), not a measured delay. Added 2026-12-21. Not on the first Galaxy Buds |
 
 ### Google Pixel Buds
 

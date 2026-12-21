@@ -63,6 +63,9 @@ pub struct GalaxyReadings {
     pub outside_double_tap: Reading<WriteState<bool>>,
     /// Custom ambient sound.
     pub ambient_custom: Reading<WriteState<AmbientCustom>>,
+    /// Low latency (Samsung's "Gaming mode") on or off: the switch the earbuds keep. It does not
+    /// say what the delay is.
+    pub low_latency: Reading<WriteState<bool>>,
 }
 
 /// A Galaxy Buds setting a front end can ask the device to change. One variant per writable
@@ -104,6 +107,8 @@ pub enum GalaxySetting {
     OutsideDoubleTap(bool),
     /// Set the custom ambient sound.
     AmbientCustom(AmbientCustom),
+    /// Turn low latency (Samsung's "Gaming mode") on or off.
+    LowLatency(bool),
 }
 
 const PARTS_WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];
@@ -191,6 +196,7 @@ pub(crate) struct Has {
     pub(crate) one_earbud: bool,
     pub(crate) outside_double_tap: bool,
     pub(crate) ambient_custom: bool,
+    pub(crate) low_latency: bool,
 }
 
 impl Has {
@@ -209,6 +215,7 @@ impl Has {
             one_earbud: caps.noise_controls_with_one_earbud,
             outside_double_tap: caps.double_tap_volume,
             ambient_custom: caps.ambient_customize,
+            low_latency: caps.low_latency,
         }
     }
 }
@@ -233,6 +240,7 @@ impl GalaxyReadings {
             one_earbud: gated(has.one_earbud, model, why),
             outside_double_tap: gated(has.outside_double_tap, model, why),
             ambient_custom: gated(has.ambient_custom, model, why),
+            low_latency: gated(has.low_latency, model, why),
         }
     }
 }

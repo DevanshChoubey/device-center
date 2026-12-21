@@ -69,6 +69,7 @@ fn galaxy_reasons(g: &GalaxyReadings) -> Vec<Option<&str>> {
         why(&g.one_earbud),
         why(&g.outside_double_tap),
         why(&g.ambient_custom),
+        why(&g.low_latency),
     ]);
     reasons
 }

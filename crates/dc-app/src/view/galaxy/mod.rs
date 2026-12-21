@@ -105,6 +105,7 @@ fn tally(s: &DeviceSnapshot, g: &GalaxyReadings) -> Tally {
     t.add(&g.one_earbud);
     t.add(&g.outside_double_tap);
     t.add(&g.ambient_custom);
+    t.add(&g.low_latency);
     t
 }
 
@@ -218,6 +219,9 @@ pub enum Field {
     Cycle,
     /// Custom ambient sound.
     Custom,
+    /// Low latency. No page draws it and it is not in [`FIELDS`]: it has no approved mock. Only
+    /// `dcx` changes it.
+    LowLatency,
 }
 
 /// The setting's name inside a sentence (the mock's `GN`, :943-945).
@@ -237,6 +241,7 @@ pub fn field_name(f: Field) -> &'static str {
         Field::Touch => "touch and hold",
         Field::Cycle => "noise control cycle",
         Field::Custom => "custom ambient sound",
+        Field::LowLatency => "low latency",
     }
 }
 
@@ -257,6 +262,7 @@ pub fn field_of(setting: &GalaxySetting) -> Field {
         GalaxySetting::OneEarbud(_) => Field::OneBud,
         GalaxySetting::OutsideDoubleTap(_) => Field::Dtap,
         GalaxySetting::AmbientCustom(_) => Field::Custom,
+        GalaxySetting::LowLatency(_) => Field::LowLatency,
     }
 }
 
@@ -366,7 +372,8 @@ pub fn value_label(setting: &GalaxySetting) -> String {
         | GalaxySetting::TouchLock(on)
         | GalaxySetting::Sidetone(on)
         | GalaxySetting::OneEarbud(on)
-        | GalaxySetting::OutsideDoubleTap(on) => on_off(*on),
+        | GalaxySetting::OutsideDoubleTap(on)
+        | GalaxySetting::LowLatency(on) => on_off(*on),
     }
 }
 
@@ -411,10 +418,11 @@ fn phase(g: &GalaxyReadings, f: Field) -> Option<(Phase, GalaxySetting)> {
         }),
         Field::Cycle => phase_of(&g.noise_cycle, GalaxySetting::NoiseCycle),
         Field::Custom => phase_of(&g.ambient_custom, GalaxySetting::AmbientCustom),
+        Field::LowLatency => phase_of(&g.low_latency, GalaxySetting::LowLatency),
     }
 }
 
-/// Every field, in the order of the mock's `GN`.
+/// Every field the mock has, in the order of its `GN`.
 pub const FIELDS: [Field; 14] = [
     Field::Mode,
     Field::Anc,
@@ -687,6 +695,7 @@ pub fn feature_of(f: Field) -> GalaxyFeature {
         Field::Touch => GalaxyFeature::TouchAndHold,
         Field::Cycle => GalaxyFeature::NoiseCycle,
         Field::Custom => GalaxyFeature::AmbientCustom,
+        Field::LowLatency => GalaxyFeature::LowLatency,
     }
 }
 
@@ -708,7 +717,8 @@ pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
         | Field::Sidetone
         | Field::Bal
         | Field::Touch
-        | Field::Custom => galaxy_can_set_feature(s, feature_of(f)),
+        | Field::Custom
+        | Field::LowLatency => galaxy_can_set_feature(s, feature_of(f)),
         // Where a cycle can hold Adaptive the page has no chip for it (that needs an approved
         // mock), so the cycle is told and not changed here; `dcx set` changes it.
         Field::Cycle => galaxy_can_set_feature(s, feature_of(f)).and_then(|()| {

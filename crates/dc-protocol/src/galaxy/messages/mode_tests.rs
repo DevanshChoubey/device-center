@@ -377,6 +377,55 @@ fn one_earbud_sidetone_and_double_tap_per_model() {
     expect(M::Buds, Request::SetOutsideDoubleTap(true), NotOnModel);
 }
 
+// provenance: derived-doc. Sent where both sources have the switch for the model: GalaxyBudsClient
+// lists `AdjustSoundSync` (Model/Specifications/*DeviceSpec.cs, 9896f5e; one boolean byte in
+// AdvancedPageViewModel.cs:104-105) and Samsung's own app writes 133 with 1 or 0 (PairFree
+// docs/samsung/PROTOCOL.md:410-422, 0ebba78). Only Samsung's app has it for the Pro, FE and Core, and
+// only GalaxyBudsClient for the Buds4 family.
+#[test]
+fn low_latency_per_model() {
+    for id in [
+        M::BudsPlus,
+        M::BudsLive,
+        M::Buds2,
+        M::Buds2Pro,
+        M::Buds3,
+        M::Buds3Pro,
+        M::Buds3Fe,
+    ] {
+        expect(id, Request::SetLowLatency(true), Sent(0x85, &[1]));
+        expect(id, Request::SetLowLatency(false), Sent(0x85, &[0]));
+    }
+    for id in [M::BudsPro, M::BudsFe, M::BudsCore, M::Buds4, M::Buds4Pro] {
+        expect(id, Request::SetLowLatency(true), NotPorted);
+        expect(id, Request::SetLowLatency(false), NotPorted);
+    }
+    // 0x85 is the voice focus on the 2019 Buds (GalaxyBudsClient SppMessageEnums.cs:163 "prior:
+    // AMBIENT_VOICE_FOCUS"; BudsLink galaxyBudsConfig.js:117, a7fce99): never sent there.
+    expect(M::Buds, Request::SetLowLatency(true), NotOnModel);
+    expect(M::Buds, Request::SetLowLatency(false), NotOnModel);
+    // CRC by the independent script named at the top of this file.
+    let frame = Request::SetLowLatency(true)
+        .frame(model(M::Buds2Pro))
+        .unwrap();
+    assert_eq!(
+        encode(Framing::Standard, &frame).unwrap(),
+        hex("fd 04 00 85 01 4c f4 dd")
+    );
+}
+
+// provenance: derived-doc, GalaxyBudsClient AcknowledgementDecoder.cs:28 (one value byte after the
+// id), 9896f5e.
+#[test]
+fn a_low_latency_acknowledgement_confirms_only_its_value() {
+    let m = model(M::Buds2Pro);
+    let on = Request::SetLowLatency(true);
+    assert!(on.acknowledged_by(m, 0x85, &[1]));
+    assert!(!on.acknowledged_by(m, 0x85, &[0]));
+    assert!(!on.acknowledged_by(m, 0x85, &[]));
+    assert!(!on.acknowledged_by(m, 0x8B, &[1]));
+}
+
 #[test]
 fn custom_ambient_sound_per_model() {
     let custom = |left, right, tone| {

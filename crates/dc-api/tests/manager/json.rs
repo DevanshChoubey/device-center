@@ -233,7 +233,7 @@ async fn galaxy_readings() {
          noise_control ambient_level noise_cancelling_level noise_control_cycle \
          detect_conversations conversation_timeout equalizer stereo_balance touch_lock \
          touch_and_hold sidetone noise_control_with_one_earbud double_tap_volume \
-         ambient_customization",
+         ambient_customization low_latency",
     );
     assert_values(
         &r,
@@ -251,6 +251,7 @@ async fn galaxy_readings() {
             "touch_and_hold": { "left": "noise-control", "right": "voice-assistant" },
             "sidetone": false, "noise_control_with_one_earbud": false, "double_tap_volume": true,
             "ambient_customization": { "enabled": true, "left": 3, "right": 2, "tone": 2 },
+            "low_latency": false,
             "wear_left": "in-ear",
         }),
     );

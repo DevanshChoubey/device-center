@@ -375,6 +375,7 @@ fn galaxy_values(s: &DeviceSnapshot) -> Vec<Option<Freshness>> {
             freshness_of(&g.one_earbud),
             freshness_of(&g.outside_double_tap),
             freshness_of(&g.ambient_custom),
+            freshness_of(&g.low_latency),
         ])
         .collect()
 }

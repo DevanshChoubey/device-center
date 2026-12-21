@@ -91,6 +91,7 @@ const SIDETONE: &str = "sidetone";
 const ONE_EARBUD: &str = "noise control with one earbud";
 const OUTSIDE_DOUBLE_TAP: &str = "double tap for volume";
 const AMBIENT_CUSTOM: &str = "custom ambient sound";
+const LOW_LATENCY: &str = "low latency";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -140,6 +141,7 @@ pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, reque
             now.outside_double_tap = before.outside_double_tap.clone();
         }
         Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
+        Request::SetLowLatency(_) => now.low_latency = before.low_latency.clone(),
         Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {}
     }
 }
@@ -183,6 +185,7 @@ pub(crate) fn request_for(
         GalaxySetting::OneEarbud(on) => Request::SetOneEarbud(on),
         GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
         GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
+        GalaxySetting::LowLatency(on) => Request::SetLowLatency(on),
     };
     // The model's table and ranges are the protocol's to judge; the frame is not kept.
     request
@@ -312,6 +315,7 @@ fn ready(request: &Request, g: &GalaxyReadings) -> Result<(), ApiError> {
             usable(&g.outside_double_tap, OUTSIDE_DOUBLE_TAP).map(drop)
         }
         Request::SetAmbientCustom(_) => usable(&g.ambient_custom, AMBIENT_CUSTOM).map(drop),
+        Request::SetLowLatency(_) => usable(&g.low_latency, LOW_LATENCY).map(drop),
         // Not settings: never built by `request_for`.
         Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {
             Err(ApiError::InvalidValue { what: "setting" })
@@ -423,6 +427,7 @@ fn slot<'a>(
         Request::SetOneEarbud(v) => target(&mut g.one_earbud, v, ONE_EARBUD),
         Request::SetOutsideDoubleTap(v) => target(&mut g.outside_double_tap, v, OUTSIDE_DOUBLE_TAP),
         Request::SetAmbientCustom(v) => target(&mut g.ambient_custom, v, AMBIENT_CUSTOM),
+        Request::SetLowLatency(v) => target(&mut g.low_latency, v, LOW_LATENCY),
         Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => return None,
     };
     Some(slot)

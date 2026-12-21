@@ -62,6 +62,8 @@ pub enum GalaxyFeature {
     OutsideDoubleTap,
     /// Custom ambient sound.
     AmbientCustom,
+    /// Low latency.
+    LowLatency,
 }
 
 impl GalaxyFeature {
@@ -83,6 +85,7 @@ impl GalaxyFeature {
             GalaxySetting::OneEarbud(_) => Self::OneEarbud,
             GalaxySetting::OutsideDoubleTap(_) => Self::OutsideDoubleTap,
             GalaxySetting::AmbientCustom(_) => Self::AmbientCustom,
+            GalaxySetting::LowLatency(_) => Self::LowLatency,
         }
     }
 
@@ -126,6 +129,7 @@ impl GalaxyFeature {
                 right: 0,
                 tone: 0,
             }),
+            Self::LowLatency => GalaxySetting::LowLatency(false),
         }
     }
 }
@@ -242,6 +246,7 @@ fn request_of(
         GalaxySetting::OneEarbud(on) => Request::SetOneEarbud(on),
         GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
         GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
+        GalaxySetting::LowLatency(on) => Request::SetLowLatency(on),
     })
 }
 

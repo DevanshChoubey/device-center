@@ -35,6 +35,7 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `AMBIENT_CUSTOM` | 0x82 | `CUSTOMIZE_AMBIENT_SOUND` / 0x82 | `CUSTOMIZE_AMBIENT_SOUND` / 130 | send | yes |
 | `ANC_LEVEL` | 0x83 | `NOISE_REDUCTION_LEVEL` / 0x83 | `NOISE_REDUCTION_LEVEL` / 131 | send | yes |
 | `AMBIENT_LEVEL` | 0x84 | `AMBIENT_VOLUME` / 0x84 | `AMBIENT_VOLUME` / 132 | send, parse | yes |
+| `LOW_LATENCY` | 0x85 | `AMBIENT_VOICE_FOCUS` / 0x85 (`LegacyMsgIds`, the 2019 Buds only) | `ADJUST_SOUND_SYNC` / 133 ("prior: AMBIENT_VOICE_FOCUS") | send (seven models, never the 2019 Buds) | yes (two non-BudsLink sources); see "0x85" |
 | `MANAGER_INFO` | 0x88 | `MANAGER_INFO` / 0x88 | `MANAGER_INFO` / 136 | send | yes |
 | `SIDETONE` | 0x8B | `SET_SIDETONE` / 0x8B | `SET_SIDETONE` / 139 | send | yes |
 | `STEREO_BALANCE` | 0x8F | `SET_HEARING_ENHANCEMENTS` / 0x8F | `SET_HEARING_ENHANCEMENTS` / 143 | send | yes (id and upstream name); our label "stereo balance" is BudsLink's use of it, see Notes |
@@ -153,6 +154,52 @@ confirms it by value. 0x80 is not in that table and no source read says what its
 acknowledgement holds, so `Request::acknowledged_by` never confirms it from an acknowledgement
 alone; the push 0x81 or the next extended status has to. Not checked on hardware.
 
+## 0x85 `ADJUST_SOUND_SYNC`, low latency (added 2026-12-21)
+
+Samsung's "Gaming mode" switch ("Minimize audio delay"): one byte, 1 on and 0 off. BudsLink has the id
+only as the 2019 Buds' voice focus, so it sits in `OTHER_SENT_IDS` with two other sources, both read
+2026-12-21:
+
+- GalaxyBudsClient, commit 9896f5e: `Message/SppMessageEnums.cs:163` (`ADJUST_SOUND_SYNC = 133`), sent
+  as one boolean byte (`Interface/ViewModels/Pages/AdvancedPageViewModel.cs:104-105`), acknowledged with
+  one value byte (`Message/Decoder/AcknowledgementDecoder.cs:28`), and per model the feature
+  `AdjustSoundSync` (`Model/Specifications/*DeviceSpec.cs`).
+- PairFree, commit 0ebba78: `docs/samsung/PROTOCOL.md:410-422`, read from Samsung's own app of each
+  model: "It writes message 133 with 1 or 0, the earbuds keep it, and their state reports it".
+
+Independence: PairFree's message names, numbers and status parser are ported from GalaxyBudsClient and
+do not count. The section cited does: it names the Samsung app read for each model, and its model list
+differs from GalaxyBudsClient's in both directions, so neither was copied from the other. Both
+projects go back to Samsung's software. Neither tried the switch on earbuds.
+
+Where the status reports it: byte 10 on the Buds+ and byte 8 on the Buds Live and later, on every
+revision (GalaxyBudsClient `ExtendedStatusUpdateDecoder.cs:299`, `:340`; PairFree `PROTOCOL.md:414`, and
+`:278` for the Buds4 family, whose bytes 0 to 39 Samsung's plugin has in the same places). Every
+recording in GalaxyBudsClient's tests has 0 there; nobody has published one with 1. 0 and 1 are
+values, any other byte is no reading.
+
+| Model | GalaxyBudsClient lists it | Samsung's app has it (PairFree) | read | write |
+| :--- | :--- | :--- | :--- | :--- |
+| Buds (2019) | no (0x85 is voice focus) | no | no | refused, not on the model |
+| Buds+, Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro | yes | yes (`:412-413`) | yes | yes |
+| Buds3 FE | yes | yes (`:421-422`) | yes | yes |
+| Buds Pro, Buds Core | no | yes (`:421-422`) | yes | refused |
+| Buds FE | no | yes (`:412-413`) | yes | refused |
+| Buds4, Buds4 Pro | yes | not named in what PairFree read of the plugin | yes | refused |
+
+A write is confirmed by the next extended status (rule H5), or by the acknowledgement with the value.
+To enable a refused model: a capture of that model that shows the switch in its status and the 0x85
+write, or a second source that names the model.
+
+`GAME_MODE` 135 (0x87) is not sent. Samsung's apps send it while the switch is on to say a game is in
+front, and the sources disagree on its payload: GalaxyBudsClient's `GalaxyBudsRFCommProtocol.md:96-102`
+has one byte, 2 when the phone supports game mode; PairFree has bit 0 for the phone in use and bit 4 for
+a game, as one byte in its code (`SamsungSession.kt:122-123`) and as a short in its notes
+(`PROTOCOL.md:362`). So it is not known whether the switch alone shortens the delay from a computer.
+GalaxyBudsClient offers it only while Samsung's own codec (SSC) is in use (`GameModeBehavior.cs:58-59`),
+which its text says is the only case where it works. We show and set the switch and claim nothing about
+the delay.
+
 ## Settings refused where the sources disagree (added 2026-12-18)
 
 For the twelve models other than the Buds Pro, each existing request was compared with
@@ -172,9 +219,10 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 - noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds2, Buds2 Pro and Buds Core accept only
   a cycle whose off and noise-cancelling bits agree on each side, because BudsLink writes
   `[off, ambient, anc]` and PairFree `[anc, ambient, off]`;
-- mode byte (0x78): ambient on the Buds3, adaptive on the Buds3, Buds3 Pro and Buds3 FE.
+- mode byte (0x78): ambient on the Buds3, adaptive on the Buds3, Buds3 Pro and Buds3 FE;
+- low latency (0x85): Buds Pro, Buds FE, Buds Core, Buds4, Buds4 Pro (added 2026-12-21, see "0x85").
 
-The Buds Pro is unchanged except for the option-code check. It has the same noise cycle byte
+The Buds Pro is unchanged except for the option-code check and low latency. It has the same noise cycle byte
 order doubt; that is not changed here.
 
 ## Adaptive and the noise cycle (added 2026-12-21)

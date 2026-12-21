@@ -115,6 +115,14 @@ pub(crate) enum GalaxyChange {
         #[arg(long)]
         tone: Option<u8>,
     },
+    /// Low latency (Samsung's Gaming mode) on or off.
+    ///
+    /// Sets the switch the earbuds keep. How much delay it removes is not known, and the sound may
+    /// break up where many wireless devices are in use.
+    LowLatency {
+        /// On or off.
+        state: OnOff,
+    },
 }
 
 /// A noise control mode on the command line.
@@ -297,6 +305,7 @@ impl GalaxyChange {
                 *right,
                 *tone,
             )?),
+            Self::LowLatency { state } => GalaxySetting::LowLatency(state.is_on()),
         };
         Ok(Setting::Galaxy(galaxy))
     }
@@ -406,6 +415,10 @@ mod tests {
         assert_eq!(
             built(&["double-tap-volume", "on"]),
             GalaxySetting::OutsideDoubleTap(true)
+        );
+        assert_eq!(
+            built(&["low-latency", "on"]),
+            GalaxySetting::LowLatency(true)
         );
         assert_eq!(
             built(&["one-earbud-anc", "off"]),

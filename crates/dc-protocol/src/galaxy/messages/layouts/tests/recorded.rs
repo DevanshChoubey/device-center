@@ -5,7 +5,8 @@
 // commit 46e760b52cf5f172083491f3366afd7da3ee820b: GalaxyBudsClient's own tests of its parser
 // (github.com/timschneeb/GalaxyBudsClient, commit 754b6fd), each frame as recorded from the
 // earbuds. The values below are that file's `expect` mapped to our fields (a field of ours that
-// has no `expect` entry, or is not read by design, is `NotInLayout`). Where our reading differs
+// has no `expect` entry, or is not read by design, is `NotInLayout`). `low_latency` is the file's
+// `adjust_sound_sync` (false in every recording; the 2019 Buds have none; read at 0ebba78). Where our reading differs
 // from the file, the test says why.
 
 use super::*;
@@ -81,6 +82,7 @@ fn recorded_galaxy_buds() {
             one_earbud: NotInLayout,
             ambient_custom: NotInLayout,
             sidetone: NotInLayout,
+            low_latency: NotInLayout,
             charging: NotInLayout,
         }
     );
@@ -115,6 +117,7 @@ fn recorded_galaxy_buds_plus() {
             one_earbud: NotInLayout,
             ambient_custom: NotInLayout,
             sidetone: Present(false),
+            low_latency: Present(false),
             charging: NotInLayout,
         }
     );
@@ -149,6 +152,7 @@ fn recorded_galaxy_buds_live() {
             one_earbud: NotInLayout,
             ambient_custom: NotInLayout,
             sidetone: NotInLayout,
+            low_latency: Present(false),
             charging: NotInLayout,
         }
     );
@@ -195,6 +199,7 @@ fn recorded_galaxy_buds_pro() {
                 tone: 2,
             }),
             sidetone: Present(false),
+            low_latency: Present(false),
             charging: NotInLayout,
         }
     );
@@ -240,6 +245,7 @@ fn recorded_galaxy_buds2() {
                 tone: 2,
             }),
             sidetone: Present(true),
+            low_latency: Present(false),
             charging: not_charging(),
         }
     );
@@ -282,6 +288,7 @@ fn recorded_galaxy_buds2_pro() {
             one_earbud: Present(true),
             ambient_custom: OutOfRange { raw: 3 },
             sidetone: Present(true),
+            low_latency: Present(false),
             charging: not_charging(),
         }
     );
@@ -323,6 +330,7 @@ fn recorded_galaxy_buds_fe() {
                 tone: 3,
             }),
             sidetone: Present(false),
+            low_latency: Present(false),
             charging: not_charging(),
         }
     );

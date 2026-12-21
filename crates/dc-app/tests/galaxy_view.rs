@@ -174,6 +174,14 @@ fn field_names_match_mock() {
     }
 }
 
+// Low latency has no approved mock, so it is a field the settings map to and not one a page lists.
+#[test]
+fn low_latency_is_not_a_field_of_the_mock() {
+    let field = field_of(&GalaxySetting::LowLatency(true));
+    assert_eq!(field, Field::LowLatency);
+    assert!(!FIELDS.contains(&field));
+}
+
 #[test]
 fn every_setting_belongs_to_its_field() {
     let side = CycleSet {

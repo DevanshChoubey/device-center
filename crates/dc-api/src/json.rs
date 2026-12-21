@@ -563,6 +563,7 @@ fn galaxy(r: &mut Readings, g: &GalaxyReadings) {
     r.setting("noise_control_with_one_earbud", &g.one_earbud);
     r.setting("double_tap_volume", &g.outside_double_tap);
     r.setting("ambient_customization", &g.ambient_custom);
+    r.setting("low_latency", &g.low_latency);
 }
 
 fn pixel(r: &mut Readings, p: &PixelReadings) {
