@@ -15,19 +15,25 @@ pub(crate) fn lines(s: &DeviceSnapshot, v: &VivoReadings) -> Vec<(String, String
         reading(r, |w| write_state(w, &show))
     }
     if s.settings == SettingsSupport::NotSupported {
-        return vec![("Settings".to_owned(), setting(&v.noise_control, mode))];
+        return vec![(
+            "Settings".to_owned(),
+            setting(&v.noise_control, |v| mode(*v)),
+        )];
     }
     [
-        ("Noise control", setting(&v.noise_control, mode)),
-        ("Noise cancelling level", setting(&v.noise_level, level)),
-        ("Transparency", setting(&v.transparency, kind)),
-        ("Equalizer", setting(&v.equalizer, preset)),
+        ("Noise control", setting(&v.noise_control, |v| mode(*v))),
+        (
+            "Noise cancelling level",
+            setting(&v.noise_level, |v| level(*v)),
+        ),
+        ("Transparency", setting(&v.transparency, |v| kind(*v))),
+        ("Equalizer", setting(&v.equalizer, |v| preset(*v))),
         ("Game mode", setting(&v.game_mode, |on| switch(*on))),
         (
             "Wear detection",
             setting(&v.wear_detection, |on| switch(*on)),
         ),
-        ("Wear", reading(&v.places, places)),
+        ("Wear", reading(&v.places, |v| places(*v))),
     ]
     .into_iter()
     .map(|(label, text)| (label.to_owned(), text))
@@ -40,16 +46,16 @@ pub(crate) fn confirmed_value(
     setting: VivoSetting,
 ) -> Result<(String, Freshness), String> {
     match setting {
-        VivoSetting::NoiseControl(_) => crate::confirmed(&v.noise_control, mode),
-        VivoSetting::NoiseLevel(_) => crate::confirmed(&v.noise_level, level),
-        VivoSetting::Transparency(_) => crate::confirmed(&v.transparency, kind),
-        VivoSetting::Equalizer(_) => crate::confirmed(&v.equalizer, preset),
+        VivoSetting::NoiseControl(_) => crate::confirmed(&v.noise_control, |v| mode(*v)),
+        VivoSetting::NoiseLevel(_) => crate::confirmed(&v.noise_level, |v| level(*v)),
+        VivoSetting::Transparency(_) => crate::confirmed(&v.transparency, |v| kind(*v)),
+        VivoSetting::Equalizer(_) => crate::confirmed(&v.equalizer, |v| preset(*v)),
         VivoSetting::GameMode(_) => crate::confirmed(&v.game_mode, |on| switch(*on)),
         VivoSetting::WearDetection(_) => crate::confirmed(&v.wear_detection, |on| switch(*on)),
     }
 }
 
-fn mode(v: &NoiseMode) -> String {
+fn mode(v: NoiseMode) -> String {
     match v {
         NoiseMode::NoiseCancelling => "Noise cancelling",
         NoiseMode::Off => "Off",
@@ -58,7 +64,7 @@ fn mode(v: &NoiseMode) -> String {
     .to_owned()
 }
 
-fn level(v: &NoiseLevel) -> String {
+fn level(v: NoiseLevel) -> String {
     match v {
         NoiseLevel::Adaptive => "Adaptive".to_owned(),
         NoiseLevel::Mild => "Mild".to_owned(),
@@ -67,19 +73,19 @@ fn level(v: &NoiseLevel) -> String {
         NoiseLevel::Plane => "Plane".to_owned(),
         NoiseLevel::Metro => "Metro".to_owned(),
         NoiseLevel::Bus => "Bus".to_owned(),
-        NoiseLevel::Unknown(raw) => unrecognised(*raw),
+        NoiseLevel::Unknown(raw) => unrecognised(raw),
     }
 }
 
-fn kind(v: &TransparencyKind) -> String {
+fn kind(v: TransparencyKind) -> String {
     match v {
         TransparencyKind::Standard => "Standard".to_owned(),
         TransparencyKind::Voice => "Voice".to_owned(),
-        TransparencyKind::Unknown(raw) => unrecognised(*raw),
+        TransparencyKind::Unknown(raw) => unrecognised(raw),
     }
 }
 
-fn preset(v: &EqPreset) -> String {
+fn preset(v: EqPreset) -> String {
     match v {
         EqPreset::Standard => "Standard".to_owned(),
         EqPreset::Vocal => "Vocal".to_owned(),
@@ -87,11 +93,11 @@ fn preset(v: &EqPreset) -> String {
         EqPreset::Treble => "Treble".to_owned(),
         EqPreset::Audiobook => "Audiobook".to_owned(),
         EqPreset::MasterHiFi => "Master Hi-Fi".to_owned(),
-        EqPreset::Unknown(raw) => unrecognised(*raw),
+        EqPreset::Unknown(raw) => unrecognised(raw),
     }
 }
 
-fn places(v: &Places) -> String {
+fn places(v: Places) -> String {
     let word = |p| match p {
         Place::Worn => "in the ear",
         Place::InCase => "in the case",
