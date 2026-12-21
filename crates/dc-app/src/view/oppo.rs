@@ -268,7 +268,7 @@ fn refused_line(model: &OppoModel, setting: OppoSetting, brand: &str) -> String 
     let first = letters.next().map(|c| c.to_ascii_uppercase());
     format!(
         "{}{}. You can change it in the {brand} app.",
-        first.map(String::from).unwrap_or_default(),
+        first.map_or_else(String::new, String::from),
         letters.as_str()
     )
 }
