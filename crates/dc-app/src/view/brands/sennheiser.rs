@@ -212,10 +212,10 @@ fn sound(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
             let limit = i32::from(EQ_LIMIT);
             Setting::Sennheiser(SennheiserSetting::EqualizerBand {
                 band: u8::try_from(band).unwrap_or(u8::MAX),
-                gain: i8::try_from(v.clamp(-limit, limit)).unwrap_or(0),
+                gain: i8::try_from(v.clamp(limit.saturating_neg(), limit)).unwrap_or(0),
             })
         };
-        let range = Range::new(-i32::from(EQ_LIMIT), i32::from(EQ_LIMIT));
+        let range = Range::new(i32::from(EQ_LIMIT).saturating_neg(), i32::from(EQ_LIMIT));
         k.slider(
             &title,
             Field::from(&h.equalizer).map(gain),

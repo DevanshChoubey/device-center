@@ -231,7 +231,9 @@ pub fn support_here(brand: Brand, model: &str, support: Support) -> Support {
         | Brand::Soundcore
         | Brand::CambridgeAudio
         | Brand::Apple
-        | Brand::Edifier => true,
+        | Brand::Edifier
+        | Brand::Vivo
+        | Brand::Iqoo => true,
         Brand::OnePlus | Brand::Oppo | Brand::Realme | Brand::Dizo => {
             crate::view::oppo::draws(brand, model)
         }

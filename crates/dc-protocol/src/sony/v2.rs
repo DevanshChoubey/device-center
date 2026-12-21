@@ -1007,6 +1007,61 @@ fn decode_nc_cycle(payload: &[u8], pushed: bool) -> Result<Message, MessageError
     }
 }
 
+/// The listening mode the bytes of a noise control message of type `asm` say.
+fn listening_mode(
+    asm: u8,
+    on: u8,
+    amb: u8,
+    sub: Option<u8>,
+) -> Result<ListeningMode, MessageError> {
+    let ambient_or_nc = if amb == 0x00 {
+        ListeningMode::NoiseCancelling
+    } else {
+        ListeningMode::Ambient
+    };
+    let mode = if on == 0x00 {
+        ListeningMode::Off
+    } else if matches!(asm, ASM_ON_OFF | ASM_SEAMLESS) {
+        ListeningMode::Ambient
+    } else if asm == ASM_WIND {
+        match sub {
+            Some(0x03 | 0x05) => ListeningMode::Wind,
+            Some(0x02) => ambient_or_nc,
+            Some(sub) => {
+                return Err(MessageError::UnknownMode {
+                    m0: on,
+                    m1: amb,
+                    m2: sub,
+                });
+            }
+            // The wind type is read from eight bytes, `sub` among them, so this does not happen.
+            None => {
+                return Err(MessageError::OutOfRange {
+                    what: "noise-control type",
+                    raw: asm,
+                });
+            }
+        }
+    } else if asm == ASM_DUAL_SINGLE {
+        // `sub` says how the noise cancelling works. Ambient sound does not use it. Only "on, both
+        // microphones" is plainly noise cancelling: the device's owner did not decode the byte and
+        // takes it for the wind noise reduction switch, so any other value is not guessed.
+        match (ambient_or_nc, sub) {
+            (ListeningMode::NoiseCancelling, Some(sub)) if sub != NC_ON_DUAL => {
+                return Err(MessageError::UnknownMode {
+                    m0: on,
+                    m1: amb,
+                    m2: sub,
+                });
+            }
+            (mode, _) => mode,
+        }
+    } else {
+        ambient_or_nc
+    };
+    Ok(mode)
+}
+
 fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Message, MessageError> {
     let Some(&kind) = payload.get(1) else {
         return Err(too_short(payload));
@@ -1023,7 +1078,6 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
             raw: kind,
         });
     }
-    let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let expected = match asm {
         ASM_ON_OFF | ASM_SEAMLESS => 6,
         ASM_WIND | ASM_DUAL_SINGLE => 8,
@@ -1045,45 +1099,7 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
         [_, _, _, on, amb, sub, voice, level] => (*on, *amb, Some(*sub), *voice, *level),
         _ => return Err(too_short(payload)),
     };
-    let ambient_or_nc = if amb == 0x00 {
-        ListeningMode::NoiseCancelling
-    } else {
-        ListeningMode::Ambient
-    };
-    let mode = if on == 0x00 {
-        ListeningMode::Off
-    } else if no_nc {
-        ListeningMode::Ambient
-    } else if asm == ASM_WIND {
-        match sub {
-            Some(0x03 | 0x05) => ListeningMode::Wind,
-            Some(0x02) => ambient_or_nc,
-            Some(sub) => {
-                return Err(MessageError::UnknownMode {
-                    m0: on,
-                    m1: amb,
-                    m2: sub,
-                });
-            }
-            None => return Err(too_short(payload)),
-        }
-    } else if asm == ASM_DUAL_SINGLE {
-        // `sub` says how the noise cancelling works. Ambient sound does not use it. Only "on, both
-        // microphones" is plainly noise cancelling: the device's owner did not decode the byte and
-        // takes it for the wind noise reduction switch, so any other value is not guessed.
-        match (ambient_or_nc, sub) {
-            (ListeningMode::NoiseCancelling, Some(sub)) if sub != NC_ON_DUAL => {
-                return Err(MessageError::UnknownMode {
-                    m0: on,
-                    m1: amb,
-                    m2: sub,
-                });
-            }
-            (mode, _) => mode,
-        }
-    } else {
-        ambient_or_nc
-    };
+    let mode = listening_mode(asm, on, amb, sub)?;
     let focus_on_voice = bool_byte(voice, "focus on voice")?;
     if level > MAX_AMBIENT_LEVEL {
         return Err(MessageError::OutOfRange {

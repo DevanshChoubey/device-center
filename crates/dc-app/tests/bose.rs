@@ -66,7 +66,7 @@ fn a_model_with_nothing_to_change_has_no_control() {
     assert!(rig.has("Firmware"));
     assert!(rig.has(&format!("{NO_SETTINGS_YET}.")));
     assert!(!rig.has(NOT_IN_APP_YET));
-    assert!(rig.drawn_switches().is_empty());
+    assert_eq!(rig.drawn_switches(), []);
     assert_eq!(rig.sliders().len(), 0);
 }
 

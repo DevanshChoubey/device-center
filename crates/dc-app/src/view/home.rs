@@ -829,8 +829,9 @@ mod tests {
         // the non-zero parts, "never 0 not connected". Replaces design/mock/index.html:598 of
         // commit 2428585 (`${live.length} connected · ${off.length} not connected`).
         assert_eq!(home(&[studio_cans(72)], &now()).head, "1 connected");
+        let devices = vec![studio_cans(72), commute_buds(), gym_buds()];
         assert_eq!(
-            home(&[studio_cans(72), commute_buds(), gym_buds()], &now()).head,
+            home(&devices, &now()).head,
             "2 connected \u{b7} 1 not connected"
         );
     }
@@ -1221,7 +1222,8 @@ mod tests {
     #[test]
     fn card_lines() {
         // derived-doc: design/mock/index.html:589, commit 2428585 (mode name), :539/:542/:544 (short freshness).
-        let h = home(&[studio_cans(72), lost(commute_buds()), gym_buds()], &now());
+        let devices = vec![studio_cans(72), lost(commute_buds()), gym_buds()];
+        let h = home(&devices, &now());
         assert_eq!(h.connected[0].mode_line, "Noise Cancelling");
         assert_eq!(h.connected[0].fresh.text, "Connected");
         // The last known mode of a device that dropped is shown on a grey card.
