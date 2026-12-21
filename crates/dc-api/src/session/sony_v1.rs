@@ -137,7 +137,7 @@ use self::values::{
     unsupported,
 };
 use self::write::PendingWrite;
-use super::reading::{observe, time_out, update};
+use super::reading::{first_read_over, observe, time_out, update};
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::manager::EVENTS_CLOSED_HINT;
@@ -617,6 +617,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -629,6 +630,7 @@ impl Session {
         let v1 = matches!(self.protocol, Protocol::V1);
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             // Rule A2 by construction: whatever the caller seeded is not current until the
             // device reports it on this link.
@@ -1636,6 +1638,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             update(&mut s.listening, time_out);

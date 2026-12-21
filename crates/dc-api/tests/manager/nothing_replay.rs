@@ -334,3 +334,28 @@ async fn any_frame_lifts_the_silence() {
         ok(NothingNoise::AncLow, live_at(70_000))
     );
 }
+
+// Ten reads at 2 s each: the last one ends when the link is 20 s old, and is awaited until then.
+#[tokio::test(start_paused = true)]
+async fn the_last_reading_is_awaited_while_the_reads_before_it_run_out() {
+    // Only the model is answered.
+    let text = INIT
+        .lines()
+        .filter(|l| !l.contains(" in ") || l.starts_with("20 in "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (h, transport, s) = run(&text, "Pocket Buds", 19_000).await;
+    assert!(s.awaiting_first_read);
+    assert_eq!(
+        s.nothing.unwrap().multipoint,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    h.at(21_000).await;
+    let s = h.devices().remove(0);
+    assert!(!s.awaiting_first_read);
+    assert_eq!(
+        s.nothing.unwrap().multipoint,
+        Reading::Error(ReadError::NoReply)
+    );
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}

@@ -143,6 +143,11 @@ pub struct DeviceSnapshot {
     /// Whether the open link is answering. Always [`Silence::Answering`] unless `link` is
     /// connected. Front ends draw a silent link through [`DeviceSnapshot::shown`].
     pub silence: Silence,
+    /// Whether the session on this link still waits for a first reading: a reading that is
+    /// [`ReadError::NotReadYet`] may still come, however long the link has been up, so a front end
+    /// must not say the device did not answer. The session sets it when the link comes up and
+    /// clears it when its last first read was answered or given up. Always `false` with no session.
+    pub awaiting_first_read: bool,
     /// The battery parts the model reports (left, right, case, or the single battery), in the
     /// model's order. Empty when the model is not recognised. A front end lists every one of
     /// them: a part missing from [`DeviceSnapshot::battery`] has not been read on this link yet.
@@ -357,6 +362,7 @@ impl DeviceSnapshot {
             listening_modes: &[],
             link: LinkState::NotConnected { last_seen: None },
             silence: Silence::Answering,
+            awaiting_first_read: false,
             parts: &[],
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),

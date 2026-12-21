@@ -409,7 +409,12 @@ async fn a_read_that_is_refused_or_not_answered_says_so_and_the_next_goes_on() {
         ]),
     )
     .await;
+    // rule A1: the last read is awaited until its own wait ends, long after the first 5 s
+    d.at(8900).await;
+    assert!(d.state.borrow().awaiting_first_read);
+    assert_eq!(d.jbl().equalizer, Reading::Error(ReadError::NotReadYet));
     d.at(10_000).await;
+    assert!(!d.state.borrow().awaiting_first_read);
     assert_eq!(d.batteries()[0], (Part::Left, Err(ReadError::NoReply)));
     let j = d.jbl();
     assert_eq!(

@@ -2395,19 +2395,29 @@ fn vivo_tws_4_status_and_noise_control_read_back() {
         "noise-control",
         "noise-cancelling",
     ];
-    let change = "301 out ff 03 00 03 00 1b 01 30 00 01 01\n\
-                  310 in ff 03 00 04 00 1b 81 30 00 00 01 01\n\
-                  310 out ff 03 00 00 00 1b 02 30\n";
+    // `dcx` asks for the change once every value is read, while the session still registers for reports.
+    // The change goes right after the request in flight (`session/vivo.rs`), so the first registration
+    // is answered late here, and the change comes before the other four.
+    let (reads, reports) = VIVO_TWS_4
+        .split_once("90 in ff 03 00 01 00 1b 82 02 00\n")
+        .unwrap();
+    let change = "1000 in ff 03 00 01 00 1b 82 02 00\n\
+                  1000 out ff 03 00 03 00 1b 01 30 00 01 01\n\
+                  1010 in ff 03 00 04 00 1b 81 30 00 00 01 01\n\
+                  1010 out ff 03 00 00 00 1b 02 30\n";
+    let registration = reports.lines().next().unwrap();
+    assert_eq!(registration, "90 out ff 04 00 00 00 1b 02 03");
+    let next = registration.replacen("90", "1020", 1);
     for (reply, code, says) in [
         (
-            "320 in ff 03 00 04 00 1b 82 30 00 00 01 01\n",
+            "1020 in ff 03 00 04 00 1b 82 30 00 00 01 01\n",
             0,
             "Confirmed",
         ),
         // The acknowledgement alone confirms nothing.
         ("", 3, "Not confirmed: still on Off"),
     ] {
-        let fixture = env.fixture("set.txt", &format!("{VIVO_TWS_4}{change}{reply}"));
+        let fixture = env.fixture("set.txt", &format!("{reads}{change}{reply}{next}\n"));
         let mut args = vec!["--replay", path(&fixture)];
         args.extend(set);
         let out = env.run(&args);

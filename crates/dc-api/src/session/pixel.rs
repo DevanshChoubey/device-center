@@ -57,10 +57,11 @@ pub(crate) use self::write::request_for;
 use self::write::{FIRST_WRITE_CALL_ID, PendingWrite};
 
 use self::values::{
-    NewLink, NoReply, apply_battery, apply_change, apply_firmware, apply_gap, apply_no_reply,
-    apply_runtime_refused, apply_value, not_reported, refused, setting_name, status_number,
-    undecodable, visit,
+    AskedAgain, NewLink, NoReply, apply_battery, apply_change, apply_firmware, apply_gap,
+    apply_no_reply, apply_runtime_refused, apply_value, not_reported, refused, setting_name,
+    status_number, undecodable, visit,
 };
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::Watchdog;
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -227,6 +228,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             if s.pixel.is_none() {
                 pixel_unreadable(s, model, &ReadError::NotReadYet);
@@ -279,6 +281,9 @@ impl Session {
             if let Some(command) = self.deferred.pop_front() {
                 self.command(command).await?;
                 continue;
+            }
+            if self.battery_due.is_none() {
+                first_read_over(&self.state);
             }
             let wake = self.battery_due;
             let silence = self.silence_due();
@@ -505,7 +510,17 @@ impl Session {
         let now = self.clock.now();
         let versions = decode_firmware(&packet.payload);
         let len = packet.payload.len();
+        AskedAgain.reading(&mut self.gesture);
+        let gesture = &self.gesture;
         self.state.send_modify(|s| {
+            // Software info that came late still starts the reads.
+            if !s.awaiting_first_read {
+                s.awaiting_first_read = true;
+                visit(s, &mut AskedAgain);
+                if let Some(p) = s.pixel.as_mut() {
+                    values::derive(p, gesture);
+                }
+            }
             apply_firmware(s, &versions, len, Freshness::Snapshot { read_at: now });
         });
         self.battery_due = Instant::now().checked_add(READ_WAIT);
@@ -685,6 +700,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             visit(s, &mut Stale(now));

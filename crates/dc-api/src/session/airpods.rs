@@ -40,7 +40,7 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
 use super::SessionCommand;
-use super::reading::{observe, time_out, update};
+use super::reading::{asked_again, first_read_over, observe, time_out, update};
 use super::sony_v1::SessionEnd;
 use crate::airpods::{
     AirpodsReadings, AirpodsSetting, airpods_unreadable, batteries, settable_modes,
@@ -158,6 +158,12 @@ impl Session {
         self.start();
         loop {
             self.step().await?;
+            if matches!(
+                self.stage,
+                Stage::AskedAnyway { due: None } | Stage::Running
+            ) {
+                first_read_over(&self.state);
+            }
             let due = [
                 match self.stage {
                     Stage::AskAt(at) | Stage::WaitUntil(at) => Some(at),
@@ -186,6 +192,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.airpods.is_none() {
                 airpods_unreadable(s, model, &ReadError::NotReadYet);
@@ -283,7 +290,18 @@ impl Session {
             Message::HandshakeAck => match self.stage {
                 Stage::Unanswered { ask, .. } => self.stage = Stage::AskAt(ask),
                 // What was asked before the answer may have been dropped.
-                Stage::AskedAnyway { .. } => self.stage = Stage::AskAt(Instant::now()),
+                Stage::AskedAnyway { .. } => {
+                    self.stage = Stage::AskAt(Instant::now());
+                    self.state.send_modify(|s| {
+                        s.awaiting_first_read = true;
+                        for part in &mut s.battery {
+                            asked_again(&mut part.reading);
+                        }
+                        if let Some(a) = s.airpods.as_mut() {
+                            asked_again(&mut a.noise_control);
+                        }
+                    });
+                }
                 Stage::Handshake | Stage::AskAt(_) | Stage::WaitUntil(_) | Stage::Running => {}
             },
             Message::Other => {}
@@ -481,6 +499,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {

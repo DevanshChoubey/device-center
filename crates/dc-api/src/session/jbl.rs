@@ -47,7 +47,7 @@ use self::values::{
     not_read_yet, own, raw_level, read_request, set_request, settle, start, unanswered,
 };
 use super::SessionCommand;
-use super::reading::{observe, time_out, update};
+use super::reading::{first_read_over, observe, time_out, update};
 use super::sony_v1::SessionEnd;
 use crate::jbl::{
     JblReadings, JblSetting, NO_IDENTITY, NOT_OPENED, OTHER_DEVICE, OTHER_PRODUCT, for_setting,
@@ -175,6 +175,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.gfps.is_some() || s.jbl.as_ref().is_none_or(|j| j.link_refused.is_some()) {
                 jbl_unreadable(s, model, &ReadError::NotReadYet);
@@ -347,6 +348,8 @@ impl Session {
             Some(_) => return Ok(()),
             None => {
                 let Some(request) = self.reads.pop_front() else {
+                    // The last read was answered or given up.
+                    first_read_over(&self.state);
                     return Ok(());
                 };
                 self.asked = Some((request, after(now, ANSWER_WAIT)));
@@ -698,6 +701,7 @@ impl Session {
                 },
             };
             s.make_stale(now);
+            s.awaiting_first_read = false;
             if let Some(j) = s.jbl.as_mut() {
                 j.link_refused = why.map(str::to_owned);
             }

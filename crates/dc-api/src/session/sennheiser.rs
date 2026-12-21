@@ -35,6 +35,7 @@ mod write;
 
 use self::write::Write;
 use super::SessionCommand;
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use crate::sennheiser::{
     FAMILY_LABEL, SennheiserHost, SennheiserReadings, batteries, class, fill_sony_fields, parts,
@@ -146,6 +147,9 @@ impl Session {
         self.start();
         loop {
             self.pump().await?;
+            if self.asked.is_none() && self.queue.is_empty() {
+                first_read_over(&self.state);
+            }
             let due = [
                 self.asked.map(|a| a.due),
                 self.write.as_ref().map(Write::next),
@@ -167,6 +171,7 @@ impl Session {
         let now = self.clock.now();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.sennheiser.is_none() {
                 sennheiser_unreadable(s, &ReadError::NotReadYet);
@@ -458,7 +463,10 @@ impl Session {
         self.model = Some(model);
         self.state.send_modify(|s| {
             s.settings = settings_support(Some(model));
-            if crate::sennheiser::model_of(s).is_some_and(|m| std::ptr::eq(m, model)) {
+            // A model id that came late is still followed by the reads, so what had no reply is
+            // awaited again.
+            let late = !std::mem::replace(&mut s.awaiting_first_read, true);
+            if !late && crate::sennheiser::model_of(s).is_some_and(|m| std::ptr::eq(m, model)) {
                 return;
             }
             s.model = Some(model.name);
@@ -727,6 +735,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {
