@@ -7,7 +7,7 @@ use egui::Color32;
 
 use super::device::{
     BatteryView, FreshKind, FreshLine, LinkView, Scope, batteries, display_name, fresh_line,
-    link_is_connected, link_view, link_view_for, settings_in_app,
+    generic_pages, link_is_connected, link_view, link_view_for,
 };
 use super::galaxy::{home as galaxy_home, is_galaxy, tone_family};
 use super::labels::mode_label;
@@ -509,14 +509,14 @@ pub(super) fn tone(family: ToneFamily, position: usize, live: bool) -> Color32 {
 /// - A reading in error: the error's message (G8). A device that is not connected says that in
 ///   its freshness line, so its line is empty.
 pub fn mode_line(snapshot: &DeviceSnapshot) -> String {
-    // A Galaxy device is answered before `settings_in_app`: its screens draw the settings, and a
+    // A Galaxy device is answered before `generic_pages`: its screens draw the settings, and a
     // Sony v2 card keeps its empty line (no mock draws its mode).
     if is_galaxy(snapshot) {
         return galaxy_home::mode_line(snapshot);
     }
     // The app has no mode control for this model, and `listening` holds a reason written for the
     // generic snapshot, not a fact the card should state.
-    if !settings_in_app(snapshot) {
+    if !generic_pages(snapshot) {
         return String::new();
     }
     match &snapshot.listening {
