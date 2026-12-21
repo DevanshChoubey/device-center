@@ -94,6 +94,7 @@ impl GalaxyFeature {
             off: true,
             ambient: true,
             anc: true,
+            adaptive: false,
         };
         match self {
             Self::NoiseControl => GalaxySetting::NoiseControl(NoiseControl::Off),

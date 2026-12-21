@@ -50,7 +50,12 @@ fn labels(side: &dc_app::view::galaxy::controls::TouchSide) -> Vec<&'static str>
 }
 
 fn set(off: bool, ambient: bool, anc: bool) -> CycleSet {
-    CycleSet { off, ambient, anc }
+    CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    }
 }
 
 // derived-doc: design/mock/index.html:933, :1074 (`TL`, `tOpts`).

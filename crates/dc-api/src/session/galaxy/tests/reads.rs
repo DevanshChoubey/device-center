@@ -140,11 +140,13 @@ async fn init_reads_every_pro_reading_as_snapshot() {
             off: true,
             ambient: false,
             anc: true,
+            adaptive: false,
         },
         right: CycleSet {
             off: false,
             ambient: true,
             anc: true,
+            adaptive: false,
         },
     };
     assert_eq!(g.noise_cycle, confirmed(cycle, at));

@@ -18,9 +18,10 @@ use crate::args::OnOff;
 /// accept before anything is sent.
 #[derive(Debug, Subcommand)]
 pub(crate) enum GalaxyChange {
-    /// Noise control: off, ambient sound or noise cancelling, whichever the model has. The
-    /// Galaxy Buds and Buds+ have ambient sound only and the Buds Live noise cancelling only; a
-    /// mode the model lacks is refused and nothing is sent.
+    /// Noise control: off, ambient sound, noise cancelling or adaptive, whichever the model has.
+    /// The Galaxy Buds and Buds+ have ambient sound only and the Buds Live noise cancelling only;
+    /// adaptive is taken on the Buds4 and Buds4 Pro. A mode the model lacks, or one not confirmed
+    /// for it, is refused and nothing is sent.
     NoiseControl {
         /// The mode.
         mode: NoiseControlArg,
@@ -36,7 +37,7 @@ pub(crate) enum GalaxyChange {
         level: u8,
     },
     /// The modes touch and hold cycles through, per earbud: a comma-separated list of off,
-    /// ambient and anc.
+    /// ambient, anc and, on the Buds4 and Buds4 Pro, adaptive.
     NoiseCycle {
         /// The left earbud's modes, for example off,anc.
         #[arg(long, required = true, value_delimiter = ',')]
@@ -124,6 +125,8 @@ pub(crate) enum NoiseControlArg {
     Ambient,
     /// Noise cancelling.
     Anc,
+    /// Adaptive noise control.
+    Adaptive,
 }
 
 impl NoiseControlArg {
@@ -132,6 +135,7 @@ impl NoiseControlArg {
             Self::Off => NoiseControl::Off,
             Self::Ambient => NoiseControl::Ambient,
             Self::Anc => NoiseControl::NoiseReduction,
+            Self::Adaptive => NoiseControl::Adaptive,
         }
     }
 }
@@ -145,6 +149,8 @@ pub(crate) enum CycleArg {
     Ambient,
     /// Noise cancelling.
     Anc,
+    /// Adaptive noise control.
+    Adaptive,
 }
 
 /// The set of modes a list names. A mode named twice is the same as once.
@@ -153,6 +159,7 @@ fn cycle(modes: &[CycleArg]) -> CycleSet {
         off: modes.contains(&CycleArg::Off),
         ambient: modes.contains(&CycleArg::Ambient),
         anc: modes.contains(&CycleArg::Anc),
+        adaptive: modes.contains(&CycleArg::Adaptive),
     }
 }
 
@@ -403,7 +410,12 @@ mod tests {
             built(&["one-earbud-anc", "off"]),
             GalaxySetting::OneEarbud(false)
         );
-        assert!(rejected(&["noise-control", "adaptive"]));
+        // provenance: derived-upstream: BudsLink galaxyBudsConfig.js:127-132 (a7fce99), 3 is
+        // adaptive; which models take it is the device API's answer, not the parser's.
+        assert_eq!(
+            built(&["noise-control", "adaptive"]),
+            GalaxySetting::NoiseControl(NoiseControl::Adaptive)
+        );
         assert!(rejected(&["conversation-timeout", "20s"]));
     }
 
@@ -424,12 +436,37 @@ mod tests {
                 left: CycleSet {
                     off: true,
                     ambient: false,
-                    anc: true
+                    anc: true,
+                    adaptive: false,
                 },
                 right: CycleSet {
                     off: false,
                     ambient: true,
-                    anc: true
+                    anc: true,
+                    adaptive: false,
+                },
+            })
+        );
+        assert_eq!(
+            built(&[
+                "noise-cycle",
+                "--left",
+                "adaptive,anc",
+                "--right",
+                "off,adaptive"
+            ]),
+            GalaxySetting::NoiseCycle(NoiseCycle {
+                left: CycleSet {
+                    off: false,
+                    ambient: false,
+                    anc: true,
+                    adaptive: true
+                },
+                right: CycleSet {
+                    off: true,
+                    ambient: false,
+                    anc: false,
+                    adaptive: true
                 },
             })
         );

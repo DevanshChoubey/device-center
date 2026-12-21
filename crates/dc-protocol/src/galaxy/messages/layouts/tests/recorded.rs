@@ -34,7 +34,12 @@ fn touch(left: u8, right: u8) -> Field<TouchAndHold> {
 }
 
 fn set(off: bool, ambient: bool, anc: bool) -> CycleSet {
-    CycleSet { off, ambient, anc }
+    CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    }
 }
 
 fn not_charging() -> Field<Charging> {
@@ -320,5 +325,64 @@ fn recorded_galaxy_buds_fe() {
             sidetone: Present(false),
             charging: not_charging(),
         }
+    );
+}
+
+// SM-R640, revision 4. provenance: derived-upstream: GalaxyBudsClient (9896f5e)
+// GalaxyBudsClient.Tests/TestData/ExtendedStatusUpdate/Buds4Pro_rev4.bin, a frame recorded from the
+// earbuds, and Buds4Pro/ExtendedStatusUpdateTests.cs:175-191: noise cancelling, cycle left noise
+// cancelling and ambient, right noise cancelling and adaptive (byte 21 = 0x9a). Only the fields
+// this test is about are compared.
+#[test]
+fn recorded_galaxy_buds4_pro_has_adaptive_in_its_noise_cycle() {
+    let s = recorded(
+        GalaxyModelId::Buds4Pro,
+        "fd411061040d4659010111000000ff220100670167010700049a00020410000000001102000000000000000000000000000000000101000000ff01010000000c00013825dd",
+    );
+    assert_eq!(s.revision, Present(4));
+    assert_eq!(s.left, Present(70));
+    assert_eq!(s.right, Present(89));
+    assert_eq!(s.noise_control, Present(NoiseControl::NoiseReduction));
+    assert_eq!(
+        s.noise_cycle,
+        Present(NoiseCycle {
+            left: set(false, true, true),
+            right: CycleSet {
+                adaptive: true,
+                ..set(false, false, true)
+            },
+        })
+    );
+}
+
+// SM-R630, two owners' states (message 97 without its frame). provenance: derived-upstream: PairFree
+// (0ebba78) data/samsung/reports/SM-R630_R630XXU0AXJ1.txt (revision 2, byte 21 = 0x99) and
+// SM-R630_R630XXU0AZG2.txt (revision 4, byte 21 = 0xbb, listed there as ambient, adaptive and noise
+// cancelling on both sides). Bits 3 and 7 are set in both; the old order has no such bits.
+#[test]
+fn recorded_galaxy_buds3_pro_noise_cycles_are_in_the_newer_order() {
+    let m = model(GalaxyModelId::Buds3Pro);
+    let both = |c: CycleSet| Present(NoiseCycle { left: c, right: c });
+    let axj1 = extended(
+        m,
+        &bytes(
+            "02086263010033560004cf22000055015501070004990004041000010000110200000000000000000000001400000000010200000000ff010100",
+        ),
+    );
+    assert_eq!(axj1.noise_control, Present(NoiseControl::Off));
+    assert_eq!(axj1.noise_cycle, both(set(false, true, true)));
+    let azg2 = extended(
+        m,
+        &bytes(
+            "04085f00000110000000ff22020054015401030004bb000304100001010011020001000000000100000000000001010000000001000001010100000100",
+        ),
+    );
+    assert_eq!(azg2.noise_control, Present(NoiseControl::Ambient));
+    assert_eq!(
+        azg2.noise_cycle,
+        both(CycleSet {
+            adaptive: true,
+            ..set(false, true, true)
+        })
     );
 }

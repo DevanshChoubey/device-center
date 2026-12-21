@@ -6,7 +6,7 @@
 //! The noise control requests: which wire form a model gets, and the touch-and-hold cycle.
 
 use super::send_gate;
-use super::values::{NoiseControl, NoiseCycle};
+use super::values::{CycleSet, NoiseControl, NoiseCycle};
 use super::{GalaxyCaps, GalaxyModel, MessageError, id, needs};
 
 fn mode_needs(caps: &GalaxyCaps, mode: NoiseControl) -> Result<(), MessageError> {
@@ -65,12 +65,35 @@ pub(super) fn noise_frame(
     }
 }
 
+/// The newer noise cycle: one byte per side, left then right (BudsLink `setNcCycle`,
+/// `galaxyBudsSocket.js:815-848`, a7fce99; GalaxyBudsClient `TouchAndHoldNoiseControlsEncoder.cs:16-22`,
+/// 9896f5e; PairFree `SamsungSession.kt:565-576`, 0ebba78, from Samsung's plugin). GalaxyBudsClient
+/// says only cycles of two or more modes are valid (`Constants.cs:380-385`), so a side with fewer is
+/// refused.
+fn new_cycle_payload(cycle: NoiseCycle) -> Result<Vec<u8>, MessageError> {
+    let side = |set: CycleSet| {
+        let bits = set.new_bits();
+        if bits.count_ones() < 2 {
+            Err(MessageError::OutOfRange {
+                what: "noise cycle with fewer than two modes on a side",
+                raw: bits,
+            })
+        } else {
+            Ok(bits)
+        }
+    };
+    Ok(vec![side(cycle.left)?, side(cycle.right)?])
+}
+
 pub(super) fn cycle_payload(
     model: &GalaxyModel,
     cycle: NoiseCycle,
 ) -> Result<Vec<u8>, MessageError> {
     let caps = &model.caps;
     needs(caps.noise_control, "noise control")?;
+    if send_gate::writes_new_cycle(model.id) {
+        return new_cycle_payload(cycle);
+    }
     let disputes = send_gate::disputes(model.id);
     disputes.cycle_layout()?;
     if caps.noise_touch_and_hold_new_version {
@@ -81,6 +104,11 @@ pub(super) fn cycle_payload(
     if !caps.noise_control_dual_side {
         return Err(MessageError::NotPorted {
             what: "single-side noise cycle",
+        });
+    }
+    if cycle.left.adaptive || cycle.right.adaptive {
+        return Err(MessageError::NotOnModel {
+            what: "adaptive in the noise cycle",
         });
     }
     if cycle.left.is_empty() || cycle.right.is_empty() {

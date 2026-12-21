@@ -101,6 +101,7 @@ fn cycle_set(c: CycleSet) -> String {
         (c.off, "Off"),
         (c.ambient, "Ambient Sound"),
         (c.anc, "Noise Cancelling"),
+        (c.adaptive, "Adaptive"),
     ]
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))

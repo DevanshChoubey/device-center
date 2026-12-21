@@ -294,6 +294,7 @@ fn all_requests() -> Vec<Request> {
         off: true,
         ambient: true,
         anc: true,
+        adaptive: false,
     };
     vec![
         Request::ExtendedStatus,

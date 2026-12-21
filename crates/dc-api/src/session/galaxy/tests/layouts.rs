@@ -589,3 +589,78 @@ async fn a_write_the_protocol_refuses_is_not_supported() {
     ));
     quiet(&h, 5_000).await;
 }
+
+// provenance: derived-upstream: GalaxyBudsClient (9896f5e), Buds4Pro_rev4.bin, the frame recorded from
+// a Buds4 Pro: noise cancelling; cycle left noise cancelling and ambient, right noise cancelling and
+// adaptive (Buds4Pro/ExtendedStatusUpdateTests.cs:175-191).
+const BUDS4_PRO: &str = "fd411061040d4659010111000000ff220100670167010700049a00020410000000001102000000000000000000000000000000000101000000ff01010000000c00013825dd";
+
+// Adaptive is mode 3 of 0x78 (BudsLink galaxyBudsConfig.js:127-132, a7fce99; GalaxyBudsClient
+// Constants.cs:368-378, 9896f5e) and the acknowledgement carries the mode; the cycle is two bytes, left
+// then right, and its acknowledgement echoes them (TouchAndHoldNoiseControlsAckParameter.cs:18-22).
+#[tokio::test(start_paused = true)]
+async fn the_buds4_pro_reads_and_writes_adaptive() {
+    use dc_protocol::galaxy::messages::{CycleSet, NoiseCycle};
+
+    let model = model_of(GalaxyModelId::Buds4Pro);
+    let tail = format!(
+        "1000 out {}\n1000 out {}\n1100 in {}\n9000 out {}\n9000 out {}\n9100 in {}\n",
+        wire(model, 0x78, &[3]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x42, &[0x78, 3]),
+        wire(model, 0x79, &[10, 9]),
+        wire(model, 0x61, &[]),
+        wire(model, 0x42, &[0x79, 10, 9]),
+    );
+    let mut h = session(GalaxyModelId::Buds4Pro, BUDS4_PRO, &tail).await;
+    let s = h.until("the first status", has_left_battery).await;
+    let anc = |ambient, adaptive| CycleSet {
+        off: false,
+        ambient,
+        anc: true,
+        adaptive,
+    };
+    let (ambient, adaptive) = (anc(true, false), anc(false, true));
+    assert_eq!(
+        s.galaxy.as_ref().unwrap().noise_cycle,
+        confirmed(
+            NoiseCycle {
+                left: ambient,
+                right: adaptive,
+            },
+            snapshot_at(40)
+        )
+    );
+    h.at(1_000).await;
+    let answer = h.set(nc(NoiseControl::Adaptive)).await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(9_000).await;
+    let swapped = NoiseCycle {
+        left: adaptive,
+        right: ambient,
+    };
+    let answer = h
+        .set(Setting::Galaxy(GalaxySetting::NoiseCycle(swapped)))
+        .await;
+    assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    quiet(&h, 16_000).await;
+}
+
+// send_gate.rs: adaptive on the Buds3 family is refused with nothing sent.
+#[tokio::test(start_paused = true)]
+async fn the_buds3_family_refuses_adaptive() {
+    for id in [
+        GalaxyModelId::Buds3,
+        GalaxyModelId::Buds3Pro,
+        GalaxyModelId::Buds3Fe,
+    ] {
+        let mut h = session(id, FE, "").await;
+        h.until("the first status", has_left_battery).await;
+        let answer = h.set(nc(NoiseControl::Adaptive)).await;
+        assert!(
+            matches!(answer.await.unwrap(), Err(ApiError::NotSupported { .. })),
+            "{id:?}"
+        );
+        quiet(&h, 5_000).await;
+    }
+}

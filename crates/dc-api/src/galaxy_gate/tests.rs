@@ -66,6 +66,35 @@ fn a_mode_the_sources_disagree_on_is_not_offered() {
     );
 }
 
+// provenance: derived-upstream: GalaxyBudsClient Buds4DeviceSpec.cs:19 and Buds4ProDeviceSpec.cs:19
+// (`NoiseControlAdaptive`), 9896f5e; BudsLink GalaxyBuds4.js:9 and GalaxyBuds4Pro.js:9
+// (`adaptiveNoiseControl`), a7fce99. Only BudsLink lists it for the Buds3 Pro and Buds3 FE.
+#[test]
+fn adaptive_is_offered_on_the_buds4_family_only() {
+    for model in &GALAXY_MODELS {
+        let takes = matches!(model.name, "Galaxy Buds4" | "Galaxy Buds4 Pro");
+        assert_eq!(
+            modes(model.name).contains(&NoiseControl::Adaptive),
+            takes,
+            "{}",
+            model.name
+        );
+        // A cycle with Adaptive is taken on the same models (send_gate.rs `writes_new_cycle`).
+        let side = CycleSet {
+            off: false,
+            ambient: false,
+            anc: true,
+            adaptive: true,
+        };
+        let cycle = GalaxySetting::NoiseCycle(NoiseCycle {
+            left: side,
+            right: side,
+        });
+        let answer = galaxy_can_set(&snapshot_of(Some(model.name)), &cycle);
+        assert_eq!(answer.is_ok(), takes, "{}", model.name);
+    }
+}
+
 #[test]
 fn every_mode_offered_is_one_the_protocol_frames_and_no_other_is() {
     for model in &GALAXY_MODELS {

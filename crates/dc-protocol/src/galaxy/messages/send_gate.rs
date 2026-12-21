@@ -18,6 +18,11 @@
 //!
 //! [`disputes`] matches every [`GalaxyModelId`] without a wildcard arm, so a new model does not
 //! compile until it is looked at here.
+//!
+//! The adaptive mode, the noise cycle layouts and the noise cycle byte order were read again on
+//! 2026-12-21 in BudsLink a7fce99, GalaxyBudsClient 9896f5e and PairFree 0ebba78; what each says and
+//! what a capture still has to show is in `docs/galaxy-id-audit.md` ("Adaptive and the noise
+//! cycle").
 
 use super::MessageError;
 use super::values::{NoiseControl, NoiseCycle};
@@ -120,6 +125,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // GalaxyBudsClient and the state has no bit for it; derived-private: PN-SAM-3
             // (adaptive mode): GalaxyBudsClient lists it for the Buds4 and Buds4 Pro only, and the
             // Buds3 family is unverified. Two sources list it only for the Buds4 and Buds4 Pro.
+            // A recorded Buds3 Pro state has adaptive in its noise cycle (PairFree 0ebba78,
+            // SM-R630_R630XXU0AZG2.txt, byte 21 = 0xbb), so the earbuds know the mode, but no
+            // recording shows the mode byte at 3, and only BudsLink writes 3 to this model.
             adaptive_mode: true,
             ..none
         },
@@ -134,6 +142,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             custom_ambient: true,
             // PairFree PROTOCOL.md:441: Samsung's app sends four bytes; BudsLink two.
             touch: true,
+            // BudsLink lists adaptive (GalaxyBuds3Fe.js:9); GalaxyBudsClient does not
+            // (Buds3FeDeviceSpec.cs, 9896f5e), and no recording of this model exists.
             adaptive_mode: true,
             ..none
         },
@@ -151,9 +161,9 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // PairFree PROTOCOL.md:308-311: the Buds4 family has other option codes (volume is 6,
             // not 3) and two more bytes.
             touch: true,
-            // PairFree PROTOCOL.md:302-303: the Buds4 family writes the cycle as two bytes in the
-            // newer bits; BudsLink encodes the legacy form for the Buds4.
-            cycle_layout: true,
+            // The cycle and the adaptive mode have no flag: see `writes_new_cycle`, and
+            // GalaxyBudsClient (Buds4DeviceSpec.cs:19) and BudsLink (GalaxyBuds4.js:9) both offer
+            // adaptive.
             ..none
         },
         GalaxyModelId::Buds4Pro => Disputes {
@@ -166,6 +176,34 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             touch: true,
             ..none
         },
+    }
+}
+
+/// Whether the model takes the touch-and-hold noise cycle (0x79) in the newer layout, two bytes,
+/// each a side's [`super::values::CycleSet::new_bits`].
+///
+/// The Buds4 and Buds4 Pro: GalaxyBudsClient writes it so for both
+/// (`TouchAndHoldNoiseControlsEncoder.cs:16-22`, 9896f5e) and PairFree read the same two bytes in
+/// Samsung's own plugin for the Buds4 family (`PROTOCOL.md:302-303`, 0ebba78), which is
+/// independent of GalaxyBudsClient. BudsLink agrees for the Buds4 Pro (`setNcCycle`, a7fce99); its
+/// Buds4 config lacks the flag for it and would send the legacy form.
+///
+/// Not the Buds3 family: GalaxyBudsClient's encoder leaves the ambient bit out for it (`:35-45`),
+/// BudsLink's does not, and PairFree waits for a report before it writes.
+pub(super) fn writes_new_cycle(id: GalaxyModelId) -> bool {
+    match id {
+        GalaxyModelId::Buds4 | GalaxyModelId::Buds4Pro => true,
+        GalaxyModelId::Buds
+        | GalaxyModelId::BudsPlus
+        | GalaxyModelId::BudsLive
+        | GalaxyModelId::BudsPro
+        | GalaxyModelId::Buds2
+        | GalaxyModelId::Buds2Pro
+        | GalaxyModelId::BudsFe
+        | GalaxyModelId::Buds3
+        | GalaxyModelId::Buds3Pro
+        | GalaxyModelId::Buds3Fe
+        | GalaxyModelId::BudsCore => false,
     }
 }
 

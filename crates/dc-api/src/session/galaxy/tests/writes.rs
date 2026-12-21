@@ -384,11 +384,13 @@ async fn all_off_cycle_is_refused() {
         off: false,
         ambient: false,
         anc: false,
+        adaptive: false,
     };
     let some = CycleSet {
         off: true,
         ambient: false,
         anc: true,
+        adaptive: false,
     };
     for cycle in [
         NoiseCycle {
@@ -670,11 +672,13 @@ async fn noise_cycle_confirmed_by_extended_status() {
             off: true,
             ambient: true,
             anc: false,
+            adaptive: false,
         },
         right: CycleSet {
             off: false,
             ambient: true,
             anc: true,
+            adaptive: false,
         },
     };
     let (before, after) = confirmed_by_status(

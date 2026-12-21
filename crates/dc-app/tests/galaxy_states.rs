@@ -119,7 +119,12 @@ fn written(g: &GalaxyReadings) -> Vec<(&'static str, Shown)> {
 }
 
 fn side(off: bool, ambient: bool, anc: bool) -> CycleSet {
-    CycleSet { off, ambient, anc }
+    CycleSet {
+        off,
+        ambient,
+        anc,
+        adaptive: false,
+    }
 }
 
 /// The setting each write fixture settles, the field it is on, and the byte layout it was derived
