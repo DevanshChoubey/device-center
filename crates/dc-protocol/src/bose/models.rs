@@ -4,12 +4,17 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Bose model table, capability flags and detection.
+//!
+//! The first seven rows are `BudsLink`'s models, in its order. The others, and the settings of the
+//! four models `BudsLink` lists without any, come from the sources named in `docs/bose-id-audit.md`
+//! ("Models"), which also says what is only read on each. What the wire guard turns off is in
+//! [`super::guard::OFF`], not here.
 
 use dc_core::{DeviceClass, Part};
 
-use crate::model::{BOSE_UUID, DeviceFacts, SPP_UUID};
+use crate::model::{BOSE_UUID, DeviceFacts, SPP_UUID, Uuid128};
 
-/// A Bose model, in upstream list order (`boseBudsConfig.js:11-19`).
+/// A Bose model: the upstream ones in upstream list order (`boseBudsConfig.js:11-19`), then ours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BoseModelId {
     /// `QuietComfort` 35 (`400C`, `QC35.js`).
@@ -26,6 +31,34 @@ pub enum BoseModelId {
     QcUltraEarbuds,
     /// `QuietComfort` Ultra Headphones (`4066`).
     QcUltraHeadphones,
+    /// Noise Cancelling Headphones 700 (`4024`).
+    Nc700,
+    /// `QuietComfort` 45 (`4039`).
+    Qc45,
+    /// `QuietComfort` Headphones (`4075`).
+    QcHeadphones,
+    /// `QuietComfort` Headphones (2nd Gen) (`4083`).
+    QcHeadphones2,
+    /// `QuietComfort` Earbuds of 2020 (`402F`).
+    QcEarbuds,
+    /// Sport Earbuds (`402D`).
+    SportEarbuds,
+    /// Ultra Open Earbuds (`4068`).
+    UltraOpen,
+    /// Sport Open Earbuds (`403A`).
+    SportOpen,
+    /// Ultra Open Earbuds (2nd Gen) (`4089`).
+    UltraOpen2,
+    /// Sport Open Earbuds of 2025 (`4097`).
+    SportOpen2,
+    /// `SoundSport` (`4012`). Recognised only.
+    SoundSport,
+    /// `SoundSport` Pulse (`4013`). Recognised only.
+    SoundSportPulse,
+    /// `QuietControl` 30 (`4014`). Recognised only.
+    QuietControl30,
+    /// `SoundSport` Free (`4018`). Recognised only.
+    SoundSportFree,
 }
 
 /// The raw ANR codes of a model (`anr`, `QC35.js:11-15`).
@@ -119,6 +152,11 @@ pub struct AudioModeCaps {
 pub struct BoseCaps {
     /// Legacy init and single-value battery (`legacy`).
     pub legacy: bool,
+    /// The init packet is sent although the battery is not the legacy one (`QuietComfort` 45).
+    pub init: bool,
+    /// The highest noise-cancelling level of a model without audio modes (ours, no upstream key).
+    /// A model with modes has it in [`AudioModeCaps`]; ask [`BoseCaps::cnc`].
+    pub cnc_without_modes: Option<u8>,
     /// ANR codes (`anr`).
     pub anr: Option<AnrValues>,
     /// Equalizer (`eq`).
@@ -143,6 +181,29 @@ pub struct BoseCaps {
     pub buttons: bool,
 }
 
+/// The noise-cancelling levels of a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CncRange {
+    /// Highest level.
+    pub max: u8,
+    /// Level step.
+    pub step: u8,
+}
+
+impl BoseCaps {
+    /// The noise-cancelling levels, if the model reports one we show.
+    #[must_use]
+    pub fn cnc(&self) -> Option<CncRange> {
+        self.audio_modes
+            .filter(|m| m.show_cnc)
+            .map(|m| CncRange {
+                max: m.cnc_max,
+                step: m.cnc_step,
+            })
+            .or_else(|| self.cnc_without_modes.map(|max| CncRange { max, step: 1 }))
+    }
+}
+
 /// One Bose model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BoseModel {
@@ -160,11 +221,26 @@ pub struct BoseModel {
     pub caps: BoseCaps,
 }
 
+impl BoseModel {
+    /// The serial service the control channel is on. The `QuietComfort` Earbuds of 2020 list no
+    /// standard serial port, only Bose's own service (`docs/bose-id-audit.md`).
+    #[must_use]
+    pub fn service(&self) -> Uuid128 {
+        if self.id == BoseModelId::QcEarbuds {
+            BOSE_UUID
+        } else {
+            SPP_UUID
+        }
+    }
+}
+
 const SINGLE: &[Part] = &[Part::Single];
 const BUDS: &[Part] = &[Part::Left, Part::Right, Part::Case];
 
 const NONE: BoseCaps = BoseCaps {
     legacy: false,
+    init: false,
+    cnc_without_modes: None,
     anr: None,
     eq: None,
     audio_modes: None,
@@ -190,6 +266,9 @@ const SIDETONE: SidetoneValues = SidetoneValues {
     high: 0x01,
 };
 const AUTO_OFF: &[u8] = &[0, 5, 20, 40, 60, 180];
+
+/// The times seen on the `QuietComfort` Ultra Headphones: 5 read, 60 and never written.
+const AUTO_OFF_SEEN: &[u8] = &[0, 5, 60];
 
 const EQ: EqCaps = EqCaps {
     bands: 3,
@@ -228,9 +307,70 @@ const MODES: AudioModeCaps = AudioModeCaps {
     spatial: true,
 };
 
-/// The seven upstream models, in upstream order (`boseBudsConfig.js:11-19`). Four have every
-/// setting commented out upstream and so read battery, charging, in-ear and firmware only.
-pub static BOSE_MODELS: [BoseModel; 7] = [
+/// The equalizer of the models that report gains of -10 to 10 (the range each device reports is
+/// checked too). The presets are upstream's.
+const EQ_10: EqCaps = EqCaps { range: 10, ..EQ };
+
+const QUIET: ModePreset = ModePreset {
+    index: 0,
+    id: 1,
+    name: "Quiet",
+};
+const AWARE: ModePreset = ModePreset {
+    index: 1,
+    id: 2,
+    name: "Aware",
+};
+const IMMERSION: ModePreset = ModePreset {
+    index: 2,
+    id: 34,
+    name: "Immersion",
+};
+const CINEMA: ModePreset = ModePreset {
+    index: 3,
+    id: 36,
+    name: "Cinema",
+};
+
+/// Quiet, Aware and two slots of the user's own.
+const MODES_4: AudioModeCaps = AudioModeCaps {
+    presets: &[QUIET, AWARE],
+    total_modes: 4,
+    spatial: false,
+    ..MODES
+};
+
+/// The second Ultra generation: four presets, seven slots, and no spatial audio switch of its own.
+const MODES_ULTRA_2: AudioModeCaps = AudioModeCaps {
+    presets: &[QUIET, AWARE, IMMERSION, CINEMA],
+    total_modes: 11,
+    spatial: false,
+    ..MODES
+};
+
+/// Open earbuds: two modes whose names no source gives, and no noise cancelling.
+const MODES_OPEN: AudioModeCaps = AudioModeCaps {
+    presets: &[],
+    total_modes: 2,
+    show_cnc: false,
+    spatial: false,
+    ..MODES
+};
+
+/// What both second-generation Ultra models report.
+const ULTRA_2: BoseCaps = BoseCaps {
+    eq: Some(EQ_10),
+    audio_modes: Some(MODES_ULTRA_2),
+    sidetone: Some(SIDETONE),
+    auto_answer: true,
+    auto_pause: true,
+    dual_connection: true,
+    voice_prompt: true,
+    ..NONE
+};
+
+/// Every model: the seven upstream ones in upstream order (`boseBudsConfig.js:11-19`), then ours.
+pub static BOSE_MODELS: [BoseModel; 21] = [
     BoseModel {
         id: BoseModelId::Qc35,
         name: "QuietComfort 35",
@@ -269,7 +409,17 @@ pub static BOSE_MODELS: [BoseModel; 7] = [
         product_id: 0x4064,
         class: DeviceClass::Earbuds,
         parts: BUDS,
-        caps: NONE,
+        caps: BoseCaps {
+            eq: Some(EQ_10),
+            audio_modes: Some(MODES_4),
+            sidetone: Some(SIDETONE),
+            auto_answer: true,
+            auto_pause: true,
+            auto_transparency: true,
+            dual_connection: true,
+            voice_prompt: true,
+            ..NONE
+        },
     },
     BoseModel {
         id: BoseModelId::QcUltraEarbuds2,
@@ -277,7 +427,7 @@ pub static BOSE_MODELS: [BoseModel; 7] = [
         product_id: 0x4062,
         class: DeviceClass::Earbuds,
         parts: BUDS,
-        caps: NONE,
+        caps: ULTRA_2,
     },
     BoseModel {
         id: BoseModelId::QcUltraHeadphones2,
@@ -285,7 +435,7 @@ pub static BOSE_MODELS: [BoseModel; 7] = [
         product_id: 0x4082,
         class: DeviceClass::Headphones,
         parts: SINGLE,
-        caps: NONE,
+        caps: ULTRA_2,
     },
     BoseModel {
         id: BoseModelId::QcUltraEarbuds,
@@ -312,6 +462,169 @@ pub static BOSE_MODELS: [BoseModel; 7] = [
         product_id: 0x4066,
         class: DeviceClass::Headphones,
         parts: SINGLE,
+        caps: BoseCaps {
+            eq: Some(EQ_10),
+            audio_modes: Some(MODES),
+            sidetone: Some(SIDETONE),
+            auto_answer: true,
+            auto_pause: true,
+            dual_connection: true,
+            voice_prompt: true,
+            auto_power_off: Some(AUTO_OFF_SEEN),
+            ..NONE
+        },
+    },
+    BoseModel {
+        id: BoseModelId::Nc700,
+        name: "Noise Cancelling Headphones 700",
+        product_id: 0x4024,
+        class: DeviceClass::Headphones,
+        parts: SINGLE,
+        caps: BoseCaps {
+            cnc_without_modes: Some(10),
+            eq: Some(EQ_10),
+            sidetone: Some(SIDETONE),
+            dual_connection: true,
+            auto_power_off: Some(AUTO_OFF),
+            ..NONE
+        },
+    },
+    BoseModel {
+        id: BoseModelId::Qc45,
+        name: "QuietComfort 45",
+        product_id: 0x4039,
+        class: DeviceClass::Headphones,
+        parts: SINGLE,
+        caps: BoseCaps {
+            init: true,
+            eq: Some(EQ_10),
+            audio_modes: Some(MODES_4),
+            sidetone: Some(SIDETONE),
+            dual_connection: true,
+            voice_prompt: true,
+            ..NONE
+        },
+    },
+    BoseModel {
+        id: BoseModelId::QcHeadphones,
+        name: "QuietComfort Headphones",
+        product_id: 0x4075,
+        class: DeviceClass::Headphones,
+        parts: SINGLE,
+        caps: BoseCaps {
+            eq: Some(EQ_10),
+            audio_modes: Some(MODES_4),
+            sidetone: Some(SIDETONE),
+            dual_connection: true,
+            voice_prompt: true,
+            auto_power_off: Some(AUTO_OFF),
+            ..NONE
+        },
+    },
+    BoseModel {
+        id: BoseModelId::QcHeadphones2,
+        name: "QuietComfort Headphones (2nd Gen)",
+        product_id: 0x4083,
+        class: DeviceClass::Headphones,
+        parts: SINGLE,
+        caps: NONE,
+    },
+    BoseModel {
+        id: BoseModelId::QcEarbuds,
+        name: "QuietComfort Earbuds",
+        product_id: 0x402F,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
+        caps: BoseCaps {
+            eq: Some(EQ_10),
+            audio_modes: Some(MODES_4),
+            sidetone: Some(SIDETONE),
+            dual_connection: true,
+            voice_prompt: true,
+            ..NONE
+        },
+    },
+    BoseModel {
+        id: BoseModelId::SportEarbuds,
+        name: "Sport Earbuds",
+        product_id: 0x402D,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
+        caps: BoseCaps {
+            eq: Some(EQ_10),
+            dual_connection: true,
+            voice_prompt: true,
+            ..NONE
+        },
+    },
+    BoseModel {
+        id: BoseModelId::UltraOpen,
+        name: "Ultra Open Earbuds",
+        product_id: 0x4068,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
+        caps: BoseCaps {
+            eq: Some(EQ_10),
+            audio_modes: Some(MODES_OPEN),
+            dual_connection: true,
+            voice_prompt: true,
+            ..NONE
+        },
+    },
+    BoseModel {
+        id: BoseModelId::SportOpen,
+        name: "Sport Open Earbuds",
+        product_id: 0x403A,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
+        caps: NONE,
+    },
+    BoseModel {
+        id: BoseModelId::UltraOpen2,
+        name: "Ultra Open Earbuds (2nd Gen)",
+        product_id: 0x4089,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
+        caps: NONE,
+    },
+    BoseModel {
+        id: BoseModelId::SportOpen2,
+        name: "Sport Open Earbuds (2025)",
+        product_id: 0x4097,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
+        caps: NONE,
+    },
+    BoseModel {
+        id: BoseModelId::SoundSport,
+        name: "SoundSport",
+        product_id: 0x4012,
+        class: DeviceClass::Earbuds,
+        parts: SINGLE,
+        caps: NONE,
+    },
+    BoseModel {
+        id: BoseModelId::SoundSportPulse,
+        name: "SoundSport Pulse",
+        product_id: 0x4013,
+        class: DeviceClass::Earbuds,
+        parts: SINGLE,
+        caps: NONE,
+    },
+    BoseModel {
+        id: BoseModelId::QuietControl30,
+        name: "QuietControl 30",
+        product_id: 0x4014,
+        class: DeviceClass::Earbuds,
+        parts: SINGLE,
+        caps: NONE,
+    },
+    BoseModel {
+        id: BoseModelId::SoundSportFree,
+        name: "SoundSport Free",
+        product_id: 0x4018,
+        class: DeviceClass::Earbuds,
+        parts: BUDS,
         caps: NONE,
     },
 ];
@@ -328,6 +641,20 @@ pub fn model_by_id(id: BoseModelId) -> &'static BoseModel {
         BoseModelId::QcUltraHeadphones2 => &BOSE_MODELS[4],
         BoseModelId::QcUltraEarbuds => &BOSE_MODELS[5],
         BoseModelId::QcUltraHeadphones => &BOSE_MODELS[6],
+        BoseModelId::Nc700 => &BOSE_MODELS[7],
+        BoseModelId::Qc45 => &BOSE_MODELS[8],
+        BoseModelId::QcHeadphones => &BOSE_MODELS[9],
+        BoseModelId::QcHeadphones2 => &BOSE_MODELS[10],
+        BoseModelId::QcEarbuds => &BOSE_MODELS[11],
+        BoseModelId::SportEarbuds => &BOSE_MODELS[12],
+        BoseModelId::UltraOpen => &BOSE_MODELS[13],
+        BoseModelId::SportOpen => &BOSE_MODELS[14],
+        BoseModelId::UltraOpen2 => &BOSE_MODELS[15],
+        BoseModelId::SportOpen2 => &BOSE_MODELS[16],
+        BoseModelId::SoundSport => &BOSE_MODELS[17],
+        BoseModelId::SoundSportPulse => &BOSE_MODELS[18],
+        BoseModelId::QuietControl30 => &BOSE_MODELS[19],
+        BoseModelId::SoundSportFree => &BOSE_MODELS[20],
     }
 }
 
@@ -342,22 +669,25 @@ pub enum BoseMatch {
 
 /// Decides whether a device is a Bose model (`isBoseBuds`, `boseBudsDevice.js:21-44`).
 ///
-/// Needs both the Bose and the serial-port UUID. A missing or empty modalias is
+/// Needs both the Bose and the serial-port UUID (ours: only the Bose one for a model that has no
+/// serial port, see [`BoseModel::service`]). A missing or empty modalias is
 /// [`BoseMatch::NeedsModalias`]. Otherwise the first `v009Ep` (case-sensitive) followed by four
 /// hex digits and a `d` picks the model by product id.
 #[must_use]
 pub fn match_bose(facts: &DeviceFacts<'_>) -> Option<BoseMatch> {
-    if !facts.uuids.contains(&BOSE_UUID) || !facts.uuids.contains(&SPP_UUID) {
+    if !facts.uuids.contains(&BOSE_UUID) {
         return None;
     }
+    let serial_port = facts.uuids.contains(&SPP_UUID);
     let modalias = match facts.modalias {
-        None | Some("") => return Some(BoseMatch::NeedsModalias),
+        None | Some("") => return serial_port.then_some(BoseMatch::NeedsModalias),
         Some(m) => m,
     };
     let product = product_id(modalias)?;
     BOSE_MODELS
         .iter()
         .find(|m| m.product_id == product)
+        .filter(|m| serial_port || m.service() == BOSE_UUID)
         .map(BoseMatch::Model)
 }
 
@@ -381,7 +711,6 @@ fn product_id(modalias: &str) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Uuid128;
 
     fn facts<'a>(uuids: &'a [Uuid128], modalias: Option<&'a str>) -> DeviceFacts<'a> {
         DeviceFacts {
@@ -406,6 +735,10 @@ mod tests {
 
     // derived-upstream: boseBudsConfig.js BoseBudsModelList (:11-19) and deviceConfigs/*.js
     // (name, id, type, battery flags, the keys not commented out), c7d169b. Hand-read.
+    // The flags of the four models upstream lists without settings are observed on real devices:
+    // 4064 and 4066 by bose-rfcomm (docs/PROTOCOL.md, the tables at :222-299, :427-447 and
+    // :1422-1445, bb97860), 4062 and 4082 by bosectl (NOTES.md :24-52 and :515-540, 67386bf) and
+    // the 4082 report of PairFree (data/bose/reports/4082_10.12.14_usb.txt, 0ebba78); read 2026-12-21.
     #[test]
     #[expect(
         clippy::too_many_lines,
@@ -445,7 +778,9 @@ mod tests {
                 0x4064,
                 b,
                 BUDS,
-                [false; 12],
+                [
+                    false, false, true, true, true, true, true, true, true, true, false, false,
+                ],
             ),
             (
                 M::QcUltraEarbuds2,
@@ -453,7 +788,9 @@ mod tests {
                 0x4062,
                 b,
                 BUDS,
-                [false; 12],
+                [
+                    false, false, true, true, true, true, true, false, true, true, false, false,
+                ],
             ),
             (
                 M::QcUltraHeadphones2,
@@ -461,7 +798,9 @@ mod tests {
                 0x4082,
                 h,
                 SINGLE,
-                [false; 12],
+                [
+                    false, false, true, true, true, true, true, false, true, true, false, false,
+                ],
             ),
             (
                 M::QcUltraEarbuds,
@@ -479,7 +818,9 @@ mod tests {
                 0x4066,
                 h,
                 SINGLE,
-                [false; 12],
+                [
+                    false, false, true, true, true, true, true, false, true, true, true, false,
+                ],
             ),
         ];
         for (i, (id, name, product, class, parts, flags)) in rows.iter().enumerate() {
@@ -564,6 +905,100 @@ mod tests {
             model_of(detect("bluetooth:v009Ep400cd0001")),
             Some(BoseModelId::Qc35)
         );
+    }
+
+    // derived-doc: the product ids and names of the vendor's app 13.3.4 (bose-rfcomm docs/BMAP.md
+    // :82-174, bb97860, and PairFree data/bose/devices.json, 0ebba78), read 2026-12-21. Typed out.
+    #[test]
+    fn the_models_upstream_lacks_are_picked_by_product_id() {
+        use BoseModelId as M;
+        for (product, id, name) in [
+            ("4024", M::Nc700, "Noise Cancelling Headphones 700"),
+            ("4039", M::Qc45, "QuietComfort 45"),
+            ("4075", M::QcHeadphones, "QuietComfort Headphones"),
+            (
+                "4083",
+                M::QcHeadphones2,
+                "QuietComfort Headphones (2nd Gen)",
+            ),
+            ("402F", M::QcEarbuds, "QuietComfort Earbuds"),
+            ("402D", M::SportEarbuds, "Sport Earbuds"),
+            ("4068", M::UltraOpen, "Ultra Open Earbuds"),
+            ("403A", M::SportOpen, "Sport Open Earbuds"),
+            ("4089", M::UltraOpen2, "Ultra Open Earbuds (2nd Gen)"),
+            ("4097", M::SportOpen2, "Sport Open Earbuds (2025)"),
+            ("4012", M::SoundSport, "SoundSport"),
+            ("4013", M::SoundSportPulse, "SoundSport Pulse"),
+            ("4014", M::QuietControl30, "QuietControl 30"),
+            ("4018", M::SoundSportFree, "SoundSport Free"),
+        ] {
+            assert_eq!(
+                model_of(detect(&format!("bluetooth:v009Ep{product}d0100"))),
+                Some(id)
+            );
+            assert_eq!((model_by_id(id).id, model_by_id(id).name), (id, name));
+        }
+        for (i, m) in BOSE_MODELS.iter().enumerate() {
+            let rest = &BOSE_MODELS[i + 1..];
+            assert!(
+                rest.iter()
+                    .all(|o| o.product_id != m.product_id && o.name != m.name)
+            );
+        }
+    }
+
+    // derived-doc: PairFree docs/bose/PROTOCOL.md :23 (0ebba78) and bosectl NOTES.md (67386bf): the
+    // QuietComfort Earbuds list no standard serial port. Every other model still needs both.
+    #[test]
+    fn only_the_earbuds_without_a_serial_port_match_on_the_bose_service_alone() {
+        for m in &BOSE_MODELS {
+            let modalias = format!("bluetooth:v009Ep{:04X}d0100", m.product_id);
+            let found = match_bose(&facts(&[BOSE_UUID], Some(&modalias)));
+            assert_eq!(
+                found.is_some(),
+                m.id == BoseModelId::QcEarbuds,
+                "{}",
+                m.name
+            );
+            let service = if found.is_some() { BOSE_UUID } else { SPP_UUID };
+            assert_eq!(m.service(), service, "{}", m.name);
+        }
+        assert_eq!(match_bose(&facts(&[BOSE_UUID], None)), None);
+    }
+
+    // observed: the mode tables of a QuietComfort Ultra Headphones 2 (PairFree
+    // 4082_10.12.14_usb.txt: indices 0 to 10, prompt ids 1, 2, 22 and 24 hex, 0ebba78) and of a
+    // QuietComfort 45 (bosectl docs/quietcomfort-45-duran.md: Quiet, Aware and two empty slots,
+    // 67386bf); read 2026-12-21.
+    #[test]
+    fn mode_tables_of_the_newer_models() {
+        let table = |id: BoseModelId| {
+            let m = model_by_id(id).caps.audio_modes.expect("modes");
+            let presets: Vec<_> = m.presets.iter().map(|p| (p.index, p.id, p.name)).collect();
+            (presets, m.total_modes, m.spatial)
+        };
+        let four = vec![
+            (0, 0x01, "Quiet"),
+            (1, 0x02, "Aware"),
+            (2, 0x22, "Immersion"),
+            (3, 0x24, "Cinema"),
+        ];
+        let two = four[..2].to_vec();
+        for id in [
+            BoseModelId::QcUltraHeadphones2,
+            BoseModelId::QcUltraEarbuds2,
+        ] {
+            assert_eq!(table(id), (four.clone(), 11, false));
+        }
+        for id in [
+            BoseModelId::Qc45,
+            BoseModelId::QcHeadphones,
+            BoseModelId::QcEarbuds,
+            BoseModelId::QcEarbudsIi,
+        ] {
+            assert_eq!(table(id), (two.clone(), 4, false));
+        }
+        assert_eq!(table(BoseModelId::UltraOpen), (vec![], 2, false));
     }
 
     // derived-upstream: boseBudsDevice.js:34 regex `/v009Ep([0-9A-Fa-f]{4})d/`, c7d169b.

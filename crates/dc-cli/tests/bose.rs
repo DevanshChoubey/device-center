@@ -18,7 +18,7 @@ use std::process::{Command, Output, Stdio};
 
 const QCUE: &str = include_str!("../../dc-api/tests/fixtures/qc_ultra_earbuds_init_derived.txt");
 const QC35II: &str = include_str!("../../dc-api/tests/fixtures/qc35_ii_init_derived.txt");
-const QCUH: &str = include_str!("../../dc-api/tests/fixtures/qc_ultra_headphones_init_derived.txt");
+const QCH2: &str = include_str!("../../dc-api/tests/fixtures/qc_headphones_2_init_derived.txt");
 
 struct Env {
     dir: tempfile::TempDir,
@@ -151,7 +151,7 @@ fn qc35_ii_status() {
 #[test]
 fn headphones_without_features_show_battery_and_firmware_only() {
     let env = Env::new();
-    let f = env.fixture(QCUH);
+    let f = env.fixture(QCH2);
     let out = env.run(&f, &["status", "Studio Cans"]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
@@ -161,14 +161,15 @@ fn headphones_without_features_show_battery_and_firmware_only() {
 }
 
 // derived-upstream: boseBudsSocket.js setSidetone (SETGET `01 0b`, payload [1, code]: high is 1)
-// and the STATUS layout of _parseSidetone, c7d169b; the confirmation is ours.
+// and the STATUS layout of _parseSidetone, c7d169b; a QuietComfort 35 II was captured taking it
+// (docs/bose-id-audit.md). The confirmation is ours.
 const SET_SIDETONE_HIGH: &str = "1000 out 01 0b 02 02 01 01\n1020 in 01 0b 03 02 01 01\n";
 
 #[test]
 fn set_sidetone_confirmed() {
     let env = Env::new();
-    let f = env.fixture(&format!("{QCUE}{SET_SIDETONE_HIGH}"));
-    let out = env.run(&f, &["set", "Pocket Buds", "bose", "sidetone", "high"]);
+    let f = env.fixture(&format!("{QC35II}{SET_SIDETONE_HIGH}"));
+    let out = env.run(&f, &["set", "Studio Cans", "bose", "sidetone", "high"]);
     let text = stdout(&out);
     assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
     assert_eq!(out.status.code(), Some(0));
@@ -177,14 +178,33 @@ fn set_sidetone_confirmed() {
 #[test]
 fn set_not_confirmed_exits_3() {
     let env = Env::new();
-    // The device reports the old value (3, low).
+    // The device reports the old value, the fixture's (2, medium).
     let f = env.fixture(&format!(
-        "{QCUE}1000 out 01 0b 02 02 01 01\n1020 in 01 0b 03 02 01 03\n"
+        "{QC35II}1000 out 01 0b 02 02 01 01\n1020 in 01 0b 03 02 01 02\n"
     ));
-    let out = env.run(&f, &["set", "Pocket Buds", "bose", "sidetone", "high"]);
+    let out = env.run(&f, &["set", "Studio Cans", "bose", "sidetone", "high"]);
     let text = stdout(&out);
-    assert!(text.contains("Not confirmed: still on Low"), "{text}");
+    assert!(text.contains("Not confirmed: still on Medium"), "{text}");
     assert_eq!(out.status.code(), Some(3));
+}
+
+// derived-doc: docs/bose-id-audit.md, "Off": no source shows a pair of the Ultra Earbuds accepting
+// these changes. Refused with the reason, nothing sent.
+#[test]
+fn a_setting_not_confirmed_on_the_model_is_not_sent() {
+    let env = Env::new();
+    let f = env.fixture(QCUE);
+    for change in [["sidetone", "high"], ["multipoint", "off"]] {
+        let args = [&["set", "Pocket Buds", "bose"], change.as_slice()].concat();
+        let out = env.run(&f, &args);
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+        assert!(
+            stderr(&out)
+                .contains("not confirmed on this model yet, so Device Center only shows it"),
+            "{}",
+            stderr(&out)
+        );
+    }
 }
 
 // derived-doc: docs/bose-id-audit.md, "Turned off": refused with the reason, nothing sent.
@@ -212,11 +232,11 @@ fn set_noise_cancelling_level_says_why_it_is_off() {
 #[test]
 fn set_refused_feature_exits_1() {
     let env = Env::new();
-    let f = env.fixture(QCUH);
+    let f = env.fixture(QCH2);
     let out = env.run(&f, &["set", "Studio Cans", "bose", "spatial", "still"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("not available on QuietComfort Ultra Headphones"),
+        stderr(&out).contains("not available on QuietComfort Headphones (2nd Gen)"),
         "{}",
         stderr(&out)
     );

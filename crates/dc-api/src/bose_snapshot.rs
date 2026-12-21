@@ -7,9 +7,9 @@
 //! ([`DeviceSnapshot::bose`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::bose::guard::read_off;
+use dc_protocol::bose::guard::{nothing_sent, read_off};
 use dc_protocol::bose::messages::function as f;
-use dc_protocol::bose::models::{BoseModel, BoseModelId, model_by_id};
+use dc_protocol::bose::models::{BOSE_MODELS, BoseModel, BoseModelId, model_by_id};
 
 pub use dc_protocol::bose::models::EqPreset as BoseEqPreset;
 
@@ -50,7 +50,8 @@ pub struct BoseReadings {
     pub in_ear: Vec<PartReading<bool>>,
     /// Active noise reduction (`QuietComfort` 35 family).
     pub anr: Reading<WriteState<AnrMode>>,
-    /// Noise-cancelling level and switch (`QuietComfort` Ultra Earbuds).
+    /// Noise-cancelling level and switch. On most models the audio mode sets it and it is only
+    /// read; [`crate::bose::bose_support`] says so.
     pub noise_cancelling: Reading<WriteState<Cnc>>,
     /// The current audio mode.
     pub audio_mode: Reading<WriteState<AudioMode>>,
@@ -120,6 +121,18 @@ pub enum BoseSetting {
     AutoPowerOff(u8),
 }
 
+/// The highest audio mode number any Bose model has. A model may have fewer: a number it lacks is
+/// refused with [`crate::ApiError::InvalidValue`] before anything is sent.
+#[must_use]
+pub fn bose_highest_mode() -> u8 {
+    BOSE_MODELS
+        .iter()
+        .filter_map(|m| m.caps.audio_modes)
+        .map(|m| m.total_modes.saturating_sub(1))
+        .max()
+        .unwrap_or(0)
+}
+
 /// The band gains (bass, mid, treble) of a named equalizer preset. Presets are client-side band
 /// sets (never sent as such); one table serves every model that has an equalizer, so no model is
 /// needed to expand one. `None` only if that table lacked the preset (a test checks it does not).
@@ -150,9 +163,10 @@ fn unsupported<T>(model: &BoseModel) -> Reading<T> {
     }
 }
 
-/// `Error(error)`, unless the model lacks the feature or the wire guard turns it off there.
+/// `Error(error)`, unless the model lacks the feature or the wire guard turns it off there. What a
+/// model that is sent nothing lacks is not known, so it gives that reason instead (rule A1).
 fn gated<T>(has: bool, model: &BoseModel, function: u16, error: &ReadError) -> Reading<T> {
-    if !has {
+    if !has && nothing_sent(model).is_none() {
         return unsupported(model);
     }
     match read_off(model, function) {
@@ -193,7 +207,7 @@ impl Has {
         Self {
             in_ear: model.parts.len() > 1,
             anr: caps.anr.is_some(),
-            noise_cancelling: audio.is_some_and(|m| m.show_cnc),
+            noise_cancelling: caps.cnc().is_some(),
             audio_mode: audio.is_some(),
             eq: caps.eq.is_some(),
             spatial: audio.is_some_and(|m| m.spatial),
@@ -208,12 +222,6 @@ impl Has {
     }
 }
 
-/// Whether the model has any setting the CLI can change.
-pub(crate) fn has_settings(model: &BoseModel) -> bool {
-    let has = Has::of(model);
-    has.anr || has.audio_mode || has.eq || has.voice_prompts
-}
-
 impl BoseReadings {
     /// Every reading is `error`, except those the model lacks (rule A1).
     fn for_model(model: &BoseModel, error: &ReadError) -> Self {
@@ -224,7 +232,7 @@ impl BoseReadings {
                     .iter()
                     .map(|part| PartReading {
                         part: *part,
-                        reading: Reading::Error(error.clone()),
+                        reading: gated(true, model, f::IN_EAR, error),
                     })
                     .collect()
             } else {
@@ -322,10 +330,10 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &BoseModel, error: &ReadError
         .iter()
         .map(|part| PartReading {
             part: *part,
-            reading: Reading::Error(error.clone()),
+            reading: gated(true, model, f::BATTERY, error),
         })
         .collect();
-    s.firmware = Reading::Error(error.clone());
+    s.firmware = gated(true, model, f::FIRMWARE, error);
     s.bose = Some(BoseReadings::for_model(model, error));
 }
 
@@ -341,6 +349,7 @@ mod tests {
     use dc_protocol::bose::models::{BoseModelId, model_by_id};
 
     use super::*;
+    use crate::bose_offer::{bose_change_off, has_settings};
 
     fn snapshot(model: &BoseModel) -> DeviceSnapshot {
         DeviceSnapshot::not_connected(
@@ -353,7 +362,7 @@ mod tests {
 
     fn want<T>() -> Reading<T> {
         Reading::Unsupported {
-            reason: "not available on QuietComfort Ultra Headphones".to_owned(),
+            reason: "not available on QuietComfort Headphones (2nd Gen)".to_owned(),
         }
     }
 
@@ -386,7 +395,7 @@ mod tests {
     // derived-doc: plan Task 6 (a feature the model lacks is Unsupported, naming the model).
     #[test]
     fn features_not_on_model_are_unsupported() {
-        let m = model_by_id(BoseModelId::QcUltraHeadphones);
+        let m = model_by_id(BoseModelId::QcHeadphones2);
         let mut s = snapshot(m);
         bose_unreadable(&mut s, m, &ReadError::NotConnected);
         let b = s.bose.unwrap();
@@ -421,6 +430,71 @@ mod tests {
         assert!(matches!(b.auto_power_off, Reading::Unsupported { .. }));
         assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
         assert_eq!(s.link, LinkState::NotConnected { last_seen: None });
+    }
+
+    // our rule A1: a model that is sent nothing says so in every reading, never "not available": what
+    // it has is not known.
+    #[test]
+    fn a_model_that_is_only_recognised_says_why() {
+        let m = model_by_id(BoseModelId::QuietControl30);
+        let mut s = snapshot(m);
+        bose_unreadable(&mut s, m, &ReadError::NotConnected);
+        let reason = nothing_sent(m).unwrap();
+        let says = |r: &Reading<WriteState<bool>>| matches!(r, Reading::Unsupported { reason: got } if got == reason);
+        let b = s.bose.as_ref().unwrap();
+        assert!(says(&b.multipoint) && says(&b.auto_pause));
+        assert!(matches!(&s.firmware, Reading::Unsupported { reason: got } if got == reason));
+        assert!(
+            matches!(&s.battery[0].reading, Reading::Unsupported { reason: got } if got == reason)
+        );
+        assert!(!has_settings(m));
+    }
+
+    // derived-doc: docs/bose-id-audit.md, "Off": what the Sport Earbuds report is not in-ear.
+    #[test]
+    fn an_in_ear_state_that_means_something_else_is_not_shown() {
+        let m = model_by_id(BoseModelId::SportEarbuds);
+        let mut s = snapshot(m);
+        bose_unreadable(&mut s, m, &ReadError::NotConnected);
+        let b = s.bose.unwrap();
+        assert_eq!(b.in_ear.len(), 2);
+        assert!(
+            b.in_ear
+                .iter()
+                .all(|p| matches!(p.reading, Reading::Unsupported { .. }))
+        );
+        assert_eq!(
+            b.eq,
+            Reading::Error(ReadError::NotConnected),
+            "read, not changed"
+        );
+        assert!(!has_settings(m));
+    }
+
+    // derived-doc: docs/bose-id-audit.md, "Models".
+    #[test]
+    fn a_front_end_can_ask_whether_a_setting_is_only_shown() {
+        let level = BoseSetting::NoiseCancelling {
+            level: Some(5),
+            enabled: None,
+        };
+        let off = |id: BoseModelId, setting| bose_change_off(model_by_id(id).name, setting);
+        assert!(off(BoseModelId::QcUltraHeadphones, level).is_some());
+        assert_eq!(off(BoseModelId::Nc700, level), None);
+        assert!(off(BoseModelId::Qc45, BoseSetting::Multipoint(true)).is_some());
+        assert_eq!(
+            off(BoseModelId::QcHeadphones, BoseSetting::Multipoint(true)),
+            None
+        );
+        assert_eq!(bose_change_off("another device", level), None);
+        // The switch is seen on the NC 700 only; the 2020 earbuds take a level.
+        let switch = BoseSetting::NoiseCancelling {
+            level: None,
+            enabled: Some(true),
+        };
+        assert_eq!(off(BoseModelId::Nc700, switch), None);
+        assert_eq!(off(BoseModelId::QcEarbuds, level), None);
+        assert!(off(BoseModelId::QcEarbuds, switch).is_some());
     }
 
     // derived-doc: plan call 10: names come from the model's presets only.
