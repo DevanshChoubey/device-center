@@ -1020,7 +1020,7 @@ fn mode_line_over_stale_values_on_a_connected_link_does_not_say_connect() {
 // `galaxy-adaptive*`) and design/mock/NOTES.md "Galaxy settings not in the app yet", approved
 // 2026-12-21. Which model gets which is dc-api's answer.
 
-const ADAPTIVE_NOTE: &str = "Device Center cannot set Adaptive on the Galaxy Buds3 Pro yet, because it has not been checked on this model. Use the Galaxy Wearable app.";
+const ADAPTIVE_NOTE: &str = "Device Center cannot set Adaptive on the Galaxy Buds3 FE yet, because it has not been checked on this model. Use the Galaxy Wearable app.";
 
 /// Whether the last frame painted a text containing `text`.
 fn paints(rig: &Rig, text: &str) -> bool {
@@ -1065,8 +1065,21 @@ fn adaptive_is_the_second_segment_where_the_model_takes_it() {
     );
     assert_eq!(line, "Noise Cancelling \u{b7} confirmed by the device");
     assert!(!paints(&rig, "cannot set Adaptive"));
-    // NOTES.md, 1: "No level row is drawn, because the levels of these models are disputed."
-    assert!(!paints(&rig, "Noise cancelling level"));
+    // The level row of the approved strip (mock :1050), with the levels a real Buds4 Pro takes: 0 to
+    // 4 (dc-protocol galaxy/captures/buds4_pro_anc_level.txt). The recorded status is on level 4.
+    assert!(paints(&rig, "Noise cancelling level"));
+    for (level, on) in [(0, false), (1, false), (2, false), (3, false), (4, true)] {
+        let name = format!("Level {level}");
+        assert_eq!(rig.selected(&name), Some(on), "{name}");
+        assert!(!rig.disabled(&name), "{name}");
+    }
+    // NOTES.md, 1: no level row where the levels are disputed or the model has none.
+    for variant in ["adaptive-model", "adaptive-unconf"] {
+        assert!(
+            !paints(&state(variant), "Noise cancelling level"),
+            "{variant}"
+        );
+    }
 
     let (buttons, line) = strip(&state("adaptive-on"));
     let on: Vec<_> = buttons.iter().filter(|b| b.1).map(|b| b.0).collect();

@@ -119,10 +119,15 @@ pub trait TrayBackend: Send {
 
 /// This system's tray: on Linux `SniTray`, on its own; on Windows and macOS a [`TrayProxy`], and
 /// the [`MainTray`] the app keeps on its main thread and pumps (`wake` gets it to do so).
+/// `sandboxed`: the app runs in a Flatpak sandbox ([`crate::sandbox::in_flatpak`]; Linux only).
 #[must_use]
-pub fn for_this_system(wake: crate::service::Wake) -> (Box<dyn TrayBackend>, Option<MainTray>) {
+pub fn for_this_system(
+    wake: crate::service::Wake,
+    sandboxed: bool,
+) -> (Box<dyn TrayBackend>, Option<MainTray>) {
     #[cfg(any(windows, target_os = "macos"))]
     {
+        let _ = sandboxed;
         let (proxy, host) =
             main_thread_tray(Box::new(|| Box::new(IconTray::new())), wake, START_WAIT);
         (Box::new(proxy), Some(host))
@@ -130,7 +135,7 @@ pub fn for_this_system(wake: crate::service::Wake) -> (Box<dyn TrayBackend>, Opt
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         drop(wake);
-        (Box::new(SniTray::default()), None)
+        (Box::new(SniTray::new(sandboxed)), None)
     }
 }
 
@@ -150,6 +155,20 @@ mod linux {
     #[derive(Default)]
     pub struct SniTray {
         handle: Option<Handle<Sni>>,
+        /// Register by the connection's unique name. ksni otherwise owns a new
+        /// `org.kde.StatusNotifierItem-<pid>-<count>` at each start, which a sandbox refuses.
+        nameless: bool,
+    }
+
+    impl SniTray {
+        /// A tray not shown yet. `sandboxed`: it must not own a bus name.
+        #[must_use]
+        pub fn new(sandboxed: bool) -> Self {
+            Self {
+                handle: None,
+                nameless: sandboxed,
+            }
+        }
     }
 
     struct Sni {
@@ -270,7 +289,10 @@ mod linux {
                 self.show(model);
                 return Ok(());
             }
-            let handle = Sni { model, sink }.spawn().map_err(error_of)?;
+            let handle = Sni { model, sink }
+                .disable_dbus_name(self.nameless)
+                .spawn()
+                .map_err(error_of)?;
             self.handle = Some(handle);
             Ok(())
         }
@@ -285,6 +307,18 @@ mod linux {
             if let Some(handle) = self.handle.take() {
                 handle.shutdown().wait();
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn only_a_sandboxed_tray_owns_no_bus_name() {
+            assert!(SniTray::new(true).nameless);
+            assert!(!SniTray::new(false).nameless);
+            assert!(!SniTray::default().nameless);
         }
     }
 }

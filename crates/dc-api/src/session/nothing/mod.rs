@@ -9,13 +9,15 @@
 //! - At connect: protocol get (`C001`), protocol set (`F001`), model id (`C01C`). The model is
 //!   the id the device reports; with no reply in 2 s, the name's guess.
 //! - Then, each only if the model has it: battery, equalizer, firmware, in-ear detection, low
-//!   latency, personalised ANC, noise control, enhanced bass, spatial audio, multipoint.
+//!   latency, personalised ANC, noise control, enhanced bass, spatial audio, multipoint. Ours
+//!   come after: the custom equalizer curve, the gestures and the paired devices, on the models
+//!   the guard lists (`READS_BY_MODEL`).
 //! - Pushes: battery (`E001`), noise control (`E003`), multipoint (`E006`), bass (`7051`) and
 //!   latency (`7040`) states.
 //!
 //! Our deviations, not upstream:
-//! - Never sent: serial number (`C006`), device clock (`F00A`, owner ruling 3), gestures
-//!   (`C018`), noise control config (`C01D`), paired devices (`C028`).
+//! - Never sent: serial number (`C006`), device clock (`F00A`, owner ruling 3), noise control
+//!   config (`C01D`).
 //! - One request in flight; each waits up to 2 s for its reply type. A reply that comes later
 //!   still applies; a request with no reply makes its reading `Error(NoReply)`. When the init
 //!   ends nothing is "not read yet".
@@ -430,7 +432,10 @@ impl Session {
             | Request::Latency
             | Request::InEar
             | Request::Spatial
-            | Request::Dual => Some(request.reply_kind()),
+            | Request::Dual
+            | Request::CustomEq
+            | Request::Gestures
+            | Request::PairedDevices => Some(request.reply_kind()),
             Request::Protocol
             | Request::ProtocolSet
             | Request::SetAnc(_)
@@ -440,7 +445,9 @@ impl Session {
             | Request::SetLatency(_)
             | Request::SetInEar(_)
             | Request::SetSpatial(_)
-            | Request::SetDual(_) => None,
+            | Request::SetDual(_)
+            | Request::SetCustomEq { .. }
+            | Request::SetGesture(_) => None,
         }
     }
 

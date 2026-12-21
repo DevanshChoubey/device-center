@@ -34,13 +34,13 @@ use crate::pair::{Interrupt, Terminal};
 use clap::Parser as _;
 
 /// Answers from a script; reading past it never answers (a test that needs an answer gives one).
-struct Fake {
+pub(super) struct Fake {
     lines: VecDeque<io::Result<String>>,
-    out: String,
+    pub(super) out: String,
 }
 
 impl Fake {
-    fn answering(lines: Vec<io::Result<String>>) -> Self {
+    pub(super) fn answering(lines: Vec<io::Result<String>>) -> Self {
         Self {
             lines: lines.into(),
             out: String::new(),
@@ -82,7 +82,7 @@ fn buds() -> DeviceSnapshot {
     s
 }
 
-fn never() -> Interrupt<'static> {
+pub(super) fn never() -> Interrupt<'static> {
     Interrupt::new(pending())
 }
 
@@ -201,6 +201,11 @@ fn air7_find() -> String {
 
 /// A manager on the replayed Air 7, every frame it sends recorded, once the init is over.
 async fn air7() -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
+    replayed(&air7_find()).await
+}
+
+/// A manager on the device of `text`, every frame it sends recorded, after one second.
+pub(super) async fn replayed(text: &str) -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
     let records = Arc::new(Mutex::new(Vec::new()));
     let into = Arc::clone(&records);
     let sink = FrameSink::new(move |r: &FrameRecord| into.lock().unwrap().push(r.clone()));
@@ -213,14 +218,14 @@ async fn air7() -> (DeviceManager, Arc<Mutex<Vec<FrameRecord>>>) {
         frames: Some(sink),
         ..ManagerConfig::new([7; 32])
     };
-    let transport = testing::recorded(&air7_find(), ReplayOptions::default()).unwrap();
+    let transport = testing::recorded(text, ReplayOptions::default()).unwrap();
     let m = start_on(&Handle::current(), transport, clock, repaint, config);
     sleep(Duration::from_millis(1000)).await;
     (m, records)
 }
 
 /// The frames sent so far, as hex.
-fn sent(records: &Mutex<Vec<FrameRecord>>) -> Vec<String> {
+pub(super) fn sent(records: &Mutex<Vec<FrameRecord>>) -> Vec<String> {
     records
         .lock()
         .unwrap()

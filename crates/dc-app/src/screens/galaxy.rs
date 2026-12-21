@@ -279,6 +279,7 @@ fn listening(
         if let Some(anc) = &mode.anc {
             match anc {
                 AncView::Segments {
+                    top,
                     on,
                     pending,
                     enabled,
@@ -297,8 +298,9 @@ fn listening(
                             tone,
                             wrap: false,
                         };
-                        let clicked =
-                            seg_galaxy(ui, &["Level 0", "Level 1"], *on, *enabled, galaxy, pal);
+                        let names: Vec<String> = (0..=*top).map(|n| format!("Level {n}")).collect();
+                        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                        let clicked = seg_galaxy(ui, &names, *on, *enabled, galaxy, pal);
                         if let Some(level) = clicked.filter(|c| Some(*c) != *on)
                             && let Ok(level) = u8::try_from(level)
                         {
@@ -311,8 +313,13 @@ fn listening(
         }
         if let Some(amb) = &mode.amb {
             match amb {
-                AmbView::Slider { value, enabled } => {
-                    if let RangeOutcome::Released(v) = ambient_row(ui, *value, *enabled, pal)
+                AmbView::Slider {
+                    top,
+                    value,
+                    enabled,
+                } => {
+                    if let RangeOutcome::Released(v) =
+                        ambient_row(ui, (*value, *top), *enabled, pal)
                         && let Ok(v) = u8::try_from(v)
                         && v != *value
                     {
@@ -361,10 +368,10 @@ fn named_text(ui: &Ui, key: &str, rect: Rect, text: &str) {
 
 /// The ambient level row (`.slider-row`, mock :1035 `gSlider`): the label, the slider 0 to 3 and
 /// "N of 3".
-fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOutcome {
+fn ambient_row(ui: &mut Ui, (level, top): (u8, u8), enabled: bool, pal: &Palette) -> RangeOutcome {
     let width = ui.available_width();
     let shown = i8::try_from(level).unwrap_or(0);
-    let text = format!("{level} of 3");
+    let text = format!("{level} of {top}");
     let value = galley(ui, &text, ROW_VALUE, pal.text_2a, f32::INFINITY);
     let columns = slider_row_columns(
         width - 2.0 * SLIDER_ROW_PAD_X,
@@ -412,7 +419,15 @@ fn ambient_row(ui: &mut Ui, level: u8, enabled: bool, pal: &Palette) -> RangeOut
             .max_rect(slider)
             .layout(Layout::left_to_right(Align::Center)),
     );
-    range(&mut track, shown, 0, 3, false, enabled, pal)
+    range(
+        &mut track,
+        shown,
+        0,
+        i8::try_from(top).unwrap_or(0),
+        false,
+        enabled,
+        pal,
+    )
 }
 
 /// "More": the five rows that open a sub page (mock :1059-1065).

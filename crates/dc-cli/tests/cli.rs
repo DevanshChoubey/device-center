@@ -1951,6 +1951,47 @@ fn dc_set_oppo_find_stop_is_confirmed_by_the_acknowledgement() {
     assert_eq!(out.status.code(), Some(0), "{text}");
 }
 
+// Find my earbuds on Galaxy Buds, stop: 0xA1 without a payload, confirmed when the earbuds send 0xA1
+// themselves. provenance: BudsLink a7fce99 galaxyBudsSocket.js:889-899; GalaxyBudsClient 9896f5e
+// SppMessageEnums.cs:191 and SppMessageReceiver.cs:79-80. CRC by the same independent script.
+#[test]
+fn dc_set_galaxy_find_stop_is_confirmed_by_the_earbuds_stop() {
+    let env = Env::new();
+    let tail = "1000 out fd 03 00 a1 cb a5 dd\n1100 in fd 03 00 a1 cb a5 dd\n";
+    let fixture = env.fixture("buds.txt", &format!("{}{tail}", galaxy_init(GALAXY_STATUS)));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "find",
+        "stop",
+    ]);
+    let text = stdout(&out);
+    assert!(text.lines().any(|l| l == "Confirmed"), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+#[test]
+fn dc_set_galaxy_find_start_needs_a_terminal() {
+    let env = Env::new();
+    let fixture = env.fixture("buds.txt", &galaxy_init(GALAXY_STATUS));
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        "Pocket Buds",
+        "find",
+        "start",
+    ]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        stderr(&out).trim_end(),
+        "dcx set … find start needs a terminal to confirm; nothing was sent"
+    );
+    assert_eq!(stdout(&out), "");
+}
+
 // A start asks first (rule A4): with no terminal it is refused before the device manager starts,
 // so nothing is sent; the replay would answer a start, which shows it was never asked for.
 #[test]

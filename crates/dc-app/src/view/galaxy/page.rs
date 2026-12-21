@@ -12,10 +12,9 @@ use dc_api::{
 use dc_core::{Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::{
-    AMBIENT_TOP, Adaptive, Cell, Field, GalaxyStatus, WriteLine, adaptive, can_change_field, cell,
-    cell_enum, feature_of, field_of, mode_label as mode_word, noise::stale_of, offered_modes,
-    out_of_range, status, status_copy, touch_label, unrecognised, value_label, wear_cell,
-    write_line,
+    Adaptive, Cell, Field, GalaxyStatus, WriteLine, adaptive, can_change_field, cell, cell_enum,
+    field_of, mode_label as mode_word, noise::stale_of, offered_modes, out_of_range, status,
+    status_copy, top_level, touch_label, unrecognised, value_label, wear_cell, write_line,
 };
 use crate::link_requests::LinkRequest;
 use crate::route::SubPage;
@@ -65,8 +64,10 @@ pub struct EarbudRow {
 /// The noise cancelling level, drawn only while Noise Cancelling is the confirmed mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AncView {
-    /// The two-segment control (mock :1050).
+    /// The segmented control, "Level 0" and up (mock :1050).
     Segments {
+        /// The highest level, the last segment: the model's own, from dc-api ([`top_level`]).
+        top: u8,
         /// The segment the device confirmed: 0 for "Level 0", 1 for "Level 1".
         on: Option<usize>,
         /// The segment whose write waits for the device.
@@ -81,8 +82,10 @@ pub enum AncView {
 /// The ambient level, drawn only while Ambient Sound is the confirmed mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AmbView {
-    /// The slider, 0 to 3 (mock :1035).
+    /// The slider, 0 to 3 (mock :1035) or to the model's own highest, if that is lower.
     Slider {
+        /// The highest level ([`top_level`]).
+        top: u8,
         /// The confirmed level.
         value: u8,
         /// Whether the slider can be used.
@@ -500,14 +503,14 @@ fn mode_block(
 }
 
 /// The noise cancelling level (mock :1049-1050).
-fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView {
+fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) -> AncView {
     let enabled = can_change_field(s, Field::Anc, &g.anc_level, writes);
     match cell(&g.anc_level) {
-        Cell::Value(level) if level >= 2 => AncView::Missing(out_of_range(u32::from(level))),
+        Cell::Value(level) if level > top => AncView::Missing(out_of_range(u32::from(level))),
         Cell::Value(level) => {
             let pending = match g.anc_level.value() {
                 Some(WriteState::Pending { requested, .. }) if *requested != level => {
-                    Some(usize::from(*requested)).filter(|p| *p < 2)
+                    Some(usize::from(*requested)).filter(|p| *p <= usize::from(top))
                 }
                 Some(
                     WriteState::Pending { .. }
@@ -517,6 +520,7 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView 
                 | None => None,
             };
             AncView::Segments {
+                top,
                 on: Some(usize::from(level)),
                 pending,
                 enabled,
@@ -530,10 +534,14 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView 
 }
 
 /// The ambient level (mock :1034-1035).
-fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AmbView {
+fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) -> AmbView {
     let enabled = can_change_field(s, Field::Amb, &g.ambient_level, writes);
     match cell(&g.ambient_level) {
-        Cell::Value(value) if value <= AMBIENT_TOP => AmbView::Slider { value, enabled },
+        Cell::Value(value) if value <= top => AmbView::Slider {
+            top,
+            value,
+            enabled,
+        },
         // A level above the slider's top is a real one: dc-protocol reads a level above the model's
         // own highest as out of range. The slider cannot show it, so the row says it.
         Cell::Value(value) => AmbView::Missing(format!("Level {value}")),
@@ -571,7 +579,8 @@ fn level_retry(g: &GalaxyReadings, field: Option<Field>) -> Option<GalaxySetting
         | Field::Touch
         | Field::Cycle
         | Field::Custom
-        | Field::LowLatency => None,
+        | Field::LowLatency
+        | Field::Find => None,
     }
 }
 
@@ -581,22 +590,20 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, now: &Now
     let confirmed = g.noise_control.value().map(|w| *w.shown());
     // A model whose level dc-api refuses has no level row: the sources disagree on its levels or it
     // has none (design/mock/NOTES.md "Galaxy settings not in the app yet", 1, G127).
-    let takes_level = |f| dc_api::galaxy_can_set_feature(s, feature_of(f)).is_ok();
     let (anc, amb, field) = match confirmed {
-        Some(NoiseControl::NoiseReduction) if takes_level(Field::Anc) => {
-            (Some(anc_view(s, g, writes)), None, Some(Field::Anc))
+        Some(NoiseControl::NoiseReduction) => {
+            let anc = top_level(s, Field::Anc).map(|top| anc_view(s, g, writes, top));
+            let field = anc.as_ref().map(|_| Field::Anc);
+            (anc, None, field)
         }
-        Some(NoiseControl::Ambient) if takes_level(Field::Amb) => {
-            (None, Some(amb_view(s, g, writes)), Some(Field::Amb))
+        Some(NoiseControl::Ambient) => {
+            let amb = top_level(s, Field::Amb).map(|top| amb_view(s, g, writes, top));
+            let field = amb.as_ref().map(|_| Field::Amb);
+            (None, amb, field)
         }
-        Some(
-            NoiseControl::NoiseReduction
-            | NoiseControl::Ambient
-            | NoiseControl::Off
-            | NoiseControl::Adaptive
-            | NoiseControl::Unknown(_),
-        )
-        | None => (None, None, None),
+        Some(NoiseControl::Off | NoiseControl::Adaptive | NoiseControl::Unknown(_)) | None => {
+            (None, None, None)
+        }
     };
     let fields: Vec<Field> = field.into_iter().collect();
     let refusal = refusal_for(s, writes, &fields);
@@ -617,7 +624,8 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, now: &Now
             | Field::Touch
             | Field::Cycle
             | Field::Custom
-            | Field::LowLatency,
+            | Field::LowLatency
+            | Field::Find,
         )
         | None => false,
     };

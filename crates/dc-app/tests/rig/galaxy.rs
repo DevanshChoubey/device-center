@@ -199,7 +199,7 @@ impl Rig {
         match id.splitn(3, '.').nth(2).unwrap_or("") {
             "adaptive" | "adaptive-on" | "adaptive-pending" | "adaptive-failed"
             | "adaptive-stale" => "Galaxy Buds4 Pro",
-            "adaptive-unconf" | "adaptive-unconf-on" => "Galaxy Buds3 Pro",
+            "adaptive-unconf" | "adaptive-unconf-on" => "Galaxy Buds3 FE",
             "adaptive-model" | "eq" | "eq-pending" | "eq-failed" | "eq-stale" | "eq-unrec"
             | "latency" | "latency-on" | "latency-pending" | "latency-failed" | "latency-stale"
             | "latency-noanswer" => "Galaxy Buds2 Pro",
@@ -362,8 +362,8 @@ fn data_fixture(variant: &str) -> Option<&'static str> {
         "cycle-refused" => "galaxy_mock_cycle_one_derived.txt",
         "adaptive" => "galaxy_mock_buds4pro_derived.txt",
         "adaptive-on" | "adaptive-stale" => "galaxy_mock_buds4pro_adaptive_derived.txt",
-        "adaptive-unconf" => "galaxy_mock_buds3pro_derived.txt",
-        "adaptive-unconf-on" => "galaxy_mock_buds3pro_adaptive_derived.txt",
+        "adaptive-unconf" => "galaxy_mock_buds3fe_derived.txt",
+        "adaptive-unconf-on" => "galaxy_mock_buds3fe_adaptive_derived.txt",
         "adaptive-model" | "eq" | "eq-stale" | "latency" => "galaxy_mock_buds2pro_derived.txt",
         "eq-unrec" => "galaxy_mock_buds2pro_eq_unrec_derived.txt",
         "latency-on" | "latency-stale" => "galaxy_mock_buds2pro_latency_derived.txt",

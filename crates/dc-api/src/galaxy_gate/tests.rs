@@ -68,18 +68,20 @@ fn a_mode_the_sources_disagree_on_is_not_offered() {
 
 // provenance: derived-upstream: GalaxyBudsClient Buds4DeviceSpec.cs:19 and Buds4ProDeviceSpec.cs:19
 // (`NoiseControlAdaptive`), 9896f5e; BudsLink GalaxyBuds4.js:9 and GalaxyBuds4Pro.js:9
-// (`adaptiveNoiseControl`), a7fce99. Only BudsLink lists it for the Buds3 Pro and Buds3 FE.
+// (`adaptiveNoiseControl`), a7fce99. derived-doc: the Buds3 Pro is BudsLink's and
+// jcarmog/galaxybook-settings' (277defa, `PLAN.md:81`, a real one acknowledged it). Only BudsLink
+// lists it for the Buds3 FE.
 #[test]
-fn adaptive_is_offered_on_the_buds4_family_only() {
+fn adaptive_is_offered_on_the_buds4_family_and_the_buds3_pro_only() {
     for model in &GALAXY_MODELS {
         let takes = matches!(model.name, "Galaxy Buds4" | "Galaxy Buds4 Pro");
         assert_eq!(
             modes(model.name).contains(&NoiseControl::Adaptive),
-            takes,
+            takes || model.name == "Galaxy Buds3 Pro",
             "{}",
             model.name
         );
-        // A cycle with Adaptive is taken on the same models (send_gate.rs `writes_new_cycle`).
+        // A cycle with Adaptive is taken on the Buds4 family (send_gate.rs `writes_new_cycle`).
         let side = CycleSet {
             off: false,
             ambient: false,
@@ -234,8 +236,8 @@ fn low_latency_is_taken_only_where_both_sources_have_it() {
     );
 }
 
-// The three answers the app tells apart for Adaptive. Taken: GalaxyBudsClient 9896f5e and BudsLink
-// a7fce99 both list it (send_gate.rs). Refused though a source lists it: `NotSupportedYet`, not
+// The three answers the app tells apart for Adaptive. Taken: two sources each (send_gate.rs; the
+// Buds3 Pro's are in docs/galaxy-id-audit.md). Refused though a source lists it: `NotSupportedYet`, not
 // "not on this model" (`Disputes::adaptive_mode`). No source lists it for the others.
 #[test]
 fn adaptive_is_taken_not_checked_or_not_on_the_model() {
@@ -245,10 +247,10 @@ fn adaptive_is_taken_not_checked_or_not_on_the_model() {
             &GalaxySetting::NoiseControl(NoiseControl::Adaptive),
         )
     };
-    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
+    for model in ["Galaxy Buds3 Pro", "Galaxy Buds4", "Galaxy Buds4 Pro"] {
         assert_eq!(ask(model), Ok(()), "{model}");
     }
-    for model in ["Galaxy Buds3", "Galaxy Buds3 Pro", "Galaxy Buds3 FE"] {
+    for model in ["Galaxy Buds3", "Galaxy Buds3 FE"] {
         assert_eq!(
             ask(model),
             Err(GalaxyRefusal::NotSupportedYet { model }),
@@ -302,4 +304,41 @@ fn charging_follows_the_capability_table() {
         "Galaxy Buds Pro"
     ))));
     assert!(galaxy_reports_charging(&snapshot_of(Some("Galaxy Buds2"))));
+}
+
+// provenance: `dc-protocol` `galaxy/messages/find.rs`: 0xA0 on these five (BudsLink a7fce99,
+// GalaxyBudsClient 9896f5e, Gadgetbridge a0948ee), the Buds+ has no
+// source shown to be independent, 0xA6 only on the others. A stop goes to all.
+#[test]
+fn find_starts_on_five_models_and_stops_on_every_model() {
+    use dc_protocol::galaxy::messages::{FIND_NOT_INDEPENDENT, FIND_ONLY_WHILE_WORN};
+
+    let ringable = [
+        "Galaxy Buds",
+        "Galaxy Buds Live",
+        "Galaxy Buds Pro",
+        "Galaxy Buds2",
+        "Galaxy Buds2 Pro",
+    ];
+    for model in &GALAXY_MODELS {
+        let s = snapshot_of(Some(model.name));
+        let expected = if ringable.contains(&model.name) {
+            Ok(())
+        } else {
+            let reason = if model.name == "Galaxy Buds+" {
+                FIND_NOT_INDEPENDENT
+            } else {
+                FIND_ONLY_WHILE_WORN
+            };
+            Err(GalaxyRefusal::Unproven { reason })
+        };
+        assert_eq!(
+            galaxy_can_set_feature(&s, GalaxyFeature::Find),
+            expected,
+            "{}",
+            model.name
+        );
+        let stop = GalaxySetting::Find(FindAction::Stop);
+        assert_eq!(galaxy_can_set(&s, &stop), Ok(()), "{}", model.name);
+    }
 }

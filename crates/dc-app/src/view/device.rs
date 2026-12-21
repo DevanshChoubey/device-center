@@ -675,13 +675,19 @@ pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported
 pub const NO_SETTINGS_YET: &str =
     "Settings for this model aren't supported yet; what it reports is shown";
 
-/// Whether the app draws the device's settings: only for a model with an approved mock (Sony
-/// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
+/// Whether the app draws the device's settings: the generic pages ([`generic_pages`]), or a brand's
+/// page of the kit ([`super::brands`]).
+pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
+    generic_pages(snapshot) || super::brands::has_page(snapshot)
+}
+
+/// Whether the device's settings are the generic ones, drawn by the pages of the first approved
+/// mock: only for Sony v1. A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
 /// [`settings_notice`] and no control; the one exception is a Sony v2 model with touch controls,
 /// whose page has Touch Controls and About instead of the notice (`view::sony_touch`, G124), and
 /// another is an OPPO-family model the approved page covers, whose page has its settings
 /// (`view::oppo`, G105).
-pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
+pub fn generic_pages(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,
         SettingsSupport::CliOnly
@@ -692,6 +698,9 @@ pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
 
 /// The notice a device page shows in place of the settings, if it has none to draw.
 pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
+    if settings_in_app(snapshot) {
+        return None;
+    }
     match snapshot.settings {
         SettingsSupport::Full => None,
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),

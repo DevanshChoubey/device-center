@@ -11,7 +11,7 @@
 //!   every request to a model that is turned off ([`OFF_MODELS`]), every command a model is not
 //!   listed for ([`MODEL_SENDS`]), an equalizer preset whose curve is disputed ([`OFF_PRESETS`]),
 //!   a switch whose command has no second source ([`OFF_FLAGS`]), a part of noise control that one
-//!   source alone has ([`MODE_FIELDS`]), and a power off time or a touch action that the sources do
+//!   source alone has or a block with values that no source has ([`MODE_FIELDS`]), and a power off time or a touch action that the sources do
 //!   not confirm ([`OFF_POWER_OFF`], [`OFF_ACTIONS`]).
 //!
 //! Both fail closed, for reads as for writes.
@@ -91,6 +91,19 @@ pub struct ModeFields {
     pub model: SoundcoreModelId,
     /// The fields. A field that is not here is shown and not changed.
     pub fields: &'static [FieldSend],
+    /// The bytes of the block that a write carries back only when they have a value the sources send. Empty for a model with a recording
+    /// of the write, which shows the block going back as it was reported.
+    pub carried: &'static [Carried],
+}
+
+/// A byte of the sound modes block that a write carries back, and the values both sources send there. The device reporting another one
+/// means that the sources do not describe its block, so nothing is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Carried {
+    /// Offset in the block.
+    pub at: usize,
+    /// The values, each range with both ends.
+    pub known: &'static [(u8, u8)],
 }
 
 /// One field of the sound modes block that a model may have changed, with the two sources that give its place and meaning.
@@ -235,6 +248,11 @@ pub fn check(id: u16) -> Result<(), Refusal> {
 const NOT_FOR_MODEL: &str =
     "this app has no command for this setting of this model that two independent sources confirm";
 
+/// Why a model that takes the noise control mode takes nothing else. Some of the rest has two sources too (the Life Q30's equalizer), so
+/// no source is named.
+const MODE_ONLY: &str =
+    "the noise control mode is the only setting of this model that this app changes yet";
+
 /// The same for the host list, which is read and not set.
 const HOSTS_NOT_FOR_MODEL: &str = "this app has no request for the paired devices of this model that two independent sources confirm";
 /// The host list request (`0b 01`).
@@ -267,7 +285,9 @@ pub fn check_model(model: &SoundcoreModel, id: u16) -> Result<(), Refusal> {
         let general = if id == GET_HOSTS {
             HOSTS_NOT_FOR_MODEL
         } else {
-            NOT_FOR_MODEL
+            mode_only(model)
+                .filter(|_| id & SET_BIT != 0)
+                .unwrap_or(NOT_FOR_MODEL)
         };
         let reason = NOT_BUILT
             .iter()
@@ -277,17 +297,36 @@ pub fn check_model(model: &SoundcoreModel, id: u16) -> Result<(), Refusal> {
     }
 }
 
+/// Bit 7 of the second byte of a command marks one that sets something.
+const SET_BIT: u16 = 0x0080;
+
+/// Why every setting of `model` but the noise control mode is refused, if that is the only one it takes: `06 81` is the one set command
+/// it is listed for, and the mode the one field.
+#[must_use]
+pub fn mode_only(model: &SoundcoreModel) -> Option<&'static str> {
+    let Some(Sends::Only(list)) = sends(model) else {
+        return None;
+    };
+    let mut sets = list.iter().filter(|s| s.id & SET_BIT != 0).peekable();
+    let one_command = sets.peek().is_some() && sets.all(|s| s.id == SET_SOUND_MODES);
+    let one_field = MODE_FIELDS
+        .iter()
+        .filter(|m| m.model == model.id)
+        .all(|m| m.fields.iter().all(|f| f.field == ModeField::Ambient));
+    (one_command && one_field).then_some(MODE_ONLY)
+}
+
 /// Why no setting of `model` is changed, if it is not listed for any set command (bit 7 of the
 /// second byte marks one).
 #[must_use]
 pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
     let writes = match sends(model) {
         Some(Sends::EveryListedId) => true,
-        Some(Sends::Only(list)) => list.iter().any(|s| s.id & 0x0080 != 0),
+        Some(Sends::Only(list)) => list.iter().any(|s| s.id & SET_BIT != 0),
         None => false,
     };
     (!writes).then_some(
-        // Some of these models have commands with two sources that this app does not have yet (the Liberty 4), so no source is named.
+        // Not every one of these models lacks a second source for every command (docs/soundcore-id-audit.md), so no source is named.
         "this app only shows this model: it cannot change its settings yet",
     )
 }
@@ -330,6 +369,24 @@ const SET_SOUND_MODES: u16 = 0x0681;
 const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so \
                           this app only shows it";
 
+/// Why noise control is not changed while the device reports a value the sources do not have.
+const NOT_CARRIED: &str = "this device reports a noise control value that the sources of this app do not have, so this app does not change \
+                           its noise control";
+
+/// Why the block that `model` reported is not sent back, if it is not ([`ModeFields::carried`]).
+fn carried_off(model: &SoundcoreModel, reported: &[u8]) -> Option<&'static str> {
+    let known = |c: &Carried| {
+        reported
+            .get(c.at)
+            .is_some_and(|b| c.known.iter().any(|(low, high)| (low..=high).contains(&b)))
+    };
+    MODE_FIELDS
+        .iter()
+        .filter(|m| m.model == model.id)
+        .any(|m| !m.carried.iter().all(known))
+        .then_some(NOT_CARRIED)
+}
+
 /// Why this part of noise control is not changed on `model`, if it is not ([`MODE_FIELDS`]). Fails closed for a model that has the command.
 /// `None` for a part the model does not have and for a model that is not sent `06 81` at all: those have their own refusals.
 #[must_use]
@@ -346,7 +403,7 @@ pub fn mode_field_off(model: &SoundcoreModel, field: ModeField) -> Option<&'stat
             .any(|m| m.fields.iter().any(|f| f.field == field)),
     };
     let sent = check_model(model, SET_SOUND_MODES).is_ok();
-    (has && sent && !two_sources).then_some(ONE_SOURCE)
+    (has && sent && !two_sources).then_some(mode_only(model).unwrap_or(ONE_SOURCE))
 }
 
 /// Checks a request for the connected model: that the model, an equalizer preset or an on/off
@@ -368,7 +425,8 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
         Request::SetSoundModes(block) => block
             .changed()
             .into_iter()
-            .find_map(|field| mode_field_off(model, field)),
+            .find_map(|field| mode_field_off(model, field))
+            .or_else(|| carried_off(model, &block.raw)),
         Request::SetFlag(flag, _) => flag_off(*flag),
         Request::SetAutoPowerOff(value) => OFF_POWER_OFF
             .iter()

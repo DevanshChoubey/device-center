@@ -727,14 +727,11 @@ async fn the_buds4_pro_reads_and_writes_adaptive() {
     quiet(&h, 16_000).await;
 }
 
-// send_gate.rs: adaptive on the Buds3 family is refused with nothing sent.
+// send_gate.rs: adaptive on the Buds3 and Buds3 FE is refused with nothing sent (the Buds3 Pro takes
+// it, see mode_tests.rs).
 #[tokio::test(start_paused = true)]
-async fn the_buds3_family_refuses_adaptive() {
-    for id in [
-        GalaxyModelId::Buds3,
-        GalaxyModelId::Buds3Pro,
-        GalaxyModelId::Buds3Fe,
-    ] {
+async fn the_buds3_and_buds3_fe_refuse_adaptive() {
+    for id in [GalaxyModelId::Buds3, GalaxyModelId::Buds3Fe] {
         let mut h = session(id, FE, "").await;
         h.until("the first status", has_left_battery).await;
         let answer = h.set(nc(NoiseControl::Adaptive)).await;

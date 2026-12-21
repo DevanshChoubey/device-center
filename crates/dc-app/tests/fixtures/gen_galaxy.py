@@ -237,10 +237,12 @@ RECORDED = {
     'Galaxy Buds2 Pro': (
         '0d046464010033580001bf220001460146010000033500030010010101013203010101000cae0100030001000101',
         b'R510XXU0AWK2'),
-    # SM-R630, revision 4: PairFree 0ebba78 data/samsung/reports/SM-R630_R630XXU0AZG2.txt
-    'Galaxy Buds3 Pro': (
+    # No recording of a Buds3 FE is known. This is a Buds3 Pro's (SM-R630, revision 4: PairFree
+    # 0ebba78 data/samsung/reports/SM-R630_R630XXU0AZG2.txt), which has the same layout
+    # (dc-protocol models.rs `Layout::Later`).
+    'Galaxy Buds3 FE': (
         '04085f00000110000000ff22020054015401030004bb000304100001010011020001000000000100000000000001010000000001000001010100000100',
-        b'R630XXU0AXK1'),
+        b'R420XXU0AYH1'),
     # SM-R640, revision 4: GalaxyBudsClient 9896f5e
     # GalaxyBudsClient.Tests/TestData/ExtendedStatusUpdate/Buds4Pro_rev4.bin
     'Galaxy Buds4 Pro': (
@@ -372,7 +374,7 @@ def fixtures():
     def add_of(model, name, note, s, lines=None):
         add(name, note, lines=lines if lines is not None else session_of(model, s), model=model,
             extra=(recorded,), called=model)
-    buds2, buds3, buds4 = 'Galaxy Buds2 Pro', 'Galaxy Buds3 Pro', 'Galaxy Buds4 Pro'
+    buds2, buds3, buds4 = 'Galaxy Buds2 Pro', 'Galaxy Buds3 FE', 'Galaxy Buds4 Pro'
     adaptive, latency = with_(b, mode=3), with_(b, latency=1)
     add_of(buds4, 'buds4pro', 'a model that takes Adaptive', b)
     add_of(buds4, 'buds4pro_adaptive', 'a model that takes Adaptive, set to it', adaptive)
@@ -381,8 +383,8 @@ def fixtures():
     add_of(buds2, 'buds2pro_eq_unrec', 'an equalizer preset outside our table (9)', with_(b, eq=9))
     add_of(buds2, 'buds2pro_noreply', 'no extended status: only the pushes arrive', b,
            session_of(buds2, b, status=False))
-    add_of(buds3, 'buds3pro', 'a model whose Adaptive is not confirmed', b)
-    add_of(buds3, 'buds3pro_adaptive', 'a model whose Adaptive is not confirmed, set to it elsewhere', adaptive)
+    add_of(buds3, 'buds3fe', 'a model whose Adaptive is not confirmed', b)
+    add_of(buds3, 'buds3fe_adaptive', 'a model whose Adaptive is not confirmed, set to it elsewhere', adaptive)
     for field, model, mid, payload in [
         ('adaptive', buds4, 0x78, [3]),
         ('eq', buds2, 0x86, [1]),

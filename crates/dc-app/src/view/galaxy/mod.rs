@@ -12,7 +12,7 @@
 use dc_api::{
     AmbientCustom, ApiError, ConversationTimeout, DeviceSnapshot, GalaxyEq, GalaxyFeature,
     GalaxyReadings, GalaxyRefusal, GalaxySetting, NoiseControl, NoiseCycle, TouchAction, WearState,
-    galaxy_can_set, galaxy_can_set_feature,
+    galaxy_can_set, galaxy_can_set_feature, oppo::FindAction,
 };
 use dc_core::{LinkState, ReadError, Reading, WriteState};
 
@@ -221,6 +221,8 @@ pub enum Field {
     Custom,
     /// Low latency (the mock's `gxLatency`, G128), on the Sound page.
     LowLatency,
+    /// Find my earbuds. No page has a control for it (no mock shows one); it has no reading.
+    Find,
 }
 
 /// The setting's name inside a sentence (the mock's `GN`, :943-945).
@@ -241,6 +243,7 @@ pub fn field_name(f: Field) -> &'static str {
         Field::Cycle => "noise control cycle",
         Field::Custom => "custom ambient sound",
         Field::LowLatency => "low latency",
+        Field::Find => "find my earbuds",
     }
 }
 
@@ -262,6 +265,7 @@ pub fn field_of(setting: &GalaxySetting) -> Field {
         GalaxySetting::OutsideDoubleTap(_) => Field::Dtap,
         GalaxySetting::AmbientCustom(_) => Field::Custom,
         GalaxySetting::LowLatency(_) => Field::LowLatency,
+        GalaxySetting::Find(_) => Field::Find,
     }
 }
 
@@ -373,6 +377,8 @@ pub fn value_label(setting: &GalaxySetting) -> String {
         | GalaxySetting::OneEarbud(on)
         | GalaxySetting::OutsideDoubleTap(on)
         | GalaxySetting::LowLatency(on) => on_off(*on),
+        GalaxySetting::Find(FindAction::Start) => "start".to_owned(),
+        GalaxySetting::Find(FindAction::Stop) => "stop".to_owned(),
     }
 }
 
@@ -418,10 +424,11 @@ fn phase(g: &GalaxyReadings, f: Field) -> Option<(Phase, GalaxySetting)> {
         Field::Cycle => phase_of(&g.noise_cycle, GalaxySetting::NoiseCycle),
         Field::Custom => phase_of(&g.ambient_custom, GalaxySetting::AmbientCustom),
         Field::LowLatency => phase_of(&g.low_latency, GalaxySetting::LowLatency),
+        Field::Find => None,
     }
 }
 
-/// Every field the mock has, in the order of its `GN`, then low latency (`gxLatency`).
+/// Every field the mock has with a reading, in the order of its `GN`, then low latency (`gxLatency`).
 pub const FIELDS: [Field; 15] = [
     Field::Mode,
     Field::Anc,
@@ -675,8 +682,40 @@ pub fn cycle_toggle(
 
 /// The highest ambient level the page's slider can set (mock :1035 `max="3"`).
 pub const AMBIENT_TOP: u8 = 3;
-/// The highest noise cancelling level the page's two segments can set (mock :1050).
-pub const ANC_TOP: u8 = 1;
+/// No Galaxy model has a level this high: it only ends the search of [`top_level`].
+const LEVEL_SEARCH_END: u8 = 16;
+
+/// The highest level the page's control for `f` can set on the device's model: the highest dc-api
+/// takes, counted up from 0, and for the ambient slider never above [`AMBIENT_TOP`]. `None` for a
+/// model whose level dc-api refuses and for a setting that is not a level.
+pub fn top_level(s: &DeviceSnapshot, f: Field) -> Option<u8> {
+    let make: fn(u8) -> GalaxySetting = match f {
+        Field::Amb => GalaxySetting::AmbientLevel,
+        Field::Anc => GalaxySetting::AncLevel,
+        Field::Mode
+        | Field::Eq
+        | Field::Detect
+        | Field::Tmo
+        | Field::OneBud
+        | Field::Lock
+        | Field::Dtap
+        | Field::Sidetone
+        | Field::Bal
+        | Field::Touch
+        | Field::Cycle
+        | Field::Custom
+        | Field::LowLatency
+        | Field::Find => return None,
+    };
+    let top = (0..LEVEL_SEARCH_END)
+        .take_while(|level| galaxy_can_set(s, &make(*level)).is_ok())
+        .last()?;
+    Some(if f == Field::Amb {
+        top.min(AMBIENT_TOP)
+    } else {
+        top
+    })
+}
 
 /// The kind of setting `f` is, for dc-api's question whether a model takes a change of it.
 pub fn feature_of(f: Field) -> GalaxyFeature {
@@ -696,18 +735,19 @@ pub fn feature_of(f: Field) -> GalaxyFeature {
         Field::Cycle => GalaxyFeature::NoiseCycle,
         Field::Custom => GalaxyFeature::AmbientCustom,
         Field::LowLatency => GalaxyFeature::LowLatency,
+        Field::Find => GalaxyFeature::Find,
     }
 }
 
 /// Why the device's model takes no change of `f` as the page draws its control, as a sentence for
 /// a line under the group; `None` when it takes it (dc-api's answer, which is the protocol's own
-/// gate). The two levels are asked at the highest value the page's control can set, so a model
-/// whose range is lower is not offered a value it would refuse.
+/// gate). The controls of the two levels stop at [`top_level`], so no model is offered a value it
+/// would refuse.
 pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
     let answer = match f {
-        Field::Amb => galaxy_can_set(s, &GalaxySetting::AmbientLevel(AMBIENT_TOP)),
-        Field::Anc => galaxy_can_set(s, &GalaxySetting::AncLevel(ANC_TOP)),
         Field::Mode
+        | Field::Anc
+        | Field::Amb
         | Field::Eq
         | Field::Detect
         | Field::Tmo
@@ -718,7 +758,8 @@ pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
         | Field::Bal
         | Field::Touch
         | Field::Custom
-        | Field::LowLatency => galaxy_can_set_feature(s, feature_of(f)),
+        | Field::LowLatency
+        | Field::Find => galaxy_can_set_feature(s, feature_of(f)),
         // Where a cycle can hold Adaptive the page has no chip for it (G127 leaves that undecided),
         // so the cycle is told and not changed here; `dcx set` changes it.
         Field::Cycle => galaxy_can_set_feature(s, feature_of(f)).and_then(|()| {
@@ -759,6 +800,7 @@ pub fn adaptive(s: &DeviceSnapshot) -> Adaptive {
             GalaxyRefusal::UnknownModel
             | GalaxyRefusal::NotOnModel { .. }
             | GalaxyRefusal::EqualizerOff
+            | GalaxyRefusal::Unproven { .. }
             | GalaxyRefusal::NoSuchValue { .. },
         ) => Adaptive::NotOnModel,
     }

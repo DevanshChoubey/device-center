@@ -349,7 +349,7 @@ fn double_tap_for_volume_has_no_control_on_the_buds4() {
 }
 
 // Which models say why there is no Adaptive segment: the ones a source lists it for and dc-api
-// refuses (send_gate.rs `adaptive_mode`: the Buds3 family). A model without it has no line.
+// refuses (send_gate.rs `adaptive_mode`: the Buds3 and Buds3 FE). A model without it has no line.
 // provenance: derived-doc: design/mock/NOTES.md "Galaxy settings not in the app yet", 1 (G127).
 #[test]
 fn only_a_model_whose_adaptive_is_not_checked_says_why_it_is_missing() {
@@ -361,7 +361,7 @@ fn only_a_model_whose_adaptive_is_not_checked_says_why_it_is_missing() {
             .expect("the Listening mode group")
             .adaptive_note
     };
-    for model in ["Galaxy Buds3", "Galaxy Buds3 Pro", "Galaxy Buds3 FE"] {
+    for model in ["Galaxy Buds3", "Galaxy Buds3 FE"] {
         assert_eq!(
             note(model),
             Some(format!(
@@ -379,6 +379,7 @@ fn only_a_model_whose_adaptive_is_not_checked_says_why_it_is_missing() {
         "Galaxy Buds2 Pro",
         "Galaxy Buds FE",
         "Galaxy Buds Core",
+        "Galaxy Buds3 Pro",
         "Galaxy Buds4",
         "Galaxy Buds4 Pro",
     ] {
@@ -421,6 +422,35 @@ fn the_equalizer_is_usable_where_the_model_takes_it_and_its_line_is_true_for_the
         // The reading is still shown (the fixture is on Dynamic).
         assert!(shown.presets.iter().any(|p| p.on), "{model}");
     }
+}
+
+// The Buds3 Pro takes the mode (a real one acknowledged it: docs/galaxy-id-audit.md, "Adaptive") and
+// not the cycle with it.
+#[test]
+fn the_buds3_pro_has_the_adaptive_segment() {
+    let rig = base();
+    let labels = mode_labels(&rig, &of_model(&rig, "Galaxy Buds3 Pro"));
+    assert_eq!(
+        labels,
+        ["Noise Cancelling", "Adaptive", "Ambient Sound", "Off"]
+    );
+}
+
+// The level controls end at the highest level dc-api takes for the model: 1 on the Buds Pro (BudsLink
+// GalaxyBudsPro.js), 4 on the Buds4 Pro (dc-protocol galaxy/captures/buds4_pro_anc_level.txt), 2 for
+// the Buds+ ambient level (BudsLink GalaxyBudsPlus.js:15), and the mock's 3 where a model has more.
+#[test]
+fn the_level_controls_end_where_the_model_does() {
+    use dc_app::view::galaxy::{Field, top_level};
+    let rig = base();
+    let top = |model, field| top_level(&of_model(&rig, model), field);
+    assert_eq!(top("Galaxy Buds Pro", Field::Anc), Some(1));
+    assert_eq!(top("Galaxy Buds4 Pro", Field::Anc), Some(4));
+    assert_eq!(top("Galaxy Buds3 FE", Field::Anc), None);
+    assert_eq!(top("Galaxy Buds Pro", Field::Amb), Some(3));
+    assert_eq!(top("Galaxy Buds+", Field::Amb), Some(2));
+    assert_eq!(top("Galaxy Buds", Field::Amb), Some(3));
+    assert_eq!(top("Galaxy Buds Pro", Field::Eq), None);
 }
 
 // Low latency: a switch on the seven models both sources list it for, the value and dc-api's reason

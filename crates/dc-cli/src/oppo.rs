@@ -180,7 +180,7 @@ pub(crate) enum FindArg {
 }
 
 impl FindArg {
-    fn action(self) -> FindAction {
+    pub(crate) fn action(self) -> FindAction {
         match self {
             Self::Start => FindAction::Start,
             Self::Stop => FindAction::Stop,

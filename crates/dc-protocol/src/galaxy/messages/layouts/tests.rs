@@ -8,6 +8,7 @@ use crate::galaxy::messages::Field::{NotInLayout, NotInRevision, OutOfRange, Pre
 use crate::galaxy::messages::{Message, Request, decode};
 use crate::galaxy::models::GALAXY_MODELS;
 
+mod observed;
 mod recorded;
 
 fn model(id: GalaxyModelId) -> &'static GalaxyModel {
@@ -174,7 +175,7 @@ fn buds_fe_charging_is_byte_43_at_any_revision() {
 
 // BudsLink reads the charging byte of the Buds3 and later at 42 (`:675-677`); PairFree at 43
 // (`readBuds4`, and its Buds Core note). They disagree, so it is not read; the Pro, Live, Buds+
-// and Buds have none.
+// and Buds have none. The Buds4 Pro's is read: recordings show it at 43 (`tests/observed.rs`).
 #[test]
 fn charging_is_not_read_where_sources_disagree_or_there_is_no_byte() {
     for m in &GALAXY_MODELS {
@@ -184,7 +185,10 @@ fn charging_is_not_read_where_sources_disagree_or_there_is_no_byte() {
         let s = extended(m, &p);
         let reads = matches!(
             m.id,
-            GalaxyModelId::Buds2 | GalaxyModelId::Buds2Pro | GalaxyModelId::BudsFe
+            GalaxyModelId::Buds2
+                | GalaxyModelId::Buds2Pro
+                | GalaxyModelId::BudsFe
+                | GalaxyModelId::Buds4Pro
         );
         assert_eq!(matches!(s.charging, Present(_)), reads, "{}", m.name);
         if !reads {

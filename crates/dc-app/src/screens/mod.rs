@@ -85,6 +85,7 @@ pub mod galaxy;
 pub mod galaxy_sub;
 pub mod headphones;
 pub mod home;
+pub mod kit;
 pub mod microphone;
 pub mod oppo;
 mod rail;

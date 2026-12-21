@@ -181,6 +181,35 @@ pub fn modes_galaxy(
     modes_in(ui, block, name, (tone, false, true), svgs, pal)
 }
 
+/// What [`modes_kit`] reports in one frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StripOutcome {
+    /// Nothing to send.
+    None,
+    /// The segment at this place was clicked.
+    Pick(usize),
+    /// "Try again" was clicked.
+    TryAgain,
+}
+
+/// As [`modes_galaxy`], for a strip whose segments are not all listening modes: a click names the
+/// segment by its place. The ambient controls are not drawn.
+pub fn modes_kit(
+    ui: &mut Ui,
+    block: &ModeBlock,
+    name: &str,
+    tone: Color32,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> StripOutcome {
+    let busy = write_in_flight(block);
+    let picked = segments(ui, block, (tone, false, true), busy, svgs, pal);
+    if status(ui, block, name, pal) {
+        return StripOutcome::TryAgain;
+    }
+    picked.map_or(StripOutcome::None, StripOutcome::Pick)
+}
+
 /// [`modes`] and [`modes_galaxy`]: `(tone, compact, galaxy)`.
 fn modes_in(
     ui: &mut Ui,
@@ -192,8 +221,10 @@ fn modes_in(
 ) -> ModesOutcome {
     let busy = write_in_flight(block);
     let mut outcome = ModesOutcome::None;
-    if let Some(mode) = segments(ui, block, (tone, compact, galaxy), busy, svgs, pal) {
-        outcome = ModesOutcome::Pick(mode);
+    if let Some(button) = segments(ui, block, (tone, compact, galaxy), busy, svgs, pal)
+        .and_then(|i| block.buttons.get(i))
+    {
+        outcome = ModesOutcome::Pick(button.mode);
     }
     if compact {
         return outcome;
@@ -353,7 +384,7 @@ fn allocate_pill(ui: &mut Ui, height: f32, compact: bool, pal: &Palette) -> Rect
     pill
 }
 
-/// The pill of segments. Returns the mode picked, if a click is allowed to send one.
+/// The pill of segments. Returns the place of the one picked, if a click is allowed to send one.
 fn segments(
     ui: &mut Ui,
     block: &ModeBlock,
@@ -361,7 +392,7 @@ fn segments(
     busy: bool,
     svgs: &mut Svgs,
     pal: &Palette,
-) -> Option<ListeningMode> {
+) -> Option<usize> {
     let (mut form, pad, gap) = pill_form(compact);
     form.galaxy = galaxy;
     // `.tray .modes.many .mode svg { display: none }`: four modes or more drop the icons.
@@ -408,7 +439,7 @@ fn segments(
             response.clone().on_hover_cursor(CursorIcon::PointingHand);
         }
         if response.clicked() && button.enabled && !busy && !button.on {
-            picked = Some(button.mode);
+            picked = Some(index);
         }
     }
     picked

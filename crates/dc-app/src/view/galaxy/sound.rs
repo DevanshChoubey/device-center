@@ -284,6 +284,7 @@ pub fn low_latency(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> O
         Err(
             refused @ (GalaxyRefusal::NotSupportedYet { .. }
             | GalaxyRefusal::EqualizerOff
+            | GalaxyRefusal::Unproven { .. }
             | GalaxyRefusal::NoSuchValue { .. }),
         ) => Some(refused.reason()),
     };

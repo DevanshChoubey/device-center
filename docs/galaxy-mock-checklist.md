@@ -16,7 +16,7 @@ changes are turned off (the id BudsLink uses for them is Samsung's RF test comma
 write can no longer wait or fail; the presets are read-only with the reason under them.
 
 Added 2026-12-21 (G127, G128, G130): the `adaptive*` states of the device page and the `eq*` and `latency*` states of
-the Sound page, on the Buds4 Pro, Buds3 Pro and Buds2 Pro. The equalizer states are back for a model whose presets can
+the Sound page, on the Buds4 Pro, Buds3 FE and Buds2 Pro. The equalizer states are back for a model whose presets can
 be set; the Buds Pro keeps the read-only presets. The mock draws the low latency scenes on the Buds Pro, where dc-api
 refuses the change, so the app draws them on the Buds2 Pro. The `galaxy-sound.*` rows of the Buds Pro now also draw its
 low latency as a value with the reason, and `galaxy-device.*.stale` and `.reconnecting` now date the mode as the mock does
