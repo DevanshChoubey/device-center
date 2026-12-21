@@ -766,8 +766,8 @@ may accept it only from its own buttons or a phone") are the ones `dcx` prints.
 
 ## Google Pixel Buds settings (G134, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
-Data: `brands/pixel.js`; app: `view::brands::pixel`. The app has one Pixel Buds entry for every model with the Maestro service
-(`docs/pixel-id-audit.md`), so the page follows what the buds report, not a model name.
+Data: `brands/pixel.js`; app: `view::brands::pixel`. What a page has follows what the buds report; what can be changed follows
+`dc_api::pixel::refusal`, which knows the models (`docs/pixel-id-audit.md`).
 - **Noise control:** Off, Transparency, Noise Cancelling, and Adaptive only where the buds have shown it. Otherwise the reason is
   under the card.
 - **Sound:** Volume EQ. **Equalizer:** seven preset chips, one slider per band (-6 to +6 dB, whole decibels; tenths set on a phone
@@ -786,6 +786,24 @@ option is selected."; "EQ preset: Custom. No option is selected."; "EQ preset: c
 selected."; "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes."; "Adaptive is offered
 once the buds report their noise control modes."; "The buds do not report noise control (status 5)."; "noise control is not
 available right now; the buds may have to be worn".
+
+**More settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).** The settings dc-api
+reads on a Pixel Buds Pro, Pro 2 and 2a:
+- **Sound:** Balance (steps of 5), Mono audio, Conversation detection, Case alerts, Case return sound, and Volume notifications,
+  which is only shown on every model.
+- **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures, and Press-and-hold modes as a value:
+  the kit has no row to choose several, and at least two are needed.
+- **Connection:** Multipoint, with the Nothing page's lines.
+- A setting that is never changed on a model is a value with dc-api's reason. On a model the app cannot tell, one line under "Other
+  settings" says why the rest is not read.
+
+Scenes: `pixel` (a Pro 2), `-quiet` (a Pro), `-shown` (a 2a), `-unknown`, `-multi-off`, `-multi-failed`, `-hold-wait`,
+`-balance-wait`. New copy: the row titles above; "Press and hold, left"; "Press and hold, right"; "Middle"; "30 to the left";
+"Voice assistant"; "The same sound in both earbuds"; "Pauses and lets sound in when you speak"; "When an earbud goes back in the
+case"; "Nod or shake your head to answer"; "This page only shows the modes. Change them with the dcx command-line tool."; "This
+notice protects your hearing, so this app only shows it."; "No source shows this change working on this Pixel Buds model, so this app
+does not send it."; "This app could not tell which Pixel Buds model this is, and models differ here."; "Not read: this app could not
+tell which Pixel Buds model this is, and models differ here."
 
 ## Soundcore settings (2026-12-21, G131, approved 2026-12-21 by the coordinator, under the owner's delegation)
 

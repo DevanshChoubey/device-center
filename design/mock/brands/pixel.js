@@ -6,10 +6,13 @@
   const BANDS = ["Low bass", "Bass", "Mid", "Treble", "Upper treble"];
   const signed = v => `${+v > 0 ? "+" : ""}${+v}`, db = v => `${signed(v)} dB`;
   const NC = { off: "Off", transparency: "Transparency", nc: "Noise cancelling", adaptive: "Adaptive", none: "not available right now", x7: "unrecognised value (0x07)" };
+  const LR = v => +v ? `${Math.abs(+v)} to the ${+v < 0 ? "left" : "right"}` : "Middle";
+  const NOT_SHOWN = "No source shows this change working on this Pixel Buds model, so this app does not send it.";
+  const NOT_KNOWN = "This app could not tell which Pixel Buds model this is, and models differ here.";
   const page = (d, f) => {
     const m = fv("kit.model", ""), eq = f("eq") || "Bass boost", bands = PRESETS[eq] || [1, 2, 0, 0.3, -2];
     const options = [["off", "off", "Off"], ["transparency", "transparency", "Transparency"], ["nc", "nc", "Noise Cancelling"]];
-    if (!m) options.push(["adaptive", "adaptive", "Adaptive"]);
+    if (!["quiet", "nomodes"].includes(m) && fv("kit.state", "") !== "reading") options.push(["adaptive", "adaptive", "Adaptive"]);
     const why = { quiet: "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes.",
       nomodes: "Adaptive is offered once the buds report their noise control modes." }[m];
     const refused = (key, title, what) => ({ type: "value", title, value: null, sub: `The buds do not report ${what} (status 5).` });
@@ -18,18 +21,37 @@
     const eqRows = unread ? [{ type: "value", key: "eq", title: "Equalizer", value: null }] : m === "less" ? [refused("eq", "Equalizer", "equalizer")] : [
       { type: "choice", key: "eq", title: "EQ preset", value: "Bass boost", options: Object.keys(PRESETS).map(x => [x, x]) },
       ...BANDS.map((title, i) => ({ type: "slider", key: `b${i}`, title, value: bands[i], min: -6, max: 6, step: 1, words: db }))];
+    d.model = { quiet: "Google Pixel Buds Pro", shown: "Google Pixel Buds 2a", unknown: "Google Pixel Buds", less: "Google Pixel Buds" }[m] || "Google Pixel Buds Pro 2";
+    /* What the models differ in. "quiet": the case sounds and head gestures are refused; "shown": nothing here is changed;
+       "unknown" and "less": the model is not known, so none of it is read. */
+    const rest = !["unknown", "less"].includes(m), never = m === "shown" ? NOT_SHOWN : undefined;
+    const sw = (key, title, sub, value = "on") => ({ type: "switch", key, title, sub, value, readOnly: never });
+    const newer = (key, title, sub, what, value) => m === "quiet" ? { type: "value", title, value: null, sub: `The buds do not report ${what} (status 2).` } : sw(key, title, sub, value);
+    const hold = side => ({ type: "choice", key: `hold-${side}`, title: `Press and hold, ${side}`, value: side === "left" ? "Noise control" : "Voice assistant", options: [["Noise control"], ["Voice assistant"]], readOnly: never });
+    const sound = rest ? [{ type: "slider", key: "balance", title: "Balance", value: 0, min: -100, max: 100, step: 5, words: LR, readOnly: never },
+      sw("mono", "Mono audio", "The same sound in both earbuds", "off"), sw("talk", "Conversation detection", "Pauses and lets sound in when you speak"),
+      newer("case", "Case alerts", undefined, "case alerts"), newer("return", "Case return sound", "When an earbud goes back in the case", "the case's return sound"),
+      { ...sw("loud", "Volume notifications"), readOnly: "This notice protects your hearing, so this app only shows it." }] : [];
+    const holdModes = m === "less" ? refused("modes", "Press-and-hold modes", "noise control gesture loop") : { type: "value", key: "modes", title: "Press-and-hold modes",
+      value: options.filter(o => o[0] !== "off").map(o => NC[o[0]]).join(", "), sub: !m ? "This page only shows the modes. Change them with the dcx command-line tool." : rest ? NOT_SHOWN : NOT_KNOWN };
+    const controls = rest ? [sw("ear", "In-ear detection", "The earbuds pause music when one comes out"), sw("touch", "Touch controls"), ...(unread ? [{ type: "value", key: "hold", title: "Press and hold", value: null }] : [hold("left"), hold("right")]),
+      newer("head", "Head gestures", "Nod or shake your head to answer", "head gestures", "off")] : [];
+    const multi = (f("multi") || "on") === "on" ? "Turning it off disconnects the other device." : "The earbuds keep one connection at a time.";
     return { groups: [
       { title: "Noise control", note: why, rows: [m === "less" ? refused("nc", "Noise control", "noise control")
         : { type: "modes", key: "nc", title: "Noise control", value: "nc", options, words: x => NC[x] ?? x }] },
-      { title: "Sound", rows: [{ type: "switch", key: "vol", title: "Volume EQ", value: "on" }] },
+      { title: "Sound", rows: [{ type: "switch", key: "vol", title: "Volume EQ", value: "on" }, ...sound] },
       { title: "Equalizer", rows: [...eqRows, m === "less" ? refused("saved", "Last saved equalizer", "last saved equalizer")
-        : { type: "value", title: "Last saved equalizer", key: "saved", value: `${PRESETS["Last saved"].map(signed).join(" ")} dB` }] }
+        : { type: "value", title: "Last saved equalizer", key: "saved", value: `${PRESETS["Last saved"].map(signed).join(" ")} dB` }] },
+      { title: "Controls", rows: [...controls, holdModes] },
+      ...(rest ? [{ title: "Connection", rows: [sw("multi", "Multipoint", multi)] }]
+        : [{ title: "Other settings", rows: [{ type: "reason", text: "Not read: this app could not tell which Pixel Buds model this is, and models differ here." }] }])
     ] };
   };
   const at = f => ({ dev: "pixel", f });
   KIT.brand({
     group: "Pixel Buds settings",
-    devices: [{ id: "pixel", name: "Pocket Buds", model: "Google Pixel Buds", brand: "Google", cls: "earbuds", tone: "#4fb0e8",
+    devices: [{ id: "pixel", name: "Pocket Buds", model: "Google Pixel Buds Pro 2", brand: "Google", cls: "earbuds", tone: "#4fb0e8",
       parts: [{ key: "l", label: "Left", pct: 72 }, { key: "r", label: "Right", pct: 65 }, { key: "c", label: "Case", pct: 40 }],
       about: { firmware: "1.2.300" }, page }],
     scenes: {
@@ -37,6 +59,12 @@
       "pixel-nc-wait": ["Adaptive waiting", at({ "nc": "nc>adaptive" })],
       "pixel-nc-failed": ["Adaptive not confirmed", at({ "nc": "nc!adaptive" })],
       "pixel-quiet": ["Buds that have not shown Adaptive", at({ "kit.model": "quiet" })],
+      "pixel-shown": ["A model whose newer settings are only shown", at({ "kit.model": "shown" })],
+      "pixel-unknown": ["A model this app cannot tell", at({ "kit.model": "unknown" })],
+      "pixel-multi-off": ["Multipoint off", at({ "multi": "off" })],
+      "pixel-multi-failed": ["Multipoint not confirmed", at({ "multi": "on!off" })],
+      "pixel-hold-wait": ["Press and hold waiting", at({ "hold-left": "Noise control>Voice assistant" })],
+      "pixel-balance-wait": ["Balance waiting", at({ "balance": "0>-30" })],
       "pixel-nomodes": ["Modes not reported", at({ "kit.model": "nomodes" })],
       "pixel-unworn": ["Noise control not available (not worn)", at({ "nc": "none" })],
       "pixel-refused": ["Noise control change refused", at({ "nc": "none", "nc.refused": "noise control is not available right now; the buds may have to be worn" })],

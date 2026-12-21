@@ -3,19 +3,34 @@
 
 use dc_core::{ReadError, Reading};
 use dc_protocol::pixel::messages::EqPreset;
+use dc_protocol::pixel::models::{PIXEL_BUDS, PIXEL_MODELS, PixelModel};
 
-use crate::ApiError;
 pub use crate::pixel_snapshot::{
     AncState, EqBands, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelEqPreset,
     PixelReadings, PixelSetting, PixelSide, PixelSwitch,
 };
 use crate::session::pixel::request_for;
+use crate::{ApiError, DeviceSnapshot};
 
-/// Why the session would refuse `setting` on these readings, `None` when it would send it. It is
-/// the session's own check, so a front end offers exactly what can be sent; nothing is sent here.
+/// Why the session of this device would refuse `setting` now, `None` when it would send it. It is
+/// the session's own check, on the snapshot's model and readings, so a front end offers exactly
+/// what can be sent; nothing is sent here. [`ApiError::NotSupported`] is a refusal that lasts.
 #[must_use]
-pub fn refusal(readings: &PixelReadings, setting: PixelSetting) -> Option<ApiError> {
-    request_for(setting, readings).err()
+pub fn refusal(snapshot: &DeviceSnapshot, setting: PixelSetting) -> Option<ApiError> {
+    let Some(readings) = &snapshot.pixel else {
+        return Some(ApiError::NotSupported {
+            reason: "this is not a Pixel Buds device",
+        });
+    };
+    request_for(model_named(snapshot.model), setting, readings).err()
+}
+
+/// The table's entry of a name; the generic one, which allows the least, for any other.
+fn model_named(name: Option<&str>) -> &'static PixelModel {
+    PIXEL_MODELS
+        .iter()
+        .find(|m| Some(m.name) == name)
+        .unwrap_or(&PIXEL_BUDS)
 }
 
 fn static_preset(preset: EqPreset) -> PixelEqPreset {
@@ -75,6 +90,13 @@ mod tests {
         }
     }
 
+    fn buds(name: &'static str, pixel: PixelReadings) -> DeviceSnapshot {
+        let id = dc_core::DeviceId::from_bytes([1; 16]);
+        let mut s = DeviceSnapshot::not_connected(id, None, Some(name), None);
+        s.pixel = Some(pixel);
+        s
+    }
+
     fn readings() -> PixelReadings {
         let mut p = PixelReadings::all(&ReadError::NotReadYet);
         p.noise_control = read(WriteState::Confirmed(AncState::Known(NoiseMode::Off)));
@@ -90,24 +112,61 @@ mod tests {
     // buds have shown it, and nothing is built on a reading they have not reported
     #[test]
     fn a_refusal_is_the_sessions_own() {
-        let mut p = readings();
+        let mut s = buds("Pixel Buds", readings());
         assert_eq!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Transparency)),
+            refusal(&s, PixelSetting::NoiseControl(NoiseMode::Transparency)),
             None
         );
         assert!(matches!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
+            refusal(&s, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
             Some(ApiError::NotSupported { .. })
         ));
-        p.noise_modes = read(vec![NoiseMode::Adaptive]);
+        s.pixel.as_mut().unwrap().noise_modes = read(vec![NoiseMode::Adaptive]);
         assert_eq!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
+            refusal(&s, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
             None
         );
         assert!(matches!(
-            refusal(&p, PixelSetting::VolumeEq(true)),
+            refusal(&s, PixelSetting::VolumeEq(true)),
             Some(ApiError::StateUnknown { .. })
         ));
+    }
+
+    // provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": what is written on which model,
+    // and volume notifications (a hearing-safety notice) on none
+    #[test]
+    fn a_refusal_follows_the_model() {
+        let mut p = readings();
+        p.multipoint = read(WriteState::Confirmed(true));
+        p.volume_notifications = read(WriteState::Confirmed(true));
+        p.hold_modes = read(WriteState::Confirmed(GestureLoop {
+            active: true,
+            off: false,
+            aware: true,
+            adaptive: false,
+        }));
+        let off = PixelSetting::Switch(PixelSwitch::Multipoint, false);
+        let modes = PixelSetting::HoldModes(GestureLoop {
+            active: true,
+            off: true,
+            aware: true,
+            adaptive: false,
+        });
+        let quiet = PixelSetting::Switch(PixelSwitch::VolumeNotifications, false);
+        for (name, multipoint, hold_modes) in [
+            ("Pixel Buds", false, false),
+            ("Pixel Buds Pro", true, false),
+            ("Pixel Buds Pro 2", true, true),
+            ("Pixel Buds 2a", false, false),
+        ] {
+            let s = buds(name, p.clone());
+            assert_eq!(refusal(&s, off).is_none(), multipoint, "{name}");
+            assert_eq!(refusal(&s, modes).is_none(), hold_modes, "{name}");
+            assert!(
+                matches!(refusal(&s, quiet), Some(ApiError::NotSupported { .. })),
+                "{name}"
+            );
+        }
     }
 
     // provenance: derived-upstream, googleBudsConfig.js:62-71 (the preset bands) and
