@@ -668,6 +668,7 @@ mod tests {
             ldac: unread(),
             multipoint: unread(),
             hosts: unread(),
+            reported_off: dc_api::soundcore::ReportedOff::default(),
         }
     }
 

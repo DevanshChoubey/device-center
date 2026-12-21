@@ -66,6 +66,7 @@ const GAP: Duration = Duration::from_millis(350);
 const OTHER_GROUP: &str = "these earbuds use noise control modes device-center does not know";
 
 /// [`run_edifier_model`] for a device whose model is not known.
+#[cfg(test)]
 pub(crate) async fn run_edifier(
     link: Link,
     clock: Clock,

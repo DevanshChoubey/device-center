@@ -202,14 +202,12 @@ models stay Untested.
 - Owner check: Task 13, the Pixel Buds hardware checklist in `docs/devices.md`. Published captures already
   show what the Pro and the Pro 2 send (`docs/pixel-id-audit.md`); no other model was seen.
 - `dcx` sets the equalizer in whole dB; the buds take tenths.
-- Per-model identification: there is one generic "Pixel Buds" entry, matched by the Maestro UUID.
-  Split it when captures show per-model differences (which noise modes, which settings are refused).
+- The product ids of the Pro 2 and the 2a have one source, and nobody has published a write to a 2a
+  (`docs/pixel-id-audit.md`). An owner's modalias and capture would settle both.
 - Add-flow name hint: a Pixel Buds model is not named before pairing, so the scan shows no brand
   hint for it. Add a name pattern once real advertised names are captured.
 - App screens: Pixel Buds are listed with battery only. The device page and its sub pages wait for
   a mock (`docs/m2-mock-gaps.md`).
-- The gesture-loop write (which noise modes the touch gesture cycles through) is read but never
-  written; no encoder exists.
 - Windows and macOS transport: both have an RFCOMM backend since 0.1.8, not checked on hardware.
 
 ## OPPO, OnePlus and Realme (plan `2026-11-30-brand-oppo`)
@@ -227,7 +225,7 @@ models stay Untested.
   paired-device list for multipoint, the serial number, find my earbuds, the fit test and
   firmware update. Ring and fit test need the A4 design (a confirmation naming device, part and
   effect) before they can be added.
-- Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
+- Settings page in the app: built 2026-12-21 (docs/m2-mock-gaps.md, G133).
 - Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
   direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
 - A push of a different value while a write waits ends the write as `NotConfirmed`, the

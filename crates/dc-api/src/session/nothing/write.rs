@@ -45,7 +45,9 @@ use tracing::debug;
 
 use super::read::Feature;
 use super::{Session, Stop};
-use crate::nothing::{EnhancedBass, NothingReadings, NothingSetting, bass_max};
+use crate::nothing::{
+    EnhancedBass, MULTIPOINT_RESTARTS, NothingReadings, NothingSetting, bass_max,
+};
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -339,7 +341,7 @@ fn set_request(
             }
             if caps.dual_connection_reboot {
                 return Err(ApiError::NotSupported {
-                    reason: "changing multipoint restarts this device, so it can only be read here",
+                    reason: MULTIPOINT_RESTARTS,
                 });
             }
             (setting, Request::SetDual(on))

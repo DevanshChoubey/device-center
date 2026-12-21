@@ -40,11 +40,7 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
-use dc_protocol::edifier::catalog::{ControlLink, EdifierModel, UNKNOWN};
-use dc_protocol::edifier::models::{
-    EDIFIER_UUID, MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY,
-    WRITE as EDIFIER_WRITE,
-};
+use dc_protocol::edifier::catalog::EdifierModel;
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
@@ -59,12 +55,13 @@ use tracing::{Instrument as _, Span, debug, info};
 use super::EVENTS_CLOSED_HINT;
 use super::link_change::Gate;
 use super::refusal::Refusal;
+use super::steady::ShortSessions;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled, refusal};
 use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
-use crate::edifier::{edifier_model_unreadable, edifier_unreadable, edifier_unsupported};
+use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
 use crate::nothing::nothing_unreadable;
@@ -75,7 +72,7 @@ use crate::sennheiser::sennheiser_unreadable;
 use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
-use crate::session::edifier::{run_edifier, run_edifier_model};
+use crate::session::edifier::run_edifier_model;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
 use crate::session::nothing::run_nothing;
@@ -163,22 +160,13 @@ pub(crate) enum SessionKind {
         /// The model, from the modalias.
         model: &'static AirpodsModel,
     },
-    /// Edifier earbuds, reached over GATT on their second, LE address.
-    Edifier,
-    /// An Edifier model with a name of its own, reached over GATT or over Edifier's serial service.
-    EdifierModel {
-        /// The model's table entry.
+    /// An Edifier device, reached over GATT on its second, LE address or over Edifier's serial
+    /// service.
+    Edifier {
+        /// The model's table entry, or `UNKNOWN`.
         model: &'static EdifierModel,
     },
 }
-
-/// The GATT link of an Edifier device.
-const EDIFIER_GATT: LinkProfile = LinkProfile::Gatt {
-    manufacturer: EDIFIER_MANUFACTURER,
-    notify: EDIFIER_NOTIFY,
-    write: EDIFIER_WRITE,
-    discover: true,
-};
 
 /// Why an Edifier device shows nothing while its control channel cannot be found.
 pub(crate) const NO_EDIFIER_CHANNEL: &str =
@@ -203,13 +191,7 @@ impl SessionKind {
             },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
-            Self::Edifier => EDIFIER_GATT,
-            Self::EdifierModel { model } => match model.protocol.link {
-                ControlLink::LowEnergy => EDIFIER_GATT,
-                ControlLink::Serial => LinkProfile::Rfcomm {
-                    service: EDIFIER_UUID,
-                },
-            },
+            Self::Edifier { model } => edifier_profile(model),
             Self::Pixel { .. } => LinkProfile::Rfcomm {
                 service: GOOGLE_MAESTRO_UUID,
             },
@@ -244,10 +226,7 @@ impl SessionKind {
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
-            Self::Edifier => run_edifier(link, clock, state, commands).await,
-            Self::EdifierModel { model } => {
-                run_edifier_model(link, model, clock, state, commands).await
-            }
+            Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
         }
     }
 
@@ -270,8 +249,7 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier
-            | Self::EdifierModel { .. } => {
+            | Self::Edifier { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
             }
@@ -296,8 +274,7 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier
-            | Self::EdifierModel { .. } => {
+            | Self::Edifier { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
             }
@@ -322,8 +299,7 @@ impl SessionKind {
             Self::Xiaomi => xiaomi_unreadable(s, error),
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
-            Self::Edifier => edifier_unreadable(s, error),
-            Self::EdifierModel { model } => edifier_model_unreadable(s, model, error),
+            Self::Edifier { model } => edifier_model_unreadable(s, model, error),
         }
     }
 
@@ -331,8 +307,7 @@ impl SessionKind {
     /// answers `ServiceNotFound`; the other kinds never get here, and would show `NoReply`.
     fn no_channel(&self, s: &mut DeviceSnapshot) {
         match self {
-            Self::Edifier => edifier_unsupported(s, &UNKNOWN, NO_EDIFIER_CHANNEL),
-            Self::EdifierModel { model } => edifier_unsupported(s, model, NO_EDIFIER_CHANNEL),
+            Self::Edifier { model } => edifier_unsupported(s, model, NO_EDIFIER_CHANNEL),
             Self::SonyV1 { .. }
             | Self::SonyV2 { .. }
             | Self::Galaxy { .. }
@@ -413,6 +388,7 @@ pub(super) async fn run(
         os_connected,
         gate,
         attempt: 0,
+        short: ShortSessions::default(),
         discovered: false,
         parked: false,
         busy_since: None,
@@ -442,6 +418,8 @@ struct Supervisor {
     cancel: watch::Receiver<bool>,
     /// Index into the backoff schedule of the next delay.
     attempt: usize,
+    /// Decides whether a session that worked starts the schedule over.
+    short: ShortSessions,
     /// Whether a GATT open that could run LE discovery was made already.
     discovered: bool,
     /// Whether the device was found to offer no control channel.
@@ -534,8 +512,9 @@ impl Supervisor {
     /// The control channel opened: run the session, then handle the drop.
     async fn opened(&mut self, link: dc_transport::Link) -> Result<(), Exit> {
         self.busy_since = None;
+        let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
-        if end.initialised {
+        if end.initialised && self.short.starts_over(opened.elapsed()) {
             self.attempt = 0;
         }
         self.lost().await

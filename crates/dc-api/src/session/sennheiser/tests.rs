@@ -118,8 +118,8 @@ fn m4_settings(at: u32) -> Vec<(u32, &'static str)> {
         (PAIRED_0_ASK, PAIRED_0),
     ]
     .into_iter()
-    .zip(0..)
-    .flat_map(|((ask, answer), i)| [(at + 2 * i, ask), (at + 2 * i + 2, answer)])
+    .zip((at..).step_by(2).zip((at..).step_by(2).skip(1)))
+    .flat_map(|((ask, answer), (asked, answered))| [(asked, ask), (answered, answer)])
     .collect()
 }
 

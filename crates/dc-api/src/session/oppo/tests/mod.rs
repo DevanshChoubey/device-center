@@ -39,6 +39,7 @@ mod gestures;
 mod hosts;
 mod nord;
 mod nord3;
+mod nord3pro;
 mod paced;
 mod parts;
 mod reads;

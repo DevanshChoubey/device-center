@@ -8,8 +8,12 @@
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
-use dc_protocol::edifier::catalog::{BatterySource, EdifierModel, FAMILY_NAME, UNKNOWN};
+use dc_protocol::edifier::catalog::{
+    BatterySource, ControlLink, EdifierModel, FAMILY_NAME, UNKNOWN,
+};
 pub use dc_protocol::edifier::messages::{EqPreset, Ldac, NoiseMode, SoundMode};
+use dc_protocol::edifier::models::{EDIFIER_UUID, MANUFACTURER, NOTIFY, WRITE};
+use dc_transport::LinkProfile;
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
@@ -109,6 +113,21 @@ impl EdifierReadings {
         update(&mut self.sound_mode, |old| stale(old, since, end_writes));
         update(&mut self.equalizer, |old| stale(old, since, end_writes));
         update(&mut self.ldac, |old| old.make_stale(since));
+    }
+}
+
+/// The link to a model's control channel.
+pub(crate) fn edifier_profile(model: &EdifierModel) -> LinkProfile {
+    match model.protocol.link {
+        ControlLink::LowEnergy => LinkProfile::Gatt {
+            manufacturer: MANUFACTURER,
+            notify: NOTIFY,
+            write: WRITE,
+            discover: true,
+        },
+        ControlLink::Serial => LinkProfile::Rfcomm {
+            service: EDIFIER_UUID,
+        },
     }
 }
 

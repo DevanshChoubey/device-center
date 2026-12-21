@@ -244,7 +244,7 @@ impl Script {
             .with_gestures()
     }
 
-    /// A Buds T01 (`064412`, reply `00 12 44 06`): switch `06`, then the preset (id 1, Balanced).
+    /// A Buds T01 (`064412`, reply `00 12 44 06`): switch `06`, then the preset (id 1, not named).
     fn t01() -> Self {
         Self::head("Realme Buds T01", [0x12, 0x44, 0x06])
             .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
@@ -311,9 +311,11 @@ async fn t01_answering_with_its_own_seq_reads_its_preset() {
     let mut h = start(&Script::t01().text(), None).await;
     let s = h.init_done().await;
     assert_eq!(s.model, Some("Buds T01"));
+    // provenance: derived-upstream: PairFree data/oneplus/realme.json calls id 1 Bass Boost+, the
+    // private notes Balanced (PN-OPPO-114): the id is shown, not a name.
     assert_eq!(
         oppo(&s).eq_preset,
-        confirmed(OppoEqPreset::Balanced, snapshot_at(NAMED_AT + 90))
+        confirmed(OppoEqPreset::Unknown(1), snapshot_at(NAMED_AT + 90))
     );
     h.at(9000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

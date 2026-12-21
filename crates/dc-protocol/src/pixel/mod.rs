@@ -8,6 +8,7 @@
 #[cfg(test)]
 mod captures;
 pub mod eq;
+pub mod extra;
 pub mod guard;
 pub mod hdlc;
 pub mod messages;

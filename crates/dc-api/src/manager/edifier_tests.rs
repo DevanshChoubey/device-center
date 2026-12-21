@@ -43,7 +43,9 @@ fn listed_earbuds_say_what_they_have_and_open_over_gatt() {
     assert_eq!(e.noise_control, Reading::Error(ReadError::NotConnected));
     assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
     let session = session_kind(Kind::Edifier).unwrap();
-    assert!(matches!(session, supervisor::SessionKind::Edifier));
+    assert!(
+        matches!(session, supervisor::SessionKind::Edifier { model } if model.name == crate::edifier::FAMILY_LABEL)
+    );
     assert_eq!(
         session.profile(),
         LinkProfile::Gatt {

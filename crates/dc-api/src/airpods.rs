@@ -8,7 +8,7 @@
 
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
-pub use dc_protocol::airpods::messages::NoiseMode;
+pub use dc_protocol::airpods::messages::{NoiseMode, Placement};
 pub use dc_protocol::airpods::models::{AIRPODS_MODELS, AirpodsModel, Body, Off};
 
 use crate::DeviceSnapshot;
@@ -28,6 +28,10 @@ pub struct AirpodsReadings {
     /// are asked for, and never when it changes, so a value read at connect could be shown as
     /// current after it changed (rule A1).
     pub conversational_awareness: Reading<bool>,
+    /// Where the two earbuds are, the most worn first. The device does not say which of them is the
+    /// left one, so neither does this. It is reported on a change; until the first report it is
+    /// `NotReadYet`.
+    pub ear_detection: Reading<[Placement; 2]>,
 }
 
 /// A setting a front end can ask AirPods or Beats to change.
@@ -59,6 +63,63 @@ pub fn settable_modes(model: &AirpodsModel) -> &'static [NoiseMode] {
         Some(Off::NeedsListeningMode) => &[NoiseMode::NoiseCancelling, NoiseMode::Transparency],
         None => &[],
     }
+}
+
+/// Why a mode the model has cannot be asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeRefusal {
+    /// Off works only while the earbuds' "Off Listening Mode" setting is on, and they do not
+    /// report that setting.
+    OffNeedsListeningMode,
+    /// Adaptive needs a packet the sources give different bytes for, so it is never sent.
+    AdaptiveNotSent,
+}
+
+/// A noise control mode a model has, and whether a front end may ask for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeChoice {
+    /// The mode.
+    pub mode: NoiseMode,
+    /// Why it cannot be asked for; `None` when it can.
+    pub refused: Option<ModeRefusal>,
+}
+
+/// The noise control modes `model` has, in the order to show them, each with why the session
+/// refuses it, if it does. Empty for a model without noise control. A mode is offered here exactly
+/// when it is in [`settable_modes`], which is what the session checks.
+#[must_use]
+pub fn mode_choices(model: &AirpodsModel) -> Vec<ModeChoice> {
+    if model.noise_control.is_none() {
+        return Vec::new();
+    }
+    [
+        NoiseMode::Off,
+        NoiseMode::Transparency,
+        NoiseMode::NoiseCancelling,
+        NoiseMode::Adaptive,
+    ]
+    .into_iter()
+    .filter_map(|mode| {
+        if settable_modes(model).contains(&mode) {
+            return Some(ModeChoice {
+                mode,
+                refused: None,
+            });
+        }
+        let refused = match mode {
+            NoiseMode::Off => match model.noise_control {
+                Some(Off::NeedsListeningMode) => Some(ModeRefusal::OffNeedsListeningMode),
+                Some(Off::Offered) | None => None,
+            },
+            NoiseMode::Adaptive => model.has_adaptive().then_some(ModeRefusal::AdaptiveNotSent),
+            NoiseMode::NoiseCancelling | NoiseMode::Transparency => None,
+        }?;
+        Some(ModeChoice {
+            mode,
+            refused: Some(refused),
+        })
+    })
+    .collect()
 }
 
 /// What a front end can do with the settings of `model`: noise control in `dcx`, or only the
@@ -112,6 +173,12 @@ impl AirpodsReadings {
         Self {
             noise_control: match model.noise_control {
                 Some(Off::Offered | Off::NeedsListeningMode) => Reading::Error(why.clone()),
+                None if model.unread_noise_control() => Reading::Unsupported {
+                    reason: format!(
+                        "no source shows that {} reports its noise control mode",
+                        model.name
+                    ),
+                },
                 None => lacks(model, "noise control"),
             },
             conversational_awareness: if model.conversational_awareness {
@@ -121,6 +188,13 @@ impl AirpodsReadings {
             } else {
                 lacks(model, "conversational awareness")
             },
+            ear_detection: if model.ear_detection {
+                Reading::Error(why.clone())
+            } else {
+                Reading::Unsupported {
+                    reason: format!("{} is not known to report ear detection", model.name),
+                }
+            },
         }
     }
 
@@ -129,6 +203,7 @@ impl AirpodsReadings {
         update(&mut self.noise_control, |old| {
             if end_writes { time_out(old) } else { old }.make_stale(since)
         });
+        update(&mut self.ear_detection, |old| old.make_stale(since));
     }
 }
 
@@ -161,4 +236,59 @@ pub(crate) fn fill_sony_fields(s: &mut DeviceSnapshot) {
     s.auto_power_off = no();
     s.voice_notifications = no();
     s.paired_hosts = no();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // provenance: derived-doc: docs/airpods-id-audit.md "Models" and "Never sent" (which modes each
+    // model has and which are never sent), 2026-12-05; Adaptive per model as in
+    // `dc_protocol::airpods::models` `six_models_have_adaptive`.
+    #[test]
+    fn each_mode_is_offered_or_says_why_not() {
+        let choices = |name: &str| {
+            let model = AIRPODS_MODELS.iter().find(|m| m.name == name).unwrap();
+            mode_choices(model)
+                .into_iter()
+                .map(|c| (c.mode, c.refused))
+                .collect::<Vec<_>>()
+        };
+        let free = [
+            (NoiseMode::Off, None),
+            (NoiseMode::Transparency, None),
+            (NoiseMode::NoiseCancelling, None),
+        ];
+        assert_eq!(choices("AirPods Max"), free);
+        // The sources disagree on Adaptive for this one, so it is not claimed.
+        assert_eq!(choices("AirPods Max 2"), free);
+        let adaptive = (NoiseMode::Adaptive, Some(ModeRefusal::AdaptiveNotSent));
+        let mut anc = free.to_vec();
+        anc.push(adaptive);
+        assert_eq!(choices("AirPods 4th Gen with ANC"), anc);
+        assert_eq!(
+            choices("AirPods Pro 2nd Gen"),
+            [
+                (NoiseMode::Off, Some(ModeRefusal::OffNeedsListeningMode)),
+                (NoiseMode::Transparency, None),
+                (NoiseMode::NoiseCancelling, None),
+                adaptive,
+            ]
+        );
+        assert_eq!(choices("Beats Studio Buds"), []);
+    }
+
+    // provenance: our rule C5 (one source of truth): the choices and the session agree.
+    #[test]
+    fn a_choice_is_open_exactly_when_the_session_takes_it() {
+        for model in AIRPODS_MODELS {
+            let open: Vec<_> = mode_choices(model)
+                .into_iter()
+                .filter(|c| c.refused.is_none())
+                .map(|c| c.mode)
+                .collect();
+            assert_eq!(open.len(), settable_modes(model).len(), "{}", model.name);
+            assert!(settable_modes(model).iter().all(|m| open.contains(m)));
+        }
+    }
 }

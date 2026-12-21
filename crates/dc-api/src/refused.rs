@@ -185,6 +185,18 @@ fn pixel_readings(r: &mut PixelReadings, reason: &str) {
         eq,
         eq_preset,
         last_saved_eq,
+        hold_modes,
+        hold_actions,
+        balance,
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
     } = r;
     one(noise_control, reason);
     one(noise_modes, reason);
@@ -192,6 +204,22 @@ fn pixel_readings(r: &mut PixelReadings, reason: &str) {
     one(eq, reason);
     one(eq_preset, reason);
     one(last_saved_eq, reason);
+    one(hold_modes, reason);
+    one(hold_actions, reason);
+    one(balance, reason);
+    for switch in [
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
+    ] {
+        one(switch, reason);
+    }
 }
 
 fn nothing_readings(r: &mut NothingReadings, reason: &str) {
@@ -246,6 +274,7 @@ fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {
         ldac,
         multipoint,
         hosts,
+        reported_off: _,
     } = r;
     one(ambient, reason);
     one(nc_mode, reason);
@@ -305,10 +334,12 @@ fn gfps_readings(r: &mut GfpsReadings, reason: &str) {
     let GfpsReadings {
         noise_control,
         noise_modes,
+        noise_modes_now,
         model_id,
     } = r;
     one(noise_control, reason);
     one(noise_modes, reason);
+    one(noise_modes_now, reason);
     one(model_id, reason);
 }
 
@@ -409,9 +440,11 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
     let AirpodsReadings {
         noise_control,
         conversational_awareness,
+        ear_detection,
     } = r;
     one(noise_control, reason);
     one(conversational_awareness, reason);
+    one(ear_detection, reason);
 }
 
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {

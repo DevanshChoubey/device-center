@@ -24,6 +24,8 @@ pub fn sub_title(page: SubPage) -> &'static str {
         SubPage::Connection => crate::view::connection::ROW_TITLE,
         // design/mock/index.html `SUB_TITLE["s-touch"]`, G124.
         SubPage::SonyTouch => crate::view::sony_touch::TITLE,
+        // design/mock/index.html `SUB_TITLE["o-touch"]`, G142.
+        SubPage::OppoTouch => crate::view::oppo::touch::TITLE,
     }
 }
 
@@ -46,6 +48,18 @@ pub enum EarlierWhy {
     Reconnecting,
     /// The link is up but the device stopped answering.
     NotResponding,
+}
+
+impl EarlierWhy {
+    /// Why the controls are off, as the end of a dated line (design/mock/index.html:867, commit
+    /// 49b3c2b; a Galaxy equalizer's line ends the same way).
+    pub(crate) fn tail(self) -> &'static str {
+        match self {
+            EarlierWhy::Disconnected => "controls are off while disconnected",
+            EarlierWhy::Reconnecting => "controls come back when it reconnects",
+            EarlierWhy::NotResponding => "controls are off while it is not responding",
+        }
+    }
 }
 
 /// What the line under the mode buttons says. Chosen in this order: not live, waiting, failed,
@@ -190,12 +204,7 @@ impl ModeBlock {
             }
             // design/mock/index.html:867 (commit 49b3c2b), one line per link state.
             ModeStatus::Earlier { from, why } => {
-                let tail = match why {
-                    EarlierWhy::Disconnected => "controls are off while disconnected",
-                    EarlierWhy::Reconnecting => "controls come back when it reconnects",
-                    EarlierWhy::NotResponding => "controls are off while it is not responding",
-                };
-                format!("Mode from {from} \u{b7} {tail}")
+                format!("Mode from {from} \u{b7} {}", why.tail())
             }
             // design/mock/index.html:614
             ModeStatus::Waiting { mode } => {
@@ -277,16 +286,26 @@ pub fn mode_block(snapshot: &DeviceSnapshot, now: &Now, refusal: Option<&ApiErro
 
 /// The line for a mode that cannot be changed, by the state of the link
 /// (design/mock/index.html:867).
-pub(super) fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
-    let own = match mode {
+pub(crate) fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
+    match earlier(snapshot, mode, now) {
+        Some((from, why)) => ModeStatus::Earlier { from, why },
+        None => ModeStatus::LastKnown,
+    }
+}
+
+/// When a value that cannot be changed is from, never later than the moment the link was last up,
+/// and why its controls are off; `None` where no link state names a time.
+pub(crate) fn earlier(
+    snapshot: &DeviceSnapshot,
+    value: &Freshness,
+    now: &Now,
+) -> Option<(String, EarlierWhy)> {
+    let own = match value {
         Freshness::Live { received_at } => *received_at,
         Freshness::Snapshot { read_at } => *read_at,
         Freshness::Stale { since } => *since,
     };
-    let dated = |link_time: Timestamp, why| ModeStatus::Earlier {
-        from: day_time(own.min(link_time), now),
-        why,
-    };
+    let dated = |link_time: Timestamp, why| Some((day_time(own.min(link_time), now), why));
     match link_view(snapshot) {
         LinkView::Lost { at } => dated(at, EarlierWhy::Disconnected),
         LinkView::Reconnecting { values_from }
@@ -300,7 +319,7 @@ pub(super) fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &
         | LinkView::NoValues
         | LinkView::Busy
         | LinkView::Connecting { earlier: None }
-        | LinkView::NotConnected { .. } => ModeStatus::LastKnown,
+        | LinkView::NotConnected { .. } => None,
     }
 }
 

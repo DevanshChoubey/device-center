@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bluer::Address;
-use bluer::l2cap::{SeqPacket, SocketAddr};
+use bluer::l2cap::{SeqPacket, Socket, SocketAddr};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep, timeout};
@@ -71,13 +71,14 @@ impl Drop for Claim {
     }
 }
 
-/// Connects to `target`. Dropping the future only stops the wait (see the module documentation).
+/// Connects `from` (the address of the adapter the device is on, psm 0) to `target`. Dropping the future only stops the wait (see the module documentation).
 pub(super) async fn connect(
     runtime: &Handle,
     pending: &Pending,
+    from: SocketAddr,
     target: SocketAddr,
 ) -> Result<SeqPacket, TransportError> {
-    run_apart(runtime, pending, target.addr, establish(target)).await
+    run_apart(runtime, pending, target.addr, establish(from, target)).await
 }
 
 /// Runs `connecting` in a task of its own, one at a time per `address`.
@@ -98,8 +99,10 @@ async fn run_apart<T: Send + 'static>(
     answered.await.unwrap_or(Err(TransportError::Timeout))
 }
 
-async fn establish(target: SocketAddr) -> Result<SeqPacket, TransportError> {
-    let packets = SeqPacket::connect(target).await.map_err(|e| os(&e))?;
+async fn establish(from: SocketAddr, target: SocketAddr) -> Result<SeqPacket, TransportError> {
+    let socket = Socket::new_seq_packet().map_err(|e| os(&e))?;
+    socket.bind(from).map_err(|e| os(&e))?;
+    let packets = socket.connect(target).await.map_err(|e| os(&e))?;
     match wait_until_up(|| channel(&packets)).await {
         Channel::Up => Ok(packets),
         Channel::Connecting => Err(TransportError::Timeout),
@@ -204,9 +207,9 @@ mod tests {
     }
 
     /// Notes when it is dropped, as a socket is closed.
-    struct Socket(Arc<AtomicBool>);
+    struct Held(Arc<AtomicBool>);
 
-    impl Drop for Socket {
+    impl Drop for Held {
         fn drop(&mut self) {
             self.0.store(true, Ordering::SeqCst);
         }
@@ -217,7 +220,7 @@ mod tests {
         let runtime = Handle::current();
         let pending = Pending::default();
         let closed = Arc::new(AtomicBool::new(false));
-        let socket = Socket(Arc::clone(&closed));
+        let socket = Held(Arc::clone(&closed));
         let slow = async move {
             sleep(Duration::from_secs(20)).await;
             Ok(socket)

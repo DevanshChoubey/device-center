@@ -263,8 +263,8 @@ impl Kind {
             Self::Xiaomi => SessionKind::Xiaomi,
             Self::Sennheiser => SessionKind::Sennheiser,
             Self::Airpods(model) => SessionKind::Airpods { model },
-            Self::Edifier => SessionKind::Edifier,
-            Self::EdifierModel(model) => SessionKind::EdifierModel { model },
+            Self::Edifier => SessionKind::Edifier { model: &UNKNOWN },
+            Self::EdifierModel(model) => SessionKind::Edifier { model },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
@@ -386,7 +386,7 @@ impl Kind {
                 s
             }
             // The brand, model and parts; the supervisor takes the link from here once the device
-            // is connected. The CLI reads and writes it; the approved mock has no Pixel screens.
+            // is connected. The CLI and the app read and write it (G134).
             Self::Pixel(model) => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
