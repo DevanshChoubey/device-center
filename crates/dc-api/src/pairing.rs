@@ -27,6 +27,7 @@ use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
 use crate::{ApiError, DeviceSnapshot};
+use dc_protocol::galaxy::buds_on;
 use dc_protocol::model::Family;
 use dc_protocol::soundcore::guard::read_only;
 
@@ -910,12 +911,17 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::Xiaomi => recognise_xiaomi(listed?),
         Kind::Sennheiser => recognise_sennheiser(listed?),
+        Kind::MaybeSoundcore(model) => match listed? {
+            s if s.soundcore.is_some() => recognise(Kind::Soundcore(model, model.vendor_uuid())),
+            s => s.identified.then_some(Recognition::NoMatch),
+        },
         Kind::NotRecognised
         | Kind::NotIdentifiedYet
         | Kind::NeedsModalias
         | Kind::SonyV1 { .. }
         | Kind::SonyV2 { .. }
         | Kind::Galaxy(..)
+        | Kind::GalaxyBudsOn
         | Kind::Pixel(_)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
@@ -936,6 +942,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Oppo { .. }
         | Kind::Xiaomi
         | Kind::Sennheiser
+        | Kind::MaybeSoundcore(_)
         | Kind::NeedsModalias
         | Kind::NotIdentifiedYet => None,
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
@@ -994,6 +1001,12 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             name: model.name,
             brand: Brand::Samsung,
             support: galaxy_support(),
+        }),
+        // No session: it pairs as a plain audio device.
+        Kind::GalaxyBudsOn => Some(Recognition::Model {
+            name: buds_on::NAME,
+            brand: Brand::Samsung,
+            support: Support::NotPorted,
         }),
         Kind::Cambridge => Some(Recognition::Model {
             name: crate::cambridge::MODEL,

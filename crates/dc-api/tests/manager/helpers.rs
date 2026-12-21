@@ -195,6 +195,8 @@ pub(crate) struct Scripted {
     pub listing_error: Mutex<Option<TransportError>>,
     /// When set, every listing from then on never answers.
     pub listing_hangs: AtomicBool,
+    /// Devices listed as not read, in place of the facts of any with the same address.
+    pub unread: Mutex<Vec<dc_transport::Unread>>,
     /// How long each listing takes to arrive after it was read, in milliseconds.
     pub listing_delay_ms: AtomicU64,
     /// How long each open takes before it answers, in milliseconds.
@@ -237,6 +239,7 @@ impl Scripted {
             listed: AtomicBool::new(true),
             listing_error: Mutex::new(None),
             listing_hangs: AtomicBool::new(false),
+            unread: Mutex::new(Vec::new()),
             listing_delay_ms: AtomicU64::new(0),
             open_delay_ms: AtomicU64::new(0),
             opening: AtomicUsize::new(0),
@@ -303,6 +306,15 @@ impl Transport for Scripted {
                 tokio::time::sleep(Duration::from_millis(delay)).await;
             }
             Ok(list)
+        })
+    }
+
+    fn list(&self) -> BoxFuture<'_, Result<dc_transport::Listing, TransportError>> {
+        Box::pin(async move {
+            let mut devices = self.paired_devices().await?;
+            let unread = self.unread.lock().unwrap().clone();
+            devices.retain(|d| unread.iter().all(|u| u.addr != d.addr));
+            Ok(dc_transport::Listing { devices, unread })
         })
     }
 

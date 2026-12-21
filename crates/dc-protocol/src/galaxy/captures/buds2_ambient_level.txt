@@ -1,0 +1,26 @@
+# provenance: observed (by another project, on its author's earbuds)
+# source: matthewbpt/headphone-bridge, crates/fixtures/galaxy-buds2/real-ambient-level.frames,
+#   commit e0af0c874141ed715eb6491fb80c1ed91ccb2659, read 2026-12-21. Copyright (c) 2026 Matthew
+#   Tompsett, MIT or Apache-2.0.
+# model: Galaxy Buds2 (SM-R177)
+# firmware: status revision 11 (the source gives no build)
+# os: macOS (frame log of that app)
+# date: 2026-10-17
+# note: the status at connect (0x61: ambient sound, ambient level 1 in byte 23), then the ambient level
+#   writes (0x84, out) and the acknowledgements that name them (0x42 84, in), bytes unchanged, times in
+#   ms from the status. Left out: the app's 0x88 after each write, answered with a bare 0x88 00, and
+#   the frames of the connect.
+# note: in order: levels 2, 1, 0, 1, 2, 1
+0 in fd 2a 08 61 0b 03 63 63 01 01 11 00 00 00 3f 12 02 00 3a 01 3a 01 02 00 03 66 00 01 00 10 00 00 00 00 11 02 00 01 00 00 40 00 00 81 54 dd
+34938 out fd 04 00 84 02 1e f7 dd
+34992 in fd 05 14 42 84 02 d3 84 dd
+37256 out fd 04 00 84 01 7d c7 dd
+37313 in fd 05 d4 42 84 01 b0 b4 dd
+39064 out fd 04 00 84 00 5c d7 dd
+39164 in fd 05 94 42 84 00 91 a4 dd
+41346 out fd 04 00 84 01 7d c7 dd
+41411 in fd 05 54 42 84 01 b0 b4 dd
+43921 out fd 04 00 84 02 1e f7 dd
+43992 in fd 05 14 42 84 02 d3 84 dd
+45226 out fd 04 00 84 01 7d c7 dd
+45278 in fd 05 d4 42 84 01 b0 b4 dd

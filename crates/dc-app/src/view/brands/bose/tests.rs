@@ -850,7 +850,8 @@ fn multipoint_says_what_turning_it_off_does() {
         };
     });
     let row = value(&s, "Connect to two devices");
-    assert_eq!((row.value, row.sub.as_deref()), (None, Some(why)));
+    let line = "The device reported an error for this request.";
+    assert_eq!((row.value, row.sub.as_deref()), (None, Some(line)));
 }
 
 // provenance: derived-doc: scene `bose-unrec`; rule A3 (an unknown code is named, never mapped).

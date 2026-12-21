@@ -9,8 +9,8 @@
 //!
 //! This module is the only place a front end imports Soundcore types from (`dc_api::soundcore`).
 
-use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::guard::{Refusal, nothing_sent};
+use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::soundcore::guard::{Refusal, nothing_sent, read_only};
 use dc_protocol::soundcore::messages::{MessageError, ModesFormat, Request};
 use dc_protocol::soundcore::models::{Body, Feature, SoundcoreModel};
 
@@ -23,7 +23,9 @@ pub use dc_protocol::soundcore::models::{Button, Flag, Press, Side};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::time_out;
+pub use crate::session::soundcore::noise_option_off;
 pub use crate::session::soundcore::offer::SoundcoreOffer;
+use crate::snapshot::SettingsSupport;
 
 /// One touch gesture and what it does now.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -179,6 +181,25 @@ pub(crate) fn class(model: &SoundcoreModel) -> DeviceClass {
         Body::Earbuds => DeviceClass::Earbuds,
         Body::Headband => DeviceClass::Headphones,
     }
+}
+
+/// Where the settings of a Soundcore model that has a session are changed.
+pub(crate) fn settings_support(model: &SoundcoreModel) -> SettingsSupport {
+    if read_only(model).is_some() {
+        SettingsSupport::ReadingsOnly
+    } else {
+        SettingsSupport::CliOnly
+    }
+}
+
+/// A device that was tried by its name sent a state that names `model`: from now on it is this model.
+pub(crate) fn soundcore_identified(s: &mut DeviceSnapshot, model: &SoundcoreModel) {
+    s.model = Some(model.name);
+    s.class = Some(class(model));
+    s.brand = Some(Brand::Soundcore);
+    s.identified = true;
+    s.settings = settings_support(model);
+    soundcore_unreadable(s, model, &ReadError::NotReadYet);
 }
 
 /// The battery parts a Soundcore model reports: headphones are one part; earbuds are two, and the

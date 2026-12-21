@@ -92,8 +92,8 @@ pub mod xiaomi;
 use std::time::Duration;
 
 /// How long a session waits for the reply to a request (upstream `waitForResponse`'s 5 s). A
-/// front end uses it as the deadline of "the first read is in flight": past it on a young link, a
-/// reading still not read is no longer being waited for, so no placeholder may shimmer for it.
+/// front end uses it as the deadline of "the first read is in flight": past it, a reading still
+/// not read is awaited only while [`DeviceSnapshot::awaiting_first_read`] says so.
 pub const REPLY_WAIT: Duration = Duration::from_secs(5);
 
 /// The `tracing` targets of device-center's own crates that `dcx --log` may show. No third-party

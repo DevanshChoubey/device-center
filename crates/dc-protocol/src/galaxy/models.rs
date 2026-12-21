@@ -385,6 +385,8 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
             charging_state: true,
             case_battery: true,
             ambient_sound: true,
+            // Not in the upstream file. observed: captures/buds2_ambient_level.txt.
+            ambient_sound_volume: true,
             ambient_customize: true,
             ambient_sidetone: true,
             noise_cancellation: true,
@@ -653,8 +655,16 @@ fn model_entry(id: GalaxyModelId) -> Option<&'static GalaxyModel> {
     GALAXY_MODELS.iter().find(|m| m.id == id)
 }
 
+/// The id in the first advertised colour-id UUID.
+pub(super) fn color_id(uuids: &[Uuid128]) -> Option<u16> {
+    uuids.iter().find_map(|u| {
+        let [prefix @ .., hi, lo] = u.0;
+        (prefix == ID_PREFIX).then(|| u16::from_be_bytes([hi, lo]))
+    })
+}
+
 /// The model for a colour id (`galaxyBudsDetector.js:20-78`).
-fn model_for_color_id(id: u16) -> Option<GalaxyModelId> {
+pub(super) fn model_for_color_id(id: u16) -> Option<GalaxyModelId> {
     match id {
         0x0101 => Some(GalaxyModelId::Buds),
         0x0102..=0x010A => Some(GalaxyModelId::BudsPlus),
@@ -730,14 +740,12 @@ pub fn match_galaxy(facts: &DeviceFacts<'_>) -> Option<GalaxyMatch> {
     let profile = [SPP_UUID, GALAXY_NEW_SPP_UUID]
         .into_iter()
         .find(|u| facts.uuids.contains(u))?;
-    let by_id = facts
-        .uuids
-        .iter()
-        .find_map(|u| {
-            let [prefix @ .., hi, lo] = u.0;
-            (prefix == ID_PREFIX).then(|| u16::from_be_bytes([hi, lo]))
-        })
-        .and_then(model_for_color_id);
+    let color_id = color_id(facts.uuids);
+    // The Galaxy Buds On has no entry here, and its name can say anything (`super::buds_on`).
+    if color_id.is_some_and(super::buds_on::is_color_id) {
+        return None;
+    }
+    let by_id = color_id.and_then(model_for_color_id);
     let id = by_id.or_else(|| {
         facts
             .name
@@ -956,6 +964,8 @@ mod tests {
                 "chargingState",
                 "caseBattery",
                 "ambientSound",
+                // not upstream's: observed, captures/buds2_ambient_level.txt
+                "ambientSoundVolume",
                 "ambientCustomize",
                 "ambientSidetone",
                 "noiseCancellation",

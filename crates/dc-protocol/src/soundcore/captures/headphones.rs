@@ -99,7 +99,7 @@ fn the_life_q30_states() {
     assert_eq!(model.unported, []);
 }
 
-// provenance: observed, second hand: captures/a3028_03.50.txt, the user's bytes: 4 of 5, not charging, and no automatic power off, as the
+// provenance: not observed: captures/a3028_03.50.txt, rebuilt from a summary of a user's log: 4 of 5, not charging, and no automatic power off, as the
 // state ends after the serial number.
 #[test]
 fn the_life_q30_state_of_older_firmware() {
@@ -129,7 +129,7 @@ fn the_life_tune_state() {
     assert_eq!(s.auto_power_off, None);
     assert!(model.unported(Feature::AutoPowerOff).is_some());
     assert_exact_length(model, A3029);
-    // neither model is read as the other. provenance: observed, second hand: a3028_03.50.txt, so a Life Q30 can send 60 bytes too
+    // neither model is read as the other. provenance: a3028_03.50.txt, rebuilt from a summary, so a Life Q30 can send 60 bytes too
     // and the code in the serial number tells them apart
     let q30 = headphones(0xb_3028);
     assert_eq!(

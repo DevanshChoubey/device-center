@@ -232,12 +232,14 @@ pub fn support_here(brand: Brand, model: &str, support: Support) -> Support {
         | Brand::CambridgeAudio
         | Brand::Apple
         | Brand::Edifier
+        | Brand::Bose
+        | Brand::Sennheiser
         | Brand::Vivo
-        | Brand::Iqoo => true,
+        | Brand::Iqoo
+        | Brand::Xiaomi => true,
         Brand::OnePlus | Brand::Oppo | Brand::Realme | Brand::Dizo => {
             crate::view::oppo::draws(brand, model)
         }
-        Brand::Bose | Brand::Xiaomi | Brand::Sennheiser => false,
     };
     if has_page {
         Support::InApp
@@ -759,7 +761,7 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
                 Support::NotPorted => (
                     format!("Likely {}", h.model),
                     TagKind::Warn,
-                    "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device."
+                    "From its name only. Controls for this model are not supported yet. Pairs as a normal audio device."
                         .to_owned(),
                     RowButton::PairAsAudio,
                 ),
@@ -1012,7 +1014,7 @@ fn recognised_sub(support: Support) -> &'static str {
         Support::CliOnly => {
             "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
         }
-        Support::NotPorted => "Controls for this model are not ported yet.",
+        Support::NotPorted => "Controls for this model are not supported yet.",
     }
 }
 
@@ -1450,15 +1452,15 @@ mod tests {
         assert_eq!(target.tone(), ToneKind::Neutral);
     }
 
-    // A brand whose settings only `dcx` changes still says so.
+    // A model whose settings only `dcx` changes still says so.
     #[test]
     fn a_model_without_a_page_is_sent_to_the_command_line() {
         let target = Target {
             id: dc_core::DeviceId::from_bytes([7; 16]),
             name: "Travel Buds".to_owned(),
             hint: Some(Hint {
-                model: "QuietComfort Ultra Earbuds",
-                brand: Brand::Bose,
+                model: "Buds Pro 2",
+                brand: Brand::OnePlus,
                 support: Support::CliOnly,
             }),
             audio_looking: true,
@@ -1466,8 +1468,8 @@ mod tests {
         assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_CLI);
         let page = flow_page(&AddView::Success {
             target,
-            model: "QuietComfort Ultra Earbuds",
-            brand: Brand::Bose,
+            model: "Buds Pro 2",
+            brand: Brand::OnePlus,
             support: Support::CliOnly,
             listed: true,
         });
@@ -1491,10 +1493,14 @@ mod tests {
         assert_eq!(here(Brand::OnePlus, "Nord Buds 4"), Support::InApp);
         assert_eq!(here(Brand::OnePlus, "Buds Pro 2"), Support::CliOnly);
         assert_eq!(here(Brand::Nothing, "Nothing Ear (a)"), Support::InApp);
-        assert_eq!(
-            here(Brand::Sennheiser, "Momentum 4 Wireless"),
-            Support::CliOnly
-        );
+        for (brand, model) in [
+            (Brand::Sennheiser, "Momentum 4 Wireless"),
+            (Brand::Bose, "QuietComfort Ultra Earbuds"),
+            (Brand::Xiaomi, "Redmi Buds 6 Play"),
+            (Brand::Vivo, "vivo TWS 4"),
+        ] {
+            assert_eq!(here(brand, model), Support::InApp, "{model}");
+        }
         assert_eq!(
             support_here(Brand::Soundcore, "P40i", Support::NotPorted),
             Support::NotPorted

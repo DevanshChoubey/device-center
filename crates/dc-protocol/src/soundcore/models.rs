@@ -733,8 +733,33 @@ pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
     })
 }
 
+/// The Bluetooth names of models that a source reaches on the standard serial port, without a vendor service
+/// (`docs/soundcore-id-audit.md`). Only models whose state names them (`StateLayout::code_in_serial`).
+const NAMED_ON_SERIAL_PORT: [(&str, SoundcoreModelId); 2] = [
+    // OpenSCQ30 tools/soundcore-device-faker/devices/a3028.toml:1-3, b9d2bab; PairFree docs/soundcore/VIRTUAL_TESTING.md:14, 0ebba78
+    ("Soundcore Life Q30", SoundcoreModelId::LifeQ30),
+    // a user's report: PairFree data/soundcore/reports/A3029_03.50.txt, 0ebba78
+    ("Soundcore Tune", SoundcoreModelId::LifeTune),
+];
+
+/// The model that a device may be, by its exact name alone: it has the serial port and no Soundcore vendor service.
+/// That recognises nothing: the device is this model only once a state of its own names it.
+#[must_use]
+pub fn maybe_soundcore(facts: &DeviceFacts<'_>) -> Option<&'static SoundcoreModel> {
+    if !facts.uuids.contains(&SPP_UUID) || facts.uuids.iter().any(is_vendor_uuid) {
+        return None;
+    }
+    let (_, id) = NAMED_ON_SERIAL_PORT
+        .iter()
+        .find(|(name, _)| facts.name == Some(*name))?;
+    SOUNDCORE_MODELS.iter().find(|m| m.id == *id)
+}
+
 #[cfg(test)]
 mod d_series_tests;
+
+#[cfg(test)]
+mod named_tests;
 
 #[cfg(test)]
 mod tests {

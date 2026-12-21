@@ -731,7 +731,7 @@ fn a_refused_change_is_said_under_its_control() {
     let g = groups(&p);
     assert_eq!(
         eq(g).line,
-        WriteLine::Refused(ApiError::NotConnected.to_string())
+        WriteLine::Refused("The device is not connected; connect it and try again.".to_owned())
     );
     assert_eq!(switch_row(g, "Spatial audio").line, WriteLine::None);
 }

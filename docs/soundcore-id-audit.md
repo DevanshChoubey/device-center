@@ -85,6 +85,10 @@ offset is known:
 - **Never seen changing:** the eight on/off bytes and the touch controls. In the log each was set back before
   the next state. If an offset were wrong, the write would show `Not confirmed`.
 
+**The first request may be repeated.** Some earbuds do not answer the state request right after the connection. While
+nothing has answered on a link, it is sent again after 1.5 s, at most twice; after the first answer never. OpenSCQ30
+sends it up to three times, 0.5 and 1 s apart (`packet_io_controller.rs:120-134`, b9d2bab); the longer wait is our rule. It is a read. A write is never repeated, and a model tried by its name is asked once.
+
 ## The models BudsLink does not have
 
 Most of these are read only; "Settings that can be changed" lists the others. The rows are in `crates/dc-protocol/src/soundcore/models/rows/`, one file per series.
@@ -247,14 +251,15 @@ equalizer have their own sections below.
 
 | Model | State | Capture | Battery | Read besides the firmware |
 | :--- | :--- | :--- | :--- | :--- |
-| Life Q30 / Q30 (A3028) | 60, 67 or 70 bytes | [firmware 03.50, issue 123](https://github.com/Oppzippy/OpenSCQ30/issues/123), [firmware 04.33, issue 141](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L354-L374) and [firmware 05.19, issue 34 of its Flathub package](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L378-L386) | 0 to 5 | auto power off |
+| Life Q30 / Q30 (A3028) | 60, 67 or 70 bytes | [firmware 03.50, issue 123](https://github.com/Oppzippy/OpenSCQ30/issues/123) (rebuilt from a summary of the issue, not observed), [firmware 04.33, issue 141](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L354-L374) and [firmware 05.19, issue 34 of its Flathub package](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L378-L386) | 0 to 5 | auto power off |
 | Life Tune (A3029) | 60 bytes | [firmware 03.50, a user's report in PairFree](https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/data/soundcore/reports/A3029_03.50.txt) | 0 to 5 | nothing |
 | Q20i (A3004) | 61 bytes | [firmware 05.08, a user's report in PairFree](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/data/soundcore/reports/A3004_05.08.txt) | 0 to 5 | nothing |
 | Space One Pro (A3062) | 95 bytes | [firmware 03.37, issue 194](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3062.rs#L89-L103) | 0 to 9 for 10 to 100 % | LDAC, dual connection, auto power off, volume limit, noise control cycle |
 | Space 2 (D1402) | 103 bytes | [firmware 02.59](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1402.rs#L91-L98) and [01.59](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1402.rs#L100-L108), both issue 313 | 0 to 9 for 10 to 100 % | surround sound, play and pause when worn, LDAC, dual connection, auto power off, volume limit, noise control cycle |
 
 - **Battery scales.** Those of the Q20i, the Space One Pro and the Space 2 rest on OpenSCQ30 alone.
-- **Life Q30.** Only these three lengths are read. The state of firmware 03.50 ends after the serial number, so it does not give the automatic power
+- **Life Q30.** Only these three lengths are read. The state of firmware 03.50 was rebuilt from a summary of issue 123: the issue itself could
+  not be read, so the bytes are not compared with it. It ends after the serial number, so it does not give the automatic power
   off, and its kind of place, transparency kind and level are all `ff`: they are not shown, and the noise control mode is not changed there. What the three more bytes of firmware 05.19 mean is not known. OpenSCQ30
   also parses a touch control switch and dual connection, and shows neither; nor do we.
 - **Life Tune.** OpenSCQ30 reads it with the Life Q30's code (`device_model.rs:98`). Its state ends after the serial number, where the Life Q30's has the
@@ -299,6 +304,10 @@ and A3004, and the P40i with one earbud, OpenSCQ30 asserts nothing and the value
 - **Q20i.** OpenSCQ30 reads bytes 1 to 3 as it does the Life Q30's, PairFree (from the vendor's app) as the Space A40's. They are
   carried and the app says that it cannot read them.
 - **AeroClip and Liberty 2 Pro** have no such block in the sources.
+- **P30i / R50i NC, options that need a mode.** The type is taken while noise cancelling is on, the level and the kind of place only
+  with the type they belong to (manual, multi-scene), and wind noise in noise cancelling and transparency
+  (OpenSCQ30 `a3959/structures/sound_modes.rs:21-43`, b9d2bab). The recording of the vendor's app changes them in these modes
+  alone. In another mode the app refuses the change with the reason (`noise_option_off`) and sends nothing.
 
 ### Touch controls
 
@@ -516,11 +525,29 @@ source shows it. PairFree read in the vendor's app that it opens the standard se
 | Life Tune (A3029) | PairFree, and a user's report that reached them there (`reports/A3029_03.50.txt`, `0ebba78`) | state read |
 | Life Tune Pro (A3030) | PairFree | recognised, sent nothing |
 
-If such a model does not list the vendor UUID, it is never recognised: it is listed as a device this app does not know, no
-link is opened, nothing is sent, and the three rows that read a state never read one. So these nine must not be called
+If such a model does not list the vendor UUID, it is never recognised, but for the two in the next section: it is listed as a
+device this app does not know, no link is opened and nothing is sent. So these nine must not be called
 supported until someone with one of them shows its list of services. The serial port UUID alone is not used, as devices of
 every brand have it and it does not name the model. PairFree also has two variants with an id of their own, `392B` (of the
 A3926) and `393C` (the A3935W): they are not matched.
+
+### Models tried by their name
+
+Two models of the table above are tried on the standard serial port without the vendor UUID, when the Bluetooth name is exactly
+the one a source shows and the device lists the serial port:
+
+| Model | Name | Source |
+| :--- | :--- | :--- |
+| Life Q30 / Q30 | `Soundcore Life Q30` | OpenSCQ30 `tools/soundcore-device-faker/devices/a3028.toml:1-3`, b9d2bab; PairFree `docs/soundcore/VIRTUAL_TESTING.md:14`, `0ebba78` |
+| Life Tune | `Soundcore Tune` | a user's report, PairFree `data/soundcore/reports/A3029_03.50.txt`, `0ebba78` |
+
+- The name recognises nothing. The app sends one state request (`0x0101`), and the device is that model only when the serial number
+  in its state starts with the model's code. Until then its link is still being set up and it is "not identified yet", with nothing
+  of the model, no battery and no setting, in the app and in `dcx`.
+- With another code, or no answer in the reply wait, it ends as not recognised. Nothing more is sent on that connection.
+- Every other brand goes first: a device with the service of another brand, Fast Pair, or another Soundcore vendor UUID is
+  never tried, also when its model is not known.
+- The Liberty 2 Pro is not tried: its state does not name it, so the answer could not be checked. The other six are sent nothing.
 
 ### Recognised, sent nothing
 

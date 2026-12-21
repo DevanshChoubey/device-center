@@ -172,6 +172,11 @@ fn the_per_model_lists_are_sound() {
         }
         assert!(!o.others.is_empty() && !o.reason.is_empty(), "{o:?}");
     }
+    for w in WRITES_OFF {
+        assert!(model_by_id(w.model).is_some(), "{w:?}: no such model");
+        assert!(SENT_IDS.iter().any(|s| s.id == w.id), "{w:?}");
+        assert!(!w.others.is_empty() && !w.reason.is_empty(), "{w:?}");
+    }
     for w in WRITES_BY_MODEL {
         assert!(SENT_IDS.iter().any(|s| s.id == w.id), "{w:?}");
         assert!(
@@ -214,7 +219,9 @@ fn a_feature_turned_off_on_a_model_is_refused_there_only() {
 #[test]
 fn disputed_bytes_never_leave() {
     let buds_2a = model_by_id(0xB185).unwrap();
-    assert!(Request::SetAnc(4).frame(Some(buds_2a), 1).is_err());
+    for raw in [2, 3, 4] {
+        assert!(Request::SetAnc(raw).frame(Some(buds_2a), 1).is_err());
+    }
     let headphone_a = model_by_id(0xB186).unwrap();
     let bass = Request::SetBass { on: true, level: 1 };
     assert!(bass.frame(Some(headphone_a), 1).is_err());
@@ -248,8 +255,8 @@ fn a_disputed_preset_is_refused_there_only() {
 // Zyrecx/noctalia-plugins `PROTOCOL.md` L168, L242, 3018710) and the Nothing Ear (B171,
 // SebastienDuruz/nothing-ear-linux `switches.rs` L67-69, `equalizer.rs`, 613c0c4). A Headphone (1)
 // (B170) takes one byte (marc-alexis-com/nothing-toolbox `PROTOCOL.md` L115, L121, eaa27f1), and
-// gets one (`a_headphone_1_gets_one_byte`). An owner of a CMF Headphone Pro (B175) reports that
-// the two-byte low latency works (noctalia-plugins `PROTOCOL.md` L377, 3018710).
+// gets one (`a_headphone_1_gets_one_byte`). So do the Ear (3), the CMF Headphone Pro, the CMF Buds 2
+// and the CMF Buds 2 Plus (`captured_low_latency_is_one_byte`).
 #[test]
 fn a_write_with_a_disputed_layout_goes_only_where_it_is_checked() {
     let eq = Request::SetEq {
@@ -258,7 +265,10 @@ fn a_write_with_a_disputed_layout_goes_only_where_it_is_checked() {
     };
     let checked: [(Request, &[u16]); 2] = [
         (eq, &[0xB155, 0xB170, 0xB171]),
-        (Request::SetLatency(true), &[0xB155, 0xB170, 0xB171, 0xB175]),
+        (
+            Request::SetLatency(true),
+            &[0xB155, 0xB170, 0xB171, 0xB173, 0xB175, 0xB179, 0xB184],
+        ),
     ];
     for (write, models) in checked {
         for model in &NOTHING_MODELS {
@@ -310,6 +320,65 @@ fn a_headphone_1_gets_one_byte() {
             "{request:?}"
         );
     }
+}
+
+/// `text` as bytes.
+fn hex(text: &str) -> Vec<u8> {
+    text.split(' ')
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+// provenance: observed, by others: ncr/omarchy-headphones `docs/captures` (commit a342576, read
+// 2026-12-21), each set and read back on a real device: `nothing-ear-3.txt` L84, L91 (B173, firmware
+// 1.0.1.68), `nothing-headphone-pro.txt` L75, L81 (B175), `nothing-cmf-buds-2.txt` L68, L75 (B179).
+// The B184 takes the same (lucaciuc/NothingX `PROTOCOL.md` L106-108, commit 95fddec).
+#[test]
+fn captured_low_latency_is_one_byte() {
+    for id in [0xB173, 0xB175, 0xB179, 0xB184] {
+        for (on, frame) in [
+            (true, "55 60 01 40 f0 01 00 01 01 50 32"),
+            (false, "55 60 01 40 f0 01 00 01 02 10 33"),
+        ] {
+            assert_eq!(
+                Request::SetLatency(on).frame(model_by_id(id), 1).unwrap(),
+                hex(frame),
+                "{id:#06x} {on}"
+            );
+        }
+    }
+}
+
+// provenance: derived-doc: `F00F [01 01 00]`, `[01 05 00]` and `[01 07 00]` written to a real CMF
+// Buds 2a and read back (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36). The frame
+// is from an independent script.
+#[test]
+fn buds_2a_noise_control_is_sent_as_its_gesture_reports_it() {
+    let buds_2a = model_by_id(0xB185);
+    assert_eq!(
+        Request::SetAnc(1).frame(buds_2a, 9).unwrap(),
+        hex("55 60 01 0f f0 03 00 09 01 01 00 fb b7")
+    );
+    for raw in [5, 7] {
+        assert!(Request::SetAnc(raw).frame(buds_2a, 9).is_ok(), "{raw}");
+    }
+}
+
+// Three clients run on real CMF Buds 2a give three sets of levels (`WRITES_OFF`): no level is sent,
+// nor "off", which carries one. It is still read, and other models are not affected.
+#[test]
+fn disputed_bass_levels_are_read_and_never_sent() {
+    let buds_2a = model_by_id(0xB185).unwrap();
+    for (on, level) in [(true, 1), (true, 5), (false, 0)] {
+        assert!(matches!(
+            Request::SetBass { on, level }.frame(Some(buds_2a), 1),
+            Err(FrameError::Refused(Refusal::Disabled { reason })) if reason.contains("can only be read")
+        ));
+    }
+    assert!(Request::Bass.frame(Some(buds_2a), 1).is_ok());
+    assert!(read_only(buds_2a, Feature::Bass).is_some());
+    assert_eq!(off(buds_2a, Feature::Bass), None);
+    assert_eq!(read_only(model_by_id(0xB172).unwrap(), Feature::Bass), None);
 }
 
 // provenance: derived-doc: a CMF Headphone Pro takes its presets through `F01D`, and `F010` does

@@ -31,11 +31,13 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod controls;
 mod headphones;
+mod noise_options;
 mod offer;
 mod older_firmware;
 mod other_model;
 mod reads;
 mod recorded;
+mod repeats;
 mod rows;
 mod silence;
 mod writes;

@@ -754,3 +754,25 @@ async fn an_idle_time_request_is_answered_with_the_clock_then() {
         dc_core::LinkState::Connected { .. }
     ));
 }
+
+// The reads go one at a time, each with its own 5 s: two unanswered ones take the later ones past
+// 5 s, and those are still awaited.
+#[tokio::test(start_paused = true)]
+async fn the_readings_after_an_unanswered_read_are_still_awaited() {
+    let mut script = Script::air7();
+    script.no_reply(0x0105);
+    script.no_reply(0x0106);
+    script.pushes.clear();
+    let mut h = start(&script.text(), None).await;
+    h.at(9_000).await;
+    let s = h.state.borrow().clone();
+    assert!(s.awaiting_first_read);
+    assert_eq!(
+        oppo(&s).noise_control,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    h.init_done().await;
+    h.at(20_000).await;
+    assert!(!h.state.borrow().awaiting_first_read);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
