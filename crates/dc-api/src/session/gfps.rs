@@ -458,30 +458,28 @@ impl Session {
                 self.state
                     .send_modify(|s| s.battery = readings_of(known, &levels, freshness));
             }
-            Some(known) => {
-                // A different number of components than the first message had: nothing says
-                // which part is which, so every part is invalid (plan call 2).
-                debug!(
-                    expected = known.len(),
-                    got = parts.len(),
-                    "battery count changed"
-                );
-                let raw = u32::try_from(levels.len()).unwrap_or(u32::MAX);
-                self.state.send_modify(|s| {
-                    s.battery = known
-                        .iter()
-                        .map(|part| PartReading {
-                            part: *part,
-                            reading: Reading::Error(ReadError::InvalidValue {
-                                what: "battery count",
-                                raw,
-                            }),
-                        })
-                        .collect();
-                });
-            }
+            Some(known) => self.battery_count_changed(known, levels.len()),
         }
         Ok(())
+    }
+
+    /// A battery message with a different number of components than the first one had: nothing
+    /// says which part is which, so every part is invalid (plan call 2).
+    fn battery_count_changed(&mut self, known: &[Part], got: usize) {
+        debug!(expected = known.len(), got, "battery count changed");
+        let raw = u32::try_from(got).unwrap_or(u32::MAX);
+        self.state.send_modify(|s| {
+            s.battery = known
+                .iter()
+                .map(|part| PartReading {
+                    part: *part,
+                    reading: Reading::Error(ReadError::InvalidValue {
+                        what: "battery count",
+                        raw,
+                    }),
+                })
+                .collect();
+        });
     }
 
     /// A noise control notification: the answer to our GET inside 5 s is a `Snapshot`, every

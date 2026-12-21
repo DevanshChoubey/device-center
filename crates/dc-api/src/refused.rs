@@ -305,10 +305,12 @@ fn gfps_readings(r: &mut GfpsReadings, reason: &str) {
     let GfpsReadings {
         noise_control,
         noise_modes,
+        noise_modes_now,
         model_id,
     } = r;
     one(noise_control, reason);
     one(noise_modes, reason);
+    one(noise_modes_now, reason);
     one(model_id, reason);
 }
 
@@ -409,9 +411,11 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
     let AirpodsReadings {
         noise_control,
         conversational_awareness,
+        ear_detection,
     } = r;
     one(noise_control, reason);
     one(conversational_awareness, reason);
+    one(ear_detection, reason);
 }
 
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {

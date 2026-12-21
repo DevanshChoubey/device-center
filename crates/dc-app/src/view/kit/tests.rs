@@ -112,7 +112,7 @@ fn eq_words(p: &EqPreset) -> String {
     crate::view::headphones::eq_preset_label(*p)
 }
 
-fn rows<'a>(k: &mut Kit<'a>, r: &Acme) {
+fn rows(k: &mut Kit<'_>, r: &Acme) {
     k.group("Noise control");
     // The strip knows "noise cancelling", the chips under it the level.
     let family = |m: Mode| match m {
@@ -174,7 +174,7 @@ fn page(s: &DeviceSnapshot, r: &Acme) -> Page {
 fn groups(page: Page) -> (Vec<Group>, Option<String>) {
     match page {
         Page::Groups { groups, footnote } => (groups, footnote),
-        other => panic!("not groups: {other:?}"),
+        other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
     }
 }
 
@@ -184,45 +184,65 @@ fn all_rows(page: Page) -> Vec<Row> {
 
 fn strip(rows: &[Row]) -> &ModeStrip {
     rows.iter()
-        .find_map(|r| match r {
-            Row::ModeStrip(m) => Some(m),
-            _ => None,
+        .find_map(|r| {
+            if let Row::ModeStrip(m) = r {
+                Some(m)
+            } else {
+                None
+            }
         })
         .expect("a strip")
 }
 
 fn choice<'a>(rows: &'a [Row], title: &str) -> &'a Choice {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Choice(c) = r
+                && c.title == title
+            {
+                Some(c)
+            } else {
+                None
+            }
         })
         .expect("a choice")
 }
 
 fn slider(rows: &[Row]) -> &Slider {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Slider(s) => Some(s),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Slider(s) = r {
+                Some(s)
+            } else {
+                None
+            }
         })
         .expect("a slider")
 }
 
 fn wear(rows: &[Row]) -> &Switch {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Switch(s) => Some(s),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Switch(s) = r {
+                Some(s)
+            } else {
+                None
+            }
         })
         .expect("a switch")
 }
 
 fn dash(rows: &[Row], title: &str) -> String {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Value(v) if v.title == title && v.value.is_none() => v.sub.clone(),
-            _ => None,
+        .find_map(|r| {
+            if let Row::Value(v) = r
+                && v.title == title
+                && v.value.is_none()
+            {
+                v.sub.clone()
+            } else {
+                None
+            }
         })
         .expect("a dash row")
 }

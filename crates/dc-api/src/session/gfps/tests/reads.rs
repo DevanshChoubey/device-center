@@ -40,6 +40,11 @@ async fn buds_init_reads_everything() {
         confirmed(AncState::NoiseCancelling, snapshot_at(60))
     );
     assert_eq!(g.noise_modes, value(ALL_MODES.to_vec(), snapshot_at(60)));
+    // settable byte e8: all four are accepted now
+    assert_eq!(
+        g.noise_modes_now,
+        value(ALL_MODES.to_vec(), snapshot_at(60))
+    );
     assert_eq!(s.firmware, value("1.2.3".to_owned(), live_at(80)));
     assert_eq!(g.model_id, value(0x00aa_bbcc, live_at(20)));
 }
@@ -73,6 +78,7 @@ async fn headphones_single_battery_and_no_anc_reply() {
         .await;
     let g = s.gfps.as_ref().unwrap();
     assert_eq!(g.noise_modes, error(ReadError::NoReply));
+    assert_eq!(g.noise_modes_now, error(ReadError::NoReply));
     // the battery that was read stays
     assert_eq!(s.battery[0].reading, value(battery(82, true), live_at(25)));
 }
@@ -301,6 +307,7 @@ async fn drop_makes_everything_stale() {
     let g = s.gfps.as_ref().unwrap();
     assert_eq!(g.noise_control, confirmed(AncState::NoiseCancelling, stale));
     assert_eq!(g.noise_modes, value(ALL_MODES.to_vec(), stale));
+    assert_eq!(g.noise_modes_now, value(ALL_MODES.to_vec(), stale));
     assert_eq!(g.model_id, value(0x00aa_bbcc, stale));
     assert_eq!(s.firmware, value("1.2.3".to_owned(), stale));
 }

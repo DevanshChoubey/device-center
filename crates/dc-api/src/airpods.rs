@@ -8,7 +8,7 @@
 
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
-pub use dc_protocol::airpods::messages::NoiseMode;
+pub use dc_protocol::airpods::messages::{NoiseMode, Placement};
 pub use dc_protocol::airpods::models::{AIRPODS_MODELS, AirpodsModel, Body, Off};
 
 use crate::DeviceSnapshot;
@@ -28,6 +28,10 @@ pub struct AirpodsReadings {
     /// are asked for, and never when it changes, so a value read at connect could be shown as
     /// current after it changed (rule A1).
     pub conversational_awareness: Reading<bool>,
+    /// Where the two earbuds are, the most worn first. The device does not say which of them is the
+    /// left one, so neither does this. It is reported on a change; until the first report it is
+    /// `NotReadYet`.
+    pub ear_detection: Reading<[Placement; 2]>,
 }
 
 /// A setting a front end can ask AirPods or Beats to change.
@@ -112,6 +116,12 @@ impl AirpodsReadings {
         Self {
             noise_control: match model.noise_control {
                 Some(Off::Offered | Off::NeedsListeningMode) => Reading::Error(why.clone()),
+                None if model.unread_noise_control() => Reading::Unsupported {
+                    reason: format!(
+                        "no source shows that {} reports its noise control mode",
+                        model.name
+                    ),
+                },
                 None => lacks(model, "noise control"),
             },
             conversational_awareness: if model.conversational_awareness {
@@ -121,6 +131,13 @@ impl AirpodsReadings {
             } else {
                 lacks(model, "conversational awareness")
             },
+            ear_detection: if model.ear_detection {
+                Reading::Error(why.clone())
+            } else {
+                Reading::Unsupported {
+                    reason: format!("{} is not known to report ear detection", model.name),
+                }
+            },
         }
     }
 
@@ -129,6 +146,7 @@ impl AirpodsReadings {
         update(&mut self.noise_control, |old| {
             if end_writes { time_out(old) } else { old }.make_stale(since)
         });
+        update(&mut self.ear_detection, |old| old.make_stale(since));
     }
 }
 

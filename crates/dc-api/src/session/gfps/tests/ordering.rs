@@ -121,6 +121,10 @@ impl Rig {
         self.wire.try_recv().ok()
     }
 
+    pub(super) fn snapshot(&self) -> DeviceSnapshot {
+        self.state.borrow().clone()
+    }
+
     pub(super) fn noise_control(&self) -> Reading<WriteState<AncState>> {
         self.state
             .borrow()

@@ -11,6 +11,7 @@ pub mod bluetooth_settings;
 pub mod boot;
 pub mod core;
 pub mod desktop;
+pub mod finds;
 pub mod forgets;
 pub mod link_requests;
 pub mod logging;

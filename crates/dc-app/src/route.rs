@@ -32,6 +32,8 @@ pub enum SubPage {
     /// A Sony protocol v2 device's Touch Controls page: each earbud's touch sensor function and
     /// the noise control cycle (feature 7, G124).
     SonyTouch,
+    /// An OPPO-family device's Touch Controls page: what each gesture of each earbud does (G142).
+    OppoTouch,
 }
 
 /// The page the window shows. The connection page is not routed to: it is part of the device

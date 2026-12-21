@@ -227,7 +227,7 @@ models stay Untested.
   paired-device list for multipoint, the serial number, find my earbuds, the fit test and
   firmware update. Ring and fit test need the A4 design (a confirmation naming device, part and
   effect) before they can be added.
-- Settings screens in the app: none; the mock has no Nothing page (docs/m2-mock-gaps.md, G100).
+- Settings page in the app: built 2026-12-21 (docs/m2-mock-gaps.md, G133).
 - Hardware checks (docs/devices.md, "Hardware checklist: Nothing and CMF"): the equalizer GET
   direction first, then framing, reads, writes, and whether any model needs `UTC_TIME_SET`.
 - A push of a different value while a write waits ends the write as `NotConfirmed`, the

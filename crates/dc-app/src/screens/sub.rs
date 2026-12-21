@@ -81,9 +81,28 @@ pub fn show(
         let open = link_banner(device, &now, Scope::Sub(page), core.link_request(device.id))
             .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
+        // Earbuds that may be ringing can be stopped from each of the device's pages (G142).
+        let open = open.or(super::oppo::find::banner(ui, core, device, svgs, pal));
         // A device whose settings the app has no screens for has no sub page: it says so and
         // draws no control (a Sony model's pages would show values that are not its own).
-        if let Some(notice) = settings_notice(device) {
+        // An OPPO-family one has two pages of its own: Touch Controls and About (design/mock/
+        // index.html `pageOppo`, `pageOppoTouch`, G142).
+        let drawn = match page {
+            SubPage::OppoTouch => crate::view::oppo::touch::has_page(device),
+            SubPage::About => crate::view::oppo::has_page(device),
+            SubPage::Sound
+            | SubPage::Controls
+            | SubPage::Battery
+            | SubPage::GalaxyNoise
+            | SubPage::GalaxySound
+            | SubPage::GalaxyAmbient
+            | SubPage::GalaxyControls
+            | SubPage::GalaxyEar
+            | SubPage::Microphone
+            | SubPage::SonyTouch
+            | SubPage::Connection => false,
+        };
+        if !drawn && let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
             return open;
         }
@@ -132,6 +151,7 @@ pub fn show(
             SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
             SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
             SubPage::SonyTouch => crate::screens::sony_touch::show(ui, core, device, svgs, pal),
+            SubPage::OppoTouch => crate::screens::oppo::touch::show(ui, core, device, svgs, pal),
         };
         open.or(intent)
     })
