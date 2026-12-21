@@ -11,7 +11,7 @@ use dc_core::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode};
+use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode, Placement};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::edifier::NoiseMode as EdifierNoiseMode;
@@ -186,6 +186,9 @@ words! {
     AirpodsNoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
         Adaptive: "adaptive",
+    };
+    Placement {
+        InEar: "in-ear", OutOfEar: "out-of-ear", InCase: "in-case", NotConnected: "not-connected",
     };
     XiaomiNoise {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
@@ -382,6 +385,12 @@ values! {
         }),
         None => json!({ "enabled": v.enabled, "language": v.language.json() }),
     };
+}
+
+impl<T: Json> Json for [T; 2] {
+    fn json(&self) -> Value {
+        self.iter().map(Json::json).collect()
+    }
 }
 
 impl<T: Json> Json for Vec<T> {
@@ -627,6 +636,7 @@ fn sennheiser(r: &mut Readings, h: &SennheiserReadings) {
 fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.setting("noise_control", &a.noise_control);
     r.value("conversational_awareness", &a.conversational_awareness);
+    r.value("ear_detection", &a.ear_detection);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

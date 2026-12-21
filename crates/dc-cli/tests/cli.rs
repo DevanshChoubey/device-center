@@ -2358,7 +2358,16 @@ const AIRPODS_PRO_2: &str =
 #[test]
 fn airpods_pro_2_status_and_noise_control_report() {
     let env = Env::new();
-    let fixture = env.fixture("pro2.txt", AIRPODS_PRO_2);
+    // provenance: observed (upstream capture), one earbud out of the case on an AirPods Pro 2 USB-C,
+    // CAPod AirPodsPro2UsbcAapSessionTest.kt:216 at 1c2bb94.
+    // First of the reports: `status` does not wait for it.
+    let battery = "260 in 04 00 04 00 04 00";
+    let with_ear = AIRPODS_PRO_2.replacen(
+        battery,
+        &format!("260 in 04 00 04 00 06 00 01 02\n{battery}"),
+        1,
+    );
+    let fixture = env.fixture("pro2.txt", &with_ear);
     let out = env.run(&["--replay", path(&fixture), "status", "AirPods Pro"]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
@@ -2372,6 +2381,7 @@ fn airpods_pro_2_status_and_noise_control_report() {
             "Conversational awareness",
             "—  the earbuds report it only when they connect, not when it changes",
         ),
+        ("Ear detection", "One out of the ear, one in the case"),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");

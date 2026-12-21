@@ -381,9 +381,11 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
     let AirpodsReadings {
         noise_control,
         conversational_awareness,
+        ear_detection,
     } = r;
     one(noise_control, reason);
     one(conversational_awareness, reason);
+    one(ear_detection, reason);
 }
 
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {

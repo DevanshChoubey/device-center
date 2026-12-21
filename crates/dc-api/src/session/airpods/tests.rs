@@ -472,6 +472,121 @@ async fn when_the_link_ends_nothing_stays_current_or_waiting() {
     }
 }
 
+// provenance: observed (upstream capture of AirPods Pro 3), GreenPods docs/protocol-research.md:1030-1090
+// at cd171e5: a bud taken out is reported as 01 00, then, 0.9 s later and untouched, as 00 01, as the
+// role moves to the other bud. 04 is in no source.
+#[tokio::test(start_paused = true)]
+async fn ear_detection_is_live_and_does_not_flicker_when_the_role_moves() {
+    let mut lines = pro2_start();
+    lines.extend([
+        (400, "in 04 00 04 00 06 00 00 00"),
+        (500, "in 04 00 04 00 06 00 01 00"),
+        (1400, "in 04 00 04 00 06 00 00 01"),
+        (2000, "in 04 00 04 00 06 00 00 04"),
+        (3000, "in 04 00 04 00 06 00 02 02"),
+    ]);
+    let mut e = connect("AirPods Pro 3rd Gen", &lines).await;
+    let at = |ms| Freshness::Live {
+        received_at: Timestamp::from_millis(ms),
+    };
+    let ear = |e: &Device| e.readings().ear_detection;
+    let value = |value, ms| Reading::Value {
+        value,
+        freshness: at(ms),
+    };
+    assert_eq!(ear(&e), Reading::Error(ReadError::NotReadYet));
+    sleep(Duration::from_millis(150)).await;
+    assert_eq!(ear(&e), value([Placement::InEar, Placement::InEar], 400));
+    sleep(Duration::from_millis(100)).await;
+    let one_out = [Placement::InEar, Placement::OutOfEar];
+    assert_eq!(ear(&e), value(one_out, 500));
+    sleep(Duration::from_millis(900)).await;
+    assert_eq!(ear(&e), value(one_out, 1400));
+    sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        ear(&e),
+        Reading::Error(ReadError::InvalidValue {
+            what: "ear detection",
+            raw: 4
+        })
+    );
+    sleep(Duration::from_millis(1000)).await;
+    let in_case = [Placement::InCase, Placement::InCase];
+    assert_eq!(ear(&e), value(in_case, 3000));
+    e.check();
+
+    // the link ends: no longer current
+    e.transport.set_connected(false);
+    e.state
+        .wait_for(|s| matches!(s.link, LinkState::Lost { .. }))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ear(&e),
+        Reading::Value { value, freshness: Freshness::Stale { .. } } if value == in_case
+    ));
+}
+
+// No source shows a report before an earbud moves, so its absence is not a missing reply.
+#[tokio::test(start_paused = true)]
+async fn without_an_ear_detection_report_it_is_not_read_yet() {
+    let e = connect("AirPods Pro 2nd Gen", &pro2_start()).await;
+    sleep(Duration::from_secs(10)).await;
+    assert_eq!(
+        e.readings().ear_detection,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn headphones_ignore_an_ear_detection_report() {
+    let e = connect(
+        "AirPods Max",
+        &[
+            (0, HANDSHAKE),
+            (250, NOTIFY),
+            (260, BATTERY_MAX),
+            (260, "in 04 00 04 00 06 00 00 00"),
+        ],
+    )
+    .await;
+    assert_eq!(
+        e.readings().ear_detection,
+        Reading::Unsupported {
+            reason: "AirPods Max is not known to report ear detection".to_owned()
+        }
+    );
+    e.check();
+}
+
+// provenance: derived-upstream, CAPod PodModel.kt:538-545 and MagicPodsCore
+// AapPressAndHoldAirPodModeAncCapability.cpp:123 give the Powerbeats Pro 2 noise control; the packets
+// are those of every model.
+#[tokio::test(start_paused = true)]
+async fn powerbeats_pro_2_noise_control_is_changed_once_it_reported_a_mode() {
+    let lines = [
+        (0, HANDSHAKE),
+        (250, NOTIFY),
+        (260, NC),
+        (400, TO_TRANSPARENCY),
+        (420, TRANSPARENCY),
+    ];
+    let e = connect("Powerbeats Pro 2", &lines).await;
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(e.set(SET_TRANSPARENCY).await, CONFIRMED);
+    e.check();
+
+    let silent = connect("Powerbeats Pro 2", &[(0, HANDSHAKE), (250, NOTIFY)]).await;
+    assert_eq!(
+        silent.set(SET_TRANSPARENCY).await,
+        Err(ApiError::StateUnknown {
+            feature: "noise control"
+        })
+    );
+    silent.check();
+}
+
 /// `dcx` reads the app's snapshots and sends it settings over the local connection, as JSON.
 #[tokio::test(start_paused = true)]
 async fn a_snapshot_and_its_settings_survive_json() {

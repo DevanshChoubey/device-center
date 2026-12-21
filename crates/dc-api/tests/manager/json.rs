@@ -479,13 +479,19 @@ async fn sennheiser_readings() {
 #[tokio::test(start_paused = true)]
 async fn airpods_readings() {
     let r = readings(
-        include_str!("../fixtures/airpods_pro_2_init_derived.txt"),
+        // provenance: observed (upstream capture), the ear detection report is that of an AirPods Pro
+        // 2 USB-C with one earbud out of the case, CAPod AirPodsPro2UsbcAapSessionTest.kt:216.
+        concat!(
+            include_str!("../fixtures/airpods_pro_2_init_derived.txt"),
+            "300 in 04 00 04 00 06 00 01 02\n"
+        ),
         500,
     )
     .await;
     assert_names(
         &r,
-        "battery_left battery_right battery_case firmware noise_control conversational_awareness",
+        "battery_left battery_right battery_case firmware noise_control conversational_awareness \
+         ear_detection",
     );
     assert_values(
         &r,
@@ -495,6 +501,7 @@ async fn airpods_readings() {
             "battery_right": { "percent": 100, "charging": false },
             "battery_case": { "percent": 17, "charging": false },
             "noise_control": "noise-cancelling",
+            "ear_detection": ["out-of-ear", "in-case"],
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");

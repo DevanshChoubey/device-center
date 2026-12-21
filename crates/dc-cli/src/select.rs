@@ -303,7 +303,8 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
 }
 
 /// Whether a connected AirPods or Beats device has reported every setting its model has on this
-/// link (a value, or no reply within the session's 5 s).
+/// link (a value, or no reply within the session's 5 s). Ear detection is not waited for: it is
+/// reported when an earbud moves, and that may be never.
 fn airpods_settled(s: &DeviceSnapshot) -> bool {
     let Some(a) = &s.airpods else {
         return true;
