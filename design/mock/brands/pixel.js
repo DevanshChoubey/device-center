@@ -12,17 +12,17 @@
     if (!m) options.push(["adaptive", "adaptive", "Adaptive"]);
     const why = { quiet: "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes.",
       nomodes: "Adaptive is offered once the buds report their noise control modes." }[m];
-    const refused = (key, title, what) => ({ type: "value", title, value: null, sub: `The buds do not report ${what} (status 5).` });
+    const refused = (key, title, what) => ({ type: "value", title, value: null, sub: `These earbuds do not report ${what}.` });
     /* One reading is behind the preset and the bands: without a value it is one row. */
     const unread = ["noanswer", "busy", "bad"].includes(fv("kit.state", "")) || d.unread;
-    const eqRows = unread ? [{ type: "value", key: "eq", title: "Equalizer", value: null }] : m === "less" ? [refused("eq", "Equalizer", "equalizer")] : [
+    const eqRows = unread ? [{ type: "value", key: "eq", title: "Equalizer", value: null }] : m === "less" ? [refused("eq", "Equalizer", "the equalizer")] : [
       { type: "choice", key: "eq", title: "EQ preset", value: "Bass boost", options: Object.keys(PRESETS).map(x => [x, x]) },
       ...BANDS.map((title, i) => ({ type: "slider", key: `b${i}`, title, value: bands[i], min: -6, max: 6, step: 1, words: db }))];
     return { groups: [
       { title: "Noise control", note: why, rows: [m === "less" ? refused("nc", "Noise control", "noise control")
         : { type: "modes", key: "nc", title: "Noise control", value: "nc", options, words: x => NC[x] ?? x }] },
       { title: "Sound", rows: [{ type: "switch", key: "vol", title: "Volume EQ", value: "on" }] },
-      { title: "Equalizer", rows: [...eqRows, m === "less" ? refused("saved", "Last saved equalizer", "last saved equalizer")
+      { title: "Equalizer", rows: [...eqRows, m === "less" ? refused("saved", "Last saved equalizer", "the last saved equalizer")
         : { type: "value", title: "Last saved equalizer", key: "saved", value: `${PRESETS["Last saved"].map(signed).join(" ")} dB` }] }
     ] };
   };

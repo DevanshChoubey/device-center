@@ -285,6 +285,8 @@ impl OppoModel {
             Brand::Edifier => "Edifier",
             Brand::Oppo => "OPPO",
             Brand::Dizo => "DIZO",
+            Brand::Vivo => "vivo",
+            Brand::Iqoo => "iQOO",
         };
         format!("{brand} {}", self.name)
     }
@@ -317,10 +319,17 @@ impl OppoModel {
                 self.noise
                     .iter()
                     .find(|n| le_value(n.event) == Some(value))
-                    .or_else(|| self.noise.iter().find(|n| n.reports_own_slot(value)))
+                    .or_else(|| self.noise.iter().find(|n| self.reports_own_bit(n, value)))
                     .map(|n| n.mode)
             }
         }
+    }
+
+    /// Whether `value` is the bit that sets this mode, on a model recorded reporting it that way.
+    fn reports_own_bit(&self, noise: &NoiseBytes, value: u32) -> bool {
+        OWN_BIT_REPORTS.contains(&self.product_id)
+            && matches!(noise.mode, NoiseMode::Off | NoiseMode::Transparency)
+            && le_value(noise.set) == Some(value)
     }
 
     /// The row of a noise mode, if the model has it.
@@ -348,14 +357,13 @@ impl OppoModel {
     }
 }
 
-impl NoiseBytes {
-    /// Whether `value` is Off or Transparency reported by the bit that sets it, not by the bit of its
-    /// own report. The Nord Buds 3 Pro (firmware 155.155) and the Buds Pro (541.541.510) do so.
-    fn reports_own_slot(&self, value: u32) -> bool {
-        matches!(self.mode, NoiseMode::Off | NoiseMode::Transparency)
-            && le_value(self.set) == Some(value)
-    }
-}
+/// The models recorded reporting Off and Transparency by the bit that sets them, though their table
+/// has a report bit of its own for each, by product id (`docs/oppo-id-audit.md`, "Owners'
+/// recordings"). No other row reads that form: a read-back in it confirms nothing there (rule H5).
+const OWN_BIT_REPORTS: &[u32] = &[
+    // Nord Buds 3 Pro, firmware 155.155: S1M0N38/opnb3p c034d1b, docs/wire.md L54 and L72.
+    0x06_4414,
+];
 
 /// One to four bytes as a little-endian number; `None` for none or more than four.
 fn le_value(bytes: &[u8]) -> Option<u32> {
@@ -1114,9 +1122,9 @@ mod tests {
     // derived-private: the reported mode is a little-endian number of 1 to 4 bytes (PN-OPPO-31), so
     // the width does not matter.
     // Local design, narrower than the source: it also reads a parent's slot as a report (PN-OPPO-32:
-    // 0x01 Off, 0x04 Transparency, 0x02 noise cancelling with no level). Off and Transparency are
-    // read that way too (`owner_frames_tests.rs`); noise cancelling with no level is not a mode of
-    // these models, so `02` is an invalid value, never a guessed level.
+    // 0x01 Off, 0x04 Transparency, 0x02 noise cancelling with no level). Only a model with a
+    // recording of that form reads it (`OWN_BIT_REPORTS`, `owner_frames_tests.rs`), and there is none
+    // of these two, so a parent bit is an invalid value here, never a guessed mode.
     #[test]
     fn nord_reports_compare_by_value() {
         let level = |l| NoiseMode::NoiseCancelling { level: Some(l) };
@@ -1134,7 +1142,10 @@ mod tests {
             assert_eq!(m.mode_of_event(&[0x40]), Some(level(Low)));
             assert_eq!(m.mode_of_event(&[0x20, 0x00]), Some(level(Mid)));
             assert_eq!(m.mode_of_event(&[0x10]), Some(level(High)));
-            assert_eq!(m.mode_of_event(&[0x02, 0x00]), None);
+            for parent in [0x01, 0x02, 0x04] {
+                assert_eq!(m.mode_of_event(&[parent]), None);
+                assert_eq!(m.mode_of_event(&[parent, 0x00]), None);
+            }
             assert_eq!(m.mode_of_event(&[0x00, 0x08]), None);
             assert_eq!(m.mode_of_event(&[]), None);
             assert_eq!(m.mode_of_event(&[0x08, 0, 0, 0, 0]), None);

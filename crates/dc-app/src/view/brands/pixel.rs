@@ -14,7 +14,7 @@ use dc_api::{ApiError, DeviceSnapshot, Setting};
 use dc_core::{ReadError, Reading, WriteState};
 
 use crate::view::device::link_is_connected;
-use crate::view::kit::{Face, Field, Kit, Page, Range, Segment};
+use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, sentence};
 use crate::view::skeleton::reading_in_flight;
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -71,14 +71,11 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
 }
 
 /// The reading as a row words it. A reply that did not decode "could not be read": dc-api's raw
-/// number is then the length of the reply, not a code of the buds. A refusal is a sentence.
+/// number is then the length of the reply, not a code of the buds.
 fn readable<T: Clone>(reading: &Reading<T>) -> Reading<T> {
     match reading {
         Reading::Error(ReadError::InvalidValue { .. }) => Reading::Error(ReadError::NotReported),
-        Reading::Unsupported { reason } => Reading::Unsupported {
-            reason: sentence(reason),
-        },
-        Reading::Value { .. } | Reading::Error(_) => reading.clone(),
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => reading.clone(),
     }
 }
 
@@ -149,24 +146,16 @@ fn asked_mode(state: AncState) -> NoiseMode {
 
 /// Why there is no Adaptive segment: dc-api's reason where the buds reported their modes.
 fn no_adaptive(model: Option<&str>, p: &PixelReadings) -> Option<String> {
-    let modes = p.noise_modes.value();
-    if modes.is_some_and(|modes| modes.contains(&NoiseMode::Adaptive)) {
+    let offered = p.noise_modes.value();
+    if offered.is_some_and(|modes| modes.contains(&NoiseMode::Adaptive)) {
         return None;
     }
     let refusal = refusal(model, p, PixelSetting::NoiseControl(NoiseMode::Adaptive))?;
-    Some(match (modes, refusal) {
+    Some(match (offered, refusal) {
         (Some(_), ApiError::NotSupported { reason }) => sentence(reason),
         (Some(_) | None, _) => {
             "Adaptive is offered once the buds report their noise control modes.".to_owned()
         }
-    })
-}
-
-/// A reason as a sentence of its own.
-fn sentence(reason: &str) -> String {
-    let mut letters = reason.chars();
-    letters.next().map_or_else(String::new, |first| {
-        format!("{}{}.", first.to_uppercase(), letters.as_str())
     })
 }
 

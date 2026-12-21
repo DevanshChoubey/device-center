@@ -402,8 +402,7 @@ fn prompts(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         return;
     }
     let languages: Vec<(String, Language)> = shown
-        .map(bose_languages)
-        .unwrap_or_default()
+        .map_or_else(Vec::new, bose_languages)
         .into_iter()
         .map(|l| (language_words(l), l))
         .collect();

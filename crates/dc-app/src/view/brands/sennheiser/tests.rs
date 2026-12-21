@@ -156,28 +156,44 @@ fn row<'a>(rows: &'a [Row], name: &str) -> &'a Row {
 fn slider<'a>(rows: &'a [Row], name: &str) -> &'a Slider {
     match row(rows, name) {
         Row::Slider(s) => s,
-        other => panic!("not a slider: {other:?}"),
+        other @ (Row::ModeStrip(_)
+        | Row::Choice(_)
+        | Row::Switch(_)
+        | Row::Value(_)
+        | Row::Reason(_)) => panic!("not a slider: {other:?}"),
     }
 }
 
 fn choice<'a>(rows: &'a [Row], name: &str) -> &'a Choice {
     match row(rows, name) {
         Row::Choice(c) => c,
-        other => panic!("not a choice: {other:?}"),
+        other @ (Row::ModeStrip(_)
+        | Row::Switch(_)
+        | Row::Slider(_)
+        | Row::Value(_)
+        | Row::Reason(_)) => panic!("not a choice: {other:?}"),
     }
 }
 
 fn switch_row<'a>(rows: &'a [Row], name: &str) -> &'a SwitchRow {
     match row(rows, name) {
         Row::Switch(s) => s,
-        other => panic!("not a switch: {other:?}"),
+        other @ (Row::ModeStrip(_)
+        | Row::Choice(_)
+        | Row::Slider(_)
+        | Row::Value(_)
+        | Row::Reason(_)) => panic!("not a switch: {other:?}"),
     }
 }
 
 fn shown(rows: &[Row], name: &str) -> (Option<String>, Option<String>) {
     match row(rows, name) {
         Row::Value(Value { sub, value, .. }) => (value.clone(), sub.clone()),
-        other => panic!("not a value: {other:?}"),
+        other @ (Row::ModeStrip(_)
+        | Row::Choice(_)
+        | Row::Switch(_)
+        | Row::Slider(_)
+        | Row::Reason(_)) => panic!("not a value: {other:?}"),
     }
 }
 

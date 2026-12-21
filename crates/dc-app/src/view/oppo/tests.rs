@@ -342,7 +342,7 @@ fn the_page_has_the_mock_rows() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
         ]
     );
     assert_eq!(
@@ -748,7 +748,7 @@ fn the_buds_4_page_has_adaptive_and_the_bass_level() {
         vec![
             ("Off", false, false, true),
             ("Transparency", false, false, true),
-            ("Noise Cancelling", true, false, false),
+            ("Noise Cancelling", true, false, true),
             ("Adaptive", false, false, true),
         ]
     );

@@ -492,6 +492,30 @@ async fn sennheiser_readings() {
     assert_eq!(r["firmware"]["state"], "unsupported");
 }
 
+// provenance: derived-doc: the values are those of the fixture (a real vivo TWS 4's reports).
+#[tokio::test(start_paused = true)]
+async fn vivo_readings() {
+    let r = readings(include_str!("../fixtures/vivo_tws_4_init_derived.txt"), 500).await;
+    assert_names(
+        &r,
+        "battery_left battery_right battery_case firmware noise_control noise_cancelling_level \
+         transparency equalizer game_mode wear_detection wear",
+    );
+    assert_values(
+        &r,
+        "read",
+        &json!({
+            "battery_left": { "percent": 100, "charging": false },
+            "battery_right": { "percent": 95, "charging": false },
+            "noise_control": "off", "noise_cancelling_level": "mild", "transparency": "standard",
+            "equalizer": "bass", "game_mode": true, "wear_detection": true,
+            "wear": { "left": "out", "right": "worn" },
+        }),
+    );
+    assert_values(&r, "live", &json!({ "firmware": "2.60.1" }));
+    assert_eq!(r["battery_case"]["error"], "not-reported");
+}
+
 // derived-doc: the values are those of the fixture (a real AirPods Pro 2's battery report).
 #[tokio::test(start_paused = true)]
 async fn airpods_readings() {

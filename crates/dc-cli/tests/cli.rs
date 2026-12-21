@@ -1285,7 +1285,7 @@ fn a_live_status_shows_its_batteries_and_what_it_lacks() {
     for label in ["Noise control cycle", "Sidetone"] {
         assert_eq!(galaxy_line(&text, label), lacks, "{label}");
     }
-    assert!(!text.contains("not ported yet"), "{text}");
+    assert!(!text.contains("not supported yet"), "{text}");
 }
 
 /// `text` with every `HH:MM:SS` replaced by `hh:mm:ss` (the times are the wall clock of the run).
@@ -1527,7 +1527,7 @@ fn status_on_a_v2_replay() {
             "{label}: {line}"
         );
     }
-    assert!(!text.contains("not ported"), "{text}");
+    assert!(!text.contains("not supported yet"), "{text}");
 }
 
 #[test]
@@ -1824,7 +1824,7 @@ fn dc_status_shows_the_custom_equalizer_list() {
         "{text}"
     );
     assert!(
-        line("Hearing profile").contains("—  not ported yet"),
+        line("Hearing profile").contains("—  not supported yet"),
         "{text}"
     );
 }
@@ -1884,7 +1884,7 @@ fn dc_set_oppo_hearing_profile_is_refused_where_the_model_lacks_it() {
     ]);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("not ported yet"), "{text}");
+    assert!(text.contains("not supported yet"), "{text}");
     assert!(!text.contains("Confirmed"), "{text}");
 }
 
@@ -2356,6 +2356,83 @@ fn momentum_4_status_and_noise_cancelling_read_back() {
         assert_eq!(out.status.code(), Some(code), "{text}");
         assert!(text.contains(says), "{text}");
     }
+}
+
+// ---- vivo ------------------------------------------------------------------------------------
+
+/// A real vivo TWS 4's reports (see the fixture header).
+const VIVO_TWS_4: &str = include_str!("../../dc-api/tests/fixtures/vivo_tws_4_init_derived.txt");
+
+// provenance: derived-doc: the values are those of the fixture; the change is ex1side/vivo-tws
+// docs/superpowers/specs/2026-12-07-vivo-tws-design.md L69-L71 at 1394938, read 2026-12-21.
+#[test]
+fn vivo_tws_4_status_and_noise_control_read_back() {
+    let env = Env::new();
+    let fixture = env.fixture("tws4.txt", VIVO_TWS_4);
+    let out = env.run(&["--replay", path(&fixture), "status", "vivo TWS 4"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "100%"),
+        ("Battery, right", "95%"),
+        ("Noise control", "Off"),
+        ("Noise cancelling level", "Mild"),
+        ("Transparency", "Standard"),
+        ("Equalizer", "Bass"),
+        ("Game mode", "On"),
+        ("Wear detection", "On"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(text.contains("left out, right in the ear"), "{text}");
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = [
+        "set",
+        "vivo TWS 4",
+        "vivo",
+        "noise-control",
+        "noise-cancelling",
+    ];
+    let change = "301 out ff 03 00 03 00 1b 01 30 00 01 01\n\
+                  310 in ff 03 00 04 00 1b 81 30 00 00 01 01\n\
+                  310 out ff 03 00 00 00 1b 02 30\n";
+    for (reply, code, says) in [
+        (
+            "320 in ff 03 00 04 00 1b 82 30 00 00 01 01\n",
+            0,
+            "Confirmed",
+        ),
+        // The acknowledgement alone confirms nothing.
+        ("", 3, "Not confirmed: still on Off"),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{VIVO_TWS_4}{change}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}
+
+// A model no project tried: named, with the reason, and nothing is sent.
+#[test]
+fn an_untried_iqoo_model_is_named_and_not_read() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "iqoo.txt",
+        "# provenance: derived-doc\n# model: iQOO TWS 2\n# address: 02:00:00:00:00:01\n\
+         # name: iQOO TWS 2\n",
+    );
+    let out = env.run(&["--replay", path(&fixture), "status", "iQOO TWS 2"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        galaxy_line(&text, "Settings").contains("no public project has tried this model"),
+        "{text}"
+    );
 }
 
 const AIRPODS_PRO_2: &str =

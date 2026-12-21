@@ -555,6 +555,8 @@ impl DeviceManager {
                 | Kind::Sennheiser
                 | Kind::Airpods(_)
                 | Kind::Edifier
+                | Kind::Vivo(..)
+                | Kind::VivoListed(_)
                 | Kind::NotRecognised
                 | Kind::NotIdentifiedYet
                 | Kind::NeedsModalias,
@@ -719,6 +721,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Bose(model) if let Some(reason) = bose_nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
+        Kind::VivoListed(model) => Err(ApiError::NotSupported {
+            reason: crate::vivo::nothing_sent(model),
+        }),
         Kind::SonyV1 { .. }
         | Kind::SonyV2 { .. }
         | Kind::Galaxy(..)
@@ -732,6 +737,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Sennheiser
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::Vivo(..)
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -893,6 +899,8 @@ mod edifier_tests;
 mod oppo_tests;
 #[cfg(test)]
 mod sennheiser_tests;
+#[cfg(test)]
+mod vivo_tests;
 #[cfg(test)]
 mod xiaomi_tests;
 

@@ -88,6 +88,12 @@ hearing data replaced; each file names its source and what was changed (docs/sou
 
 -------------------------------------------------------------------------------------------------
 
+vivo and iQOO: device-center takes model names, command numbers, layouts, values and single frames from
+the public projects listed in docs/vivo-id-audit.md, as facts, and writes the code fresh; no code is
+copied from them.
+
+-------------------------------------------------------------------------------------------------
+
 On Linux, device-center links a vendored copy of libdbus (the D-Bus reference library), built
 from the C sources shipped in the `libdbus-sys` crate (0.2.7, dbus 1.14.4) through the `dbus`
 crate's `vendored` feature:
@@ -119,5 +125,5 @@ the same file:
 
 device-center is not affiliated with, endorsed by, or sponsored by BudsLink or by Apple, Sony, Samsung,
 Google, Nothing, Bose, Xiaomi, Sennheiser, Edifier, Cambridge Audio, Anker (Soundcore), Realme,
-Oppo or OnePlus. All product and company names are trademarks of their respective holders and are
+Oppo, OnePlus, vivo or iQOO. All product and company names are trademarks of their respective holders and are
 used only to identify compatible devices.

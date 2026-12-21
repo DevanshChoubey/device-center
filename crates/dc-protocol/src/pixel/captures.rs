@@ -245,7 +245,12 @@ fn the_settings_beyond_budslink_are_read() {
         let id = match value {
             SettingValue::Switch(switch, _) => SettingId::Switch(switch),
             SettingValue::Balance(_) => SettingId::Balance,
-            _ => SettingId::HoldActions,
+            SettingValue::GestureLoop(_)
+            | SettingValue::AncState(_)
+            | SettingValue::VolumeEq(_)
+            | SettingValue::CurrentEq(_)
+            | SettingValue::LastSavedEq(_)
+            | SettingValue::HoldActions(_) => SettingId::HoldActions,
         };
         assert_eq!(read(packet, id), value);
         // A report of a change carries the same message.

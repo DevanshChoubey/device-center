@@ -1153,6 +1153,7 @@ impl Session {
                         freshness: Freshness::Snapshot { read_at: now },
                     };
                 });
+                self.offer_modes();
                 self.replies.bump(Want::Firmware);
             }
             Message::SupportFunctions(ids) => {

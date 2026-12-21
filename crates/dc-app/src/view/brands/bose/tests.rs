@@ -214,7 +214,12 @@ fn choice(s: &DeviceSnapshot, name: &str) -> Choice {
         .into_iter()
         .find_map(|r| match r {
             Row::Choice(c) if c.title == name => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("a choice")
 }
@@ -224,7 +229,12 @@ fn slider(s: &DeviceSnapshot, name: &str) -> Slider {
         .into_iter()
         .find_map(|r| match r {
             Row::Slider(c) if c.title == name => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("a slider")
 }
@@ -234,7 +244,12 @@ fn switch(s: &DeviceSnapshot, name: &str) -> Switch {
         .into_iter()
         .find_map(|r| match r {
             Row::Switch(c) if c.title == name => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("a switch")
 }
@@ -244,7 +259,12 @@ fn value(s: &DeviceSnapshot, name: &str) -> Value {
         .into_iter()
         .find_map(|r| match r {
             Row::Value(c) if c.title == name => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("a value")
 }

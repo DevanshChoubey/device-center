@@ -98,7 +98,7 @@ impl Entry {
         ids
     }
 
-    /// The switches the entry lists that the mapping leaves out on purpose, so they read "not ported
+    /// The switches the entry lists that the mapping leaves out on purpose, so they read "not supported
     /// yet": game mode `06` in `statusQuery` with game sound (PN-OPPO-18) or the byte-3 push
     /// (PN-OPPO-102), high-res `18` in `statusQuery` with `hiRes` (PN-OPPO-101), and auto answer
     /// with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145).
@@ -242,7 +242,7 @@ fn check_row(m: &OppoModel, e: &Entry) {
     assert_eq!(m.eq_not_ported(), not_ported, "{name}");
     assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
     assert!(!m.bass_level, "{name}");
-    // A setting the entry lists and the mapping leaves out reads "not ported yet", never "not on"
+    // A setting the entry lists and the mapping leaves out reads "not supported yet", never "not on"
     // the model: the bass level where the entry has `bassEngine` (the bass level's only source,
     // `0x041B`; PN-OPPO-244), and the switches above.
     assert_eq!(m.bass_level_not_ported(), e.has("bassEngine"), "{name}");
