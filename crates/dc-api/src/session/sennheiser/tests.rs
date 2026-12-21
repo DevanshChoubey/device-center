@@ -261,7 +261,10 @@ async fn a_momentum_4_is_named_and_read() {
         }
     );
     assert_eq!(r.adaptive.value(), Some(&WriteState::Confirmed(true)));
-    assert_eq!(r.anti_wind.value(), Some(&AntiWind::Auto));
+    assert_eq!(
+        r.anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Auto))
+    );
     for (switch, on) in [
         (Switch::Transparency, true),
         (Switch::PauseInTransparency, false),
@@ -354,7 +357,10 @@ async fn true_wireless_4_reports_three_batteries_and_charging() {
     // README.md L144-L146: noise cancelling, transparency and anti-wind work on this model.
     let r = e.readings();
     assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
-    assert_eq!(r.anti_wind.value(), Some(&AntiWind::Max));
+    assert_eq!(
+        r.anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Max))
+    );
     assert_eq!(
         r.transparency_level.value(),
         Some(&WriteState::Confirmed(50))
@@ -504,7 +510,10 @@ async fn adaptive_is_confirmed_by_the_modes() {
     assert_eq!(e.set(SET_ADAPTIVE_OFF).await, CONFIRMED);
     let r = e.readings();
     assert_eq!(r.adaptive.value(), Some(&WriteState::Confirmed(false)));
-    assert_eq!(r.anti_wind.value(), Some(&AntiWind::Auto));
+    assert_eq!(
+        r.anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Auto))
+    );
     e.check();
 }
 
@@ -713,7 +722,10 @@ async fn anti_wind_is_confirmed_by_the_modes_and_what_it_moved_is_read() {
     let e = connect(&lines).await;
     let set = Setting::Sennheiser(SennheiserSetting::AntiWind(AntiWind::Max));
     assert_eq!(e.set(set).await, CONFIRMED);
-    assert_eq!(e.readings().anti_wind.value(), Some(&AntiWind::Max));
+    assert_eq!(
+        e.readings().anti_wind.value(),
+        Some(&WriteState::Confirmed(AntiWind::Max))
+    );
     sleep(Duration::from_millis(100)).await;
     let r = e.readings();
     assert_eq!(

@@ -627,7 +627,7 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     }
     r.setting("noise_cancelling", &h.noise_cancelling);
     r.setting("adaptive", &h.adaptive);
-    r.value("anti_wind", &h.anti_wind);
+    r.setting("anti_wind", &h.anti_wind);
     r.setting("transparency", &h.transparency);
     r.setting("pause_in_transparency", &h.pause_in_transparency);
     r.put(

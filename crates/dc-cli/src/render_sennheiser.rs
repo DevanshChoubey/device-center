@@ -34,7 +34,9 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
         ("Adaptive".to_owned(), setting(&h.adaptive)),
         (
             "Anti-wind".to_owned(),
-            reading(&h.anti_wind, |v| anti_wind(*v).to_owned()),
+            reading(&h.anti_wind, |w| {
+                write_state(w, |v| anti_wind(*v).to_owned())
+            }),
         ),
         (
             "Transparency level".to_owned(),
@@ -137,11 +139,9 @@ pub(crate) fn confirmed_value(
             crate::confirmed(&h.noise_cancelling, |v| switch(*v))
         }
         SennheiserSetting::Adaptive(_) => crate::confirmed(&h.adaptive, |v| switch(*v)),
-        SennheiserSetting::AntiWind(_) => match &h.anti_wind {
-            Reading::Value { value, freshness } => Ok((anti_wind(*value).to_owned(), *freshness)),
-            Reading::Unsupported { reason } => Err(reason.clone()),
-            Reading::Error(e) => Err(e.to_string()),
-        },
+        SennheiserSetting::AntiWind(_) => {
+            crate::confirmed(&h.anti_wind, |v| anti_wind(*v).to_owned())
+        }
         SennheiserSetting::Switch(s, _) => crate::confirmed(h.switch(s), |v| switch(*v)),
         SennheiserSetting::TransparencyLevel(_) => {
             crate::confirmed(&h.transparency_level, |v| level(*v))

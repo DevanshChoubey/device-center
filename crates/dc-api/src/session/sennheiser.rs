@@ -589,7 +589,13 @@ impl Session {
         match modes.anti_wind {
             Some(value) => {
                 let value = value.map_err(|raw| invalid("anti-wind setting", u32::from(raw)));
-                self.anti_wind(value, fit, freshness);
+                self.value(
+                    Feature::AntiWind,
+                    |h| &mut h.anti_wind,
+                    value,
+                    fit,
+                    freshness,
+                );
             }
             None if answer && wind && !self.left_out(Feature::AntiWind, fit) => {
                 self.readings(|h| h.anti_wind = Reading::Error(ReadError::NotReported));

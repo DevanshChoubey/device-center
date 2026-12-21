@@ -43,7 +43,8 @@ KIT.brand({
       parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 75 }, { key: "case", label: "Case", pct: 60 }],
       page: (d, f) => ({ groups: [
         { title: "Noise control", rows: [
-          SENN.onOff("nc", "Noise cancelling", "on"),
+          { type: "value", title: "Noise mode", value: f("tr") === "on" ? "Transparency" : f("nc") === "on" ? "Noise cancelling" : "Off" },
+          SENN.onOff("nc", "Noise cancelling", "on", f("tr") === "on" && f("nc") === "on" ? "Not heard: Transparency is on" : "", { locked: f("tr") === "on" && f("nc") === "off" ? "Turn off Transparency to change this" : "" }),
           SENN.onOff("tr", "Transparency", "off", "Outside sound comes through. While on, it wins over noise cancelling"), SENN.level(f, false), SENN.wind(false)] },
         { title: "Sound", rows: [SENN.onOff("bass", "Bass boost", "off")] },
         { title: "Controls", rows: [
@@ -74,6 +75,8 @@ KIT.brand({
     "senn-eq-refused": ["Equalizer not read (old firmware)", { dev: "senn", f: { "kit.model": "noeq", "eq.read": "noanswer" } }],
     "senn-nohosts": ["Empty list of devices", { dev: "senn", f: { "kit.model": "nohosts" } }],
     "senn-buds": ["Momentum True Wireless 4", { dev: "sennbuds" }],
+    "senn-buds-covered": ["Transparency over noise cancelling", { dev: "sennbuds", f: { tr: "on" } }],
+    "senn-buds-lock": ["Transparency on, noise cancelling off", { dev: "sennbuds", f: { tr: "on", nc: "off" } }],
     "senn-none": ["Model without settings", { dev: "sennold" }],
     "senn-model-reading": ["Model being read", { dev: "sennfam", f: { "kit.model": "reading" } }],
     "senn-model-noanswer": ["Model not answered", { dev: "sennfam", f: { "model.read": "noanswer" } }],

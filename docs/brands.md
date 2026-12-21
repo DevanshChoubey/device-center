@@ -45,7 +45,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Realme | Supported (Untested) | upstream `opoBuds/`; private protocol notes (owner-held) for the others | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 45 models: 24 confirmed, 21 unconfirmed, as for OPPO and OnePlus. Read only although confirmed: Buds Wireless 3 (`200005`), Buds Air 3 Neo, Buds T200 Lite. Per model: [devices.md](devices.md); per setting: [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | DIZO | Supported (Untested) | private protocol notes (owner-held) | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 3 models, none confirmed: their entries carry no settings, so the app and `dcx` read the battery only. Per model: [devices.md](devices.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 32 models: battery and firmware; six read settings; the Redmi Buds 6 Play changes its equalizer preset, low latency and gestures, in `dcx` only, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
-| Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | 6 of 8 models: battery; the Momentum 4 Wireless reads noise cancelling, adaptive and anti-wind and changes the first two, in `dcx` only, [sennheiser-id-audit.md](sennheiser-id-audit.md); HDB 630 and Momentum Wireless 5 have one source and are left out; not tested on hardware |
+| Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | All 8 models and the Momentum Sport: battery. Six have settings, in the app and `dcx` (Momentum 4, Momentum 5, HDB 630, Accentum, Accentum Plus, Momentum True Wireless 4); what each reads and changes is under "Models" in [sennheiser-id-audit.md](sennheiser-id-audit.md). Not tested on hardware |
 | Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read, and changed in `dcx` only) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, and noise control and mono in `dcx` only, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | Jabra | Research needed | None known | Not known | Later | None |
@@ -213,9 +213,9 @@ also list speakers: they are left out, as no source gives their battery parts.
 <summary>Sennheiser (<code>senhBuds/</code>, 8)</summary>
 
 - Accentum Wireless, Accentum Plus Wireless, Accentum True Wireless
-- HDB 630 (not supported: one source)
+- HDB 630
 - Momentum True Wireless 3, Momentum True Wireless 4
-- Momentum 4 Wireless, Momentum Wireless 5 (not supported: one source)
+- Momentum 4 Wireless, Momentum Wireless 5 (listed as Momentum 5 Wireless)
 
 </details>
 
