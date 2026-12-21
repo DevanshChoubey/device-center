@@ -36,7 +36,10 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     let mut rows = Rows::new(Kit::new(s, writes, now), &offer, first.found).all(r);
     if let Some(reason) = offer.read_only() {
-        rows.kit.values_only(sentence(reason));
+        rows.kit.values_only(format!(
+            "{} Change them in the Soundcore app.",
+            sentence(reason)
+        ));
     } else if let Some(reason) = offer.only_the_mode() {
         let confirmed = if s.class == Some(DeviceClass::Headphones) {
             CONFIRMED_NOTE_HEADPHONES

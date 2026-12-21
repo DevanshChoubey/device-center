@@ -155,7 +155,7 @@ fn power_off_off_has_the_bytes_of_the_model() {
 // (a3959.rs:53, b9d2bab), which the vendor's app sends with "off" (00 03).
 #[test]
 fn an_unrecorded_power_off_time_is_not_sent() {
-    let reason = "no recording shows this automatic power off time on this model, so this app does not set it";
+    let reason = "not confirmed on this model yet, so Device Center does not set it";
     let set = |id, minutes| {
         let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
         Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(minutes)).frame(model)
@@ -176,8 +176,7 @@ fn an_unrecorded_power_off_time_is_not_sent() {
 #[test]
 fn an_action_no_source_has_for_a_tap_is_not_sent() {
     use GestureAction as A;
-    let reason =
-        "no source shows this action for a single tap on this model, so this app does not set it";
+    let reason = "not confirmed on this model yet, so Device Center does not set it";
     for (id, press, action, sent) in [
         (
             SoundcoreModelId::SpaceA40,
@@ -422,8 +421,7 @@ fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
 // (PROTOCOL_RESEARCH_2026_11_13.md:103-114 and PROTOCOL.md:402-409, 0ebba78, read 2026-12-21). Another value is one no source would send back.
 #[test]
 fn a_block_with_a_value_no_source_sends_is_not_written() {
-    let reason = "this device reports a noise control value that the sources of this app do not have, so this app does not change \
-                  its noise control";
+    let reason = "this device reports a noise control value that Device Center does not know, so it does not change its noise control";
     let [(liberty, first), (q30, second)] = without_a_recording();
     for (model, block, at, known, unknown) in [
         (
@@ -574,10 +572,7 @@ fn a_model_that_is_sent_nothing_says_why() {
     };
     assert_eq!(
         nothing_sent(&new),
-        Some(
-            "no published recording shows how this model answers, so this app sends it nothing \
-             and reads nothing from it"
-        )
+        Some("not confirmed on this model yet, so Device Center reads nothing from it")
     );
 }
 

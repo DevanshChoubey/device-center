@@ -654,7 +654,7 @@ pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
     others: "the last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and \
              +3 dB in the vendor's app 3.3.0 (PairFree, PROTOCOL_RESEARCH_2026_11_13.md). A recording of the vendor's app with a Q20i has +4 and \
              +5 dB",
-    reason: "sources disagree on this preset's curve, so this app does not set it",
+    reason: "not confirmed on this model yet, so Device Center does not set it",
 }];
 
 /// On/off settings that are shown but not written.
@@ -663,7 +663,7 @@ pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
     others: "04 86 is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's \
              command table; Gadgetbridge sets a touch lock with 04 83. A captured Liberty 4 NC answers \
              04 86, but no capture shows the setting change",
-    reason: "only one source has the command for touch lock, so this app does not change it",
+    reason: "not confirmed on this model yet, so Device Center only shows it",
 }];
 
 /// Values of automatic power off that are not set, as no recording has them.
@@ -673,7 +673,7 @@ pub const OFF_POWER_OFF: &[OffPowerOff] = &[OffPowerOff {
     others: "the recording (captures/a3959_01.65.txt) sets 10, 20 and 30 minutes, 01 00 to 01 02, and has index 3 only in 00 03 for off. \
                  OpenSCQ30 b9d2bab has 60 minutes as index 3. PairFree 0ebba78 offers it and names the recording as its source \
                  (SoundcoreSession.kt:598), which has no 01 03",
-    reason: "no recording shows this automatic power off time on this model, so this app does not set it",
+    reason: "not confirmed on this model yet, so Device Center does not set it",
 }];
 
 /// Touch actions that are not set for one kind of press.
@@ -682,5 +682,5 @@ pub const OFF_ACTIONS: &[OffActions] = &[OffActions {
     press: Press::Single,
     actions: &[GestureAction::NoiseControl, GestureAction::VoiceAssistant],
     others: "OpenSCQ30 b9d2bab gives a single tap only volume, track and play (a3936.rs:104, COMMON_ACTIONS_MINIMAL), and PairFree follows it",
-    reason: "no source shows this action for a single tap on this model, so this app does not set it",
+    reason: "not confirmed on this model yet, so Device Center does not set it",
 }];

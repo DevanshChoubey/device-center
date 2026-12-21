@@ -221,7 +221,7 @@ fn a_liberty_4_nc_takes_almost_every_setting() {
     assert_eq!(
         group(&groups, "Equalizer").note.as_deref(),
         Some(
-            "Not offered: Rock. Sources disagree on this preset's curve, so this app does not set it."
+            "Not offered: Rock. Not confirmed on this model yet, so Device Center does not set it."
         )
     );
     let cycle = choice(&groups, "Noise control cycle");
@@ -377,9 +377,7 @@ fn a_reason_that_rows_share_is_said_once() {
     assert_eq!(shown(&groups, "Noise cancelling level"), (Some("3"), None));
     assert_eq!(
         noise.note.as_deref(),
-        Some(
-            "Only one source shows how to change this part of noise control on this model, so this app only shows it."
-        )
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
 }
 
@@ -467,7 +465,9 @@ fn a_model_that_is_only_read_shows_values_and_the_reason() {
     let (groups, footnote) = drawn(&device(P40I));
     assert_eq!(
         footnote.as_deref(),
-        Some("This app only shows this model: it cannot change its settings yet.")
+        Some(
+            "Device Center only shows the settings of this model. Change them in the Soundcore app."
+        )
     );
     assert!(
         groups

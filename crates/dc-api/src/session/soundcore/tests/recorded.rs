@@ -365,7 +365,7 @@ async fn a_p30i_setting_needs_a_firmware_that_has_it() {
 // mode alone. The reading stays, and a value the device already has is refused as well.
 #[tokio::test(start_paused = true)]
 async fn a_noise_control_field_with_one_source_is_shown_and_not_changed() {
-    const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so this app only shows it";
+    const ONE_SOURCE: &str = "not confirmed on this model yet, so Device Center only shows it";
     for (code, capture, setting) in [
         ([0x39, 0x36], A40, SoundcoreSetting::NcMode(NcMode::Manual)),
         (
@@ -467,8 +467,7 @@ async fn a_block_no_source_describes_is_not_sent_back() {
     let hex: Vec<_> = body.iter().map(|b| format!("{b:02x}")).collect();
     let capture = format!("< 0101 {}\n", hex.join(" "));
     let setting = SoundcoreSetting::Ambient(AmbientMode::NoiseCancelling);
-    let reason = "this device reports a noise control value that the sources of this app do not have, so this app does not change \
-                  its noise control";
+    let reason = "this device reports a noise control value that Device Center does not know, so it does not change its noise control";
     refused([0x39, 0x53], &capture, setting, reason).await;
 }
 
@@ -500,7 +499,7 @@ async fn refused(
 // has its own byte, and no command of ours changes that byte.
 #[tokio::test(start_paused = true)]
 async fn what_the_recordings_do_not_have_is_refused() {
-    const NO_COMMAND: &str = "this app has no command for this setting of this model that two independent sources confirm";
+    const NO_COMMAND: &str = "not confirmed on this model yet, so Device Center only shows it";
     let left = |press| Button {
         press,
         side: Side::Left,
@@ -519,14 +518,13 @@ async fn what_the_recordings_do_not_have_is_refused() {
         },
         action,
     };
-    let not_recorded = "no recording shows this automatic power off time on this model, so this app does not set it";
-    let not_for_a_tap =
-        "no source shows this action for a single tap on this model, so this app does not set it";
+    let not_recorded = "not confirmed on this model yet, so Device Center does not set it";
+    let not_for_a_tap = "not confirmed on this model yet, so Device Center does not set it";
     let on_or_off =
         "this app cannot turn a touch control of this model on or off, only change what it does";
     let hearing_test = "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
                         their equalizer: that could damage a hearing profile";
-    let disputed = "sources disagree on this preset's curve, so this app does not set it";
+    let disputed = "not confirmed on this model yet, so Device Center does not set it";
     for (code, capture, setting, reason) in [
         ([0x39, 0x36], A40, half_hour, NO_COMMAND),
         ([0x39, 0x36], A40, pop, hearing_test),

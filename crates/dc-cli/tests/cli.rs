@@ -2757,7 +2757,7 @@ fn the_disputed_soundcore_preset_is_refused_with_its_reason() {
     assert_ne!(out.status.code(), Some(0));
     let text = stderr(&out);
     assert!(
-        text.contains("sources disagree on this preset's curve"),
+        text.contains("not confirmed on this model yet, so Device Center does not set it"),
         "{text}"
     );
 }
