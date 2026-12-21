@@ -1493,7 +1493,14 @@ mod tests {
         assert_eq!(here(Brand::OnePlus, "Nord Buds 4"), Support::InApp);
         assert_eq!(here(Brand::OnePlus, "Buds Pro 2"), Support::CliOnly);
         assert_eq!(here(Brand::Nothing, "Nothing Ear (a)"), Support::InApp);
-        assert_eq!(here(Brand::Xiaomi, "Redmi Buds 6 Play"), Support::InApp);
+        for (brand, model) in [
+            (Brand::Sennheiser, "Momentum 4 Wireless"),
+            (Brand::Bose, "QuietComfort Ultra Earbuds"),
+            (Brand::Xiaomi, "Redmi Buds 6 Play"),
+            (Brand::Vivo, "vivo TWS 4"),
+        ] {
+            assert_eq!(here(brand, model), Support::InApp, "{model}");
+        }
         assert_eq!(
             support_here(Brand::Soundcore, "P40i", Support::NotPorted),
             Support::NotPorted

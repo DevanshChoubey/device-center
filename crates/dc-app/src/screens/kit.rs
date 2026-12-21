@@ -75,7 +75,10 @@ impl Draw<'_> {
     fn page(&self, ui: &mut Ui, page: &Page, svgs: &mut Svgs) -> Option<Setting> {
         // A line drawn in an earlier frame is not this frame's (test seam).
         #[cfg(feature = "test-seams")]
-        crate::testing::clear_mode_status(ui.ctx());
+        {
+            crate::testing::clear_mode_status(ui.ctx());
+            crate::testing::clear_drawn_switches(ui.ctx());
+        }
         let pal = self.pal;
         match page {
             Page::Notice(text) => {
@@ -176,6 +179,16 @@ impl Draw<'_> {
     }
 
     fn switch(&self, ui: &mut Ui, s: &Switch, svgs: &mut Svgs) -> Option<Setting> {
+        #[cfg(feature = "test-seams")]
+        crate::testing::record_switch(
+            ui.ctx(),
+            crate::testing::DrawnSwitch {
+                title: s.title.clone(),
+                on: s.on,
+                pending: s.pending,
+                enabled: s.enabled,
+            },
+        );
         let mut clicked = false;
         row_with(
             ui,

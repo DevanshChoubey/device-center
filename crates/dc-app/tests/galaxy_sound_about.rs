@@ -116,7 +116,14 @@ fn balance_out_of_range_is_a_dash_and_no_slider() {
 fn balance_shows_n_of_32_no_centre() {
     let rig = sound("");
     assert!(rig.has("16 of 32"));
-    assert!(!rig.has("Centre") && !rig.has("Center"));
+    // the sidebar and the notes may name Device Center
+    for (text, _, _) in rig.painted_texts() {
+        let text = text.replace("Device Center", "");
+        assert!(
+            !text.contains("Centre") && !text.contains("Center"),
+            "{text}"
+        );
+    }
     let sliders = rig.sliders();
     assert_eq!(sliders.len(), 1);
     assert_eq!(sliders[0].2, 16.0);

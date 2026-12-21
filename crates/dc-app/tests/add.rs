@@ -576,6 +576,7 @@ fn the_add_flow_and_the_device_pages_agree() {
         ("momentum_4_init_derived.txt", Brand::Sennheiser),
         ("vivo_tws_4_init_derived.txt", Brand::Vivo),
         ("redmi_buds_6_play_init_derived.txt", Brand::Xiaomi),
+        ("vivo_tws_4_init_derived.txt", Brand::Vivo),
     ] {
         let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
         rig.at("14:28:02");

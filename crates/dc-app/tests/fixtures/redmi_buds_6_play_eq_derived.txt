@@ -17,4 +17,5 @@
 10 out fe dc ba c4 f3 00 07 03 00 02 00 07 00 2f ef
 20 in fe dc ba 04 f3 00 19 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 04 05 03 00 07 00 03 00 2f 00 ef
 300 in fe dc ba c7 0e 00 06 03 04 00 64 c6 64 ef
+300 out fe dc ba 04 0e 00 02 00 03 ef
 1000 out fe dc ba c4 f2 00 05 04 03 00 07 05 ef

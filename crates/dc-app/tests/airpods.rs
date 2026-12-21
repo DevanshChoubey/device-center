@@ -48,10 +48,15 @@ fn the_page_has_the_settings_in_place_of_the_cli_notice() {
             false
         ))
     );
-    assert!(!rig.has("Adaptive") && !rig.has("Off"), "no such segment");
+    // By the whole label: the reasons name Adaptive and "Off Listening Mode".
+    assert_eq!(
+        (rig.count("Adaptive"), rig.count("Off")),
+        (0, 0),
+        "no such segment"
+    );
     assert_eq!(
         rig.sub_of("Conversational awareness").as_deref(),
-        Some("The earbuds report it only when they connect, not when it changes")
+        Some("The earbuds report it only when they connect, not when it changes.")
     );
     assert!(!rig.has("Listening mode") && !rig.has("Equalizer"));
     assert!(rig.drawn_switches().is_empty() && rig.sliders().is_empty());
