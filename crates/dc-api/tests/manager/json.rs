@@ -294,25 +294,23 @@ async fn nothing_readings() {
     assert_eq!(r["spatial_audio"]["state"], "unsupported");
 }
 
-// The byte 05 is a level in one client and none in two others (`guard::WRITES_OFF`): the reading
-// names it and blames nobody.
+// The sources disagree on every level of a CMF Buds 2a (`guard::WRITES_OFF`): it has none here.
 #[test]
-fn a_nothing_bass_level_without_a_settled_meaning_is_unsupported() {
+fn a_nothing_bass_level_that_is_not_known_is_left_out() {
     let mut s = testing::nothing_snapshot("Pocket Buds", 0xB185).unwrap();
-    s.nothing.as_mut().unwrap().enhanced_bass =
-        dc_core::Reading::Error(dc_core::ReadError::InvalidValue {
-            what: "enhanced bass",
-            raw: 5,
-        });
+    s.nothing.as_mut().unwrap().enhanced_bass = dc_core::Reading::Value {
+        value: dc_core::WriteState::Confirmed(dc_api::nothing::EnhancedBass {
+            enabled: true,
+            level: None,
+        }),
+        freshness: dc_core::Freshness::Snapshot {
+            read_at: dc_core::Timestamp::from_millis(5),
+        },
+    };
     let device = parsed(&s);
     check(&device);
-    assert_eq!(
-        device["device"]["readings"]["enhanced_bass"],
-        json!({
-            "state": "unsupported",
-            "reason": "value 5 has no confirmed level on this model yet",
-        })
-    );
+    let bass = &device["device"]["readings"]["enhanced_bass"];
+    assert_eq!(bass["value"], json!({ "enabled": true }));
 }
 
 // derived-upstream: the values are those of the session tests (soundcore/tests/reads.rs) on the

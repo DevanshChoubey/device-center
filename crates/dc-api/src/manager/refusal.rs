@@ -48,6 +48,7 @@ pub(super) fn refusal(error: &TransportError) -> Option<Refusal> {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::HeldBySystem
+        | TransportError::ConnectionRefused
         | TransportError::Timeout
         | TransportError::ServiceNotFound
         | TransportError::NotOnThisPlatform

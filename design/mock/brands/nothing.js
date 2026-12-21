@@ -24,9 +24,9 @@
   const noise3 = { type: "modes", key: "nc", title: "Noise control", value: "nc", words: v => ({ off: "Off", transparency: "Transparency", nc: "Noise cancelling" })[v],
     options: [["off", "off", "Off"], ["transparency", "transparency", "Transparency"], ["nc", "nc", "Noise Cancelling"]] };
   const eq = (value, options, readOnly) => ({ type: "choice", key: "eq", title: "EQ preset", value, options, readOnly, words: v => v === "advanced" ? "Advanced" : (options.find(o => o[0] === v) || [])[1] });
-  const bass = (f, readOnly) => [
-    sw("bass", "Enhanced bass", "on", undefined, readOnly),
-    !f("bass.unrec") && { type: "slider", key: "basslevel", title: "Bass level", value: 3, min: 1, max: 5, step: 1, words: String, readOnly, locked: (f("bass") || "on") === "on" ? "" : "Turn on Enhanced bass to change the level." }
+  const bass = f => [
+    sw("bass", "Enhanced bass", "on"),
+    { type: "slider", key: "basslevel", title: "Bass level", value: 3, min: 1, max: 5, step: 1, words: String, locked: (f("bass") || "on") === "on" ? "" : "Turn on Enhanced bass to change the level." }
   ];
   const wear = sw("wear", "In-ear detection", "on", "The earbuds pause music when one comes out");
   const latency = readOnly => sw("latency", "Low latency", "off", "Less audio delay, for games", readOnly);
@@ -83,7 +83,7 @@
       { id: "ntcmf", name: "Gym Buds 2a", model: "CMF Buds 2a", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.21" },
         page: (d, f) => ({ groups: [
           { title: "Noise control", rows: [noise3] },
-          { title: "Sound", rows: [eq("pop", CMF), ...bass(f, ONLY)] },
+          { title: "Sound", rows: [eq("pop", CMF), sw("bass", "Enhanced bass", "on", undefined, ONLY), dash("Bass level", "Not known on this model yet")] },
           { title: "Controls", rows: [latency(ONLY), multi(f)] }] }) },
       { id: "ntopen", name: "Park Buds", model: "Nothing Ear (open)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.33" },
         page: () => ({ readOnly: "Device Center only shows the settings of this model. Change them in the Nothing X app.", groups: [
@@ -118,8 +118,7 @@
       "nothing-headphone": ["Headphone (1): curve only read", { dev: "nthead" }],
       "nothing-open": ["Ear (open): nothing can be changed", { dev: "ntopen" }],
       "nothing-clip": ["CMF Clip Pro: only recognised", { dev: "ntclip" }],
-      "nothing-cmf2a": ["CMF Buds 2a: no noise cancelling levels, bass only read", { dev: "ntcmf" }],
-      "nothing-bass-unknown": ["Bass with no settled level", { dev: "ntcmf", f: { "bass.unrec": "0x05" } }]
+      "nothing-cmf2a": ["CMF Buds 2a: no noise cancelling levels, bass only read, its level not known", { dev: "ntcmf" }]
     }
   });
 }

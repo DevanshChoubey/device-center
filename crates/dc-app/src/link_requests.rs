@@ -95,6 +95,7 @@ pub fn outcome(connect: bool, answer: &Result<LinkChange, ApiError>) -> Option<L
         | ApiError::Refused { .. }
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
+        | ApiError::ConnectionRefused
         | ApiError::Transport(_)
         | ApiError::StateUnknown { .. }
         | ApiError::ConnectFailed

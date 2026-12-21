@@ -4,11 +4,13 @@
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
-use dc_protocol::cambridge::models::CambridgeMatch;
+use dc_protocol::cambridge::models::{CambridgeMatch, OtherModel, other_melomania};
+use dc_protocol::edifier::catalog::{EdifierModel, UNKNOWN, by_name as edifier_by_name};
 use dc_protocol::edifier::models::is_edifier;
 use dc_protocol::galaxy::buds_on;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
+use dc_protocol::huawei::models::HuaweiModel;
 use dc_protocol::jbl::models::{JblModel, match_jbl};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
@@ -27,11 +29,12 @@ use super::supervisor::SessionKind;
 use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::{bose_unreadable, has_settings};
-use crate::cambridge::{MODEL, cambridge_unreadable};
-use crate::edifier::edifier_unreadable;
-use crate::frames::{bose_of, cambridge_of, galaxy_of, maybe_soundcore_of};
+use crate::cambridge::{MODEL, cambridge_unreadable, other_unsupported};
+use crate::edifier::{edifier_model_unreadable, edifier_unreadable};
+use crate::frames::{bose_of, cambridge_of, galaxy_of, huawei_of, maybe_soundcore_of};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
+use crate::huawei::huawei_unreadable;
 use crate::jbl::jbl_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
@@ -104,9 +107,14 @@ pub(crate) enum Kind {
     /// AirPods or Beats, recognised by the Apple accessory service and the Apple product id in the
     /// modalias.
     Airpods(&'static AirpodsModel),
+    /// Another Melomania, recognised by its name when nothing else claims the device. It has no
+    /// session.
+    CambridgeOther(&'static OtherModel),
     /// Edifier earbuds, recognised by Edifier's serial service alone; the families matched before
     /// it in [`Kind::of`] still win. The model is not known.
     Edifier,
+    /// An Edifier device, recognised like [`Kind::Edifier`], whose Bluetooth name is a model's.
+    EdifierModel(&'static EdifierModel),
     /// A vivo model a public project tried, recognised by the control service and its exact name.
     Vivo(&'static VivoModel, Tested),
     /// Another vivo or iQOO device, sent nothing: the model its name says, if any. Asked for only
@@ -122,6 +130,9 @@ pub(crate) enum Kind {
         /// used.
         fast_pair: Option<Uuid128>,
     },
+    /// A Huawei or Honor model, recognised by its whole name and the serial port service, and only
+    /// when no other family claims the device. A session runs unless the model is known by name only.
+    Huawei(&'static HuaweiModel),
 }
 
 impl Kind {
@@ -189,7 +200,7 @@ impl Kind {
         }
         // Edifier's serial service is Edifier's alone; it wins over the Sony table and Fast Pair.
         if is_edifier(&facts) {
-            return Self::Edifier;
+            return edifier_by_name(facts.name).map_or(Self::Edifier, Self::EdifierModel);
         }
         // A tried vivo model wins over the Sony table and Fast Pair; any other is only named.
         match match_vivo(&facts) {
@@ -201,7 +212,11 @@ impl Kind {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
             MatchResult::NotSupported if is_sennheiser(&device.uuids) => Self::Sennheiser,
-            MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
+            // The serial port service is anyone's, so every other brand is asked first. Like them,
+            // it wins over Fast Pair.
+            MatchResult::NotSupported => {
+                huawei_of(device).map_or_else(|| Self::not_recognised_or_gfps(device), Self::Huawei)
+            }
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
                 model,
@@ -244,10 +259,12 @@ impl Kind {
             Self::Xiaomi => "xiaomi",
             Self::Sennheiser => "sennheiser",
             Self::Airpods(_) => "airpods",
-            Self::Edifier => "edifier",
+            Self::CambridgeOther(_) => "cambridge audio, not supported yet",
+            Self::Edifier | Self::EdifierModel(_) => "edifier",
             Self::Vivo(..) => "vivo",
             Self::VivoListed(_) => "vivo, by name only",
             Self::Jbl { .. } => "jbl",
+            Self::Huawei(_) => "huawei",
         }
     }
 
@@ -274,8 +291,11 @@ impl Kind {
             Self::Cambridge => Some(MODEL),
             Self::Jbl { model, .. } => Some(model.name),
             Self::Airpods(model) => Some(model.name),
+            Self::CambridgeOther(model) => Some(model.name),
+            Self::EdifierModel(model) => Some(model.name),
             Self::Vivo(model, _) => Some(model.name),
             Self::VivoListed(model) => model.map(|m| m.name),
+            Self::Huawei(model) => Some(model.name),
         }
     }
 
@@ -289,6 +309,8 @@ impl Kind {
             | Self::VivoListed(_)
             | Self::GalaxyBudsOn => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
+            Self::Huawei(model) if model.nothing_sent().is_some() => return None,
+            Self::CambridgeOther(_) => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -300,7 +322,8 @@ impl Kind {
             Self::Xiaomi => SessionKind::Xiaomi,
             Self::Sennheiser => SessionKind::Sennheiser,
             Self::Airpods(model) => SessionKind::Airpods { model },
-            Self::Edifier => SessionKind::Edifier,
+            Self::Edifier => SessionKind::Edifier { model: &UNKNOWN },
+            Self::EdifierModel(model) => SessionKind::Edifier { model },
             Self::Vivo(model, tested) => SessionKind::Vivo { model, tested },
             Self::Jbl {
                 model,
@@ -311,6 +334,7 @@ impl Kind {
                 address,
                 fast_pair,
             },
+            Self::Huawei(model) => SessionKind::Huawei { model },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
@@ -342,7 +366,11 @@ impl Kind {
             None => match match_vivo(&facts) {
                 Some(VivoMatch::NothingSent(model)) => Self::VivoListed(model),
                 Some(VivoMatch::Model(..) | VivoMatch::NeedsName) => Self::NotRecognised,
+                // By name alone, so last: a Melomania with Fast Pair keeps its Fast Pair readings.
                 None => {
+                    if let Some(model) = other_melomania(facts.name) {
+                        return Self::CambridgeOther(model);
+                    }
                     maybe_soundcore_of(device).map_or(Self::NotRecognised, Self::MaybeSoundcore)
                 }
             },
@@ -380,11 +408,16 @@ impl Kind {
             Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
             Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
             Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
+            Self::CambridgeOther(model) => other_unsupported(s, model),
             Self::Edifier => edifier_unreadable(s, &ReadError::NotConnected),
+            Self::EdifierModel(model) => {
+                edifier_model_unreadable(s, model, &ReadError::NotConnected);
+            }
             Self::Vivo(model, tested) => {
                 vivo_unreadable(s, model, &tested, &ReadError::NotConnected);
             }
             Self::Jbl { model, .. } => jbl_unreadable(s, model, &ReadError::NotConnected),
+            Self::Huawei(model) => huawei_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -446,7 +479,9 @@ impl Kind {
             Self::Xiaomi => xiaomi_listed(id, name),
             Self::Sennheiser => sennheiser_listed(id, name),
             Self::Airpods(model) => airpods_listed(id, name, model),
-            Self::Edifier => edifier_listed(id, name),
+            Self::CambridgeOther(model) => cambridge_other_listed(id, name, model, link),
+            Self::Edifier => edifier_listed(id, name, &UNKNOWN),
+            Self::EdifierModel(model) => edifier_listed(id, name, model),
             Self::Vivo(model, tested) => {
                 let mut s = vivo_named(id, name, Some(model));
                 vivo_unreadable(&mut s, model, &tested, &ReadError::NotConnected);
@@ -460,20 +495,8 @@ impl Kind {
                 s
             }
             Self::Jbl { model, .. } => jbl_listed(id, name, model),
-            Self::Galaxy(model, _) => {
-                let mut s = DeviceSnapshot::not_connected(
-                    id,
-                    name,
-                    Some(model.name),
-                    Some(DeviceClass::Earbuds),
-                );
-                s.brand = Some(Brand::Samsung);
-                galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
-                // Every Galaxy model has a session: the CLI reads and writes it, and the supervisor
-                // follows the link.
-                s.settings = SettingsSupport::CliOnly;
-                s
-            }
+            Self::Huawei(model) => huawei_listed(id, name, model, link),
+            Self::Galaxy(model, _) => galaxy_listed(id, name, model),
             // The brand, model and parts; the supervisor takes the link from here once the device
             // is connected. The CLI and the app read and write it (G134).
             Self::Pixel(model) => {
@@ -567,13 +590,41 @@ fn bose_listed(id: DeviceId, name: Option<String>, model: &'static BoseModel) ->
     s
 }
 
-/// The snapshot of Edifier earbuds when they are first listed. The model is not known; the family
-/// label stands in.
-fn edifier_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(id, name, Some(crate::edifier::FAMILY_LABEL), None);
+/// The snapshot of an Edifier device when it is first listed. A device whose model is not known has
+/// the family label.
+fn edifier_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static EdifierModel,
+) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), model.class);
     s.brand = Some(Brand::Edifier);
-    edifier_unreadable(&mut s, &ReadError::NotConnected);
-    s.settings = SettingsSupport::CliOnly;
+    edifier_model_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = if model.protocol.has_settings() {
+        SettingsSupport::CliOnly
+    } else {
+        SettingsSupport::ReadingsOnly
+    };
+    s
+}
+
+/// The snapshot of a Melomania that is recognised and has no session: only its link.
+fn cambridge_other_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static OtherModel,
+    link: LinkState,
+) -> DeviceSnapshot {
+    let class = if model.headphones {
+        DeviceClass::Headphones
+    } else {
+        DeviceClass::Earbuds
+    };
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(class));
+    s.brand = Some(Brand::CambridgeAudio);
+    other_unsupported(&mut s, model);
+    s.link = link;
+    s.settings = SettingsSupport::NotSupported;
     s
 }
 
@@ -582,6 +633,29 @@ fn jbl_listed(id: DeviceId, name: Option<String>, model: &'static JblModel) -> D
     let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
     s.brand = Some(Brand::Jbl);
     jbl_unreadable(&mut s, model, &ReadError::NotConnected);
+    s
+}
+
+/// The snapshot of a Huawei or Honor device when it is first listed.
+fn huawei_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static HuaweiModel,
+    link: LinkState,
+) -> DeviceSnapshot {
+    let class = crate::huawei::class(model);
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(class));
+    s.brand = Some(crate::huawei::brand(model));
+    huawei_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = if model.nothing_sent().is_some() {
+        // Without a session nothing else follows the link.
+        s.link = link;
+        SettingsSupport::NotSupported
+    } else if model.has_settings() {
+        SettingsSupport::CliOnly
+    } else {
+        SettingsSupport::ReadingsOnly
+    };
     s
 }
 
@@ -695,6 +769,22 @@ pub(super) fn not_identified_snapshot(
     s.paired_hosts = Reading::Error(ReadError::NotReadYet);
     s.touch_functions = Reading::Error(ReadError::NotReadYet);
     s.nc_cycle = Reading::Error(ReadError::NotReadYet);
+    s
+}
+
+/// The snapshot of a Galaxy model when it is first listed.
+fn galaxy_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static GalaxyModel,
+) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    s.brand = Some(Brand::Samsung);
+    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+    // Every Galaxy model has a session: the CLI reads and writes it, and the supervisor
+    // follows the link.
+    s.settings = SettingsSupport::CliOnly;
     s
 }
 

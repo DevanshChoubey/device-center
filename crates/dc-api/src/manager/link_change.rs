@@ -386,6 +386,7 @@ impl Request {
             TransportError::NotConnected
             | TransportError::ProfileBusy
             | TransportError::HeldBySystem
+            | TransportError::ConnectionRefused
             | TransportError::Timeout
             | TransportError::ServiceNotFound
             | TransportError::Os(_) => {

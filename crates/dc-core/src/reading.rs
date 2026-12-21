@@ -64,6 +64,10 @@ pub enum ReadError {
     /// Fast Pair batteries itself when its experimental features are on). There is no app to close.
     #[error("the computer's own Bluetooth service is using the device's control channel")]
     HeldBySystem,
+    /// The device refused the connection to its control channel, for example because another phone
+    /// has it. The connection is tried again.
+    #[error("the device refused the connection")]
+    ConnectionRefused,
     /// The device answered but did not report this part (for example a bud that is not in its
     /// case or not linked). The part has no value: it is neither 0% nor its previous value.
     #[error("the device did not report this part")]

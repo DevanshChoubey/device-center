@@ -161,7 +161,7 @@ async fn init_reads() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 3
+                level: Some(3)
             },
             snapshot_at(480)
         )
@@ -335,22 +335,23 @@ async fn any_frame_lifts_the_silence() {
     );
 }
 
-// Ten reads at 2 s each: the last one ends when the link is 20 s old, and is awaited until then.
+// The recording has eight reads after the model reply at 320 ms, 2 s each: the last one is asked for at
+// 14.32 s and awaited until 16.32 s.
 #[tokio::test(start_paused = true)]
 async fn the_last_reading_is_awaited_while_the_reads_before_it_run_out() {
     // Only the model is answered.
     let text = INIT
         .lines()
-        .filter(|l| !l.contains(" in ") || l.starts_with("20 in "))
+        .filter(|l| !l.contains(" in ") || l.starts_with("320 in "))
         .collect::<Vec<_>>()
         .join("\n");
-    let (h, transport, s) = run(&text, "Pocket Buds", 19_000).await;
+    let (h, transport, s) = run(&text, "Pocket Buds", 16_200).await;
     assert!(s.awaiting_first_read);
     assert_eq!(
         s.nothing.unwrap().multipoint,
         Reading::Error(ReadError::NotReadYet)
     );
-    h.at(21_000).await;
+    h.at(16_400).await;
     let s = h.devices().remove(0);
     assert!(!s.awaiting_first_read);
     assert_eq!(

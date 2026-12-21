@@ -134,6 +134,7 @@ impl Session {
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -160,6 +161,7 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
+            | Setting::Huawei(_)
             | Setting::Jbl(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;

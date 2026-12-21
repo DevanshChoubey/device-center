@@ -676,6 +676,7 @@ impl Session {
             | Setting::Edifier(_)
             | Setting::Vivo(_)
             | Setting::Jbl(_)
+            | Setting::Huawei(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,
@@ -683,6 +684,7 @@ impl Session {
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

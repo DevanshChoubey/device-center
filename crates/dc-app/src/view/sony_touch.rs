@@ -313,6 +313,7 @@ fn no_value<T>(s: &DeviceSnapshot, r: &Reading<T>, now: &Now) -> Option<NoValue>
             }
             ReadError::ControlChannelBusy => BUSY.to_owned(),
             ReadError::HeldBySystem => HELD.to_owned(),
+            ReadError::ConnectionRefused => format!("{name} refused the connection."),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 format!("{name} sent a value Device Center could not read.")
             }
@@ -335,7 +336,9 @@ fn refusal<'a>(
 }
 
 fn refused_line(error: Option<&ApiError>) -> WriteLine {
-    error.map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string()))
+    error.map_or(WriteLine::None, |e| {
+        WriteLine::Refused(crate::view::kit::sentence(&e.to_string()))
+    })
 }
 
 /// Whether any control of the page can be clicked: the link is connected, the value is current,

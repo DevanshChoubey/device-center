@@ -708,7 +708,10 @@ impl Visitor for NotBusy {
         if matches!(
             reading,
             Reading::Error(
-                ReadError::ControlChannelBusy | ReadError::HeldBySystem | ReadError::NotConnected
+                ReadError::ControlChannelBusy
+                    | ReadError::HeldBySystem
+                    | ReadError::ConnectionRefused
+                    | ReadError::NotConnected
             )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);
@@ -729,6 +732,7 @@ impl Visitor for NoReply {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
                 | ReadError::HeldBySystem
+                | ReadError::ConnectionRefused
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply => true,

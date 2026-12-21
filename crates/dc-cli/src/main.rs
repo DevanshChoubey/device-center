@@ -18,6 +18,7 @@ mod args_cambridge;
 mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
+mod args_huawei;
 mod args_jbl;
 mod args_nothing;
 mod args_pixel;
@@ -37,6 +38,7 @@ mod render_cambridge;
 mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
+mod render_huawei;
 mod render_jbl;
 mod render_nothing;
 mod render_oppo;
@@ -321,6 +323,9 @@ fn status(app: &App, query: &str, json: bool) -> Result<u8, Failure> {
     if select::busy(&s) {
         return Err(Failure::new(1, render::busy(&s)));
     }
+    if select::refused(&s) {
+        return Err(Failure::new(1, render::refused(&s)));
+    }
     if json {
         return Ok(0);
     }
@@ -438,9 +443,13 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Edifier { change } => Ok(change.setting()),
         Change::Vivo { change } => Ok(change.setting()),
         Change::Jbl { change } => Ok(change.setting()),
+        Change::Huawei { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
+        Change::EqTenBands { bands } => <[i8; 10]>::try_from(bands.as_slice())
+            .map(Setting::TenBandEqBands)
+            .map_err(|_| Failure::new(USAGE, "eq-ten-bands takes exactly ten values")),
     }
 }
 
@@ -559,6 +568,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::EqPreset(_) | Setting::EqBands(_) => {
             confirmed(&s.equalizer, |v| render::equalizer(*v))
         }
+        Setting::TenBandEqBands(_) => match &s.ten_band_equalizer {
+            Some(reading) => confirmed(reading, |v| render::ten_band_equalizer(*v)),
+            None => Err("the device has no ten-band equalizer".to_owned()),
+        },
         Setting::SpeakToChat(_) => confirmed(&s.speak_to_chat, |v| render::switch(*v)),
         Setting::SpeakToChatConfig(_) => confirmed(&s.speak_to_chat_config, |v| {
             render::speak_to_chat_config(*v)
@@ -627,6 +640,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             Some(readings) => render_jbl::confirmed_value(readings, jbl),
             None => Err("the device has no JBL readings".to_owned()),
         },
+        Setting::Huawei(huawei) => match &s.huawei {
+            Some(readings) => render_huawei::confirmed_value(readings, huawei),
+            None => Err("the device has no Huawei readings".to_owned()),
+        },
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),
@@ -655,6 +672,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
              off BlueZ's experimental features (`Experimental` in /etc/bluetooth/main.conf), \
              restart Bluetooth and try again."
         ),
+        ApiError::ConnectionRefused => render::refused(s),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
         ApiError::StateUnknown { feature } => {
             format!("{device} has not reported its current {feature} yet. Try again in a moment.")

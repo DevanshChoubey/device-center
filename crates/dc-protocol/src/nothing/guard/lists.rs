@@ -578,7 +578,8 @@ pub const WRITES_OFF: &[WriteOff] = &[WriteOff {
     id: kind::BASS_SET,
     // derived-doc, read 2026-12-21, each run on real buds: abhinavbahadursingh/cmfBuds2
     // `Payloads.kt` L218 (commit 9772e36, firmware 1.0.1.60); goesbyabhi/cmf_buds_control
-    // `README.md` (commit a0b81ea); howsillyistoosilly/nothingBluetooth (commit 6896903).
+    // `README.md` (commit a0b81ea); howsillyistoosilly/nothingBluetooth (commit 6896903). All read
+    // the first byte as 01 on and 00 off; no level byte means the same level in the three.
     others: "BudsLink and cmfBuds2: twice the level. cmf_buds_control: 00, 05, 0A. \
         nothingBluetooth: the level itself",
     reason: BASS_READ_ONLY,

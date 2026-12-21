@@ -10,7 +10,7 @@ use dc_core::{DeviceClass, Reading, WriteState};
 use egui::Color32;
 
 use super::device::{
-    LinkView, Scope, busy_note, display_name, link_view, link_view_for, model_label,
+    LinkView, Scope, busy_note, display_name, link_view, link_view_for, model_label, refused,
 };
 use super::galaxy::tone_family;
 use super::home::{device_standing, is_live, recognised, standing, tone};
@@ -391,6 +391,15 @@ fn plain_banner(snapshot: &DeviceSnapshot, link: &LinkView, now: &Now) -> Option
                 "Nothing has been read from {name} since Device Center started, so no battery or settings are shown."
             ),
             &[Connect],
+        )),
+        // design/mock/NOTES.md "Why a connected device cannot be read" (approved 2026-12-21).
+        LinkView::Busy if refused(snapshot) => Some(make(
+            BannerTone::Err,
+            &format!("{name} refused the connection."),
+            format!(
+                "Device Center tries again every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect {name} from it."
+            ),
+            &[],
         )),
         // G8: another app holds the control channel; the `ReadError` message.
         LinkView::Busy => busy_note(snapshot)
@@ -852,6 +861,22 @@ mod tests {
             "Another app is using the device's control channel"
         );
         assert_eq!(banner.rest, "");
+    }
+
+    #[test]
+    fn a_refused_connection_says_so_and_what_may_help() {
+        // design/mock/NOTES.md "Why a connected device cannot be read" (approved 2026-12-21).
+        let mut s = studio_cans(72);
+        s.battery = Vec::new();
+        s.listening = Reading::Error(ReadError::ConnectionRefused);
+        let banner = link_banner(&s, &now(), Scope::Device, None).expect("a banner");
+        assert_eq!(banner.tone, BannerTone::Err);
+        assert_eq!(banner.bold, "Studio Cans refused the connection.");
+        assert_eq!(
+            banner.rest,
+            "Device Center tries again every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect Studio Cans from it."
+        );
+        assert!(banner.actions.is_empty());
     }
 
     // derived-doc: design/mock/index.html:640-644, commit 2428585; Connection after Battery (the

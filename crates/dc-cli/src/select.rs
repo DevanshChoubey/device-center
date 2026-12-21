@@ -42,6 +42,7 @@ fn waiting<T>(r: &Reading<T>) -> bool {
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NotReported
             | ReadError::InvalidValue { .. } => false,
         },
@@ -98,6 +99,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
             !(battery_waiting
                 || waiting(&s.listening)
                 || waiting(&s.equalizer)
+                || s.ten_band_equalizer.as_ref().is_some_and(waiting)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
                 && pixel_settled(s)
@@ -109,14 +111,29 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && xiaomi_settled(s)
                 && sennheiser_settled(s)
                 && airpods_settled(s)
-                && !s
-                    .edifier
-                    .as_ref()
-                    .is_some_and(|e| waiting(&e.noise_control))
+                && !s.edifier.as_ref().is_some_and(|e| {
+                    waiting(&e.noise_control)
+                        || waiting(&e.sound_mode)
+                        || waiting(&e.equalizer)
+                        || waiting(&e.ldac)
+                })
                 && vivo_settled(s)
                 && jbl_settled(s)
+                && huawei_settled(s)
         }
     }
+}
+
+/// Whether every Huawei or Honor setting has this link's answer. Which earbud is worn is only ever
+/// pushed, never asked for, so it is not waited for.
+fn huawei_settled(s: &DeviceSnapshot) -> bool {
+    !s.huawei.as_ref().is_some_and(|h| {
+        waiting(&h.noise_control)
+            || waiting(&h.cancelling_level)
+            || waiting(&h.wear_detection)
+            || waiting(&h.low_latency)
+            || waiting(&h.eq_preset)
+    })
 }
 
 /// Whether a connected Fast Pair device has said what it will say: the battery parts it has
@@ -396,6 +413,7 @@ fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     pending(&s.listening)
         || pending(&s.equalizer)
+        || s.ten_band_equalizer.as_ref().is_some_and(pending)
         || pending(&s.speak_to_chat)
         || pending(&s.speak_to_chat_config)
         || pending(&s.dsee)
@@ -412,11 +430,12 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || s.airpods
             .as_ref()
             .is_some_and(|a| pending(&a.noise_control))
-        || s.edifier
-            .as_ref()
-            .is_some_and(|e| pending(&e.noise_control))
+        || s.edifier.as_ref().is_some_and(|e| {
+            pending(&e.noise_control) || pending(&e.sound_mode) || pending(&e.equalizer)
+        })
         || jbl_pending(s)
         || vivo_pending(s)
+        || huawei_pending(s)
         || xiaomi_pending(s)
         || pixel_pending(s)
         || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control))
@@ -457,6 +476,17 @@ fn vivo_pending(s: &DeviceSnapshot) -> bool {
             || pending(&v.equalizer)
             || pending(&v.game_mode)
             || pending(&v.wear_detection)
+    })
+}
+
+/// Whether a write to a Huawei or Honor setting waits for the device.
+fn huawei_pending(s: &DeviceSnapshot) -> bool {
+    s.huawei.as_ref().is_some_and(|h| {
+        pending(&h.noise_control)
+            || pending(&h.cancelling_level)
+            || pending(&h.wear_detection)
+            || pending(&h.low_latency)
+            || pending(&h.eq_preset)
     })
 }
 
@@ -519,7 +549,16 @@ fn nothing_pending(s: &DeviceSnapshot) -> bool {
 
 /// Whether another app holds the device's control channel.
 pub(crate) fn busy(s: &DeviceSnapshot) -> bool {
-    let is_busy = |e: Option<&ReadError>| e == Some(&ReadError::ControlChannelBusy);
+    says(s, &ReadError::ControlChannelBusy)
+}
+
+/// Whether the device refused the connection to its control channel.
+pub(crate) fn refused(s: &DeviceSnapshot) -> bool {
+    says(s, &ReadError::ConnectionRefused)
+}
+
+fn says(s: &DeviceSnapshot, why: &ReadError) -> bool {
+    let is_busy = |e: Option<&ReadError>| e == Some(why);
     is_busy(error(&s.firmware))
         || is_busy(error(&s.listening))
         || is_busy(error(&s.equalizer))

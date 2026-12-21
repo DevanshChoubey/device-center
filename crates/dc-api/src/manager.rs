@@ -160,6 +160,7 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::NotConnected => "not connected",
         TransportError::ProfileBusy => "profile busy",
         TransportError::HeldBySystem => "profile held by the system",
+        TransportError::ConnectionRefused => "refused by the device",
         TransportError::Timeout => "timeout",
         TransportError::NotOnThisPlatform => "not on this platform",
         TransportError::ServiceNotFound => "no such control channel",
@@ -197,6 +198,8 @@ pub(crate) enum Control {
     HeldBySystem,
     /// The device has not answered an open for a whole round of attempts; more follow.
     NoAnswer,
+    /// A whole round of attempts failed, and the device refused the last one; more follow.
+    RefusedByDevice,
     /// The OS refused the open; requests are answered `NotSupported` with its reason.
     Refused(Refusal),
     /// A session runs; requests go here.
@@ -583,9 +586,12 @@ impl DeviceManager {
                 | Kind::Sennheiser
                 | Kind::Airpods(_)
                 | Kind::Edifier
+                | Kind::EdifierModel(_)
+                | Kind::CambridgeOther(_)
                 | Kind::Vivo(..)
                 | Kind::VivoListed(_)
                 | Kind::Jbl { .. }
+                | Kind::Huawei(_)
                 | Kind::NotRecognised
                 | Kind::NotIdentifiedYet
                 | Kind::NeedsModalias,
@@ -750,6 +756,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
+        Kind::CambridgeOther(_) => Err(ApiError::NotSupported {
+            reason: crate::cambridge::NOT_SUPPORTED_YET,
+        }),
         Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
             Err(ApiError::NotSupported {
                 reason: if entry.state.borrow().identified {
@@ -762,6 +771,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::VivoListed(model) => Err(ApiError::NotSupported {
             reason: crate::vivo::nothing_sent(model),
         }),
+        Kind::Huawei(model) if let Some(reason) = model.nothing_sent() => {
+            Err(ApiError::NotSupported { reason })
+        }
         Kind::SonyV1 { .. }
         | Kind::SonyV2 { .. }
         | Kind::Galaxy(..)
@@ -776,12 +788,15 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Sennheiser
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::EdifierModel(_)
         | Kind::Vivo(..)
         | Kind::Jbl { .. }
+        | Kind::Huawei(_)
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
             Control::HeldBySystem => Err(ApiError::HeldBySystem),
+            Control::RefusedByDevice => Err(ApiError::ConnectionRefused),
             Control::NoAnswer => Err(ApiError::Transport(TransportError::Timeout.to_string())),
             Control::Refused(refusal) => Err(ApiError::NotSupported {
                 reason: refusal.reason(),
@@ -793,6 +808,23 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
 
 /// The supervisor tasks; each ends with its device's id and snapshot channel.
 type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>, Option<Refusal>)>;
+
+/// Frees the entry a supervisor served. Only that one: a device removed and listed again is a new
+/// entry with its own supervisor.
+fn supervisor_ended(
+    shared: &Shared,
+    id: DeviceId,
+    state: &watch::Sender<DeviceSnapshot>,
+    refused: Option<Refusal>,
+) {
+    if let Some(entry) = shared.devices().get_mut(&id)
+        && entry.state.same_channel(state)
+    {
+        entry.supervised = false;
+        entry.refused = refused;
+        entry.control = refused.map_or(Control::Idle, Control::Refused);
+    }
+}
 
 /// The manager task: list, react to events and supervisor exits, shut down (also when the
 /// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
@@ -819,15 +851,8 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 biased;
                 () = cancelled(&mut cancel) => return,
                 Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
-                    // Only the entry this supervisor served: a device removed and listed again
-                    // is a new entry with its own supervisor.
-                    if let Ok((id, state, refused)) = done
-                        && let Some(entry) = shared.devices().get_mut(&id)
-                        && entry.state.same_channel(&state)
-                    {
-                        entry.supervised = false;
-                        entry.refused = refused;
-                        entry.control = refused.map_or(Control::Idle, Control::Refused);
+                    if let Ok((id, state, refused)) = done {
+                        supervisor_ended(&shared, id, &state, refused);
                     }
                 }
                 // The OS unpaired a device on our request: list again without waiting for its
@@ -941,6 +966,8 @@ mod airpods_tests;
 mod cambridge_tests;
 #[cfg(test)]
 mod edifier_tests;
+#[cfg(test)]
+mod huawei_tests;
 #[cfg(test)]
 mod jbl_tests;
 #[cfg(test)]

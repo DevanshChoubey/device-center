@@ -31,9 +31,13 @@ use crate::session::reading::time_out;
 pub struct EnhancedBass {
     /// Whether it is on.
     pub enabled: bool,
-    /// The level, as the device reports it (half the wire byte).
-    pub level: u8,
+    /// The level (half the wire byte). `None` where the sources disagree on what the byte means
+    /// ([`BASS_LEVEL_UNKNOWN`]), and in a request to turn it off, which keeps the device's level.
+    pub level: Option<u8>,
 }
+
+/// Why a reading of enhanced bass has no level.
+pub const BASS_LEVEL_UNKNOWN: &str = "Not known on this model yet";
 
 /// A press that can be given an action, and the actions it takes.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

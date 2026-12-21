@@ -255,6 +255,7 @@ fn own(setting: Setting) -> Result<CambridgeSetting, ApiError> {
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -275,6 +276,7 @@ fn own(setting: Setting) -> Result<CambridgeSetting, ApiError> {
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Huawei(_)
         | Setting::Jbl(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {

@@ -387,9 +387,10 @@ fn a_connected_device_shows_a_listening_refusal_on_its_mode_line() {
         ambient_level: 12,
     });
     let busy = dc_api::ApiError::ControlChannelBusy;
-    let text = busy.to_string();
+    // design/mock/NOTES.md "Strips and reasons" item 9: the text as a sentence.
+    let text = "Another app is using the device's control channel; close it and try again.";
     rig.refuse_write(off, busy.clone());
-    assert_eq!(refusal_status(&rig), ModeStatus::Refused(text));
+    assert_eq!(refusal_status(&rig), ModeStatus::Refused(text.to_owned()));
     // The mode is still the confirmed one, and the page takes the next click.
     assert_eq!(rig.selected("Noise Cancelling"), Some(true));
     assert!(!rig.disabled("Off"));

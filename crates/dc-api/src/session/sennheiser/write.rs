@@ -532,6 +532,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -544,6 +545,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         Setting::Airpods(_) => "AirPods and Beats settings",
         Setting::Edifier(_) => "Edifier settings",
         Setting::Jbl(_) => "JBL settings",
+        Setting::Huawei(_) => "Huawei and Honor settings",
         Setting::Pixel(_)
         | Setting::Nothing(_)
         | Setting::Soundcore(_)

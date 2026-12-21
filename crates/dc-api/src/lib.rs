@@ -65,6 +65,7 @@ mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
 mod hosts;
+pub mod huawei;
 pub mod jbl;
 pub mod json;
 mod manager;
@@ -139,7 +140,8 @@ pub use snapshot::{
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
     NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting,
     SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchAction, TouchFunction, TouchFunctions, TouchHold, WearState, WriteOutcome,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchFunction, TouchFunctions, TouchHold,
+    WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
 pub use touch::{TouchControls, not_reported_by_device, touch_controls};

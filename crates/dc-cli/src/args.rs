@@ -8,6 +8,7 @@ use crate::args_cambridge::CambridgeChange;
 use crate::args_edifier::EdifierChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
+use crate::args_huawei::HuaweiChange;
 use crate::args_jbl::JblChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
@@ -177,6 +178,17 @@ pub(crate) enum Change {
         )]
         bands: Vec<i8>,
     },
+    /// Set the bands of a ten-band equalizer (Sony WH-1000XM6), each -6 to 6, as your own preset.
+    EqTenBands {
+        /// Ten gains, -6 to 6, for 31, 63, 125, 250, 500 Hz and 1, 2, 4, 8, 16 kHz.
+        #[arg(
+            num_args = 10,
+            required = true,
+            allow_negative_numbers = true,
+            value_parser = clap::value_parser!(i8).range(-6..=6)
+        )]
+        bands: Vec<i8>,
+    },
     /// Speak-to-chat on or off.
     SpeakToChat {
         /// On or off.
@@ -318,6 +330,15 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: JblChange,
+    },
+    /// Settings of Huawei and Honor earbuds.
+    #[command(
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC and Pro 2 to Pro 5, FreeClip 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
+    )]
+    Huawei {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: HuaweiChange,
     },
 }
 
@@ -567,6 +588,25 @@ mod tests {
             panic!("{cli:?}");
         };
         assert_eq!(preset.preset(), EqPreset::BassBoost);
+    }
+
+    // provenance: derived-upstream, ten gains of -6 to 6 (BudsLink sonySocketV2.js L585-665).
+    #[test]
+    fn eq_ten_bands_take_ten_values_from_minus_6_to_6() {
+        let parse = |values: &[&str]| {
+            Cli::try_parse_from(["dcx", "set", "x", "eq-ten-bands"].iter().chain(values))
+        };
+        let cli = parse(&["-6", "0", "1", "2", "3", "4", "5", "6", "-1", "0"]).unwrap();
+        let Command::Set {
+            change: Change::EqTenBands { bands },
+            ..
+        } = cli.command
+        else {
+            panic!("not eq-ten-bands");
+        };
+        assert_eq!(bands, vec![-6, 0, 1, 2, 3, 4, 5, 6, -1, 0]);
+        assert!(parse(&["0"; 9]).is_err());
+        assert!(parse(&["0", "0", "0", "0", "0", "0", "0", "0", "0", "7"]).is_err());
     }
 
     #[test]

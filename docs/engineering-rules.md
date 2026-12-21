@@ -234,6 +234,7 @@ what we may send is data, checked in production.
    Edifier: `edifier/guard.rs`.
    vivo and iQOO: `vivo/guard.rs`.
    JBL: `jbl/guard.rs`.
+   Huawei and Honor: `huawei/guard.rs`, one list of sent commands each.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real
    device (rule G). For a brand BudsLink does not have, an id needs two independent sources, at least one

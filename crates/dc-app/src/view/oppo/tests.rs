@@ -1005,7 +1005,11 @@ fn read_only<'a>(g: &'a Groups, title: &str) -> (&'a str, &'a str) {
             line: Some(line),
             ..
         } => (value, line),
-        other => panic!("{title} is not a value with its reason: {other:?}"),
+        other @ (Control::Eq(_)
+        | Control::Bass(_)
+        | Control::Switch(_)
+        | Control::ReadOnly { .. }
+        | Control::Dash { .. }) => panic!("{title} is not a value with its reason: {other:?}"),
     }
 }
 

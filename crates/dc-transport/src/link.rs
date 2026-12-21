@@ -201,6 +201,9 @@ pub enum TransportError {
     /// The computer's own Bluetooth service holds the profile.
     #[error("the computer's Bluetooth service is using the device's profile")]
     HeldBySystem,
+    /// The device refused the connection.
+    #[error("the device refused the connection")]
+    ConnectionRefused,
     /// The device did not answer in time.
     #[error("the device did not answer in time")]
     Timeout,

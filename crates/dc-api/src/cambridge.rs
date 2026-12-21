@@ -8,6 +8,7 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
 pub use dc_protocol::cambridge::messages::NoiseControl;
 pub use dc_protocol::cambridge::models::MODEL;
+use dc_protocol::cambridge::models::OtherModel;
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
@@ -41,6 +42,37 @@ impl CambridgeReadings {
             if end_writes { time_out(old) } else { old }.make_stale(since)
         });
     }
+}
+
+/// Why another Melomania shows nothing (`docs/cambridge-id-audit.md`, "Other models").
+pub(crate) const NOT_SUPPORTED_YET: &str =
+    "recognised, not supported yet: no message of this model has been checked on a real one";
+
+/// The battery part of headphones.
+const SINGLE: &[Part] = &[Part::Single];
+
+/// Fills the snapshot of a Melomania that is recognised and never opened.
+pub(crate) fn other_unsupported(s: &mut DeviceSnapshot, model: &OtherModel) {
+    fn no<T>() -> Reading<T> {
+        Reading::Unsupported {
+            reason: NOT_SUPPORTED_YET.to_owned(),
+        }
+    }
+    cambridge_unreadable(s, &ReadError::NotConnected);
+    s.parts = if model.headphones { SINGLE } else { PARTS };
+    s.battery = s
+        .parts
+        .iter()
+        .map(|part| PartReading {
+            part: *part,
+            reading: no(),
+        })
+        .collect();
+    s.firmware = no();
+    s.cambridge = Some(CambridgeReadings {
+        noise_control: no(),
+        mono: no(),
+    });
 }
 
 /// Every battery is `why`.

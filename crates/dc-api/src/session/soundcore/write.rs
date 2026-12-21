@@ -598,9 +598,8 @@ impl Session {
         // will never run (a lost link is not a shutdown).
         let refuse = |reply: oneshot::Sender<Result<WriteOutcome, ApiError>>, stop: Stop| {
             let _ = reply.send(Err(match stop {
-                Stop::LinkLost => ApiError::NotConnected,
+                Stop::LinkLost | Stop::NotThisModel => ApiError::NotConnected,
                 Stop::Closed => ApiError::Shutdown,
-                Stop::NotThisModel => ApiError::NotConnected,
             }));
             stop
         };
@@ -675,9 +674,11 @@ impl Session {
             | Setting::Edifier(_)
             | Setting::Vivo(_)
             | Setting::Jbl(_)
+            | Setting::Huawei(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
