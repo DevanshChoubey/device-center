@@ -147,6 +147,19 @@ pub static SENT: &[Sent] = &[
         ),
         third: rbl!("GET_TARGET_INFO", 0x02, "PROTOCOL.md#L215"),
     },
+    // BudsLink names it and never sends it: it writes config 0x000B instead (see NEVER_SENT).
+    Sent {
+        kind: REQ,
+        opcode: 0x08,
+        config: None,
+        budslink: "SET_DEVICE_INFO",
+        second: openxia!(
+            "CMD_SET_TARGET_INFO VendorData{type=4, length=2}",
+            0x08,
+            "docs/xiaomi-earbuds-analysis.md#L154"
+        ),
+        third: rbl!("SET_TARGET_INFO attribute 4", 0x08, "PROTOCOL.md#L317"),
+    },
     Sent {
         kind: REQ,
         opcode: 0xF3,
@@ -242,12 +255,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
         config: None,
         name: "disconnect",
         why: "drops the earbuds' link",
-    },
-    NeverSent {
-        opcode: 0x08,
-        config: None,
-        name: "SET_TARGET_INFO",
-        why: "switches noise control on a Redmi Buds 6 Lite, and only one source shows it",
     },
     NeverSent {
         opcode: 0x09,
@@ -358,6 +365,9 @@ fn payload_ok(frame: &Frame) -> bool {
         (REQ, 0x51, None) => p == [0x01, 0x00],
         (RSP, 0x51, Some(0)) => p == [0x01],
         (REQ, 0x02, None) => p == [0xFF; 4],
+        // The noise control mode (attribute 4) and no other attribute: 2 switches voice detection
+        // and 6 wear detection.
+        (REQ, 0x08, None) => matches!(p, [0x02, 0x04, 0..=2]),
         (REQ, 0xF3, None) => {
             let ids = config_ids(frame).unwrap_or_default();
             let unique = ids
@@ -367,7 +377,7 @@ fn payload_ok(frame: &Frame) -> bool {
             !ids.is_empty() && unique
         }
         (REQ, 0xF2, None) => match p {
-            [0x03, 0x00, 0x07, preset] => [0, 1, 5, 6, 7].contains(preset),
+            [0x03, 0x00, 0x07, preset] => [0, 1, 5, 6, 7, 10].contains(preset),
             [0x03, 0x00, 0x2F, on] => *on <= 1,
             [0x05, 0x00, 0x02, kind, left, right] => {
                 (*left, *right) != (0xFF, 0xFF)
@@ -471,6 +481,11 @@ mod tests {
             [3, 0, 0x07, 5],
             [3, 0, 0x07, 6],
             [3, 0, 0x07, 7],
+            // provenance: derived-doc: muirbil/Komimi docs/PROTOCOL.md:267 (10, Custom, tried on a
+            // Redmi Buds 6 Lite), e1ffbd3, and Omega-Destroyer/PairFree
+            // data/xiaomi/products.json (function 2016 of the 5 Pro, 6 Lite, 6 Pro and 8 Pro),
+            // 0ebba78, read 2026-12-21
+            [3, 0, 0x07, 10],
             [3, 0, 0x2F, 0],
             [3, 0, 0x2F, 1],
         ]
@@ -538,7 +553,7 @@ mod tests {
             encode(&frame(REQ, 0xF2, vec![4, 0, 0x09, 1, 3])),
             Err(Refusal::NeverSent("SET_CONFIG RING_MY_BUDS"))
         );
-        for opcode in [0x03, 0x06, 0x08, 0x09, 0x42, 0xE1, 0xE4, 0xE7] {
+        for opcode in [0x03, 0x06, 0x09, 0x42, 0xE1, 0xE4, 0xE7] {
             assert!(matches!(
                 encode(&frame(REQ, opcode, vec![0xFF; 4])),
                 Err(Refusal::NeverSent(_))
@@ -551,6 +566,25 @@ mod tests {
                 assert_eq!(ok, kind == REQ && opcode == 0x02, "{kind:#x} {opcode:#x}");
             }
         }
+    }
+
+    // provenance: derived-doc: creeperkafasi/redmi-buds-linux PROTOCOL.md:317-319 (e8a9b48) and
+    // muirbil/Komimi docs/PROTOCOL.md:164,184 (e1ffbd3), each with a real Redmi Buds 6 Lite;
+    // thetriu/OpenXia docs/xiaomi-earbuds-analysis.md:154 (f2650cf, the vendor's app), read 2026-12-21
+    #[test]
+    fn only_the_noise_control_mode_of_the_target_info_is_set() {
+        let set = |payload: &[u8]| encode(&frame(REQ, 0x08, payload.to_vec()));
+        for len in 0..=0xFFu8 {
+            for kind in 0..=0xFFu8 {
+                for value in [0, 1, 2, 3, 4, 0x7F, 0xFF] {
+                    let ok = set(&[len, kind, value]).is_ok();
+                    assert_eq!(ok, len == 2 && kind == 4 && value <= 2);
+                }
+            }
+        }
+        assert!(set(&[]).is_err() && set(&[2, 4]).is_err());
+        assert!(set(&[2, 4, 1, 2, 6, 1]).is_err());
+        assert!(encode(&frame(RSP, 0x08, vec![2, 4, 1])).is_err());
     }
 
     // Rule H1: an unguarded builder must not be reachable from a session.
