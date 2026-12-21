@@ -116,6 +116,29 @@ A second client builds the same request. For the writes, the bytes after the sub
 | v2 | C2 | 0x36 | 0x02 | `PTV2T2.PERI_GET_PARAM / class of device` | [`PeripheralInquiredType::PAIRING_DEVICE_MANAGEMENT_WITH_BLUETOOTH_CLASS_OF_DEVICE = 0x02`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L336) | mos9527 ProtocolV2T2.hpp L336; HeadphonesV2.cpp L136-145 sends it; BudsLink sonySocketV2.js L1010-1016 |
 | v2 | C2 | 0x06 | 0x00 | `PTV2T2.CONNECT_GET_SUPPORT_FUNCTION (Command 2)` | [`ConnectGetSupportFunction on Command 2 (06 00, FIXED_VALUE = 0x00)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L689) | mos9527 ProtocolV2T2.hpp L25, struct L689-696, FIXED_VALUE L104-106; HeadphonesV2.cpp L35-38 sends it when the device has table 2; BudsLink sonySocketV2.js L191 |
 
+### Payloads corrected from real devices (2026-12-21)
+
+mos9527/SonyHeadphonesClient was read again at commit `6d6296a`. No command id changed; these
+payloads and readings did.
+
+- v1 `58 01`, equalizer bands: `58 01 ff 06 <bands>`. A WH-1000XM4 acknowledges and drops the bands
+  when a preset is named with them (commit `d9f7a61`, "Confirmed on that headset"). Gadgetbridge
+  `SonyProtocolImplV1.java` L409-426 and its test have the same bytes (mirror, `a0948ee`).
+- v1 `E7`/`E9`: only parameter `02` is DSEE; `01` is the connection mode (WH-1000XM3 4.5.2 capture).
+- v1 `47`/`49 01`: only detail `01` is the voice-notification switch (same capture).
+- v2 `36 00` or `36 02`: chosen from the T2 list, not T1. `36 00` has no captured reply yet.
+
+Open, with new evidence:
+
+- v2 voice notifications stay off. The WF-1000XM5 (6.1.0) and WF-LC900 (2.0.3) captures hold
+  `47 01 00 01`, sub-id `01`, with function `0x42` in T2; that is the sub-id Gadgetbridge and mos9527
+  send. Missing: the choice of sub-id per listed function.
+- v2 noise control type `0x19` (WH-1000XM6) has a second source for its write:
+  https://github.com/sevsev9/sonyctl at `ebc0832`, `docs/MDR_PROBE_RESULTS.md` section 6, decoded from
+  a phone's Bluetooth log. Not built.
+- A WF-C700N on 2.0.5 acknowledges and reports a noise-control change it does not make (mos9527
+  `docs/device-support/WF-C700N.md`; fixed in 2.0.7). Nothing on the wire tells the two apart.
+
 ### Has a second source, not built
 
 v2 C1 `0x68`/`0x19` (noise-control write on models with adaptive ambient sound). mos9527

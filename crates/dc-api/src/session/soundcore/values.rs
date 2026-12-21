@@ -21,7 +21,9 @@ use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
     State, VolumeLimit,
 };
-use dc_protocol::soundcore::models::{Body, Feature, FirmwareRange, Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{
+    Body, Feature, FirmwareRange, Flag, SoundcoreModel, SoundcoreModelId,
+};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
@@ -263,6 +265,39 @@ fn plain_switch(raw: u8, what: &'static str, freshness: Freshness) -> Reading<bo
     }
 }
 
+/// Why the automatic power off is not shown: the state of this firmware ends before it.
+pub(super) const NO_AUTO_POWER_OFF: &str =
+    "the status of this firmware does not say what its automatic power off is set to";
+
+/// Why a low case level is not shown: it is a percentage on some firmware and a step of ten on other.
+pub(super) const CASE_SCALE_UNKNOWN: &str =
+    "it is not known how this firmware counts the case battery";
+
+/// The highest case level. The Space A40 counts to 10 up to firmware 04.19 and in percent from 05.33 on
+/// (`docs/soundcore-id-audit.md`); between them a level that fits both has no known scale.
+fn case_steps(model: &SoundcoreModel, state: &State, case: u8) -> Option<u8> {
+    const TENTHS: &[FirmwareRange] = &[((0, 0), (4, 19))];
+    const PERCENT: &[FirmwareRange] = &[((5, 33), (u8::MAX, u8::MAX))];
+    if model.id != SoundcoreModelId::SpaceA40 || case > 10 {
+        return Some(model.case_battery_max);
+    }
+    // both earbuds that are there must say the same
+    let (left, right) = state.earbuds();
+    let all = |ranges| {
+        let mut there = [(left, &state.firmware_left), (right, &state.firmware_right)]
+            .into_iter()
+            .filter(|(presence, _)| *presence == EarbudPresence::Present)
+            .peekable();
+        there.peek().is_some()
+            && there.all(|(_, v)| v.as_deref().is_ok_and(|text| in_ranges(text, ranges)))
+    };
+    if all(TENTHS) {
+        Some(10)
+    } else {
+        all(PERCENT).then_some(model.case_battery_max)
+    }
+}
+
 /// The battery of each part the model has (headphones have their one level where earbuds have the
 /// left one): an earbud that is not there, and a level with no known
 /// scale, say so.
@@ -303,12 +338,10 @@ fn batteries(
         Some(case) if model.layout.case_battery_none == Some(case) => {
             Some(Reading::Error(ReadError::NotReported))
         }
-        Some(case) => Some(battery(
-            case,
-            scale(model.case_battery_max),
-            None,
-            freshness,
-        )),
+        Some(case) => Some(match case_steps(model, state, case) {
+            Some(max) => battery(case, scale(max), None, freshness),
+            None => gap_of(CASE_SCALE_UNKNOWN),
+        }),
         None => battery_gap(model, Part::Case).map(gap_of),
     };
     parts.extend(case.map(|reading| PartReading {
@@ -382,6 +415,8 @@ pub(super) fn apply_state(
     }
     if let Some(auto_power_off) = state.auto_power_off {
         observe(&mut readings.auto_power_off, auto_power_off, freshness);
+    } else if model.layout.auto_power_off.is_some() {
+        readings.auto_power_off = gap_of(NO_AUTO_POWER_OFF);
     }
     if let Some((enabled, db, refresh)) = state.volume_limit {
         readings.volume_limit = match switch(enabled, "volume limit") {

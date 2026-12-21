@@ -556,7 +556,7 @@ fn every_firmware_entry_is_for_a_setting_of_the_row() {
         let flags = model.unwrap().layout.flags;
         assert!(flags.iter().any(|slot| slot.flag == entry.flag));
         assert!(!entry.ranges.is_empty() && !entry.sources.is_empty());
-        assert!(!entry.outside.is_empty());
+        assert_ne!(entry.outside, "");
         let key = (entry.model, entry.flag);
         let mut rest = FLAG_FIRMWARE.iter().skip(i + 1);
         assert!(rest.all(|o| (o.model, o.flag) != key));

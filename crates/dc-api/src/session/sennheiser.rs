@@ -234,10 +234,9 @@ impl Session {
         }
         out.extend(model.readable.iter().filter_map(|f| match f {
             Feature::NoiseCancelling => Some(Request::NoiseCancelling),
-            Feature::Adaptive => Some(Request::Modes),
             // The same question as adaptive.
             Feature::AntiWind if model.reads(Feature::Adaptive) => None,
-            Feature::AntiWind => Some(Request::Modes),
+            Feature::Adaptive | Feature::AntiWind => Some(Request::Modes),
             Feature::Switch(_)
             | Feature::TransparencyLevel(_)
             | Feature::PowerOff

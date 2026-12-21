@@ -759,3 +759,26 @@ Center found no setting it can change on this device."; "The device lists no noi
 no other mode"; "Not accepted right now: Adaptive, Noise cancelling"; "Not reported" for a model ID or a battery that was never sent.
 The device's own reasons ("The device does not allow this change right now; it may have to be worn", "The device refused the change; it
 may accept it only from its own buttons or a phone") are the ones `dcx` prints.
+
+## Google Pixel Buds settings (G134, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+Data: `brands/pixel.js`; app: `view::brands::pixel`. The app has one Pixel Buds entry for every model with the Maestro service
+(`docs/pixel-id-audit.md`), so the page follows what the buds report, not a model name.
+- **Noise control:** Off, Transparency, Noise Cancelling, and Adaptive only where the buds have shown it. Otherwise the reason is
+  under the card.
+- **Sound:** Volume EQ. **Equalizer:** seven preset chips, one slider per band (-6 to +6 dB, whole decibels; tenths set on a phone
+  are shown and kept), and the last saved bands as a value.
+- A write speaks on one row: its band's when one band moves, else the preset's. Last saved bands that equal a preset have no chip of
+  their own, and the value names that preset ("Vocal boost (-1 0 +4 +2 0 dB)").
+- A setting the buds refuse to report is a dash with their answer. The equalizer is then one row, not six.
+- A change the buds refuse shows their reason, not "did not confirm".
+
+Scenes: `pixel`, `pixel-nc-wait`, `-nc-failed`, `-quiet` (no Adaptive), `-nomodes`, `-unworn`, `-refused`, `-unrec`, `-vol-wait`,
+`-eq-wait`, `-eq-failed`, `-band-wait`, `-custom`, `-less`, `-reading`, `-noanswer`, `-busy`, `-earlier`, `-lost`, `-nc-off`.
+
+New copy: "Volume EQ"; "Last saved equalizer"; the preset names "Default", "Bass boost", "Bass reducer", "Vocal boost", "Clarity",
+"Last saved"; the bands "Low bass", "Bass", "Mid", "Treble", "Upper treble"; "+3 dB"; "Noise control: not available right now. No
+option is selected."; "EQ preset: Custom. No option is selected."; "EQ preset: custom or last saved bands. No option is
+selected."; "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes."; "Adaptive is offered
+once the buds report their noise control modes."; "The buds do not report noise control (status 5)."; "noise control is not
+available right now; the buds may have to be worn".

@@ -1,4 +1,4 @@
-//! The brands whose settings the page kit draws: one line per brand in [`BRANDS`].
+//! The brands whose settings the page kit draws: one line per brand in `BRANDS`.
 //!
 //! A device for which one of them answers has its settings on its device page (`screens::kit`),
 //! About under "More", and no notice that they are in `dcx`; `view::device::settings_in_app` and

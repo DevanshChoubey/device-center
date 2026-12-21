@@ -49,7 +49,7 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
         ),
         (
             "Equalizer".to_owned(),
-            reading(&h.equalizer, |w| write_state(w, gains)),
+            reading(&h.equalizer, |w| write_state(w, |v| gains(*v))),
         ),
         (
             "Paired devices".to_owned(),
@@ -92,7 +92,7 @@ fn power_off(v: PowerOff) -> String {
 }
 
 /// The gains in decibels, lowest band first.
-fn gains(v: &Gains) -> String {
+fn gains(v: Gains) -> String {
     let bands = v.map(|g| {
         let sign = match g {
             ..0 => "-",
@@ -105,7 +105,7 @@ fn gains(v: &Gains) -> String {
     format!("{} dB", bands.join(", "))
 }
 
-fn paired(hosts: &Vec<SennheiserHost>) -> String {
+fn paired(hosts: &[SennheiserHost]) -> String {
     if hosts.is_empty() {
         return "None".to_owned();
     }
@@ -149,7 +149,7 @@ pub(crate) fn confirmed_value(
         SennheiserSetting::AutoPowerOff(_) => {
             crate::confirmed(&h.auto_power_off, |v| power_off(*v))
         }
-        SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, gains),
+        SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(*v)),
     }
 }
 
