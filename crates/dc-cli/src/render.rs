@@ -384,6 +384,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(edifier) = &s.edifier {
         return crate::render_edifier::lines(edifier);
     }
+    if let Some(vivo) = &s.vivo {
+        return crate::render_vivo::lines(s, vivo);
+    }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -487,6 +490,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         && s.sennheiser.is_none()
         && s.airpods.is_none()
         && s.edifier.is_none()
+        && s.vivo.is_none()
     {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
@@ -560,7 +564,9 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Xiaomi
             | Brand::Sennheiser
             | Brand::Apple
-            | Brand::Edifier,
+            | Brand::Edifier
+            | Brand::Vivo
+            | Brand::Iqoo,
         )
         | None => model.to_owned(),
     }
@@ -599,7 +605,8 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.xiaomi.as_ref().map(drop))
         .or(s.sennheiser.as_ref().map(drop))
         .or(s.airpods.as_ref().map(drop))
-        .or(s.edifier.as_ref().map(drop));
+        .or(s.edifier.as_ref().map(drop))
+        .or(s.vivo.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             let what = match s.class {

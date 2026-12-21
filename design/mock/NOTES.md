@@ -655,3 +655,10 @@ Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put togethe
 are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
+
+## vivo settings (2026-12-21, approved by the coordinator, under the owner's delegation; gap G145)
+
+`brands/vivo.js`, drawn with the page kit, no new component. Three demo devices: a TWS 4 with every setting, a TWS Air3 Pro with noise
+control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelling level is off unless noise cancelling is on, and
+"Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
+mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.

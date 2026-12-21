@@ -78,6 +78,7 @@ pub mod testing;
 mod ticket;
 mod touch;
 pub mod ui_guard;
+pub mod vivo;
 pub mod xiaomi;
 
 use std::time::Duration;

@@ -373,7 +373,7 @@ pub fn decode(frame: &Frame) -> Message {
         return Message::Other;
     }
     match (command, frame.payload.as_slice()) {
-        (_, [1.., ..]) => Message::Failed(command),
+        (_, [status, ..]) if *status != 0 => Message::Failed(command),
         (0x0130 | 0x0118 | 0x0151 | 0x0103, _) => Message::Acknowledged(command),
         // `0203` is a registration and the wear detection question; only the latter has a value.
         (0x0203, [0, on, ..]) => Message::WearDetection(flag(*on)),
