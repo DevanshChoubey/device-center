@@ -150,7 +150,7 @@ FIXTURES = {
         'T1 list 28 57 6D; ' + INIT + '; at 1000 a write of 1 kHz +6, confirmed by the read-back',
         headphones() + write(bands(0x58, UP), [0x56, 0x04], bands(0x57, UP))),
     'sony_v2_wf_xm6_init_derived.txt': (
-        'WF-1000XM6', 'Coast Buds', 'wf_xm5_init_derived.txt', 'T1 list 29 22 57 6D; ' + INIT, earbuds()),
+        'WF-1000XM6', 'WF-1000XM6', 'wf_xm5_init_derived.txt', 'T1 list 29 22 57 6D; ' + INIT, earbuds()),
     'sony_v2_xm4c_init_derived.txt': (
         'WH-1000XM4C', 'WH-1000XM4C', 'xm5_init_derived.txt',
         'T1 list 28 57 6A; Custom, bands 4 3 1 0 0 -1 0 2 3 1; Ambient, voice on, level 12, nc byte 02; '
