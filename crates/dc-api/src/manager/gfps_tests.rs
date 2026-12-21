@@ -146,3 +146,21 @@ fn nothing_soundcore_and_bose_win_over_fast_pair() {
         assert_eq!(Kind::of(&device(uuids, None, None)), Kind::Gfps(GFPS_UUID));
     }
 }
+
+// provenance: observed, a real WH-1000XM4C gives this name and modalias and offers protocol v2
+// (BudsLink issue 158, duckysilicon/BudsLink 61fb995); one source has its settings, so it is only
+// read (ours).
+#[test]
+fn xm4c_is_its_own_model_and_is_only_read() {
+    let xm4c = device(
+        vec![SONY_V2_UUID],
+        Some("WH-1000XM4C"),
+        Some("usb:v054Cp1020d0112"),
+    );
+    let kind = Kind::of(&xm4c);
+    assert!(matches!(kind, Kind::SonyV2 { .. }), "{kind:?}");
+    let s = kind.snapshot(dc_core::DeviceId::from_bytes([1; 16]), None, None);
+    assert_eq!(s.model, Some("WH-1000XM4C"));
+    assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
+    assert_eq!(s.listening_modes, []);
+}

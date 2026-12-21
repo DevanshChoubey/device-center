@@ -12,7 +12,10 @@
 //! other device is absent ([`DeviceSnapshot::pixel`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-pub use dc_protocol::pixel::messages::{AncState, EqBands, NoiseMode};
+use dc_protocol::pixel::messages::SettingId;
+pub use dc_protocol::pixel::messages::{
+    AncState, EqBands, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelSide, PixelSwitch,
+};
 use dc_protocol::pixel::models::PixelModel;
 
 use crate::DeviceSnapshot;
@@ -76,6 +79,30 @@ pub struct PixelReadings {
     pub eq_preset: Reading<PixelEqPreset>,
     /// The bands the buds last saved.
     pub last_saved_eq: Reading<EqBands>,
+    /// The noise modes pressing and holding a bud cycles through, one list for both buds.
+    pub hold_modes: Reading<WriteState<GestureLoop>>,
+    /// What pressing and holding each bud does.
+    pub hold_actions: Reading<WriteState<HoldActions>>,
+    /// The balance, -100 (only the left bud) to 100 (only the right one).
+    pub balance: Reading<WriteState<i8>>,
+    /// Pause when a bud is taken out of the ear.
+    pub in_ear_detection: Reading<WriteState<bool>>,
+    /// Touch controls.
+    pub touch_controls: Reading<WriteState<bool>>,
+    /// Connected to two devices at a time.
+    pub multipoint: Reading<WriteState<bool>>,
+    /// The same sound in both buds.
+    pub mono: Reading<WriteState<bool>>,
+    /// The notice about loud sound. This app never changes it.
+    pub volume_notifications: Reading<WriteState<bool>>,
+    /// Pause and let sound in when the wearer speaks.
+    pub conversation_detection: Reading<WriteState<bool>>,
+    /// The case's sounds, except the one below.
+    pub case_alerts: Reading<WriteState<bool>>,
+    /// The sound when a bud is put back in the case.
+    pub case_return_sound: Reading<WriteState<bool>>,
+    /// Head gestures.
+    pub head_gestures: Reading<WriteState<bool>>,
 }
 
 /// A Pixel Buds setting a front end can ask the device to change.
@@ -90,12 +117,24 @@ pub enum PixelSetting {
     /// Set the EQ to a preset: one of the six static ones, or `LastSaved`. `Custom` is refused;
     /// write bands instead.
     EqPreset(PixelEqPreset),
+    /// Turn a setting on or off. `VolumeNotifications` is refused.
+    Switch(PixelSwitch, bool),
+    /// Set what pressing and holding one bud does.
+    HoldAction(PixelSide, HoldAction),
+    /// Set the noise modes press and hold cycles through: at least two.
+    HoldModes(GestureLoop),
+    /// Set the balance, -100 (left) to 100 (right).
+    Balance(i8),
 }
 
 /// Why every Sony-only reading of a Pixel device is `Unsupported`.
 pub(crate) fn not_on_pixel(model: &PixelModel) -> String {
     format!("not available on {}", model.name)
 }
+
+/// Why the settings that differ between models are not read.
+const NOT_IDENTIFIED: &str =
+    "not read: this app could not tell which Pixel Buds model this is, and models differ here";
 
 fn fill<T>(error: &ReadError) -> Reading<T> {
     Reading::Error(error.clone())
@@ -111,6 +150,71 @@ impl PixelReadings {
             eq: fill(error),
             eq_preset: fill(error),
             last_saved_eq: fill(error),
+            hold_modes: fill(error),
+            hold_actions: fill(error),
+            balance: fill(error),
+            in_ear_detection: fill(error),
+            touch_controls: fill(error),
+            multipoint: fill(error),
+            mono: fill(error),
+            volume_notifications: fill(error),
+            conversation_detection: fill(error),
+            case_alerts: fill(error),
+            case_return_sound: fill(error),
+            head_gestures: fill(error),
+        }
+    }
+
+    /// The reading of a setting that is on or off.
+    #[must_use]
+    pub fn switch(&self, switch: PixelSwitch) -> &Reading<WriteState<bool>> {
+        match switch {
+            PixelSwitch::InEarDetection => &self.in_ear_detection,
+            PixelSwitch::TouchControls => &self.touch_controls,
+            PixelSwitch::Multipoint => &self.multipoint,
+            PixelSwitch::Mono => &self.mono,
+            PixelSwitch::VolumeNotifications => &self.volume_notifications,
+            PixelSwitch::ConversationDetection => &self.conversation_detection,
+            PixelSwitch::CaseAlerts => &self.case_alerts,
+            PixelSwitch::CaseReturnSound => &self.case_return_sound,
+            PixelSwitch::HeadGestures => &self.head_gestures,
+        }
+    }
+
+    pub(crate) fn switch_mut(&mut self, switch: PixelSwitch) -> &mut Reading<WriteState<bool>> {
+        match switch {
+            PixelSwitch::InEarDetection => &mut self.in_ear_detection,
+            PixelSwitch::TouchControls => &mut self.touch_controls,
+            PixelSwitch::Multipoint => &mut self.multipoint,
+            PixelSwitch::Mono => &mut self.mono,
+            PixelSwitch::VolumeNotifications => &mut self.volume_notifications,
+            PixelSwitch::ConversationDetection => &mut self.conversation_detection,
+            PixelSwitch::CaseAlerts => &mut self.case_alerts,
+            PixelSwitch::CaseReturnSound => &mut self.case_return_sound,
+            PixelSwitch::HeadGestures => &mut self.head_gestures,
+        }
+    }
+
+    /// The settings this app does not ask `model` for say so, unless the buds reported one.
+    pub(crate) fn mark_not_read(&mut self, model: &PixelModel) {
+        fn mark<T>(reading: &mut Reading<T>) {
+            if matches!(reading, Reading::Error(_)) {
+                *reading = Reading::Unsupported {
+                    reason: NOT_IDENTIFIED.to_owned(),
+                };
+            }
+        }
+        let read = |id| model.more_reads.contains(&id);
+        if !read(SettingId::HoldActions) {
+            mark(&mut self.hold_actions);
+        }
+        if !read(SettingId::Balance) {
+            mark(&mut self.balance);
+        }
+        for switch in PixelSwitch::ALL {
+            if !read(SettingId::Switch(switch)) {
+                mark(self.switch_mut(switch));
+            }
         }
     }
 
@@ -154,7 +258,9 @@ pub(crate) fn pixel_unreadable(s: &mut DeviceSnapshot, model: &PixelModel, error
         })
         .collect();
     s.firmware = fill(error);
-    s.pixel = Some(PixelReadings::all(error));
+    let mut pixel = PixelReadings::all(error);
+    pixel.mark_not_read(model);
+    s.pixel = Some(pixel);
 }
 
 /// A pass over every Pixel-specific reading.
@@ -178,6 +284,18 @@ pub(crate) fn visit_pixel(p: &mut PixelReadings, v: &mut impl Visit) {
         eq,
         eq_preset,
         last_saved_eq,
+        hold_modes,
+        hold_actions,
+        balance,
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
     } = p;
     v.write(noise_control);
     v.reading(noise_modes);
@@ -185,6 +303,22 @@ pub(crate) fn visit_pixel(p: &mut PixelReadings, v: &mut impl Visit) {
     v.write(eq);
     v.reading(eq_preset);
     v.reading(last_saved_eq);
+    v.write(hold_modes);
+    v.write(hold_actions);
+    v.write(balance);
+    for switch in [
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
+    ] {
+        v.write(switch);
+    }
 }
 
 /// The link dropped at `.0`: a pending write is not confirmed and every value is stale.

@@ -97,7 +97,7 @@
       "nothing-nc-failed": ["Mode not confirmed", { dev: "ntear", f: { nc: "transparency!nc" } }],
       "nothing-level-wait": ["Level waiting", { dev: "ntear", f: { level: "high>low" } }],
       "nothing-eq-wait": ["Preset waiting", { dev: "ntear", f: { eq: "balanced>treble" } }],
-      "nothing-eq-unknown": ["Preset with no settled number", { dev: "ntear", f: { "eq.unrec": "0x03" } }],
+      "nothing-eq-unknown": ["Preset with no settled number", { dev: "ntear", f: { "eq.unrec": "0x03 locked" } }],
       "nothing-eq-advanced": ["Advanced, set by the device", { dev: "ntear", f: { eq: "advanced" } }],
       "nothing-bass-off": ["Enhanced bass off", { dev: "ntear", f: { bass: "off" } }],
       "nothing-bass-wait": ["Bass level waiting", { dev: "ntear", f: { basslevel: "3>5" } }],

@@ -386,6 +386,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(edifier) = &s.edifier {
         return crate::render_edifier::lines(edifier);
     }
+    if let Some(vivo) = &s.vivo {
+        return crate::render_vivo::lines(s, vivo);
+    }
     if let Some(jbl) = &s.jbl {
         return crate::render_jbl::lines(jbl);
     }
@@ -497,6 +500,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         && s.sennheiser.is_none()
         && s.airpods.is_none()
         && s.edifier.is_none()
+        && s.vivo.is_none()
         && s.jbl.is_none()
     {
         let nc =
@@ -572,6 +576,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Sennheiser
             | Brand::Apple
             | Brand::Edifier
+            | Brand::Vivo
+            | Brand::Iqoo
             | Brand::Jbl,
         )
         | None => model.to_owned(),
@@ -612,6 +618,7 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.sennheiser.as_ref().map(drop))
         .or(s.airpods.as_ref().map(drop))
         .or(s.edifier.as_ref().map(drop))
+        .or(s.vivo.as_ref().map(drop))
         .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
@@ -676,6 +683,7 @@ mod tests {
             ldac: unread(),
             multipoint: unread(),
             hosts: unread(),
+            reported_off: dc_api::soundcore::ReportedOff::default(),
         }
     }
 

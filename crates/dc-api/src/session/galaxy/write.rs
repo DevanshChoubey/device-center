@@ -65,6 +65,7 @@ const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
+const FEATURE_VIVO: &str = "vivo and iQOO settings";
 const FEATURE_JBL: &str = "JBL settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
@@ -77,7 +78,7 @@ const NOT_IN_LAYOUT_WRITE: &str =
 /// Reason for a feature turned off in this version, other than the equalizer.
 const DISABLED: &str = "this change is turned off in this version while a safety fix is checked";
 /// Why a setting whose wire form is not ported cannot be written.
-const NOT_PORTED: &str = "this model's form of this setting is not ported yet";
+const NOT_PORTED: &str = "this model's form of this setting is not supported yet";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const NOISE_CONTROL: &str = "noise control";
@@ -504,6 +505,7 @@ impl Session {
             Setting::Sennheiser(_) => Err(FEATURE_SENNHEISER),
             Setting::Airpods(_) => Err(FEATURE_AIRPODS),
             Setting::Edifier(_) => Err(FEATURE_EDIFIER),
+            Setting::Vivo(_) => Err(FEATURE_VIVO),
             Setting::Jbl(_) => Err(FEATURE_JBL),
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)

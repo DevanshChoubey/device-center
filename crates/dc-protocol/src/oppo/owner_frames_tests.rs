@@ -11,14 +11,18 @@
 
 use super::bitmap::Capabilities;
 use super::frame::{Decoder, Frame, FrameError, decode_frame};
-use super::messages::{Message, decode};
-use super::models::{NoiseMode, OppoModel, model_by_product_id};
+use super::guard::{Refusal, set_eq_preset, write_off};
+use super::messages::{Message, Request, decode};
+use super::models::{AncLevel, NoiseMode, OppoModel, all_models, model_by_product_id};
 
 fn bytes(hex: &str) -> Vec<u8> {
     let hex: String = hex.split_whitespace().collect();
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+    assert!(hex.is_ascii() && hex.len().is_multiple_of(2), "{hex}");
+    hex.as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
 
@@ -81,6 +85,20 @@ fn the_nord_buds_3_pro_report_off_and_transparency_by_their_own_bit() {
     assert_eq!(m.mode_of_event(&[0x02]), None);
 }
 
+// The bit that sets a mode is its report in their table too (PN-OPPO-159), as the recording shows for
+// Off. `04` is a level there, not Transparency.
+#[test]
+fn the_buds_pro_report_off_by_its_own_bit() {
+    let m = model(0x06_0C14);
+    assert_eq!(m.mode_of_event(&[0x01]), Some(NoiseMode::Off));
+    assert_eq!(
+        m.mode_of_event(&[0x04]),
+        Some(NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::Low)
+        })
+    );
+}
+
 #[test]
 fn the_buds_pro_handshake_reply_counts_one_byte_too_few() {
     let raw = bytes("aa0d0000008101050000bf17682604");
@@ -106,4 +124,27 @@ fn another_reply_that_counts_one_byte_too_few_is_an_error() {
             payload: 5
         })
     );
+}
+
+// observed: two owners wrote presets 3, 4 and 5 and read them back (GazzasaurusRex `b85229d`,
+// `docs/devices/oneplus-nord-buds-3-pro.md`; S1M0N38/opnb3p `c034d1b`, `docs/wire.md`). The frame is
+// typed out from the layout `aa len ctrl 00 cmd seq paylen payload`.
+#[test]
+fn only_the_nord_buds_3_pro_take_presets_above_3() {
+    let refused = Err(Refusal::Payload(0x0406));
+    for m in all_models() {
+        for id in 0..=0x10 {
+            let sent = Request::SetModelEqPreset(m.product_id, id).encode(1);
+            if m.product_id == 0x06_4414 && (3..=5).contains(&id) {
+                assert_eq!(sent, Ok(vec![0xaa, 8, 0, 0, 6, 4, 1, 1, 0, id]));
+                assert_eq!(set_eq_preset(m, id).encode(1), sent);
+                assert_eq!(write_off(m, &set_eq_preset(m, id)), None);
+            } else {
+                assert_eq!(sent, refused, "{} {id}", m.name);
+                if id > 3 {
+                    assert_eq!(set_eq_preset(m, id).encode(1), refused, "{} {id}", m.name);
+                }
+            }
+        }
+    }
 }

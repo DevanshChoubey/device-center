@@ -37,9 +37,12 @@ const PERI_RET_PARAM: u8 = 0x37;
 const PERI_NTFY_PARAM: u8 = 0x39;
 /// The v1 paired-host list sub-type (`payload[1] === 0x01` in `handleMessageType2`).
 const DEVICE_LIST: u8 = 0x01;
-/// The v2 paired-host list sub-types (sonySocketV2.js `handleMessageType2` :1248-1257, c7d169b).
-const DEVICE_LIST_V2: [u8; 2] = [0x00, 0x02];
-/// Bytes between `conn` and the name length in a v2 host entry (`_parseDeviceList` :1042).
+/// The v2 paired-host list sub-types (sonySocketV2.js `handleMessageType2` :1248-1257, c7d169b):
+/// classic, and with the class of device.
+const DEVICE_LIST_V2_CLASSIC: u8 = 0x00;
+const DEVICE_LIST_V2: u8 = 0x02;
+/// Class-of-device bytes between `conn` and the name length in a sub-type `02` host entry. Sub-type
+/// `00` has none (mos9527 `ProtocolV2T2.hpp` L1639-1660, 6d6296a).
 const V2_SKIPPED: usize = 3;
 /// Length of an ASCII address.
 const ADDRESS_LEN: usize = 17;
@@ -94,7 +97,8 @@ pub struct Scrubber {
 enum HostLayout {
     /// Sony protocol v1: sub-type `01`, entries `addr17 conn nameLen name`.
     V1,
-    /// Sony protocol v2: sub-type `00`/`02`, entries `addr17 conn b b b nameLen name`.
+    /// Sony protocol v2: sub-type `00`, entries as in v1, or `02`, entries
+    /// `addr17 conn b b b nameLen name`.
     V2,
 }
 
@@ -112,7 +116,7 @@ impl Scrubber {
     }
 
     /// A scrubber for a Sony-framed stream of protocol v2: like [`Scrubber::new`], but it masks
-    /// host lists in the v2 layout (sub-type `00` or `02`, three bytes after `conn`).
+    /// host lists in the v2 layouts (sub-type `00`, or `02` with three bytes after `conn`).
     pub fn v2(rules: ScrubRules) -> Self {
         Self::with(rules, true, HostLayout::V2)
     }
@@ -262,8 +266,8 @@ impl Scrubber {
 
     /// The paired-host list (sonySocketV1.js `_parseDeviceList`): `kind, 01, count`, then per
     /// host 17 address bytes, a connected byte, a name length and the name, and one last byte. In
-    /// the v2 layout (sonySocketV2.js `_parseDeviceList` :1019-1064) the sub-type is `00` or `02`
-    /// and three bytes sit between the connected byte and the name length.
+    /// the v2 layout (sonySocketV2.js `_parseDeviceList` :1019-1064) the sub-type is `00`, or
+    /// `02` with three bytes between the connected byte and the name length.
     ///
     /// Upstream accepts the list only when the walk ends exactly one byte before the end of the
     /// payload. When it does not (the list is short, the count is wrong, the layout is not the
@@ -281,7 +285,8 @@ impl Scrubber {
         }
         let skipped = match self.layout {
             HostLayout::V1 if sub == DEVICE_LIST => 0,
-            HostLayout::V2 if DEVICE_LIST_V2.contains(&sub) => V2_SKIPPED,
+            HostLayout::V2 if sub == DEVICE_LIST_V2_CLASSIC => 0,
+            HostLayout::V2 if sub == DEVICE_LIST_V2 => V2_SKIPPED,
             HostLayout::V1 | HostLayout::V2 => return (0, 0),
         };
         let mut masked = 0u32;
@@ -602,6 +607,26 @@ mod tests {
         let got = decoded(&out.bytes);
         assert!(got.windows(11).any(|w| w == b"Desk Laptop"));
         assert!(!got.windows(17).any(|w| w == b"02:00:00:AA:00:01"));
+    }
+
+    // provenance: derived-upstream, mos9527 `ProtocolV2T2.hpp` L1651-1660 and L4808-4821 (6d6296a):
+    // a sub-type 00 entry has no class-of-device bytes; a fictional host.
+    #[test]
+    fn masks_v2_classic_host_list() {
+        let list = |address: &[u8], name: &[u8]| {
+            let mut p = vec![0x37, 0x00, 0x01];
+            p.extend_from_slice(address);
+            p.extend_from_slice(&[0x01, 0x0b]);
+            p.extend_from_slice(name);
+            p.push(0x01);
+            p
+        };
+        let out = Scrubber::v2(rules()).push(&frame(&list(b"02:00:00:AA:00:01", b"Desk Laptop")));
+        assert_eq!((out.masked, out.unmasked), (2, 0));
+        assert_eq!(
+            decoded(&out.bytes),
+            list(b"02:00:00:00:00:02", b"***********")
+        );
     }
 
     #[test]

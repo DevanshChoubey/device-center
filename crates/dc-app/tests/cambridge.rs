@@ -22,6 +22,10 @@ fn page(fixture: &str, opts: ReplayOptions) -> Rig {
 }
 
 /// The strip's line, and whether it is an error.
+#[expect(
+    clippy::panic,
+    reason = "test support: a strip without a line must stop the test"
+)]
 fn status(rig: &Rig) -> (String, bool) {
     use dc_app::view::labels::ModeStatus;
     match rig.drawn_mode_status() {

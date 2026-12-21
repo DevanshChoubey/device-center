@@ -16,16 +16,22 @@
 //! - A state of another length than the ported layout is `Unsupported` with the length.
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
-use dc_protocol::soundcore::eq::EqError;
+use dc_protocol::soundcore::eq::{EqError, Equalizer};
+use dc_protocol::soundcore::guard::carried_off;
 use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
     State, VolumeLimit,
 };
-use dc_protocol::soundcore::models::{Body, Feature, FirmwareRange, Flag, SoundcoreModel};
+use dc_protocol::soundcore::models::{
+    Body, Feature, FirmwareRange, Flag, SoundcoreModel, SoundcoreModelId,
+};
 
+use super::write::{EQUALIZER_ONE_EARBUD, HEARING_TEST, NO_CHANNEL};
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
-use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings, battery_gap, gap_of};
+use crate::soundcore::{
+    FlagReading, GestureReading, ReportedOff, SoundcoreReadings, battery_gap, gap_of,
+};
 
 /// A reading with this reason.
 fn invalid<T>(what: &'static str, raw: u8) -> Reading<T> {
@@ -235,6 +241,32 @@ pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, fres
     }
 }
 
+/// Why a write built on this state would be refused whatever its value is. The session refuses it for the
+/// same facts (`write.rs`: the guard's `carried_off`, `equalizer`); this says so before anyone asks.
+fn reported_off(model: &SoundcoreModel, state: &State) -> ReportedOff {
+    let both = matches!(state.earbud_link, Some((_, 1)));
+    let equalizer = match &state.equalizer {
+        Some(Equalizer::ShownWithHearing(..)) if !both => Some(EQUALIZER_ONE_EARBUD),
+        Some(Equalizer::ShownWithHearing(_, hearing)) => {
+            (!hearing.is_untested()).then_some(HEARING_TEST)
+        }
+        Some(Equalizer::Block(block)) => block.eq.iter().all(Option::is_none).then_some(NO_CHANNEL),
+        Some(Equalizer::Shown(_)) | None => None,
+    };
+    ReportedOff {
+        noise_control: state
+            .sound_modes
+            .as_ref()
+            .and_then(|modes| modes_off(model, modes)),
+        equalizer: equalizer.map(str::to_owned),
+    }
+}
+
+/// Why no part of the noise control block that was reported is changed, if none is.
+pub(super) fn modes_off(model: &SoundcoreModel, block: &SoundModes) -> Option<String> {
+    carried_off(model, &block.raw).map(str::to_owned)
+}
+
 /// Applies the one-byte settings of a state.
 fn apply_flags(
     readings: &mut SoundcoreReadings,
@@ -260,6 +292,39 @@ fn plain_switch(raw: u8, what: &'static str, freshness: Freshness) -> Reading<bo
             freshness,
         },
         Err(error) => Reading::Error(error),
+    }
+}
+
+/// Why the automatic power off is not shown: the state of this firmware ends before it.
+pub(super) const NO_AUTO_POWER_OFF: &str =
+    "the status of this firmware does not say what its automatic power off is set to";
+
+/// Why a low case level is not shown: it is a percentage on some firmware and a step of ten on other.
+pub(super) const CASE_SCALE_UNKNOWN: &str =
+    "it is not known how this firmware counts the case battery";
+
+/// The highest case level. The Space A40 counts to 10 up to firmware 04.19 and in percent from 05.33 on
+/// (`docs/soundcore-id-audit.md`); between them a level that fits both has no known scale.
+fn case_steps(model: &SoundcoreModel, state: &State, case: u8) -> Option<u8> {
+    const TENTHS: &[FirmwareRange] = &[((0, 0), (4, 19))];
+    const PERCENT: &[FirmwareRange] = &[((5, 33), (u8::MAX, u8::MAX))];
+    if model.id != SoundcoreModelId::SpaceA40 || case > 10 {
+        return Some(model.case_battery_max);
+    }
+    // both earbuds that are there must say the same
+    let (left, right) = state.earbuds();
+    let all = |ranges| {
+        let mut there = [(left, &state.firmware_left), (right, &state.firmware_right)]
+            .into_iter()
+            .filter(|(presence, _)| *presence == EarbudPresence::Present)
+            .peekable();
+        there.peek().is_some()
+            && there.all(|(_, v)| v.as_deref().is_ok_and(|text| in_ranges(text, ranges)))
+    };
+    if all(TENTHS) {
+        Some(10)
+    } else {
+        all(PERCENT).then_some(model.case_battery_max)
     }
 }
 
@@ -303,12 +368,10 @@ fn batteries(
         Some(case) if model.layout.case_battery_none == Some(case) => {
             Some(Reading::Error(ReadError::NotReported))
         }
-        Some(case) => Some(battery(
-            case,
-            scale(model.case_battery_max),
-            None,
-            freshness,
-        )),
+        Some(case) => Some(match case_steps(model, state, case) {
+            Some(max) => battery(case, scale(max), None, freshness),
+            None => gap_of(CASE_SCALE_UNKNOWN),
+        }),
         None => battery_gap(model, Part::Case).map(gap_of),
     };
     parts.extend(case.map(|reading| PartReading {
@@ -331,7 +394,7 @@ fn cycle_half(raw: u8, model: &SoundcoreModel, state: &State) -> Result<u8, Read
 
 /// Applies a decoded state. A value the model's layout does not have keeps the reading the
 /// model's table gave it (`Unsupported`).
-pub(super) fn apply_state(
+pub(crate) fn apply_state(
     s: &mut DeviceSnapshot,
     model: &SoundcoreModel,
     state: &State,
@@ -347,6 +410,7 @@ pub(super) fn apply_state(
     let Some(readings) = s.soundcore.as_mut() else {
         return;
     };
+    readings.reported_off = reported_off(model, state);
     if let Some(block) = &state.equalizer {
         match block.state() {
             Ok(eq) => observe(&mut readings.equalizer, eq, freshness),
@@ -382,6 +446,8 @@ pub(super) fn apply_state(
     }
     if let Some(auto_power_off) = state.auto_power_off {
         observe(&mut readings.auto_power_off, auto_power_off, freshness);
+    } else if model.layout.auto_power_off.is_some() {
+        readings.auto_power_off = gap_of(NO_AUTO_POWER_OFF);
     }
     if let Some((enabled, db, refresh)) = state.volume_limit {
         readings.volume_limit = match switch(enabled, "volume limit") {
@@ -505,9 +571,13 @@ pub(super) fn apply_layout_not_ported(s: &mut DeviceSnapshot, model: &SoundcoreM
         .collect::<Vec<_>>()
         .join(" or ");
     let reason = if len == layout.body_len || layout.other_lens.contains(&len) {
-        format!("this firmware's status layout is not ported (arranged differently, {len} bytes)")
+        format!(
+            "this firmware's status layout is not supported yet (arranged differently, {len} bytes)"
+        )
     } else {
-        format!("this firmware's status layout is not ported ({len} bytes, expected {expected})")
+        format!(
+            "this firmware's status layout is not supported yet ({len} bytes, expected {expected})"
+        )
     };
     visit_state(s, model, &mut Gap(reason));
 }
@@ -661,6 +731,7 @@ fn visit_soundcore(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
         ldac,
         multipoint,
         hosts,
+        reported_off: _,
     } = r;
     v.reading(ambient);
     v.reading(nc_mode);

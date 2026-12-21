@@ -1,6 +1,7 @@
 //! Picking the device a command names, and knowing when a device's readings have settled.
 
 use dc_api::DeviceSnapshot;
+use dc_api::pixel::PixelSwitch;
 use dc_api::sennheiser::Switch;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
@@ -111,6 +112,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                     .edifier
                     .as_ref()
                     .is_some_and(|e| waiting(&e.noise_control))
+                && vivo_settled(s)
                 && jbl_settled(s)
         }
     }
@@ -176,7 +178,11 @@ fn pixel_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&p.volume_eq)
         || waiting(&p.eq)
         || waiting(&p.eq_preset)
-        || waiting(&p.last_saved_eq))
+        || waiting(&p.last_saved_eq)
+        || waiting(&p.hold_modes)
+        || waiting(&p.hold_actions)
+        || waiting(&p.balance)
+        || PixelSwitch::ALL.iter().any(|s| waiting(p.switch(*s))))
 }
 
 /// Whether every Bose reading has this link's answer (a device without them has none to wait
@@ -202,15 +208,6 @@ fn bose_settled(s: &DeviceSnapshot) -> bool {
 
 /// Whether a write to a Bose setting waits for the device.
 fn bose_pending(s: &DeviceSnapshot) -> bool {
-    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
-        matches!(
-            r,
-            Reading::Value {
-                value: WriteState::Pending { .. },
-                ..
-            }
-        )
-    }
     s.bose.as_ref().is_some_and(|b| {
         pending(&b.anr)
             || pending(&b.noise_cancelling)
@@ -241,7 +238,10 @@ fn nothing_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&n.low_latency)
         || waiting(&n.in_ear_detection)
         || waiting(&n.spatial_audio)
-        || waiting(&n.multipoint))
+        || waiting(&n.multipoint)
+        || waiting(&n.custom_eq)
+        || waiting(&n.gestures)
+        || waiting(&n.paired_devices))
 }
 
 /// Whether every Soundcore reading has this link's answer (a device without them has none to
@@ -271,15 +271,6 @@ fn soundcore_settled(s: &DeviceSnapshot) -> bool {
 
 /// Whether a write to a Soundcore setting waits for the device.
 fn soundcore_pending(s: &DeviceSnapshot) -> bool {
-    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
-        matches!(
-            r,
-            Reading::Value {
-                value: WriteState::Pending { .. },
-                ..
-            }
-        )
-    }
     s.soundcore.as_ref().is_some_and(|r| {
         pending(&r.ambient)
             || pending(&r.nc_mode)
@@ -333,6 +324,20 @@ fn airpods_settled(s: &DeviceSnapshot) -> bool {
     !(waiting(&a.noise_control) || waiting(&a.conversational_awareness))
 }
 
+/// Whether connected vivo earbuds have answered everything their model reads on this link.
+fn vivo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(v) = &s.vivo else {
+        return true;
+    };
+    !(waiting(&v.noise_control)
+        || waiting(&v.noise_level)
+        || waiting(&v.transparency)
+        || waiting(&v.equalizer)
+        || waiting(&v.game_mode)
+        || waiting(&v.wear_detection)
+        || waiting(&v.places))
+}
+
 fn oppo_settled(s: &DeviceSnapshot) -> bool {
     let Some(o) = &s.oppo else {
         return true;
@@ -357,15 +362,6 @@ fn oppo_settled(s: &DeviceSnapshot) -> bool {
 
 /// Whether a write to an OPPO-family setting waits for the device.
 fn oppo_pending(s: &DeviceSnapshot) -> bool {
-    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
-        matches!(
-            r,
-            Reading::Value {
-                value: WriteState::Pending { .. },
-                ..
-            }
-        )
-    }
     s.oppo.as_ref().is_some_and(|o| {
         pending(&o.noise_control)
             || pending(&o.eq_preset)
@@ -384,18 +380,20 @@ fn oppo_pending(s: &DeviceSnapshot) -> bool {
     })
 }
 
+/// Whether a change of this setting waits for the device to confirm it.
+fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
+    matches!(
+        r,
+        Reading::Value {
+            value: WriteState::Pending { .. },
+            ..
+        }
+    )
+}
+
 /// Whether a write to any setting of the device waits for the device to confirm it.
 pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
-    fn pending<T>(r: &Reading<WriteState<T>>) -> bool {
-        matches!(
-            r,
-            Reading::Value {
-                value: WriteState::Pending { .. },
-                ..
-            }
-        )
-    }
-    let sony = pending(&s.listening)
+    pending(&s.listening)
         || pending(&s.equalizer)
         || pending(&s.speak_to_chat)
         || pending(&s.speak_to_chat_config)
@@ -409,35 +407,81 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || bose_pending(s)
         || oppo_pending(s)
         || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
-        || s.sennheiser.as_ref().is_some_and(|h| {
-            pending(&h.noise_cancelling)
-                || pending(&h.adaptive)
-                || Switch::ALL.iter().any(|s| pending(h.switch(*s)))
-                || pending(&h.transparency_level)
-                || pending(&h.auto_power_off)
-                || pending(&h.equalizer)
-        })
+        || sennheiser_pending(s)
         || s.airpods
             .as_ref()
             .is_some_and(|a| pending(&a.noise_control))
         || s.edifier
             .as_ref()
             .is_some_and(|e| pending(&e.noise_control))
-        || s.jbl.as_ref().is_some_and(|j| {
-            pending(&j.noise_control)
-                || pending(&j.noise_cancelling_level)
-                || pending(&j.equalizer)
-                || pending(&j.spatial_sound)
-                || pending(&j.low_volume_equalizer)
-        })
-        || s.xiaomi.as_ref().is_some_and(|x| {
-            pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
-        })
-        || s.pixel
-            .as_ref()
-            .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))
-        || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
-    sony || s.galaxy.as_ref().is_some_and(|g| {
+        || jbl_pending(s)
+        || vivo_pending(s)
+        || xiaomi_pending(s)
+        || pixel_pending(s)
+        || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control))
+        || galaxy_pending(s)
+        || nothing_pending(s)
+}
+
+/// Whether a write to a Sennheiser setting waits for the device.
+fn sennheiser_pending(s: &DeviceSnapshot) -> bool {
+    s.sennheiser.as_ref().is_some_and(|h| {
+        pending(&h.noise_cancelling)
+            || pending(&h.adaptive)
+            || pending(&h.anti_wind)
+            || Switch::ALL.iter().any(|s| pending(h.switch(*s)))
+            || pending(&h.transparency_level)
+            || pending(&h.auto_power_off)
+            || pending(&h.equalizer)
+    })
+}
+
+/// Whether a write to a JBL setting waits for the device.
+fn jbl_pending(s: &DeviceSnapshot) -> bool {
+    s.jbl.as_ref().is_some_and(|j| {
+        pending(&j.noise_control)
+            || pending(&j.noise_cancelling_level)
+            || pending(&j.equalizer)
+            || pending(&j.spatial_sound)
+            || pending(&j.low_volume_equalizer)
+    })
+}
+
+/// Whether a write to a vivo setting waits for the device.
+fn vivo_pending(s: &DeviceSnapshot) -> bool {
+    s.vivo.as_ref().is_some_and(|v| {
+        pending(&v.noise_control)
+            || pending(&v.noise_level)
+            || pending(&v.transparency)
+            || pending(&v.equalizer)
+            || pending(&v.game_mode)
+            || pending(&v.wear_detection)
+    })
+}
+
+/// Whether a write to a Xiaomi or Redmi setting waits for the device.
+fn xiaomi_pending(s: &DeviceSnapshot) -> bool {
+    s.xiaomi
+        .as_ref()
+        .is_some_and(|x| pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures))
+}
+
+/// Whether a write to a Pixel Buds setting waits for the device.
+fn pixel_pending(s: &DeviceSnapshot) -> bool {
+    s.pixel.as_ref().is_some_and(|p| {
+        pending(&p.noise_control)
+            || pending(&p.volume_eq)
+            || pending(&p.eq)
+            || pending(&p.hold_modes)
+            || pending(&p.hold_actions)
+            || pending(&p.balance)
+            || PixelSwitch::ALL.iter().any(|s| pending(p.switch(*s)))
+    })
+}
+
+/// Whether a write to a Galaxy Buds setting waits for the device.
+fn galaxy_pending(s: &DeviceSnapshot) -> bool {
+    s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)
             || pending(&g.ambient_level)
             || pending(&g.anc_level)
@@ -453,7 +497,12 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             || pending(&g.outside_double_tap)
             || pending(&g.ambient_custom)
             || pending(&g.low_latency)
-    }) || s.nothing.as_ref().is_some_and(|n| {
+    })
+}
+
+/// Whether a write to a Nothing or CMF setting waits for the device.
+fn nothing_pending(s: &DeviceSnapshot) -> bool {
+    s.nothing.as_ref().is_some_and(|n| {
         pending(&n.noise_control)
             || pending(&n.personalized_anc)
             || pending(&n.eq_preset)
@@ -462,6 +511,8 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
             || pending(&n.in_ear_detection)
             || pending(&n.spatial_audio)
             || pending(&n.multipoint)
+            || pending(&n.custom_eq)
+            || pending(&n.gestures)
     })
 }
 
@@ -539,11 +590,6 @@ mod tests {
 
     /// An OPPO-family snapshot with every reading read, the gestures included.
     fn oppo_all_read() -> DeviceSnapshot {
-        fn no<T>() -> Reading<T> {
-            Reading::Unsupported {
-                reason: "x".to_owned(),
-            }
-        }
         let mut s = all_read(connected(device(1, "Studio Cans")));
         s.oppo = Some(dc_api::oppo::OppoReadings {
             noise_control: no(),
@@ -567,6 +613,104 @@ mod tests {
             product_id: None,
         });
         s
+    }
+
+    fn no<T>() -> Reading<T> {
+        Reading::Unsupported {
+            reason: "x".to_owned(),
+        }
+    }
+
+    fn waits_for<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+        read(WriteState::Pending {
+            requested,
+            last_confirmed,
+            since: Timestamp::from_millis(1),
+        })
+    }
+
+    // our rule A5: a change is not over until the device confirms it, whichever setting it is, and a
+    // status is complete only once every reading of the model has its answer.
+    #[test]
+    fn a_nothing_device_waits_for_its_curve_and_its_gestures() {
+        use dc_api::nothing::{NothingChoices, NothingCurve, NothingReadings};
+        let mut s = all_read(connected(device(1, "Studio Cans")));
+        s.nothing = Some(NothingReadings {
+            model_id: no(),
+            noise_control: no(),
+            personalized_anc: no(),
+            eq_preset: no(),
+            enhanced_bass: no(),
+            low_latency: no(),
+            in_ear_detection: no(),
+            spatial_audio: no(),
+            multipoint: no(),
+            custom_eq: no(),
+            gestures: no(),
+            paired_devices: no(),
+            choices: NothingChoices::default(),
+            turned_off: Vec::new(),
+            read_only: Vec::new(),
+        });
+        assert!(nothing_settled(&s) && !write_pending(&s));
+        let with = |change: fn(&mut NothingReadings)| {
+            let mut s = s.clone();
+            change(s.nothing.as_mut().unwrap());
+            s
+        };
+        let curve = |bass| NothingCurve {
+            bass,
+            mid: 0,
+            treble: 0,
+        };
+        let mut writing = s.clone();
+        writing.nothing.as_mut().unwrap().custom_eq = waits_for(curve(3), curve(0));
+        assert!(write_pending(&writing), "custom equalizer");
+        assert!(
+            write_pending(&with(|n| n.gestures = waits_for(Vec::new(), Vec::new()))),
+            "gestures"
+        );
+        let unread = || Reading::Error(ReadError::NotReadYet);
+        let mut unanswered = s.clone();
+        unanswered.nothing.as_mut().unwrap().custom_eq = unread();
+        assert!(!nothing_settled(&unanswered), "custom equalizer");
+        assert!(
+            !nothing_settled(&with(|n| n.gestures = Reading::Error(ReadError::NotReadYet))),
+            "gestures"
+        );
+        assert!(
+            !nothing_settled(&with(
+                |n| n.paired_devices = Reading::Error(ReadError::NotReadYet)
+            )),
+            "paired devices"
+        );
+    }
+
+    #[test]
+    fn a_sennheiser_anti_wind_change_is_waited_for() {
+        use dc_api::sennheiser::{AntiWind, SennheiserReadings};
+        let mut s = all_read(connected(device(1, "Studio Cans")));
+        let mut readings = SennheiserReadings {
+            noise_cancelling: no(),
+            adaptive: no(),
+            anti_wind: no(),
+            transparency: no(),
+            pause_in_transparency: no(),
+            transparency_level: no(),
+            on_head_detection: no(),
+            smart_pause: no(),
+            auto_answer: no(),
+            comfort_call: no(),
+            bass_boost: no(),
+            auto_power_off: no(),
+            equalizer: no(),
+            paired_devices: no(),
+        };
+        s.sennheiser = Some(readings.clone());
+        assert!(!write_pending(&s));
+        readings.anti_wind = waits_for(AntiWind::Max, AntiWind::Off);
+        s.sennheiser = Some(readings);
+        assert!(write_pending(&s));
     }
 
     // The gesture table is the init's last read: status waits for it, and a gesture write counts

@@ -18,7 +18,7 @@ use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
 
 use crate::view::connection::devices::{CONNECTED, HOST_NOT_CONNECTED, UNNAMED};
-use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, signed, unrecognised};
+use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, sentence, signed, unrecognised};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -120,7 +120,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     gestures(&mut k, n);
     paired(&mut k, n, headphones);
     if let Some(reason) = no_settings(n) {
-        k.values_only(sentence(reason));
+        k.values_only(reason);
     }
     Some(k.finish())
 }
@@ -169,7 +169,7 @@ fn missing<T: Clone>(
 ) -> bool {
     if let Some(reason) = n.off_reason(feature) {
         let off = Reading::<WriteState<T>>::Unsupported {
-            reason: sentence(reason),
+            reason: reason.to_owned(),
         };
         k.value(title, &off, |_| String::new());
         return true;
@@ -180,13 +180,6 @@ fn missing<T: Clone>(
 /// Why `feature` is only read on this model, as a line of the page.
 fn read_only(n: &NothingReadings, feature: NothingFeature) -> Option<String> {
     n.change_refusal(feature).map(sentence)
-}
-
-/// A reason of dc-api, which sits inside a sentence there, as a sentence.
-fn sentence(reason: &str) -> String {
-    let mut chars = reason.chars();
-    let first = chars.next().map(|c| c.to_uppercase().to_string());
-    format!("{}{}.", first.unwrap_or_default(), chars.as_str())
 }
 
 /// A switch row.
@@ -434,8 +427,8 @@ const BANDS: [Band; 3] = [
 ];
 
 /// "+3 dB".
-fn gain_words(gain: &i32) -> String {
-    format!("{} dB", signed(gain))
+fn gain_words(gain: i32) -> String {
+    format!("{} dB", signed(&gain))
 }
 
 /// The custom curve: a slider per band. Each sends the whole curve with its own band changed.
@@ -451,7 +444,7 @@ fn curve(k: &mut Kit<'_>, n: &NothingReadings) {
         k.value(CURVE, field, |c| {
             BANDS
                 .iter()
-                .map(|b| format!("{} {}", b.title, gain_words(&i32::from((b.of)(*c)))))
+                .map(|b| format!("{} {}", b.title, gain_words(i32::from((b.of)(*c)))))
                 .collect::<Vec<_>>()
                 .join(", ")
         })
@@ -464,7 +457,7 @@ fn curve(k: &mut Kit<'_>, n: &NothingReadings) {
             band.title,
             field.clone().map(band.of),
             Range::new(max.saturating_neg(), max),
-            gain_words,
+            |gain| gain_words(*gain),
             |gain| {
                 // The slider's range is dc-api's, so the gain fits.
                 let gain = i8::try_from(gain).unwrap_or((band.of)(shown));

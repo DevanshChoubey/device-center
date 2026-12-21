@@ -1,7 +1,10 @@
 //! What `dcx` prints for Pixel Buds readings: every value with its freshness, or a dash and the
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
-use dc_api::pixel::{AncState, EqBands, NoiseMode, PixelReadings, PixelSetting};
+use dc_api::pixel::{
+    AncState, EqBands, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelReadings,
+    PixelSetting, PixelSwitch,
+};
 use dc_core::{Freshness, Reading, WriteState};
 
 use crate::render::{reading, switch, write_state};
@@ -9,7 +12,7 @@ use crate::render::{reading, switch, write_state};
 /// The Pixel lines of a status block, as (label, text).
 pub(crate) fn lines(p: &PixelReadings) -> Vec<(String, String)> {
     let name = preset_name(p);
-    vec![
+    let mut lines = vec![
         (
             "Noise control".to_owned(),
             reading(&p.noise_control, |w| write_state(w, anc)),
@@ -30,7 +33,86 @@ pub(crate) fn lines(p: &PixelReadings) -> Vec<(String, String)> {
             "Last saved equalizer".to_owned(),
             reading(&p.last_saved_eq, |b| bands(*b)),
         ),
-    ]
+        (
+            "Press-and-hold modes".to_owned(),
+            reading(&p.hold_modes, |w| write_state(w, |v| hold_modes(*v))),
+        ),
+    ];
+    // On a model that is not identified none of the rest is read, all for one reason.
+    if let (Reading::Unsupported { reason: a }, Reading::Unsupported { reason: b }) =
+        (&p.hold_actions, &p.balance)
+        && a == b
+        && PixelSwitch::ALL
+            .iter()
+            .all(|s| matches!(p.switch(*s), Reading::Unsupported { reason } if reason == a))
+    {
+        let rest = reading(&p.hold_actions, |w| write_state(w, hold_actions));
+        lines.push(("Other settings".to_owned(), rest));
+        return lines;
+    }
+    lines.push((
+        "Press and hold".to_owned(),
+        reading(&p.hold_actions, |w| write_state(w, hold_actions)),
+    ));
+    lines.push((
+        "Balance".to_owned(),
+        reading(&p.balance, |w| write_state(w, |b| balance(*b))),
+    ));
+    lines.extend(PixelSwitch::ALL.map(|s| {
+        (
+            label(s).to_owned(),
+            reading(p.switch(s), |w| write_state(w, |on| switch(*on))),
+        )
+    }));
+    lines
+}
+
+fn label(s: PixelSwitch) -> &'static str {
+    match s {
+        PixelSwitch::InEarDetection => "In-ear detection",
+        PixelSwitch::TouchControls => "Touch controls",
+        PixelSwitch::Multipoint => "Multipoint",
+        PixelSwitch::Mono => "Mono audio",
+        PixelSwitch::VolumeNotifications => "Volume notifications",
+        PixelSwitch::ConversationDetection => "Conversation detection",
+        PixelSwitch::CaseAlerts => "Case alerts",
+        PixelSwitch::CaseReturnSound => "Case return sound",
+        PixelSwitch::HeadGestures => "Head gestures",
+    }
+}
+
+fn hold_modes(modes: GestureLoop) -> String {
+    let all = [
+        (modes.off, NoiseMode::Off),
+        (modes.aware, NoiseMode::Transparency),
+        (modes.active, NoiseMode::NoiseCancelling),
+        (modes.adaptive, NoiseMode::Adaptive),
+    ];
+    let on: Vec<NoiseMode> = all.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
+    modes_list(&on)
+}
+
+fn hold_action(action: HoldAction) -> String {
+    match action {
+        HoldAction::NoiseControl => "noise control".to_owned(),
+        HoldAction::VoiceAssistant => "voice assistant".to_owned(),
+        HoldAction::Unknown(raw) => format!("unrecognised value 0x{raw:02x}"),
+    }
+}
+
+fn hold_actions(both: &HoldActions) -> String {
+    let (left, right) = (hold_action(both.left), hold_action(both.right));
+    format!("left {left}, right {right}")
+}
+
+/// "Middle", "30 to the left" or "30 to the right".
+fn balance(value: i8) -> String {
+    let size = value.unsigned_abs();
+    match value.signum() {
+        0 => "Middle".to_owned(),
+        -1 => format!("{size} to the left"),
+        _ => format!("{size} to the right"),
+    }
 }
 
 /// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its
@@ -47,6 +129,10 @@ pub(crate) fn confirmed_value(
             let name = preset_name(p);
             confirmed(&p.eq, |b| named(*b, name.as_deref()))
         }
+        PixelSetting::Switch(s, _) => confirmed(p.switch(s), |on| switch(*on)),
+        PixelSetting::HoldAction(..) => confirmed(&p.hold_actions, hold_actions),
+        PixelSetting::HoldModes(_) => confirmed(&p.hold_modes, |v| hold_modes(*v)),
+        PixelSetting::Balance(_) => confirmed(&p.balance, |b| balance(*b)),
     }
 }
 
@@ -149,6 +235,12 @@ mod tests {
         assert_eq!(shown.as_deref().ok(), Some("+0.1 0 +0.3 +0.2 +0.2 dB"));
         let whole = EqBands::new([5, 3, 0, 0, -2]).map(bands);
         assert_eq!(whole.as_deref(), Some("+5 +3 0 0 -2 dB"));
+    }
+
+    #[test]
+    fn balance_names_its_side() {
+        let shown = [-100, 0, 4].map(balance);
+        assert_eq!(shown, ["100 to the left", "Middle", "4 to the right"]);
     }
 
     #[test]

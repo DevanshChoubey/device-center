@@ -60,7 +60,10 @@ fn a_v2_device_page_shows_its_settings() {
     let Reading::Unsupported { reason } = &rig.device().voice_notifications else {
         panic!("voice notifications have a value");
     };
-    assert_eq!(rig.subs_of("Voice notifications"), [reason.clone()]);
+    assert_eq!(
+        rig.subs_of("Voice notifications"),
+        [dc_app::view::kit::sentence(reason)]
+    );
 }
 
 // More: Touch Controls (the WH-1000XM5 has the noise control cycle, G124), Connection and About.

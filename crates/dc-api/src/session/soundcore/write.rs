@@ -58,19 +58,22 @@ const FEATURE_OTHER: &str = "settings of another brand";
 
 /// Why a setting of a state this app cannot read is not changed. Its reading says the length too.
 const LAYOUT_NOT_PORTED: &str =
-    "this firmware's status layout is not ported, so a change could not be confirmed";
+    "this firmware's status layout is not supported yet, so a change could not be confirmed";
 
 /// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
 /// the action for both, so it would not show up.
 const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a touch control";
 
 /// The same for the equalizer of the Space A40: the recording has both earbuds connected, and `OpenSCQ30` offers no change without them.
-const EQUALIZER_ONE_EARBUD: &str =
+pub(super) const EQUALIZER_ONE_EARBUD: &str =
     "take both earbuds out of the case to change the equalizer of this model";
 
 /// Why the equalizer of the Space A40 is not changed when its `HearID` bytes are not the recorded ones.
-const HEARING_TEST: &str = "these earbuds report HearID data that no recording shows how to send back, so this app does not \
+pub(super) const HEARING_TEST: &str = "these earbuds report HearID data that no recording shows how to send back, so this app does not \
                             change their equalizer: that could damage a hearing profile";
+
+/// Why the equalizer is not changed when its block has no channel to carry the change on.
+pub(super) const NO_CHANNEL: &str = "these earbuds report no equalizer channel to carry the change";
 
 /// Why a touch control is not turned on or off on a model with a byte for that: the command for the byte is
 /// one this app never sends.
@@ -431,9 +434,9 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
             ApiError::InvalidValue { what }
         }
-        MessageError::Equalizer(EqError::NoChannel) => ApiError::NotSupported {
-            reason: "these earbuds report no equalizer channel to carry the change",
-        },
+        MessageError::Equalizer(EqError::NoChannel) => {
+            ApiError::NotSupported { reason: NO_CHANNEL }
+        }
         MessageError::Equalizer(EqError::OutOfRange) => ApiError::InvalidValue {
             what: "equalizer band",
         },
@@ -668,6 +671,7 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Vivo(_)
             | Setting::Jbl(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)

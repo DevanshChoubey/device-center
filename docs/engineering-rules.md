@@ -232,6 +232,7 @@ what we may send is data, checked in production.
    Cambridge Audio: `cambridge/guard.rs`. Xiaomi and Redmi: `xiaomi/guard.rs`. Sennheiser:
    `sennheiser/guard.rs`. AirPods and Beats: `airpods/guard.rs`.
    Edifier: `edifier/guard.rs`.
+   vivo and iQOO: `vivo/guard.rs`.
    JBL: `jbl/guard.rs`.
    Each new brand adds its own before its first write.
 2. Every id we send needs a second source besides BudsLink, or an observed capture from a real

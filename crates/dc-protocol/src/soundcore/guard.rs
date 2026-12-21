@@ -374,7 +374,8 @@ const NOT_CARRIED: &str = "this device reports a noise control value that the so
                            its noise control";
 
 /// Why the block that `model` reported is not sent back, if it is not ([`ModeFields::carried`]).
-fn carried_off(model: &SoundcoreModel, reported: &[u8]) -> Option<&'static str> {
+#[must_use]
+pub fn carried_off(model: &SoundcoreModel, reported: &[u8]) -> Option<&'static str> {
     let known = |c: &Carried| {
         reported
             .get(c.at)

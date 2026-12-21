@@ -118,10 +118,10 @@ def base_lines(ntfy=True, level=72, charging=0):
     assert p[second_conn] == 0x00 and p[second_conn + 1] == 0x0a, p.hex()
     p[second_conn] = 0x01
     ls[i]['payload'] = bytes(p)
-    # DSEE on (mock :450): the DSEE reply e7 01 00 <value>; the checked-in fixture answers off (00).
-    i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\xe7\x01')
-    assert ls[i]['payload'] == bytes([0xe7, 0x01, 0x00, 0x00])
-    ls[i]['payload'] = bytes([0xe7, 0x01, 0x00, 0x01])
+    # DSEE on (mock :450): the DSEE reply e7 02 00 <value>; the checked-in fixture answers off (00).
+    i = find(ls, lambda l: l['dir'] == 'in' and l['payload'][:2] == b'\xe7\x02')
+    assert ls[i]['payload'] == bytes([0xe7, 0x02, 0x00, 0x00])
+    ls[i]['payload'] = bytes([0xe7, 0x02, 0x00, 0x01])
     last = ls[-1]['t']
     assert last == 260
     if ntfy:
@@ -144,13 +144,15 @@ GET_NC = [0x66, 0x02]
 # setAudioUpsampling, setEqualizer and setAutomaticPowerOff (+ _getAudioUpsampling, _getEqualizer,
 # _getAutomaticPowerOff), c7d169b, computed by hand from those algorithms (the same bytes the
 # hand-derived vectors of crates/dc-protocol/src/sony/v1.rs pin): SET DSEE off e8 02 00 00, GET e6 02;
-# SET EQ 58 01 <preset a1 = Custom1> 06 <six bands + 10>, GET 56 01, reply 57 01 a1 06 <bands + 10>;
+# SET EQ bands 58 01 ff 06 <six bands + 10>, GET 56 01, reply 57 01 a0 06 <bands + 10>: not upstream's
+# frame (it names the preset, which a real WH-1000XM4 drops) but the exchange mos9527 d9f7a61 records
+# with that headset: no preset named, and the headset then reports Manual (a0);
 # SET auto power off disabled f8 04 01 11 00, GET f6 04, reply f7 04 01 11 00.
 SET_DSEE_OFF = [0xE8, 0x02, 0x00, 0x00]
 GET_DSEE = [0xE6, 0x02]
 GET_EQ = [0x56, 0x01]
-def eq_set(bands): return [0x58, 0x01, 0xA1, 0x06] + [b + 10 for b in bands]
-def eq_reply(bands, preset=0xA1): return [0x57, 0x01, preset, 0x06] + [b + 10 for b in bands]
+def eq_set(bands): return [0x58, 0x01, 0xFF, 0x06] + [b + 10 for b in bands]
+def eq_reply(bands, preset=0xA0): return [0x57, 0x01, preset, 0x06] + [b + 10 for b in bands]
 # a preset SET (setEqualizerPreset): 58 01 <preset> 00; Bright is 0x10. The read-back reply reuses the base's Custom bands as a test choice, not as device behaviour: a real XM4 may report Bright's own curve
 SET_EQ_BRIGHT = [0x58, 0x01, 0x10, 0x00]
 # the mock's bands [Clear Bass, 400, 1k, 2.5k, 6.3k, 16k] = [2, 2, 3, 0, -1, 1] with one changed to 10
@@ -216,9 +218,9 @@ fixtures['voice_pending'] = (base_lines() + write(1000, SET_AMBIENT_VOICE, REPLY
 fixtures['write_dsee_never'] = (base_lines() + write(1000, SET_DSEE_OFF, None, None, GET_DSEE),
     "write_dsee_never: the app turns DSEE off at t = 1000 ms; the device acknowledges the write and the read-back request but never reports the new value")
 fixtures['write_eq_400hz'] = (base_lines() + write(1000, eq_set(BANDS_400HZ_10), eq_reply(BANDS_400HZ_10), 450, GET_EQ),
-    "write_eq_400hz: the 400 Hz band (index 1) is set to 10 at t = 1000 ms, the other five bands as the base has them, under the current preset Custom1; the device confirms in the read-back 450 ms later")
+    "write_eq_400hz: the 400 Hz band (index 1) is set to 10 at t = 1000 ms, the other five bands as the base has them, with no preset named; the device confirms, as Manual (a0), in the read-back 450 ms later")
 fixtures['write_eq_bass'] = (base_lines() + write(1000, eq_set(BANDS_BASS_10), eq_reply(BANDS_BASS_10), 450, GET_EQ),
-    "write_eq_bass: Clear Bass (index 0) is set to 10 at t = 1000 ms, the other five bands as the base has them, under the current preset Custom1; the device confirms in the read-back 450 ms later")
+    "write_eq_bass: Clear Bass (index 0) is set to 10 at t = 1000 ms, the other five bands as the base has them, with no preset named; the device confirms, as Manual (a0), in the read-back 450 ms later")
 fixtures['write_eq_preset'] = (base_lines() + write(1000, SET_EQ_BRIGHT, eq_reply([2, 2, 3, 0, -1, 1], 0x10), 450, GET_EQ),
     "write_eq_preset: the preset Bright (10) is chosen at t = 1000 ms; the device confirms in the read-back 450 ms later (the reply shape, preset then six bands, follows _parseEqualizer; its bands are the base's, a test choice)")
 fixtures['write_auto_off'] = (base_lines() + write(1000, SET_APO_OFF, REPLY_APO_OFF, 450, GET_APO)

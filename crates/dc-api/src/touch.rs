@@ -103,7 +103,7 @@ mod tests {
             "the device reported no supported functions"
         ));
         assert!(!not_reported_by_device(
-            "the device lists only the limited touch sensor setting, which is not ported"
+            "the device lists only the limited touch sensor setting, which is not supported yet"
         ));
         assert!(!not_reported_by_device(
             "touch controls are read and set on protocol v2 only"

@@ -677,11 +677,11 @@ async fn a_state_that_cannot_be_read_is_the_reason_for_a_refusal() {
         let (shown, refused) = prompt_answers(liberty(), vec![0; 158], setting).await;
         assert_eq!(
             shown,
-            "this firmware's status layout is not ported (158 bytes, expected 159)"
+            "this firmware's status layout is not supported yet (158 bytes, expected 159)"
         );
         assert_eq!(
             refused,
-            "this firmware's status layout is not ported, so a change could not be confirmed"
+            "this firmware's status layout is not supported yet, so a change could not be confirmed"
         );
     }
 }

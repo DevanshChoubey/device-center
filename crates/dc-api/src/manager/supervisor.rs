@@ -52,6 +52,7 @@ use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::sennheiser::models::SENNHEISER_UUID;
 use dc_protocol::soundcore::models::SoundcoreModel;
+use dc_protocol::vivo::models::{Tested, VIVO_UUID, VivoModel};
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
@@ -60,6 +61,7 @@ use tracing::{Instrument as _, Span, debug, info};
 use super::EVENTS_CLOSED_HINT;
 use super::link_change::Gate;
 use super::refusal::Refusal;
+use super::steady::ShortSessions;
 use super::{Control, Shared, cancelled, error_kind, or_cancelled, refusal};
 use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
@@ -89,9 +91,11 @@ use crate::session::pixel::run_pixel;
 use crate::session::sennheiser::run_sennheiser;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
+use crate::session::vivo::run_vivo;
 use crate::session::xiaomi::run_xiaomi;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::soundcore::soundcore_unreadable;
+use crate::vivo::vivo_unreadable;
 use crate::xiaomi::xiaomi_unreadable;
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
@@ -170,6 +174,13 @@ pub(crate) enum SessionKind {
     },
     /// Edifier earbuds, reached over GATT on their second, LE address.
     Edifier,
+    /// A vivo model, reached over RFCOMM on vivo's control service.
+    Vivo {
+        /// The model's table entry.
+        model: &'static VivoModel,
+        /// What it was seen to do.
+        tested: Tested,
+    },
     /// A JBL model, reached over GATT on its second, LE address. When that link is not there, or
     /// is not shown to be this device's, the supervisor goes on as [`Self::Gfps`].
     Jbl {
@@ -203,6 +214,7 @@ impl SessionKind {
             Self::Sennheiser => LinkProfile::Rfcomm {
                 service: SENNHEISER_UUID,
             },
+            Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier => LinkProfile::Gatt {
@@ -252,6 +264,9 @@ impl SessionKind {
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
             Self::Edifier => run_edifier(link, clock, state, commands).await,
+            Self::Vivo { model, tested } => {
+                run_vivo(link, model, *tested, clock, state, commands).await
+            }
             Self::Jbl { model, address, .. } => {
                 run_jbl(link, model, *address, clock, state, commands).await
             }
@@ -278,6 +293,7 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Edifier
+            | Self::Vivo { .. }
             | Self::Jbl { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
@@ -304,6 +320,7 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Edifier
+            | Self::Vivo { .. }
             | Self::Jbl { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
@@ -330,6 +347,7 @@ impl SessionKind {
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
             Self::Edifier => edifier_unreadable(s, error),
+            Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
         }
     }
@@ -355,7 +373,8 @@ impl SessionKind {
             | Self::Cambridge
             | Self::Xiaomi
             | Self::Sennheiser
-            | Self::Airpods { .. } => self.unreadable(s, &ReadError::NoReply),
+            | Self::Airpods { .. }
+            | Self::Vivo { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }
@@ -423,6 +442,7 @@ pub(super) async fn run(
         os_connected,
         gate,
         attempt: 0,
+        short: ShortSessions::default(),
         discovered: false,
         parked: false,
         busy_since: None,
@@ -455,6 +475,8 @@ struct Supervisor {
     cancel: watch::Receiver<bool>,
     /// Index into the backoff schedule of the next delay.
     attempt: usize,
+    /// Decides whether a session that worked starts the schedule over.
+    short: ShortSessions,
     /// Whether a GATT open that could run LE discovery was made already.
     discovered: bool,
     /// Whether the device was found to offer no control channel.
@@ -580,8 +602,9 @@ impl Supervisor {
     /// The control channel opened: run the session, then handle the drop.
     async fn opened(&mut self, link: dc_transport::Link) -> Result<(), Exit> {
         self.busy_since = None;
+        let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
-        if end.initialised {
+        if end.initialised && self.short.starts_over(opened.elapsed()) {
             self.attempt = 0;
         } else if matches!(self.target.kind, SessionKind::Jbl { .. }) {
             let reason = self.jbl_refused();

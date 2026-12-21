@@ -88,7 +88,7 @@ fn connected_audio_devices_then_connect_lines_then_the_app() {
     // none); give them the XM4's four, as the mock's earbuds have.
     let mut buds = commute_buds();
     buds.listening_modes = studio_cans(0).listening_modes;
-    let devices = [studio_cans(80), buds, gym_buds()];
+    let devices = vec![studio_cans(80), buds, gym_buds()];
     let mut actions = Actions::default();
     let items = items(&facts(&devices, NO, NONE), &mut actions);
     assert_eq!(

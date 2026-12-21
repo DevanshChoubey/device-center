@@ -134,6 +134,19 @@ From notes other projects' authors made on their own devices (read 2026-12-21), 
   Ultra Headphones after a spatial audio write (narendran-kannan/quietcontrol `0030dd9`, `docs/hardware-notes.md`).
   `dcx` says "no saved mode active".
 
+## Which devices are taken as Bose
+
+The service id `00000000-deca-fade-deca-deafdecacaff` is not Bose's alone. A Sony WF-1000XM5, a Jabra Elite 8 Active
+Gen 2 and a Skullcandy Crusher Evo list it too (PairFree `docs/skullcandy/PROTOCOL.md` L656, `0ebba78`, read 2026-12-21).
+So a device is Bose only with that id, the serial port, and a modalias with Bose's vendor id `009E` and a product id of
+the seven models (`match_bose`). Without a modalias it is listed as not recognised, no link is opened and nothing is
+sent; the match is made again when the system reports one. With another vendor's modalias it is not Bose, and the other
+brands are tried. Checked on 2026-12-21 (`manager/bose_tests.rs`,
+`another_makers_device_with_the_same_service_is_sent_nothing`).
+
+One gap, on the safe side: a device of another maker with this id and a serial port, whose modalias the system never
+reports, stays not recognised even when another service of it names its brand. No report of such a device is known.
+
 ## Not settled
 
 - No capture shows a write on the QC Ultra Earbuds. Their owner reports that modes, spatial audio, equalizer presets,

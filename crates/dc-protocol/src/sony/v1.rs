@@ -25,6 +25,7 @@ const BAND_COUNT: usize = 6;
 /// Parameter ids inside the SYSTEM and AUDIO families.
 const PARAM_AUDIO_UPSAMPLING: u8 = 0x02;
 const PARAM_PAUSE: u8 = 0x03;
+const PARAM_DSEE: u8 = 0x02;
 const PARAM_AUTO_POWER_OFF: u8 = 0x04;
 const PARAM_SPEAK_TO_CHAT: u8 = 0x05;
 /// Auto-power-off state byte without timed power off: on (when taken off).
@@ -59,6 +60,8 @@ const OP_NTFY_SYSTEM_EXT: u8 = 0xFD;
 const OP_GET_EQ: u8 = 0x56;
 const OP_RET_EQ: u8 = 0x57;
 const OP_SET_EQ: u8 = 0x58;
+/// The preset byte of a SET that carries bands (mos9527 `EqPresetId::UNSPECIFIED`).
+const EQ_PRESET_UNSPECIFIED: u8 = 0xFF;
 const OP_NTFY_EQ: u8 = 0x59;
 const OP_GET_NC_ASM: u8 = 0x66;
 const OP_RET_NC_ASM: u8 = 0x67;
@@ -428,6 +431,9 @@ impl EqPreset {
     }
 }
 
+/// The error for any change on a model that is only read ([`SonyCaps::read_only`]).
+pub const READ_ONLY_MODEL: &str = "this model is only read: no second source confirms its settings can be changed with these commands yet";
+
 /// Refuses a touch sensor function this table does not name: it is never sent.
 fn check_touch(left: TouchFunction, right: TouchFunction) -> Result<(), MessageError> {
     for function in [left, right] {
@@ -467,7 +473,8 @@ pub enum Request {
     SetEqPreset(EqPreset),
     /// Set a preset together with its six band gains (each -10 to 10).
     SetEqBands {
-        /// The preset to store the bands under.
+        /// The preset to store the bands under. Protocol v1 cannot name one with the bands: the
+        /// device selects [`EqPreset::Manual`] itself.
         preset: EqPreset,
         /// Band gains.
         bands: [i8; 6],
@@ -598,6 +605,50 @@ impl Request {
         }
     }
 
+    /// Refuses a request that changes a setting on a model that is only read
+    /// ([`SonyCaps::read_only`]).
+    pub(super) fn check_writable(&self, caps: &SonyCaps) -> Result<(), MessageError> {
+        if caps.read_only && self.is_set() {
+            return Err(MessageError::NotPorted {
+                what: READ_ONLY_MODEL,
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether the request changes something on the device.
+    fn is_set(&self) -> bool {
+        match self {
+            Request::SetNcAsm(_)
+            | Request::SetEqPreset(_)
+            | Request::SetEqBands { .. }
+            | Request::SetSpeakToChat(_)
+            | Request::SetSpeakToChatConfig(_)
+            | Request::SetPauseWhenTakenOff(_)
+            | Request::SetAutoPowerOff(_)
+            | Request::SetDsee(_)
+            | Request::SetVoiceNotifications(_)
+            | Request::SetTouchFunctions { .. }
+            | Request::SetNcCycle(_) => true,
+            Request::ProtocolInfo
+            | Request::Firmware
+            | Request::SupportFunctions
+            | Request::SupportFunctions2
+            | Request::Battery(_)
+            | Request::Equalizer
+            | Request::NcAsm { .. }
+            | Request::SpeakToChat
+            | Request::SpeakToChatConfig
+            | Request::PauseWhenTakenOff
+            | Request::AutoPowerOff
+            | Request::Dsee
+            | Request::VoiceNotifications
+            | Request::PairedHosts
+            | Request::TouchFunctions
+            | Request::NcCycle => false,
+        }
+    }
+
     /// The command payload for this request on a model with the given capabilities. Validates
     /// first and never substitutes a value.
     ///
@@ -618,6 +669,7 @@ impl Request {
 
     pub(super) fn build_unguarded(&self, caps: &SonyCaps) -> Result<Vec<u8>, MessageError> {
         self.validate()?;
+        self.check_writable(caps)?;
         Ok(match self {
             Request::ProtocolInfo => vec![OP_GET_PROTOCOL_INFO, 0x00],
             Request::Firmware => vec![OP_GET_DEVICE_INFO, DEVICE_INFO_FIRMWARE],
@@ -632,8 +684,12 @@ impl Request {
             Request::NcAsm { asm_type } => vec![OP_GET_NC_ASM, *asm_type],
             Request::SetNcAsm(setting) => set_nc_asm_payload(*setting, caps.wind_noise_reduction)?,
             Request::SetEqPreset(preset) => vec![OP_SET_EQ, 0x01, preset.code(), 0x00],
-            Request::SetEqBands { preset, bands } => {
-                let mut out = vec![OP_SET_EQ, 0x01, preset.code(), 0x06];
+            Request::SetEqBands { preset: _, bands } => {
+                // Our deviation from upstream, which sends the preset with the bands: a WH-1000XM4
+                // acknowledges that frame and drops it. With no preset named it applies the bands
+                // and selects Manual itself (mos9527 d9f7a61, frames from that headset;
+                // Gadgetbridge `SonyProtocolImplV1.setEqualizerCustomBands` sends the same).
+                let mut out = vec![OP_SET_EQ, 0x01, EQ_PRESET_UNSPECIFIED, 0x06];
                 for band in bands {
                     out.push(band_to_wire(*band)?);
                 }
@@ -1041,8 +1097,20 @@ fn decode_command2(opcode: u8, payload: &[u8]) -> Result<Message, MessageError> 
     }
 }
 
+/// Whether a v1 `47`/`49` payload is the voice-notification switch: a longer or shorter one with
+/// the switch's two ids is a malformed switch.
+pub fn is_voice_switch(payload: &[u8]) -> bool {
+    matches!(payload, [_, 0x01, 0x01, ..])
+}
+
 // sonySocketV1.js `_parseVoiceNotifications`: length 4, then `booleanFromByte(payload[3])`.
+// Upstream ignores `payload[2]`. A WH-1000XM3 on 4.5.2 sent `47 01 01 01` (the switch) but also
+// `47 01 02 01` (language) and `47 01 03 07` (time) (mos9527 tests/, 6d6296a), so only detail 01
+// is the switch.
 fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
+    if !is_voice_switch(payload) {
+        return Ok(unknown(payload));
+    }
     let [_, _, _, value] = payload else {
         return Err(too_short(payload));
     };
@@ -1204,9 +1272,10 @@ fn decode_system_ext(payload: &[u8], pushed: bool) -> Result<Message, MessageErr
 }
 
 fn decode_audio(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
-    // Upstream dispatches on `payload[1] === 0x01` only. Accepting 02 too is a recorded local
-    // ruling, pending a hardware capture (02 has not been observed).
-    if !matches!(payload.get(1).copied(), Some(0x01 | 0x02)) {
+    // DSEE is parameter 02, the one its GET names. 01 is the connection mode: a WH-1000XM3 on
+    // 4.5.2 sent both, `e7 01 00 00` and `e7 02 00 01` (mos9527 tests/, 6d6296a; named in its
+    // `ProtocolV1T1.hpp` L150-154). Our deviation: upstream reads 01 as DSEE.
+    if payload.get(1).copied() != Some(PARAM_DSEE) {
         return Ok(unknown(payload));
     }
     let [_, _, _, value] = payload else {
@@ -1550,7 +1619,9 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketV1.js:setEqualizerPreset/setEqualizer, sonyConfig.js:EqualizerPreset, c7d169b, computed by hand from the algorithm
+    // derived-upstream: sonySocketV1.js:setEqualizerPreset, sonyConfig.js:EqualizerPreset, c7d169b, computed by hand from the algorithm
+    // provenance of the bands frame: derived-upstream, `58 01 ff 06 ...` as mos9527 d9f7a61 records it
+    // for a real WH-1000XM4 and Gadgetbridge SonyProtocolImplV1.java L409-426 builds it (a0948ee)
     #[test]
     fn eq_set_payloads() {
         assert_eq!(
@@ -1565,7 +1636,7 @@ mod tests {
         };
         assert_eq!(
             r.payload(&caps(true)).unwrap(),
-            vec![0x58, 0x01, 0xA1, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]
+            vec![0x58, 0x01, 0xFF, 0x06, 0x0A, 0x0C, 0x0D, 0x0A, 0x09, 0x0B]
         );
     }
 
@@ -2236,17 +2307,17 @@ mod tests {
         );
     }
 
-    // derived-upstream: sonySocketV1.js:_parseAudioUpsampling, c7d169b; second byte 02 accepted: recorded ruling
+    // provenance: observed, WH-1000XM3 firmware 4.5.2, 2026-10-08, mos9527 tests/ (6d6296a):
+    // `e7 02 00 01`, `e9 02 00 00`, `e9 02 00 01` are DSEE; `e7 01 00 00` is the connection mode,
+    // whose push has the same layout.
     #[test]
-    fn dsee_reply_accepts_type_01_and_02() {
+    fn dsee_reply_is_type_02_only() {
         assert_eq!(
             Request::Dsee.payload(&caps(false)).unwrap(),
             vec![0xE6, 0x02]
         );
         for (bytes, pushed) in [
-            ([0xE7, 0x01, 0x00, 0x01], false),
             ([0xE7, 0x02, 0x00, 0x01], false),
-            ([0xE9, 0x01, 0x00, 0x01], true),
             ([0xE9, 0x02, 0x00, 0x01], true),
         ] {
             assert_eq!(
@@ -2258,12 +2329,21 @@ mod tests {
             );
         }
         assert_eq!(
-            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x00]).unwrap(),
+            decode(MessageType::Command1, &[0xE9, 0x02, 0x00, 0x00]).unwrap(),
             Message::Dsee {
                 enabled: false,
-                pushed: false
+                pushed: true
             }
         );
+        for bytes in [[0xE7, 0x01, 0x00, 0x00], [0xE9, 0x01, 0x00, 0x01]] {
+            assert_eq!(
+                decode(MessageType::Command1, &bytes).unwrap(),
+                Message::Unknown {
+                    opcode: bytes[0],
+                    len: 4
+                }
+            );
+        }
     }
 
     // derived-upstream: sonySocketV1.js:setSpeakToChatEnabled/setSpeakToChatConfig/setPauseWhenTakenOff/setAutomaticPowerOff/setAudioUpsampling, c7d169b
@@ -2326,7 +2406,7 @@ mod tests {
             Err(MessageError::OutOfRange { raw: 2, .. })
         ));
         assert!(matches!(
-            decode(MessageType::Command1, &[0xE7, 0x01, 0x00, 0x02]),
+            decode(MessageType::Command1, &[0xE7, 0x02, 0x00, 0x02]),
             Err(MessageError::OutOfRange { raw: 2, .. })
         ));
         // open-ended enums keep the raw value
@@ -2448,13 +2528,28 @@ mod tests {
             Err(too_short_err(0xF7, 6))
         );
         assert_eq!(
-            decode(MessageType::Command1, &[0xE7, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xE7, 0x02, 0x00]),
             Err(too_short_err(0xE7, 3))
         );
         assert_eq!(
-            decode(MessageType::Command1, &[0xE9, 0x01, 0x00, 0x01, 0x00]),
+            decode(MessageType::Command1, &[0xE9, 0x02, 0x00, 0x01, 0x00]),
             Err(too_short_err(0xE9, 5))
         );
+    }
+
+    // provenance: observed, WH-1000XM3 firmware 4.5.2, 2026-10-08, mos9527 tests/ (6d6296a):
+    // details 02 (language) and 03 (time) answer with the switch's opcode and length.
+    #[test]
+    fn voice_guidance_language_and_time_are_not_the_switch() {
+        for bytes in [[0x47, 0x01, 0x02, 0x01], [0x47, 0x01, 0x03, 0x07]] {
+            assert_eq!(
+                decode(MessageType::Command2, &bytes),
+                Ok(Message::Unknown {
+                    opcode: 0x47,
+                    len: 4
+                })
+            );
+        }
     }
 
     // derived-upstream: sonySocketV1.js:_parseVoiceNotifications / handleMessageType2 dispatch, c7d169b

@@ -310,13 +310,12 @@ fn what_a_front_end_is_told_is_what_the_session_refuses() {
                 continue; // never asked for: the device sets it itself
             }
             let refused = reason(model, NothingSetting::EqPreset(*preset));
-            match n.change_refusal(F::Eq) {
-                Some(told) => assert_eq!(Some(told), refused, "{} {preset:?}", model.name),
-                None => {
-                    let offered = n.choices.eq.contains(preset);
-                    assert_eq!(offered, refused.is_none(), "{} {preset:?}", model.name);
-                    assert_eq!(n.choices.eq_off.contains(preset), !offered);
-                }
+            if let Some(told) = n.change_refusal(F::Eq) {
+                assert_eq!(Some(told), refused, "{} {preset:?}", model.name);
+            } else {
+                let offered = n.choices.eq.contains(preset);
+                assert_eq!(offered, refused.is_none(), "{} {preset:?}", model.name);
+                assert_eq!(n.choices.eq_off.contains(preset), !offered);
             }
         }
     }

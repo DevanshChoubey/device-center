@@ -141,28 +141,59 @@ pub(crate) async fn open(
     Ok(Link { rx, tx })
 }
 
-/// Whether BlueZ still hears or holds `device`: a known LE device it stopped hearing has no RSSI,
-/// and connecting to it waits for the whole timeout.
-async fn reachable(device: &Device) -> bool {
-    let heard = device.rssi().await.ok().flatten().is_some();
-    heard || device.is_connected().await.unwrap_or(false)
+/// What BlueZ knows of an LE device at one moment.
+#[derive(Debug, Clone, Copy)]
+struct Seen<'a> {
+    address: BtAddr,
+    /// The manufacturer data of the company in [`Peer::Claims`].
+    data: Option<&'a [u8]>,
+    /// The signal strength; `None` when BlueZ does not hear the device.
+    rssi: Option<i16>,
+    connected: bool,
 }
 
-/// Whether `device` is the classic device's second address.
-async fn claims(device: &Device, target: &GattTarget) -> bool {
-    if device.address().0 == target.classic.0 {
-        return false;
-    }
+/// Whether to connect to `seen` as the second address of `classic`: it is another address, it claims
+/// the classic one, and BlueZ hears or holds it. BlueZ remembers a device it stopped hearing, without
+/// an RSSI, and connecting to that waits for the whole timeout.
+fn is_peer(seen: Seen<'_>, classic: BtAddr) -> bool {
+    seen.address != classic
+        && seen.data.is_some_and(|d| claims_address(d, classic))
+        && in_reach(seen)
+}
+
+/// [`is_peer`] for a second address that is only named after the classic device: `named` says
+/// whether it is.
+fn is_named_peer(seen: Seen<'_>, named: bool, classic: BtAddr) -> bool {
+    seen.address != classic && named && in_reach(seen)
+}
+
+/// Whether BlueZ hears the device now or holds a link to it.
+fn in_reach(seen: Seen<'_>) -> bool {
+    seen.rssi.is_some() || seen.connected
+}
+
+/// Whether what BlueZ says about `device` now makes it the peer. A property it cannot read counts as
+/// missing.
+async fn usable(device: &Device, target: &GattTarget) -> bool {
+    let seen = Seen {
+        address: BtAddr(device.address().0),
+        data: None,
+        rssi: device.rssi().await.ok().flatten(),
+        connected: device.is_connected().await.unwrap_or(false),
+    };
     match &target.peer {
         Peer::Claims(manufacturer) => {
             let data = device.manufacturer_data().await.ok().flatten();
-            data.as_ref()
+            let data = data
+                .as_ref()
                 .and_then(|m| m.get(manufacturer))
-                .is_some_and(|d| claims_address(d, target.classic))
+                .map(Vec::as_slice);
+            is_peer(Seen { data, ..seen }, target.classic)
         }
         Peer::Named { classic, suffix } => {
             let name = device.name().await.ok().flatten();
-            name.is_some_and(|name| named_after(&name, classic, suffix))
+            let named = name.is_some_and(|name| named_after(&name, classic, suffix));
+            is_named_peer(seen, named, target.classic)
         }
     }
 }
@@ -180,7 +211,7 @@ async fn known_peer(
         let Ok(device) = adapter.device(address) else {
             continue;
         };
-        if claims(&device, target).await && reachable(&device).await {
+        if usable(&device, target).await {
             return Ok(Some(device));
         }
     }
@@ -215,7 +246,7 @@ async fn scan_for_peer(adapter: &Adapter, target: &GattTarget) -> Result<Device,
             // The stream starts with every device BlueZ knows, heard or not: an address left from
             // an earlier link blocked an X5 Pro's connect (BudsLink pull request 76). Being heard
             // is a property change, which reports the device again.
-            if claims(&device, target).await && reachable(&device).await {
+            if usable(&device, target).await {
                 return Ok(device);
             }
         }
@@ -284,4 +315,76 @@ async fn supervise(
         }
     }
     let _ = peer.disconnect().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLASSIC: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
+    const LE: BtAddr = BtAddr([2, 0, 0, 0, 0, 2]);
+    /// Manufacturer data that starts with the classic address (`claims_address`; BudsLink
+    /// `socketByGatt.js` `_isCandidate` :183-212, c7d169b). The rest is ours.
+    const CLAIM: &[u8] = &[2, 0, 0, 0, 0, 1, 0x64];
+
+    fn seen(rssi: Option<i16>, connected: bool) -> Seen<'static> {
+        Seen {
+            address: LE,
+            data: Some(CLAIM),
+            rssi,
+            connected,
+        }
+    }
+
+    // An Edifier X5 Pro's second address, kept by BlueZ from an earlier link and no longer heard, was
+    // connected to and used up the attempt (BudsLink pull request 76, read 2026-12-21).
+    #[test]
+    fn a_remembered_address_that_is_not_heard_is_not_used() {
+        assert!(!is_peer(seen(None, false), CLASSIC));
+    }
+
+    #[test]
+    fn an_address_that_is_heard_or_connected_is_used() {
+        assert!(is_peer(seen(Some(-60), false), CLASSIC));
+        // A connected device stops advertising, so it has no RSSI.
+        assert!(is_peer(seen(None, true), CLASSIC));
+        assert!(is_peer(seen(Some(-60), true), CLASSIC));
+    }
+
+    #[test]
+    fn only_an_address_that_claims_the_classic_one_is_used() {
+        let heard = seen(Some(-60), true);
+        assert!(!is_peer(
+            Seen {
+                data: None,
+                ..heard
+            },
+            CLASSIC
+        ));
+        let other = Seen {
+            data: Some(&[2, 0, 0, 0, 0, 9, 0x64]),
+            ..heard
+        };
+        assert!(!is_peer(other, CLASSIC));
+        let itself = Seen {
+            address: CLASSIC,
+            ..heard
+        };
+        assert!(!is_peer(itself, CLASSIC));
+    }
+
+    // The rules above hold for an address known by its name too: another address, and one BlueZ
+    // hears or holds now.
+    #[test]
+    fn a_peer_known_by_its_name_is_another_address_in_reach() {
+        for (rssi, connected, peer) in [
+            (Some(-60), false, true),
+            (None, true, true),
+            (None, false, false),
+        ] {
+            assert_eq!(is_named_peer(seen(rssi, connected), true, CLASSIC), peer);
+            assert!(!is_named_peer(seen(rssi, connected), false, CLASSIC));
+            assert!(!is_named_peer(seen(rssi, connected), true, LE));
+        }
+    }
 }
