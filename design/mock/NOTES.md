@@ -623,6 +623,8 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 ## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130; G129 NOT approved)
 
 G127 (Adaptive), G128 (low latency) and G130 (equalizer presets enabled): approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session, as drawn, then built the same day.
+The scenes `galaxy-levels*`, `galaxy-latency-readonly` and `galaxy-ambient*`: approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval,
+subject to the coordinator's look at the pictures.
 G129 (find my earbuds) is proposed and not approved: no screen may be built from it before that (rule F7).
 
 Four Galaxy Buds settings the app could not show. They appear only through their four "Galaxy …" groups of "Show a state" (or
@@ -631,14 +633,21 @@ Which models get which control stays with the command audit (`docs/galaxy-id-aud
 examples, their names, firmware and values are fictional, and approving a picture does not enable a command.
 
 **1. Adaptive (G127).** A fourth segment, after Noise Cancelling as on the OnePlus Buds 4, with the same icon; with four modes
-"Ambient Sound" is "Ambient" (P0-7). No level row is drawn, because the levels of these models are disputed. (Since then a
-recording settled the Buds4 Pro's, 0 to 4: the app draws the approved level row there, with five segments. The scenes do not.)
+"Ambient Sound" is "Ambient" (P0-7). No level row is drawn in these scenes: when they were drawn the levels were disputed.
+A recording has since settled the Buds4 Pro's, 0 to 4. Its approved level row, with five segments, is in `galaxy-levels`,
+`-wait` and `-failed`; the app shows it on the Buds4 Pro whenever Noise Cancelling is confirmed.
 Scenes: `galaxy-adaptive`, `-wait`, `-on`, `-failed`, `-stale` (Buds4 Pro); `-model` (Buds2 Pro, which has no Adaptive: three
 modes and no line about it); `-unconf` (Buds3 FE: sources disagree, so three modes and the reason) and `-unconf-on` (Buds3 FE
 set to Adaptive elsewhere: the reading is shown, no segment is selected).
 
 **2. Low latency (G128).** A switch in a new "Games" group on the Sound page, after Balance.
 Scenes: `galaxy-latency`, `-wait`, `-on`, `-failed`, `-stale`, `-noanswer`. A model without it has no group.
+`galaxy-latency-readonly` (Buds Pro): a model that dc-api refuses the change for. The row shows the value and no switch, and the
+card says why. The other low latency scenes are drawn on the Buds Pro too, as examples of the switch only.
+
+**Ambient level of the Buds2.** The approved ambient slider with that model's own top, 0 to 2 (a real one acknowledges those three:
+`docs/galaxy-id-audit.md`, "Ambient level of the Buds2"). Level 3, which the extra-loud setting of another app can set, is told as
+"Level 3" with no slider. Scenes: `galaxy-ambient`, `-wait`, `-loud`. No other model's slider changes.
 
 **3. Find my earbuds (G129).** The approved "Find My Buds…" row and dialog of Commute Buds, on the Galaxy page above Disconnect.
 The dialog's "Stops" fact becomes "Effect" (rule A4). Refused before the dialog while an earbud is worn or that is not reported,
@@ -660,6 +669,8 @@ are not).** Lines not listed reuse approved wording.
 | `galaxy-adaptive-unconf` | "Device Center cannot set Adaptive on the {model} yet, because it has not been checked on this model. Use the Galaxy Wearable app." |
 | Low latency | Group "Games"; row "Low latency", "Less audio delay, for games"; footnote "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same." |
 | Low latency, change | "Waiting for {name} to confirm low latency…"; "{name} did not confirm low latency. Still off." |
+| Low latency, read only | Value "Off" or "On"; "Device Center cannot change this setting on {model} yet." |
+| Ambient level above the slider | "Level 3" |
 | Find, dialog | "The buds will play a loud sound until you stop it. **Take them out of your ears first.**"; fact "Effect": "Loud sound until you press Stop" |
 | Find, starting and ringing | "Starting…"; "**The earbuds should be ringing.** {name} accepted the sound at {time}. Press Stop when you have found them."; row "Sound started at {time}"; button "Stop"; sidebar "Find sound started" |
 | Find, stopping | "**Stopping the sound…** Waiting for {name} to confirm."; row "Stopping…"; sidebar "Stopping the sound" |
