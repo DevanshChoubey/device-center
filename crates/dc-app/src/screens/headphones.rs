@@ -117,13 +117,14 @@ pub fn show(
             footnote_of(ui, crate::view::sony_touch::PAGE_NOTE, pal);
             return open.or(go).or(forget);
         }
-        // An OPPO-family model whose settings the approved page draws: those settings, About and
+        // An OPPO-family model whose settings the approved page draws: those settings, More and
         // Forget, in place of the notice (design/mock/index.html `pageOppo`, G105).
         if crate::view::oppo::has_page(device) {
+            let stop = super::oppo::find::banner(ui, core, device, svgs, pal);
             let write = super::oppo::show(ui, core, device, svgs, pal);
             let go = more(ui, core, device, &now, svgs, pal);
             let forget = forget(ui, core, device, svgs, pal);
-            return open.or(write).or(go).or(forget);
+            return stop.or(open).or(write).or(go).or(forget);
         }
         if let Some(notice) = settings_notice(device) {
             banner(ui, BannerKind::Info, notice, "", svgs, pal);
@@ -445,6 +446,7 @@ fn more(
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
+                SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
             };
             let codec_sub =
                 (more_row.page == SubPage::Connection).then(|| core.codec_row_sub(device));
@@ -460,7 +462,8 @@ fn more(
                 | SubPage::GalaxyAmbient
                 | SubPage::GalaxyControls
                 | SubPage::GalaxyEar
-                | SubPage::SonyTouch => more_row.sub.as_deref(),
+                | SubPage::SonyTouch
+                | SubPage::OppoTouch => more_row.sub.as_deref(),
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),
@@ -491,6 +494,7 @@ fn more(
 /// unpair needs no link, and the listing says the device is paired (G7). It is off while a
 /// forget is outstanding or was answered Ok and the device has not left the list yet, and it
 /// shows why a refused one was refused, until the link changes or the user asks again (G38).
+/// Above it are find my earbuds, on a device this app rings (G142), and Disconnect.
 fn forget(
     ui: &mut Ui,
     core: &AppCore,
@@ -509,7 +513,9 @@ fn forget(
     let enabled = !pending;
     let mut clicked = false;
     let mut disconnect = None;
+    let mut find = None;
     group(ui, pal, |ui| {
+        find = super::oppo::find::row(ui, core, device, svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
@@ -521,7 +527,8 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    disconnect.or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
+    find.or(disconnect)
+        .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
 }
 
 /// The Disconnect row (design/mock/index.html `discRow`, New features, approved 2026-12-05),
@@ -563,8 +570,9 @@ pub(crate) fn disconnect_row(
     clicked.then_some(Intent::Disconnect(device.id))
 }
 
-/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8).
-fn busy(ui: &mut Ui, text: &str, pal: &Palette) {
+/// A spinner and a short line in place of a button (`.f-busy`: 12 px, `--text-2a`, gap 8). Shared with
+/// the find-my-earbuds row.
+pub(crate) fn busy(ui: &mut Ui, text: &str, pal: &Palette) {
     let words = galley(ui, text, STATUS_LINE, pal.text_2a, f32::INFINITY);
     let size = vec2(
         STATUS_LINE_SPIN + STATUS_LINE_GAP + words.size().x,

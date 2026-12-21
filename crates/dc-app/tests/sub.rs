@@ -722,7 +722,8 @@ fn a_single_old_reading_on_a_current_link_is_marked_on_its_page() {
             | SubPage::GalaxyEar
             | SubPage::Microphone
             | SubPage::Connection
-            | SubPage::SonyTouch => continue,
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch => continue,
         }
         cases.push((page, device));
     }

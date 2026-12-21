@@ -536,13 +536,18 @@ pub fn touch_more_rows(snapshot: &DeviceSnapshot, now: &Now) -> Vec<MoreRow> {
     ]
 }
 
-/// The rows of "More" on an OPPO-family device's page: About alone (design/mock/index.html
-/// `pageOppo`, G105).
+/// The rows of "More" on an OPPO-family device's page: About (design/mock/index.html
+/// `pageOppo`, G105), under Touch Controls on a model whose gestures this app reads (G142).
 pub fn about_more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
-    vec![MoreRow {
+    let touch = crate::view::oppo::touch::row_sub(snapshot).map(|sub| MoreRow {
+        page: SubPage::OppoTouch,
+        sub: Some(sub),
+    });
+    let about = MoreRow {
         page: SubPage::About,
         sub: Some(about_sub(snapshot)),
-    }]
+    };
+    touch.into_iter().chain([about]).collect()
 }
 
 /// "Firmware 2.5.0" (design/mock/index.html:644); the model when the firmware has no value, or
