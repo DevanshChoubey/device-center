@@ -121,6 +121,8 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     paired(&mut k, n, headphones);
     if let Some(reason) = no_settings(n) {
         k.values_only(reason);
+    } else if only_shown(n) {
+        k.values_only(ONLY_SHOWN);
     }
     Some(k.finish())
 }
@@ -177,8 +179,37 @@ fn missing<T: Clone>(
     matches!(reading, Reading::Unsupported { .. })
 }
 
-/// Why `feature` is only read on this model, as a line of the page.
+/// Whether every setting with a value here is only read: the footnote says so once.
+fn only_shown(n: &NothingReadings) -> bool {
+    use NothingFeature as F;
+    fn has<T>(reading: &Reading<T>) -> bool {
+        !matches!(reading, Reading::Unsupported { .. })
+    }
+    let mut readable = [
+        (F::Noise, has(&n.noise_control)),
+        (F::PersonalizedAnc, has(&n.personalized_anc)),
+        (F::Eq, has(&n.eq_preset)),
+        (F::Bass, has(&n.enhanced_bass)),
+        (F::Latency, has(&n.low_latency)),
+        (F::InEar, has(&n.in_ear_detection)),
+        (F::Spatial, has(&n.spatial_audio)),
+        (F::Multipoint, has(&n.multipoint)),
+        (F::CustomEq, has(&n.custom_eq)),
+        (F::Gestures, has(&n.gestures)),
+        (F::PairedDevices, has(&n.paired_devices)),
+    ]
+    .into_iter()
+    .filter_map(|(feature, readable)| readable.then_some(feature))
+    .peekable();
+    readable.peek().is_some() && readable.all(|f| n.read_only_reason(f).is_some())
+}
+
+/// Why `feature` is only read on this model, as a line of the page. None where the footnote says it
+/// for every row.
 fn read_only(n: &NothingReadings, feature: NothingFeature) -> Option<String> {
+    if only_shown(n) {
+        return None;
+    }
     n.change_refusal(feature).map(sentence)
 }
 

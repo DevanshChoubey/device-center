@@ -86,9 +86,9 @@
           { title: "Sound", rows: [eq("pop", CMF), ...bass(f, ONLY)] },
           { title: "Controls", rows: [latency(ONLY), multi(f)] }] }) },
       { id: "ntopen", name: "Park Buds", model: "Nothing Ear (open)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.33" },
-        page: () => ({ groups: [
-          { title: "Sound", rows: [eq("balanced", BASIC, ONLY)] },
-          { title: "Controls", rows: [latency(ONLY)] }] }) },
+        page: () => ({ readOnly: "Device Center only shows the settings of this model. Change them in the Nothing X app.", groups: [
+          { title: "Sound", rows: [eq("balanced", BASIC)] },
+          { title: "Controls", rows: [latency()] }] }) },
       { id: "ntclip", name: "Clip Buds", model: "CMF Clip Pro", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.4" },
         page: () => ({ groups: [], readOnly: "The settings of this model are not confirmed yet, so Device Center does not show them." }) }
     ],
