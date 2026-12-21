@@ -58,6 +58,8 @@ pub enum Brand {
     Oppo,
     /// DIZO (earbuds that speak the OPPO-family protocol).
     Dizo,
+    /// Jabra.
+    Jabra,
 }
 
 /// A stable 16-byte device identifier.
