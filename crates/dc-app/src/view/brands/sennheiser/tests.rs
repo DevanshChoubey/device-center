@@ -362,7 +362,10 @@ fn the_level_is_off_while_adaptive_is_on() {
     let rows = rows(&momentum_4(h));
     let level = slider(&rows, "Transparency level");
     assert!(!level.enabled);
-    assert_eq!(level.sub.as_deref(), Some(LEVEL_LOCK));
+    assert_eq!(
+        level.sub.as_deref(),
+        Some("Turn off Adaptive noise cancelling to change this.")
+    );
     assert!(switch_row(&rows, "Adaptive noise cancelling").enabled);
 }
 
@@ -432,7 +435,7 @@ fn a_true_wireless_4_shows_what_it_cannot_change() {
             shown(&rows, name),
             (
                 Some(on.to_owned()),
-                Some("Not confirmed on this model yet, so Device Center only shows it".to_owned())
+                Some("Not confirmed on this model yet, so Device Center only shows it.".to_owned())
             )
         );
     }
@@ -465,7 +468,10 @@ fn transparency_wins_over_noise_cancelling() {
         assert_eq!(mode(&h).as_deref(), Some("Transparency"));
         let off = rows(&device(name, h.clone()));
         let nc = switch_row(&off, "Noise cancelling");
-        assert_eq!(nc.sub.as_deref(), Some(COVERED_LOCK));
+        assert_eq!(
+            nc.sub.as_deref(),
+            Some("Turn off Transparency to change this.")
+        );
         assert!(!nc.on && !nc.enabled, "dc-api would refuse to turn it on");
 
         h.transparency = live(false);
@@ -555,7 +561,8 @@ fn a_device_without_a_model_says_why() {
         reason: reason.to_owned(),
     };
     let (g, note) = groups(&device(dc_api::sennheiser::FAMILY_LABEL, h));
-    assert_eq!(shown(&g[0].rows, "Model"), (None, Some(reason.to_owned())));
+    let line = "Device Center does not know the model id XYZ1, so nothing is read.";
+    assert_eq!(shown(&g[0].rows, "Model"), (None, Some(line.to_owned())));
     assert_eq!(note, UNKNOWN_NOTE);
 
     let mut s = unnamed_with(&ReadError::NotConnected);
