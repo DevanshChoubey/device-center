@@ -42,9 +42,7 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
-use dc_protocol::edifier::models::{
-    MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY, WRITE as EDIFIER_WRITE,
-};
+use dc_protocol::edifier::catalog::EdifierModel;
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::jbl::models::{
     JblModel, NOTIFY as JBL_NOTIFY, PEER_NAME_SUFFIX, WRITE as JBL_WRITE,
@@ -70,7 +68,7 @@ use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
-use crate::edifier::{edifier_unreadable, edifier_unsupported};
+use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
 use crate::huawei::{HuaweiModel, huawei_unreadable};
@@ -85,7 +83,7 @@ use crate::sennheiser::sennheiser_unreadable;
 use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
-use crate::session::edifier::run_edifier;
+use crate::session::edifier::run_edifier_model;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
 use crate::session::huawei::run_huawei;
@@ -183,8 +181,12 @@ pub(crate) enum SessionKind {
         /// The model, from the modalias.
         model: &'static AirpodsModel,
     },
-    /// Edifier earbuds, reached over GATT on their second, LE address.
-    Edifier,
+    /// An Edifier device, reached over GATT on its second, LE address or over Edifier's serial
+    /// service.
+    Edifier {
+        /// The model's table entry, or `UNKNOWN`.
+        model: &'static EdifierModel,
+    },
     /// A vivo model, reached over RFCOMM on vivo's control service.
     Vivo {
         /// The model's table entry.
@@ -236,12 +238,7 @@ impl SessionKind {
             | Self::MaybeSoundcore { .. }
             | Self::Huawei { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
-            Self::Edifier => LinkProfile::Gatt {
-                manufacturer: EDIFIER_MANUFACTURER,
-                notify: EDIFIER_NOTIFY,
-                write: EDIFIER_WRITE,
-                discover: true,
-            },
+            Self::Edifier { model } => edifier_profile(model),
             Self::Jbl { .. } => LinkProfile::GattNamed {
                 suffix: PEER_NAME_SUFFIX,
                 notify: JBL_NOTIFY,
@@ -291,7 +288,7 @@ impl SessionKind {
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
-            Self::Edifier => run_edifier(link, clock, state, commands).await,
+            Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
             Self::Vivo { model, tested } => {
                 run_vivo(link, model, *tested, clock, state, commands).await
             }
@@ -322,7 +319,7 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier
+            | Self::Edifier { .. }
             | Self::Vivo { .. }
             | Self::Huawei { .. }
             | Self::Jbl { .. } => {
@@ -351,7 +348,7 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier
+            | Self::Edifier { .. }
             | Self::Vivo { .. }
             | Self::Huawei { .. }
             | Self::Jbl { .. } => {
@@ -384,7 +381,7 @@ impl SessionKind {
             Self::Xiaomi => xiaomi_unreadable(s, error),
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
-            Self::Edifier => edifier_unreadable(s, error),
+            Self::Edifier { model } => edifier_model_unreadable(s, model, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
             Self::Huawei { model } => huawei_unreadable(s, model, error),
@@ -401,7 +398,7 @@ impl SessionKind {
     /// other kinds never get here, and would show `NoReply`.
     fn no_channel(&self, s: &mut DeviceSnapshot) {
         match self {
-            Self::Edifier => edifier_unsupported(s, NO_EDIFIER_CHANNEL),
+            Self::Edifier { model } => edifier_unsupported(s, model, NO_EDIFIER_CHANNEL),
             Self::MaybeSoundcore { .. } => {
                 *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
             }

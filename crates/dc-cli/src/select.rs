@@ -110,10 +110,12 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && xiaomi_settled(s)
                 && sennheiser_settled(s)
                 && airpods_settled(s)
-                && !s
-                    .edifier
-                    .as_ref()
-                    .is_some_and(|e| waiting(&e.noise_control))
+                && !s.edifier.as_ref().is_some_and(|e| {
+                    waiting(&e.noise_control)
+                        || waiting(&e.sound_mode)
+                        || waiting(&e.equalizer)
+                        || waiting(&e.ldac)
+                })
                 && vivo_settled(s)
                 && jbl_settled(s)
                 && huawei_settled(s)
@@ -427,9 +429,9 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || s.airpods
             .as_ref()
             .is_some_and(|a| pending(&a.noise_control))
-        || s.edifier
-            .as_ref()
-            .is_some_and(|e| pending(&e.noise_control))
+        || s.edifier.as_ref().is_some_and(|e| {
+            pending(&e.noise_control) || pending(&e.sound_mode) || pending(&e.equalizer)
+        })
         || jbl_pending(s)
         || vivo_pending(s)
         || huawei_pending(s)

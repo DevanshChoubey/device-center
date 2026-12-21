@@ -928,6 +928,8 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Bose(_)
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::EdifierModel(_)
+        | Kind::CambridgeOther(_)
         | Kind::Vivo(..)
         | Kind::VivoListed(_)
         | Kind::Jbl { .. }
@@ -992,6 +994,21 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         // The model is not known (the classic device lists Edifier's serial service only), so the
         // flow names the brand, as for a Nothing device whose name points at no model.
         Kind::Edifier => Some(known(EDIFIER_DEVICE, Brand::Edifier, Support::CliOnly)),
+        // As for Bose: a model with no setting to show pairs as a plain audio device.
+        Kind::EdifierModel(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Edifier,
+            support: if model.protocol.has_settings() {
+                Support::CliOnly
+            } else {
+                Support::NotPorted
+            },
+        }),
+        Kind::CambridgeOther(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::CambridgeAudio,
+            support: Support::NotPorted,
+        }),
         // As for Bose: a model that is only read pairs as a plain audio device.
         Kind::Jbl { model, .. } => Some(known(
             model.name,

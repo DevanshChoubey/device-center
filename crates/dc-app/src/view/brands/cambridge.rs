@@ -7,7 +7,7 @@
 //! ended. Mono is read and confirmed like any other setting.
 
 use dc_api::cambridge::{CambridgeSetting, NoiseControl};
-use dc_api::{DeviceSnapshot, Setting, WriteOutcome};
+use dc_api::{DeviceSnapshot, Setting, SettingsSupport, WriteOutcome};
 use dc_core::{Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use crate::view::device::display_name;
@@ -51,6 +51,10 @@ enum Shown {
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let mono = &s.cambridge.as_ref()?.mono;
+    // Another Melomania: named, and nothing of it is read. The page's notice says so.
+    if s.settings == SettingsSupport::NotSupported {
+        return None;
+    }
     let mut k = Kit::new(s, writes, now);
     k.group(NOISE);
     k.modes(NOISE, &noise(s, mono, writes), &SEGMENTS, |v| words(*v), to);

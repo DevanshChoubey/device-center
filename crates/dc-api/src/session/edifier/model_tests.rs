@@ -1,0 +1,342 @@
+//! Edifier session tests for models with an entry of their own, replayed in lockstep: a request that
+//! is missing, repeated or not expected closes the link and fails the test. Once the replay is
+//! empty, any request at all does.
+//!
+//! derived-doc: the frames are those of real devices in mEDIFIER
+//! `doc/KnownCommands/W820NB_Double_Gold.txt` (10056b5), edifier-fit900nb
+//! `docs/fit900nb-protocol.md` (259d49b) and `HyperEars` `docs/edifier-bes-protocol.md` (4b5ab1a),
+//! or have their layout with values of ours (their sums computed). The times are ours.
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+
+use dc_core::{DeviceId, Timestamp};
+use dc_protocol::edifier::catalog::by_name;
+use dc_protocol::edifier::messages::{EqPreset, NoiseMode, SoundMode};
+use dc_protocol::edifier::models::EDIFIER_UUID;
+use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
+use tokio::sync::oneshot;
+use tokio::time::sleep;
+
+use super::*;
+use crate::edifier::Ldac;
+use crate::session::COMMAND_CAPACITY;
+
+const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
+
+const NOISE_OFF: Setting = Setting::Edifier(EdifierSetting::NoiseControl(NoiseMode::Off));
+const AMBIENT: Setting = Setting::Edifier(EdifierSetting::NoiseControl(NoiseMode::Ambient));
+const GAME: Setting = Setting::Edifier(EdifierSetting::SoundMode(SoundMode::Game));
+const SPATIAL: Setting = Setting::Edifier(EdifierSetting::SoundMode(SoundMode::Spatial));
+const ROCK: Setting = Setting::Edifier(EdifierSetting::Equalizer(EqPreset::Rock));
+
+/// The W820NB Double Gold at connect: L172-L195 of the capture, 77%, firmware 3.0.2, ambient level
+/// 0 with noise control off, the classic preset and LDAC up to 48 kHz.
+const DOUBLE_GOLD: &[(u32, &str)] = &[
+    (0, "out aa 01 c6 21 8a"),
+    (50, "in bb 04 c6 03 00 02 21 a3"),
+    (350, "out aa 01 d0 21 94"),
+    (400, "in bb 02 d0 4d 21 f3"),
+    (700, "out aa 01 cc 21 90"),
+    (750, "in bb 03 cc 01 06 21 aa"),
+    (1050, "out aa 01 08 20 cc"),
+    (1100, "in bb 02 08 00 20 de"),
+    (1400, "out aa 01 d5 21 99"),
+    (1450, "in bb 02 d5 00 21 ab"),
+    (1750, "out aa 01 48 21 0c"),
+    (1800, "in bb 02 48 01 21 1f"),
+];
+
+/// The Fit900NB at connect: L219-L236 of the capture.
+const FIT900: &[(u32, &str)] = &[
+    (0, "out aa ec c6 00 00 5c"),
+    (50, "in bb ec c6 00 03 01 00 01 72"),
+    (350, "out aa ec d0 00 00 66"),
+    (400, "in bb ec d0 00 01 60 d8"),
+    (700, "out aa ec cc 00 00 62"),
+    (750, "in bb ec cc 00 03 10 01 06 8d"),
+    (1050, "out aa ec 08 00 00 9e"),
+    (1100, "in bb ec 08 00 02 00 06 b7"),
+];
+
+struct Device {
+    transport: RecordedTransport,
+    state: watch::Receiver<DeviceSnapshot>,
+    commands: mpsc::Sender<SessionCommand>,
+}
+
+/// Connects to a `model` that says what `lines` replay, and waits 3 s: every question is asked.
+async fn connect(model: &str, lines: &[&[(u32, &str)]]) -> Device {
+    let model = by_name(Some(model)).unwrap();
+    let mut text = "# provenance: derived-doc\n".to_owned();
+    for (at, frame) in lines.iter().copied().flatten() {
+        writeln!(text, "{at} {frame}").unwrap();
+    }
+    let device = PairedDevice {
+        addr: ADDR,
+        name: Some(model.name.to_owned()),
+        modalias: None,
+        uuids: vec![EDIFIER_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let transport = RecordedTransport::new(device, parse(&text).unwrap());
+    let service = EDIFIER_UUID;
+    let link = transport
+        .open(ADDR, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    let start = Instant::now();
+    let clock = Clock::from_source(Arc::new(move || {
+        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+    }));
+    let mut seed = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes([7; 16]),
+        None,
+        Some(model.name),
+        model.class,
+    );
+    edifier_model_unreadable(&mut seed, model, &ReadError::NotConnected);
+    let (state_tx, state) = watch::channel(seed);
+    let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
+    tokio::spawn(run_edifier_model(link, model, clock, state_tx, rx));
+    sleep(Duration::from_millis(3000)).await;
+    Device {
+        transport,
+        state,
+        commands,
+    }
+}
+
+impl Device {
+    async fn set(&self, setting: Setting) -> Result<WriteOutcome, ApiError> {
+        let (tx, rx) = oneshot::channel();
+        self.commands
+            .send(SessionCommand::Set(setting, tx))
+            .await
+            .unwrap();
+        rx.await.unwrap()
+    }
+
+    fn readings(&self) -> EdifierReadings {
+        self.state.borrow().edifier.clone().unwrap()
+    }
+
+    /// The one battery, in percent.
+    fn percent(&self) -> Option<u8> {
+        let state = self.state.borrow();
+        assert_eq!(state.battery.len(), 1);
+        assert_eq!(state.battery[0].part, Part::Single);
+        state.battery[0].reading.value().map(|b| b.percent.get())
+    }
+
+    fn check(&self) {
+        assert_eq!(self.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+fn confirmed<T: Clone>(reading: &Reading<WriteState<T>>) -> Option<T> {
+    match reading.value() {
+        Some(WriteState::Confirmed(value)) => Some(value.clone()),
+        Some(WriteState::Pending { .. } | WriteState::NotConfirmed { .. }) | None => None,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn version_1_headphones_are_read_and_every_setting_confirmed_by_reading_it_back() {
+    // The changes and their answers: L7-L8, L102-L103 and L124-L127 of the capture.
+    let e = connect(
+        "W820NB Double Gold",
+        &[
+            DOUBLE_GOLD,
+            &[
+                (3000, "out aa 02 c1 03 21 89"),
+                (3050, "in bb 03 c1 03 06 21 a1"),
+                (3050, "out aa 01 cc 21 90"),
+                (3100, "in bb 03 cc 03 06 21 ac"),
+                (3100, "out aa 02 09 01 20 cf"),
+                (3150, "in bb 02 09 01 20 e0"),
+                (3150, "out aa 01 08 20 cc"),
+                (3200, "in bb 02 08 01 20 df"),
+                (3200, "out aa 02 c4 03 21 8c"),
+                (3250, "in cc 02 c4 03 21 ae"),
+                (3250, "out aa 01 d5 21 99"),
+                (3300, "in bb 02 d5 03 21 ae"),
+            ],
+        ],
+    )
+    .await;
+    assert_eq!(e.percent(), Some(77));
+    assert_eq!(
+        e.state.borrow().firmware.value().map(String::as_str),
+        Some("3.0.2")
+    );
+    let r = e.readings();
+    assert_eq!(confirmed(&r.noise_control), Some(NoiseMode::Off));
+    assert_eq!(confirmed(&r.sound_mode), Some(SoundMode::Music));
+    assert_eq!(confirmed(&r.equalizer), Some(EqPreset::Classic));
+    assert_eq!(r.ldac.value(), Some(&Ldac::Khz48));
+
+    for setting in [AMBIENT, GAME, ROCK] {
+        assert_eq!(e.set(setting).await, Ok(WriteOutcome::Confirmed));
+    }
+    let r = e.readings();
+    assert_eq!(confirmed(&r.noise_control), Some(NoiseMode::Ambient));
+    assert_eq!(confirmed(&r.sound_mode), Some(SoundMode::Game));
+    assert_eq!(confirmed(&r.equalizer), Some(EqPreset::Rock));
+    e.check();
+}
+
+// The capture's L246-L250: the answer to the change, a report nobody asked for, then the read-back.
+#[tokio::test(start_paused = true)]
+async fn a_sound_mode_is_confirmed_by_the_read_back_and_not_by_the_answer() {
+    let change = [
+        (3000, "out aa ec 09 00 01 02 a2"),
+        (3050, "in bb ec 09 00 01 02 b3"),
+        (3050, "in cc ec c4 00 01 ff 7c"),
+        (3050, "out aa ec 08 00 00 9e"),
+    ];
+    let taken: &[_] = &[(3100, "in bb ec 08 00 02 02 06 b9")];
+    let refused: &[_] = &[(3100, "in bb ec 08 00 02 00 06 b7")];
+    for (reply, outcome, mode) in [
+        (taken, WriteOutcome::Confirmed, SoundMode::Spatial),
+        (refused, WriteOutcome::NotConfirmed, SoundMode::Music),
+    ] {
+        let e = connect("Fit900NB", &[FIT900, &change, reply]).await;
+        assert_eq!(e.percent(), Some(96));
+        let r = e.readings();
+        assert_eq!(confirmed(&r.noise_control), Some(NoiseMode::Deep));
+        assert_eq!(confirmed(&r.sound_mode), Some(SoundMode::Music));
+        assert!(matches!(r.equalizer, Reading::Unsupported { .. }));
+        assert_eq!(e.set(SPATIAL).await, Ok(outcome));
+        assert_eq!(confirmed(&e.readings().sound_mode), Some(mode));
+        e.check();
+    }
+}
+
+// The W830NB reports the ambient level too; what to send for ambient is not settled, so it is only
+// read. Its firmware request is not known, so it is not asked.
+#[tokio::test(start_paused = true)]
+async fn a_mode_that_is_only_read_is_never_sent() {
+    let e = connect(
+        "W830NB",
+        &[&[
+            (0, "out aa ec d0 00 00 66"),
+            (50, "in bb ec d0 00 01 f5 6d"),
+            (350, "out aa ec cc 00 00 62"),
+            (400, "in bb ec cc 00 03 be a3 a3 7a"),
+            (700, "out aa ec 08 00 00 9e"),
+            (750, "in bb ec 08 00 02 a5 a3 f9"),
+        ]],
+    )
+    .await;
+    assert_eq!(e.percent(), Some(80));
+    assert_eq!(confirmed(&e.readings().noise_control), Some(NoiseMode::Off));
+    assert!(matches!(
+        e.state.borrow().firmware,
+        Reading::Unsupported { .. }
+    ));
+    for (setting, feature) in [
+        (AMBIENT, "changing noise control to this mode"),
+        (GAME, "changing the sound mode to this one"),
+        (ROCK, "equalizer"),
+    ] {
+        assert_eq!(
+            e.set(setting).await,
+            Err(ApiError::FeatureNotOnModel {
+                feature,
+                model: "W830NB"
+            })
+        );
+    }
+    e.check();
+}
+
+// `CC` makes a FitClip Ultra drop the link (EncoDeck EdifierProfiles.cs L86, 50f492e).
+// derived-doc: the device state is HyperEars EdifierWireCodecTest.kt L74.
+#[tokio::test(start_paused = true)]
+async fn earbuds_without_noise_control_are_never_asked_about_it() {
+    let e = connect(
+        "FitClip Ultra",
+        &[&[
+            (0, "out aa ec f2 00 00 88"),
+            (50, "in bb ec f2 00 06 a6 9c a3 e3 a4 b4 bf"),
+            (350, "out aa ec 08 00 00 9e"),
+            (400, "in bb ec 08 00 01 a4 54"),
+        ]],
+    )
+    .await;
+    let levels: Vec<_> = e
+        .state
+        .borrow()
+        .battery
+        .iter()
+        .map(|p| p.reading.value().map(|b| b.percent.get()))
+        .collect();
+    assert_eq!(levels, [Some(57), Some(6), Some(70)]);
+    let r = e.readings();
+    assert!(matches!(r.noise_control, Reading::Unsupported { .. }));
+    assert_eq!(confirmed(&r.sound_mode), Some(SoundMode::Game));
+    assert_eq!(
+        e.set(NOISE_OFF).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "noise control",
+            model: "FitClip Ultra"
+        })
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_byte_and_a_missing_answer_are_errors_not_values() {
+    let mut lines = DOUBLE_GOLD.to_vec();
+    lines.truncate(11);
+    lines[7] = (1100, "in bb 02 08 02 20 e0"); // spatial sound is not known on this model
+    let e = connect("W820NB Double Gold", &[&lines]).await;
+    assert_eq!(
+        e.readings().sound_mode,
+        Reading::Error(ReadError::InvalidValue {
+            what: "sound mode",
+            raw: 2
+        })
+    );
+    assert_eq!(e.readings().ldac, Reading::Error(ReadError::NotReadYet));
+    // 5 s after the last of six questions.
+    sleep(Duration::from_millis(4000)).await;
+    assert_eq!(e.readings().ldac, Reading::Error(ReadError::NoReply));
+    e.check();
+}
+
+// derived-doc: the layout is edifier-fit900nb L197, XOR-ed as an unknown model's is.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_model_that_says_it_is_headphones_has_one_battery() {
+    let text = "# provenance: derived-doc\n0 out aa ec c6 00 00 5c\n0 out aa ec f2 00 00 88\n\
+                0 out aa ec cc 00 00 62\n50 in bb ec f2 00 06 a1 a5 a5 c5 a5 a5 99\n";
+    let device = PairedDevice {
+        addr: ADDR,
+        name: Some("Pocket Phones".to_owned()),
+        modalias: None,
+        uuids: vec![EDIFIER_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let transport = RecordedTransport::new(device, parse(text).unwrap());
+    let service = EDIFIER_UUID;
+    let link = transport
+        .open(ADDR, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    let seed = DeviceSnapshot::not_connected(DeviceId::from_bytes([7; 16]), None, None, None);
+    let clock = Clock::from_source(Arc::new(|| Timestamp::from_millis(0)));
+    let (state_tx, state) = watch::channel(seed);
+    let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
+    tokio::spawn(run_edifier(link, clock, state_tx, rx));
+    sleep(Duration::from_millis(200)).await;
+    let e = Device {
+        transport,
+        state,
+        commands,
+    };
+    assert_eq!(e.percent(), Some(96));
+    e.check();
+}

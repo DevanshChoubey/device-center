@@ -583,6 +583,8 @@ impl DeviceManager {
                 | Kind::Sennheiser
                 | Kind::Airpods(_)
                 | Kind::Edifier
+                | Kind::EdifierModel(_)
+                | Kind::CambridgeOther(_)
                 | Kind::Vivo(..)
                 | Kind::VivoListed(_)
                 | Kind::Jbl { .. }
@@ -751,6 +753,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
+        Kind::CambridgeOther(_) => Err(ApiError::NotSupported {
+            reason: crate::cambridge::NOT_SUPPORTED_YET,
+        }),
         Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
             Err(ApiError::NotSupported {
                 reason: if entry.state.borrow().identified {
@@ -780,6 +785,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Sennheiser
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::EdifierModel(_)
         | Kind::Vivo(..)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)

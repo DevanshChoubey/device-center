@@ -396,6 +396,11 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_oppo::lines(oppo);
     }
     if let Some(cambridge) = &s.cambridge {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Another Melomania: named, and nothing of it is read.
+            let why = reading(&cambridge.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
         return crate::render_cambridge::lines(cambridge);
     }
     if let Some(xiaomi) = &s.xiaomi {
