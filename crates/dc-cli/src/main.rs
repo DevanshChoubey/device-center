@@ -560,6 +560,15 @@ fn confirmed<T>(
     }
 }
 
+/// What `show` says of the readings only `brand` has, or that the device has none.
+fn of_brand<R>(
+    readings: Option<&R>,
+    brand: &str,
+    show: impl FnOnce(&R) -> Result<(String, Freshness), String>,
+) -> Result<(String, Freshness), String> {
+    readings.map_or_else(|| Err(format!("the device has no {brand} readings")), show)
+}
+
 /// "Not confirmed: still on `value` (`freshness`)", the value being the one the device last
 /// confirmed.
 fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
@@ -584,66 +593,51 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             confirmed(&s.touch_functions, |v| render::touch_functions(*v))
         }
         Setting::NcCycle(_) => confirmed(&s.nc_cycle, |v| render::nc_cycle(*v)),
-        Setting::Galaxy(galaxy) => match &s.galaxy {
-            Some(readings) => render_galaxy::confirmed_value(readings, galaxy),
-            None => Err("the device has no Galaxy Buds readings".to_owned()),
-        },
-        Setting::Pixel(pixel) => match &s.pixel {
-            Some(readings) => render_pixel::confirmed_value(readings, pixel),
-            None => Err("the device has no Pixel Buds readings".to_owned()),
-        },
-        Setting::Gfps(gfps) => match &s.gfps {
-            Some(readings) => render_gfps::confirmed_value(readings, gfps),
-            None => Err("the device has no Fast Pair readings".to_owned()),
-        },
-        Setting::Bose(bose) => match &s.bose {
-            Some(readings) => render_bose::confirmed_value(readings, bose),
-            None => Err("the device has no Bose readings".to_owned()),
-        },
-        Setting::Nothing(nothing) => match &s.nothing {
-            Some(readings) => render_nothing::confirmed_value(readings, nothing),
-            None => Err("the device has no Nothing readings".to_owned()),
-        },
-        Setting::Soundcore(soundcore) => match &s.soundcore {
-            Some(readings) => render_soundcore::confirmed_value(readings, soundcore),
-            None => Err("the device has no Soundcore readings".to_owned()),
-        },
-        Setting::Oppo(oppo) => match &s.oppo {
-            Some(readings) => render_oppo::confirmed_value(readings, oppo),
-            None => Err("the device has no OPPO readings".to_owned()),
-        },
-        Setting::Cambridge(cambridge) => match &s.cambridge {
-            Some(readings) => render_cambridge::confirmed_value(readings, cambridge),
-            None => Err("the device has no Cambridge Audio readings".to_owned()),
-        },
-        Setting::Xiaomi(xiaomi) => match &s.xiaomi {
-            Some(readings) => render_xiaomi::confirmed_value(readings, xiaomi),
-            None => Err("the device has no Xiaomi readings".to_owned()),
-        },
-        Setting::Sennheiser(sennheiser) => match &s.sennheiser {
-            Some(readings) => render_sennheiser::confirmed_value(readings, sennheiser),
-            None => Err("the device has no Sennheiser readings".to_owned()),
-        },
-        Setting::Airpods(airpods) => match &s.airpods {
-            Some(readings) => render_airpods::confirmed_value(readings, airpods),
-            None => Err("the device has no AirPods readings".to_owned()),
-        },
-        Setting::Edifier(edifier) => match &s.edifier {
-            Some(readings) => render_edifier::confirmed_value(readings, edifier),
-            None => Err("the device has no Edifier readings".to_owned()),
-        },
-        Setting::Vivo(vivo) => match &s.vivo {
-            Some(readings) => render_vivo::confirmed_value(readings, vivo),
-            None => Err("the device has no vivo readings".to_owned()),
-        },
-        Setting::Jbl(jbl) => match &s.jbl {
-            Some(readings) => render_jbl::confirmed_value(readings, jbl),
-            None => Err("the device has no JBL readings".to_owned()),
-        },
-        Setting::Huawei(huawei) => match &s.huawei {
-            Some(readings) => render_huawei::confirmed_value(readings, huawei),
-            None => Err("the device has no Huawei readings".to_owned()),
-        },
+        Setting::Galaxy(galaxy) => of_brand(s.galaxy.as_ref(), "Galaxy Buds", |r| {
+            render_galaxy::confirmed_value(r, galaxy)
+        }),
+        Setting::Pixel(pixel) => of_brand(s.pixel.as_ref(), "Pixel Buds", |r| {
+            render_pixel::confirmed_value(r, pixel)
+        }),
+        Setting::Gfps(gfps) => of_brand(s.gfps.as_ref(), "Fast Pair", |r| {
+            render_gfps::confirmed_value(r, gfps)
+        }),
+        Setting::Bose(bose) => of_brand(s.bose.as_ref(), "Bose", |r| {
+            render_bose::confirmed_value(r, bose)
+        }),
+        Setting::Nothing(nothing) => of_brand(s.nothing.as_ref(), "Nothing", |r| {
+            render_nothing::confirmed_value(r, nothing)
+        }),
+        Setting::Soundcore(soundcore) => of_brand(s.soundcore.as_ref(), "Soundcore", |r| {
+            render_soundcore::confirmed_value(r, soundcore)
+        }),
+        Setting::Oppo(oppo) => of_brand(s.oppo.as_ref(), "OPPO", |r| {
+            render_oppo::confirmed_value(r, oppo)
+        }),
+        Setting::Cambridge(cambridge) => of_brand(s.cambridge.as_ref(), "Cambridge Audio", |r| {
+            render_cambridge::confirmed_value(r, cambridge)
+        }),
+        Setting::Xiaomi(xiaomi) => of_brand(s.xiaomi.as_ref(), "Xiaomi", |r| {
+            render_xiaomi::confirmed_value(r, xiaomi)
+        }),
+        Setting::Sennheiser(sennheiser) => of_brand(s.sennheiser.as_ref(), "Sennheiser", |r| {
+            render_sennheiser::confirmed_value(r, sennheiser)
+        }),
+        Setting::Airpods(airpods) => of_brand(s.airpods.as_ref(), "AirPods", |r| {
+            render_airpods::confirmed_value(r, airpods)
+        }),
+        Setting::Edifier(edifier) => of_brand(s.edifier.as_ref(), "Edifier", |r| {
+            render_edifier::confirmed_value(r, edifier)
+        }),
+        Setting::Vivo(vivo) => of_brand(s.vivo.as_ref(), "vivo", |r| {
+            render_vivo::confirmed_value(r, vivo)
+        }),
+        Setting::Jbl(jbl) => of_brand(s.jbl.as_ref(), "JBL", |r| {
+            render_jbl::confirmed_value(r, jbl)
+        }),
+        Setting::Huawei(huawei) => of_brand(s.huawei.as_ref(), "Huawei", |r| {
+            render_huawei::confirmed_value(r, huawei)
+        }),
     };
     match shown {
         Ok((value, f)) => format!("Not confirmed: still on {value} ({})", render::freshness(f)),

@@ -876,7 +876,7 @@ mod tests {
             banner.rest,
             "Device Center tries again every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect Studio Cans from it."
         );
-        assert!(banner.actions.is_empty());
+        assert_eq!(banner.actions, []);
     }
 
     // derived-doc: design/mock/index.html:640-644, commit 2428585; Connection after Battery (the

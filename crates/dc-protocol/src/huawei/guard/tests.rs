@@ -102,6 +102,7 @@ fn nothing_off_the_list_is_ever_built() {
 // d2b4905 handler/device_info.py:26). Changes: HuaweiPods bb3ffac HuaweiAncPacketsTest.kt,
 // HuaweiWearDetectionControllerTest.kt:28-36, HuaweiLowLatencyControllerTest.kt:25-29,
 // HuaweiEqualizerCodecTest.kt:58-87, and OpenFreebuds d2b4905 test_buds_se4.py:60-62
+#[expect(clippy::too_many_lines, reason = "one row per captured frame")]
 #[test]
 fn requests_match_captured_frames() {
     let (off, cancelling, awareness) = (

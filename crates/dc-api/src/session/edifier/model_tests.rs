@@ -47,7 +47,7 @@ const DOUBLE_GOLD: &[(u32, &str)] = &[
     (1800, "in bb 02 48 01 21 1f"),
 ];
 
-/// The Fit900NB at connect: L219-L236 of the capture.
+/// The `Fit900NB` at connect: L219-L236 of the capture.
 const FIT900: &[(u32, &str)] = &[
     (0, "out aa ec c6 00 00 5c"),
     (50, "in bb ec c6 00 03 01 00 01 72"),

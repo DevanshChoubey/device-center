@@ -594,50 +594,8 @@ impl Session {
             }
         }
         let outcome = if reported {
-            let snapshot = self.state.borrow();
-            let confirmed = match write.target {
-                Target::Listening(requested) => {
-                    confirmed_value(&snapshot.listening) == Some(&requested)
-                }
-                Target::EqPreset(preset) => {
-                    confirmed_value(&snapshot.equalizer).map(|e| e.preset) == Some(preset)
-                }
-                Target::EqBands(requested) => {
-                    // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
-                    confirmed_value(&snapshot.equalizer).is_some_and(|e| {
-                        e.bands == requested.bands
-                            && (e.preset == requested.preset
-                                || matches!(self.protocol, Protocol::V1))
-                    })
-                }
-                Target::TenBands(bands) => {
-                    snapshot
-                        .ten_band_equalizer
-                        .as_ref()
-                        .and_then(confirmed_value)
-                        .map(|e| e.bands)
-                        == Some(bands)
-                }
-                Target::SpeakToChat(on) => confirmed_value(&snapshot.speak_to_chat) == Some(&on),
-                Target::SpeakToChatConfig(config) => {
-                    confirmed_value(&snapshot.speak_to_chat_config) == Some(&config)
-                }
-                Target::Dsee(on) => confirmed_value(&snapshot.dsee) == Some(&on),
-                Target::PauseWhenTakenOff(on) => {
-                    confirmed_value(&snapshot.pause_when_taken_off) == Some(&on)
-                }
-                Target::AutoPowerOff(setting) => {
-                    confirmed_value(&snapshot.auto_power_off) == Some(&setting)
-                }
-                Target::VoiceNotifications(on) => {
-                    confirmed_value(&snapshot.voice_notifications) == Some(&on)
-                }
-                Target::TouchFunctions(functions) => {
-                    confirmed_value(&snapshot.touch_functions) == Some(&functions)
-                }
-                Target::NcCycle(cycle) => confirmed_value(&snapshot.nc_cycle) == Some(&cycle),
-            };
-            if confirmed {
+            let v1 = matches!(self.protocol, Protocol::V1);
+            if reports(&self.state.borrow(), &write.target, v1) {
                 WriteOutcome::Confirmed
             } else {
                 WriteOutcome::NotConfirmed
@@ -721,5 +679,47 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         | MessageError::TooShort { .. }
         | MessageError::UnknownMode { .. }
         | MessageError::BadUtf8 => ApiError::InvalidValue { what: "setting" },
+    }
+}
+
+/// Whether the readings show, confirmed, the value `target` asked for. `v1`: the link speaks the first
+/// protocol.
+fn reports(snapshot: &crate::DeviceSnapshot, target: &Target, v1: bool) -> bool {
+    match *target {
+        Target::Listening(requested) => confirmed_value(&snapshot.listening) == Some(&requested),
+        Target::EqPreset(preset) => {
+            confirmed_value(&snapshot.equalizer).map(|e| e.preset) == Some(preset)
+        }
+        Target::EqBands(requested) => {
+            // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
+            confirmed_value(&snapshot.equalizer)
+                .is_some_and(|e| e.bands == requested.bands && (e.preset == requested.preset || v1))
+        }
+        Target::TenBands(bands) => {
+            snapshot
+                .ten_band_equalizer
+                .as_ref()
+                .and_then(confirmed_value)
+                .map(|e| e.bands)
+                == Some(bands)
+        }
+        Target::SpeakToChat(on) => confirmed_value(&snapshot.speak_to_chat) == Some(&on),
+        Target::SpeakToChatConfig(config) => {
+            confirmed_value(&snapshot.speak_to_chat_config) == Some(&config)
+        }
+        Target::Dsee(on) => confirmed_value(&snapshot.dsee) == Some(&on),
+        Target::PauseWhenTakenOff(on) => {
+            confirmed_value(&snapshot.pause_when_taken_off) == Some(&on)
+        }
+        Target::AutoPowerOff(setting) => {
+            confirmed_value(&snapshot.auto_power_off) == Some(&setting)
+        }
+        Target::VoiceNotifications(on) => {
+            confirmed_value(&snapshot.voice_notifications) == Some(&on)
+        }
+        Target::TouchFunctions(functions) => {
+            confirmed_value(&snapshot.touch_functions) == Some(&functions)
+        }
+        Target::NcCycle(cycle) => confirmed_value(&snapshot.nc_cycle) == Some(&cycle),
     }
 }

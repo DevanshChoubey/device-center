@@ -62,7 +62,12 @@ fn choice<'a>(rows: &'a [(String, Vec<Row>)], title: &str) -> &'a Choice {
         .flat_map(|(_, rows)| rows)
         .find_map(|row| match row {
             Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap()
 }
