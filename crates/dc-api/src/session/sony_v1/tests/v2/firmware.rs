@@ -137,6 +137,6 @@ fn a_version_from_the_last_link_does_not_count() {
 fn other_models_do_not_wait_for_a_version() {
     let (mut session, watch) = session(xm5());
     listed(&mut session);
-    assert!(!watch.borrow().listening_modes.is_empty());
+    assert_ne!(watch.borrow().listening_modes, []);
     assert!(session.prepare(ambient()).is_ok());
 }

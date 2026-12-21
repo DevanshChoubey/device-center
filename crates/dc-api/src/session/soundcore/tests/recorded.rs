@@ -18,7 +18,7 @@ const A40: &str = include_str!("../../../../../dc-protocol/src/soundcore/capture
 const P30I: &str =
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.64.txt");
 /// A P30i with the firmware that the vendor's app changes the low battery prompt on.
-const P30I_01_65: &str =
+pub(super) const P30I_01_65: &str =
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.65.txt");
 const Q20I: &str =
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
@@ -33,7 +33,7 @@ fn bytes(text: &str) -> Vec<u8> {
         .collect()
 }
 
-fn body_of(capture: &str) -> Vec<u8> {
+pub(super) fn body_of(capture: &str) -> Vec<u8> {
     bytes(
         capture
             .lines()
@@ -43,7 +43,7 @@ fn body_of(capture: &str) -> Vec<u8> {
 }
 
 /// A frame to the device, worked out here: header, command, length, body, sum.
-fn to_device(command: &str, body: &str) -> String {
+pub(super) fn to_device(command: &str, body: &str) -> String {
     let body = bytes(body);
     let mut frame = bytes("08 ee 00 00 00");
     frame.extend(bytes(command));
@@ -61,7 +61,7 @@ fn to_device(command: &str, body: &str) -> String {
 }
 
 /// A session with `model` in the state of `capture`, one write, and a state with the bytes `at` the offset as the answer.
-async fn written(
+pub(super) async fn written(
     model: &'static SoundcoreModel,
     capture: &str,
     setting: SoundcoreSetting,
@@ -218,7 +218,7 @@ async fn a_p30i_and_a_q20i_take_what_their_recordings_have() {
 }
 
 // observed, second hand: dc-protocol captures/a3959_01.65.txt: 06 81 with byte 5 as 00 where the state has ff, 04 81 with the high half
-// of the byte kept, 06 82 with 37 and 01 83 with 00. The states are those of a3959_01.64.txt with the changed byte.
+// of the byte kept, 06 82 with 37 and 01 83 with 00. The kind of place is in `noise_options.rs`. The states are those of a3959_01.64.txt with the changed byte.
 #[tokio::test(start_paused = true)]
 async fn a_p30i_takes_noise_control_and_touch_controls() {
     let p30i = row([0x39, 0x59]);
@@ -238,7 +238,6 @@ async fn a_p30i_takes_noise_control_and_touch_controls() {
     let wind = SoundcoreSetting::WindNoise(false);
     let adaptive = SoundcoreSetting::NcMode(NcMode::Adaptive);
     let level = SoundcoreSetting::ManualLevel(3);
-    let indoor = SoundcoreSetting::Transport(TransportMode::Indoor);
     let tone = SoundcoreSetting::Flag(Flag::TouchTone, false);
     for (setting, command, body, after) in [
         (
@@ -264,12 +263,6 @@ async fn a_p30i_takes_noise_control_and_touch_controls() {
             "06 81",
             "00 35 00 00 01 00 01",
             (64, "00 35 00 00 01 ff 01"),
-        ),
-        (
-            indoor,
-            "06 81",
-            "00 55 00 00 01 00 02",
-            (64, "00 55 00 00 01 ff 02"),
         ),
         (double_left, "04 81", "00 00 62", (57, "62")),
         (SoundcoreSetting::NoiseCycle(all), "06 82", "37", (63, "37")),

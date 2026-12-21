@@ -151,9 +151,9 @@ fn a_front_end_is_told_what_each_model_takes() {
         assert_eq!(!presets(m).is_empty(), eq, "{name}");
         assert_eq!(takes(XiaomiFeature::LowLatency), latency, "{name}");
         for kind in GestureKind::ALL {
-            let taken = gestures.contains(&kind);
-            assert_eq!(takes(XiaomiFeature::Gesture(kind)), taken, "{name}");
-            assert_eq!(!gesture_actions(m, kind).is_empty(), taken, "{name}");
+            let listed = gestures.contains(&kind);
+            assert_eq!(takes(XiaomiFeature::Gesture(kind)), listed, "{name}");
+            assert_eq!(!gesture_actions(m, kind).is_empty(), listed, "{name}");
         }
         changed.push(name);
     }

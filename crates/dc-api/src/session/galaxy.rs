@@ -114,6 +114,7 @@ use self::values::{
     visit,
 };
 use self::write::{PendingWrite, keep_slot};
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::galaxy_snapshot::galaxy_unreadable;
@@ -262,6 +263,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -273,6 +275,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             if s.galaxy.is_none() {
                 galaxy_unreadable(s, model, &ReadError::NotReadYet);
@@ -731,6 +734,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             visit(s, &mut Stale(now));

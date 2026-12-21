@@ -256,7 +256,9 @@ fn a_refused_change_is_said_at_the_switch() {
     let all = groups(&s, &writes, &now());
     assert_eq!(
         hearing_switch(&all).line,
-        crate::view::galaxy::WriteLine::Refused(ApiError::NotConnected.to_string())
+        crate::view::galaxy::WriteLine::Refused(
+            "The device is not connected; connect it and try again.".to_owned()
+        )
     );
 }
 

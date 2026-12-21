@@ -95,7 +95,7 @@ fn page_of(s: &DeviceSnapshot) -> Page {
 fn groups(s: &DeviceSnapshot) -> (Vec<Group>, String) {
     match page_of(s) {
         Page::Groups { groups, footnote } => (groups, footnote.unwrap_or_default()),
-        other => panic!("not groups: {other:?}"),
+        other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
     }
 }
 
@@ -108,7 +108,12 @@ fn choice(s: &DeviceSnapshot, title: &str) -> Choice {
         .into_iter()
         .find_map(|r| match r {
             Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no choice {title}"))
 }
@@ -118,7 +123,11 @@ fn latency(s: &DeviceSnapshot) -> Switch {
         .into_iter()
         .find_map(|r| match r {
             Row::Switch(s) => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the switch")
 }
@@ -128,7 +137,12 @@ fn value(s: &DeviceSnapshot, title: &str) -> Value {
         .into_iter()
         .find_map(|r| match r {
             Row::Value(v) if v.title == title => Some(v),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no value {title}"))
 }
@@ -315,7 +329,7 @@ fn a_value_that_is_no_option_is_said_and_selects_none() {
         ["Left touch and hold: unrecognised value (0x08). No option is selected."]
     );
     let eq = choice(&s, "EQ preset");
-    assert!(on(&eq).is_empty());
+    assert_eq!(on(&eq), [] as [&str; 0]);
     assert_eq!(eq.notes, ["EQ preset: Custom. No option is selected."]);
 }
 
@@ -363,7 +377,11 @@ fn the_6_pro_switches_noise_control_and_only_reads_low_latency() {
             .into_iter()
             .find_map(|r| match r {
                 Row::ModeStrip(m) => Some(m),
-                _ => None,
+                Row::Choice(_)
+                | Row::Switch(_)
+                | Row::Slider(_)
+                | Row::Value(_)
+                | Row::Reason(_) => None,
             })
             .expect("the strip")
     };
@@ -505,7 +523,11 @@ fn nothing_read_yet_names_every_gesture_once() {
                 assert_eq!(v.sub, Some(format!("{NAME} did not answer.")));
                 v.title.as_str()
             }
-            other => panic!("not a dash: {other:?}"),
+            other @ (Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_)) => panic!("not a dash: {other:?}"),
         })
         .collect();
     assert_eq!(titles.len(), 10);

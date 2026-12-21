@@ -61,6 +61,7 @@ use self::values::{
 };
 use self::write::{HeldWrite, PendingWrite, Seen};
 use super::SessionCommand;
+use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::{ApiError, DeviceSnapshot, SettingsSupport, WriteOutcome};
 
@@ -196,6 +197,7 @@ impl Session {
         self.battery_due = Instant::now().checked_add(REPLY_TIMEOUT);
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             not_read_yet(s);
             push_only_not_read_yet(s);
@@ -205,6 +207,9 @@ impl Session {
     /// Handles the link, commands and the two waits until the session ends.
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         loop {
+            if self.battery_due.is_none() && !self.get_open() {
+                first_read_over(&self.state);
+            }
             let due = self.next_due();
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(chunk).await?,
@@ -451,6 +456,13 @@ impl Session {
                     s.parts = parts;
                     s.class = Some(class);
                     s.battery = readings_of(parts, &levels, freshness);
+                    // A battery that came late is still followed by the request.
+                    s.awaiting_first_read = true;
+                    if let Some(g) = s.gfps.as_mut() {
+                        asked_again(&mut g.noise_control);
+                        asked_again(&mut g.noise_modes);
+                        asked_again(&mut g.noise_modes_now);
+                    }
                 });
                 self.send_get().await?;
             }
@@ -557,6 +569,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.make_stale(now);
         });

@@ -69,7 +69,7 @@ fn every_control_shows_what_the_headphones_said() {
     // The headphones ignore the level while adaptive is on.
     assert_eq!(
         rig.sub_of("Transparency level").as_deref(),
-        Some("Turn off Adaptive noise cancelling to change this")
+        Some("Turn off Adaptive noise cancelling to change this.")
     );
     assert_eq!(rig.count_with_role(Role::CheckBox, "Noise mode"), 0);
 }

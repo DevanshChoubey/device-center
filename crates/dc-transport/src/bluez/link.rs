@@ -11,6 +11,7 @@ use bluer::Uuid;
 use bluer::l2cap::SeqPacket;
 use bluer::rfcomm::stream::{OwnedReadHalf, OwnedWriteHalf};
 use bluer::rfcomm::{ReqError, Stream};
+use futures_util::FutureExt as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
@@ -23,7 +24,7 @@ use crate::TransportError;
 
 /// How long to wait before asking a busy BlueZ again.
 const BUSY_RETRY: Duration = Duration::from_millis(500);
-/// How long the writer may take to shut the stream down at the end of a link.
+/// How long shutting the stream down may take before nobody waits for it any more.
 const CLOSE_LIMIT: Duration = Duration::from_secs(1);
 
 /// Whether BlueZ refused `ConnectProfile` because it is still connecting something else on this
@@ -201,7 +202,7 @@ async fn send_packets(packets: Arc<SeqPacket>, mut from_host: mpsc::Receiver<Vec
 }
 
 /// Host to device, until `tx` is dropped, a write fails or `stopped` resolves; then the stream is
-/// shut down.
+/// shut down (see [`bounded`]).
 async fn write_loop(
     mut writer: OwnedWriteHalf,
     mut from_host: mpsc::Receiver<Vec<u8>>,
@@ -218,7 +219,19 @@ async fn write_loop(
         () = write => {}
         _ = stopped => {}
     }
-    let _ = writer.shutdown().await;
+    bounded(move || {
+        let _ = writer.shutdown().now_or_never();
+    })
+    .await;
+}
+
+/// Runs `close` on a thread of its own and waits [`CLOSE_LIMIT`] for it.
+///
+/// The kernel's `shutdown` of an RFCOMM socket can block for good on a wedged link
+/// (maniacx/BudsLink issue 95, Realme Buds Air 7, BlueZ 5.72, read 2026-12-21). On a worker of
+/// the runtime it would take the device manager with it, and no timeout ends it there.
+async fn bounded(close: impl FnOnce() + Send + 'static) {
+    let _ = timeout(CLOSE_LIMIT, tokio::task::spawn_blocking(close)).await;
 }
 
 #[cfg(test)]
@@ -288,5 +301,19 @@ mod tests {
         .await;
         assert!(answer.is_err());
         assert_eq!(calls.get(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_shutdown_that_never_returns_holds_nothing_up() {
+        // Behaviour defined here (see `bounded`). Real time: a blocking thread stops the paused
+        // clock.
+        let (release, stuck) = std::sync::mpsc::channel::<()>();
+        let start = std::time::Instant::now();
+        bounded(move || {
+            let _ = stuck.recv_timeout(Duration::from_secs(20));
+        })
+        .await;
+        assert!(start.elapsed() < Duration::from_secs(10));
+        drop(release);
     }
 }

@@ -173,3 +173,30 @@ async fn a_report_of_the_old_mode_before_the_new_one_still_confirms() {
     assert_eq!(e.set(SET_TRANSPARENCY).await, CONFIRMED);
     e.check();
 }
+
+// Rule A1: "no reply" is said only once nothing is awaited. The times are ours.
+#[tokio::test(start_paused = true)]
+async fn the_first_reports_are_awaited_for_8_s_and_again_after_a_late_answer() {
+    let lines = [
+        (0, HANDSHAKE),
+        (3000, NOTIFY),
+        (9000, ACK_PRO3),
+        (9000, NOTIFY),
+    ];
+    let e = connect("AirPods Pro 3rd Gen", &lines).await;
+    let unread = Reading::Error(ReadError::NotReadYet);
+    let silent = Reading::Error(ReadError::NoReply);
+    // Each wait is from the check before; the link is 300 ms old here.
+    for (wait, awaited, reading) in [
+        (7600, true, &unread),
+        (300, false, &silent),
+        (1800, true, &unread),
+        (3800, true, &unread),
+        (400, false, &silent),
+    ] {
+        sleep(Duration::from_millis(wait)).await;
+        assert_eq!(e.state.borrow().awaiting_first_read, awaited);
+        assert_eq!(&e.readings().noise_control, reading);
+    }
+    e.check();
+}

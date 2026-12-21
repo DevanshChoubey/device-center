@@ -57,7 +57,7 @@ pub struct NothingChoices {
     pub eq: Vec<NothingEq>,
     /// The presets the model has that are turned off: asking for one is refused with the reason.
     pub eq_off: Vec<NothingEq>,
-    /// The highest enhanced bass level that can be asked for; `None` without enhanced bass.
+    /// The highest enhanced bass level that can be asked for; `None` where it cannot be changed.
     pub bass_max: Option<u8>,
     /// Whether multipoint can be changed from here: not on a model that restarts when it changes.
     pub multipoint_settable: bool,
@@ -377,7 +377,7 @@ impl NothingReadings {
                 .filter(|preset| *preset != NothingEq::Advanced)
                 .partition(|preset| guard::preset_off(model, *preset).is_some());
         }
-        if on(NothingFeature::Bass) {
+        if on(NothingFeature::Bass) && self.read_only_reason(NothingFeature::Bass).is_none() {
             choices.bass_max = caps.enhanced_bass.map(bass_max);
         }
         choices.multipoint_settable =
@@ -613,7 +613,9 @@ mod tests {
     // feature the model lacks is not in the list. Rows: `guard::OFF_ON_MODEL`.
     #[test]
     fn turned_off_features_say_so_and_offer_nothing() {
-        let n = NothingReadings::for_model(model_by_id(0xB185), &ReadError::NotReadYet);
+        // A CMF Buds (B168). A CMF Buds 2a stood here until real ones settled its noise control
+        // (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36).
+        let n = NothingReadings::for_model(model_by_id(0xB168), &ReadError::NotReadYet);
         let reason = n.off_reason(NothingFeature::Noise).unwrap();
         assert_eq!(
             n.noise_control,

@@ -234,7 +234,7 @@ fn a_refusal_is_said_at_its_own_gesture() {
     let p = page(&s, &writes, &now()).unwrap();
     assert_eq!(
         chips_of(&p, 1, Gesture::SingleTap).line,
-        WriteLine::Refused(ApiError::NotConnected.to_string())
+        WriteLine::Refused("The device is not connected; connect it and try again.".to_owned())
     );
     assert_eq!(chips_of(&p, 0, Gesture::SingleTap).line, WriteLine::None);
 }

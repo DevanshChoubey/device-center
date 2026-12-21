@@ -15,6 +15,7 @@ use dc_core::{Brand, LinkState, ReadError, Reading};
 use crate::view::add::TagKind;
 use crate::view::device::{display_name, model_label};
 use crate::view::skeleton::reading_in_flight;
+use crate::view::sony_touch::HELD;
 use crate::view::time::Now;
 
 /// The group's title, and the title of its one row when there is no list.
@@ -207,6 +208,7 @@ fn hosts(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
                 DevicesGroup::Dash(format!("{name} did not answer."))
             }
             ReadError::ControlChannelBusy => DevicesGroup::Dash(BUSY.to_owned()),
+            ReadError::HeldBySystem => DevicesGroup::Dash(HELD.to_owned()),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 DevicesGroup::Dash(format!("{name} sent a list Device Center could not read."))
             }

@@ -430,7 +430,16 @@ fn multipoint_warns_or_is_only_read() {
 #[test]
 fn what_is_turned_off_or_only_read_says_why() {
     let s = device(BUDS_2A);
-    let noise = value(&s, "Noise control").unwrap();
+    for (title, shown) in [("Enhanced bass", "On"), ("Bass level", "3")] {
+        let bass = value(&s, title).unwrap();
+        assert_eq!(bass.value.as_deref(), Some(shown));
+        assert_eq!(
+            bass.sub.as_deref(),
+            Some("Not confirmed on this model yet, so Device Center only shows it.")
+        );
+    }
+    // A CMF Buds (B168), which has no scene.
+    let noise = value(&device(0xB168), "Noise control").unwrap();
     assert_eq!(noise.value, None);
     assert_eq!(
         noise.sub.as_deref(),
@@ -442,6 +451,45 @@ fn what_is_turned_off_or_only_read_says_why() {
         latency.sub.as_deref(),
         Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
+}
+
+// Scene `nothing-cmf2a`: noise cancelling without levels.
+#[test]
+fn the_buds_2a_has_three_modes_and_no_level() {
+    let s = with(BUDS_2A, |n| {
+        n.noise_control = live(NothingNoise::NoiseCancelling);
+    });
+    let m = strip(&s);
+    let segments: Vec<&str> = m.block.buttons.iter().map(|b| b.label).collect();
+    assert_eq!(segments, ["Off", "Transparency", "Noise Cancelling"]);
+    assert_eq!(
+        status(&m),
+        "Noise cancelling \u{b7} confirmed by the device"
+    );
+    assert_eq!(choice(&s, "Noise cancelling level"), None);
+    assert_eq!(
+        m.write(0),
+        nothing(NothingSetting::NoiseControl(NothingNoise::Off))
+    );
+}
+
+// Scene `nothing-bass-unknown`: a level the sources do not agree on is shown as the device sent it.
+#[test]
+fn a_bass_level_without_a_settled_name_is_unrecognised_not_a_fault() {
+    let s = with(BUDS_2A, |n| {
+        n.enhanced_bass = Reading::Error(ReadError::InvalidValue {
+            what: "enhanced bass",
+            raw: 5,
+        });
+    });
+    let bass = value(&s, "Enhanced bass").unwrap();
+    assert_eq!(bass.value.as_deref(), Some("unrecognised value (0x05)"));
+    assert!(
+        bass.sub
+            .unwrap()
+            .starts_with("Not confirmed on this model yet, so Device Center only shows it")
+    );
+    assert_eq!(value(&s, "Bass level"), None);
 }
 
 // Scenes `nothing-pro2` (written) and `nothing-headphone` (only read).

@@ -22,13 +22,14 @@ use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
-use dc_core::{Freshness, ReadError, Reading, WriteState};
+use dc_core::{Brand, Freshness, ReadError, Reading, WriteState};
 
 use super::device::{brand_label, can_write, display_name, link_is_connected};
 use super::galaxy::WriteLine;
+use super::kit::sentence;
 use super::labels::{Face, ModeBlock, ModeButton, ModeStatus};
 use super::skeleton::reading_in_flight;
-use super::sony_touch::{BUSY, Chip, NOT_CONNECTED, OFF_NOTE};
+use super::sony_touch::{BUSY, Chip, HELD, NOT_CONNECTED, OFF_NOTE};
 use super::time::Now;
 use crate::writes::Writes;
 
@@ -258,8 +259,17 @@ fn page_covers(model: &OppoModel, brand: &str) -> bool {
 /// its row says, and the footnote (G125).
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
     let model = dc_api::oppo::model(s)?;
-    let brand = brand_label(model.brand);
-    (model.is_unconfirmed() || page_covers(model, brand)).then_some((model, brand))
+    is_drawn(model).then(|| (model, brand_label(model.brand)))
+}
+
+fn is_drawn(model: &OppoModel) -> bool {
+    model.is_unconfirmed() || page_covers(model, brand_label(model.brand))
+}
+
+/// Whether the model with this brand and name has its settings on its page, for a device that has no
+/// snapshot yet. A name two models share is neither.
+pub fn draws(brand: Brand, name: &str) -> bool {
+    dc_api::oppo::model_by_label(brand, name).is_some_and(is_drawn)
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
@@ -596,6 +606,7 @@ fn no_value_line<T>(s: &DeviceSnapshot, r: &Reading<T>) -> String {
                 format!("{name} did not answer.")
             }
             ReadError::ControlChannelBusy => BUSY.to_owned(),
+            ReadError::HeldBySystem => HELD.to_owned(),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 format!("{name} sent a value Device Center could not read.")
             }
@@ -851,7 +862,9 @@ fn bass_control(
         ),
         WriteState::Confirmed(_) => (
             refusal(s, ctx.writes, |o| matches!(o, OppoSetting::BassLevel(_)))
-                .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+                .map_or(WriteLine::None, |e| {
+                    WriteLine::Refused(sentence(&e.to_string()))
+                }),
             None,
         ),
     };
@@ -1016,7 +1029,7 @@ fn noise_status(
             match refusal(ctx.s, ctx.writes, |o| {
                 matches!(o, OppoSetting::NoiseControl(_))
             }) {
-                Some(e) => (ModeStatus::Refused(e.to_string()), None),
+                Some(e) => (ModeStatus::Refused(sentence(&e.to_string())), None),
                 None => (
                     ModeStatus::Line {
                         text: format!("{} \u{b7} confirmed by the device", noise_words(*mode)),
@@ -1129,7 +1142,9 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         ),
         WriteState::Confirmed(_) => (
             refusal(s, ctx.writes, |o| matches!(o, OppoSetting::EqPreset(_)))
-                .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+                .map_or(WriteLine::None, |e| {
+                    WriteLine::Refused(sentence(&e.to_string()))
+                }),
             None,
         ),
     };
@@ -1191,7 +1206,9 @@ fn switch_control(
                 ctx.writes,
                 |o| matches!(o, OppoSetting::Switch(f, _) if *f == feature),
             )
-            .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+            .map_or(WriteLine::None, |e| {
+                WriteLine::Refused(sentence(&e.to_string()))
+            }),
             None,
         ),
     };

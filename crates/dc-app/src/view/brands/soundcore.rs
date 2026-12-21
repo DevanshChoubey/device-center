@@ -7,6 +7,8 @@
 mod words;
 
 #[cfg(test)]
+mod mode_tests;
+#[cfg(test)]
 mod tests;
 
 use dc_api::soundcore::{
@@ -17,9 +19,9 @@ use dc_api::soundcore::{
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
 
-use self::words::sentence;
 use crate::view::kit::{
     CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Kit, Page, Range, Segment, has, on_off,
+    sentence,
 };
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -191,22 +193,22 @@ impl<'a, 'b> Rows<'a, 'b> {
 
     /// What a row that is not changed says under its title: its reason, unless that is said once for
     /// the group or the page.
-    fn said(&mut self, reason: String) -> Option<String> {
+    fn said(&mut self, reason: &str) -> Option<String> {
         self.found.refused.push(Because {
             group: self.group,
-            reason: reason.clone(),
+            reason: reason.to_owned(),
         });
         let whole_page = self
             .offer
             .read_only()
             .or_else(|| self.offer.only_the_mode());
-        if whole_page == Some(reason.as_str()) {
+        if whole_page == Some(reason) {
             return None;
         }
-        if in_group(&self.plan.refused, self.group, &reason) < 2 {
-            return Some(sentence(&reason));
+        if in_group(&self.plan.refused, self.group, reason) < 2 {
+            return Some(sentence(reason));
         }
-        self.note(sentence(&reason));
+        self.note(sentence(reason));
         None
     }
 
@@ -216,7 +218,7 @@ impl<'a, 'b> Rows<'a, 'b> {
         title: &str,
         reading: impl Into<Field<T>>,
         words: impl Fn(&T) -> String,
-        reason: String,
+        reason: &str,
     ) {
         let said = self.said(reason);
         let row = self.kit.value(title, reading, words);
@@ -240,7 +242,7 @@ impl<'a, 'b> Rows<'a, 'b> {
         }
         let asked = options.first().copied().unwrap_or(otherwise);
         if let Some(reason) = self.offer.refusal(to(asked)) {
-            self.shown_only(title, reading, words, reason);
+            self.shown_only(title, reading, words, &reason);
             return;
         }
         let options: Vec<(String, T)> = options.iter().map(|v| (words(v), *v)).collect();
@@ -250,6 +252,7 @@ impl<'a, 'b> Rows<'a, 'b> {
         if let Some(sub) = sub {
             row.sub(sub);
         }
+        row.locked(self.offer.off_in_this_mode(to(asked)));
     }
 
     fn switch(
@@ -262,9 +265,11 @@ impl<'a, 'b> Rows<'a, 'b> {
             return;
         }
         if let Some(reason) = self.offer.refusal(to(true)) {
-            self.shown_only(title, reading, |on| on_off(*on), reason);
+            self.shown_only(title, reading, |on| on_off(*on), &reason);
         } else {
-            self.kit.switch(title, reading, |on| setting(to(on)));
+            self.kit
+                .switch(title, reading, |on| setting(to(on)))
+                .locked(self.offer.off_in_this_mode(to(true)));
         }
     }
 
@@ -337,7 +342,7 @@ impl<'a, 'b> Rows<'a, 'b> {
         let modes = self.offer.ambient_modes();
         let asked = modes.first().copied().unwrap_or(AmbientMode::Normal);
         if let Some(reason) = self.offer.refusal(SoundcoreSetting::Ambient(asked)) {
-            self.shown_only(TITLE, &r.ambient, words::ambient, reason);
+            self.shown_only(TITLE, &r.ambient, words::ambient, &reason);
             return;
         }
         let mut segments = vec![
@@ -370,7 +375,7 @@ impl<'a, 'b> Rows<'a, 'b> {
         let presets = self.offer.eq_presets();
         let asked = presets.first().copied().unwrap_or(EqPreset::Flat);
         if let Some(reason) = self.offer.refusal(SoundcoreSetting::EqPreset(asked)) {
-            self.shown_only(TITLE, field, Pick::words, reason);
+            self.shown_only(TITLE, field, |p| p.words(), &reason);
             return;
         }
         let every = words::PRESETS.map(SoundcoreSetting::EqPreset);
@@ -389,14 +394,18 @@ impl<'a, 'b> Rows<'a, 'b> {
             options.push(("Custom".to_owned(), Pick::Custom));
         }
         let hearing = matches!(field.shown(), Some(Pick::Hearing));
-        let row = self
-            .kit
-            .choice(TITLE, field, &options, Pick::words, |pick| {
+        let row = self.kit.choice(
+            TITLE,
+            field,
+            &options,
+            |p| p.words(),
+            |pick| {
                 setting(match pick {
                     Pick::Preset(p) => SoundcoreSetting::EqPreset(p),
                     Pick::Custom | Pick::Hearing => SoundcoreSetting::EqCustom(start),
                 })
-            });
+            },
+        );
         if hearing {
             row.sub("Choosing one turns HearID off");
         }
@@ -428,7 +437,7 @@ impl<'a, 'b> Rows<'a, 'b> {
             self.kit.slider(
                 &title,
                 field.map(|tenths| tenths / 10),
-                Range::new(-range, range),
+                Range::new(range.saturating_neg(), range),
                 |db| format!("{} dB", crate::view::kit::signed(db)),
                 |db| {
                     let mut next = curve;
@@ -466,7 +475,7 @@ impl<'a, 'b> Rows<'a, 'b> {
             let actions = self.offer.gesture_actions(button);
             let asked = actions.first().copied().unwrap_or(GestureAction::PlayPause);
             if let Some(reason) = self.offer.refusal(to(asked)) {
-                self.shown_only(&title, field, words::action, reason);
+                self.shown_only(&title, field, words::action, &reason);
                 continue;
             }
             for (left, reason) in self.offer.left_out(&words::ACTIONS.map(to)) {
@@ -579,10 +588,10 @@ impl Pick {
         }
     }
 
-    fn words(&self) -> String {
+    fn words(self) -> String {
         match self {
-            Pick::Preset(EqPreset::Unknown(id)) => crate::view::kit::unrecognised(u32::from(*id)),
-            Pick::Preset(p) => words::preset(*p).to_owned(),
+            Pick::Preset(EqPreset::Unknown(id)) => crate::view::kit::unrecognised(u32::from(id)),
+            Pick::Preset(p) => words::preset(p).to_owned(),
             Pick::Custom => "Custom".to_owned(),
             Pick::Hearing => "HearID (set in the Soundcore app)".to_owned(),
         }

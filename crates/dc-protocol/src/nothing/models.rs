@@ -207,9 +207,15 @@ const NC_EAR_1: NoiseTable = NoiseTable(&[
     (0x05, Off),
     (0x07, Transparency),
 ]);
-/// One noise cancelling byte (`CMFBuds2A.js`, `CMFBuds.js`, `CMFBudsNeo.js`).
+/// One noise cancelling byte (`CMFBuds.js`, `CMFBudsNeo.js`).
 const NC_SINGLE: NoiseTable =
     NoiseTable(&[(0x04, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
+/// CMF Buds 2a. Not upstream's 04: on real ones the buds' own gesture reports 01, and 02 to 04 are
+/// accepted and sound like no noise cancelling (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92,
+/// commit 9772e36, firmware 1.0.1.60; goesbyabhi/cmf_buds_control `README.md`, commit a0b81ea, has 01
+/// too). Gadgetbridge and ear-web agree. Read 2026-12-21.
+const NC_BUDS_2A: NoiseTable =
+    NoiseTable(&[(0x01, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
 /// Ear (Stick) (`EarStick.js`): off is 01.
 const NC_STICK: NoiseTable = NoiseTable(&[(0x01, Off), (0x04, NoiseCancelling)]);
 /// No noise control (`NothingEarOpen.js`).
@@ -343,7 +349,7 @@ pub static NOTHING_MODELS: [NothingModel; 22] = [
         id: 0xB185,
         name: "CMF Buds 2a",
         battery: Buds,
-        noise: NC_SINGLE,
+        noise: NC_BUDS_2A,
         eq: EQ_LMT_DIRAC_7,
         caps: NothingCaps {
             eq_listening_mode_type: true,
