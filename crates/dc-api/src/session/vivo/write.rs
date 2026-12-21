@@ -36,8 +36,6 @@ pub(super) struct Write {
     change: Request,
     stage: Stage,
     due: Instant,
-    /// The read-back answered with another value since the change was sent.
-    reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -108,7 +106,6 @@ impl Session {
                     change,
                     stage: Stage::Queued,
                     due: now.checked_add(wait).unwrap_or(now),
-                    reported: false,
                     reply,
                 });
             }
@@ -330,9 +327,6 @@ impl Session {
             self.conclude(WriteOutcome::Confirmed);
             return;
         }
-        if let (Some(write), Ok(_)) = (self.write.as_mut(), value) {
-            write.reported = true;
-        }
         self.ask_again();
     }
 
@@ -383,15 +377,14 @@ impl Session {
             return;
         };
         let (setting, change, read_back) = (write.setting, write.change, write.read_back());
-        let reported = write.reported;
         self.queue.retain(|r| *r != change && *r != read_back);
         self.readings(|v| match setting {
-            VivoSetting::NoiseControl(_) => end(&mut v.noise_control, reported),
-            VivoSetting::NoiseLevel(_) => end(&mut v.noise_level, reported),
-            VivoSetting::Transparency(_) => end(&mut v.transparency, reported),
-            VivoSetting::Equalizer(_) => end(&mut v.equalizer, reported),
-            VivoSetting::GameMode(_) => end(&mut v.game_mode, reported),
-            VivoSetting::WearDetection(_) => end(&mut v.wear_detection, reported),
+            VivoSetting::NoiseControl(_) => update(&mut v.noise_control, time_out),
+            VivoSetting::NoiseLevel(_) => update(&mut v.noise_level, time_out),
+            VivoSetting::Transparency(_) => update(&mut v.transparency, time_out),
+            VivoSetting::Equalizer(_) => update(&mut v.equalizer, time_out),
+            VivoSetting::GameMode(_) => update(&mut v.game_mode, time_out),
+            VivoSetting::WearDetection(_) => update(&mut v.wear_detection, time_out),
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -459,16 +452,4 @@ fn start<T: Clone>(reading: &mut Reading<WriteState<T>>, want: T, now: Timestamp
         | Reading::Unsupported { .. }
         | Reading::Error(_) => false,
     }
-}
-
-/// The write on this reading ends unconfirmed; `reported` when the earbuds answered that they kept
-/// another value.
-fn end<T: Clone>(reading: &mut Reading<WriteState<T>>, reported: bool) {
-    update(reading, |old| match old {
-        Reading::Value { value, freshness } if reported => Reading::Value {
-            value: WriteState::Confirmed(value.shown().clone()),
-            freshness,
-        },
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => time_out(old),
-    });
 }
