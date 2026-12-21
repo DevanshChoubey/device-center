@@ -33,7 +33,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let g = s.gfps.as_ref()?;
     let mut k = Kit::new(s, writes, now);
     k.group(NOISE);
-    let can_change = noise(&mut k, s, g, writes);
+    let can_change = noise(&mut k, s, g);
 
     k.group("Google Fast Pair");
     // The model ID and the battery are only ever pushed. "Not reported" is this link's answer once
@@ -57,7 +57,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
 }
 
 /// The noise control rows. Whether the device has a mode to change to.
-fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, g: &GfpsReadings, writes: &Writes) -> bool {
+fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, g: &GfpsReadings) -> bool {
     let Reading::Value { value: offered, .. } = &g.noise_modes else {
         k.value(NOISE, &g.noise_control, words);
         return false;
@@ -112,14 +112,6 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, g: &GfpsReadings, writes: &Writes)
         k.modes(NOISE, &g.noise_control, &segments, words, to)
             .locked(lock.clone());
     }
-    // The kit says "did not confirm"; the device may also have said why.
-    if let (Some(WriteState::NotConfirmed { requested, .. }), Some((setting, error))) =
-        (write, writes.refusal_of(s.id))
-        && *setting == to(*requested)
-        && lock.as_ref() != Some(&sentence(error))
-    {
-        k.reason(sentence(error));
-    }
     if !left_out.is_empty() {
         let names: Vec<String> = left_out.iter().map(words).collect();
         k.reason(format!("Not accepted right now: {}", names.join(", ")));
@@ -173,6 +165,7 @@ mod tests {
     use super::*;
     use crate::view::fixtures::{at, live_at, now, studio_cans};
     use crate::view::kit::{ModeStrip, Row};
+    use crate::view::labels::ModeStatus;
 
     const NOT_NOW: &str =
         "The device does not allow this change right now; it may have to be worn.";
@@ -375,7 +368,8 @@ mod tests {
         assert_ne!(note, NOTHING_TO_CHANGE);
     }
 
-    // our rule A5: the device's own reason stands beside "did not confirm"
+    // our rule A5: the device's own reason is the newest thing it said, so it stands in place of "did
+    // not confirm"
     #[test]
     fn a_refused_change_says_what_the_device_said() {
         let mut s = device(&ALL, &ALL, AncState::Off);
@@ -392,11 +386,11 @@ mod tests {
             },
         );
         let (groups, _) = drawn(&s, &writes);
-        assert_eq!(strip(&groups[0]).retry, Some(to(AncState::Transparency)));
         assert_eq!(
-            groups[0][1],
-            Row::Reason("The device is busy; try again.".to_owned())
+            strip(&groups[0]).block.status,
+            ModeStatus::Refused("The device is busy; try again.".to_owned())
         );
+        assert_eq!(groups[0].len(), 1, "said once");
     }
 
     // A5: a waiting change shows as pending on its own segment, and nothing else can be clicked

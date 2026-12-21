@@ -227,7 +227,13 @@ async fn earbuds_that_only_acknowledge_have_not_changed() {
         e.set(noise(NoiseMode::NoiseCancelling)).await,
         NOT_CONFIRMED
     );
-    assert_eq!(e.noise(), Some(WriteState::Confirmed(NoiseMode::Off)));
+    assert_eq!(
+        e.noise(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseMode::NoiseCancelling,
+            last_confirmed: NoiseMode::Off,
+        })
+    );
     e.check();
 }
 

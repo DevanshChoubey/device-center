@@ -212,7 +212,16 @@ async fn old_value_in_reply_is_not_confirmed() {
     let answer = h.set(Setting::Galaxy(GalaxySetting::AmbientLevel(3))).await;
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
-    assert_eq!(g(&s).ambient_level, confirmed(2, snapshot_at(1100)));
+    assert_eq!(
+        g(&s).ambient_level,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: 3,
+                last_confirmed: 2,
+            },
+            freshness: snapshot_at(1100),
+        }
+    );
     // never re-sent: the one `out` SET line of the fixture is the only one the session wrote
     nothing_else_sent(&h, 20_000).await;
 }
@@ -280,7 +289,13 @@ async fn a_different_report_is_not_confirmed_and_shown() {
     let s = h.state.borrow().clone();
     assert_eq!(
         g(&s).noise_control,
-        confirmed(NoiseControl::Ambient, live_at(1100))
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: NoiseControl::NoiseReduction,
+                last_confirmed: NoiseControl::Ambient,
+            },
+            freshness: live_at(1100),
+        }
     );
     nothing_else_sent(&h, 10_000).await;
 }

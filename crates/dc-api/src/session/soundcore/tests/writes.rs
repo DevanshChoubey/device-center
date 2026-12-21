@@ -106,7 +106,16 @@ async fn a_report_of_another_value_is_not_confirmed_and_shows_the_device_value()
     assert_eq!(answer.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     let r = h.state.borrow().soundcore.clone().unwrap();
     let tone = r.flags.iter().find(|f| f.flag == Flag::TouchTone).unwrap();
-    assert_eq!(tone.reading, confirmed(true, snapshot_at(1_300)));
+    assert_eq!(
+        tone.reading,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: false,
+                last_confirmed: true,
+            },
+            freshness: snapshot_at(1_300),
+        }
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -666,6 +675,31 @@ async fn the_reply_to_its_own_request_confirms_after_a_late_reply() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// The late reply to the first write's read-back still shows the old value. It is not the answer to
+// the second write, which waits on, whatever that reply shows. The frames are those of the tests above.
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_with_the_old_value_leaves_the_write_waiting() {
+    let own = state_with(body_write(144, 0));
+    let text = two_writes(&format!(
+        "6400 in {STATE}\n6550 out {OUT_STATE}\n6600 in {own}\n"
+    ));
+    let mut h = start(&text, None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    let first = h.set(touch_tone_off()).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    h.at(6_300).await;
+    let second = h.set(touch_tone_off()).await;
+    h.at(6_450).await;
+    let r = h.state.borrow().soundcore.clone().unwrap();
+    let tone = r.flags.iter().find(|f| f.flag == Flag::TouchTone).unwrap();
+    assert!(
+        matches!(tone.reading.value(), Some(WriteState::Pending { .. })),
+        "{tone:?}"
+    );
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+}
+
 // derived-upstream: soundcoreSocket.js setFlag :255-259 (gaming mode is command `10 85`, one body
 // byte), buildPacket, c7d169b; checksum summed by hand.
 const SET_GAMING_ON: &str = "08 ee 00 00 00 10 85 0b 00 01 97";
@@ -1205,7 +1239,13 @@ async fn a_push_of_another_value_does_not_confirm_a_write_inside_a_ghost() {
         push_inside_a_ghost(MODES_PUSH_NC).await,
         (
             Ok(WriteOutcome::NotConfirmed),
-            confirmed(AmbientMode::NoiseCancelling, live_at(37_100))
+            Reading::Value {
+                value: WriteState::NotConfirmed {
+                    requested: AmbientMode::Transparency,
+                    last_confirmed: AmbientMode::NoiseCancelling,
+                },
+                freshness: live_at(37_100),
+            }
         )
     );
 }

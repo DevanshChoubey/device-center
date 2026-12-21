@@ -287,7 +287,7 @@ impl Session {
 
     /// The device answered `question` with `value`: the reading takes it, and it may confirm the
     /// write in flight.
-    fn known<T: Clone>(
+    fn known<T: Clone + PartialEq>(
         &mut self,
         question: Request,
         wanted: bool,

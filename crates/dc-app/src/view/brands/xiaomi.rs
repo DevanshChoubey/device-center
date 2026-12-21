@@ -88,7 +88,7 @@ fn noise(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
     k.group("Noise control");
     k.modes(
         "Noise control",
-        &answered(&r.noise_control),
+        answered(&r.noise_control),
         &[
             Segment::new(Face::Off, "Off", NoiseControl::Off),
             Segment::new(
@@ -117,7 +117,7 @@ fn sound(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
             .collect();
         k.choice(
             "EQ preset",
-            &answered(&r.eq_preset),
+            answered(&r.eq_preset),
             &options,
             |p| eq_words(*p),
             |p| Setting::Xiaomi(XiaomiSetting::EqPreset(p)),
@@ -125,7 +125,7 @@ fn sound(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
         .read_only(row_reason(model, XiaomiFeature::EqPreset));
     }
     if has(&r.low_latency) {
-        k.switch("Low latency", &answered(&r.low_latency), |on| {
+        k.switch("Low latency", answered(&r.low_latency), |on| {
             Setting::Xiaomi(XiaomiSetting::LowLatency(on))
         })
         .sub(LATENCY_LINE)
@@ -138,14 +138,13 @@ fn gestures(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings, said_once:
     if !has(&r.gestures) {
         return;
     }
-    let reading = answered(&r.gestures);
     let reason = |kind| read_only_reason(model, XiaomiFeature::Gesture(kind)).map(sentence);
     let fixed = gestures_fixed(model);
     for side in [Side::Left, Side::Right] {
         k.group(side_title(side));
         for kind in GestureKind::ALL {
             let title = gesture_title(side, kind);
-            let field = Field::from(&reading).map(|g: Vec<Gesture>| action_of(&g, kind, side));
+            let field = answered(&r.gestures).map(|g: Vec<Gesture>| action_of(&g, kind, side));
             if field.shown() == Some(&None) {
                 // The earbuds sent their gestures without this one: nothing to change it from.
                 k.value(title, &not_listed(), |a| action_words(*a));
@@ -197,11 +196,8 @@ fn not_listed() -> Reading<WriteState<GestureAction>> {
 /// The reading, with the raw number of an invalid value dropped. These sessions put a reply's
 /// status or a list's length there, not a code of the setting, so the page must not show it as
 /// the setting's value; a code dc-api could not name is a value (`Unknown`).
-fn answered<T: Clone>(reading: &Reading<T>) -> Reading<T> {
-    match reading {
-        Reading::Error(ReadError::InvalidValue { .. }) => Reading::Error(ReadError::NotReported),
-        Reading::Error(_) | Reading::Value { .. } | Reading::Unsupported { .. } => reading.clone(),
-    }
+fn answered<T: Clone>(reading: &Reading<WriteState<T>>) -> Field<T> {
+    Field::from(reading).codeless()
 }
 
 /// dc-api's sentence fragment as a sentence, with the app's name as the app writes it.

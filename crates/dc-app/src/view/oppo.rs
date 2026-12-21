@@ -900,7 +900,11 @@ fn bass_control(
     let dynamic_on = matches!(
         dynamic_bass,
         Reading::Value {
-            value: WriteState::Confirmed(true),
+            value: WriteState::Confirmed(true)
+                | WriteState::NotConfirmed {
+                    last_confirmed: true,
+                    ..
+                },
             ..
         }
     );

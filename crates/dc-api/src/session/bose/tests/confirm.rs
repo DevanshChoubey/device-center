@@ -110,6 +110,28 @@ async fn a_read_back_of_the_old_value_is_not_confirmed() {
     assert_eq!(spatial(&h), SpatialMode::Off);
 }
 
+// The reading says so too, and a later report of the value asked for confirms it after all.
+#[tokio::test(start_paused = true)]
+async fn an_answer_with_the_old_value_is_told_until_the_value_comes() {
+    let tail = "1000 out 05 0f 02 01 01\n1005 in 05 0f 03 01 00\n3000 in 05 0f 03 01 01\n";
+    let h = earbuds(SUBSCRIBED, tail).await;
+    let result = write(&h, 1000, BoseSetting::Spatial(SpatialMode::Still)).await;
+    assert_eq!(result, Ok(WriteOutcome::NotConfirmed));
+    let state = |h: &Harness| {
+        let s = h.state.borrow().clone();
+        s.bose.unwrap().spatial.value().cloned()
+    };
+    assert_eq!(
+        state(&h),
+        Some(WriteState::NotConfirmed {
+            requested: SpatialMode::Still,
+            last_confirmed: SpatialMode::Off
+        })
+    );
+    h.at(3100).await;
+    assert_eq!(state(&h), Some(WriteState::Confirmed(SpatialMode::Still)));
+}
+
 // A read-back answered after the queue moved on still counts, and one that is never answered leaves
 // the write not confirmed and the reading as it was, not "no reply".
 #[tokio::test(start_paused = true)]

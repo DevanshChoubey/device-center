@@ -83,6 +83,35 @@ async fn an_answer_alone_confirms_nothing() {
     assert_eq!(write_off(&tail).await, (OFF, ended));
 }
 
+// A failed change stays told when the old state is reported again, until the new one is.
+#[tokio::test(start_paused = true)]
+async fn a_failed_change_is_told_until_the_state_comes() {
+    let tail = [
+        (500, Dir::Out, W_ANC1),
+        (540, Dir::In, W_OK),
+        (541, Dir::Out, RB_13),
+        (600, Dir::In, RB_ANC2),
+        (1000, Dir::In, PUSH_ANC2),
+        (2000, Dir::In, PUSH_ANC1),
+    ];
+    let mut h = start(&init(0, &[], &tail), None).await;
+    h.init_done().await;
+    h.at(500).await;
+    let outcome = h.set(off()).await.await.unwrap();
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+    h.at(1500).await;
+    let shown = |h: &Harness| pixel(&h.state.borrow()).noise_control.value().cloned();
+    assert_eq!(
+        shown(&h),
+        Some(WriteState::NotConfirmed {
+            requested: OFF,
+            last_confirmed: CANCELLING
+        })
+    );
+    h.at(2100).await;
+    assert_eq!(shown(&h), Some(WriteState::Confirmed(OFF)));
+}
+
 // A device that sends old messages again: the answer to an earlier read and an old report end
 // nothing, and the write is still confirmed by its own read-back.
 #[tokio::test(start_paused = true)]

@@ -16,7 +16,7 @@ use dc_protocol::bose::models::BoseModel;
 use crate::ApiError;
 use crate::bose_offer::{change_off, language_listed};
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
-use crate::session::reading::{time_out, update};
+use crate::session::reading::{fail, reopen, waiting_since};
 
 /// Why a setting the device has no reading for cannot be written.
 const NOT_REPORTED: &str =
@@ -307,8 +307,12 @@ pub(super) trait Slot {
     fn start(&mut self, now: Timestamp) -> Result<(), ApiError>;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// No report came in time: a pending write becomes not confirmed.
-    fn time_out(&mut self);
+    /// When the pending write was sent, for [`Self::reopen`].
+    fn waiting_since(&self) -> Option<Timestamp>;
+    /// What was just applied is not the answer: the write waits again.
+    fn reopen(&mut self, since: Timestamp);
+    /// The write ends without its value: not confirmed, beside what the device last reported.
+    fn fail(&mut self);
 }
 
 struct Slotted<'a, T> {
@@ -342,8 +346,16 @@ impl<T: Clone + PartialEq> Slot for Slotted<'_, T> {
         )
     }
 
-    fn time_out(&mut self) {
-        update(self.reading, time_out);
+    fn waiting_since(&self) -> Option<Timestamp> {
+        waiting_since(self.reading)
+    }
+
+    fn reopen(&mut self, since: Timestamp) {
+        reopen(self.reading, since);
+    }
+
+    fn fail(&mut self) {
+        fail(self.reading, self.want.clone());
     }
 }
 

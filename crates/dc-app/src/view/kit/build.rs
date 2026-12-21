@@ -644,6 +644,18 @@ impl<'a> Kit<'a> {
             line: WriteLine::None,
             retry: None,
         };
+        // A new request drops the refusal of the one before (`Writes::request`), so a refusal that is
+        // there is newer than any change the reading tells of.
+        if let Some((setting, error)) = self.writes.refusal_of(self.s.id)
+            && !self.refusal_said
+            && targets.contains(setting)
+        {
+            self.refusal_said = true;
+            return Line {
+                line: WriteLine::Refused(sentence(&error.to_string())),
+                retry: None,
+            };
+        }
         let Reading::Value { value, .. } = &field.reading else {
             return none;
         };
@@ -676,16 +688,7 @@ impl<'a> Kit<'a> {
                 },
                 retry: enabled.then(|| to(requested.clone())),
             },
-            WriteState::Confirmed(_) => match self.writes.refusal_of(self.s.id) {
-                Some((setting, error)) if !self.refusal_said && targets.contains(setting) => {
-                    self.refusal_said = true;
-                    Line {
-                        line: WriteLine::Refused(sentence(&error.to_string())),
-                        retry: None,
-                    }
-                }
-                Some(_) | None => none,
-            },
+            WriteState::Confirmed(_) => none,
         }
     }
 }

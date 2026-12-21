@@ -457,7 +457,16 @@ async fn dsee_write_not_confirmed_when_reply_differs() {
     // derived-upstream: sonySocketV1.js:_parseAudioUpsampling of the reply (E7 02 00 00): off.
     // our deviation (rule A5), not upstream: the reading shows what the device reported (off,
     // read at 1030), never the request; the outcome says the write was not applied
-    assert_eq!(h.state.borrow().dsee, value(false, 1030));
+    assert_eq!(
+        h.state.borrow().dsee,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: true,
+                last_confirmed: false,
+            },
+            freshness: snapshot_at(1030),
+        }
+    );
     // nothing is re-sent: one SET only
     h.at(30_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
