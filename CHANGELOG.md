@@ -10,7 +10,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 ### Added
 
 - Settings pages in the app for Sony protocol v2 models (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel
-  Buds, AirPods and Beats, Edifier, the Melomania A100 and Fast Pair devices. They were in `dcx` only.
+  Buds, AirPods and Beats, Bose, Sennheiser, Edifier, the Melomania A100 and Fast Pair devices. They were in `dcx` only.
 - OnePlus, OPPO and realme pages: hearing profile, touch controls, find my earbuds, custom presets and connected devices.
 - Galaxy Buds: adaptive noise control (Buds3 Pro, Buds4, Buds4 Pro), equalizer presets (Buds2, Buds2 Pro, Buds3 Pro,
   Buds4, Buds4 Pro), low latency (seven models) and the noise cancelling level of the Buds4 Pro.
@@ -21,7 +21,9 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Nothing and CMF: gestures (Headphone (1), CMF Buds Pro 2), custom equalizer (Ear (2), CMF Buds Pro 2), names of the
   paired devices, and equalizer presets and low latency of the Headphone (1) and CMF Headphone Pro.
 - Pixel Buds Pro, Pro 2 and 2a are named, and `dcx` shows eleven more settings and changes them on the Pro and Pro 2.
-- Sennheiser, in `dcx` only: more settings on the Momentum 4, and settings on the Momentum 5, HDB 630, Accentum,
+- vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5 and TWS 5 Hi-Fi: battery and settings, in the app and `dcx`. 38 other vivo
+  and iQOO models are named only.
+- Sennheiser: more settings on the Momentum 4, and settings on the Momentum 5, HDB 630, Accentum,
   Accentum Plus and Momentum True Wireless 4.
 - Xiaomi and Redmi, in `dcx` only: seven more models take changes (noise control, equalizer preset or tap gestures).
 - AirPods and Beats: where the earbuds are, and noise control on the Powerbeats Pro 2.

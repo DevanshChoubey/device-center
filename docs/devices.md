@@ -188,10 +188,10 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx`; Windows and macOS: L2CAP link, not available there |
 | Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging; where the earbuds are, in `dcx` (AirPods 1st to 4th Gen, Powerbeats Pro); Windows and macOS: L2CAP link, not available there |
 | Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in the app (G138) and `dcx`; GATT link; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
-| Headphones | Sennheiser | Momentum 4 Wireless, Momentum 5 Wireless, HDB 630 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app: noise cancelling, adaptive, anti-wind, transparency level, on-head detection, smart pause, auto answer, comfort call, bass boost and auto power off; transparency on the Momentum 4 and 5, equalizer on the Momentum 4; the paired devices are shown |
-| Headphones | Sennheiser | Accentum Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling and transparency in `dcx`, not in the app |
-| Headphones | Sennheiser | Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, adaptive, transparency level and bass boost in `dcx`, not in the app |
-| Earbuds | Sennheiser | Momentum True Wireless 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, anti-wind, transparency and its level, bass boost and auto power off in `dcx`, not in the app; in-ear detection, smart pause and auto answer shown only |
+| Headphones | Sennheiser | Momentum 4 Wireless, Momentum 5 Wireless, HDB 630 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G137) and `dcx`: noise cancelling, adaptive, anti-wind, transparency level, on-head detection, smart pause, auto answer, comfort call, bass boost and auto power off; transparency on the Momentum 4 and 5, equalizer on the Momentum 4; the paired devices are shown |
+| Headphones | Sennheiser | Accentum Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling and transparency in the app (G137) and `dcx` |
+| Headphones | Sennheiser | Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, adaptive, transparency level and bass boost in the app (G137) and `dcx` |
+| Earbuds | Sennheiser | Momentum True Wireless 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, anti-wind, transparency and its level, bass boost and auto power off in the app (G137) and `dcx`; in-ear detection, smart pause and auto answer shown only |
 | Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3, Momentum Sport | 🟡 | 🟡 | 🟡 | | | not tested on hardware; batteries and earbud charging only |
 | Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries (earbuds, no case), no charging flag, ambient sound on or off, firmware; changed in `dcx` only: find my earbuds; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, ambient sound on or off, firmware; what is refused is in the Samsung notes |
@@ -246,13 +246,18 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Soundcore | P31i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | R60i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Sleep A30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
-| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
-| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in `dcx`, not in the app |
+| Earbuds | Bose | QuietComfort Ultra Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G132) and `dcx` |
+| Headphones | Bose | QuietComfort 35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G132) and `dcx` |
+| Headphones | Bose | QuietComfort 35 II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G132) and `dcx` |
 | Earbuds | Bose | QuietComfort Earbuds II | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
 | Earbuds | Bose | QuietComfort Ultra Earbuds (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, in-ear and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
 | Headphones | Bose | QuietComfort Ultra Headphones (2nd Gen) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, charging and firmware only (settings are off upstream) |
+| Earbuds | vivo | TWS 4, TWS 5 Hi-Fi | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control with its level and kind of transparency, equalizer preset, game mode and in-ear detection in the app (G145) and `dcx` |
+| Earbuds | vivo | TWS 3e | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, equalizer preset and in-ear detection in the app (G145) and `dcx` |
+| Earbuds | vivo | TWS Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G145) and `dcx` |
+| Earbuds | vivo | TWS 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G145) and `dcx` |
+| Headphones/Earbuds | vivo and iQOO | the other 38 models ([vivo-id-audit.md](vivo-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them, no public project tried one |
 | Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings changed in `dcx` only |
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings changed in `dcx` only |
 | Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; the others shown in `dcx` and not changed |
@@ -538,7 +543,7 @@ against published captures of a QC35, a QC35 II and the QC Ultra Earbuds; see [b
 - Seven models are detected (the Bose service UUID, the serial service and a modalias
   `v009Ep<id>d` naming one of them). Battery and firmware are read on all seven, in-ear on the
   earbuds that report it, and charging on the QC Ultra Headphones (both generations).
-- Settings are read and written, in `dcx` only (`dcx set <device> bose …`, not in the app), on the
+- Settings are read and written, in the app (G132) and `dcx` (`dcx set <device> bose …`), on the
   QuietComfort Ultra Earbuds, QuietComfort 35 and QuietComfort 35 II. The other four have every
   setting commented out in their upstream config, so they show what they report
   and no setting until upstream enables them. `QC35SE.js` upstream is the QuietComfort 35 II.
