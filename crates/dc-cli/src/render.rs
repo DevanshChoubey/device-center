@@ -387,6 +387,10 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);
     }
+    sony_lines(s)
+}
+
+fn sony_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
