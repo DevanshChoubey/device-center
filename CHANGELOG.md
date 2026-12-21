@@ -55,6 +55,11 @@ Nothing in this section was checked on a real device.
 - Xiaomi and Redmi: real earbuds often leave the first question for their model unanswered, so the model,
   firmware and settings said "no reply" until a refresh. The question is now repeated, up to five
   times within 5 s.
+- Xiaomi and Redmi: the reports the earbuds send on their own are now acknowledged. Unacknowledged, they are
+  sent again, and an old value could replace a newer one.
+- Redmi Buds 4 with product id `5034` are recognised.
+- The About page of OnePlus, OPPO, realme and DIZO models whose settings are in the app said to use `dcx`.
+  It now shows the model and the firmware.
 - Xiaomi OpenWear and OpenWear Pro had each other's names, and one edition of the Xiaomi Buds 3 was
   called Redmi Buds 3.
 - Edifier: the search for the earbuds' second address could take an old address that is no longer in
