@@ -22,6 +22,8 @@ pub const PHONE_RESPONSE: u8 = 0x04;
 
 /// Target info.
 pub const OP_TARGET_INFO: u8 = 0x02;
+/// Change target info: only the noise control mode.
+pub const OP_SET_INFO: u8 = 0x08;
 /// The earbuds' unsolicited status report.
 pub const OP_REPORT: u8 = 0x0E;
 /// Challenge.
@@ -118,6 +120,10 @@ impl GestureKind {
 /// A change to a setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigSet {
+    /// The noise control mode: `0` off, `1` noise cancelling, `2` transparency. Sent as target
+    /// info attribute 4, which the earbuds mirror into config `0x000B`; writing that config itself
+    /// is stored and changes no sound.
+    NoiseControl(u8),
     /// The equalizer preset.
     EqPreset(u8),
     /// Low latency on or off.
@@ -138,6 +144,7 @@ impl ConfigSet {
     #[must_use]
     pub fn config(&self) -> Config {
         match self {
+            ConfigSet::NoiseControl(_) => Config::NoiseControl,
             ConfigSet::EqPreset(_) => Config::EqPreset,
             ConfigSet::LowLatency(_) => Config::LowLatency,
             ConfigSet::Gesture { .. } => Config::Gestures,
@@ -146,7 +153,7 @@ impl ConfigSet {
 
     fn value(self) -> Vec<u8> {
         match self {
-            ConfigSet::EqPreset(preset) => vec![preset],
+            ConfigSet::NoiseControl(value) | ConfigSet::EqPreset(value) => vec![value],
             ConfigSet::LowLatency(on) => vec![u8::from(on)],
             ConfigSet::Gesture { kind, left, right } => vec![kind.wire(), left, right],
         }
@@ -215,6 +222,9 @@ impl Request {
             Request::Get(configs) => {
                 let ids = configs.iter().flat_map(|c| c.id().to_be_bytes());
                 request(OP_GET, ids.collect())
+            }
+            Request::Set(ConfigSet::NoiseControl(mode)) => {
+                request(OP_SET_INFO, vec![0x02, 0x04, *mode])
             }
             Request::Set(set) => {
                 let value = set.value();
@@ -476,7 +486,7 @@ pub fn decode(frame: &Frame) -> Message {
             Some(values) => Message::Pushed(values),
             None => malformed,
         },
-        (OP_SET, false) => Message::SetAck {
+        (OP_SET | OP_SET_INFO, false) => Message::SetAck {
             seq: frame.seq,
             status,
         },

@@ -270,7 +270,9 @@ pub(crate) enum Change {
         change: CambridgeChange,
     },
     /// Settings of Xiaomi and Redmi earbuds.
-    #[command(about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 6 Play)")]
+    #[command(
+        about = "Settings of Xiaomi and Redmi earbuds (Redmi Buds 3 Pro, 5 Pro, 6 Lite, 6 Play, 6 Pro, 8 Lite, 8 Pro and OpenWear Pro)"
+    )]
     Xiaomi {
         /// The setting to change.
         #[command(subcommand)]
