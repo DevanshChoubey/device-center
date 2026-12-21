@@ -148,13 +148,12 @@ fn the_page_depends_on_the_model_alone() {
 // Add device says "in the app" for these brands, so every model with a setting has a page.
 #[test]
 fn a_model_with_settings_has_the_page_that_add_device_promises() {
-    for (model, brand) in [
-        ("HUAWEI FreeBuds 4i", Brand::Huawei),
-        ("HUAWEI FreeClip 2", Brand::Huawei),
-        ("HONOR CHOICE Earbuds X5 Pro", Brand::Honor),
+    assert!(crate::view::add::has_controls(Support::CliOnly));
+    for model in [
+        "HUAWEI FreeBuds 4i",
+        "HUAWEI FreeClip 2",
+        "HONOR CHOICE Earbuds X5 Pro",
     ] {
-        let said = crate::view::add::support_here(brand, model, Support::CliOnly);
-        assert_eq!(said, Support::InApp, "{model}");
         let drawn = page(&device(model), &Writes::new(), &now());
         assert!(drawn.is_some(), "{model}");
     }

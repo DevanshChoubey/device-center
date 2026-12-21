@@ -9,7 +9,6 @@ mod rig;
 
 use std::sync::Arc;
 
-use dc_api::Support;
 use dc_api::testing::{
     AdapterState, FakeRadio, PairError, RadioScript, RelayOpts, ReplayOptions, ScanEvent,
 };
@@ -557,37 +556,70 @@ fn success_xm5_has_controls() {
     hides(&rig, &["Its settings are in the dcx command-line tool"]);
 }
 
-// `support_here` names the brands whose settings are in the app; the pages are the authority. One session of
-// each brand, replayed: the notice that sends people to `dcx` is on its page exactly when the Add flow says so.
+/// A session of a model of `brand` that dc-api changes; `None` while it changes none (no iQOO model
+/// was tried). Without a wildcard, so a new brand is added here and its page is looked at below.
+fn session_of(brand: Brand) -> Option<&'static str> {
+    Some(match brand {
+        Brand::Sony => "sony_v2_xm5_init_derived.txt",
+        Brand::Samsung => "galaxy_buds_pro_init_derived.txt",
+        Brand::Google => "pixel_buds_init_derived.txt",
+        Brand::Nothing => "nothing_ear_init_derived.txt",
+        Brand::Soundcore => "soundcore_liberty_4_nc_init_derived.txt",
+        Brand::Bose => "bose_qc_ultra_earbuds_init_derived.txt",
+        Brand::OnePlus => "oppo_nord4_init_derived.txt",
+        Brand::Realme => "oppo_air7_init_derived.txt",
+        Brand::CambridgeAudio => "cambridge_a100_init_derived.txt",
+        Brand::Xiaomi => "redmi_buds_6_play_init_derived.txt",
+        Brand::Sennheiser => "momentum_4_init_derived.txt",
+        Brand::Apple => "airpods_pro_2_init_derived.txt",
+        Brand::Edifier => "edifier_x5_pro_observed.txt",
+        Brand::Oppo => "oppo_free4_unconfirmed_derived.txt",
+        Brand::Dizo => "oppo_gopods_unconfirmed_derived.txt",
+        Brand::Vivo => "vivo_tws_4_init_derived.txt",
+        Brand::Jbl => "jbl_live_770nc_derived.txt",
+        Brand::Jabra => "elite_8_active_init_derived.txt",
+        Brand::Iqoo => return None,
+        // Not checked yet: their recordings follow.
+        Brand::Huawei | Brand::Honor => return None,
+    })
+}
+
+// The Add flow says a model dc-api changes has its controls in the app; the pages are the authority. One
+// session of each brand, replayed: no page sends people to `dcx`.
 #[test]
-fn the_add_flow_and_the_device_pages_agree() {
-    use dc_app::view::add::support_here;
+fn every_brand_the_add_flow_promises_controls_for_has_its_page() {
     use dc_app::view::device::NOT_IN_APP_YET;
-    for (fixture, brand) in [
-        ("sony_v2_xm5_init_derived.txt", Brand::Sony),
-        ("nothing_ear_init_derived.txt", Brand::Nothing),
-        ("soundcore_liberty_4_nc_init_derived.txt", Brand::Soundcore),
-        ("pixel_buds_init_derived.txt", Brand::Google),
-        ("edifier_x5_pro_observed.txt", Brand::Edifier),
-        ("jbl_live_770nc_derived.txt", Brand::Jbl),
-        ("cambridge_a100_init_derived.txt", Brand::CambridgeAudio),
-        ("oppo_nord4_init_derived.txt", Brand::OnePlus),
-        ("bose_qc_ultra_earbuds_init_derived.txt", Brand::Bose),
-        ("airpods_pro_2_init_derived.txt", Brand::Apple),
-        ("momentum_4_init_derived.txt", Brand::Sennheiser),
-        ("vivo_tws_4_init_derived.txt", Brand::Vivo),
-        ("redmi_buds_6_play_init_derived.txt", Brand::Xiaomi),
-        ("elite_8_active_init_derived.txt", Brand::Jabra),
-        ("vivo_tws_4_init_derived.txt", Brand::Vivo),
+    for brand in [
+        Brand::Sony,
+        Brand::Samsung,
+        Brand::Google,
+        Brand::Nothing,
+        Brand::Soundcore,
+        Brand::Bose,
+        Brand::OnePlus,
+        Brand::Realme,
+        Brand::CambridgeAudio,
+        Brand::Xiaomi,
+        Brand::Sennheiser,
+        Brand::Apple,
+        Brand::Edifier,
+        Brand::Oppo,
+        Brand::Dizo,
+        Brand::Vivo,
+        Brand::Jbl,
+        Brand::Jabra,
+        Brand::Iqoo,
     ] {
+        let Some(fixture) = session_of(brand) else {
+            continue;
+        };
         let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
         rig.at("14:28:02");
         rig.show(Screen::Device);
         let s = rig.device().clone();
+        assert_eq!(s.brand, Some(brand), "{fixture}");
         assert_eq!(s.settings, dc_api::SettingsSupport::CliOnly, "{fixture}");
-        let model = s.model.unwrap_or_default();
-        let in_app = support_here(brand, model, Support::CliOnly) == Support::InApp;
-        assert_eq!(in_app, !rig.has(NOT_IN_APP_YET), "{fixture}: {model}");
+        assert!(!rig.has(NOT_IN_APP_YET), "{fixture}");
     }
 }
 
