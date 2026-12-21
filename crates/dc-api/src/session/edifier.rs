@@ -35,7 +35,7 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
 use super::SessionCommand;
-use super::reading::{observe, time_out, update};
+use super::reading::{first_read_over, observe, time_out, update};
 use super::sony_v1::SessionEnd;
 use crate::edifier::{EdifierReadings, EdifierSetting, edifier_unreadable};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
@@ -128,6 +128,9 @@ impl Session {
         let now = Instant::now();
         self.wait_until = Some(now.checked_add(REPLY_WAIT).unwrap_or(now));
         loop {
+            if self.wait_until.is_none() {
+                first_read_over(&self.state);
+            }
             let due = [self.wait_until, self.write.as_ref().map(|w| w.due)];
             tokio::select! {
                 bytes = self.rx.recv() => self.receive(&bytes.ok_or(Stop::LinkLost)?).await?,
@@ -149,6 +152,7 @@ impl Session {
         let now = self.clock.now();
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.edifier.is_none() {
                 edifier_unreadable(s, &ReadError::NotReadYet);
@@ -395,6 +399,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {

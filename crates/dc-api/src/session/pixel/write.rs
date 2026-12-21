@@ -38,7 +38,7 @@ use tracing::debug;
 
 use super::values::{apply_value, finish_write, setting_name};
 use super::{Awaited, Session, Stop};
-use crate::pixel::{PixelEqPreset, PixelReadings, PixelSetting};
+use crate::pixel::{NOT_CONFIRMED, PixelEqPreset, PixelReadings, PixelSetting};
 use crate::{ApiError, Setting, WriteOutcome};
 
 /// The feature named when a Pixel session is asked for a Sony setting.
@@ -57,14 +57,11 @@ const NO_ADAPTIVE: &str =
 const NOT_REPORTED: &str =
     "these buds do not report this setting, so a change could not be confirmed";
 
-/// Why the settings that differ between models are not written on a model without evidence.
-const NOT_SHOWN_ON_MODEL: &str =
-    "no source shows this change working on this Pixel Buds model, so this app does not send it";
-/// The same on buds whose model is not known.
+/// Why the settings that differ between models are not written on buds whose model is not known.
 const MODEL_NOT_KNOWN: &str =
     "this app could not tell which Pixel Buds model this is, and models differ here";
 /// Why the loud-sound notice is never changed.
-const SAFETY_NOTICE: &str = "this notice protects your hearing, so this app only shows it";
+const SAFETY_NOTICE: &str = "this notice protects your hearing, so Device Center only shows it";
 /// Why one bud's action cannot be sent alone, when the other's is one this app cannot send back.
 const OTHER_BUD_UNKNOWN: &str =
     "these buds take both sides at once, and the other bud has an action this app does not know";
@@ -238,7 +235,7 @@ fn writable(model: &PixelModel, id: SettingId) -> Result<(), ApiError> {
     } else {
         Err(ApiError::NotSupported {
             reason: if model.product_id.is_some() {
-                NOT_SHOWN_ON_MODEL
+                NOT_CONFIRMED
             } else {
                 MODEL_NOT_KNOWN
             },

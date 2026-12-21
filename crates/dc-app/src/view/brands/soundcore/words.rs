@@ -64,19 +64,6 @@ pub(super) const POWER_OFF: [SoundcoreAutoPowerOff; 9] = [
     SoundcoreAutoPowerOff::Minutes(300),
 ];
 
-/// A reason of dc-api, a sentence fragment, as a sentence.
-pub(super) fn sentence(reason: &str) -> String {
-    let mut chars = reason.chars();
-    match chars.next() {
-        Some(first) => first
-            .to_uppercase()
-            .chain(chars)
-            .chain(std::iter::once('.'))
-            .collect(),
-        None => String::new(),
-    }
-}
-
 fn unknown(raw: u8) -> String {
     unrecognised(u32::from(raw))
 }

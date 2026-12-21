@@ -1,0 +1,32 @@
+# provenance: derived-upstream
+# upstream: nothingBudsSocket.js:275-333,456-500, c7d169b, computed by hand from the algorithm (independent script). The gaps between the first three requests are faustyu1/nothinx BudsConnection.swift L64-66 (fd7b9c3, 150 ms, CMF Buds Pro 2 with firmware 1.0.1.74)
+# model: CMF Buds Pro 2
+# address: 02:00:00:00:00:22
+# name: Studio Buds
+# note: not observed. The replies to the curve, the gestures and the paired devices are empty (not reported)
+0 out 55 60 01 01 c0 00 00 01 24 df
+150 out 55 60 01 01 f0 00 00 02 6b de
+300 out 55 60 01 1c c0 00 00 03 49 1c
+300 in 55 60 01 1c 40 02 00 03 72 b1 b4 8d
+300 out 55 60 01 07 c0 00 00 04 6c dc
+320 in 55 60 01 07 40 05 00 04 02 02 48 03 41 32 ce
+320 out 55 60 01 50 c0 00 00 05 d8 d0
+340 in 55 60 01 50 40 01 00 05 03 90 79
+340 out 55 60 01 42 c0 00 00 06 20 d2
+360 in 55 60 01 42 40 08 00 06 31 2e 30 2e 31 2e 37 34 40 35
+360 out 55 60 01 0e c0 00 00 07 f0 dc
+380 in 55 60 01 0e 40 03 00 07 01 01 01 48 98
+380 out 55 60 01 41 c0 00 00 08 e5 16
+400 in 55 60 01 41 40 01 00 08 02 56 68
+400 out 55 60 01 1e c0 00 00 09 b0 db
+420 in 55 60 01 1e 40 03 00 09 01 07 00 89 1c
+420 out 55 60 01 4e c0 00 00 0a 30 d6
+440 in 55 60 01 4e 40 02 00 0a 01 06 72 0c
+440 out 55 60 01 27 c0 00 00 0b ad 1f
+460 in 55 60 01 27 40 01 00 0b 01 1f 5f
+460 out 55 60 01 44 c0 00 00 0c 28 d5
+480 in 55 60 01 44 40 00 00 0c 01 15
+480 out 55 60 01 18 c0 00 00 0d 39 18
+500 in 55 60 01 18 40 00 00 0d 10 d8
+500 out 55 60 01 28 c0 01 00 0e 00 dc ee
+520 in 55 60 01 28 40 00 00 0e 10 dd

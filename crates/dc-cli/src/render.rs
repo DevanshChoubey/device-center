@@ -294,6 +294,7 @@ fn read_error(e: &ReadError) -> String {
         | ReadError::NoReply
         | ReadError::LinkDropped
         | ReadError::ControlChannelBusy
+        | ReadError::HeldBySystem
         | ReadError::NotReported
         | ReadError::InvalidValue { .. } => e.to_string(),
     }

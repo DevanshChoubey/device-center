@@ -520,7 +520,8 @@ fn features_the_model_lacks_are_not_in_its_layout() {
     let buds2 = extended(model(GalaxyModelId::Buds2), &zeros(20, 64));
     assert_eq!(buds2.detect_conversations, NotInLayout);
     assert_eq!(buds2.conversation_timeout, NotInLayout);
-    assert_eq!(buds2.ambient_level, NotInLayout);
+    // provenance: observed, galaxy/captures/buds2_ambient_level.txt: the Buds2 has the level.
+    assert_eq!(buds2.ambient_level, Present(0));
     assert_eq!(buds2.anc_level, NotInLayout);
     let pro = extended(model(GalaxyModelId::BudsPro), &zeros(20, 64));
     assert_eq!(pro.charging, NotInLayout);
