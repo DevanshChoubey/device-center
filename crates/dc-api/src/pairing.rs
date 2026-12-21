@@ -1175,7 +1175,14 @@ mod recognise_tests {
         with_settings.sort_unstable();
         assert_eq!(
             with_settings,
-            ["Liberty 4 NC", "P30i / R50i NC", "Q20i", "Space A40"]
+            [
+                "Liberty 4",
+                "Liberty 4 NC",
+                "Life Q30 / Q30",
+                "P30i / R50i NC",
+                "Q20i",
+                "Space A40"
+            ]
         );
     }
 

@@ -415,6 +415,8 @@ pub enum Feature {
     Equalizer,
     /// The touch gestures.
     Gestures,
+    /// The automatic power off.
+    AutoPowerOff,
     /// An on/off setting.
     Flag(Flag),
 }

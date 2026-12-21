@@ -262,7 +262,7 @@ impl SoundcoreReadings {
             gestures,
             cycle: field(model, l.ambient_cycle, None, why),
             flags,
-            auto_power_off: field(model, l.auto_power_off, None, why),
+            auto_power_off: field(model, l.auto_power_off, Some(Feature::AutoPowerOff), why),
             volume_limit: field(model, l.limit_volume, None, why),
             ldac: if model.ldac {
                 blank(model, why)

@@ -29,6 +29,12 @@ const BUDS_LINK: [SoundcoreModelId; 2] =
 /// The models 0.1.17 adds; every other one but `BUDS_LINK`'s is in the notes of 0.1.16.
 const NEW_IN_0_1_17: [&str; 3] = ["P31i", "R60i NC", "Sleep A30"];
 
+/// The models that were display only in 0.1.16 and take a setting since.
+const SETTINGS_SINCE_0_1_16: [&str; 2] = ["Liberty 4", "Life Q30 / Q30"];
+
+/// The models that were only recognised in 0.1.16 and are read since.
+const SHOWN_SINCE_0_1_16: [&str; 1] = ["Life Tune"];
+
 /// What this app does with a model, from the guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Tier {
@@ -267,15 +273,24 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         assert!(added.contains(name), "CHANGELOG 0.1.17: {name}");
     }
 
+    for name in SETTINGS_SINCE_0_1_16 {
+        assert!(partly.contains(&name), "{name} takes a setting");
+    }
+    for name in SHOWN_SINCE_0_1_16 {
+        assert!(shown.contains(&name), "{name} is read");
+    }
     let changelog = section("0.1.16");
     let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len() - NEW_IN_0_1_17.len();
     for want in [
         format!("{new} more Soundcore earbuds and headphones"),
-        format!("{} are display only", shown.len()),
+        format!(
+            "{} are display only",
+            shown.len() + SETTINGS_SINCE_0_1_16.len() - SHOWN_SINCE_0_1_16.len()
+        ),
         // without the Liberty 5 Pro, which 0.1.15 recognises already
         format!(
             "The other {} are only recognised",
-            recognised.len() - turned_off() - NEW_IN_0_1_17.len()
+            recognised.len() + SHOWN_SINCE_0_1_16.len() - turned_off() - NEW_IN_0_1_17.len()
         ),
         "Nine of them may never be recognised".to_owned(),
     ] {

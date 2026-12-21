@@ -1,5 +1,5 @@
 //! Writes to the models whose commands a recording of the vendor's app has (`guard::MODEL_SENDS`): sent once, confirmed by
-//! the state, and refused where two sources do not agree.
+//! the state, and refused where two sources do not agree. The Liberty 4 and the Life Q30 have two sources and no recording.
 
 use dc_protocol::soundcore::eq::{EqPreset, EqState};
 use dc_protocol::soundcore::messages::{
@@ -261,6 +261,78 @@ async fn a_noise_control_field_with_one_source_is_shown_and_not_changed() {
         assert_eq!(r.manual_level.value().is_some(), a40);
         assert_eq!(r.transparency.value().is_some(), a40);
     }
+}
+
+const LIBERTY_4: &str =
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3953_03.23.txt");
+const Q30: &str = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_05.19.txt");
+
+// derived-upstream: OpenSCQ30 a3953/structures.rs:36-46 and common/structures/sound_modes.rs:51-58, b9d2bab. derived-doc: PairFree
+// PROTOCOL_RESEARCH_2026_11_13.md:103-111 (the Liberty 4) and data/soundcore/emulator_vectors.json:285-324 (the vendor's app with a simulated Life
+// Q30), 0ebba78, read 2026-12-21. The states are recorded (`02 30 00 00 01 01` and `01 01 00 00`), and the second one has the mode changed as
+// OpenSCQ30's three states of one Liberty 4 differ (a3953.rs:287, byte 121 alone).
+#[tokio::test(start_paused = true)]
+async fn a_liberty_4_and_a_life_q30_take_the_noise_control_mode() {
+    for (code, capture, at, mode, body) in [
+        (
+            [0x39, 0x53],
+            LIBERTY_4,
+            121,
+            AmbientMode::NoiseCancelling,
+            "00 30 00 00 01 01",
+        ),
+        (
+            [0x39, 0x53],
+            LIBERTY_4,
+            121,
+            AmbientMode::Transparency,
+            "01 30 00 00 01 01",
+        ),
+        (
+            [0x30, 0x28],
+            Q30,
+            35,
+            AmbientMode::NoiseCancelling,
+            "00 01 00 00",
+        ),
+        ([0x30, 0x28], Q30, 35, AmbientMode::Normal, "02 01 00 00"),
+    ] {
+        let set = to_device("06 81", body);
+        let setting = SoundcoreSetting::Ambient(mode);
+        let s = written(row(code), capture, setting, &set, (at, body)).await;
+        let r = s.soundcore.as_ref().unwrap();
+        assert_eq!(r.ambient, confirmed(mode, snapshot_at(1_300)));
+    }
+}
+
+// our rule A2: these two have no recording of an answer, so a state that does not show the new mode is no confirmation, and nothing is sent again.
+#[tokio::test(start_paused = true)]
+async fn a_mode_the_state_does_not_show_is_not_confirmed() {
+    let state = frame_hex(0x0101, body_of(LIBERTY_4));
+    let set = to_device("06 81", "00 30 00 00 01 01");
+    let text = format!(
+        "# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n1000 out {set}\n1250 out {OUT_STATE}\n1300 in {state}\n"
+    );
+    let mut h = start_model(row([0x39, 0x53]), &text, None).await;
+    h.until("the state", |s| s.firmware.value().is_some()).await;
+    h.at(1_000).await;
+    let setting = SoundcoreSetting::Ambient(AmbientMode::NoiseCancelling);
+    let answer = h.set(Setting::Soundcore(setting)).await;
+    assert_ne!(answer.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// our rule H2: a level of 7 is one that no source sends to a Liberty 4 (1 to 6), so the block is not sent back.
+#[tokio::test(start_paused = true)]
+async fn a_block_no_source_describes_is_not_sent_back() {
+    let mut body = body_of(LIBERTY_4);
+    body[122] = 0x70;
+    let hex: Vec<_> = body.iter().map(|b| format!("{b:02x}")).collect();
+    let capture = format!("< 0101 {}\n", hex.join(" "));
+    let setting = SoundcoreSetting::Ambient(AmbientMode::NoiseCancelling);
+    let reason = "this device reports a noise control value that the sources of this app do not have, so this app does not change \
+                  its noise control";
+    refused([0x39, 0x53], &capture, setting, reason).await;
 }
 
 /// A session in the state of `capture` that refuses `setting` with this reason and sends nothing.
