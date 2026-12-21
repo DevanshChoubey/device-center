@@ -154,7 +154,7 @@ async fn an_identified_model_is_asked_for_more() {
     let Reading::Unsupported { reason } = &p.head_gestures else {
         panic!("{:?}", p.head_gestures);
     };
-    assert_eq!(reason, "the buds do not report head gestures (status 2)");
+    assert_eq!(reason, "these earbuds do not report head gestures");
 
     // a report of a change is taken as it comes
     let s = h

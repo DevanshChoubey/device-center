@@ -17,11 +17,13 @@ use crate::sony::scrub::Scrubbed;
 fn passes(frame: &Frame) -> bool {
     let len = frame.payload.len();
     match (frame.vendor, frame.command) {
-        (GREETING_VENDOR, 0x0300 | 0x8300) => len <= 4,
         (VENDOR, 0x0202..=0x0207 | 0x020D | 0x0218 | 0x021B | 0x0230 | 0x0251) => len <= 1,
         (VENDOR, 0x0103 | 0x0118 | 0x0130 | 0x0151) => len <= 3,
-        (VENDOR, 0x8103 | 0x8118 | 0x8130 | 0x8151) => len <= 4,
-        (VENDOR, 0x8202..=0x8206 | 0x820D | 0x8218 | 0x8230 | 0x8251) => len <= 4,
+        (GREETING_VENDOR, 0x0300 | 0x8300)
+        | (
+            VENDOR,
+            0x8103 | 0x8118 | 0x8130 | 0x8151 | 0x8202..=0x8206 | 0x820D | 0x8218 | 0x8230 | 0x8251,
+        ) => len <= 4,
         (VENDOR, 0x8207) => len <= 5,
         // the code and the chip, such as `DPD2327A` and `QCC3081`
         (VENDOR, 0x821B) => len <= 32 && matches!(decode(frame), Message::Model(Some(_))),

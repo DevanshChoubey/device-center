@@ -77,9 +77,9 @@ impl AirpodsModel {
 }
 
 /// The product ids of the models two sources say have the adaptive mode: BudsLink
-/// `deviceConfigs/*.js` (`adaptiveSupported: true`, a7fce99) and CAPod
+/// `deviceConfigs/*.js` (`adaptiveSupported: true`, a7fce99) and `CAPod`
 /// (`d4rken-org/capod`, GPL-3.0) `PodModel.kt` (`hasAdaptiveAnc`, 1c2bb94), read 2026-12-21. `AirPods`
-/// Max 2 (`202D`) is left out: CAPod says it has it, BudsLink that it does not.
+/// Max 2 (`202D`) is left out: `CAPod` says it has it, BudsLink that it does not.
 const ADAPTIVE: [u16; 6] = [0x201B, 0x2036, 0x2030, 0x2014, 0x2024, 0x2027];
 
 impl AirpodsModel {

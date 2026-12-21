@@ -101,7 +101,11 @@ fn reasons(rows: &[Row]) -> Vec<&str> {
     rows.iter()
         .filter_map(|r| match r {
             Row::Reason(text) => Some(text.as_str()),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_) => None,
         })
         .collect()
 }
@@ -229,7 +233,7 @@ fn without_a_mode_the_row_says_why_and_nothing_about_choosing_one() {
         rows[0],
         value("Noise control", Some("Studio Pods did not answer."), None)
     );
-    assert!(reasons(&rows).is_empty());
+    assert_eq!(reasons(&rows), [] as [&str; 0]);
 }
 
 // `airpods-reading`
@@ -311,8 +315,8 @@ fn a_model_with_nothing_to_change_shows_its_readings_only() {
     );
     assert_eq!((groups_3.len(), note.as_str()), (1, VALUES_ONLY));
 
-    let (none, note) = groups(&device("Beats Solo 4"));
-    assert_eq!((none, note.as_str()), (Vec::new(), BATTERY_ONLY));
+    let (nothing, note) = groups(&device("Beats Solo 4"));
+    assert_eq!((nothing, note.as_str()), (Vec::new(), BATTERY_ONLY));
 }
 
 // `airpods-unread`: the reason is dc-api's (`AirpodsReadings::for_model`).
@@ -359,7 +363,11 @@ fn every_model_has_the_page_in_place_of_the_notice() {
             .iter()
             .filter_map(|r| match r {
                 Row::ModeStrip(m) => Some(m.targets.clone()),
-                _ => None,
+                Row::Choice(_)
+                | Row::Switch(_)
+                | Row::Slider(_)
+                | Row::Value(_)
+                | Row::Reason(_) => None,
             })
             .flatten()
             .collect();
