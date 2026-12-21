@@ -542,7 +542,7 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) ->
 const BUDS2: &str = "Galaxy Buds2";
 /// The ambient level of the extra-loud setting, one above the highest the Buds2 is asked for, so dc-api
 /// reports it as out of range. derived-upstream: BudsLink `GalaxyBuds2.js:13` (`ambientExtraLoud`) and
-/// `GalaxyBudsPlus.js:13` ("3 if ExtraLoud is set"), c7d169b.
+/// `GalaxyBudsPlus.js:13` ("3 if `ExtraLoud` is set"), c7d169b.
 const EXTRA_LOUD: u32 = 3;
 
 /// The ambient level (mock :1034-1035; the Buds2: scenes `galaxy-ambient`, `-wait`, `-loud`).

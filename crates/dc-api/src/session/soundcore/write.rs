@@ -598,9 +598,8 @@ impl Session {
         // will never run (a lost link is not a shutdown).
         let refuse = |reply: oneshot::Sender<Result<WriteOutcome, ApiError>>, stop: Stop| {
             let _ = reply.send(Err(match stop {
-                Stop::LinkLost => ApiError::NotConnected,
+                Stop::LinkLost | Stop::NotThisModel => ApiError::NotConnected,
                 Stop::Closed => ApiError::Shutdown,
-                Stop::NotThisModel => ApiError::NotConnected,
             }));
             stop
         };

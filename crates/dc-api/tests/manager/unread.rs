@@ -48,7 +48,7 @@ async fn a_device_that_can_be_read_again_opens_without_an_event() {
     let h = start(Arc::clone(&scripted) as Arc<dyn Transport>);
     h.at(2000).await;
     assert!(says_why(&h.devices()[0]));
-    assert!(scripted.opens().is_empty());
+    assert_eq!(scripted.opens(), []);
     scripted.unread.lock().unwrap().clear();
     h.at(40_000).await;
     assert_eq!(scripted.opens(), vec![30_000]);

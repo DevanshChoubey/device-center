@@ -46,8 +46,9 @@ fn state_naming(code: [u8; 4]) -> String {
     encode(Direction::DeviceToHost, &frame)
         .unwrap()
         .iter()
-        .map(|b| format!("{b:02x} "))
-        .collect()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn named(answer: Option<[u8; 4]>) -> (RecordedTransport, Arc<Scripted>) {
