@@ -78,7 +78,7 @@ fn device(id: u16) -> DeviceSnapshot {
         &mut n.enhanced_bass,
         live(EnhancedBass {
             enabled: true,
-            level: 3,
+            level: (id != BUDS_2A).then_some(3),
         }),
     );
     fill(&mut n.low_latency, live(false));
@@ -362,7 +362,10 @@ fn a_preset_without_a_settled_number_selects_none() {
 // Scenes `nothing-bass-wait` and `nothing-bass-off`: one setting on the device, two rows here.
 #[test]
 fn enhanced_bass_is_a_switch_and_a_level() {
-    let bass = |enabled, level| EnhancedBass { enabled, level };
+    let bass = |enabled, level| EnhancedBass {
+        enabled,
+        level: Some(level),
+    };
     let s = device(EAR);
     let level = slider(&s, "Bass level").unwrap();
     assert_eq!((level.range, level.words.as_str()), (Range::new(1, 5), "3"));
@@ -432,16 +435,17 @@ fn multipoint_warns_or_is_only_read() {
 #[test]
 fn what_is_turned_off_or_only_read_says_why() {
     let s = device(BUDS_2A);
-    for (title, shown) in [("Enhanced bass", "On"), ("Bass level", "3")] {
-        let bass = value(&s, title).unwrap();
-        assert_eq!(bass.value.as_deref(), Some(shown));
-        assert_eq!(
-            bass.sub.as_deref(),
-            Some(
-                "Enhanced bass can only be read on this model until it is checked on a real device: the sources we have disagree on its levels."
-            )
-        );
-    }
+    let bass = value(&s, "Enhanced bass").unwrap();
+    assert_eq!(bass.value.as_deref(), Some("On"));
+    assert_eq!(
+        bass.sub.as_deref(),
+        Some(
+            "Enhanced bass can only be read on this model until it is checked on a real device: the sources we have disagree on its levels."
+        )
+    );
+    let level = value(&s, "Bass level").unwrap();
+    assert_eq!(level.value, None);
+    assert_eq!(level.sub.as_deref(), Some("Not known on this model yet."));
     // A CMF Buds (B168), which has no scene.
     let noise = value(&device(0xB168), "Noise control").unwrap();
     assert_eq!(noise.value, None);
@@ -479,25 +483,6 @@ fn the_buds_2a_has_three_modes_and_no_level() {
         m.write(0),
         Some(nothing(NothingSetting::NoiseControl(NothingNoise::Off)))
     );
-}
-
-// Scene `nothing-bass-unknown`: a level the sources do not agree on is shown as the device sent it.
-#[test]
-fn a_bass_level_without_a_settled_name_is_unrecognised_not_a_fault() {
-    let s = with(BUDS_2A, |n| {
-        n.enhanced_bass = Reading::Error(ReadError::InvalidValue {
-            what: "enhanced bass",
-            raw: 5,
-        });
-    });
-    let bass = value(&s, "Enhanced bass").unwrap();
-    assert_eq!(bass.value.as_deref(), Some("unrecognised value (0x05)"));
-    assert!(
-        bass.sub
-            .unwrap()
-            .starts_with("Enhanced bass can only be read")
-    );
-    assert_eq!(value(&s, "Bass level"), None);
 }
 
 // Scenes `nothing-pro2` (written) and `nothing-headphone` (only read).

@@ -348,7 +348,7 @@ impl NothingChange {
             Self::Bass { value } => match *value {
                 BassArg::Off => NothingSetting::EnhancedBass(EnhancedBass {
                     enabled: false,
-                    level: 0,
+                    level: None,
                 }),
                 BassArg::Level(level) => {
                     if let Some(max) = choices.and_then(|c| c.bass_max)
@@ -364,7 +364,7 @@ impl NothingChange {
                     }
                     NothingSetting::EnhancedBass(EnhancedBass {
                         enabled: true,
-                        level,
+                        level: Some(level),
                     })
                 }
             },

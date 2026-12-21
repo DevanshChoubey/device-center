@@ -452,22 +452,26 @@ fn bass_request(
         return Err(lacks(feature, model));
     };
     if asked.enabled {
-        if asked.level == 0 || asked.level > bass_max(cap) {
+        let Some(level) = asked
+            .level
+            .filter(|level| (1..=bass_max(cap)).contains(level))
+        else {
             return Err(ApiError::InvalidValue {
                 what: "enhanced bass level",
             });
-        }
-        let request = Request::SetBass {
-            on: true,
-            level: asked.level,
         };
+        let request = Request::SetBass { on: true, level };
         return Ok((NothingSetting::EnhancedBass(asked), request));
     }
-    let kept = usable(&n.enhanced_bass, feature)?.shown().level;
+    let Some(kept) = usable(&n.enhanced_bass, feature)?.shown().level else {
+        return Err(ApiError::InvalidValue {
+            what: "enhanced bass level",
+        });
+    };
     Ok((
         NothingSetting::EnhancedBass(EnhancedBass {
             enabled: false,
-            level: kept,
+            level: Some(kept),
         }),
         Request::SetBass {
             on: false,

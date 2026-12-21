@@ -835,8 +835,8 @@ are dc-api's (`crates/dc-api/src/nothing.rs`); a feature a model lacks, or that 
 - **Noise control:** Off, Transparency, Noise Cancelling, Adaptive, as on the OnePlus Buds 4, and under it the level (Low, Mid, High)
   while noise cancelling is on. Noise Cancelling from another mode asks for the highest level the model has. Then Personalised noise
   cancelling. The CMF Buds 2a has no levels, so no level row.
-- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. Where the bass is only read (CMF Buds 2a), both rows
-  are values with the reason; a level with no settled meaning is one row, "unrecognised value (0x05)" (`nothing-bass-unknown`). **Custom EQ:** three sliders from -6 to +6 dB, or one
+- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. On the CMF Buds 2a the bass is
+  only read: on or off with the reason, and a dash for the level, "Not known on this model yet." (`nothing-cmf2a`). **Custom EQ:** three sliders from -6 to +6 dB, or one
   value where it is only read.
 - **Controls:** In-ear detection, Low latency, Multipoint. On a model that restarts when multipoint changes, dc-api refuses the change
   and `dcx` says why; the page shows the value and the same reason, and no switch. Elsewhere the line under the switch is the approved
