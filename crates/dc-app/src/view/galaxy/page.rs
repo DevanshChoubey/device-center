@@ -536,7 +536,14 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) ->
     }
 }
 
-/// The ambient level (mock :1034-1035).
+/// The model whose [`EXTRA_LOUD`] level is told by its number.
+const BUDS2: &str = "Galaxy Buds2";
+/// The ambient level of the extra-loud setting, one above the highest the Buds2 is asked for, so dc-api
+/// reports it as out of range. derived-upstream: BudsLink `GalaxyBuds2.js:13` (`ambientExtraLoud`) and
+/// `GalaxyBudsPlus.js:13` ("3 if ExtraLoud is set"), c7d169b.
+const EXTRA_LOUD: u32 = 3;
+
+/// The ambient level (mock :1034-1035; the Buds2: scenes `galaxy-ambient`, `-wait`, `-loud`).
 fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) -> AmbView {
     let enabled = can_change_field(s, Field::Amb, &g.ambient_level, writes);
     match cell(&g.ambient_level) {
@@ -548,6 +555,9 @@ fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) ->
         // A level above the slider's top is a real one: dc-protocol reads a level above the model's
         // own highest as out of range. The slider cannot show it, so the row says it.
         Cell::Value(value) => AmbView::Missing(format!("Level {value}")),
+        Cell::OutOfRange(EXTRA_LOUD) if s.model == Some(BUDS2) => {
+            AmbView::Missing(format!("Level {EXTRA_LOUD}"))
+        }
         Cell::Unrecognised(n) => AmbView::Missing(unrecognised(n)),
         Cell::OutOfRange(n) => AmbView::Missing(out_of_range(n)),
         Cell::Missing(why) => AmbView::Missing(why.to_owned()),
