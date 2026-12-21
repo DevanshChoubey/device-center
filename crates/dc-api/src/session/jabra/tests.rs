@@ -363,6 +363,38 @@ async fn a_silent_device_is_no_reply_and_stays_connected() {
     e.check();
 }
 
+/// `awaiting_first_read` holds while any first question is open, and again when a refresh gets the
+/// answer that the start did not.
+#[tokio::test(start_paused = true)]
+async fn a_first_read_is_awaited_until_it_is_answered_or_given_up() {
+    let awaiting = |e: &Device| e.state.borrow().awaiting_first_read;
+    let e = connect(ELITE_8, Script::elite_8()).await;
+    assert!(!awaiting(&e));
+    e.check();
+
+    let script = Script::default()
+        .ask(0, PRODUCT)
+        .ask(6000, PRODUCT)
+        .answer(6010, "02 11 47 2e")
+        .change(6010, SUBSCRIBE)
+        .taken(6020)
+        .ask(6020, BATTERY);
+    let e = connect(ELITE_8, script).await;
+    assert!(awaiting(&e));
+    sleep(Duration::from_millis(5400)).await;
+    assert!(!awaiting(&e));
+    assert_eq!(e.readings().noise_mode, Reading::Error(ReadError::NoReply));
+    sleep(Duration::from_millis(500)).await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(100)).await;
+    assert!(awaiting(&e));
+    assert_eq!(
+        e.readings().noise_mode,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    e.check();
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_noise_mode_is_confirmed_by_reading_it_back() {
     let script = Script::elite_8()

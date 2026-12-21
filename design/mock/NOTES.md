@@ -732,6 +732,9 @@ approval. Items 3 to 6: done as the coordinator asked on the same day.
    (0x04). No option is selected." until the device confirms a choice. `*.unrec: "… locked"` is the other case, a value that dc-api
    could not take as one (`edifier-unrec`, `nothing-eq-unknown`): it refuses a change from it, so the control is off, as in `oppo-unrec`.
 6. "These earbuds do not report the equalizer.", without the status number, which is in the log.
+7. "Controls for this model are not supported yet." on the Add screen and in `dcx pair` ("controls not supported yet" in its list), where
+   they said "not ported yet": approved 2026-12-21 by the coordinator, under the owner's delegation.
+8. The OnePlus, OPPO and Realme pages and the Galaxy pages show a refused change as a sentence too.
 
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 

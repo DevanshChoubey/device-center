@@ -38,6 +38,7 @@ mod write;
 
 use self::write::Write;
 use super::SessionCommand;
+use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::jabra::{JabraReadings, jabra_unreadable, jabra_unrecognised};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
@@ -168,6 +169,9 @@ impl Session {
         self.start();
         loop {
             self.pump().await?;
+            if self.asked.is_none() {
+                first_read_over(&self.state);
+            }
             let due = [
                 self.asked.map(|a| a.due),
                 self.write.as_ref().map(Write::next),
@@ -191,6 +195,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             // Nothing on an earlier link, or it answered another product id then.
             if s.jabra.is_none() || s.model != Some(model.name) {
@@ -462,6 +467,17 @@ impl Session {
             if s.model != Some(model.name) {
                 jabra_unreadable(s, model, &ReadError::NotReadYet);
             }
+            // The questions follow, also when an earlier one for the product had no reply.
+            s.awaiting_first_read = true;
+            for part in &mut s.battery {
+                asked_again(&mut part.reading);
+            }
+            asked_again(&mut s.firmware);
+            if let Some(j) = s.jabra.as_mut() {
+                asked_again(&mut j.noise_mode);
+                asked_again(&mut j.hear_through_level);
+                asked_again(&mut j.equalizer);
+            }
         });
         if model.has_settings() {
             self.ask(Request::Subscribe);
@@ -559,6 +575,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {

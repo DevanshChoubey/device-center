@@ -12,7 +12,7 @@ use crate::view::kit::{CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Group, ModeStr
 use crate::view::labels::ModeStatus;
 
 const NAME: &str = "Studio Pods";
-const CA_LINE: &str = "The earbuds report it only when they connect, not when it changes";
+const CA_LINE: &str = "The earbuds report it only when they connect, not when it changes.";
 
 fn live<T>(value: T) -> Reading<T> {
     Reading::Value {
@@ -255,7 +255,8 @@ fn the_first_read_is_a_skeleton() {
 fn ear_detection_before_the_first_report_says_when_it_comes() {
     let mut s = device("AirPods Pro 2nd Gen");
     s.airpods.as_mut().unwrap().ear_detection = Reading::Error(ReadError::NotReadYet);
-    assert!(rows(&s).contains(&value("Ear detection", Some(EAR_NOT_YET), None)));
+    let line = "The earbuds report this when one is put in or taken out.";
+    assert!(rows(&s).contains(&value("Ear detection", Some(line), None)));
 }
 
 #[test]
@@ -328,7 +329,7 @@ fn a_model_whose_noise_control_is_not_read_says_so() {
         "Beats Studio 3",
         "Beats 360",
     ] {
-        let line = format!("No source shows that {model} reports its noise control mode");
+        let line = format!("No source shows that {model} reports its noise control mode.");
         let s = device(model);
         assert_eq!(
             rows(&s),
@@ -342,7 +343,7 @@ fn a_model_whose_noise_control_is_not_read_says_so() {
 // `AirPods` Max 2 has conversational awareness: its line does not call headphones earbuds.
 #[test]
 fn headphones_are_named_as_such() {
-    let line = "The headphones report it only when they connect, not when it changes";
+    let line = "The headphones report it only when they connect, not when it changes.";
     assert!(rows(&device("AirPods Max 2")).contains(&value(
         "Conversational awareness",
         Some(line),

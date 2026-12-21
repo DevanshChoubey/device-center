@@ -741,3 +741,22 @@ async fn stale_values_of_an_earlier_link_become_no_reply_when_unanswered() {
             .all(|b| b.reading == Reading::Error(ReadError::NoReply))
     );
 }
+
+// A late software info starts the reads, so what had no reply is awaited again.
+#[tokio::test(start_paused = true)]
+async fn a_late_software_info_makes_the_readings_awaited_again() {
+    let mut h = start(&init(6000, &[], &[]), None).await;
+    h.at(5_500).await;
+    assert!(!h.state.borrow().awaiting_first_read);
+    assert_eq!(
+        pixel(&h.state.borrow()).noise_control,
+        Reading::Error(ReadError::NoReply)
+    );
+    h.until("the reads are under way", |s| {
+        s.awaiting_first_read && pixel(s).noise_control == Reading::Error(ReadError::NotReadYet)
+    })
+    .await;
+    h.init_done().await;
+    h.at(30_000).await;
+    assert!(!h.state.borrow().awaiting_first_read);
+}
