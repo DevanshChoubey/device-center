@@ -725,7 +725,7 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
                 Support::NotPorted => (
                     format!("Likely {}", h.model),
                     TagKind::Warn,
-                    "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device."
+                    "From its name only. Controls for this model are not supported yet. Pairs as a normal audio device."
                         .to_owned(),
                     RowButton::PairAsAudio,
                 ),
@@ -978,7 +978,7 @@ fn recognised_sub(support: Support) -> &'static str {
         Support::CliOnly => {
             "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
         }
-        Support::NotPorted => "Controls for this model are not ported yet.",
+        Support::NotPorted => "Controls for this model are not supported yet.",
     }
 }
 

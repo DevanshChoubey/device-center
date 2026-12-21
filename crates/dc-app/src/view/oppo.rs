@@ -26,6 +26,7 @@ use dc_core::{Freshness, ReadError, Reading, WriteState};
 
 use super::device::{brand_label, can_write, display_name, link_is_connected};
 use super::galaxy::WriteLine;
+use super::kit::sentence;
 use super::labels::{Face, ModeBlock, ModeButton, ModeStatus};
 use super::skeleton::reading_in_flight;
 use super::sony_touch::{BUSY, Chip, NOT_CONNECTED, OFF_NOTE};
@@ -851,7 +852,9 @@ fn bass_control(
         ),
         WriteState::Confirmed(_) => (
             refusal(s, ctx.writes, |o| matches!(o, OppoSetting::BassLevel(_)))
-                .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+                .map_or(WriteLine::None, |e| {
+                    WriteLine::Refused(sentence(&e.to_string()))
+                }),
             None,
         ),
     };
@@ -1016,7 +1019,7 @@ fn noise_status(
             match refusal(ctx.s, ctx.writes, |o| {
                 matches!(o, OppoSetting::NoiseControl(_))
             }) {
-                Some(e) => (ModeStatus::Refused(e.to_string()), None),
+                Some(e) => (ModeStatus::Refused(sentence(&e.to_string())), None),
                 None => (
                     ModeStatus::Line {
                         text: format!("{} \u{b7} confirmed by the device", noise_words(*mode)),
@@ -1129,7 +1132,9 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         ),
         WriteState::Confirmed(_) => (
             refusal(s, ctx.writes, |o| matches!(o, OppoSetting::EqPreset(_)))
-                .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+                .map_or(WriteLine::None, |e| {
+                    WriteLine::Refused(sentence(&e.to_string()))
+                }),
             None,
         ),
     };
@@ -1191,7 +1196,9 @@ fn switch_control(
                 ctx.writes,
                 |o| matches!(o, OppoSetting::Switch(f, _) if *f == feature),
             )
-            .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+            .map_or(WriteLine::None, |e| {
+                WriteLine::Refused(sentence(&e.to_string()))
+            }),
             None,
         ),
     };

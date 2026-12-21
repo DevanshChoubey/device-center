@@ -440,7 +440,7 @@ pub(super) fn model_lines(recognised: Recognition, name: &str) -> Vec<String> {
                     "Matched by the model information it reported. Its settings are in the dcx \
                      command-line tool for now."
                 }
-                Support::NotPorted => "Controls for this model are not ported yet.",
+                Support::NotPorted => "Controls for this model are not supported yet.",
             };
             vec![
                 format!("Recognised as {} {model}", brand_label(brand)),

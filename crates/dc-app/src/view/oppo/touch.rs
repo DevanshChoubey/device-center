@@ -20,6 +20,7 @@ use super::{
 };
 use crate::view::device::{can_write, link_is_connected};
 use crate::view::galaxy::WriteLine;
+use crate::view::kit::sentence;
 use crate::view::skeleton::reading_in_flight;
 use crate::view::sony_touch::{Chip, NOT_CONNECTED, OFF_NOTE};
 use crate::view::time::Now;
@@ -410,7 +411,9 @@ fn write_line(
                 ctx.writes,
                 |o| matches!(o, OppoSetting::Gesture(s, g, _) if (*s, *g) == (side, gesture)),
             )
-            .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+            .map_or(WriteLine::None, |e| {
+                WriteLine::Refused(sentence(&e.to_string()))
+            }),
             None,
         ),
     }

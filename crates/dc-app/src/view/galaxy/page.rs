@@ -25,6 +25,7 @@ use crate::view::device::{
 use crate::view::headphones::{
     BannerAction, BannerTone, LinkBanner, link_banner, request_link_banner,
 };
+use crate::view::kit::sentence;
 use crate::view::labels::{Face, ModeBlock, ModeButton, ModeStatus, earlier_status, mode_label};
 use crate::view::loading::battery_loading;
 use crate::view::skeleton::link_in_flight;
@@ -436,7 +437,7 @@ fn live_mode_status(
             ),
         },
         Some(WriteState::Confirmed(mode)) => match (refusal, listening_of(*mode)) {
-            (Some(error), _) => ModeStatus::Refused(error.to_string()),
+            (Some(error), _) => ModeStatus::Refused(sentence(&error.to_string())),
             (None, Some(mode)) => ModeStatus::Confirmed { mode },
             (None, None) => line(
                 format!("{} \u{b7} confirmed by the device", mode_word(*mode)),
