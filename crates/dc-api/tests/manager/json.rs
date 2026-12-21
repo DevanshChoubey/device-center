@@ -459,17 +459,27 @@ async fn xiaomi_readings() {
     assert_eq!(r["noise_control"]["state"], "unsupported");
 }
 
-// derived-doc: the values are those of the fixture (a real Momentum 4's frames).
+// derived-doc: the values are those of the fixture (a real Momentum 4's frames). The names of the
+// paired devices are left out.
 #[tokio::test(start_paused = true)]
 async fn sennheiser_readings() {
     let r = readings(include_str!("../fixtures/momentum_4_init_derived.txt"), 500).await;
-    assert_names(&r, "battery firmware noise_cancelling adaptive anti_wind");
+    assert_names(
+        &r,
+        "battery firmware noise_cancelling adaptive anti_wind transparency pause_in_transparency \
+         transparency_level on_head_detection smart_pause auto_answer comfort_call bass_boost \
+         auto_power_off equalizer",
+    );
     assert_values(
         &r,
         "read",
         &json!({
             "battery": { "percent": 90 },
             "noise_cancelling": true, "adaptive": true, "anti_wind": "auto",
+            "transparency": true, "pause_in_transparency": false, "transparency_level": 100,
+            "on_head_detection": true, "smart_pause": false, "auto_answer": false,
+            "comfort_call": true, "bass_boost": true,
+            "auto_power_off": { "after_minutes": 15 }, "equalizer": [60, 60, 22, 22, 0],
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");

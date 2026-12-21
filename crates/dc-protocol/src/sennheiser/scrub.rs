@@ -27,8 +27,24 @@ fn passes(vendor: u16, command: u16, len: usize) -> bool {
             0x1306 => len <= 64,
             0x0703 | 0x0683 | 0x0702 | 0x0682 => len <= 3,
             0x1B01 | 0x1A81 => len <= 8,
-            _ => false,
+            // The settings: numbers only. `1501`, the name of a paired device, is not here.
+            _ => setting(command & 0x0180, command & !0x0180, len),
         }
+}
+
+/// Whether a request, answer, error or report about a setting is this short.
+fn setting(kind: u16, question: u16, len: usize) -> bool {
+    match question {
+        0x1804 | 0x1805 | 0x1800 | 0x1801 | 0x1802 | 0x1803 | 0x0400 | 0x0401 | 0x080A | 0x080B
+        | 0x080C | 0x080D | 0x0814 | 0x0815 | 0x1008 | 0x1009 | 0x1A02 | 0x1A03 => len <= 1,
+        0x1001 | 0x1400 => len <= 2,
+        0x0600 | 0x0601 => len <= 3,
+        // five bands on the Momentum 4, eight on the Momentum 5
+        0x1002 | 0x1003 => len <= 8,
+        // the question holds only the index; the answer has a name
+        0x1401 => kind != 0x0100 && kind != 0x0080 && len <= 1,
+        _ => false,
+    }
 }
 
 /// Masks one direction of one link.
@@ -115,6 +131,24 @@ mod tests {
             let out = SennheiserScrubber::new().push(&[&head[..], body].concat());
             assert_eq!(out.bytes, [&head[..], &vec![0; body.len()]].concat());
             assert_eq!((out.masked, out.unmasked), (1, 0));
+        }
+    }
+
+    // The frames are captures named in `messages`' tests.
+    #[test]
+    fn settings_pass_and_paired_names_do_not() {
+        let mut known = vec![
+            0xFF, 3, 0, 5, 0x04, 0x95, 0x11, 3, 0x3C, 0x3C, 0x16, 0x16, 0x0A,
+        ];
+        known.extend([0xFF, 3, 0, 3, 0x04, 0x95, 7, 1, 0, 3, 0x84]);
+        known.extend([0xFF, 3, 0, 1, 0x04, 0x95, 0x14, 1, 2]);
+        let out = SennheiserScrubber::new().push(&known);
+        assert_eq!((out.bytes, out.masked), (known, 0));
+        for command in [[0x15, 1], [0x14, 0x81]] {
+            let mut frame = vec![0xFF, 3, 0, 1, 0x04, 0x95];
+            frame.extend(command);
+            frame.push(b'A');
+            assert_eq!(SennheiserScrubber::new().push(&frame).masked, 1);
         }
     }
 

@@ -2,7 +2,8 @@
 //! the reason it has none (rules A1, A2). Battery and firmware are the generic lines.
 
 use dc_api::nothing::{
-    EnhancedBass, NothingEq, NothingFeature, NothingNoise, NothingReadings, NothingSetting,
+    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingFeature,
+    NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings, NothingSetting,
 };
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 
@@ -71,6 +72,24 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
                 }
             }),
         ),
+        (
+            "Custom equalizer",
+            shown(n, NothingFeature::CustomEq, &n.custom_eq, |r| {
+                reading(r, |w| write_state(w, |v| curve(*v)))
+            }),
+        ),
+        (
+            "Gestures",
+            shown(n, NothingFeature::Gestures, &n.gestures, |r| {
+                reading(r, |w| write_state(w, |v| gestures(v)))
+            }),
+        ),
+        (
+            "Paired devices",
+            shown(n, NothingFeature::PairedDevices, &n.paired_devices, |r| {
+                reading(r, hosts)
+            }),
+        ),
     ];
     all.into_iter()
         .filter_map(|(label, text)| text.map(|t| (label.to_owned(), t)))
@@ -108,6 +127,14 @@ pub(crate) fn confirmed_value(
         NothingSetting::InEarDetection(_) => confirmed(&n.in_ear_detection, |v| switch(*v)),
         NothingSetting::SpatialAudio(_) => confirmed(&n.spatial_audio, |v| switch(*v)),
         NothingSetting::Multipoint(_) => confirmed(&n.multipoint, |v| switch(*v)),
+        NothingSetting::CustomEq(_) => confirmed(&n.custom_eq, |v| curve(*v)),
+        // Only the press asked for, not the whole table.
+        NothingSetting::Gesture(asked) => confirmed(&n.gestures, |table| {
+            table
+                .iter()
+                .find(|g| g.same_press(&asked))
+                .map_or_else(|| "not reported".to_owned(), |g| action(g.action))
+        }),
     }
 }
 
@@ -173,11 +200,162 @@ fn eq(p: NothingEq) -> String {
     .to_owned()
 }
 
+/// "bass +3, mid 0, treble -2 dB".
+fn curve(c: NothingCurve) -> String {
+    let gain = |db: i8| {
+        if db > 0 {
+            format!("+{db}")
+        } else {
+            db.to_string()
+        }
+    };
+    format!(
+        "bass {}, mid {}, treble {} dB",
+        gain(c.bass),
+        gain(c.mid),
+        gain(c.treble)
+    )
+}
+
+/// What is pressed, as `dcx set … nothing gesture` spells it.
+pub(crate) fn control(c: NothingControl) -> &'static str {
+    match c {
+        NothingControl::Left => "left",
+        NothingControl::Right => "right",
+        NothingControl::CaseDial => "case-dial",
+        NothingControl::CaseDialInCall => "case-dial-in-call",
+        NothingControl::Wheel => "wheel",
+        NothingControl::Button => "button",
+    }
+}
+
+/// How it is pressed, as `dcx set … nothing gesture` spells it.
+pub(crate) fn press(p: NothingPress) -> &'static str {
+    match p {
+        NothingPress::Single => "single",
+        NothingPress::Double => "double",
+        NothingPress::Triple => "triple",
+        NothingPress::Hold => "hold",
+        NothingPress::DoubleHold => "double-hold",
+        NothingPress::Rotate => "rotate",
+    }
+}
+
+/// What a press does, as `dcx set … nothing gesture` spells it.
+pub(crate) fn action(a: NothingAction) -> String {
+    match a {
+        NothingAction::None => "none",
+        NothingAction::PlayPause => "play-pause",
+        NothingAction::Previous => "previous-track",
+        NothingAction::Next => "next-track",
+        NothingAction::NoiseCycle => "noise-control-cycle",
+        NothingAction::NoiseAncOff => "noise-cancelling-off",
+        NothingAction::NoiseTransparencyOff => "transparency-off",
+        NothingAction::NoiseAncTransparency => "noise-cancelling-transparency",
+        NothingAction::Assistant => "voice-assistant",
+        NothingAction::LowLatency => "low-latency",
+        NothingAction::VolumeUp => "volume-up",
+        NothingAction::VolumeDown => "volume-down",
+        NothingAction::Volume => "volume",
+        NothingAction::MuteMic | NothingAction::MuteMicButton => "mute-microphone",
+        NothingAction::HangUp => "hang-up",
+        NothingAction::Spatial => "spatial-audio",
+        NothingAction::News => "news",
+        NothingAction::ChannelHop => "channel-hop",
+        NothingAction::EssentialSpace => "essential-space",
+        NothingAction::NextEqPreset => "next-equalizer-preset",
+        NothingAction::Unknown(raw) => return format!("unknown ({raw})"),
+    }
+    .to_owned()
+}
+
+/// "left double: next-track, left hold: none".
+fn gestures(table: &[NothingGesture]) -> String {
+    let list: Vec<String> = table
+        .iter()
+        .map(|g| {
+            format!(
+                "{} {}: {}",
+                control(g.control),
+                press(g.press),
+                action(g.action)
+            )
+        })
+        .collect();
+    list.join(", ")
+}
+
+/// The paired devices by name, each with what is known of its link.
+fn hosts(hosts: &NothingHosts) -> String {
+    let mut list: Vec<String> = hosts
+        .list
+        .iter()
+        .map(|h| {
+            let name = printable(&h.name);
+            match (h.this_computer, h.connected) {
+                (true, _) => format!("{name} (this computer)"),
+                (false, Some(true)) => format!("{name} (connected)"),
+                (false, Some(false)) => format!("{name} (not connected)"),
+                (false, None) => name,
+            }
+        })
+        .collect();
+    if hosts.more {
+        list.push("more not listed".to_owned());
+    }
+    if list.is_empty() {
+        "none".to_owned()
+    } else {
+        list.join(", ")
+    }
+}
+
 /// "Off", or "On, level 3".
 fn bass(b: EnhancedBass) -> String {
     if b.enabled {
         format!("On, level {}", b.level)
     } else {
         "Off".to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::nothing::NothingHost;
+
+    use super::*;
+
+    // Rule D5: a paired device's name comes from the headset and is untrusted. The input is made
+    // up; U+FFFD is `printable`'s own replacement (its doc comment).
+    #[test]
+    fn a_paired_device_name_cannot_control_the_terminal() {
+        let host = |name: &str, this_computer, connected| NothingHost {
+            name: name.to_owned(),
+            this_computer,
+            connected,
+        };
+        let list = NothingHosts {
+            list: vec![
+                host("Desk\u{1b}[2J", true, Some(true)),
+                host("Phone", false, None),
+            ],
+            more: true,
+        };
+        assert_eq!(
+            hosts(&list),
+            "Desk\u{fffd}[2J (this computer), Phone, more not listed"
+        );
+    }
+
+    #[test]
+    fn a_curve_shows_its_signs() {
+        assert_eq!(
+            curve(NothingCurve {
+                bass: 3,
+                mid: 0,
+                treble: -2
+            }),
+            "bass +3, mid 0, treble -2 dB"
+        );
     }
 }

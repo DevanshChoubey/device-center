@@ -10,7 +10,7 @@
 //!   the question, so an answer belongs to the request in flight, unless an earlier question with
 //!   the same number went unanswered: then it may be that one's, and it is taken as late.
 //! - After connecting, the model id is asked for. A model of the table is asked to report its
-//!   batteries (and, on the Momentum 4, noise control), then its values are read. A model id of no
+//!   batteries and the settings this app reads on it, then its values are read. A model id of no
 //!   model we know ends the requests: the batteries of an unknown model cannot be read safely.
 //! - There is no silence check (rule H6): nothing shows that an idle device answers a request.
 
@@ -22,9 +22,10 @@ use std::time::Duration;
 use dc_core::{Battery, Clock, Freshness, LinkState, PartReading, Percent, ReadError, Reading};
 use dc_protocol::sennheiser::frame::Decoder;
 use dc_protocol::sennheiser::messages::{
-    Level, Message, Modes, Origin, Raw, Reports, Request, decode,
+    BadGains, Gains, Level, MAX_PAIRED, Message, Modes, Origin, Paired, PowerOff, Raw, Reports,
+    Request, Switch, decode,
 };
-use dc_protocol::sennheiser::models::{Body, ModelId, SennheiserModel};
+use dc_protocol::sennheiser::models::{Body, Feature, ModelId, SennheiserModel};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -34,10 +35,9 @@ mod write;
 
 use self::write::Write;
 use super::SessionCommand;
-use super::reading::observe;
 use super::sony_v1::SessionEnd;
 use crate::sennheiser::{
-    FAMILY_LABEL, SennheiserReadings, batteries, class, fill_sony_fields, parts,
+    FAMILY_LABEL, SennheiserHost, SennheiserReadings, batteries, class, fill_sony_fields, parts,
     sennheiser_unreadable, settings_support,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
@@ -70,6 +70,8 @@ pub(crate) async fn run_sennheiser(
         asked: None,
         owed: Vec::new(),
         charging: [None; 2],
+        paired: Vec::new(),
+        paired_count: 0,
         write: None,
         initialised: false,
     };
@@ -120,6 +122,9 @@ struct Session {
     owed: Vec<(u16, Instant)>,
     /// Whether the left and right earbud charge, as last reported.
     charging: [Option<bool>; 2],
+    /// The paired devices read so far; shown once all [`Self::paired_count`] are in.
+    paired: Vec<SennheiserHost>,
+    paired_count: u8,
     /// The write in flight.
     write: Option<Write>,
     /// The device sent something we read.
@@ -173,6 +178,13 @@ impl Session {
                 not_read_yet(&mut h.noise_cancelling);
                 not_read_yet(&mut h.adaptive);
                 not_read_yet(&mut h.anti_wind);
+                for switch in Switch::ALL {
+                    not_read_yet(h.switch_mut(switch));
+                }
+                not_read_yet(&mut h.transparency_level);
+                not_read_yet(&mut h.auto_power_off);
+                not_read_yet(&mut h.equalizer);
+                not_read_yet(&mut h.paired_devices);
             }
         });
         self.queue.push_back(Request::ModelId);
@@ -216,16 +228,66 @@ impl Session {
         if model.body == Body::Earbuds {
             out.push(Request::Charging);
         }
-        if model.noise_control {
-            out.extend([Request::NoiseCancelling, Request::Modes]);
+        // First, because it says whether noise cancelling is heard at all.
+        if model.transparency_wins() {
+            out.push(Request::Switch(Switch::Transparency));
         }
+        out.extend(model.readable.iter().filter_map(|f| match f {
+            Feature::NoiseCancelling => Some(Request::NoiseCancelling),
+            Feature::Adaptive => Some(Request::Modes),
+            // The same question as adaptive.
+            Feature::AntiWind if model.reads(Feature::Adaptive) => None,
+            Feature::AntiWind => Some(Request::Modes),
+            Feature::Switch(_)
+            | Feature::TransparencyLevel(_)
+            | Feature::PowerOff
+            | Feature::Equalizer
+            | Feature::PairedDevices => None,
+        }));
         out
+    }
+
+    /// The other values it has, read after those.
+    fn more_reads(model: &SennheiserModel) -> impl Iterator<Item = Request> {
+        model.readable.iter().filter_map(|f| match f {
+            Feature::NoiseCancelling | Feature::Adaptive | Feature::AntiWind => None,
+            Feature::Switch(Switch::Transparency) if model.transparency_wins() => None,
+            Feature::Switch(switch) => Some(Request::Switch(*switch)),
+            Feature::TransparencyLevel(dial) => Some(Request::Dial(*dial)),
+            Feature::PowerOff => Some(Request::PowerOff),
+            Feature::Equalizer => Some(Request::Equalizer),
+            Feature::PairedDevices => Some(Request::PairedCount),
+        })
+    }
+
+    /// The reports it is asked for after the batteries' (and noise control's on a model with
+    /// [`SennheiserModel::noise_control`]).
+    fn more_reports(model: &SennheiserModel) -> impl Iterator<Item = Request> {
+        let noise = !model.noise_control && model.reads(Feature::NoiseCancelling);
+        let transparency = model.reads(Feature::Switch(Switch::Transparency));
+        let equalizer =
+            model.reads(Feature::Equalizer) || model.reads(Feature::Switch(Switch::BassBoost));
+        [
+            (noise, Reports::NoiseControl),
+            (transparency, Reports::Transparency),
+            (equalizer, Reports::Equalizer),
+        ]
+        .into_iter()
+        .filter_map(|(has, reports)| has.then_some(Request::Subscribe(reports)))
+    }
+
+    /// Whether the model has `feature`. Nothing else the device sends reaches the snapshot.
+    fn reads_feature(&self, feature: Feature) -> bool {
+        self.model.is_some_and(|m| m.reads(feature))
     }
 
     fn refresh(&mut self) {
         match self.model {
             Some(model) => {
-                for request in Self::reads(model) {
+                for request in Self::reads(model)
+                    .into_iter()
+                    .chain(Self::more_reads(model))
+                {
                     self.ask(request);
                 }
             }
@@ -267,11 +329,23 @@ impl Session {
                 no_reply(&mut h.adaptive);
                 no_reply(&mut h.anti_wind);
             }),
+            Request::Switch(switch) => self.readings(|h| no_reply(h.switch_mut(switch))),
+            Request::Dial(_) => self.readings(|h| no_reply(&mut h.transparency_level)),
+            Request::PowerOff => self.readings(|h| no_reply(&mut h.auto_power_off)),
+            Request::Equalizer => self.readings(|h| no_reply(&mut h.equalizer)),
+            Request::PairedCount | Request::Paired(_) => {
+                self.readings(|h| no_reply(&mut h.paired_devices));
+            }
             // Charging is left unknown; a subscription is not a value.
             Request::Charging
             | Request::Subscribe(_)
             | Request::SetNoiseCancelling(_)
-            | Request::SetAdaptive(_) => {}
+            | Request::SetAdaptive(_)
+            | Request::SetAntiWind(_)
+            | Request::SetSwitch(..)
+            | Request::SetDial(..)
+            | Request::SetPowerOff(_)
+            | Request::SetBand { .. } => {}
         }
     }
 
@@ -304,13 +378,22 @@ impl Session {
                 Message::Battery(Origin::Report, _)
                 | Message::Charging(Origin::Report, _)
                 | Message::NoiseCancelling(Origin::Report, _)
-                | Message::Modes(Origin::Report, _) => Fit::Report,
+                | Message::Modes(Origin::Report, _)
+                | Message::Switch(Origin::Report, ..)
+                | Message::Dial(Origin::Report, ..)
+                | Message::Equalizer(Origin::Report, _) => Fit::Report,
                 Message::ModelId(_)
                 | Message::Subscribed
                 | Message::Battery(Origin::Answer, _)
                 | Message::Charging(Origin::Answer, _)
                 | Message::NoiseCancelling(Origin::Answer, _)
-                | Message::Modes(Origin::Answer, _) => self.fit(question),
+                | Message::Modes(Origin::Answer, _)
+                | Message::Switch(Origin::Answer, ..)
+                | Message::Dial(Origin::Answer, ..)
+                | Message::Equalizer(Origin::Answer, _)
+                | Message::PowerOff(_)
+                | Message::PairedCount(_)
+                | Message::Paired(_) => self.fit(question),
             };
             self.initialised = true;
             self.handle(message, fit);
@@ -328,11 +411,25 @@ impl Session {
             Message::ModelId(id) => self.model_id(id),
             Message::Battery(_, levels) => self.battery(&levels, freshness),
             Message::Charging(_, states) => self.charging(&states),
-            Message::NoiseCancelling(_, on) => {
-                if !self.noise_during_write(on, fit, freshness) {
-                    self.readings(|h| set_flag(&mut h.noise_cancelling, on, freshness, NOISE));
-                }
-            }
+            Message::NoiseCancelling(_, on) => self.value(
+                Feature::NoiseCancelling,
+                |h| &mut h.noise_cancelling,
+                flag(on, NOISE),
+                fit,
+                freshness,
+            ),
+            Message::Switch(_, switch, on) => self.switch(switch, on, fit, freshness),
+            Message::Dial(_, dial, level) => self.value(
+                Feature::TransparencyLevel(dial),
+                |h| &mut h.transparency_level,
+                level.map_err(|raw| invalid("transparency level", u32::from(raw))),
+                fit,
+                freshness,
+            ),
+            Message::PowerOff(after) => self.power_off(after, fit, freshness),
+            Message::Equalizer(_, gains) => self.equalizer(gains, fit, freshness),
+            Message::PairedCount(count) => self.paired_count(count, freshness),
+            Message::Paired(paired) => self.paired(paired, freshness),
             Message::Modes(_, modes) => self.modes(modes, fit, freshness),
             Message::Acknowledged(command) => self.acknowledged(command, fit),
             Message::Failed(command) => self.failed(command, fit),
@@ -381,6 +478,8 @@ impl Session {
                 .push_back(Request::Subscribe(Reports::NoiseControl));
         }
         self.queue.extend(Self::reads(model));
+        self.queue.extend(Self::more_reports(model));
+        self.queue.extend(Self::more_reads(model));
     }
 
     /// The device is of no model we know: nothing more is read.
@@ -461,18 +560,26 @@ impl Session {
         });
     }
 
-    /// The noise control modes: anti-wind is a reading, adaptive may confirm a write.
+    /// The noise control modes.
     fn modes(&mut self, modes: Result<Modes, usize>, fit: Fit, freshness: Freshness) {
+        let (adaptive, wind) = (
+            self.reads_feature(Feature::Adaptive),
+            self.reads_feature(Feature::AntiWind),
+        );
         let modes = match modes {
             Ok(modes) => modes,
             Err(len) => {
-                let why = ReadError::InvalidValue {
-                    what: "noise control modes length",
-                    raw: u32::try_from(len).unwrap_or(u32::MAX),
-                };
+                let why = invalid(
+                    "noise control modes length",
+                    u32::try_from(len).unwrap_or(u32::MAX),
+                );
                 self.readings(|h| {
-                    h.adaptive = Reading::Error(why.clone());
-                    h.anti_wind = Reading::Error(why);
+                    if adaptive {
+                        h.adaptive = Reading::Error(why.clone());
+                    }
+                    if wind {
+                        h.anti_wind = Reading::Error(why);
+                    }
                 });
                 return;
             }
@@ -480,29 +587,128 @@ impl Session {
         // A report may carry only what changed; an answer that leaves a pair out did not report it.
         let answer = fit != Fit::Report;
         match modes.anti_wind {
-            Some(wind) => self.readings(|h| {
-                h.anti_wind = match wind {
-                    Ok(value) => Reading::Value { value, freshness },
-                    Err(raw) => Reading::Error(ReadError::InvalidValue {
-                        what: "anti-wind setting",
-                        raw: u32::from(raw),
-                    }),
-                };
-            }),
-            None if answer => self.readings(|h| {
-                h.anti_wind = Reading::Error(ReadError::NotReported);
-            }),
+            Some(value) => {
+                let value = value.map_err(|raw| invalid("anti-wind setting", u32::from(raw)));
+                self.anti_wind(value, fit, freshness);
+            }
+            None if answer && wind && !self.left_out(Feature::AntiWind, fit) => {
+                self.readings(|h| h.anti_wind = Reading::Error(ReadError::NotReported));
+            }
             None => {}
         }
         match modes.adaptive {
-            Some(on) => {
-                if !self.adaptive_during_write(on, fit, freshness) {
-                    self.readings(|h| set_flag(&mut h.adaptive, on, freshness, ADAPTIVE));
-                }
+            Some(on) => self.value(
+                Feature::Adaptive,
+                |h| &mut h.adaptive,
+                flag(on, ADAPTIVE),
+                fit,
+                freshness,
+            ),
+            None if answer && adaptive && !self.left_out(Feature::Adaptive, fit) => {
+                self.readings(|h| h.adaptive = Reading::Error(ReadError::NotReported));
             }
-            None if answer => self.adaptive_left_out(fit),
             None => {}
         }
+    }
+
+    fn switch(&mut self, switch: Switch, on: Raw<bool>, fit: Fit, freshness: Freshness) {
+        self.value(
+            Feature::Switch(switch),
+            |h| h.switch_mut(switch),
+            flag(on, switch.name()),
+            fit,
+            freshness,
+        );
+        // These models have two separate switches, and a change of transparency is not reported as
+        // a change of noise cancelling.
+        if switch == Switch::Transparency
+            && fit == Fit::Report
+            && self.model.is_some_and(SennheiserModel::transparency_wins)
+        {
+            self.ask(Request::NoiseCancelling);
+        }
+    }
+
+    fn power_off(&mut self, after: Result<PowerOff, u16>, fit: Fit, freshness: Freshness) {
+        self.value(
+            Feature::PowerOff,
+            |h| &mut h.auto_power_off,
+            after.map_err(|raw| invalid("auto power off time", u32::from(raw))),
+            fit,
+            freshness,
+        );
+    }
+
+    fn equalizer(&mut self, gains: Result<Gains, BadGains>, fit: Fit, freshness: Freshness) {
+        self.value(
+            Feature::Equalizer,
+            |h| &mut h.equalizer,
+            gains.map_err(|bad| match bad {
+                BadGains::Bands(n) => invalid(
+                    "number of equalizer bands",
+                    u32::try_from(n).unwrap_or(u32::MAX),
+                ),
+                BadGains::Gain(gain) => invalid("equalizer gain", u32::from(gain.to_be_bytes()[0])),
+            }),
+            fit,
+            freshness,
+        );
+    }
+
+    /// How many paired devices there are: each is asked for in turn.
+    fn paired_count(&mut self, count: u16, freshness: Freshness) {
+        if !self.reads_feature(Feature::PairedDevices) {
+            return;
+        }
+        self.paired.clear();
+        self.paired_count = 0;
+        let reading = match u8::try_from(count) {
+            Ok(0) => Reading::Value {
+                value: Vec::new(),
+                freshness,
+            },
+            Ok(count) if count <= MAX_PAIRED => {
+                self.paired_count = count;
+                self.ask(Request::Paired(0));
+                return;
+            }
+            Ok(_) | Err(_) => Reading::Error(invalid("number of paired devices", u32::from(count))),
+        };
+        self.readings(|h| h.paired_devices = reading);
+    }
+
+    /// One paired device. The list is shown once it is whole.
+    fn paired(&mut self, paired: Result<Paired, usize>, freshness: Freshness) {
+        let next = u8::try_from(self.paired.len()).unwrap_or(u8::MAX);
+        if next >= self.paired_count {
+            return;
+        }
+        let reading = match paired {
+            // A late answer about another one.
+            Ok(p) if p.index != next => return,
+            Ok(p) => {
+                self.paired.push(SennheiserHost {
+                    name: p.name,
+                    connected: p.connected,
+                });
+                let next = next.saturating_add(1);
+                if next < self.paired_count {
+                    self.ask(Request::Paired(next));
+                    return;
+                }
+                Reading::Value {
+                    value: std::mem::take(&mut self.paired),
+                    freshness,
+                }
+            }
+            Err(len) => Reading::Error(invalid(
+                "paired device length",
+                u32::try_from(len).unwrap_or(u32::MAX),
+            )),
+        };
+        self.paired.clear();
+        self.paired_count = 0;
+        self.readings(|h| h.paired_devices = reading);
     }
 
     /// Changes the readings.
@@ -510,6 +716,9 @@ impl Session {
         self.state.send_modify(|s| {
             if let Some(h) = s.sennheiser.as_mut() {
                 change(h);
+                if let Some(model) = self.model {
+                    h.hide_unproven(model);
+                }
             }
         });
     }
@@ -555,31 +764,17 @@ fn no_reply<T>(reading: &mut Reading<T>) {
     }
 }
 
+const fn invalid(what: &'static str, raw: u32) -> ReadError {
+    ReadError::InvalidValue { what, raw }
+}
+
 /// An on or off value the device reported.
-fn set_flag(
-    reading: &mut Reading<dc_core::WriteState<bool>>,
-    on: Raw<bool>,
-    freshness: Freshness,
-    what: &'static str,
-) {
-    match on {
-        Ok(on) => observe(reading, on, freshness),
-        Err(raw) => {
-            *reading = Reading::Error(ReadError::InvalidValue {
-                what,
-                raw: u32::from(raw),
-            });
-        }
-    }
+fn flag(on: Raw<bool>, what: &'static str) -> Result<bool, ReadError> {
+    on.map_err(|raw| invalid(what, u32::from(raw)))
 }
 
 fn reading(level: Level, charging: Option<bool>, freshness: Freshness) -> Reading<Battery> {
-    let invalid = |raw: u8| {
-        Reading::Error(ReadError::InvalidValue {
-            what: "battery level",
-            raw: u32::from(raw),
-        })
-    };
+    let invalid = |raw: u8| Reading::Error(invalid("battery level", u32::from(raw)));
     match level {
         Level::Percent(percent) => {
             Percent::new(percent).map_or(invalid(percent), |percent| Reading::Value {
