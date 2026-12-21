@@ -212,44 +212,18 @@ impl Target {
     /// protocol is not ported.
     #[must_use]
     pub fn audio_only(&self) -> bool {
-        match self.hint.map(|h| h.support) {
-            Some(Support::InApp | Support::CliOnly) => false,
-            Some(Support::NotPorted) | None => true,
-        }
+        !self.hint.is_some_and(|h| has_controls(h.support))
     }
 }
 
-/// What the app can do with a model that dc-api can change. dc-api knows that a session changes the
-/// model's settings and not whether this app has a page for them: that is said here, so a new page
-/// changes this list too (`tests/add.rs` compares it with the pages).
+/// Whether the app has controls for a model. dc-api says [`Support::CliOnly`] of one its session
+/// changes; every brand has its page here, so that is a model with controls too
+/// (`tests/add.rs` opens a page of each brand).
 #[must_use]
-pub fn support_here(brand: Brand, model: &str, support: Support) -> Support {
-    if support != Support::CliOnly {
-        return support;
-    }
-    let has_page = match brand {
-        Brand::Sony
-        | Brand::Samsung
-        | Brand::Google
-        | Brand::Nothing
-        | Brand::Soundcore
-        | Brand::CambridgeAudio
-        | Brand::Apple
-        | Brand::Edifier
-        | Brand::Bose
-        | Brand::Sennheiser
-        | Brand::Vivo
-        | Brand::Iqoo
-        | Brand::Xiaomi
-        | Brand::Jbl => true,
-        Brand::OnePlus | Brand::Oppo | Brand::Realme | Brand::Dizo => {
-            crate::view::oppo::draws(brand, model)
-        }
-    };
-    if has_page {
-        Support::InApp
-    } else {
-        Support::CliOnly
+pub fn has_controls(support: Support) -> bool {
+    match support {
+        Support::InApp | Support::CliOnly => true,
+        Support::NotPorted => false,
     }
 }
 
@@ -478,8 +452,6 @@ pub const CONTROLS_NONE: &str = "None until it is recognised, normal audio devic
 /// Controls of an in-app model (mock :1200).
 pub const CONTROLS_IN_APP: &str =
     "Only if it is confirmed as that model once paired. Untested on hardware.";
-/// Controls of a command-line-only model (G52, ruling 16).
-pub const CONTROLS_CLI: &str = "In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.";
 
 impl ConfirmFacts {
     /// The dialog's text for `target`.
@@ -489,13 +461,10 @@ impl ConfirmFacts {
             || "Not recognised".to_owned(),
             |m| format!("Likely {m} (from its name)"),
         );
-        let controls = match target
-            .hint
-            .map(|h| support_here(h.brand, h.model, h.support))
-        {
-            Some(Support::InApp) => CONTROLS_IN_APP,
-            Some(Support::CliOnly) => CONTROLS_CLI,
-            Some(Support::NotPorted) | None => CONTROLS_NONE,
+        let controls = if target.audio_only() {
+            CONTROLS_NONE
+        } else {
+            CONTROLS_IN_APP
         };
         Self {
             title: format!("Pair {} with this computer?", target.name),
@@ -1012,14 +981,10 @@ fn hero_of(
 
 /// The sub line of the "Recognised as" step (mock :1167, G51, G52).
 fn recognised_sub(support: Support) -> &'static str {
-    match support {
-        Support::InApp => {
-            "Matched by the model information it reported. Controls are untested on hardware."
-        }
-        Support::CliOnly => {
-            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
-        }
-        Support::NotPorted => "Controls for this model are not supported yet.",
+    if has_controls(support) {
+        "Matched by the model information it reported. Controls are untested on hardware."
+    } else {
+        "Controls for this model are not supported yet."
     }
 }
 
@@ -1142,7 +1107,6 @@ fn success_page(
     listed: bool,
 ) -> FlowPage {
     let label = brand_model_label(brand, model);
-    let support = support_here(brand, model, support);
     let mut steps = vec![
         paired_step(listed, false),
         step(
@@ -1153,7 +1117,7 @@ fn success_page(
     ];
     // Only a model the app has screens for, and that the manager lists, is read in the app; a
     // device that is not listed is not being read, so no step claims it (G64).
-    if support == Support::InApp && listed {
+    if has_controls(support) && listed {
         steps.push(step(
             StepKind::Busy,
             "Connecting to read battery and settings\u{2026}",
@@ -1166,7 +1130,7 @@ fn success_page(
         steps,
         tip: None,
         // G51: a model the app has no screens for yet has nothing to open.
-        buttons: finished_buttons(target, listed && support != Support::NotPorted),
+        buttons: finished_buttons(target, listed && has_controls(support)),
         footnote: None,
     }
 }
@@ -1457,10 +1421,10 @@ mod tests {
         assert_eq!(target.tone(), ToneKind::Neutral);
     }
 
-    // Every model has a page now, but the name of two realme models does not say which one it is, so the
-    // Add flow promises no page for it (`view::oppo::draws`).
+    // Every model that can be changed has its page, also one whose name two models share (the realme
+    // Buds Wireless 3): the page is found by the product id once it is connected.
     #[test]
-    fn a_name_two_models_share_is_sent_to_the_command_line() {
+    fn a_model_dc_api_changes_has_controls_in_the_app() {
         let target = Target {
             id: dc_core::DeviceId::from_bytes([7; 16]),
             name: "Travel Buds".to_owned(),
@@ -1471,7 +1435,8 @@ mod tests {
             }),
             audio_looking: true,
         };
-        assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_CLI);
+        assert!(!target.audio_only());
+        assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_IN_APP);
         let page = flow_page(&AddView::Success {
             target,
             model: "Buds Wireless 3",
@@ -1485,33 +1450,16 @@ mod tests {
         assert_eq!(
             page.steps[1].sub.as_deref(),
             Some(
-                "Matched by the model information it reported. Its settings are in the dcx command-line tool for now."
+                "Matched by the model information it reported. Controls are untested on hardware."
             )
         );
-        assert!(page.steps.iter().all(|s| s.kind != StepKind::Busy));
+        assert!(page.steps.iter().any(|s| s.kind == StepKind::Busy));
     }
 
-    // Every known OPPO-family model has its page, found by name unless two models share it (checked
-    // against the page by `view::oppo`'s tests). What has no controls anywhere stays so.
     #[test]
-    fn support_follows_the_pages_of_the_app() {
-        let here = |brand, model| support_here(brand, model, Support::CliOnly);
-        assert_eq!(here(Brand::OnePlus, "Nord Buds 4"), Support::InApp);
-        assert_eq!(here(Brand::OnePlus, "Buds Pro 2"), Support::InApp);
-        assert_eq!(here(Brand::Realme, "Buds Wireless 3"), Support::CliOnly);
-        assert_eq!(here(Brand::Nothing, "Nothing Ear (a)"), Support::InApp);
-        for (brand, model) in [
-            (Brand::Sennheiser, "Momentum 4 Wireless"),
-            (Brand::Bose, "QuietComfort Ultra Earbuds"),
-            (Brand::Xiaomi, "Redmi Buds 6 Play"),
-            (Brand::Vivo, "vivo TWS 4"),
-        ] {
-            assert_eq!(here(brand, model), Support::InApp, "{model}");
-        }
-        assert_eq!(
-            support_here(Brand::Soundcore, "P40i", Support::NotPorted),
-            Support::NotPorted
-        );
+    fn what_is_not_supported_has_no_controls() {
+        assert!(!has_controls(Support::NotPorted));
+        assert!(has_controls(Support::InApp) && has_controls(Support::CliOnly));
     }
 
     #[test]

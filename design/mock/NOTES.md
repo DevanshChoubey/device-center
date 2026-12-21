@@ -994,3 +994,9 @@ noise control off is not verified on this model yet.", "Changing noise control i
 the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
 again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
 know.", "The JBL control link did not say which device it belongs to."
+
+## Add device: no line about dcx (2026-12-21)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line
+tool for now, once it is confirmed as that model. Untested on hardware." and "Its settings are in the dcx command-line tool for now." Every brand has its
+page now, so both are gone and the mock's own lines for a model with controls stand for every model that can be changed.
