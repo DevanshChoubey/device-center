@@ -66,11 +66,12 @@ also in `KNOWN_IDS`; it is removed (an unknown id is zeroed in a recording).
 - 0x8F (`STEREO_BALANCE`): both upstreams name the id `SET_HEARING_ENHANCEMENTS`. BudsLink's
   `setStereoBalance` sends `[0..32]` to it and enables it for models with `stereoPan`
   (`galaxyBudsSocket.js:751-755`). GalaxyBudsClient's enum names the id but the files read for
-  this audit do not say what its payload is, so "the id is a balance setting" is BudsLink's
-  claim alone. Left enabled: the ids agree and the setting is reversible and confirmed by the
+  this audit do not say what its payload is, so "the id is a balance setting" was BudsLink's
+  claim alone. Read 2026-12-21 at commit 9896f5e: GalaxyBudsClient sends its `StereoBalance` as one byte to
+  the same id (`EqualizerPageViewModel.cs:321`). Left enabled: the ids agree and the setting is reversible and confirmed by the
   device (rules A4, A5). Worth a hardware check next to the equalizer one.
 - The wire guard test (`every_encoded_request_uses_an_allowed_id`, `galaxy/messages/tests.rs`)
-  fails if a `Request` ever encodes an id outside the 17 allowed ones, or any id in its denylist
+  fails if a `Request` ever encodes an id outside the 18 allowed ones (17 in `SENT_IDS`, 1 in `OTHER_SENT_IDS`), or any id in its denylist
   of test, power, reset, factory, debug, log, firmware-update and find-my-earbuds ids from
   GalaxyBudsClient's `SppMessageEnums.cs` and `HiddenCmds.cs`.
 
@@ -93,7 +94,7 @@ says what it changes. Checked 2026-12-18; not verified on hardware.
 The audit is enforced in code, not only in this table: `dc-protocol` `galaxy/guard.rs` holds
 `SENT_IDS` (the ids above marked "send") and `NEVER_SENT_IDS` (derived-doc, GalaxyBudsClient
 `SppMessageEnums.cs` and `HiddenCmds.cs`, commit da9da27, 2026-12-01). `Request::frame` refuses an
-id that is not in `SENT_IDS` and `frame::encode` refuses an id in `NEVER_SENT_IDS`.
+id that is not in `SENT_IDS` or `OTHER_SENT_IDS` (0x26, below) and `frame::encode` refuses an id in `NEVER_SENT_IDS`.
 
 ## Second sources are data (added with the Sony guard)
 
@@ -132,7 +133,9 @@ same way. BudsLink picks the form by the model's features, mode byte first
 and `Request::SetNoiseControl` does the same. The ids are in `SENT_IDS` (`guard.rs`), added in their
 own commit before the code that sends them.
 
-Sources: BudsLink `galaxyBudsConfig.js:93`, `:105` (c7d169b). GalaxyBudsClient is not on disk;
+Sources: BudsLink `galaxyBudsConfig.js:93`, `:105` (c7d169b). GalaxyBudsClient was not on disk on 2026-12-18
+(read 2026-12-21 at commit 9896f5e: `SppMessageEnums.cs:158` `SET_AMBIENT_MODE = 128`, `:182` `SET_NOISE_REDUCTION = 152`,
+both sent as one on/off value in `NoiseControlPageViewModel.cs:124`, `:126`);
 the second source is PairFree (`sources/PairFree`, commit 46e760b) `data/samsung/messages.json:37`
 (`set_ambient_mode`, number 128) and `:56` (`set_noise_reduction`, number 152), and
 `docs/samsung/PROTOCOL.md:201-202`. PairFree says its names and decimal numbers are

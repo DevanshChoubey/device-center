@@ -2,7 +2,7 @@
 
 Every command the Soundcore port sends, checked against a second source: the id, and the bytes after
 it. Written 2026-12-05; the other earbuds and the headphones added 2026-12-18. The lists are in `crates/dc-protocol/src/soundcore/guard/lists.rs` (`SENT_IDS`,
-`MODEL_SENDS`, `NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
+`OTHER_SENT_IDS`, `MODEL_SENDS`, `NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
 checks it.
 
 **Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 3 models take some settings, each
@@ -465,7 +465,7 @@ cannot tell them apart, so the row and the app name them all.
 | :--- | :--- |
 | Everything on the Liberty 5 Pro (A3956) | BudsLink gives it the Liberty 4 NC's 159-byte state. BudsLink's own [pull request 153](https://github.com/maniacx/BudsLink/pull/153) (tested on firmware 03.52), PairFree, DeskHub and soundcore-easychat-pause all have a tagged state of another length, and other sound mode bytes |
 | Changing touch lock (`0x0486`) | The id is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's table; Gadgetbridge uses `0x0483`. The captured earbuds answer `0x0486`, but no capture shows the setting change. BudsLink's independence of OpenSCQ30 is not shown for it |
-| Setting the Rock preset (17) | The last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and +3 dB in the vendor's app 3.3.0. The name is shown. The other 21 presets agree |
+| Setting the Rock preset (17), except on the Q20i | The last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and +3 dB in the vendor's app 3.3.0. The name is shown. The other 21 presets agree |
 | The low battery prompt, except on firmware 03.81 to 03.99 and 04.81 or newer | The vendor's app has it only there |
 | Volume limit, LDAC, dual connection and paired devices | Read only (owner ruling, 2026-11-30) |
 
