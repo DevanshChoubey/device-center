@@ -9,7 +9,7 @@ use dc_core::{Reading, WriteState};
 
 use super::*;
 use crate::view::fixtures::{live_at, lost, now, studio_cans};
-use crate::view::kit::{Choice, Group, ModeStrip, Row, Slider, Switch};
+use crate::view::kit::{Choice, Group, ModeStrip, Row, Slider, Switch, sentence};
 
 fn value<T>(value: WriteState<T>) -> Reading<WriteState<T>> {
     Reading::Value {
@@ -289,6 +289,30 @@ fn the_level_is_there_in_ambient_sound_only() {
     assert_eq!(group.rows.len(), 1);
 }
 
+// Scene sonyv2-buds: four modes have the approved short labels; the full names stay.
+#[test]
+fn the_long_modes_have_short_labels() {
+    let labels = [
+        ListeningMode::NoiseCancelling,
+        ListeningMode::Wind,
+        ListeningMode::Ambient,
+        ListeningMode::Off,
+    ]
+    .map(|mode| {
+        let segment = segment(mode);
+        (segment.label, segment.short)
+    });
+    assert_eq!(
+        labels,
+        [
+            ("Noise Cancelling", None),
+            ("Wind Noise Reduction", Some("Wind")),
+            ("Ambient Sound", Some("Ambient")),
+            ("Off", None),
+        ]
+    );
+}
+
 // A device can report 0 for the level; the slider then starts there instead of hiding it.
 #[test]
 fn a_level_below_the_slider_is_its_lowest_end() {
@@ -314,7 +338,7 @@ fn the_adaptive_type_shows_values_and_why_they_cannot_change() {
     assert_eq!(group.rows.len(), 3);
     assert_eq!(
         plain(&group.rows, "Listening mode"),
-        (Some("Ambient Sound".to_owned()), Some(reason.to_owned()))
+        (Some("Ambient Sound".to_owned()), Some(sentence(reason)))
     );
     assert_eq!(
         plain(&group.rows, "Ambient level"),
@@ -418,7 +442,7 @@ fn a_band_of_ten_sends_all_ten_gains() {
         plain(&group.rows, "Preset"),
         (
             Some("Custom".to_owned()),
-            Some("no preset, for the test".to_owned())
+            Some("No preset, for the test.".to_owned())
         )
     );
     let bands: Vec<(&str, i32, i32, i32)> = group
@@ -477,7 +501,7 @@ fn ten_bands_that_were_not_read_are_one_row() {
     assert_eq!(group.rows.len(), 1);
     assert_eq!(
         plain(&group.rows, "Equalizer"),
-        (None, Some("a reason from dc-api".to_owned()))
+        (None, Some("A reason from dc-api.".to_owned()))
     );
 }
 
@@ -518,11 +542,11 @@ fn an_equalizer_that_is_not_ported_is_one_row_with_the_reason() {
     assert_eq!(group.rows.len(), 1);
     assert_eq!(
         plain(&group.rows, "Equalizer"),
-        (None, Some("a reason from dc-api".to_owned()))
+        (None, Some("A reason from dc-api.".to_owned()))
     );
     assert_eq!(
         plain(&rows(&s), "Voice notifications"),
-        (None, Some("turned off for the test".to_owned()))
+        (None, Some("Turned off for the test.".to_owned()))
     );
 }
 

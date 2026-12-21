@@ -144,7 +144,13 @@ fn segment(mode: ListeningMode) -> Segment<ListeningMode> {
         ListeningMode::Ambient => Face::Transparency,
         ListeningMode::Off => Face::Off,
     };
-    Segment::new(face, mode_label(mode), mode)
+    let segment = Segment::new(face, mode_label(mode), mode);
+    // The approved short labels of a four-mode strip (`widgets::modes`).
+    match mode {
+        ListeningMode::Wind => segment.short("Wind"),
+        ListeningMode::Ambient => segment.short("Ambient"),
+        ListeningMode::NoiseCancelling | ListeningMode::Off => segment,
+    }
 }
 
 /// The modes this device takes, and in Ambient Sound the level and the voice switch, as on the
@@ -278,14 +284,14 @@ fn ten_band_equalizer(
     });
     // dc-api gives the six-band reading of these models the reason a preset cannot be chosen.
     if let Reading::Unsupported { reason } = &s.equalizer {
-        preset.sub(reason.clone());
+        preset.read_only(Some(reason.clone()));
     }
     if let Some(reason) = refused {
         k.value(TEN_BANDS_ROW, field.map(|e| e.bands), |bands| {
             let gains: Vec<_> = bands.iter().map(|b| signed(&i32::from(*b))).collect();
             gains.join(", ")
         })
-        .sub(reason);
+        .read_only(Some(reason));
         return;
     }
     for (i, title) in TEN_BANDS.iter().enumerate() {

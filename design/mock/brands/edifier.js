@@ -24,7 +24,7 @@ KIT.brand({
     "edifier-failed": ["Mode not confirmed", { dev: "edifier", f: { noise: "nc!ambient" } }],
     "edifier-nochannel": ["No control channel", { dev: "edifier", f: { "kit.model": "none", "noise.read": "none:No Edifier control channel found; reconnect the device to try again." } }],
     "edifier-othermodes": ["Modes this app does not know", { dev: "edifier", f: { "kit.model": "none", "noise.read": "none:These earbuds use noise control modes Device Center does not know." } }],
-    "edifier-unrec": ["Unrecognised mode", { dev: "edifier", f: { "noise.unrec": "0x09" } }],
+    "edifier-unrec": ["Unrecognised mode", { dev: "edifier", f: { "noise.unrec": "0x09 locked" } }],
     "edifier-reading": ["First read", { dev: "edifier", f: { "kit.state": "reading" } }],
     "edifier-noanswer": ["No answer", { dev: "edifier", f: { "noise.read": "noanswer" } }],
     "edifier-busy": ["Another app has the channel", { dev: "edifier", f: { "kit.state": "busy" } }],

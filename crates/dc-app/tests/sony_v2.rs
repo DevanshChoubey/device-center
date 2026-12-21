@@ -63,7 +63,7 @@ fn a_v2_device_page_shows_its_settings() {
     };
     assert_eq!(
         rig.subs_of("Voice notifications"),
-        std::slice::from_ref(reason)
+        [dc_app::view::kit::sentence(reason)]
     );
 }
 

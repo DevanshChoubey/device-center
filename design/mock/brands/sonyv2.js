@@ -3,6 +3,8 @@
 {
   /* The words of the approved WH-1000XM4 pages (index.html modesBlock, pageSound, pageSub); see NOTES.md for what is new. */
   const LABEL = { nc: "Noise Cancelling", wind: "Wind Noise Reduction", ambient: "Ambient Sound", off: "Off" };
+  /* Drawn in a strip of four: the approved short labels (modesBlock). */
+  const SHORT = { wind: "Wind", ambient: "Ambient" };
   const FACE = { nc: "nc", wind: "wind", ambient: "transparency", off: "off" };
   const PRESETS = ["Off", "Bright", "Excited", "Mellow", "Custom"].map(p => [p, p]);
   const BANDS = [["b1", "400 Hz", 2], ["b2", "1 kHz", 3], ["b3", "2.5 kHz", 0], ["b4", "6.3 kHz", -1], ["b5", "16 kHz", 1], ["cb", "Clear Bass", 0]];
@@ -12,7 +14,7 @@
   const unread = () => ["reading", "noanswer", "busy", "bad"].includes(fv("kit.state", ""));
   /* The level and the voice switch are there in Ambient Sound only, as on the approved page. */
   const listening = (f, modes, value, readOnly) => ({ title: "Listening mode", rows: [
-    { type: "modes", key: "mode", title: "Listening mode", value, options: modes.map(m => [m, FACE[m], LABEL[m]]), readOnly },
+    { type: "modes", key: "mode", title: "Listening mode", value, options: modes.map(m => [m, FACE[m], LABEL[m], SHORT[m]]), readOnly },
     ...(!unread() && (f("mode") || value) === "ambient" ? readOnly
       ? [{ type: "value", key: "level", title: "Ambient level", value: 12 }, { type: "value", key: "voice", title: "Focus on voice", value: "On" }]
       : [{ type: "slider", key: "level", title: "Ambient level", value: 12, min: 1, max: 20 },

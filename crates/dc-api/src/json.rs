@@ -696,7 +696,7 @@ fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
 }
 
 fn xiaomi(r: &mut Readings, x: &XiaomiReadings) {
-    r.value("noise_control", &x.noise_control);
+    r.setting("noise_control", &x.noise_control);
     r.setting("equalizer", &x.eq_preset);
     r.setting("low_latency", &x.low_latency);
     r.setting("gestures", &x.gestures);

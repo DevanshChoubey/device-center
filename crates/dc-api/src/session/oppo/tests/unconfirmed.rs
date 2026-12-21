@@ -191,7 +191,7 @@ async fn an_unconfirmed_oppo_model_is_recognised_read_and_never_written() {
     assert_eq!(o.game_mode, confirmed(true, snapshot_at(130)));
     assert!(matches!(
         &o.eq_preset,
-        Reading::Unsupported { reason } if reason == "this model's equalizer presets are not ported yet"
+        Reading::Unsupported { reason } if reason == "this model's equalizer presets are not supported yet"
     ));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -370,19 +370,19 @@ async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
 
 // derived-private: the Buds Ace 3 entry lists game mode `06` with game sound and `bassEngine`
 // (PN-OPPO-168); its row leaves both out on purpose (PN-OPPO-18, PN-OPPO-244), so after a read they
-// say "not ported yet", never "not on" the model; nothing is asked for them.
+// say "not supported yet", never "not on" the model; nothing is asked for them.
 #[tokio::test(start_paused = true)]
 async fn a_setting_left_out_on_purpose_reads_not_ported_yet() {
     let mut h = start(&Script::buds_ace3().text(), None).await;
     let s = h.init_done().await;
     let o = oppo(&s);
     assert!(
-        matches!(&o.game_mode, Reading::Unsupported { reason } if reason == "not ported yet"),
+        matches!(&o.game_mode, Reading::Unsupported { reason } if reason == "not supported yet"),
         "{:?}",
         o.game_mode
     );
     assert!(
-        matches!(&o.bass_level, Reading::Unsupported { reason } if reason == "not ported yet"),
+        matches!(&o.bass_level, Reading::Unsupported { reason } if reason == "not supported yet"),
         "{:?}",
         o.bass_level
     );

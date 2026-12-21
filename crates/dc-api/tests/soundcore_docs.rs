@@ -128,7 +128,8 @@ fn device_rows() -> BTreeMap<&'static str, Vec<&'static str>> {
 }
 
 // our rule E2: nothing was tried on hardware, so every model is Untested with no firmware and no reporter. The expected
-// notes are the model table and the wire guard (`SOUNDCORE_MODELS`, `MODEL_SENDS`, `OFF_MODELS`).
+// notes are the model table and the wire guard (`SOUNDCORE_MODELS`, `MODEL_SENDS`, `OFF_MODELS`). The app's page draws
+// what `SoundcoreOffer` answers from the same guard (`dc-app` `view::brands::soundcore`, whose tests cover each tier).
 #[test]
 fn devices_md_has_one_true_row_per_model() {
     let rows = device_rows();
@@ -144,9 +145,11 @@ fn devices_md_has_one_true_row_per_model() {
         assert_eq!(&c[3..8], ["🟡", "🟡", "🟡", "", ""], "{}", m.name);
         let mut note = String::from("not tested on hardware; ");
         note.push_str(match tier(m) {
-            Tier::Full => "settings in `dcx`, not in the app",
-            Tier::Partly => "some settings in `dcx`, not in the app",
-            Tier::Shown => "display only: `dcx` shows what it reports and changes nothing",
+            Tier::Full => "settings in the app (G131) and `dcx`",
+            Tier::Partly => "some settings in the app (G131) and `dcx`",
+            Tier::Shown => {
+                "display only: the app and `dcx` show what it reports and change nothing"
+            }
             Tier::Recognised if model_off(m).is_some() => {
                 "recognised only, nothing is read: it uses a newer protocol"
             }
@@ -192,7 +195,7 @@ fn the_text_counts_what_the_table_has() {
         .expect("the brand row");
     for want in [
         format!("{total} models"),
-        format!("**Settings in `dcx`:** {}", list(&full)),
+        format!("**Settings in the app and `dcx`:** {}", list(&full)),
         format!("some settings of the {}", list(&partly)),
         format!("**Display only** ({}): {}.", shown.len(), list(&shown)),
         format!("**Recognised only, sent nothing** ({})", recognised.len()),

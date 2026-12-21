@@ -349,7 +349,7 @@ impl Context {
 pub const NO_TOUCH: &str = "the device lists no touch sensor function";
 /// The error for a touch-sensor request on a device that lists only the limited form.
 pub const LIMITED_TOUCH: &str =
-    "the device lists only the limited touch sensor setting, which is not ported";
+    "the device lists only the limited touch sensor setting, which is not supported yet";
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 

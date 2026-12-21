@@ -77,7 +77,7 @@ const NOT_IN_LAYOUT_WRITE: &str =
 /// Reason for a feature turned off in this version, other than the equalizer.
 const DISABLED: &str = "this change is turned off in this version while a safety fix is checked";
 /// Why a setting whose wire form is not ported cannot be written.
-const NOT_PORTED: &str = "this model's form of this setting is not ported yet";
+const NOT_PORTED: &str = "this model's form of this setting is not supported yet";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const NOISE_CONTROL: &str = "noise control";

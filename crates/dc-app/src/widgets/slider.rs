@@ -136,6 +136,30 @@ pub fn range_of_length(
     length: f32,
     pal: &Palette,
 ) -> RangeOutcome {
+    drawn(ui, (value, min, max), vertical, enabled, length, None, pal)
+}
+
+/// A horizontal [`range`] whose accessible value is `words`, as its row shows them ("+5 dB"), not
+/// the number of its step.
+pub fn range_in_words(
+    ui: &mut Ui,
+    (value, min, max): (i8, i8, i8),
+    words: &str,
+    enabled: bool,
+    pal: &Palette,
+) -> RangeOutcome {
+    drawn(ui, (value, min, max), false, enabled, 0.0, Some(words), pal)
+}
+
+fn drawn(
+    ui: &mut Ui,
+    (value, min, max): (i8, i8, i8),
+    vertical: bool,
+    enabled: bool,
+    length: f32,
+    words: Option<&str>,
+    pal: &Palette,
+) -> RangeOutcome {
     let size = if vertical {
         vec2(RANGE_THUMB, length)
     } else {
@@ -148,6 +172,10 @@ pub fn range_of_length(
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| WidgetInfo::slider(enabled, f64::from(value), ""));
+    if let Some(words) = words {
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_value(words));
+    }
     let length = if vertical {
         rect.height()
     } else {
