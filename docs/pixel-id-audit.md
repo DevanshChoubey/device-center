@@ -117,7 +117,12 @@ that only acknowledge, that repeat old messages, that answer late and that send 
 
 - **Asking for the software info.** The app waits for buds to name their channel. qzed/pbpctrl `05a9f59` (2026-12-21,
   tried on a Pixel Buds Pro 2) asks with `GetSoftwareInfo` when they stay quiet. The app would then say "the device did
-  not reply". No capture shows quiet buds answering that request, so it is not sent.
+  not reply". Decided on 2026-12-21: it is not sent, as it has one source and rule H2 asks for two. PairFree (`0ebba78`,
+  `docs/pixel/PROTOCOL.md` L61, `docs/UPSTREAM.md` L243) sends the same request but says that it follows pbpctrl, and
+  that Google's app never sends it: 0 requests against 295 announcements in 80 logs. BudsLink (`a7fce99`) only waits.
+  The commit names no buds that stayed quiet; the Pro 2 it was tried on does announce itself. **Missing:** a capture of
+  real buds that say nothing for 5 s after the link opens and then answer `GetSoftwareInfo` (which channel, which call
+  id), or a second project that found the request without pbpctrl and saw it answered.
 - **Case battery state 3.** qzed/pbpctrl `ebc8275` reads it from Google's app as wireless charging. No capture shows it,
   so the app gives the level and says that charging is unknown.
 

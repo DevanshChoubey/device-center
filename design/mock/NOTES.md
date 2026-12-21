@@ -102,9 +102,9 @@ Home and tray all use them.
   ("Yes, change it"). A real reconnect (a lost link being re-established) and a connection attempt
   over values from an earlier link keep "Reconnecting…".
 
-## Galaxy Buds Pro and in-app pairing (proposed, pending owner approval, 2026-11-30)
+## Galaxy Buds Pro and in-app pairing (approved by the owner 2026-11-30, gap G49)
 
-Spec: `docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md`. Screenshots of every
+Spec, whose status line records the approval: `docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md`. Screenshots of every
 new state, both themes: `design/mock/review/<state>.<theme>.png`.
 
 - New device "Galaxy Buds Pro" (panel section "Galaxy Buds Pro (proposed)"): page, sub pages
