@@ -20,6 +20,7 @@ use super::{
 };
 use crate::view::device::{can_write, link_is_connected};
 use crate::view::galaxy::WriteLine;
+use crate::view::kit::sentence;
 use crate::view::skeleton::reading_in_flight;
 use crate::view::sony_touch::{Chip, NOT_CONNECTED, OFF_NOTE};
 use crate::view::time::Now;
@@ -289,7 +290,7 @@ fn body(
             .into_iter()
             .any(|g| changes_gesture(ctx.model, side, g));
         return Body::Value {
-            value: sentence(&action_words(shown)),
+            value: capital(&action_words(shown)),
             line: others.then(|| {
                 format!(
                     "Read only: Device Center does not change this gesture on these earbuds. Change it in the {} app.",
@@ -302,7 +303,7 @@ fn body(
 }
 
 /// `text` with a capital letter first.
-fn sentence(text: &str) -> String {
+fn capital(text: &str) -> String {
     let mut out = text.to_owned();
     if let Some(first) = out.get_mut(..1) {
         first.make_ascii_uppercase();
@@ -410,7 +411,9 @@ fn write_line(
                 ctx.writes,
                 |o| matches!(o, OppoSetting::Gesture(s, g, _) if (*s, *g) == (side, gesture)),
             )
-            .map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string())),
+            .map_or(WriteLine::None, |e| {
+                WriteLine::Refused(sentence(&e.to_string()))
+            }),
             None,
         ),
     }
