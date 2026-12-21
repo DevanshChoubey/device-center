@@ -1730,6 +1730,7 @@ const ST_LINE = {
   noanswer: d => `${d.name} did not answer.`,                          /* NoReply, LinkDropped, or not read past the reply wait */
   busy: () => "Another app is using the device's control channel.",    /* ControlChannelBusy */
   bad: d => `${d.name} sent a value Device Center could not read.`,    /* a message that does not parse */
+  notreported: () => "Your device does not report this.",              /* NotReported: the answer leaves the value out (page kit) */
   notlisted: d => `${d.name} did not report this setting.`,            /* the device's function list leaves it out */
 };
 /* The function list names only the limited touch setting (0xFE, ASSIGNABLE_SETTING_WITH_LIMITATION): the device has
@@ -1929,7 +1930,7 @@ function pageOppo(d) {
    Any control: locked: "why it cannot be used now", readOnly: "why it is never changed" (value and reason, no control). page.readOnly:
    nothing on this model can be changed, the text is the footnote. f(key) is a row's confirmed value now, for rows that depend on it.
    A scene's f, by row key: "a>b" b waits, "a!b" b was not confirmed, "a" confirmed; "key.read": "noanswer" | "busy" | "bad" |
-   "notlisted" | "none:<reason>" no value; "key.unrec": "0x02" a value this app does not know; "key.refused": the refusal's text.
+   "notreported" | "notlisted" | "none:<reason>" no value; "key.unrec": "0x02" a value this app does not know; "key.refused": the refusal's text.
    Whole page: "kit.state": "reading" | "earlier" | "noanswer" | "busy" | "bad"; "kit.link": "stale" (lost) | "off" | "reconnecting";
    "kit.model": any word, read it with fv("kit.model") in page(). Values hold no ":", ">" or "!". */
 const KIT_FACE = { off: "off", transparency: "ambient", nc: "nc", adaptive: "adaptive", wind: "wind" };

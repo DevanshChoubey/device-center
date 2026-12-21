@@ -3,7 +3,7 @@
 //! owner's delegation), unless a test says otherwise. The values are made up.
 
 use dc_api::pixel::PixelReadings;
-use dc_core::{Brand, Freshness, LinkState, Timestamp};
+use dc_core::{Brand, Freshness, LinkState, ReadError, Timestamp};
 
 use super::*;
 use crate::view::fixtures::{at, live_at, now, studio_cans};

@@ -11,7 +11,7 @@ use dc_api::pixel::{
     with_gain,
 };
 use dc_api::{ApiError, DeviceSnapshot, Setting};
-use dc_core::{ReadError, Reading, WriteState};
+use dc_core::{Reading, WriteState};
 
 use crate::view::device::link_is_connected;
 use crate::view::kit::{Face, Field, Kit, Page, Range, Segment};
@@ -51,30 +51,33 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let mut k = Kit::new(s, writes, now);
     noise(&mut k, s, p, refused);
     k.group("Sound");
-    k.switch("Volume EQ", &answered(&p.volume_eq, refused), |on| {
-        Setting::Pixel(PixelSetting::VolumeEq(on))
-    });
+    k.switch(
+        "Volume EQ",
+        Field::from(&answered(&p.volume_eq, refused)).codeless(),
+        |on| Setting::Pixel(PixelSetting::VolumeEq(on)),
+    );
     k.group("Equalizer");
     let eq = answered(&p.eq, refused);
     if eq.value().is_some() || reading_in_flight(s, &p.eq, now) {
         equalizer(&mut k, p, &eq);
     } else {
         // One reading is behind the preset and the bands: why it has no value is said once.
-        k.value("Equalizer", &eq, |b| bands_words(*b));
+        k.value("Equalizer", Field::from(&eq).codeless(), |b| {
+            bands_words(*b)
+        });
     }
     k.value(
         SAVED_ROW,
-        Field::reported(&readable(&p.last_saved_eq)),
+        Field::reported(&readable(&p.last_saved_eq)).codeless(),
         |b| saved_words(*b),
     );
     Some(k.finish())
 }
 
-/// The reading as a row words it. A reply that did not decode "could not be read": dc-api's raw
-/// number is then the length of the reply, not a code of the buds. A refusal is a sentence.
+/// The reading as a row words it: a refusal is a sentence. The rows are `codeless`: dc-api's raw
+/// number of a reply that did not decode is the length of the reply, not a code of the buds.
 fn readable<T: Clone>(reading: &Reading<T>) -> Reading<T> {
     match reading {
-        Reading::Error(ReadError::InvalidValue { .. }) => Reading::Error(ReadError::NotReported),
         Reading::Unsupported { reason } => Reading::Unsupported {
             reason: sentence(reason),
         },
@@ -125,7 +128,7 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, p: &PixelReadings, refused: bool) 
     k.group(NOISE);
     k.modes(
         NOISE,
-        &answered(&p.noise_control, refused),
+        Field::from(&answered(&p.noise_control, refused)).codeless(),
         &segments,
         |state| noise_words(*state),
         |state| Setting::Pixel(PixelSetting::NoiseControl(asked_mode(state))),

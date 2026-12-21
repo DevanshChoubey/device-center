@@ -18,6 +18,8 @@ pub struct Field<T> {
     pub(super) reading: Reading<WriteState<T>>,
     /// A write of the whole reading waits, whether or not it changes this part of it.
     pub(super) waits: bool,
+    /// The number of a value that could not be read is not a code of the device's.
+    codeless: bool,
 }
 
 impl<T: Clone> From<&Reading<WriteState<T>>> for Field<T> {
@@ -31,11 +33,22 @@ impl<T: Clone> From<&Reading<WriteState<T>>> for Field<T> {
                     ..
                 }
             ),
+            codeless: false,
         }
     }
 }
 
 impl<T> Field<T> {
+    /// A field whose [`ReadError::InvalidValue`] carries a number that says nothing about the
+    /// value (a length): the row then says that the value could not be read, without the number.
+    #[must_use]
+    pub fn codeless(self) -> Self {
+        Self {
+            codeless: true,
+            ..self
+        }
+    }
+
     /// A reading the device only reports (no write state), for [`super::Kit::value`].
     pub fn reported(reading: &Reading<T>) -> Self
     where
@@ -54,6 +67,7 @@ impl<T> Field<T> {
         Self {
             reading,
             waits: false,
+            codeless: false,
         }
     }
 
@@ -104,6 +118,7 @@ impl<T> Field<T> {
         Field {
             reading,
             waits: self.waits,
+            codeless: self.codeless,
         }
     }
 
@@ -127,7 +142,7 @@ impl<T> Field<T> {
     /// The raw code of a value dc-api could not name.
     pub(super) fn raw(&self) -> Option<u32> {
         match &self.reading {
-            Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(*raw),
+            Reading::Error(ReadError::InvalidValue { raw, .. }) if !self.codeless => Some(*raw),
             Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => None,
         }
     }
@@ -147,9 +162,11 @@ impl<T> Field<T> {
                     format!("{name} did not answer.")
                 }
                 ReadError::ControlChannelBusy => BUSY.to_owned(),
-                ReadError::InvalidValue { .. } | ReadError::NotReported => {
+                ReadError::InvalidValue { .. } => {
                     format!("{name} sent a value Device Center could not read.")
                 }
+                // The device answered and left the value out.
+                ReadError::NotReported => "Your device does not report this.".to_owned(),
                 ReadError::FeatureNotOnModel | ReadError::ModelNotRecognised => {
                     format!("{name} did not report this setting.")
                 }

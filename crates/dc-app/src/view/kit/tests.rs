@@ -463,6 +463,11 @@ fn a_row_without_a_value_says_why() {
             },
             format!("{name} sent a value Device Center could not read."),
         ),
+        // derived-doc: design/mock/index.html, `ST_LINE.notreported`
+        (
+            ReadError::NotReported,
+            "Your device does not report this.".to_owned(),
+        ),
     ] {
         let mut r = acme();
         r.wear = Reading::Error(error);
