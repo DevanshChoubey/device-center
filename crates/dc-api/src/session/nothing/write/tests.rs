@@ -210,6 +210,65 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     assert!(wire(model_by_id(0xB172).unwrap(), dirac).is_ok());
 }
 
+// A front end shows a control by `change_refusal` and `choices`: on every model
+// they say what the session does (rules A10 and H3). The expected side is the session's own
+// refusal, so this pins agreement, not values.
+#[test]
+fn what_a_front_end_is_told_is_what_the_session_refuses() {
+    use crate::nothing::NothingFeature as F;
+    use dc_protocol::nothing::models::NOTHING_MODELS;
+    let reason = |model, setting| match wire(model, setting) {
+        Ok(_) => None,
+        Err(ApiError::NotSupported { reason }) => Some(reason),
+        Err(other) => panic!("{}: {setting:?}: {other:?}", model.name),
+    };
+    let lacks = |model, setting| {
+        matches!(
+            wire(model, setting),
+            Err(ApiError::FeatureNotOnModel { .. })
+        )
+    };
+    for model in &NOTHING_MODELS {
+        let n = readings(model);
+        let bass = NothingSetting::EnhancedBass(EnhancedBass {
+            enabled: true,
+            level: 1,
+        });
+        for (feature, setting) in [
+            (F::PersonalizedAnc, NothingSetting::PersonalizedAnc(true)),
+            (F::Bass, bass),
+            (F::Latency, NothingSetting::LowLatency(true)),
+            (F::InEar, NothingSetting::InEarDetection(true)),
+            (F::Spatial, NothingSetting::SpatialAudio(true)),
+            (F::Multipoint, NothingSetting::Multipoint(true)),
+        ] {
+            if !lacks(model, setting) {
+                let told = n.change_refusal(feature);
+                assert_eq!(told, reason(model, setting), "{} {feature:?}", model.name);
+            }
+        }
+        for (_, mode) in model.noise.0 {
+            let setting = NothingSetting::NoiseControl(*mode);
+            let told = n.change_refusal(F::Noise);
+            assert_eq!(told, reason(model, setting), "{} {mode:?}", model.name);
+        }
+        for (_, preset) in model.eq.0 {
+            if *preset == EqPreset::Advanced {
+                continue; // never asked for: the device sets it itself
+            }
+            let refused = reason(model, NothingSetting::EqPreset(*preset));
+            match n.change_refusal(F::Eq) {
+                Some(told) => assert_eq!(Some(told), refused, "{} {preset:?}", model.name),
+                None => {
+                    let offered = n.choices.eq.contains(preset);
+                    assert_eq!(offered, refused.is_none(), "{} {preset:?}", model.name);
+                    assert_eq!(n.choices.eq_off.contains(preset), !offered);
+                }
+            }
+        }
+    }
+}
+
 // A reading that is stale, unread or pending cannot be written on.
 #[test]
 fn unusable_readings_refuse() {

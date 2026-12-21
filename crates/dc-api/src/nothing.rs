@@ -103,6 +103,11 @@ pub enum NothingSetting {
     Multipoint(bool),
 }
 
+/// Why multipoint is read but never changed on a model that restarts when it changes: said by the
+/// session's refusal and by [`NothingReadings::change_refusal`].
+pub(crate) const MULTIPOINT_RESTARTS: &str =
+    "changing multipoint restarts this device, so it can only be read here";
+
 const BUDS: [Part; 3] = [Part::Left, Part::Right, Part::Case];
 const SINGLE: [Part; 1] = [Part::Single];
 
@@ -246,6 +251,23 @@ impl NothingReadings {
             .iter()
             .find(|(f, _)| *f == feature)
             .map(|(_, reason)| *reason)
+    }
+
+    /// Why the session refuses every change of `feature` on this model, whatever the value: it is
+    /// turned off, only read, or (multipoint) restarts the device. `None` when it can be changed, and
+    /// for a feature the model lacks, whose reading says so. A front end shows a control only when
+    /// this is `None` (rule A10).
+    #[must_use]
+    pub fn change_refusal(&self, feature: NothingFeature) -> Option<&'static str> {
+        self.off_reason(feature)
+            .or_else(|| self.read_only_reason(feature))
+            .or_else(|| {
+                (feature == NothingFeature::Multipoint
+                    && !self.choices.multipoint_settable
+                    // Before a value is read the model may not be known.
+                    && matches!(self.multipoint, Reading::Value { .. }))
+                .then_some(MULTIPOINT_RESTARTS)
+            })
     }
 
     /// The readings of a device whose model is `model` (if known) and that nothing has read:
