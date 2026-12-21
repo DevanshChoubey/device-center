@@ -101,8 +101,11 @@ impl Profiles {
         } else {
             let handle = register(session, uuid).await?;
             let routes = Arc::new(Routes::new());
-            let router = tokio::spawn(route(handle, Arc::clone(&routes))).abort_handle();
-            let shared = Arc::new(Shared { routes, router });
+            let task = tokio::spawn(route(handle, Arc::clone(&routes))).abort_handle();
+            let shared = Arc::new(Shared {
+                routes,
+                router: task,
+            });
             profiles.insert(uuid, Arc::downgrade(&shared));
             shared
         };

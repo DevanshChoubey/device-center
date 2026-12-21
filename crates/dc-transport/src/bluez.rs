@@ -706,9 +706,9 @@ fn paired_from_facts(f: BluezFacts) -> PairedDevice {
     }
 }
 
-mod l2cap;
 pub(crate) mod adapters;
 mod audio;
+mod l2cap;
 mod link;
 mod profiles;
 #[cfg(test)]

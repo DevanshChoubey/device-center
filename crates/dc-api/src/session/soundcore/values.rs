@@ -263,8 +263,8 @@ fn reported_off(model: &SoundcoreModel, state: &State) -> ReportedOff {
 }
 
 /// Why no part of the noise control block that was reported is changed, if none is.
-pub(super) fn modes_off(model: &SoundcoreModel, modes: &SoundModes) -> Option<String> {
-    carried_off(model, &modes.raw).map(str::to_owned)
+pub(super) fn modes_off(model: &SoundcoreModel, block: &SoundModes) -> Option<String> {
+    carried_off(model, &block.raw).map(str::to_owned)
 }
 
 /// Applies the one-byte settings of a state.
@@ -571,9 +571,13 @@ pub(super) fn apply_layout_not_ported(s: &mut DeviceSnapshot, model: &SoundcoreM
         .collect::<Vec<_>>()
         .join(" or ");
     let reason = if len == layout.body_len || layout.other_lens.contains(&len) {
-        format!("this firmware's status layout is not ported (arranged differently, {len} bytes)")
+        format!(
+            "this firmware's status layout is not supported yet (arranged differently, {len} bytes)"
+        )
     } else {
-        format!("this firmware's status layout is not ported ({len} bytes, expected {expected})")
+        format!(
+            "this firmware's status layout is not supported yet ({len} bytes, expected {expected})"
+        )
     };
     visit_state(s, model, &mut Gap(reason));
 }

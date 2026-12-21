@@ -568,10 +568,8 @@ impl Session {
         let modes = match modes {
             Ok(modes) => modes,
             Err(len) => {
-                let why = invalid(
-                    "noise control modes length",
-                    u32::try_from(len).unwrap_or(u32::MAX),
-                );
+                let raw = u32::try_from(len).unwrap_or(u32::MAX);
+                let why = invalid("noise control modes length", raw);
                 self.readings(|h| {
                     if adaptive {
                         h.adaptive = Reading::Error(why.clone());
@@ -586,10 +584,13 @@ impl Session {
         // A report may carry only what changed; an answer that leaves a pair out did not report it.
         let answer = fit != Fit::Report;
         match modes.anti_wind {
-            Some(value) => {
-                let value = value.map_err(|raw| invalid("anti-wind setting", u32::from(raw)));
-                self.anti_wind(value, fit, freshness);
-            }
+            Some(value) => self.value(
+                Feature::AntiWind,
+                |h| &mut h.anti_wind,
+                value.map_err(|raw| invalid("anti-wind setting", u32::from(raw))),
+                fit,
+                freshness,
+            ),
             None if answer && wind && !self.left_out(Feature::AntiWind, fit) => {
                 self.readings(|h| h.anti_wind = Reading::Error(ReadError::NotReported));
             }

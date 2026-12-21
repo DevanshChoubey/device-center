@@ -2,7 +2,7 @@
 
 Every packet the AirPods and Beats port sends or reads, checked against a second source. Written 2026-12-05. The
 lists are in `crates/dc-protocol/src/airpods/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its
-tests check it. Extended 2026-12-21 with more sources: ear detection, Beats 360, optimized charging, the noise
+tests check it. Extended 2026-12-21 with more sources: ear detection, Beats 360, battery status `05`, the noise
 control of the Powerbeats Pro 2, and what every other setting is missing. No packet was added to what is sent.
 
 **Result.** Three packets are sent: the handshake, the request for reports and the noise control change (off, noise
@@ -98,7 +98,7 @@ opens, so a change could be checked by connecting again; that needs a real devic
 | Message | Layout | Evidence |
 | :--- | :--- | :--- |
 | Handshake answer | Starts `01 00 04 00`, 18 bytes on real devices; the request for reports waits for it. A recording keeps it whole only at exactly 4 bytes | BudsLink `airpodsConfig.js:146-147`; captures in capod and LinuxPods (Seen on real devices) |
-| Battery (`04`) | Count (1 to 3), then per part `component 01 level status 01`. Component `01` single, `02` right, `04` left, `08` case. Status `00` unknown, `01` charging, `02` not charging, `04` disconnected, `05` optimized charging (shown as charging) | librepods L50-L72; MagicPodsCore `AapBatteryType.h:12-13`; status `05`: CAPod `AapPodState.kt:113-117` (seen on the Pro 3rd Gen and Pro 2nd Gen USB-C), librepods `Packets.kt:45` |
+| Battery (`04`) | Count (1 to 3), then per part `component 01 level status 01`. Component `01` single, `02` right, `04` left, `08` case. Status `00` unknown, `01` charging, `02` not charging, `04` disconnected, `05` disputed: the level is shown and charging is unknown ("Seen on real devices") | librepods L50-L72; MagicPodsCore `AapBatteryType.h:12-13`; status `05`: CAPod `AapPodState.kt:113-117` (seen on the Pro 3rd Gen and Pro 2nd Gen USB-C), librepods `Packets.kt:45`, both "optimized charging"; against it LinuxPods `docs/protocol/aap/battery.md` |
 | Ear detection (`06`) | Two bytes, the earbud in the primary role, then the other: `00` in the ear, `01` out of it, `02` in the case, `03` not connected (a closed case). Sent on every change | librepods L108-L121 (`00` to `02`); MagicPodsCore `AapEarDetectionState.h:13-19`; captures in CAPod `AirPodsPro2UsbcAapSessionTest.kt:207-247`, `AirPodsProAapSessionTest.kt:198-233` (with `03`) and GreenPods `protocol-research.md:1030-1090` |
 | Noise control (`09`, setting `0D`) | `01` off, `02` noise cancelling, `03` transparency, `04` adaptive | librepods L98-L106; MagicPodsCore `AapAncMode.h:14-17` |
 | Conversational awareness (`09`, setting `28`) | `01` on, `02` off; sent once after the request for reports, not on a change. Decoded, and not shown (below) | librepods L138-L156 |
@@ -150,6 +150,10 @@ On the second group of five, BudsLink offers off only while a listening mode set
 (`enableTurnOffListeningMode`, `airpodsDevice.js:147-148`). That setting is not reported, so this app cannot know,
 and never sends off to them. Adaptive is read on every model with noise control and never set.
 
+The front ends are told that a model has Adaptive (`AirpodsModel::has_adaptive`) only where BudsLink (`adaptiveSupported`, a7fce99)
+and CAPod (`hasAdaptiveAnc`) both say so: AirPods 4th Gen with ANC and the group of five. CAPod gives it to the AirPods Max 2 and
+BudsLink does not, so nothing is said there until the headphones report the mode.
+
 **Noise control that is not read.** CAPod lists noise control on the Studio Buds, Solo Pro, Studio 3 and Beats 360.
 BudsLink gives them none (it does not know Beats 360) and MagicPodsCore does not name them, and no capture shows one
 reporting a mode. The reading says so instead of "has no noise control". A recording of one of them reporting `09 0D`
@@ -184,7 +188,7 @@ Read on 2026-12-21. Everything here was recorded by other people; this app itsel
 | Just after connecting, the handshake was answered after 1.0 to 1.2 s; requests sent 500 ms after it were never answered on that link | Pro 3 | LinuxPods `docs/protocol/aap/session.md`; the same in mhijazi1/librepods `ec93471`, `linux-rust/src/bluetooth/aacp.rs:26` (1 to 2 s, model not named) |
 | The request for reports ending `FF FF FE FF` brought no battery in 70 s, `FF FF FF FF` brought it in under 1 s | Pro 2 (A2698) | [librepods #770](https://github.com/librepods-org/librepods/issues/770) |
 | Three battery cells in each report. A part away has status `04` with level `00` or `FF`. The part in a closed case, and the case, are away too | Pro, Pro 2 USB-C, Pro 3 | d4rken-org/capod `1c2bb94` (`AirPods*AapSessionTest.kt`); LinuxPods `docs/protocol/aap/battery.md` |
-| Battery status `05` for an earbud in the case. capod reads it as optimised charging; LinuxPods saw the level fall from 99% to 96% under it. The sources disagree, so the level is shown and charging is unknown | Pro 3, Pro 2 USB-C | the same |
+| Battery status `05` for an earbud in the case. capod (`AapPodState.kt:113-117`) and librepods (`Packets.kt:45`) read it as optimized charging; LinuxPods (`docs/protocol/aap/battery.md`) saw the level fall from 99% to 96% under it. The sources disagree, so the level is shown and charging is unknown | Pro 3, Pro 2 USB-C | the same |
 | A mode change is echoed about 1 s later, once after a report of the old mode | Pro 3 | LinuxPods `docs/protocol/aap/noise-control.md` |
 | A mode change is heard but often not echoed, and can be followed by a report of the old mode. This app then says "not confirmed" | 4 with ANC | the same; zeffd/airpods `02845aa`, `README.md` |
 | Off is refused with an error chime unless setting `34` allows it | Pro 3, Pro 2 USB-C | LinuxPods, the same |

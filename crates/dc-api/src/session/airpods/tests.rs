@@ -585,6 +585,7 @@ async fn headphones_ignore_an_ear_detection_report() {
 async fn powerbeats_pro_2_noise_control_is_changed_once_it_reported_a_mode() {
     let lines = [
         (0, HANDSHAKE),
+        (10, HANDSHAKE_ACK),
         (250, NOTIFY),
         (260, NC),
         (400, TO_TRANSPARENCY),
@@ -595,7 +596,11 @@ async fn powerbeats_pro_2_noise_control_is_changed_once_it_reported_a_mode() {
     assert_eq!(e.set(SET_TRANSPARENCY).await, CONFIRMED);
     e.check();
 
-    let silent = connect("Powerbeats Pro 2", &[(0, HANDSHAKE), (250, NOTIFY)]).await;
+    let silent = connect(
+        "Powerbeats Pro 2",
+        &[(0, HANDSHAKE), (10, HANDSHAKE_ACK), (250, NOTIFY)],
+    )
+    .await;
     assert_eq!(
         silent.set(SET_TRANSPARENCY).await,
         Err(ApiError::StateUnknown {

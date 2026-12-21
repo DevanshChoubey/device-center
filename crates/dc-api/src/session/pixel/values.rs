@@ -19,8 +19,8 @@
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
 use dc_protocol::pixel::messages::{
-    AncState, ChargeState, EqBands, GestureLoop, MessageError, NoiseMode, PartBattery,
-    PixelSwitch, RuntimeBattery, SettingId, SettingValue, SettingsChange,
+    AncState, ChargeState, EqBands, GestureLoop, MessageError, NoiseMode, PartBattery, PixelSwitch,
+    RuntimeBattery, SettingId, SettingValue, SettingsChange,
 };
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::pixel::rpc::Status;
@@ -80,19 +80,15 @@ fn switch_name(switch: PixelSwitch) -> &'static str {
 }
 
 /// The buds refused the runtime-info subscription: each battery with no value on this link says
-/// so, with the status.
-pub(super) fn apply_runtime_refused(s: &mut DeviceSnapshot, status: Status) {
-    let reason = format!(
-        "the buds refused battery updates (status {})",
-        status_number(status)
-    );
+/// so.
+pub(super) fn apply_runtime_refused(s: &mut DeviceSnapshot) {
     for part in &mut s.battery {
-        Refused(&reason).reading(&mut part.reading);
+        Refused("the buds refused battery updates").reading(&mut part.reading);
     }
 }
 
-/// The number of a status, as a reason shows it.
-fn status_number(status: Status) -> u64 {
+/// The number of a status, as the log shows it.
+pub(super) fn status_number(status: Status) -> u64 {
     match status {
         Status::Ok => 0,
         Status::FailedPrecondition => 9,
@@ -101,12 +97,15 @@ fn status_number(status: Status) -> u64 {
 }
 
 /// The gap a read reply with a bad status leaves (plan call 7).
-pub(super) fn refused(id: SettingId, status: Status) -> Gap {
-    Gap::Unsupported(format!(
-        "the buds do not report {} (status {})",
-        setting_name(id),
-        status_number(status)
-    ))
+pub(super) fn refused(id: SettingId) -> Gap {
+    let setting = match id {
+        SettingId::AncGestureLoop => "the noise control gesture loop",
+        SettingId::CurrentAncState => "noise control",
+        SettingId::VolumeEqEnable => "volume EQ",
+        SettingId::CurrentUserEq => "the equalizer",
+        SettingId::LastSavedUserEq => "the last saved equalizer",
+    };
+    Gap::Unsupported(format!("these earbuds do not report {setting}"))
 }
 
 /// The gap a reply that does not decode leaves. The raw value is the offending flag, or the

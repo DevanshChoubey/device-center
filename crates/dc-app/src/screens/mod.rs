@@ -60,7 +60,7 @@
 //! `AppCore::forget_pending` and a refusal from `AppCore::forget_refusal`, and the device leaves
 //! the list only when the manager stops reporting it.
 //!
-//! Find my earbuds has its own dialog of the same kind ([`oppo::find::dialog`], [`FindIntent`]):
+//! Find my earbuds has its own dialog of the same kind (`oppo::find::dialog`, [`FindIntent`]):
 //! only one dialog is open at a time, and Cancel is [`Intent::CancelDialog`] for both.
 //!
 //! # A page entered

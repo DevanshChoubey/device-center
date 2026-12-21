@@ -35,7 +35,7 @@ pub(crate) fn lines(p: &PixelReadings) -> Vec<(String, String)> {
         ),
         (
             "Press-and-hold modes".to_owned(),
-            reading(&p.hold_modes, |w| write_state(w, hold_modes)),
+            reading(&p.hold_modes, |w| write_state(w, |v| hold_modes(*v))),
         ),
     ];
     // On a model that is not identified none of the rest is read, all for one reason.
@@ -81,7 +81,7 @@ fn label(s: PixelSwitch) -> &'static str {
     }
 }
 
-fn hold_modes(modes: &GestureLoop) -> String {
+fn hold_modes(modes: GestureLoop) -> String {
     let all = [
         (modes.off, NoiseMode::Off),
         (modes.aware, NoiseMode::Transparency),
@@ -131,7 +131,7 @@ pub(crate) fn confirmed_value(
         }
         PixelSetting::Switch(s, _) => confirmed(p.switch(s), |on| switch(*on)),
         PixelSetting::HoldAction(..) => confirmed(&p.hold_actions, hold_actions),
-        PixelSetting::HoldModes(_) => confirmed(&p.hold_modes, hold_modes),
+        PixelSetting::HoldModes(_) => confirmed(&p.hold_modes, |v| hold_modes(*v)),
         PixelSetting::Balance(_) => confirmed(&p.balance, |b| balance(*b)),
     }
 }

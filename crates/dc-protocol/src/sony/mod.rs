@@ -1,5 +1,6 @@
 //! Sony headphone protocol (ported from BudsLink).
 
+pub mod firmware;
 pub mod frame;
 pub mod guard;
 pub mod models;

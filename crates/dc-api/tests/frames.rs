@@ -751,6 +751,47 @@ async fn sennheiser_link_uses_its_own_scrubber() {
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
 
+// rule D7: a vivo link is known by its service and gets its own scrubber. The list of paired devices
+// (`8249`) is zeroed; the battery the app reads passes.
+#[tokio::test(start_paused = true)]
+async fn vivo_link_uses_its_own_scrubber() {
+    use dc_protocol::vivo::models::VIVO_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x10]);
+    let device = PairedDevice {
+        addr,
+        name: Some("vivo TWS 4".to_owned()),
+        modalias: None,
+        uuids: vec![VIVO_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let battery = [0xff, 3, 0, 5, 0, 0x1b, 0x82, 7, 0, 0x64, 0x5f, 0xff, 0];
+    let paired = [0xff, 3, 0, 5, 0, 0x1b, 0x82, 0x49];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&battery[..], &paired, b"Alice"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let service = VIVO_UUID;
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&battery[..], &paired, &[0; 5]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}
+
 // rule D7: an L2CAP link is an AirPods one and gets its own scrubber, packet by packet. The device
 // info packet (`1D`: name and serial numbers) keeps only its header.
 #[tokio::test(start_paused = true)]

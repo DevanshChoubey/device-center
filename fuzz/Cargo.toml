@@ -111,5 +111,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "vivo_frame"
+path = "fuzz_targets/vivo_frame.rs"
+test = false
+doc = false
+bench = false
+
 # Not a member of the main workspace.
 [workspace]

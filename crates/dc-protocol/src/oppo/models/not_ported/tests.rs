@@ -1,4 +1,4 @@
-//! Tests of the confirmed rows' "not ported yet" settings. Every expected value is typed out from
+//! Tests of the confirmed rows' "not supported yet" settings. Every expected value is typed out from
 //! the private notes (`derived-private: PN-OPPO-<n>`), never from our own output.
 
 use super::super::{Feature, all_models, model_by_product_id};
@@ -78,8 +78,8 @@ fn listed(list: &[(u32, &str)], id: u32) -> bool {
     list.iter().any(|(i, _)| *i == id)
 }
 
-// Exactly the listed confirmed rows read "not ported yet" for each setting; every other confirmed
-// row keeps "not on" for what it lacks, and no row is both "has" and "not ported".
+// Exactly the listed confirmed rows read "not supported yet" for each setting; every other confirmed
+// row keeps "not on" for what it lacks, and no row is both "has" and "not supported yet".
 #[test]
 fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
     for (id, key) in GAME_MODE

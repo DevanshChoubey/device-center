@@ -78,7 +78,7 @@ fn a_device_without_noise_control_shows_what_it_reports() {
     rig.show(Screen::Device);
     assert!(rig.has("Desk Cans") && rig.has("82%"));
     assert!(!rig.has(NOTICE));
-    assert!(rig.has("Desk Cans did not answer."));
+    assert_eq!(rig.subs_of("Noise control"), ["Desk Cans did not answer."]);
     assert!(!rig.has("Transparency"), "no mode strip");
     assert!(rig.has(NOTHING_TO_CHANGE));
 }

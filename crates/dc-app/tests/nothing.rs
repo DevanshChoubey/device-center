@@ -100,7 +100,7 @@ fn nothing_sub_pages_have_no_notice_and_about_has_no_control() {
     }
     let mut rig = ear();
     rig.show(Screen::Sub(SubPage::About));
-    assert!(rig.drawn_switches().is_empty());
+    assert_eq!(rig.drawn_switches(), []);
     assert_eq!(rig.sliders().len(), 0);
 }
 

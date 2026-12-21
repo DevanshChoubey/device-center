@@ -74,7 +74,9 @@ fn shown_noise(h: &Harness) -> NoiseMode {
             value: WriteState::Confirmed(mode),
             ..
         } => *mode,
-        other => panic!("not a confirmed mode: {other:?}"),
+        other @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+            panic!("not a confirmed mode: {other:?}")
+        }
     }
 }
 

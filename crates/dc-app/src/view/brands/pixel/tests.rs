@@ -41,7 +41,31 @@ fn bands(gains: [i8; 5]) -> EqBands {
     EqBands::new(gains).unwrap()
 }
 
-/// Buds with every reading: noise cancelling, Adaptive offered, Bass boost.
+/// Buds of which every reading is `error`.
+fn unread(error: &ReadError) -> PixelReadings {
+    PixelReadings {
+        noise_control: Reading::Error(error.clone()),
+        noise_modes: Reading::Error(error.clone()),
+        volume_eq: Reading::Error(error.clone()),
+        eq: Reading::Error(error.clone()),
+        eq_preset: Reading::Error(error.clone()),
+        last_saved_eq: Reading::Error(error.clone()),
+        hold_modes: Reading::Error(error.clone()),
+        hold_actions: Reading::Error(error.clone()),
+        balance: Reading::Error(error.clone()),
+        in_ear_detection: Reading::Error(error.clone()),
+        touch_controls: Reading::Error(error.clone()),
+        multipoint: Reading::Error(error.clone()),
+        mono: Reading::Error(error.clone()),
+        volume_notifications: Reading::Error(error.clone()),
+        conversation_detection: Reading::Error(error.clone()),
+        case_alerts: Reading::Error(error.clone()),
+        case_return_sound: Reading::Error(error.clone()),
+        head_gestures: Reading::Error(error.clone()),
+    }
+}
+
+/// Buds with every reading the page shows: noise cancelling, Adaptive offered, Bass boost.
 fn readings() -> PixelReadings {
     PixelReadings {
         noise_control: held(AncState::Known(NoiseMode::NoiseCancelling)),
@@ -55,6 +79,7 @@ fn readings() -> PixelReadings {
         eq: held(bands([5, 3, 0, 0, 0])),
         eq_preset: live(PixelEqPreset::BassBoost),
         last_saved_eq: live(bands([2, 1, 0, 1, 0])),
+        ..unread(&ReadError::NotReadYet)
     }
 }
 
@@ -87,7 +112,9 @@ fn strip(rows: &[Row]) -> &ModeStrip {
     rows.iter()
         .find_map(|r| match r {
             Row::ModeStrip(m) => Some(m),
-            _ => None,
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
         })
         .expect("the strip")
 }
@@ -96,7 +123,11 @@ fn presets(rows: &[Row]) -> &Choice {
     rows.iter()
         .find_map(|r| match r {
             Row::Choice(c) => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("the presets")
 }
@@ -105,7 +136,11 @@ fn sliders(rows: &[Row]) -> Vec<&Slider> {
     rows.iter()
         .filter_map(|r| match r {
             Row::Slider(s) => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .collect()
 }
@@ -114,13 +149,17 @@ fn values(rows: &[Row]) -> Vec<(&str, Option<&str>, Option<&str>)> {
     rows.iter()
         .filter_map(|r| match r {
             Row::Value(v) => Some((v.title.as_str(), v.sub.as_deref(), v.value.as_deref())),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_) => None,
         })
         .collect()
 }
 
-fn set(setting: PixelSetting) -> Option<Setting> {
-    Some(Setting::Pixel(setting))
+fn set(setting: PixelSetting) -> Setting {
+    Setting::Pixel(setting)
 }
 
 #[test]
@@ -143,7 +182,7 @@ fn every_reading_has_its_row() {
     );
     assert_eq!(
         strip.write(3),
-        set(PixelSetting::NoiseControl(NoiseMode::Adaptive))
+        Some(set(PixelSetting::NoiseControl(NoiseMode::Adaptive)))
     );
     let choice = presets(&rows);
     let labels: Vec<&str> = choice.options.iter().map(|o| o.label.as_str()).collect();
@@ -162,7 +201,7 @@ fn every_reading_has_its_row() {
     assert!(choice.options[1].on);
     assert_eq!(
         choice.write(6),
-        set(PixelSetting::EqPreset(PixelEqPreset::LastSaved))
+        Some(set(PixelSetting::EqPreset(PixelEqPreset::LastSaved)))
     );
     let curve: Vec<(&str, &str)> = sliders(&rows)
         .iter()
@@ -252,7 +291,7 @@ fn a_refused_change_says_the_reason_of_the_buds() {
     let (groups, _) = groups_with(&s, &writes);
     assert_eq!(
         strip(&groups[0].rows).block.status,
-        ModeStatus::Refused(WHY.to_owned())
+        ModeStatus::Refused(crate::view::kit::sentence(WHY))
     );
     // without the refusal it was left unanswered
     let (groups, _) = groups_with(&s, &Writes::new());
@@ -291,7 +330,7 @@ fn a_preset_write_speaks_on_the_preset_row_only() {
     );
     assert_eq!(
         choice.retry,
-        set(PixelSetting::EqPreset(PixelEqPreset::Clarity))
+        Some(set(PixelSetting::EqPreset(PixelEqPreset::Clarity)))
     );
     assert!(sliders(&rows).iter().all(|b| b.line == WriteLine::None));
 }
@@ -313,7 +352,10 @@ fn a_band_write_speaks_on_its_own_row_only() {
     p.eq = failed(want, bands([5, 3, 0, 0, 0]));
     let rows = rows(p);
     assert_eq!(presets(&rows).line, WriteLine::None);
-    assert_eq!(sliders(&rows)[3].retry, set(PixelSetting::EqBands(want)));
+    assert_eq!(
+        sliders(&rows)[3].retry,
+        Some(set(PixelSetting::EqBands(want)))
+    );
 }
 
 // observed: Pixel Buds Pro 2, release_5.203: the phone set 0.1, 0.0, 0.3, 0.2, 0.2 dB (dc-protocol,
@@ -360,36 +402,36 @@ fn last_saved_has_a_chip_only_when_it_is_its_own_curve() {
 fn buds_that_report_less_say_so_once_per_reading() {
     fn no<T>(what: &str) -> Reading<T> {
         Reading::Unsupported {
-            reason: format!("the buds do not report {what} (status 5)"),
+            reason: format!("these earbuds do not report {what}"),
         }
     }
     let mut p = readings();
     p.noise_control = no("noise control");
-    p.eq = no("equalizer");
-    p.last_saved_eq = no("last saved equalizer");
+    p.eq = no("the equalizer");
+    p.last_saved_eq = no("the last saved equalizer");
     let rows = rows(p);
     assert_eq!(
         values(&rows),
         [
             (
                 "Noise control",
-                Some("The buds do not report noise control (status 5)."),
+                Some("These earbuds do not report noise control."),
                 None
             ),
             (
                 "Equalizer",
-                Some("The buds do not report equalizer (status 5)."),
+                Some("These earbuds do not report the equalizer."),
                 None
             ),
             (
                 "Last saved equalizer",
-                Some("The buds do not report last saved equalizer (status 5)."),
+                Some("These earbuds do not report the last saved equalizer."),
                 None
             ),
         ]
     );
     assert!(rows.iter().any(|r| matches!(r, Row::Switch(_))));
-    assert!(sliders(&rows).is_empty());
+    assert_eq!(sliders(&rows), [] as [&Slider; 0]);
 }
 
 // dc-api's raw number of a reply that did not decode is its length, never a mode
@@ -412,16 +454,6 @@ fn an_unreadable_reply_is_not_shown_as_a_code() {
 
 #[test]
 fn reading_no_answer_and_an_old_link() {
-    fn unread(error: &ReadError) -> PixelReadings {
-        PixelReadings {
-            noise_control: Reading::Error(error.clone()),
-            noise_modes: Reading::Error(error.clone()),
-            volume_eq: Reading::Error(error.clone()),
-            eq: Reading::Error(error.clone()),
-            eq_preset: Reading::Error(error.clone()),
-            last_saved_eq: Reading::Error(error.clone()),
-        }
-    }
     let mut s = buds(unread(&ReadError::NotReadYet));
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:32:00Z"),

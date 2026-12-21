@@ -702,6 +702,48 @@ are off while not connected.", "Values from 14:29. Changes are off until the ear
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
 
+## AirPods and Beats settings (G135; approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+`brands/airpods.js`, drawn by the page kit. Scenes: `airpods` and `-wait`, `-failed`, `-adaptive`, `-off`, `-ear`, `-noanswer`,
+`-reading`, `-stale` (AirPods Pro 2nd Gen), `-max` (AirPods Max), `-values` (AirPods 3rd Gen), `-battery` (Beats Solo 4),
+`-unread` (Beats Studio Buds).
+
+- **Noise control.** Only modes that can be chosen have a segment, as on the Galaxy page: Transparency and Noise Cancelling,
+  and Off on the models where it is free. The others have a line under the strip. A device that is in such a mode says so and
+  has no segment selected ("Noise control: Adaptive. No option is selected.").
+- **Ear detection** never says left or right: the earbuds report two places without saying whose they are.
+- **Conversational awareness** is a dash with the reason `dcx` gives.
+- **Nothing to change**: the readings and one footnote; with no reading but the battery, the footnote alone.
+
+New copy (everything else is the approved OPPO and Galaxy wording):
+
+| Where | Copy |
+| --- | --- |
+| Off cannot be chosen | "Off works only while Off Listening Mode is on in the earbuds' settings, which Device Center cannot read. Turn noise control off on an iPhone, iPad or Mac." |
+| Adaptive cannot be chosen | "Device Center shows Adaptive but cannot turn it on yet. Turn it on with an iPhone, iPad or Mac." |
+| Ear detection | "Both in the ear", "One in the ear, one out of the ear"; places: "in the ear", "out of the ear", "in the case", "not connected" |
+| Ear detection, nothing reported yet | "The earbuds report this when one is put in or taken out" |
+| Conversational awareness | "The earbuds report it only when they connect, not when it changes" ("The headphones" on AirPods Max 2) |
+| Noise control not read (Studio Buds, Solo Pro, Studio 3, Beats 360) | "No source shows that {model} reports its noise control mode" (dc-api's reason) |
+| Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
+| Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
+
+**Strips and reasons (2026-12-21).** Items 1 and 2: approved 2026-12-21 by the coordinator, under the owner's delegation of mock
+approval. Items 3 to 6: done as the coordinator asked on the same day.
+1. The segment that is on is drawn at full strength while the strip can be used, on the kit's pages and on the OnePlus, OPPO and Realme
+   page (it was at 45%, as if unavailable). It has no hover and no pointer, and a click on it sends nothing. The whole strip is still
+   dimmed while it is locked, not connected, or a change waits. The Sony WH-1000XM4 and Galaxy strips already drew it so; the
+   pointer over the segment that is on is gone there too.
+2. A segment may have a short label, drawn from four segments on ("Wind", "Ambient"), as on the WH-1000XM4 strip. The full name stays
+   in the tooltip, the accessible name and the status line. Used by Sony (protocol v2).
+3. The kit shows a reason as a sentence: first letter upper-case, unless the first word is a name with its own spelling (dcx, aptX), and a
+   full stop. dc-api says "not supported yet" where it said "not ported yet"; what the model itself lacks keeps its own words.
+4. A slider's accessible value is the text its row shows ("+5 dB"), not the number of its step.
+5. A mode this app does not know does not lock the strip: the user can choose one. The line stays "Noise control: unrecognised value
+   (0x04). No option is selected." until the device confirms a choice. `*.unrec: "… locked"` is the other case, a value that dc-api
+   could not take as one (`edifier-unrec`, `nothing-eq-unknown`): it refuses a change from it, so the control is off, as in `oppo-unrec`.
+6. "These earbuds do not report the equalizer.", without the status number, which is in the log.
+
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 
 `brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer-failed`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit
@@ -795,7 +837,7 @@ New copy: "Volume EQ"; "Last saved equalizer"; the preset names "Default", "Bass
 "Last saved"; the bands "Low bass", "Bass", "Mid", "Treble", "Upper treble"; "+3 dB"; "Noise control: not available right now. No
 option is selected."; "EQ preset: Custom. No option is selected."; "EQ preset: custom or last saved bands. No option is
 selected."; "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes."; "Adaptive is offered
-once the buds report their noise control modes."; "The buds do not report noise control (status 5)."; "noise control is not
+once the buds report their noise control modes."; "These earbuds do not report noise control."; "noise control is not
 available right now; the buds may have to be worn".
 
 ## Soundcore settings (2026-12-21, G131, approved 2026-12-21 by the coordinator, under the owner's delegation)
@@ -816,3 +858,50 @@ Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model
 | Options left out | "Not offered: {names}. {reason}" |
 | Custom curve | "A band is sent when you let go of it, with the other seven."; "This curve has gains between whole decibels, which this app cannot send. Choose a preset, then Custom, to make a new one." |
 | Values | "HearID (set in the Soundcore app)"; "None ({n} remembered)" |
+
+### Bose settings (G132, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+`brands/bose.js`, scenes `bose`…`bose-reads-headphones`. Pictures: `review/bose.*`, `review/bose-qc35ii.dark.png`,
+`review/bose-reads.light.png`. Approved lines are reused for "Connect to two devices", "Sidetone", "On calls", "EQ preset",
+"Spatial audio" and the pause line. New copy: the row titles "Mode", "Bass", "Mid", "Treble", "Auto pause", "Auto transparency",
+"Prompt language", "Announce battery level" and "Left earbud" / "Right earbud" with "In ear" / "Not in ear"; the group titles "Voice
+prompts", "Power" and "Readings"; "Answers calls while you wear the earbuds"; "The earbuds switch to transparency when one comes
+out"; and the noise cancelling level's reason, which is dc-api's.
+
+## Sennheiser settings (2026-12-21, gap G137)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/sennheiser.js`, scenes `senn`…`senn-model-off`,
+drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, "Models". Review pictures: `review/senn*.png`.
+
+| Where | Copy that is new |
+| :--- | :--- |
+| Noise control | "Noise mode" (Noise cancelling, Transparency, Off; only where the two are separate switches); "Not heard: Transparency is on"; "Turn off Transparency to change this"; "Outside sound comes through"; "Outside sound comes through. While on, it wins over noise cancelling"; "0% is full noise cancelling, 100% is full transparency"; "Turn off Adaptive noise cancelling to change this"; "Playback pauses while transparency is on"; "Anti-wind" (Off, Max, Auto) |
+| Sound | "Bass boost"; "Equalizer band 1 (lowest)" to "Equalizer band 5 (highest)" (no source names their frequencies in dc-api); "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer." |
+| Controls | "Without it, smart pause, auto answer and auto power off may stop working"; "Playback pauses when you take the headphones off"; "Calls are answered when you put the headphones on"; "Some outside sound comes through during calls"; "Turns off after this long without use" (Never, 15 minutes, 30 minutes, 1 hour) |
+| A setting that is only read | "Not confirmed on this model yet, so Device Center only shows it" |
+| A model without settings | "Settings are not confirmed on the {model} yet, so Device Center only shows its battery."; "Change them in the Sennheiser app." |
+| Model not read yet | the row "Model"; "The settings depend on the model, which the device names after it connects."; "Nothing is read or changed on a model Device Center does not know." |
+
+The list of phones and computers uses the words of the approved Connection page. No control for "sound mode": dc-api does not read it.
+
+## vivo settings (2026-12-21, approved by the coordinator, under the owner's delegation; gap G145)
+
+`brands/vivo.js`, drawn with the page kit, no new component. Three demo devices: a TWS 4 with every setting, a TWS Air3 Pro with noise
+control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelling level is off unless noise cancelling is on, and
+"Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
+mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.
+
+## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+Data: `brands/xiaomi.js`, drawn by the page kit. Four demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
+**Loft Buds** (6 Pro, noise control and most gestures, low latency and touch and hold only shown), **Quay Buds** (6 Lite, every gesture
+only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes what is `docs/xiaomi-id-audit.md`, "Changes per model".
+- **Groups:** Noise control, Sound (EQ preset, Low latency), Left earbud, Right earbud. A setting the model does not list has no row.
+- **New copy:** the gesture rows "Left single tap", "Left double tap", "Left triple tap", "Left touch and hold" and the same for the
+  right (they name the earbud because the one-group page and the chips' spoken names have no group title); the actions "Play or
+  pause", "Previous track", "Next track", "Volume up", "Volume down", "Nothing"; the presets "Standard", "Treble", "Voice", "Boost
+  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Device Center
+  does not change this setting on this model: two independent sources do not agree on how." and "Device Center only reads the settings
+  of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app."
+- Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
+- Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.

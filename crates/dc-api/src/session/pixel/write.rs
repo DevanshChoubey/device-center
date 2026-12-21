@@ -292,6 +292,28 @@ fn hold_request(
     Ok((request, want))
 }
 
+/// The write of the modes a press-and-hold goes through: at least two.
+fn hold_modes_request(
+    model: &PixelModel,
+    cycle: GestureLoop,
+    current: &PixelReadings,
+) -> Result<(Request, SettingId, Expected), ApiError> {
+    let id = SettingId::AncGestureLoop;
+    writable(model, id)?;
+    let flags = [cycle.active, cycle.off, cycle.aware, cycle.adaptive];
+    if flags.into_iter().filter(|on| *on).count() < 2 {
+        return Err(ApiError::InvalidValue {
+            what: "press-and-hold modes (at least two are needed)",
+        });
+    }
+    usable(&current.hold_modes, setting_name(id))?;
+    Ok((
+        Request::WriteGestureLoop(cycle),
+        id,
+        Expected::HoldModes(cycle),
+    ))
+}
+
 /// Checks `setting` against the model and the readings and builds its request, the setting it
 /// writes and the value a read-back must show. Nothing is sent and nothing is changed.
 ///
@@ -360,22 +382,7 @@ pub(crate) fn request_for(
             let (request, want) = hold_request(model, side, action, current)?;
             Ok((request, id, Expected::HoldActions(want)))
         }
-        PixelSetting::HoldModes(modes) => {
-            let id = SettingId::AncGestureLoop;
-            writable(model, id)?;
-            let flags = [modes.active, modes.off, modes.aware, modes.adaptive];
-            if flags.into_iter().filter(|on| *on).count() < 2 {
-                return Err(ApiError::InvalidValue {
-                    what: "press-and-hold modes (at least two are needed)",
-                });
-            }
-            usable(&current.hold_modes, setting_name(id))?;
-            Ok((
-                Request::WriteGestureLoop(modes),
-                id,
-                Expected::HoldModes(modes),
-            ))
-        }
+        PixelSetting::HoldModes(cycle) => hold_modes_request(model, cycle, current),
         PixelSetting::Balance(balance) => {
             let id = SettingId::Balance;
             writable(model, id)?;
@@ -486,7 +493,8 @@ impl Session {
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
-            | Setting::Edifier(_) => {
+            | Setting::Edifier(_)
+            | Setting::Vivo(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: self.model.name,

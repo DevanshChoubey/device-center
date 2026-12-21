@@ -49,6 +49,7 @@ use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::sennheiser::models::SENNHEISER_UUID;
 use dc_protocol::soundcore::models::SoundcoreModel;
+use dc_protocol::vivo::models::{Tested, VIVO_UUID, VivoModel};
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_transport::{BtAddr, LinkProfile, TransportError};
 use tokio::sync::{mpsc, watch};
@@ -83,9 +84,11 @@ use crate::session::pixel::run_pixel;
 use crate::session::sennheiser::run_sennheiser;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
 use crate::session::soundcore::run_soundcore;
+use crate::session::vivo::run_vivo;
 use crate::session::xiaomi::run_xiaomi;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::soundcore::soundcore_unreadable;
+use crate::vivo::vivo_unreadable;
 use crate::xiaomi::xiaomi_unreadable;
 
 /// Which protocol family drives a device's session, with what that family needs to open and run
@@ -164,6 +167,13 @@ pub(crate) enum SessionKind {
     },
     /// Edifier earbuds, reached over GATT on their second, LE address.
     Edifier,
+    /// A vivo model, reached over RFCOMM on vivo's control service.
+    Vivo {
+        /// The model's table entry.
+        model: &'static VivoModel,
+        /// What it was seen to do.
+        tested: Tested,
+    },
 }
 
 /// Why an Edifier device shows nothing while its control channel cannot be found.
@@ -187,6 +197,7 @@ impl SessionKind {
             Self::Sennheiser => LinkProfile::Rfcomm {
                 service: SENNHEISER_UUID,
             },
+            Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier => LinkProfile::Gatt {
@@ -230,6 +241,9 @@ impl SessionKind {
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
             Self::Edifier => run_edifier(link, clock, state, commands).await,
+            Self::Vivo { model, tested } => {
+                run_vivo(link, model, *tested, clock, state, commands).await
+            }
         }
     }
 
@@ -252,7 +266,8 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier => {
+            | Self::Edifier
+            | Self::Vivo { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
             }
@@ -277,7 +292,8 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier => {
+            | Self::Edifier
+            | Self::Vivo { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
             }
@@ -303,6 +319,7 @@ impl SessionKind {
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
             Self::Edifier => edifier_unreadable(s, error),
+            Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
         }
     }
 
@@ -323,7 +340,8 @@ impl SessionKind {
             | Self::Cambridge
             | Self::Xiaomi
             | Self::Sennheiser
-            | Self::Airpods { .. } => self.unreadable(s, &ReadError::NoReply),
+            | Self::Airpods { .. }
+            | Self::Vivo { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }
