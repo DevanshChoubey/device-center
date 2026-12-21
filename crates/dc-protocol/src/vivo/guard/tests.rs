@@ -19,7 +19,7 @@ fn pinned(source: &Source, command: u16) -> &'static str {
 #[test]
 fn every_sent_id_has_two_projects_that_agree() {
     for s in SENT {
-        assert!(!s.what.is_empty());
+        assert_ne!(s.what, "");
         let [a, b] = &s.sources;
         assert_ne!(pinned(a, s.command), pinned(b, s.command));
     }
@@ -64,7 +64,7 @@ fn every_change_a_model_takes_has_its_evidence() {
             w.model,
             w.command
         );
-        assert!(!w.payload.is_empty());
+        assert_ne!(w.payload, "");
     }
     for m in VIVO_MODELS {
         let mut taken: Vec<u16> = changes(m).into_iter().map(|(c, _)| c).collect();

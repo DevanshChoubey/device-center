@@ -258,9 +258,11 @@ impl Kind {
     /// run (not recognised, not identified yet, or a Soundcore model that is sent nothing).
     pub(super) fn session(self) -> Option<SessionKind> {
         Some(match self {
-            Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => return None,
+            Self::NotRecognised
+            | Self::NotIdentifiedYet
+            | Self::NeedsModalias
+            | Self::VivoListed(_) => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
-            Self::VivoListed(_) => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -344,10 +346,7 @@ impl Kind {
             Self::NotRecognised | Self::NeedsModalias => not_recognised_snapshot(id, name, link),
             // The supervisor takes the link from here once the device is connected.
             Self::SonyV1 { model, .. } => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.brand = Some(Brand::Sony);
-                s.parts = model.parts;
+                let mut s = sony_listed(id, name, model);
                 s.listening_modes = listening_modes_of(&model.caps);
                 if model.caps.read_only {
                     s.settings = SettingsSupport::ReadingsOnly;
@@ -357,10 +356,7 @@ impl Kind {
             // The brand and parts only: the listening modes come from the device's own function
             // list, which the session reads (`sony_v1::reads`).
             Self::SonyV2 { model, .. } => {
-                let mut s =
-                    DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
-                s.brand = Some(Brand::Sony);
-                s.parts = model.parts;
+                let mut s = sony_listed(id, name, model);
                 s.settings = if model.caps.read_only {
                     SettingsSupport::ReadingsOnly
                 } else {
@@ -590,5 +586,13 @@ fn not_identified_snapshot(id: DeviceId, name: Option<String>, link: LinkState) 
     s.paired_hosts = Reading::Error(ReadError::NotReadYet);
     s.touch_functions = Reading::Error(ReadError::NotReadYet);
     s.nc_cycle = Reading::Error(ReadError::NotReadYet);
+    s
+}
+
+/// A Sony device that has no link: its name, brand and parts.
+fn sony_listed(id: DeviceId, name: Option<String>, model: &'static ModelEntry) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+    s.brand = Some(Brand::Sony);
+    s.parts = model.parts;
     s
 }
