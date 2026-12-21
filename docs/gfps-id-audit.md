@@ -73,6 +73,19 @@ it. Seen by another project on a Sony WH-CH720N, a soundcore Liberty 5 and a JBL
 ([ncr/omarchy-headphones](https://github.com/ncr/omarchy-headphones), `PROTOCOL.md`, read 2026-12-21). BlueZ
 publishes the levels it reads as battery objects of its own. We do not read those yet.
 
+## Device names
+
+Added 2026-12-21. A device pushes its Fast Pair model id, and the app shows the id but no name for it. A name needs a
+public list that says where it comes from, and none was found:
+
+| List | Why it is not used |
+| :--- | :--- |
+| KULeuven-COSIC/WhisperPair, `model_ids.csv` at `266e39f` (CC-BY-4.0, 2877 ids) | Does not say how the list was made, and it holds names that look internal or unreleased |
+| DiamondRoPlayz/FastPair-Models | Stopped by its author "due to legal reasons" |
+| Google's Fast Pair pages | Describe the id, and publish no list of devices |
+
+A Pixel Buds A-Series is one of the devices handled here: it has no Maestro service.
+
 ## No silence check
 
 Other brands ask a quiet device one question after 60 s and show it as not responding when it stays quiet. Fast Pair

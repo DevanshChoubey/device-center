@@ -81,6 +81,11 @@ const SUB_VOICE_NOTIFICATIONS: u8 = 0x03;
 const HOST_ADDRESS_LEN: usize = 17;
 /// Bytes after `conn` in a v2 host entry that upstream skips (`offset += 3`, :1042).
 const HOST_SKIPPED: usize = 3;
+/// `payload[1]` of a paired-host message without the class-of-device bytes
+/// (`PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT`).
+const HOSTS_CLASSIC_BT: u8 = 0x00;
+/// `payload[1]` of a paired-host message with the class-of-device bytes.
+const HOSTS_CLASS_OF_DEVICE: u8 = 0x02;
 
 // `AutoPowerOffState` (sonyConfig.js :191-194) and the highest `AutoPowerOffTime` (:196-201).
 const APO_ENABLE: u8 = 0x10;
@@ -96,6 +101,11 @@ const EQ_BANDS: u8 = 0x06;
 
 // Ambient-sound-control types (`AsmType` sonyConfig.js :92-107).
 const ASM_WIND: u8 = 0x15;
+/// `MODE_NC_ASM_DUAL_SINGLE_NC_MODE_SWITCH_AND_ASM_SEAMLESS` (mos9527 `ProtocolV2T1.hpp` L1139): the
+/// wind type's layout with another meaning of the byte before the voice byte. Read only.
+const ASM_DUAL_SINGLE: u8 = 0x16;
+/// `NcValue::ON_DUAL` in that byte (mos9527 `ProtocolV2T1.hpp` L1189).
+const NC_ON_DUAL: u8 = 0x02;
 const ASM_NA: u8 = 0x19;
 const ASM_ON_OFF: u8 = 0x21;
 const ASM_SEAMLESS: u8 = 0x22;
@@ -119,11 +129,13 @@ const FN_BATTERY_CASE: u8 = 0x22;
 const FN_BATTERY_SINGLE_THD: u8 = 0x28;
 const FN_BATTERY_DUAL_THD: u8 = 0x29;
 const FN_BATTERY_CASE_THD: u8 = 0x2A;
-// 0x30 is a `FunctionTypeV2T2` id (PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT), but upstream tests it
-// against the T1 list: `_getCurrentState` :1461 calls `_supports` (:82, reads the T1 list), not
-// `_supportsV2` (:86). We match upstream on purpose; do not "fix" this to read the T2 list.
-// [sonySocketV2.js, c7d169b]
-const FN_PAIRING_CLASSIC_BT: u8 = 0x30;
+// Ids of the T2 list. Our deviation: upstream tests them against the T1 list (`_getCurrentState`
+// :1461 calls `_supports` :82) [sonySocketV2.js, c7d169b], where 0x30 is FW_UPDATE_TANDEM. mos9527
+// reads the T2 list and prefers the class-of-device type (`HeadphonesV2.cpp` L130-157, 6d6296a),
+// after a WH-CH720N (pull request 34); a WF-C700N lists 0x30 in T2 (its device-support page).
+const FN2_PAIRING_CLASSIC_BT: u8 = 0x30;
+const FN2_PAIRING_CLASS_OF_DEVICE_BT: u8 = 0x32;
+const FN2_PAIRING_CLASS_OF_DEVICE_LE: u8 = 0x33;
 const FN_EQ_PRESET: u8 = 0x50;
 const FN_EQ_EBB: u8 = 0x51;
 const FN_EQ_NON_CUSTOMIZABLE: u8 = 0x52;
@@ -151,8 +163,8 @@ pub enum TouchListing {
 
 /// What the device's support list decided, needed to build requests and read replies.
 ///
-/// Built from the T1 support list with [`Context::from_support`]; [`Context::default`] is the
-/// state before any list arrived.
+/// Built from the T1 support list with [`Context::from_support`], then completed from the T2 list
+/// with [`Context::learn_t2`]; [`Context::default`] is the state before any list arrived.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Context {
     /// The T1 support list was not empty.
@@ -223,7 +235,7 @@ impl Default for Context {
             battery_case: None,
             eq_inquiry: 0x01,
             asm_type: None,
-            connection_type: 0x02,
+            connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: TouchListing::NotListed,
             nc_cycle: false,
             ten_bands: false,
@@ -241,7 +253,20 @@ fn first_listed(list: &[u8], order: &[(u8, u8)]) -> Option<u8> {
 }
 
 impl Context {
-    /// Reads the T1 support-function ids (`_getCurrentState` :1383-1430, :1461-1466).
+    /// Reads the T2 support-function ids: which paired-host list the device answers.
+    pub fn learn_t2(&mut self, t2: &[u8]) {
+        self.connection_type = first_listed(
+            t2,
+            &[
+                (FN2_PAIRING_CLASS_OF_DEVICE_BT, HOSTS_CLASS_OF_DEVICE),
+                (FN2_PAIRING_CLASS_OF_DEVICE_LE, HOSTS_CLASS_OF_DEVICE),
+                (FN2_PAIRING_CLASSIC_BT, HOSTS_CLASSIC_BT),
+            ],
+        )
+        .unwrap_or(HOSTS_CLASS_OF_DEVICE);
+    }
+
+    /// Reads the T1 support-function ids (`_getCurrentState` :1383-1430).
     pub fn from_support(t1: &[u8]) -> Context {
         Context {
             listed: !t1.is_empty(),
@@ -267,12 +292,14 @@ impl Context {
                 &[
                     (0x6D, 0x19),
                     (0x6B, 0x17),
+                    // Not upstream: duckysilicon/BudsLink 61fb995 (a real WH-1000XM4C lists it).
+                    (0x6A, ASM_DUAL_SINGLE),
                     (0x68, 0x15),
                     (0x67, 0x22),
                     (0x66, 0x21),
                 ],
             ),
-            connection_type: first_listed(t1, &[(FN_PAIRING_CLASSIC_BT, 0x00)]).unwrap_or(0x02),
+            connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: if t1.contains(&FN_ASSIGNABLE_SETTING) {
                 TouchListing::Listed
             } else if t1.contains(&FN_ASSIGNABLE_SETTING_WITH_LIMITATION) {
@@ -755,12 +782,16 @@ fn decode_voice_notifications(payload: &[u8], pushed: bool) -> Result<Message, M
 // (:1054) is the last host whose `conn` equals `pb`, also a disconnected host when `pb` is 0.
 // Deliberate deviation: `playing` needs `conn != 0`, so a disconnected host is never shown as
 // playing (rule A1).
+// The three `b` bytes are the class of device. Upstream skips them in both layouts; only sub-type
+// 02 has them (mos9527 `ProtocolV2T2.hpp` L1639-1660 and L4808-4836, 6d6296a, corrected there in
+// e9b5a66; also reported on BudsLink issue 158).
 fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageError> {
-    match payload.get(1) {
-        Some(0x00 | 0x02) => {}
+    let skipped = match payload.get(1) {
+        Some(&HOSTS_CLASSIC_BT) => 0,
+        Some(&HOSTS_CLASS_OF_DEVICE) => HOST_SKIPPED,
         Some(_) => return Ok(unknown(payload.first().copied().unwrap_or(0), payload)),
         None => return Err(too_short(payload)),
-    }
+    };
     if payload.len() < 4 {
         return Err(too_short(payload));
     }
@@ -775,7 +806,7 @@ fn decode_paired_hosts(payload: &[u8], pushed: bool) -> Result<Message, MessageE
             Some(bytes) => address.copy_from_slice(bytes),
             None => return Err(too_short(payload)),
         }
-        let len_at = address_end.saturating_add(1).saturating_add(HOST_SKIPPED);
+        let len_at = address_end.saturating_add(1).saturating_add(skipped);
         let (Some(&conn), Some(&name_len)) = (payload.get(address_end), payload.get(len_at)) else {
             return Err(too_short(payload));
         };
@@ -995,7 +1026,7 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
     let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let expected = match asm {
         ASM_ON_OFF | ASM_SEAMLESS => 6,
-        ASM_WIND => 8,
+        ASM_WIND | ASM_DUAL_SINGLE => 8,
         ASM_NA => 9,
         _ => 7,
     };
@@ -1036,6 +1067,20 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
             }
             None => return Err(too_short(payload)),
         }
+    } else if asm == ASM_DUAL_SINGLE {
+        // `sub` says how the noise cancelling works. Ambient sound does not use it. Only "on, both
+        // microphones" is plainly noise cancelling: the device's owner did not decode the byte and
+        // takes it for the wind noise reduction switch, so any other value is not guessed.
+        match (ambient_or_nc, sub) {
+            (ListeningMode::NoiseCancelling, Some(sub)) if sub != NC_ON_DUAL => {
+                return Err(MessageError::UnknownMode {
+                    m0: on,
+                    m1: amb,
+                    m2: sub,
+                });
+            }
+            (mode, _) => mode,
+        }
     } else {
         ambient_or_nc
     };
@@ -1056,6 +1101,8 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
     })
 }
 
+#[cfg(test)]
+mod dual_single_tests;
 #[cfg(test)]
 mod touch_tests;
 
@@ -1148,14 +1195,23 @@ mod tests {
         assert!(!Context::from_support(&[]).listed);
     }
 
-    // derived-upstream: `_getCurrentState` :1461-1466 picks PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT
-    // (00) when listed, else the class-of-device type (02). The id is a T2 id tested against the T1
-    // list, as upstream does (`_supports` :82 reads T1). [sonySocketV2.js, c7d169b]
+    // provenance: derived-upstream, mos9527 `HeadphonesV2.cpp` L130-157 (6d6296a): classic (00)
+    // when the T2 list holds 0x30 and neither 0x32 nor 0x33, else class of device (02). In T1,
+    // 0x30 is FW_UPDATE_TANDEM (`ProtocolV2.hpp` L134) and picks nothing.
     #[test]
-    fn context_connection_type_reads_the_t1_list() {
-        assert_eq!(Context::from_support(&[0x30]).connection_type, 0x00);
-        assert_eq!(Context::from_support(&[0x32]).connection_type, 0x02);
-        assert_eq!(Context::from_support(&[]).connection_type, 0x02);
+    fn context_connection_type_reads_the_t2_list() {
+        let after = |t1: &[u8], t2: &[u8]| {
+            let mut context = Context::from_support(t1);
+            context.learn_t2(t2);
+            context.connection_type
+        };
+        assert_eq!(after(&[], &[0x30]), 0x00);
+        assert_eq!(after(&[], &[0x32]), 0x02);
+        assert_eq!(after(&[], &[0x33]), 0x02);
+        assert_eq!(after(&[], &[0x30, 0x32]), 0x02);
+        assert_eq!(after(&[], &[]), 0x02);
+        assert_eq!(after(&[0x30], &[]), 0x02);
+        assert_eq!(Context::from_support(&[0x30]).connection_type, 0x02);
     }
 
     // derived-upstream: `_parseProtocolInfo` :97-118 reads payload[1..5] as one big-endian u32
@@ -2299,11 +2355,14 @@ mod tests {
         );
     }
 
-    /// A v2 host entry: 17 address bytes, `conn`, three bytes upstream skips, the name.
-    fn host_v2(address: &str, conn: u8, name: &str) -> Vec<u8> {
+    /// A v2 host entry: 17 address bytes, `conn`, the class of device (sub-type 02 only), the name.
+    fn host_v2(sub: u8, address: &str, conn: u8, name: &str) -> Vec<u8> {
         let mut out = address.as_bytes().to_vec();
         out.push(conn);
-        out.extend_from_slice(&[0x00, 0x00, 0x00]);
+        // provenance: derived-upstream, mos9527 `ProtocolV2T2.hpp` L1639-1660 (6d6296a).
+        if sub == 0x02 {
+            out.extend_from_slice(&[0x00, 0x00, 0x00]);
+        }
         out.push(u8::try_from(name.len()).unwrap());
         out.extend_from_slice(name.as_bytes());
         out
@@ -2313,8 +2372,8 @@ mod tests {
     /// fictional hosts of the plan: Desk Laptop (conn 1) then Pocket Phone (conn 0).
     fn host_list_v2(opcode: u8, sub: u8, play: u8) -> Vec<u8> {
         let mut out = vec![opcode, sub, 0x02];
-        out.extend(host_v2("02:00:00:AA:00:01", 0x01, "Desk Laptop"));
-        out.extend(host_v2("02:00:00:AA:00:02", 0x00, "Pocket Phone"));
+        out.extend(host_v2(sub, "02:00:00:AA:00:01", 0x01, "Desk Laptop"));
+        out.extend(host_v2(sub, "02:00:00:AA:00:02", 0x00, "Pocket Phone"));
         out.push(play);
         out
     }
@@ -2405,7 +2464,7 @@ mod tests {
     #[test]
     fn paired_hosts_v2_bad_name_and_source_switch() {
         let mut bytes = vec![0x37, 0x00, 0x01];
-        let mut entry = host_v2("02:00:00:AA:00:01", 0x01, "xx");
+        let mut entry = host_v2(0x00, "02:00:00:AA:00:01", 0x01, "xx");
         let n = entry.len();
         entry[n - 2] = 0xff;
         entry[n - 1] = 0xfe;
@@ -2429,7 +2488,7 @@ mod tests {
     }
 
     // derived-upstream: `_getDeviceList` :1011 sends `[36, this._connectionType]`; the
-    // connection type is the T1 list's (`Context::connection_type`). [sonySocketV2.js, c7d169b]
+    // connection type is the T2 list's (`Context::learn_t2`). [sonySocketV2.js, c7d169b]
     #[test]
     fn paired_hosts_request_uses_connection_type() {
         let context = Context {

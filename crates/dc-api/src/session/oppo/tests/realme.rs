@@ -315,10 +315,7 @@ async fn t01_answering_with_its_own_seq_reads_its_preset() {
     // private notes Balanced (PN-OPPO-114): the id is shown, not a name.
     assert_eq!(
         oppo(&s).eq_preset,
-        Reading::Error(ReadError::InvalidValue {
-            what: "equalizer preset",
-            raw: 1
-        })
+        confirmed(OppoEqPreset::Unknown(1), snapshot_at(NAMED_AT + 90))
     );
     h.at(9000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());

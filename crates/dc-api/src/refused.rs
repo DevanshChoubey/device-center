@@ -24,6 +24,7 @@ use crate::oppo::OppoReadings;
 use crate::pixel_snapshot::PixelReadings;
 use crate::sennheiser::SennheiserReadings;
 use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings};
+use crate::vivo::VivoReadings;
 use crate::xiaomi::XiaomiReadings;
 
 /// Every reading of `s` that is an error becomes `Unsupported` with `reason`. Values and
@@ -70,6 +71,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         sennheiser,
         airpods,
         edifier,
+        vivo,
         settings: _,
     } = s;
     parts(battery, reason);
@@ -123,6 +125,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = edifier {
         edifier_readings(r, reason);
+    }
+    if let Some(r) = vivo {
+        vivo_readings(r, reason);
     }
 }
 
@@ -189,6 +194,18 @@ fn pixel_readings(r: &mut PixelReadings, reason: &str) {
         eq,
         eq_preset,
         last_saved_eq,
+        hold_modes,
+        hold_actions,
+        balance,
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
     } = r;
     one(noise_control, reason);
     one(noise_modes, reason);
@@ -196,6 +213,22 @@ fn pixel_readings(r: &mut PixelReadings, reason: &str) {
     one(eq, reason);
     one(eq_preset, reason);
     one(last_saved_eq, reason);
+    one(hold_modes, reason);
+    one(hold_actions, reason);
+    one(balance, reason);
+    for switch in [
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
+    ] {
+        one(switch, reason);
+    }
 }
 
 fn nothing_readings(r: &mut NothingReadings, reason: &str) {
@@ -250,6 +283,7 @@ fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {
         ldac,
         multipoint,
         hosts,
+        reported_off: _,
     } = r;
     one(ambient, reason);
     one(nc_mode, reason);
@@ -425,4 +459,23 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
     let EdifierReadings { noise_control } = r;
     one(noise_control, reason);
+}
+
+fn vivo_readings(r: &mut VivoReadings, reason: &str) {
+    let VivoReadings {
+        noise_control,
+        noise_level,
+        transparency,
+        equalizer,
+        game_mode,
+        wear_detection,
+        places,
+    } = r;
+    one(noise_control, reason);
+    one(noise_level, reason);
+    one(transparency, reason);
+    one(equalizer, reason);
+    one(game_mode, reason);
+    one(wear_detection, reason);
+    one(places, reason);
 }

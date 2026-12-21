@@ -68,6 +68,9 @@ pub enum Request {
     SetFeatureSwitch(Feature, bool),
     /// `0x0406 [id]`.
     SetEqPreset(u8),
+    /// `0x0406 [id]` for the model with this product id, whose preset ids go above 3
+    /// ([`guard::PRESETS_BY_MODEL`]).
+    SetModelEqPreset(u32, u8),
     /// `0x041B [fb 05 level]`.
     SetBassLevel(i8),
     /// `0x0401 [count, (dev, button, act, function)…]`: `side`'s `gesture` does `function`, one
@@ -105,7 +108,7 @@ impl Request {
             Request::SetGesture { .. } => 0x0401,
             Request::SetFeatureSwitch(..) => 0x0403,
             Request::SetNoiseControl(_) => 0x0404,
-            Request::SetEqPreset(_) => 0x0406,
+            Request::SetEqPreset(_) | Request::SetModelEqPreset(..) => 0x0406,
             Request::SetBassLevel(_) => 0x041B,
         }
     }
@@ -146,7 +149,7 @@ impl Request {
                 p
             }
             Request::SetFeatureSwitch(feature, on) => vec![feature.id(), u8::from(*on)],
-            Request::SetEqPreset(id) => vec![*id],
+            Request::SetEqPreset(id) | Request::SetModelEqPreset(_, id) => vec![*id],
             Request::Find(on) => vec![u8::from(*on)],
             Request::SetBassLevel(level) => vec![BASS_MIN_BYTE, BASS_MAX_BYTE, level_byte(*level)],
             Request::SetGesture {
@@ -171,6 +174,9 @@ impl Request {
     /// # Errors
     /// [`Refusal`] when the wire guard does not let it out.
     pub fn encode(&self, seq: u8) -> Result<Vec<u8>, Refusal> {
+        if let Request::SetModelEqPreset(model, id) = self {
+            return guard::encode_model_preset(*model, seq, *id);
+        }
         guard::encode(self.command(), seq, &self.payload())
     }
 }

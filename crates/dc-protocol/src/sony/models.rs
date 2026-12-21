@@ -13,7 +13,7 @@ use dc_core::{DeviceClass, Part};
 use crate::model::{DualConnection, ModelEntry, NameRule, SonyCaps, TouchFunction};
 
 /// Number of Sony models in [`SONY_MODELS`].
-pub const SONY_MODEL_COUNT: usize = 24;
+pub const SONY_MODEL_COUNT: usize = 25;
 
 /// All supported Sony models, in upstream `SonyConfiguration` order.
 pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
@@ -362,6 +362,33 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             auto_power_off_when_taken_off: true,
             voice_notifications: true,
             auto_power_off_by_time: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // observed: the name, modalias and v2 service of a real device (BudsLink issue 158);
+    // derived-upstream: deviceConfigs/WH-1000XM4C.js in that owner's fork, duckysilicon/BudsLink
+    // 61fb995. Not in upstream. Before the WH-1000XM4, whose name rule matches it too. No second
+    // source has its settings, so it is only read (docs/sony-id-audit.md).
+    ModelEntry {
+        name: "WH-1000XM4C",
+        class: DeviceClass::Headphones,
+        modalias_prefix: Some("v054Cp1020"),
+        name_rule: NameRule::Contains("WH-1000XM4C"),
+        parts: &[Part::Single],
+        caps: SonyCaps {
+            ambient_sound_control: true,
+            wind_noise_reduction: true,
+            equalizer_ten_bands: true,
+            audio_upsampling: true,
+            auto_power_off_when_taken_off: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false,
+            }),
+            read_only: true,
             ..SonyCaps::NONE
         },
     },

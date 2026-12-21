@@ -11,10 +11,15 @@
 mod address;
 pub mod airpods;
 pub mod alerts;
+mod bose_offer;
 mod bose_snapshot;
 
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {
+    pub use crate::bose_offer::{
+        BoseFeature, BoseSupport, bose_auto_power_off_minutes, bose_languages, bose_named_modes,
+        bose_support,
+    };
     pub use crate::bose_snapshot::{
         AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
         Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
@@ -80,6 +85,7 @@ pub mod testing;
 mod ticket;
 mod touch;
 pub mod ui_guard;
+pub mod vivo;
 pub mod xiaomi;
 
 use std::time::Duration;

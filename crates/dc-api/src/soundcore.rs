@@ -23,6 +23,7 @@ pub use dc_protocol::soundcore::models::{Button, Flag, Press, Side};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::time_out;
+pub use crate::session::soundcore::offer::SoundcoreOffer;
 
 /// One touch gesture and what it does now.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -85,6 +86,18 @@ pub struct SoundcoreReadings {
     pub multipoint: Reading<bool>,
     /// The devices the earbuds remember for dual connection.
     pub hosts: Reading<Vec<SoundcoreHost>>,
+    /// Why a setting is not changed whatever its value, for what the device last reported.
+    pub reported_off: ReportedOff,
+}
+
+/// Reasons that come from what this device reported and not from its model: a session refuses the
+/// change with the same words. A front end asks [`SoundcoreOffer`], which includes them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReportedOff {
+    /// Why no part of noise control is changed, if none is.
+    pub noise_control: Option<String>,
+    /// Why the equalizer is not changed, if it is not.
+    pub equalizer: Option<String>,
 }
 
 /// A Soundcore setting a front end can ask the device to change. One variant per writable
@@ -122,6 +135,38 @@ pub enum SoundcoreSetting {
     Flag(Flag, bool),
     /// Set automatic power off.
     AutoPowerOff(SoundcoreAutoPowerOff),
+}
+
+/// The centre of each band of the custom equalizer curve, in Hz.
+///
+/// derived-upstream: `BudsLink` `deviceConfigs/Liberty-4-NC.js:64` (`equalizer.freqs`), a7fce99; `OpenSCQ30`
+/// `common/modules/equalizer.rs` (`band_hz`), b9d2bab.
+pub const EQ_BAND_HZ: [u16; 8] = [100, 200, 400, 800, 1600, 3200, 6400, 12800];
+
+/// The highest gain of a band of the custom curve, in whole dB; the lowest is minus this.
+pub const EQ_RANGE_DB: i8 = 6;
+
+/// The curve of a preset in whole dB, to start a custom curve from. `None` for a preset this app does not know.
+#[must_use]
+pub fn preset_curve(preset: EqPreset) -> Option<[i8; 8]> {
+    let tenths = preset.bands_tenths()?;
+    let mut curve = [0; 8];
+    for (slot, t) in curve.iter_mut().zip(tenths) {
+        *slot = whole_db(t)?;
+    }
+    Some(curve)
+}
+
+/// A band the device reported, in whole dB. `None` when it is between two, or outside [`EQ_RANGE_DB`]: a
+/// write has whole dB only, so it could not carry the band back as it is.
+#[must_use]
+pub fn whole_db(tenths: i16) -> Option<i8> {
+    if tenths % 10 != 0 {
+        return None;
+    }
+    i8::try_from(tenths / 10)
+        .ok()
+        .filter(|db| db.unsigned_abs() <= EQ_RANGE_DB.unsigned_abs())
 }
 
 const HEADPHONES: [Part; 1] = [Part::Single];
@@ -174,8 +219,13 @@ pub(crate) fn gap_of<T>(reason: &str) -> Reading<T> {
     }
 }
 
+/// The reason of a reading the model does not have.
+pub(crate) fn not_available(model: &SoundcoreModel) -> String {
+    format!("not available on {}", model.name)
+}
+
 fn unsupported<T>(model: &SoundcoreModel) -> Reading<T> {
-    gap_of(&format!("not available on {}", model.name))
+    gap_of(&not_available(model))
 }
 
 /// A Soundcore reading the model's row does not have. The row of a model that is sent nothing is not
@@ -218,7 +268,7 @@ fn sound_mode<T>(model: &SoundcoreModel, has: bool, why: &ReadError) -> Reading<
 
 impl SoundcoreReadings {
     /// Every reading for `why`, except those the model lacks (rule A1).
-    fn for_model(model: &SoundcoreModel, why: &ReadError) -> Self {
+    pub(crate) fn for_model(model: &SoundcoreModel, why: &ReadError) -> Self {
         let l = &model.layout;
         let flags = l
             .flags
@@ -281,6 +331,7 @@ impl SoundcoreReadings {
             } else {
                 blank(model, why)
             },
+            reported_off: ReportedOff::default(),
         }
     }
 

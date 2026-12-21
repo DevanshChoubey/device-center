@@ -48,6 +48,7 @@ const FEATURE_XIAOMI: &str = "Xiaomi or Redmi settings";
 const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
+const FEATURE_VIVO: &str = "vivo and iQOO settings";
 
 /// The feature named when a model has no ten-band equalizer.
 const FEATURE_TEN_BANDS: &str = "Ten-band equalizer";
@@ -89,6 +90,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Sennheiser(_) => FEATURE_SENNHEISER,
         Setting::Airpods(_) => FEATURE_AIRPODS,
         Setting::Edifier(_) => FEATURE_EDIFIER,
+        Setting::Vivo(_) => FEATURE_VIVO,
     }
 }
 
@@ -290,7 +292,8 @@ impl Session {
             | Setting::Xiaomi(_)
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
-            | Setting::Edifier(_) => Err(self.not_on_model(state_name(setting))),
+            | Setting::Edifier(_)
+            | Setting::Vivo(_) => Err(self.not_on_model(state_name(setting))),
         }
     }
 
@@ -322,7 +325,13 @@ impl Session {
         // derived-upstream: sonyDevice.js:_setEqualizerCustomBands stores the bands under the
         // current preset. A preset from the previous link is not current (rule A2), so it is not
         // used.
-        let preset = self.current_eq_preset()?;
+        let current = self.current_eq_preset()?;
+        // On v1 the SET names no preset, and the device selects Manual itself (`v1.rs`,
+        // `Request::payload`).
+        let preset = match self.protocol {
+            Protocol::V1 => EqPreset::Manual,
+            Protocol::V2 { .. } => current,
+        };
         self.prepare_eq(
             &Request::SetEqBands { preset, bands },
             Target::EqBands(Equalizer { preset, bands }),
@@ -358,6 +367,7 @@ impl Session {
         if !caps.ambient_sound_control {
             return Err(self.not_on_model(FEATURE_LISTENING));
         }
+        self.check_noise_control_firmware()?;
         if caps.no_noise_cancelling && requested.mode == ListeningMode::NoiseCancelling {
             return Err(self.not_on_model(FEATURE_NOISE_CANCELLING));
         }
@@ -587,7 +597,12 @@ impl Session {
                     confirmed_value(&snapshot.equalizer).map(|e| e.preset) == Some(preset)
                 }
                 Target::EqBands(requested) => {
-                    confirmed_value(&snapshot.equalizer) == Some(&requested)
+                    // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
+                    confirmed_value(&snapshot.equalizer).is_some_and(|e| {
+                        e.bands == requested.bands
+                            && (e.preset == requested.preset
+                                || matches!(self.protocol, Protocol::V1))
+                    })
                 }
                 Target::TenBands(bands) => {
                     snapshot

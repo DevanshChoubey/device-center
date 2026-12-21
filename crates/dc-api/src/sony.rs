@@ -6,6 +6,7 @@
 //! of the protocol's own payload builder, so a front end never keeps a second list (rule A10).
 
 use dc_core::{Brand, Freshness, Reading};
+use dc_protocol::sony::firmware::noise_control_fault;
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::sony::v1::{MessageError, Request};
 use dc_protocol::sony::v2;
@@ -73,8 +74,9 @@ pub fn is_v2(s: &DeviceSnapshot) -> bool {
 /// bytes as reported, and one of them held a value no source names.
 const UNKNOWN_ADAPTIVE: &str = "Changing noise control is not supported yet with the adaptive ambient setting the device reported, because Device Center does not know its value.";
 
-/// Why the noise control of a protocol v2 device is read and cannot be changed: its type is the
-/// adaptive-ambient one, which is written only on the models two sources confirm. `None` when a
+/// Why the noise control of a protocol v2 device is read and cannot be changed: its firmware
+/// confirms changes it does not make (or has not been read, on a model with such a firmware), or
+/// its type is the adaptive-ambient one, which is written only on the models two sources confirm. `None` when a
 /// mode can be set, when there is no value (the reading says why), or when the value is from an
 /// earlier link and the device may still take a write once it reports.
 #[must_use]
@@ -86,6 +88,17 @@ pub fn refuses_listening(s: &DeviceSnapshot) -> Option<&'static str> {
     };
     if !is_v2(s) || !s.listening_modes.is_empty() {
         return None;
+    }
+    let firmware = match &s.firmware {
+        Reading::Value { value, .. } => Some(value.as_str()),
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    };
+    let fault = s
+        .model
+        .and_then(noise_control_fault)
+        .and_then(|fault| fault.refuses(firmware));
+    if fault.is_some() {
+        return fault;
     }
     let written = SONY_MODELS
         .iter()
@@ -194,6 +207,6 @@ mod tests {
                 After(PowerOffTime::Hour3),
             ]
         );
-        assert!(auto_power_off_choices("WF-C510").is_empty());
+        assert_eq!(auto_power_off_choices("WF-C510"), []);
     }
 }

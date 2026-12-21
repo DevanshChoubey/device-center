@@ -9,8 +9,9 @@
 //! firmware (:1370-1371). A reading the list rules out is `Unsupported` with a reason naming the
 //! device's list (rule A1), never asked, and never overwritten by a missing reply.
 
-use dc_core::{Part, PartReading, ReadError, Reading};
+use dc_core::{Freshness, Part, PartReading, ReadError, Reading};
 use dc_protocol::model::ModelEntry;
+use dc_protocol::sony::firmware::noise_control_fault;
 use dc_protocol::sony::v1::{BatteryKind, ListeningMode, NcAsmSetting, asm_type_for};
 use dc_protocol::sony::v2::{self, TouchListing};
 
@@ -18,7 +19,7 @@ use super::protocol::Protocol;
 use super::values::{Want, battery_kinds, parts_of, unsupported};
 use super::{FEATURE_EQUALIZER, Session, has_setting};
 use crate::snapshot::keep_modes;
-use crate::{DeviceSnapshot, Setting};
+use crate::{ApiError, DeviceSnapshot, Setting};
 
 /// An empty v2 support list (`_getCurrentState` :1370-1371 reads nothing more).
 pub(super) const NOTHING_LISTED: &str = "the device reported no supported functions";
@@ -223,16 +224,43 @@ impl Session {
         }
     }
 
-    /// Puts the modes a write is accepted for now into the snapshot. Asked again after each report
-    /// of the adaptive-ambient type: its SET is refused until the device has reported the bytes it
-    /// carries.
+    /// Offers the modes a write is accepted for (v2, once the T1 list is known). Asked again when
+    /// the firmware version arrives, which can decide them, and after each report of the
+    /// adaptive-ambient type: its SET is refused until the device has reported the bytes it carries.
     pub(super) fn offer_modes(&self) {
-        let modes = keep_modes(self.accepted_modes());
-        self.state.send_if_modified(|s| {
-            let changed = s.listening_modes != modes;
-            s.listening_modes = modes;
-            changed
-        });
+        if self.protocol.context().is_some() {
+            let modes = keep_modes(self.accepted_modes());
+            self.state.send_if_modified(|s| {
+                let changed = s.listening_modes != modes;
+                s.listening_modes = modes;
+                changed
+            });
+        }
+    }
+
+    /// Refuses a noise-control change on a firmware that confirms changes it does not make, and,
+    /// on a model with such a firmware, until the version was read on this link.
+    pub(super) fn check_noise_control_firmware(&self) -> Result<(), ApiError> {
+        let Some(fault) = noise_control_fault(self.model.name) else {
+            return Ok(());
+        };
+        let snapshot = self.state.borrow();
+        let version = match &snapshot.firmware {
+            Reading::Value {
+                value,
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+            } => Some(value.as_str()),
+            Reading::Value {
+                freshness: Freshness::Stale { .. },
+                ..
+            }
+            | Reading::Unsupported { .. }
+            | Reading::Error(_) => None,
+        };
+        match fault.refuses(version) {
+            Some(reason) => Err(ApiError::NotSupported { reason }),
+            None => Ok(()),
+        }
     }
 
     /// The listening modes a write is accepted for on this link, in the order the front ends list

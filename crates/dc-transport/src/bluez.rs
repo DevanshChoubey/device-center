@@ -6,26 +6,28 @@
 //!
 //! Behaviour (derived-upstream: `profileManager.js` `_registerProfile` and `acquireFd`,
 //! `socketByProfile.js` `startSocket`):
-//! - `paired_devices` reads the default adapter and returns its paired devices, sorted by
-//!   address, with their UUIDs sorted.
+//! - `paired_devices` reads every adapter that is switched on and returns the paired devices,
+//!   sorted by address, with their UUIDs sorted (`adapters`).
 //! - `open` checks the device is paired and connected, registers a client `Profile1` for the
-//!   service UUID, calls `ConnectProfile` and accepts the matching `NewConnection`, all within
-//!   10 s (no reply: `Timeout`; `ConnectProfile` succeeded but the connection went to another
-//!   registration: `ProfileBusy`). Requests for other devices are rejected. A reader task sends
+//!   service UUID (one for all devices that use it, `profiles`), calls `ConnectProfile`, again
+//!   while BlueZ is busy connecting the device, and accepts the matching `NewConnection`, all
+//!   within 10 s (no reply: `Timeout`; `ConnectProfile` succeeded but the connection went to
+//!   another registration: `ProfileBusy`). Requests nobody waits for are rejected. A reader task sends
 //!   chunks of up to 1024 bytes to `Link::rx` (capacity 64), a writer task writes chunks from
 //!   `Link::tx`, and a supervisor holding the profile registration rejects any further
 //!   connection requests. The link closes when the device closes the stream, an I/O error
 //!   occurs, or either half of the `Link` is dropped; the profile stays registered until then.
-//! - `events` returns a fresh bounded subscriber (capacity 16) fed by a task that follows the
-//!   default adapter's devices and reports connection and identity changes of paired devices.
+//! - `events` returns a fresh bounded subscriber (capacity 16) fed by a task that follows every
+//!   adapter's devices and reports connection and identity changes of paired devices.
 //!   A full queue drops events rather than blocking. The task ends when the receiver is dropped.
 //!   It also reports the adapter itself (`TransportEvent::Adapter`: appeared, powered on or off,
 //!   removed) and, while there is no adapter, polls for one (`bluez_adapter`), so the stream
 //!   stays open for an app started before the controller is ready.
 //! - Error messages never contain a device address (see [`crate::redact::sanitize`]).
 //!
-//! Deviations from upstream: the profile is registered per `open` with `AutoConnect` off (so
-//! BlueZ never hands us a connection we did not ask for) and `ConnectProfile` is tried once;
+//! Deviations from upstream: the profile is registered while a link uses it, with `AutoConnect` off (so
+//! BlueZ never hands us a connection we did not ask for) and `ConnectProfile` is tried again only
+//! after BlueZ answered that it is busy;
 //! upstream registers once with `AutoConnect` on and retries on a 700 ms timer.
 
 use std::collections::BTreeMap;
@@ -35,13 +37,12 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use bluer::l2cap::SocketAddr as L2capAddr;
-use bluer::rfcomm::{Profile, ProfileHandle, Role};
 use bluer::{
     Adapter, AdapterEvent, Address, AddressType, Device, DeviceEvent, DeviceProperty, ErrorKind,
     InternalErrorKind, Session, Uuid,
 };
 use dc_protocol::model::Uuid128;
-use futures_util::stream::{SelectAll, StreamExt};
+use futures_util::stream::{FuturesUnordered, SelectAll, StreamExt};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, timeout_at};
@@ -55,6 +56,7 @@ use crate::{
     bluez_gatt, bluez_pair, bluez_scan,
 };
 use link::{connect_and_accept, supervise, supervise_packets};
+use profiles::{Profiles, Registration};
 
 /// Overall limit for `open`: register, connect and accept.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -72,6 +74,8 @@ const LINK_CAPACITY: usize = 64;
 const EVENT_CAPACITY: usize = 16;
 /// The D-Bus error name bluer has no `ErrorKind` for.
 const NOT_CONNECTED: &str = "org.bluez.Error.NotConnected";
+/// What newer BlueZ answers when the device has no such service.
+const PROFILE_UNAVAILABLE: &str = "org.bluez.Error.BREDR.ProfileUnavailable";
 
 /// Where in the BlueZ flow an error came from; the same BlueZ error means different things at
 /// different calls.
@@ -160,6 +164,9 @@ fn typed_kind(kind: &ErrorKind) -> Option<TransportError> {
         ErrorKind::NotReady => Some(TransportError::AdapterOff),
         ErrorKind::Internal(InternalErrorKind::DBus(name)) if name == NOT_CONNECTED => {
             Some(TransportError::NotConnected)
+        }
+        ErrorKind::Internal(InternalErrorKind::DBus(name)) if name == PROFILE_UNAVAILABLE => {
+            Some(TransportError::ServiceNotFound)
         }
         _ => None,
     }
@@ -269,6 +276,8 @@ pub struct BluezTransport {
     pair_slot: std::sync::Arc<bluez_pair::PairSlot>,
     /// The devices an L2CAP connect is pending to; shared by clones.
     connecting: l2cap::Pending,
+    /// The profiles registered for open links; shared by clones.
+    profiles: Arc<Profiles>,
 }
 
 impl std::fmt::Debug for BluezTransport {
@@ -293,67 +302,54 @@ impl BluezTransport {
             runtime: Handle::current(),
             pair_slot: std::sync::Arc::default(),
             connecting: l2cap::Pending::default(),
+            profiles: Arc::default(),
         })
     }
 
-    async fn adapter(&self) -> Result<Adapter, TransportError> {
-        let adapter = self
-            .session
-            .default_adapter()
-            .await
-            .map_err(|e| map_bluer_error(&e, Stage::Adapter))?;
-        if adapter
-            .is_powered()
-            .await
-            .map_err(|e| map_bluer_error(&e, Stage::Adapter))?
-        {
-            Ok(adapter)
-        } else {
-            Err(TransportError::AdapterOff)
-        }
-    }
-
-    /// The paired device at `addr`.
-    async fn paired(&self, addr: BtAddr) -> Result<Device, TransportError> {
-        let dev_err = |e: bluer::Error| map_bluer_error(&e, Stage::Device);
-        let device = self
-            .adapter()
-            .await?
-            .device(Address(addr.0))
-            .map_err(dev_err)?;
-        if device.is_paired().await.map_err(dev_err)? {
-            Ok(device)
-        } else {
-            Err(TransportError::NotPaired)
-        }
+    /// The paired device at `addr`, on the adapter it is connected to, if any.
+    async fn paired(&self, address: Address) -> Result<Device, TransportError> {
+        let found = adapters::paired_as(&self.session, address).await?;
+        found.into_iter().next().ok_or(TransportError::NotPaired)
     }
 
     /// The device, if it is paired and connected.
     async fn connected(&self, address: Address) -> Result<Device, TransportError> {
-        let dev_err = |e: bluer::Error| map_bluer_error(&e, Stage::Device);
-        let adapter = self.adapter().await?;
-        let device = adapter.device(address).map_err(dev_err)?;
-        if !device.is_paired().await.map_err(dev_err)? {
-            return Err(TransportError::NotPaired);
-        }
-        if !device.is_connected().await.map_err(dev_err)? {
+        let device = self.paired(address).await?;
+        let connected = device.is_connected().await;
+        if !connected.map_err(|e| map_bluer_error(&e, Stage::Device))? {
             return Err(TransportError::NotConnected);
         }
         Ok(device)
     }
 
+    /// The adapter `device` is on.
+    fn adapter_of(&self, device: &Device) -> Result<Adapter, TransportError> {
+        self.session
+            .adapter(device.adapter_name())
+            .map_err(|e| map_bluer_error(&e, Stage::Adapter))
+    }
+
     /// Opens an L2CAP channel to `psm` on a device that is paired and connected, so the connect
-    /// never pages a device that is away.
+    /// never pages a device that is away. The device's audio may connect first (`audio`).
     async fn open_l2cap(&self, address: Address, psm: u16) -> Result<Link, TransportError> {
-        let deadline = Instant::now()
-            .checked_add(OPEN_TIMEOUT)
-            .unwrap_or_else(Instant::now);
-        timeout_at(deadline, self.connected(address))
+        let device = timeout_at(open_deadline(), self.connected(address))
             .await
             .map_err(|_| TransportError::Timeout)??;
-        let target = L2capAddr::new(address, AddressType::BrEdr, psm);
-        let connecting = l2cap::connect(&self.runtime, &self.connecting, target);
-        let packets = timeout_at(deadline, connecting)
+        audio::settled(&device).await;
+        // Not from "any" adapter: with two, the kernel takes the first, which need not be the
+        // one the device is connected to.
+        let adapter = self.adapter_of(&device)?;
+        let from = timeout_at(open_deadline(), adapter.address())
+            .await
+            .map_err(|_| TransportError::Timeout)?
+            .map_err(|e| map_bluer_error(&e, Stage::Adapter))?;
+        let connecting = l2cap::connect(
+            &self.runtime,
+            &self.connecting,
+            L2capAddr::new(from, AddressType::BrEdr, 0),
+            L2capAddr::new(address, AddressType::BrEdr, psm),
+        );
+        let packets = timeout_at(open_deadline(), connecting)
             .await
             .map_err(|_| TransportError::Timeout)??;
         let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
@@ -365,40 +361,28 @@ impl BluezTransport {
 
     /// Opens a GATT link on the second address of a device that is paired and connected.
     async fn open_gatt(&self, target: bluez_gatt::GattTarget) -> Result<Link, TransportError> {
-        let deadline = Instant::now()
-            .checked_add(OPEN_TIMEOUT)
-            .unwrap_or_else(Instant::now);
-        timeout_at(deadline, self.connected(Address(target.classic.0)))
+        let device = timeout_at(open_deadline(), self.connected(Address(target.classic.0)))
             .await
             .map_err(|_| TransportError::Timeout)??;
-        let adapter = self.adapter().await?;
-        bluez_gatt::open(adapter, target, &self.runtime).await
+        bluez_gatt::open(self.adapter_of(&device)?, target, &self.runtime).await
     }
 
-    /// Checks the device and registers the client profile for `uuid`.
+    /// Checks the device and takes a share of the client profile for `uuid`.
     async fn prepare(
         &self,
         address: Address,
         uuid: Uuid,
-    ) -> Result<(Device, ProfileHandle), TransportError> {
+    ) -> Result<(Device, Registration), TransportError> {
         let device = self.connected(address).await?;
-        // BlueZ refuses a second registration of a UUID with NotPermitted ("UUID already
-        // registered", `profile.c` `register_profile`), which maps to ProfileBusy.
-        let handle = self
-            .session
-            .register_profile(Profile {
-                uuid,
-                name: Some("device-center".to_owned()),
-                role: Some(Role::Client),
-                require_authentication: Some(false),
-                require_authorization: Some(false),
-                auto_connect: Some(false),
-                ..Profile::default()
-            })
-            .await
-            .map_err(|e| map_bluer_error(&e, Stage::Register))?;
-        Ok((device, handle))
+        let profile = self.profiles.acquire(&self.session, uuid, address).await?;
+        Ok((device, profile))
     }
+}
+
+/// [`OPEN_TIMEOUT`] from now.
+fn open_deadline() -> Instant {
+    let now = Instant::now();
+    now.checked_add(OPEN_TIMEOUT).unwrap_or(now)
 }
 
 /// Follows `address` unless it already is. Returns whether it is paired. A device that cannot
@@ -422,20 +406,48 @@ pub(crate) fn emit(tx: &mpsc::Sender<TransportEvent>, event: TransportEvent) {
     let _ = tx.try_send(event);
 }
 
-/// Feeds `tx` until the caller drops the future: the adapter's own changes (clause 1 to 3 of the
-/// [`TransportEvent::Adapter`] contract, also while no adapter exists yet) and, for the adapter
-/// present, its devices.
+/// Feeds `tx` until the caller drops the future: the adapters' own changes (clause 1 to 3 of the
+/// [`TransportEvent::Adapter`] contract, also while no adapter exists yet) and, for each
+/// adapter present, its devices.
 async fn watch(session: Session, tx: &mpsc::Sender<TransportEvent>) {
     keep_watching(
         tx,
         || {
             let session = session.clone();
-            async move { session.default_adapter().await.ok() }
+            async move { adapters::preferred(&session).await.ok() }
         },
         ADAPTER_POLL,
-        |adapter| follow_adapter(adapter, tx),
+        |_| follow_all(&session, tx),
     )
     .await;
+}
+
+/// Follows every adapter until one comes or goes. `false` when none could be followed.
+async fn follow_all(session: &Session, tx: &mpsc::Sender<TransportEvent>) -> bool {
+    // Subscribed before listing, so an adapter that appears between the two is not missed.
+    let Ok(changes) = session.events().await else {
+        return false;
+    };
+    let mut changes = Box::pin(changes);
+    let Ok(names) = session.adapter_names().await else {
+        return false;
+    };
+    let mut following: FuturesUnordered<_> = names
+        .iter()
+        .filter_map(|name| session.adapter(name).ok())
+        .map(|adapter| follow_adapter(adapter, tx))
+        .collect();
+    loop {
+        tokio::select! {
+            _ = changes.next() => return true,
+            ended = following.next() => match ended {
+                Some(true) => return true,
+                // This one could not be followed; the others may be.
+                Some(false) => {}
+                None => return false,
+            },
+        }
+    }
 }
 
 /// Follows one adapter's power and devices until BlueZ stops reporting it. `false` when it could
@@ -485,25 +497,25 @@ async fn follow_adapter(adapter: Adapter, tx: &mpsc::Sender<TransportEvent>) -> 
 impl Transport for BluezTransport {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         Box::pin(async move {
-            let adapter = self.adapter().await?;
-            let addresses = adapter
-                .device_addresses()
-                .await
-                .map_err(|e| map_bluer_error(&e, Stage::Adapter))?;
-            let mut out = Vec::new();
-            for address in addresses {
-                let device = adapter
-                    .device(address)
-                    .map_err(|e| map_bluer_error(&e, Stage::Device))?;
-                match describe(&device, address).await {
-                    Ok(Some(found)) => out.push(found),
-                    // Unpaired, or removed between listing and querying.
-                    Ok(None) | Err(TransportError::NotPaired) => {}
-                    Err(e) => return Err(e),
+            let mut out = BTreeMap::new();
+            for adapter in adapters::powered(&self.session).await? {
+                let addresses = adapter
+                    .device_addresses()
+                    .await
+                    .map_err(|e| map_bluer_error(&e, Stage::Adapter))?;
+                for address in addresses {
+                    let device = adapter
+                        .device(address)
+                        .map_err(|e| map_bluer_error(&e, Stage::Device))?;
+                    match describe(&device, address).await {
+                        Ok(Some(found)) => adapters::add(&mut out, found),
+                        // Unpaired, or removed between listing and querying.
+                        Ok(None) | Err(TransportError::NotPaired) => {}
+                        Err(e) => return Err(e),
+                    }
                 }
             }
-            out.sort_by_key(|d| d.addr.0);
-            Ok(out)
+            Ok(out.into_values().collect())
         })
     }
 
@@ -532,9 +544,7 @@ impl Transport for BluezTransport {
                     return self.open_gatt(target).await;
                 }
             };
-            let deadline = Instant::now()
-                .checked_add(OPEN_TIMEOUT)
-                .unwrap_or_else(Instant::now);
+            let deadline = open_deadline();
             let uuid = Uuid::from_bytes(service.0);
             let (device, handle) = timeout_at(deadline, self.prepare(Address(addr.0), uuid))
                 .await
@@ -550,20 +560,27 @@ impl Transport for BluezTransport {
 
     fn forget(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         Box::pin(async move {
-            let adapter = self.adapter().await?;
+            let address = Address(addr.0);
+            let found = adapters::paired_as(&self.session, address).await?;
+            if found.is_empty() {
+                return Err(TransportError::NotPaired);
+            }
             // BlueZ `Adapter1.RemoveDevice` removes the pairing and disconnects the device
             // (bluer 0.17.4 src/adapter.rs `remove_device`); it answers `DoesNotExist` for an
             // unknown device, which `Stage::Device` maps to `NotPaired`.
-            adapter
-                .remove_device(Address(addr.0))
-                .await
-                .map_err(|e| map_bluer_error(&e, Stage::Device))
+            for device in found {
+                self.adapter_of(&device)?
+                    .remove_device(address)
+                    .await
+                    .map_err(|e| map_bluer_error(&e, Stage::Device))?;
+            }
+            Ok(())
         })
     }
 
     fn connect(&self, addr: BtAddr) -> BoxFuture<'_, Result<(), TransportError>> {
         Box::pin(async move {
-            let device = self.paired(addr).await?;
+            let device = self.paired(Address(addr.0)).await?;
             device
                 .connect()
                 .await
@@ -575,7 +592,7 @@ impl Transport for BluezTransport {
         Box::pin(async move {
             // Also cancels a `Connect` BlueZ has not answered yet (bluer 0.17.4 src/device.rs
             // `disconnect`).
-            let device = self.paired(addr).await?;
+            let device = self.paired(Address(addr.0)).await?;
             device
                 .disconnect()
                 .await
@@ -689,7 +706,10 @@ fn paired_from_facts(f: BluezFacts) -> PairedDevice {
     }
 }
 
+pub(crate) mod adapters;
+mod audio;
 mod l2cap;
 mod link;
+mod profiles;
 #[cfg(test)]
 mod tests;

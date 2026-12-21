@@ -480,6 +480,12 @@ fn reachable_contexts() -> Vec<Context> {
         .collect();
     let mut all = vec![Context::default()];
     let base = Context::from_support(&[]);
+    // The paired-host type comes from the T2 list ([`Context::learn_t2`]).
+    for id in 0..=u8::MAX {
+        let mut c = base.clone();
+        c.learn_t2(&[id]);
+        all.push(c);
+    }
     for l in &listed {
         let mut c = base.clone();
         c.battery_single = l.battery_single;
@@ -499,9 +505,6 @@ fn reachable_contexts() -> Vec<Context> {
         c.asm_type = l.asm_type;
         all.push(c.clone());
         adaptive_reported(&mut c);
-        all.push(c);
-        let mut c = base.clone();
-        c.connection_type = l.connection_type;
         all.push(c);
         let mut c = base.clone();
         c.touch = l.touch;

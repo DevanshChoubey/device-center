@@ -24,7 +24,10 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Fit, Session};
-use crate::sennheiser::{FAMILY_LABEL, SennheiserReadings, SennheiserSetting, can_change, feature};
+use crate::sennheiser::{
+    FAMILY_LABEL, SennheiserReadings, SennheiserSetting, can_change, feature,
+    noise_cancelling_covered,
+};
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -155,8 +158,7 @@ fn mark(h: &mut SennheiserReadings, setting: SennheiserSetting, now: Timestamp) 
     match setting {
         SennheiserSetting::NoiseCancelling(on) => start(&mut h.noise_cancelling, on, now),
         SennheiserSetting::Adaptive(on) => start(&mut h.adaptive, on, now),
-        // The reading has no waiting state; it keeps the value the device reported.
-        SennheiserSetting::AntiWind(_) => current(&h.anti_wind).is_some(),
+        SennheiserSetting::AntiWind(wind) => start(&mut h.anti_wind, wind, now),
         SennheiserSetting::Switch(switch, on) => start(h.switch_mut(switch), on, now),
         SennheiserSetting::TransparencyLevel(level) => start(&mut h.transparency_level, level, now),
         SennheiserSetting::AutoPowerOff(after) => start(&mut h.auto_power_off, after, now),
@@ -183,8 +185,9 @@ fn end(h: &mut SennheiserReadings, feature: Feature, reported: bool) {
         Feature::TransparencyLevel(_) => end_one(&mut h.transparency_level, reported),
         Feature::PowerOff => end_one(&mut h.auto_power_off, reported),
         Feature::Equalizer => end_one(&mut h.equalizer, reported),
-        // These have no waiting state.
-        Feature::AntiWind | Feature::PairedDevices => {}
+        Feature::AntiWind => end_one(&mut h.anti_wind, reported),
+        // It is only read.
+        Feature::PairedDevices => {}
     }
 }
 
@@ -265,9 +268,10 @@ impl Session {
     /// on, and it would not be heard.
     fn heard(&self, setting: SennheiserSetting) -> Result<(), ApiError> {
         let covered = setting == SennheiserSetting::NoiseCancelling(true)
-            && self.model.is_some_and(SennheiserModel::transparency_wins)
-            && self.state.borrow().sennheiser.as_ref().is_some_and(|h| {
-                current(&h.transparency).is_some_and(|transparency| *transparency.shown())
+            && self.model.is_some_and(|m| {
+                let state = self.state.borrow();
+                let h = state.sennheiser.as_ref();
+                h.is_some_and(|h| noise_cancelling_covered(m, h))
             });
         if covered {
             return Err(ApiError::Refused {
@@ -401,42 +405,6 @@ impl Session {
         if confirmed {
             self.confirmed();
         } else if read_back {
-            self.other_value(valid);
-        }
-    }
-
-    /// The anti-wind setting the device sent, or why it is none.
-    pub(super) fn anti_wind(
-        &mut self,
-        got: Result<AntiWind, ReadError>,
-        fit: Fit,
-        freshness: Freshness,
-    ) {
-        if !self.reads_feature(Feature::AntiWind) {
-            return;
-        }
-        let want = self.write.as_ref().and_then(|w| match w.setting {
-            SennheiserSetting::AntiWind(want) => Some(want),
-            SennheiserSetting::NoiseCancelling(_)
-            | SennheiserSetting::Adaptive(_)
-            | SennheiserSetting::Switch(..)
-            | SennheiserSetting::TransparencyLevel(_)
-            | SennheiserSetting::AutoPowerOff(_)
-            | SennheiserSetting::EqualizerBand { .. } => None,
-        });
-        let (value, valid) = (got.as_ref().ok().copied(), got.is_ok());
-        self.readings(|h| {
-            h.anti_wind = match got {
-                Ok(value) => Reading::Value { value, freshness },
-                Err(why) => Reading::Error(why),
-            };
-        });
-        if want.is_none() || !self.is_read_back(fit) {
-            return;
-        }
-        if value == want {
-            self.confirmed();
-        } else {
             self.other_value(valid);
         }
     }
@@ -583,7 +551,8 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         | Setting::Gfps(_)
         | Setting::Oppo(_)
         | Setting::Cambridge(_)
-        | Setting::Xiaomi(_) => "settings of another brand",
+        | Setting::Xiaomi(_)
+        | Setting::Vivo(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })
 }

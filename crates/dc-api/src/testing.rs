@@ -56,6 +56,7 @@ use dc_protocol::oppo::models::{FAMILY_LABEL, SPEAKERS, all_models};
 use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::SOUNDCORE_MODELS;
+use dc_protocol::vivo::models::{VIVO_MODELS, VIVO_UUID};
 use dc_protocol::xiaomi::frame::decode_frame;
 use dc_protocol::xiaomi::messages::{OP_CHALLENGE, PHONE_REQUEST};
 use dc_protocol::xiaomi::models::{XIAOMI_MODELS, XIAOMI_UUID};
@@ -415,6 +416,7 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(cambridge)
         .or_else(|| xiaomi_uuids(model))
         .or_else(|| sennheiser_uuids(model))
+        .or_else(|| vivo_uuids(model))
         .or_else(|| (model == crate::edifier::FAMILY_LABEL).then(|| vec![EDIFIER_UUID]))
 }
 
@@ -423,6 +425,15 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
 fn sennheiser_uuids(model: &str) -> Option<Vec<Uuid128>> {
     let known = SENNHEISER_MODELS.iter().any(|m| m.name == model);
     (model == crate::sennheiser::FAMILY_LABEL || known).then(|| vec![SENNHEISER_UUID])
+}
+
+/// vivo and iQOO earbuds are recognised by their service and name, so a fixture's `name` header must
+/// be the model name.
+fn vivo_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    VIVO_MODELS
+        .iter()
+        .any(|m| m.name == model)
+        .then(|| vec![VIVO_UUID])
 }
 
 /// Xiaomi and Redmi earbuds are recognised by their service alone; the model is read from the ids
@@ -793,11 +804,14 @@ pub use dc_transport::{BtAddr, PairedDevice};
 
 #[cfg(feature = "fake-radio")]
 mod radio;
+mod soundcore;
+
 #[cfg(feature = "fake-radio")]
 pub use radio::{
     AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
     ScanEvent, radio,
 };
+pub use soundcore::soundcore_state;
 
 /// What a [`relay`] does to the pairing's events and to the paired-device list.
 #[cfg(feature = "fake-radio")]

@@ -1,0 +1,5 @@
+# provenance: derived-doc
+# source: https://github.com/TIANLI0/EncoDeck at 50f492e, VivoCatalog.g.cs (the model name), read 2026-12-21; nothing is sent to this model and it says nothing
+# model: iQOO TWS 2
+# address: 02:00:00:00:00:01
+# name: iQOO TWS 2

@@ -1187,6 +1187,7 @@ impl Session {
                         freshness: Freshness::Snapshot { read_at: now },
                     };
                 });
+                self.offer_modes();
                 self.replies.bump(Want::Firmware);
             }
             Message::SupportFunctions(ids) => {
@@ -1194,8 +1195,8 @@ impl Session {
                 self.replies.bump(Want::Support);
             }
             Message::SupportFunctions2(ids) => {
-                // Only its arrival counts: no reading depends on the T2 list (upstream tests
-                // PAIRING_DEVICE_MANAGEMENT_CLASSIC_BT against the T1 list, :1461).
+                // It decides which paired-host list is asked (`v2::Context::learn_t2`).
+                self.protocol.learn_t2(&ids);
                 debug!(count = ids.len(), "command-2 support list");
                 self.replies.bump(Want::Support2);
             }

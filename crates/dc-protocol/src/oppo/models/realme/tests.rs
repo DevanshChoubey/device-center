@@ -244,10 +244,8 @@ fn clip_row() {
 fn t01_row() {
     let m = model(T01);
     assert_eq!(m.noise, []);
-    assert_eq!(m.eq_presets, &[(OppoEqPreset::Unknown(1), 1)]);
-    for id in 0..=2 {
-        assert_eq!(m.preset_of(id), OppoEqPreset::Unknown(id));
-    }
+    let unnamed = [0, 1, 2].map(|id| (OppoEqPreset::Unknown(id), id));
+    assert_eq!(m.eq_presets, unnamed);
     assert_eq!(ids(m), vec![0x06]);
 }
 
@@ -351,7 +349,7 @@ fn the_new_rows_use_the_presets_of_the_budslink_realme_rows() {
 }
 
 // No new realme row has an equalizer whose presets are not ported: each lists realme Link's four,
-// one preset with no name (T01), or no equalizer data at all (PN-OPPO-106, PN-OPPO-115, PN-OPPO-116).
+// three presets with no name (T01), or no equalizer data at all (PN-OPPO-106, PN-OPPO-115, PN-OPPO-116).
 #[test]
 fn no_realme_row_is_unported() {
     for m in &REALME_MODELS {

@@ -305,7 +305,7 @@ async fn rows_have_hints_and_paired_flag() {
 
 // The "advertises v2 upstream" comments in dc-protocol's sony/models.rs (upstream not re-read);
 // ruling 16.
-const SONY_V2: [&str; 11] = [
+const SONY_V2: [&str; 12] = [
     // observed: mos9527 tests/WF-LC900-2.0.3, 6d6296ad
     "LinkBuds Clip",
     "LinkBuds Fit",
@@ -315,6 +315,8 @@ const SONY_V2: [&str; 11] = [
     "WF-1000XM5",
     "WF-1000XM6",
     "WF-C700N",
+    // observed: BudsLink issue 158 and duckysilicon/BudsLink 61fb995
+    "WH-1000XM4C",
     "WH-1000XM5",
     "WH-1000XM6",
     "WH-CH720N",

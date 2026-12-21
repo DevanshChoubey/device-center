@@ -1331,7 +1331,7 @@ fn mask_times(text: &str) -> String {
 //   ... sensitivity High    line 55, payload fb 05 00 01 00 02: _parseSpeakToChatConfig
 //                           payload[3]=01 (Speak2ChatSensitivity.HIGH)
 //   ... duration Long       same frame: payload[5]=02 (Speak2ChatTimeout.LONG)
-//   DSEE Off                line 39, payload e7 01 00 00: _parseAudioUpsampling payload[3]=00
+//   DSEE Off                line 39, payload e7 02 00 00: _parseAudioUpsampling payload[3]=00
 //   Pause when taken off On line 43, payload f7 03 00 01: _parsePauseWhenTakenOff payload[3]=01
 //   Auto power off          line 47, payload f7 04 01 10 00: _parseAutomaticPowerOff
 //                           state=payload[3]=0x10 (AutoPowerOffState.ENABLE), time=payload[4]=0;
@@ -2282,6 +2282,9 @@ fn redmi_status_and_a_preset_read_back() {
     assert!(text.contains("Firmware"), "{text}");
     assert!(!text.contains("Listening mode"), "{text}");
 
+    // `dcx` sends the change before the fixture's battery report at 300 ms, so these replays leave the report
+    // and our answer to it out.
+    let (before_report, _) = SIX_PLAY.split_once("300 in ").expect("the report");
     let set = ["set", "Redmi Buds 6 Play", "xiaomi", "eq", "bass"];
     let change = "301 out fe dc ba c4 f2 00 05 04 03 00 07 05 ef\n\
                   310 in fe dc ba 04 f2 00 02 00 04 ef\n\
@@ -2295,7 +2298,7 @@ fn redmi_status_and_a_preset_read_back() {
         // The acknowledgement alone: the earbuds acknowledge what they ignore too.
         ("", 3, "Not confirmed: still on Standard"),
     ] {
-        let fixture = env.fixture("set.txt", &format!("{SIX_PLAY}{change}{reply}"));
+        let fixture = env.fixture("set.txt", &format!("{before_report}{change}{reply}"));
         let mut args = vec!["--replay", path(&fixture)];
         args.extend(set);
         let out = env.run(&args);
@@ -2353,6 +2356,83 @@ fn momentum_4_status_and_noise_cancelling_read_back() {
         assert_eq!(out.status.code(), Some(code), "{text}");
         assert!(text.contains(says), "{text}");
     }
+}
+
+// ---- vivo ------------------------------------------------------------------------------------
+
+/// A real vivo TWS 4's reports (see the fixture header).
+const VIVO_TWS_4: &str = include_str!("../../dc-api/tests/fixtures/vivo_tws_4_init_derived.txt");
+
+// provenance: derived-doc: the values are those of the fixture; the change is ex1side/vivo-tws
+// docs/superpowers/specs/2026-12-07-vivo-tws-design.md L69-L71 at 1394938, read 2026-12-21.
+#[test]
+fn vivo_tws_4_status_and_noise_control_read_back() {
+    let env = Env::new();
+    let fixture = env.fixture("tws4.txt", VIVO_TWS_4);
+    let out = env.run(&["--replay", path(&fixture), "status", "vivo TWS 4"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "100%"),
+        ("Battery, right", "95%"),
+        ("Noise control", "Off"),
+        ("Noise cancelling level", "Mild"),
+        ("Transparency", "Standard"),
+        ("Equalizer", "Bass"),
+        ("Game mode", "On"),
+        ("Wear detection", "On"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(text.contains("left out, right in the ear"), "{text}");
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let set = [
+        "set",
+        "vivo TWS 4",
+        "vivo",
+        "noise-control",
+        "noise-cancelling",
+    ];
+    let change = "301 out ff 03 00 03 00 1b 01 30 00 01 01\n\
+                  310 in ff 03 00 04 00 1b 81 30 00 00 01 01\n\
+                  310 out ff 03 00 00 00 1b 02 30\n";
+    for (reply, code, says) in [
+        (
+            "320 in ff 03 00 04 00 1b 82 30 00 00 01 01\n",
+            0,
+            "Confirmed",
+        ),
+        // The acknowledgement alone confirms nothing.
+        ("", 3, "Not confirmed: still on Off"),
+    ] {
+        let fixture = env.fixture("set.txt", &format!("{VIVO_TWS_4}{change}{reply}"));
+        let mut args = vec!["--replay", path(&fixture)];
+        args.extend(set);
+        let out = env.run(&args);
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        assert!(text.contains(says), "{text}");
+    }
+}
+
+// A model no project tried: named, with the reason, and nothing is sent.
+#[test]
+fn an_untried_iqoo_model_is_named_and_not_read() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "iqoo.txt",
+        "# provenance: derived-doc\n# model: iQOO TWS 2\n# address: 02:00:00:00:00:01\n\
+         # name: iQOO TWS 2\n",
+    );
+    let out = env.run(&["--replay", path(&fixture), "status", "iQOO TWS 2"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(
+        galaxy_line(&text, "Settings").contains("no public project has tried this model"),
+        "{text}"
+    );
 }
 
 const AIRPODS_PRO_2: &str =

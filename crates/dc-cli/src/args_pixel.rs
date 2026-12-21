@@ -5,7 +5,10 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelSetting};
+use dc_api::pixel::{
+    EqBands, GestureLoop, HoldAction, NoiseMode, PixelEqPreset, PixelSetting, PixelSide,
+    PixelSwitch,
+};
 
 use crate::Failure;
 use crate::args::OnOff;
@@ -40,6 +43,86 @@ pub(crate) enum PixelChange {
         )]
         bands: EqBands,
     },
+    /// Pause when a bud is taken out of the ear, on or off.
+    InEarDetection {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Touch controls on or off.
+    TouchControls {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Stay connected to two devices at a time, on or off.
+    Multipoint {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Play the same sound in both buds, on or off.
+    Mono {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Pause and let sound in when you speak, on or off.
+    ConversationDetection {
+        /// On or off.
+        state: OnOff,
+    },
+    /// The case's sounds (charging, battery), on or off.
+    CaseAlerts {
+        /// On or off.
+        state: OnOff,
+    },
+    /// The sound when a bud is put back in the case, on or off.
+    CaseReturnSound {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Nod or shake your head to answer, on or off.
+    HeadGestures {
+        /// On or off.
+        state: OnOff,
+    },
+    /// What pressing and holding one bud does.
+    PressAndHold {
+        /// The bud.
+        side: SideArg,
+        /// What it does.
+        action: HoldArg,
+    },
+    /// The noise modes press and hold cycles through: two or more, separated by commas.
+    PressAndHoldModes {
+        /// The modes, for example transparency,noise-cancelling.
+        #[arg(value_delimiter = ',', required = true)]
+        modes: Vec<NoiseArg>,
+    },
+    /// The balance: -100 is only the left bud, 0 the middle, 100 only the right bud.
+    Balance {
+        /// -100 to 100.
+        #[arg(
+            allow_negative_numbers = true,
+            value_parser = clap::value_parser!(i8).range(-100..=100)
+        )]
+        value: i8,
+    },
+}
+
+/// A bud on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum SideArg {
+    /// The left bud.
+    Left,
+    /// The right bud.
+    Right,
+}
+
+/// A press-and-hold action on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum HoldArg {
+    /// Go to the next noise mode.
+    NoiseControl,
+    /// The voice assistant.
+    VoiceAssistant,
 }
 
 /// The bands of `5,3,0,0,-2`: exactly five whole gains, each -6 to 6.
@@ -127,6 +210,45 @@ impl PixelChange {
             Self::VolumeEq { state } => PixelSetting::VolumeEq(state.is_on()),
             Self::EqPreset { preset } => PixelSetting::EqPreset(preset.preset()),
             Self::EqBands { bands } => PixelSetting::EqBands(*bands),
+            Self::InEarDetection { state } => {
+                PixelSetting::Switch(PixelSwitch::InEarDetection, state.is_on())
+            }
+            Self::TouchControls { state } => {
+                PixelSetting::Switch(PixelSwitch::TouchControls, state.is_on())
+            }
+            Self::Multipoint { state } => {
+                PixelSetting::Switch(PixelSwitch::Multipoint, state.is_on())
+            }
+            Self::Mono { state } => PixelSetting::Switch(PixelSwitch::Mono, state.is_on()),
+            Self::ConversationDetection { state } => {
+                PixelSetting::Switch(PixelSwitch::ConversationDetection, state.is_on())
+            }
+            Self::CaseAlerts { state } => {
+                PixelSetting::Switch(PixelSwitch::CaseAlerts, state.is_on())
+            }
+            Self::CaseReturnSound { state } => {
+                PixelSetting::Switch(PixelSwitch::CaseReturnSound, state.is_on())
+            }
+            Self::HeadGestures { state } => {
+                PixelSetting::Switch(PixelSwitch::HeadGestures, state.is_on())
+            }
+            Self::PressAndHold { side, action } => PixelSetting::HoldAction(
+                match side {
+                    SideArg::Left => PixelSide::Left,
+                    SideArg::Right => PixelSide::Right,
+                },
+                match action {
+                    HoldArg::NoiseControl => HoldAction::NoiseControl,
+                    HoldArg::VoiceAssistant => HoldAction::VoiceAssistant,
+                },
+            ),
+            Self::PressAndHoldModes { modes } => PixelSetting::HoldModes(GestureLoop {
+                active: modes.contains(&NoiseArg::NoiseCancelling),
+                off: modes.contains(&NoiseArg::Off),
+                aware: modes.contains(&NoiseArg::Transparency),
+                adaptive: modes.contains(&NoiseArg::Adaptive),
+            }),
+            Self::Balance { value } => PixelSetting::Balance(*value),
         };
         Ok(Setting::Pixel(pixel))
     }
@@ -218,5 +340,51 @@ mod tests {
             Ok(Setting::Pixel(PixelSetting::VolumeEq(true)))
         ));
         assert!(pixel(&["volume-eq", "maybe"]).is_err());
+    }
+
+    #[test]
+    fn switches_and_press_and_hold_map() {
+        for (word, switch) in [
+            ("in-ear-detection", PixelSwitch::InEarDetection),
+            ("touch-controls", PixelSwitch::TouchControls),
+            ("multipoint", PixelSwitch::Multipoint),
+            ("mono", PixelSwitch::Mono),
+            ("conversation-detection", PixelSwitch::ConversationDetection),
+            ("case-alerts", PixelSwitch::CaseAlerts),
+            ("case-return-sound", PixelSwitch::CaseReturnSound),
+            ("head-gestures", PixelSwitch::HeadGestures),
+        ] {
+            let change = pixel(&[word, "off"]).unwrap();
+            assert!(matches!(
+                change.setting(),
+                Ok(Setting::Pixel(PixelSetting::Switch(s, false))) if s == switch
+            ));
+        }
+        // the loud-sound notice can be read, not changed
+        assert!(pixel(&["volume-notifications", "off"]).is_err());
+
+        let hold = pixel(&["press-and-hold", "right", "voice-assistant"]).unwrap();
+        assert!(matches!(
+            hold.setting(),
+            Ok(Setting::Pixel(PixelSetting::HoldAction(
+                PixelSide::Right,
+                HoldAction::VoiceAssistant
+            )))
+        ));
+        let modes = pixel(&["press-and-hold-modes", "transparency,noise-cancelling"]).unwrap();
+        let Ok(Setting::Pixel(PixelSetting::HoldModes(modes))) = modes.setting() else {
+            panic!("refused");
+        };
+        assert!(modes.active && modes.aware && !modes.off && !modes.adaptive);
+    }
+
+    #[test]
+    fn balance_is_minus_100_to_100() {
+        let left = pixel(&["balance", "-100"]).unwrap();
+        assert!(matches!(
+            left.setting(),
+            Ok(Setting::Pixel(PixelSetting::Balance(-100)))
+        ));
+        assert!(pixel(&["balance", "101"]).is_err());
     }
 }

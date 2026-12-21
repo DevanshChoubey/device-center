@@ -14,7 +14,7 @@
 //! This module is the only place a front end imports OPPO types from (`dc_api::oppo`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::guard::write_off;
+use dc_protocol::oppo::guard::{set_eq_preset, write_off};
 use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
@@ -436,7 +436,7 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
             None => return false,
         },
         OppoSetting::EqPreset(preset) => match model.preset_id(preset) {
-            Some(id) => Request::SetEqPreset(id),
+            Some(id) => set_eq_preset(model, id),
             None => return false,
         },
         OppoSetting::BassLevel(level) if model.bass_level => Request::SetBassLevel(level),

@@ -11,6 +11,7 @@ use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
 use crate::model::{Family, ModelEntry};
 use crate::nothing::models::{NothingModel, hint_by_name};
 use crate::sony::models::SONY_MODELS;
+use crate::vivo::models::{VivoModel, model_by_name};
 
 /// The model a name points at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub enum NameMatch {
     Galaxy(&'static GalaxyModel),
     /// A Nothing or CMF model, by the end of its name, when the name also says "Nothing" or "CMF".
     Nothing(&'static NothingModel),
+    /// A vivo or iQOO model, by its exact name.
+    Vivo(&'static VivoModel),
 }
 
 /// Sony models that upstream advertises on the protocol v2 UUID (the "advertises v2 upstream" mark
@@ -29,7 +32,8 @@ pub enum NameMatch {
 // Taken from the "advertises v2 upstream" comments in `sony/models.rs` (themselves derived-upstream
 // from deviceConfigs/<model>.js at c7d169b). The upstream files were not re-read for this list.
 // LinkBuds Clip: observed, its protocol info reply is a v2 one (mos9527 tests/WF-LC900-2.0.3).
-const SONY_V2_NAMES: [&str; 11] = [
+// WH-1000XM4C: observed, a real one offers the v2 service (duckysilicon/BudsLink 61fb995).
+const SONY_V2_NAMES: [&str; 12] = [
     "LinkBuds Clip",
     "LinkBuds Fit",
     "LinkBuds S",
@@ -38,6 +42,7 @@ const SONY_V2_NAMES: [&str; 11] = [
     "WF-1000XM5",
     "WF-1000XM6",
     "WF-C700N",
+    "WH-1000XM4C",
     "WH-1000XM5",
     "WH-1000XM6",
     "WH-CH720N",
@@ -55,7 +60,7 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 
 /// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
 /// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order,
-/// then the Nothing and CMF table.
+/// then the Nothing and CMF table, then the vivo and iQOO table.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
     // A Galaxy name whose model has no table row is no hint at all (never a panic, and never a
@@ -73,6 +78,7 @@ pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
         .find(|m| m.name_rule.matches(name))
         .map(NameMatch::Sony)
         .or_else(|| hint_by_name(name).map(NameMatch::Nothing))
+        .or_else(|| model_by_name(name).map(NameMatch::Vivo))
 }
 
 #[cfg(test)]
@@ -83,7 +89,7 @@ mod tests {
     fn galaxy_id(name: &str) -> Option<GalaxyModelId> {
         match likely_model_by_name(name) {
             Some(NameMatch::Galaxy(m)) => Some(m.id),
-            Some(NameMatch::Sony(_) | NameMatch::Nothing(_)) | None => None,
+            Some(NameMatch::Sony(_) | NameMatch::Nothing(_) | NameMatch::Vivo(_)) | None => None,
         }
     }
 
@@ -142,6 +148,7 @@ mod tests {
         };
         assert_eq!(family("WH-1000XM5"), Some(Family::SonyV2));
         assert_eq!(family("WH-1000XM4"), Some(Family::SonyV1));
+        assert_eq!(family("WH-1000XM4C"), Some(Family::SonyV2));
         assert_eq!(family("WF-1000XM5"), Some(Family::SonyV2));
         assert_eq!(family("WH-CH710N"), None);
         for name in SONY_V2_NAMES {
@@ -155,7 +162,7 @@ mod tests {
     fn nothing_and_cmf_names_hint_nothing() {
         let name = |n: &str| match likely_model_by_name(n) {
             Some(NameMatch::Nothing(m)) => Some(m.name),
-            Some(NameMatch::Galaxy(_) | NameMatch::Sony(_)) | None => None,
+            Some(NameMatch::Galaxy(_) | NameMatch::Sony(_) | NameMatch::Vivo(_)) | None => None,
         };
         assert_eq!(name("Nothing Ear (a)"), Some("Nothing Ear (a)"));
         assert_eq!(name("CMF Buds 2"), Some("CMF Buds 2"));

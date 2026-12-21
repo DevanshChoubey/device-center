@@ -88,9 +88,10 @@ pub enum SettingsSupport {
     /// The settings can be read and written (Sony protocol v1), or the device has none to draw
     /// (a model that is not recognised).
     Full,
-    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, but that
-    /// the app has no screens for yet (every Galaxy Buds model, and Sony protocol v2: the approved
-    /// mock has no v2 screens or mode list). A front end draws the readings and no control.
+    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, and that the
+    /// app's generic (Sony protocol v1) pages must not draw. Some of them have pages of their own in
+    /// the app: every Galaxy Buds model, some OPPO-family models, and the touch controls of Sony
+    /// protocol v2. For the rest a front end draws the readings and no control.
     CliOnly,
     /// A model whose session reads its battery and firmware and has no setting to change yet, in the
     /// app or the CLI (four of the Bose models, a Fast Pair device that has not reported noise
@@ -143,7 +144,8 @@ pub struct DeviceSnapshot {
     /// The listening modes the model has, in the model's order. Empty when the model is not
     /// recognised or its listening control is not ported. On Sony protocol v2 the device's own
     /// function list decides, so it is empty until that list was read, and stays empty for a type
-    /// this app reads and does not write (`crate::sony::refuses_listening`). The mode last read is
+    /// this app reads and does not write, or a firmware that does not carry a change out
+    /// (`crate::sony::refuses_listening`). The mode last read is
     /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
     #[serde(deserialize_with = "listening_modes")]
     pub listening_modes: &'static [ListeningMode],
@@ -236,6 +238,10 @@ pub struct DeviceSnapshot {
     /// batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub edifier: Option<crate::edifier::EdifierReadings>,
+    /// The readings only vivo and iQOO earbuds have; `None` on every other device. On such a device
+    /// the batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub vivo: Option<crate::vivo::VivoReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -323,6 +329,9 @@ impl DeviceSnapshot {
         if let Some(e) = self.edifier.as_mut() {
             e.make_stale(since, end_writes);
         }
+        if let Some(v) = self.vivo.as_mut() {
+            v.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -385,6 +394,7 @@ impl DeviceSnapshot {
             sennheiser: None,
             airpods: None,
             edifier: None,
+            vivo: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -480,6 +490,8 @@ pub enum Setting {
     Airpods(crate::airpods::AirpodsSetting),
     /// An Edifier setting; only an Edifier session accepts it.
     Edifier(crate::edifier::EdifierSetting),
+    /// A vivo or iQOO setting; only a vivo session accepts it.
+    Vivo(crate::vivo::VivoSetting),
 }
 
 /// How a write ended.
