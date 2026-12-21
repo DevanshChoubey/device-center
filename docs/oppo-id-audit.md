@@ -770,8 +770,8 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
   from the reply (`OppoModel::parts_from_reply`, PN-OPPO-241), as on the Bullets rows. A name two rows share finds neither (`model_by_label` returns
   nothing); the snapshot keeps the row's product id (`OppoReadings::product_id`), and the model is found by it.
 - **Left out: the Cobble Speaker (`49074B`).** It is a speaker, and no source shows what its battery reports: its
-  entry has no `oneButton`, which elsewhere means two buds and a case, and that would be false for a speaker. The
-  session also names every model of this family as earbuds.
+  entry has no `oneButton`, which elsewhere means two buds and a case, and that would be false for a speaker. Since
+  2026-12-21 it is recognised by name ("The realme speakers" below).
 - **Buds Air 8 `066812` keeps BudsLink's row.** The private notes' entry for it also lists voice boost (`voiceBoost`,
   `09`) and `bassBands` 3 (dynamic sound, `1D`), which BudsLink's row does not have (PN-OPPO-424). The row shipped as
   BudsLink's, so the two switches are not read on it: the sources conflict, and the shipped row stays as it was; a model may have switches its row
@@ -981,8 +981,24 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   Pro, Air Pro): the rows follow the notes; whether these earbuds answer this family's product id request at all is
   not shown by any source here.
 - **Left out: the speakers** (Cobble `49074B`, Brick `A5FD66`, Pocket `C70A75`, PN-OPPO-153). No source gives a
-  speaker's battery shape, and the session names every model of this family as earbuds. Taking parts from the reply would make their battery honest, but not their class: they stay
-  out.
+  speaker's battery shape, so none has a row; they are recognised by name only (next section).
+
+### The realme speakers
+
+Cobble `49074B`, Brick `A5FD66`, Pocket `C70A75` (PN-OPPO-153): `crates/dc-protocol/src/oppo/models/speakers.rs`.
+
+- **Looked for on 2026-12-21, not found:** what their battery reply holds. The three ids are in none of BudsLink
+  (`a7fce99`), PairFree (`0ebba78`), realme-buds-control (`e095201`), hakimifr/realme-buds (`b8122f9`) or
+  Sony-Sound-Studio (`c089ec8`), and a web search for the ids and the names found reviews only. hakimifr/realme-buds
+  names a Pocket Speaker, with the made-up id `06SPKR`, only to test that its importer skips speakers
+  (`tests/test_import.py:60`, lines 32-33 of its import script).
+- **Recognised, not supported:** the product id gives the name. The snapshot has the brand and name, the class
+  "other" (never earbuds), no battery part and `SettingsSupport::NotSupported`, as the Soundcore models that are sent
+  nothing; every reading and every refused change says why.
+- **What is sent:** only the handshake, the event subscription, the product id and the version, as to every device of
+  this family before its id is known (an id outside the table got the same before). Unlike a Soundcore model, a
+  speaker cannot be sent nothing: its service names the family, and only the product id reply names the model.
+- **To support one:** a capture of its `0106` reply (parts, levels, charging) from a real speaker.
 
 ### DIZO
 

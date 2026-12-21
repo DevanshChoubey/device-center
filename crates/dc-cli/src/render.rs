@@ -362,6 +362,11 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_soundcore::lines(soundcore);
     }
     if let Some(oppo) = &s.oppo {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // A realme speaker: named, and nothing of it is read.
+            let why = reading(&oppo.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
         return crate::render_oppo::lines(oppo);
     }
     if let Some(cambridge) = &s.cambridge {
@@ -434,6 +439,12 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
             // OPPO-family earbuds name their model themselves: until they do, it is not known.
             LinkState::Connected { .. } => match s.oppo.as_ref().map(|o| &o.noise_control) {
                 Some(Reading::Error(why)) => why.to_string(),
+                // Recognised, and nothing of it is read (a realme speaker).
+                Some(Reading::Unsupported { reason })
+                    if s.settings == dc_api::SettingsSupport::NotSupported =>
+                {
+                    reason.clone()
+                }
                 None if s.model.is_some() => not_read(),
                 Some(Reading::Value { .. } | Reading::Unsupported { .. }) | None => {
                     ReadError::ModelNotRecognised.to_string()
@@ -587,10 +598,11 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             let what = match s.class {
-                Some(dc_core::DeviceClass::Headphones) => "headphones",
-                Some(_) | None => "earbuds",
+                Some(dc_core::DeviceClass::Headphones) => "headphones'",
+                Some(dc_core::DeviceClass::Other) => "device's",
+                Some(_) | None => "earbuds'",
             };
-            format!("Another app is using the {what}' control channel; close it and try again")
+            format!("Another app is using the {what} control channel; close it and try again")
         }
         (None, Some(_)) => format!(
             "Another app is using the control channel of {}. Close it and try again.",

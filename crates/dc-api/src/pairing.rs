@@ -1023,6 +1023,14 @@ fn recognise_oppo(listed: &DeviceSnapshot) -> Option<Recognition> {
             support: Support::CliOnly,
         });
     }
+    // A speaker is named and not supported: as for Bose, it pairs as a plain audio device.
+    if let Some(speaker) = crate::oppo::speaker_of(listed) {
+        return Some(Recognition::Model {
+            name: speaker.name,
+            brand: speaker.brand,
+            support: Support::NotPorted,
+        });
+    }
     // With no model, the model reading says why the session could not name it: the product id is
     // not in the table (`Unsupported`), never answered (`NoReply`) or answered with something
     // invalid. `NotReadYet`, `NotConnected` and the like leave the check open.
@@ -1236,6 +1244,23 @@ mod oppo_tests {
                 name: "Buds Air 7",
                 brand: Brand::Realme,
                 support: Support::CliOnly,
+            })
+        );
+    }
+
+    // our rule A1: a speaker is named, and pairing promises no settings for it (derived-private:
+    // PN-OPPO-153, the name).
+    #[test]
+    fn a_speaker_is_a_model_with_nothing_ported() {
+        let mut s = family();
+        s.brand = Some(Brand::Realme);
+        s.model = Some("Cobble Speaker");
+        assert_eq!(
+            recognise_listed(OPPO, Some(&s)),
+            Some(Recognition::Model {
+                name: "Cobble Speaker",
+                brand: Brand::Realme,
+                support: Support::NotPorted,
             })
         );
     }

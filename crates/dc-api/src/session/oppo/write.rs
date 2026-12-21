@@ -31,7 +31,9 @@ use dc_protocol::oppo::bitmap::{Capabilities, DUAL_HOSTS};
 use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
 use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel};
+use dc_protocol::oppo::models::{
+    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel, SPEAKER_NOT_SUPPORTED,
+};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -626,12 +628,7 @@ impl Session {
     /// The request of find my earbuds, checked as [`Self::begin`] checks a write; nothing is marked.
     fn find_request(&self, setting: OppoSetting) -> Result<Request, ApiError> {
         let Some(model) = self.model else {
-            return Err(match self.identity {
-                Identity::NotInTable => ApiError::NotSupported {
-                    reason: NOT_IN_TABLE,
-                },
-                Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
-            });
+            return Err(self.no_model());
         };
         let state = self.state.borrow();
         let Some(o) = state.oppo.as_ref() else {
@@ -640,6 +637,19 @@ impl Session {
             });
         };
         request_for(setting, model, o, self.caps.as_ref(), None)
+    }
+
+    /// Why nothing is changed while no model of the table is known.
+    fn no_model(&self) -> ApiError {
+        match self.identity {
+            Identity::NotInTable => ApiError::NotSupported {
+                reason: match crate::oppo::speaker_of(&self.state.borrow()) {
+                    Some(_) => SPEAKER_NOT_SUPPORTED,
+                    None => NOT_IN_TABLE,
+                },
+            },
+            Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
+        }
     }
 
     /// The OPPO setting inside `setting`; another brand's is refused.
@@ -684,12 +694,7 @@ impl Session {
     /// Checks the setting and, if it can be written, marks it pending, in one step.
     fn begin(&self, setting: OppoSetting) -> Result<(&'static OppoModel, Request), ApiError> {
         let Some(model) = self.model else {
-            return Err(match self.identity {
-                Identity::NotInTable => ApiError::NotSupported {
-                    reason: NOT_IN_TABLE,
-                },
-                Identity::Known | Identity::Unknown => ApiError::StateUnknown { feature: "model" },
-            });
+            return Err(self.no_model());
         };
         let now = self.clock.now();
         let mut result = Err(ApiError::StateUnknown {
