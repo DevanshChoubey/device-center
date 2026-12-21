@@ -122,6 +122,25 @@ pub enum ReplayError {
     },
 }
 
+/// A Nothing or CMF device that was never read, of the model with the id it reports (`0xB171`):
+/// the features and choices of that model, and no value. `None` for an id no model has. For tests
+/// of a front end over every model.
+#[must_use]
+pub fn nothing_snapshot(name: &str, model_id: u16) -> Option<crate::DeviceSnapshot> {
+    let model = dc_protocol::nothing::models::model_by_id(model_id)?;
+    let mut s = crate::DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([7; 16]),
+        Some(name.to_owned()),
+        None,
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Nothing);
+    s.settings = crate::SettingsSupport::CliOnly;
+    crate::nothing::apply(&mut s, Some(model), &dc_core::ReadError::NotConnected);
+    crate::nothing::set_identity(&mut s, model);
+    Some(s)
+}
+
 /// A transport replaying one fixture as one paired device.
 ///
 /// # Errors

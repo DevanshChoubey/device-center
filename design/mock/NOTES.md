@@ -690,3 +690,26 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
   a touch on an earbud can change it. No option is selected." A change that was not confirmed says "… did not confirm Transparency.
   No option is selected.", as there is no mode to be "still on". The line belongs to the link it was made on. The footnote claims
   only mono: "Mono shows what the earbuds last confirmed."
+
+## Nothing and CMF settings (approved 2026-12-21 by the coordinator, under the owner's delegation, gap G133)
+
+A page of the kit, in `brands/nothing.js`; scenes `nothing`…`nothing-clip`. What each model has, what can be changed and the reasons
+are dc-api's (`crates/dc-api/src/nothing.rs`); a feature a model lacks, or that is not supported on it yet, has no row.
+- **Noise control:** Off, Transparency, Noise Cancelling, Adaptive, as on the OnePlus Buds 4, and under it the level (Low, Mid, High)
+  while noise cancelling is on. Noise Cancelling from another mode asks for the highest level the model has. Then Personalised noise
+  cancelling.
+- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. **Custom EQ:** three sliders from -6 to +6 dB, or one
+  value where it is only read.
+- **Controls:** In-ear detection, Low latency, Multipoint. On a model that restarts when multipoint changes, dc-api refuses the change
+  and `dcx` says why; the page shows the value and the same reason, and no switch. Elsewhere the line under the switch is the approved
+  one of "Connect to two devices".
+- **Gestures:** each press with the actions the model takes, as chips; values only where changing them is not checked. Action words are
+  those of the taps page. **Paired devices:** the list, read only.
+- A model that is only recognised (CMF Clip Pro) has no row and the reason as a footnote.
+
+New copy: "Voice and More bass are turned off for this model until they are checked on a real device.", "Turn on Enhanced bass to change
+the level.", "The headphones keep one connection at a time.", "You hear it only while the EQ preset is Custom.", "One setting for both
+earbuds", "Device Center only shows this one.", the press names ("Left: double press", "Case dial in a call: triple press"), the action
+words the taps page does not have ("Noise cancelling or off", "Transparency or off", "Noise cancelling or transparency", "Low latency",
+"Volume", "Mute microphone", "Hang up", "Spatial audio", "Next EQ preset", "News", "Channel hop", "Essential Space"), "This computer"
+and "Paired". Every other reason is dc-api's own, as a sentence.
