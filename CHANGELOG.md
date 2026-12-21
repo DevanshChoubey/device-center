@@ -32,8 +32,9 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Galaxy Buds: adaptive noise control (Buds3 Pro, Buds4, Buds4 Pro), equalizer presets (Buds2, Buds2 Pro, Buds3 Pro,
   Buds4, Buds4 Pro), low latency (seven models), the ambient level of the Buds2 and the noise cancelling level
   of the Buds4 Pro.
-- Galaxy Buds, in `dcx` only: find my earbuds (Buds, Buds Live, Buds Pro, Buds2, Buds2 Pro), refused while an earbud
-  may be in an ear; and the modes touch and hold goes through on the Buds4 and Buds4 Pro.
+- Galaxy Buds, Buds Live, Buds Pro, Buds2 and Buds2 Pro: find my earbuds, in the app and `dcx`. It does not start while
+  an earbud is worn or when that is not known.
+- Galaxy Buds4 and Buds4 Pro, in `dcx` only: the modes touch and hold goes through.
 - Soundcore: equalizer of the Space A40; gaming mode, low battery prompt and power off "off" on the P30i / R50i NC;
   the noise control mode of the Liberty 4 and Life Q30 / Q30; the Life Tune is shown.
 - Nothing and CMF: gestures (Headphone (1), CMF Buds Pro 2), custom equalizer (Ear (2), CMF Buds Pro 2), names of the
@@ -52,6 +53,8 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 ### Changed
 
+- Find my earbuds on Galaxy, OnePlus, OPPO and realme: a sound that may still play is stopped when you disconnect, forget
+  or quit. `dcx … oppo find start` now waits for Enter and then stops the earbuds.
 - Settings that cannot be changed say why in plain words.
 - Bose QuietComfort Ultra Earbuds: sidetone, voice prompts and multipoint are only shown, because no source shows the
   earbuds accepting a change.
@@ -64,6 +67,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 ### Fixed
 
+- A change that the device answers with the old value now says it was not confirmed. It used to jump back without a word.
 - A device page no longer says "did not answer" while the app still waits for the first answer.
 - A connected device that never answers says so, and one that refuses the connection says that (Linux and Windows).
   Device Center keeps trying.
