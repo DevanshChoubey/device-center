@@ -214,10 +214,12 @@ fn an_acknowledgement_confirms_the_mode_byte_on_other_models() {
 #[test]
 fn ambient_level_per_model() {
     // Buds 0 to 4 (BudsLink GalaxyBuds.js:13; PairFree max_ambient_volume 4), Buds+ 0 to 2, Buds
-    // Pro 0 to 3, Buds4 Pro 0 to 4: the sources agree.
+    // Pro 0 to 3, Buds4 Pro 0 to 4: the sources agree. provenance: observed for the Buds2, 0 to 2:
+    // galaxy/captures/buds2_ambient_level.txt.
     for (id, max) in [
         (M::Buds, 4),
         (M::BudsPlus, 2),
+        (M::Buds2, 2),
         (M::BudsPro, 3),
         (M::Buds4Pro, 4),
     ] {
@@ -233,7 +235,6 @@ fn ambient_level_per_model() {
     // The sources give these models different maximums, or only one has the setting.
     for id in [
         M::BudsLive,
-        M::Buds2,
         M::Buds2Pro,
         M::Buds3,
         M::Buds3Pro,

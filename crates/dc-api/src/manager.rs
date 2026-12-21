@@ -565,6 +565,7 @@ impl DeviceManager {
             Some(
                 Kind::SonyV1 { .. }
                 | Kind::Galaxy(..)
+                | Kind::GalaxyBudsOn
                 | Kind::Pixel(_)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
@@ -735,6 +736,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         }),
         Kind::NotIdentifiedYet => Err(ApiError::NotSupported {
             reason: NOT_IDENTIFIED,
+        }),
+        Kind::GalaxyBudsOn => Err(ApiError::NotSupported {
+            reason: kind::BUDS_ON_UNPROVEN,
         }),
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })

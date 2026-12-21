@@ -87,8 +87,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             ..none
         },
         GalaxyModelId::Buds2 => Disputes {
-            // BudsLink: no ambient volume; GalaxyBudsClient: feature, highest step 2.
-            ambient_level: true,
+            // The ambient level has no flag since 2026-12-21: a real one acknowledges 0, 1 and 2
+            // (galaxy/captures/buds2_ambient_level.txt), GalaxyBudsClient's highest step.
             // PairFree PROTOCOL.md:405: Samsung's app lists the one-earbud switch for revisions
             // 3 and 4 only; BudsLink and GalaxyBudsClient have it from 3 on.
             one_earbud: true,
