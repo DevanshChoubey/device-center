@@ -6,14 +6,14 @@ use dc_api::nothing::{
 };
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 
-use crate::render::{reading, switch, write_state};
+use crate::render::{printable, reading, switch, write_state};
 
 /// The Nothing lines of a status block, as (label, text): one per reading the model has.
 pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
     let switch_line =
         |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     let all = [
-        ("Model id", Some(reading(&n.model_id, String::clone))),
+        ("Model id", Some(reading(&n.model_id, |id| printable(id)))),
         (
             "Noise control",
             shown(n, NothingFeature::Noise, &n.noise_control, |w| {
