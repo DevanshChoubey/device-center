@@ -3,8 +3,8 @@
 //! The P series, with the A and R models that share its code or its protocol.
 
 use super::{
-    Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag, not_yet,
-    recognised, shown,
+    Body, HEAD, Personal, SINGLE_DOUBLE_TRIPLE_LONG, age_and_hear_id, blank, flag, recognised,
+    shown,
 };
 use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::{ButtonFormat, ModesFormat};
@@ -62,8 +62,9 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// P30i and R50i NC. The state has no case level. `OpenSCQ30` also reads gaming mode (byte 78), from
-/// firmware 01.60 on, and a recording changes it; a row cannot say that yet, so it is `unported`.
+/// P30i and R50i NC. The state has no case level. Gaming mode and the low battery prompt need a certain firmware
+/// (`FLAG_FIRMWARE`). Their bytes: `OpenSCQ30`, and `PairFree`'s reading of the vendor's parser class for this model
+/// (`data/soundcore/devices.json:3950-3994`, 0ebba78).
 pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::P30i,
     name: "P30i / R50i NC",
@@ -82,6 +83,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
             flag(Flag::TouchTone, 72, [0x01, 0x83]),
             flag(Flag::SurroundSound, 74, [0x02, 0x86]),
             flag(Flag::LowBatteryPrompt, 77, [0x10, 0x82]),
+            flag(Flag::GamingMode, 78, [0x01, 0x87]),
         ],
         auto_power_off: Some(75),
         ambient_cycle: Some(63),
@@ -96,7 +98,7 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     ldac: false,
     dual_connection: true,
     button_order: SINGLE_DOUBLE_TRIPLE_LONG,
-    unported: &[not_yet(Flag::GamingMode)],
+    unported: &[],
     low_battery_firmware: None,
     silence_check: false,
     timing: TIMING,

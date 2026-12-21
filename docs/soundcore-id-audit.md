@@ -182,25 +182,24 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
     other bytes of the state are personal. So none of the three has a
     layout, a display-only row or a capture file, and a follow-up that commits the Sleep A30 states with a scrubbed serial number could
     make it display only. No command id is new and nothing is written.
-- **Space A40 gaming mode** is set with `0x0187`, not the Liberty 4 NC's `0x1085`. `0x0187` is not on the list
-  of sent ids.
+- **Space A40 gaming mode** is set with `0x0187`, not the Liberty 4 NC's `0x1085`.
 
 ### The other rows with a capture
 
 Read from OpenSCQ30's layout and checked against the capture named here, as above. Noise control,
-touch controls and the equalizer have their own sections below. The low battery prompt is never shown: no source says which firmware has it.
+touch controls and the equalizer have their own sections below. The low battery prompt is shown on a P30i / R50i NC with firmware 01.65 alone: for the rest no source says which firmware has it.
 
 | Model | State | Capture | Batteries | Read besides firmware, link bytes and auto power off |
 | :--- | :--- | :--- | :--- | :--- |
-| P30i / R50i NC (A3959) | 91 bytes | [firmware 01.64, issue 149](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3959.rs#L154-L160) | earbuds, 0 to 10; the state has no case level | touch tone, surround sound, dual connection, noise control cycle |
+| P30i / R50i NC (A3959) | 91 bytes | [firmware 01.64, issue 149](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3959.rs#L154-L160) | earbuds, 0 to 10; the state has no case level | touch tone, surround sound, gaming mode (from firmware 01.60 on), low battery prompt (firmware 01.65), dual connection, noise control cycle |
 | Liberty 4 (A3953) | 158 bytes | [firmware 03.23, called a real capture; no issue named](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3953.rs#L161-L171) | not shown, see below | play and pause when worn, wearing tone, LDAC, dual connection, noise control cycle |
 | Liberty 5 (A3957) | 154 bytes | [firmware 03.90, issue 226](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3957.rs#L170-L184) | earbuds and case, 0 to 9 for 10 to 100 % | wearing tone, sound leak compensation, play and pause when worn, touch tone, gaming mode, LDAC, dual connection, volume limit, noise control cycle |
 | Sport X20 (A3968) | 143 bytes | [firmware 01.65, issue 170](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3968.rs#L143-L153) | earbuds and case, 0 to 5 | surround sound, touch tone, dual connection, noise control cycle |
 | AeroClip (A3388) | 66 bytes | [firmware 01.49, issue 349](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3388.rs#L220-L225) and [firmware 01.49, out of the case](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3388.rs#L251-L256) | earbuds and case, 0 to 9 for 10 to 100 %; no charging bytes | touch tone, dual connection; it has no auto power off in its state |
 | Liberty 2 Pro (A3909) | 36 bytes | [firmware 01.28, issue 264](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3909.rs#L152-L155); the test names the A3957 as its device, see below | earbuds, 0 to 5; the state has no case level | nothing: it has no firmware, serial number, switches or auto power off |
 
-- **P30i / R50i NC.** OpenSCQ30 also reads gaming mode (byte 78, set with `0x0187`), but only from firmware 01.60 on.
-  The row cannot say that yet, so it is left out, and a change is refused with the reason that this app does not read or change it yet. The charging bytes are `0xff` in the capture, so charging is unknown.
+- **P30i / R50i NC.** Gaming mode (byte 78) and the low battery prompt (byte 77) need a certain firmware (`FLAG_FIRMWARE` in `models.rs`), see
+  "Settings that can be changed". The charging bytes are `0xff` in the capture, so charging is unknown.
   PairFree has a recording of the vendor's app with a P30i (firmware 01.65, `data/soundcore/reports/A3959_01.65.txt`,
   `46e760b`): the app asks `0x0101` and the state starts the same way.
 
@@ -348,11 +347,11 @@ state before it and gets the same bytes. Each write is sent once and confirmed b
 | `0x0481` | what a touch control does | yes | yes | no touch controls |
 | `0x0682` | the modes a touch goes through | not recorded | yes | none |
 | `0x0183` | touch tone | yes | yes | none |
-| `0x0187` | gaming mode | yes | recorded; this app does not read or change it yet, and says so | none |
-| `0x0286` | surround sound | recorded, and no byte of the state is known; this app does not read or change it yet, and says so | yes | none |
-| `0x0186` | automatic power off | not recorded | yes | none |
+| `0x0187` | gaming mode | yes | yes, from firmware 01.60 on, see below | none |
+| `0x0286` | surround sound | recorded, and no byte of the state is known, see below; this app does not read or change it yet, and says so | yes | none |
+| `0x0186` | automatic power off | not recorded | yes, and off; not 60 minutes, see below | none |
 | `0x0283` | equalizer | other command | yes | yes |
-| `0x1082` | low battery prompt | none | recorded, and not shown (see above) | none |
+| `0x1082` | low battery prompt | none | yes, on firmware 01.65 alone, see below | none |
 | `0x0387` | equalizer with HearID | recorded, 92 bytes; not built yet | other command | other command |
 
 `0x0681` carries the whole noise control block, so the second source is needed for each field of it (`guard/lists.rs`, `MODE_FIELDS`). "Recording" means that the
@@ -377,10 +376,26 @@ recording changes the field. A field with one source is shown, and refused befor
 - **P30i noise control, byte 5.** Both recorded states have `ff` there and every recorded write has `00`, so `ff` goes back as `00`. No recording has another
   value: any other goes back as it was reported. PairFree read in the vendor's app that it is environment detection, written as 1 or 0; OpenSCQ30 calls it an
   adaptive sensitivity. It is not shown.
-- **P30i.** Automatic power off is set to a time and not turned off: the vendor's app sends `00 03` for "off", OpenSCQ30 sends `00` with the
-  index of the state, and this app would send `00 00`, which neither has. 10, 20 and 30 minutes are recorded. 60 minutes is not set: no recording has it, and
-  its index in OpenSCQ30, 3, is the one the vendor's app sends with "off". The recording has no
-  state after the last touch control writes, so only the answer `0x0481` shows that they were taken.
+- **P30i gaming mode and low battery prompt.** The writes are one byte, 1 or 0: OpenSCQ30 (`a3959.rs:58-59`, `common/packet/outbound.rs:43` and `:50`,
+  b9d2bab) and the recording of the vendor's app, with 1 and 0 for each. The state bytes that confirm them are 78 and 77: OpenSCQ30
+  (`a3959/packets/inbound/state_update.rs:87-88`), and PairFree, which read the vendor's parser class of this model for its A30i row
+  (`data/soundcore/devices.json:3950-3994`, 0ebba78). PairFree's row for the P30i itself is OpenSCQ30's and does not count. The recording has no
+  state after these writes; the ones before them have 00 and 01 there, and the vendor's app then turns gaming mode on first and the
+  prompt off first. If a byte were wrong, the write would end as not confirmed.
+- **P30i firmware.** Gaming mode is from 01.60 on, on each earbud that is there: OpenSCQ30 alone says so (`state_update.rs:125-126`; PairFree's `min_firmware` is
+  taken from it), and it only refuses more. For the low battery prompt no source names a firmware. The vendor's app changes it on 01.65, so it is shown and
+  changed there and on no other: on the Liberty 4 NC a newer number (04.00 to 04.80) lacks it.
+- **P30i automatic power off.** "Off" is sent as `00 03`, byte for byte what the vendor's app sends, with the index at 2 before it. OpenSCQ30 sends `00` with the
+  index of the state: both have 0 as the switch, and the vendor's own call takes a switch and an index (PairFree `docs/soundcore/CMM2_COMMANDS.md:24`). The state
+  confirms it by the switch, whatever its index. 10, 20 and 30 minutes are recorded. 60 minutes is not set: no recording has it, and
+  its index in OpenSCQ30, 3, is the one the vendor's app sends with "off". PairFree offers it and names this recording as the source
+  (`SoundcoreSession.kt:598`, 0ebba78), but the recording has no `01 03`; its 10, 20, 30, 60 from the vendor's app is for the P42i
+  (`docs/soundcore/PROTOCOL.md:666`). Missing: a recording of the vendor's app with 60 minutes on a P30i.
+- **P30i touch controls.** The recording has no state after the last touch control writes, so only the answer `0x0481` shows that they were taken.
+- **Space A40 surround sound.** The recording has `02 86` with 1 and 0, and OpenSCQ30 has the command on other models, not on this one. No source says which byte
+  of the state holds it: OpenSCQ30's `a3936` has no such field, PairFree says that it is not known (`docs/soundcore/PROTOCOL.md:255-256`, 0ebba78), and no
+  published state is said to have it on. A change could not be confirmed, so it is refused. Missing: a state read with it on.
+- **Space A40 automatic power off.** The state is shown. OpenSCQ30 alone has the write for this model: PairFree's page takes it from there, and no recording has it.
 - **Q20i.** The wind noise byte goes back as the switch alone (`8d` as `01`), on this model only, and the last byte as reported, as in the recording. Rock ends in
   +4 and +5 dB there, so it is set on this model although it is disputed for the others.
 - **Touch actions.** The ids are one table for all models. Recorded on the P30i: 0 to 6 (volume, track, noise control, voice assistant, play) and `f` (none); OpenSCQ30
@@ -395,7 +410,7 @@ recording changes the field. A field with one source is shown, and refused befor
   The read only models say only that this app cannot change their settings yet: for the Liberty 4, two sources have the noise control write (OpenSCQ30, and PairFree from the
   vendor's app, `docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md`), so a missing source is not the reason for every one of them.
   "Not available on" is kept for what no source has on the model: a switch that a recording changes there is never answered so
-  (`a_recorded_switch_is_never_called_missing`). The low battery prompt is refused for the reason its reading gives.
+  (`a_recorded_switch_is_never_called_missing`). A setting that is not shown on a firmware is refused for the reason its reading gives.
 - **The other models** stay read only. For the Liberty 4, PairFree names the app's own commands and OpenSCQ30 reports writes on a real device, but neither
   publishes the recording. Find device (`0x1089`) is in the P30i's recording and on the never-sent list: it plays a loud sound, and OpenSCQ30 does not
   have it.
@@ -466,7 +481,8 @@ cannot tell them apart, so the row and the app name them all.
 | Everything on the Liberty 5 Pro (A3956) | BudsLink gives it the Liberty 4 NC's 159-byte state. BudsLink's own [pull request 153](https://github.com/maniacx/BudsLink/pull/153) (tested on firmware 03.52), PairFree, DeskHub and soundcore-easychat-pause all have a tagged state of another length, and other sound mode bytes |
 | Changing touch lock (`0x0486`) | The id is in BudsLink, OpenSCQ30 and PairFree (which follows OpenSCQ30), not in the vendor's table; Gadgetbridge uses `0x0483`. The captured earbuds answer `0x0486`, but no capture shows the setting change. BudsLink's independence of OpenSCQ30 is not shown for it |
 | Setting the Rock preset (17) | The last two bands are +4 and +5 dB in BudsLink, OpenSCQ30 and Gadgetbridge, and +3 and +3 dB in the vendor's app 3.3.0. The name is shown. The other 21 presets agree |
-| The low battery prompt, except on firmware 03.81 to 03.99 and 04.81 or newer | The vendor's app has it only there |
+| The low battery prompt of the Liberty 4 NC, except on firmware 03.81 to 03.99 and 04.81 or newer | The vendor's app has it only there |
+| The low battery prompt of the P30i / R50i NC, except on firmware 01.65 | A recording changes it there, and no source says which other firmware has it |
 | Volume limit, LDAC, dual connection and paired devices | Read only (owner ruling, 2026-11-30) |
 
 ## Never sent

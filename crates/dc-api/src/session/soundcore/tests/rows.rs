@@ -165,7 +165,7 @@ const TRIED: [SoundcoreSetting; 13] = [
 fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiError> {
     use SoundcoreSetting as S;
     const NO_COMMAND: &str = "this app has no command for this setting of this model that two independent sources confirm";
-    // the recordings (a3959_01.65.txt, a3936_06.43.txt) have 01 87 on the P30i and 02 86 on the Space A40
+    // the recording (a3936_06.43.txt) has 02 86 on the Space A40
     const NOT_YET: &str = "this app does not read or change this setting on this model yet";
     let lacks = |feature| {
         Some(ApiError::FeatureNotOnModel {
@@ -175,10 +175,12 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
     };
     let reason = match (model.name, setting) {
         ("Space A40", S::Flag(Flag::TouchTone | Flag::GamingMode, _))
-        | ("P30i / R50i NC", S::Flag(Flag::TouchTone | Flag::SurroundSound, _)) => return None,
-        ("Space A40", S::Flag(Flag::SurroundSound, _))
-        | ("P30i / R50i NC", S::Flag(Flag::GamingMode, _)) => NOT_YET,
-        // what its reading says (`the_low_battery_prompt_is_refused_for_the_reason_it_is_not_shown`)
+        | (
+            "P30i / R50i NC",
+            S::Flag(Flag::TouchTone | Flag::SurroundSound | Flag::GamingMode, _),
+        ) => return None,
+        ("Space A40", S::Flag(Flag::SurroundSound, _)) => NOT_YET,
+        // what its reading says on firmware 01.64 (`the_low_battery_prompt_is_refused_for_the_reason_it_is_not_shown`)
         ("P30i / R50i NC", S::Flag(Flag::LowBatteryPrompt, _)) => {
             "it is not known which firmware of this model has this setting"
         }
@@ -191,10 +193,6 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
             "this app cannot write the equalizer of this model yet, only show it"
         }
         ("Space A40", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
-        ("P30i / R50i NC", S::AutoPowerOff(_)) => {
-            "sources disagree on how automatic power off is turned off on this model, so this app only \
-             sets a time"
-        }
         ("P30i / R50i NC", S::Transparency(_)) => {
             return lacks("transparency mode");
         }

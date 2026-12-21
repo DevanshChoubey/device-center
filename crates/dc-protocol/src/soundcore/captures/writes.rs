@@ -5,8 +5,8 @@ use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
 use super::super::frame::Frame;
 use super::super::guard::{MODE_FIELDS, Refusal};
 use super::super::messages::{
-    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, Request,
-    SoundModes, SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, Message, MessageError, ModeField,
+    Request, SoundModes, SoundcoreAutoPowerOff, decode,
 };
 use super::super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 use super::frames_of;
@@ -220,7 +220,7 @@ fn short_equalizer_writes_are_built_the_same() {
 }
 
 // observed, second hand: the same captures: touch tone and gaming mode of the Space A40, and the rest of the P30i. Its app sends
-// the next index with "off" (00 03); this app does not send "off" to it (guard/lists.rs, `OFF_POWER_OFF`).
+// index 3 with "off" (00 03), and so does this app.
 #[test]
 fn the_other_writes_of_these_models_are_built_the_same() {
     let a40 = row(0x3936);
@@ -230,6 +230,8 @@ fn the_other_writes_of_these_models_are_built_the_same() {
         (a40, A3936, 0x0187),
         (p30i, A3959, 0x0183),
         (p30i, A3959, 0x0286),
+        (p30i, A3959, 0x0187),
+        (p30i, A3959, 0x1082),
     ] {
         let slot = |f: &&super::super::models::FlagSlot| u16::from_be_bytes(f.command) == command;
         let flag = model.layout.flags.iter().find(slot).unwrap().flag;
@@ -240,10 +242,15 @@ fn the_other_writes_of_these_models_are_built_the_same() {
             assert_eq!(built(model, &request), (command, body));
         }
     }
-    for (minutes, body) in [(10, [1, 0]), (20, [1, 1]), (30, [1, 2])] {
-        assert!(sent(A3959, 0x0186).contains(&body.to_vec()));
-        let request = Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Minutes(minutes));
-        assert_eq!(built(p30i, &request).1, body);
+    // the settings that the recorded writes make, in their order
+    let minutes = SoundcoreAutoPowerOff::Minutes;
+    let off = SoundcoreAutoPowerOff::Off;
+    let expected = [minutes(10), minutes(20), minutes(30), off, minutes(30)];
+    let writes = sent(A3959, 0x0186);
+    assert_eq!(writes.len(), expected.len());
+    for (setting, body) in expected.into_iter().zip(writes) {
+        let request = Request::SetAutoPowerOff(setting);
+        assert_eq!(built(p30i, &request), (0x0186, body), "{setting:?}");
     }
     let reported = state(p30i, A3959).cycle.unwrap();
     for body in sent(A3959, 0x0682) {
@@ -330,18 +337,50 @@ fn a_recorded_switch_is_never_called_missing() {
                 Err(MessageError::Refused(Refusal::Disabled { reason })) => {
                     not_yet.push((code, flag, reason));
                 }
-                // listed for the model, and not for this command (the low battery prompt)
-                Err(MessageError::Refused(Refusal::NotForModel { .. })) => {}
                 Err(other) => panic!("{} {flag:?}: {other}", model.name),
             }
         }
     }
     let reason = "this app does not read or change this setting on this model yet";
-    assert_eq!(
-        not_yet,
-        [
-            (0x3936, Flag::SurroundSound, reason),
-            (0x3959, Flag::GamingMode, reason)
-        ]
-    );
+    assert_eq!(not_yet, [(0x3936, Flag::SurroundSound, reason)]);
+}
+
+// derived-upstream: OpenSCQ30 a3959/packets/inbound/state_update.rs:86-88 (after the auto power off bytes, 75 and 76, the low battery
+// prompt and gaming mode), b9d2bab. observed, second hand: captures/a3959_01.65.txt, whose state before the writes has 01 and 00 there: the
+// vendor's app then turns the prompt off first and gaming mode on first.
+#[test]
+fn the_p30i_reads_the_prompt_and_gaming_mode_from_their_bytes() {
+    let model = row(0x3959);
+    let mut frame = frames_of(A3959, "<")
+        .into_iter()
+        .find(|f| f.command == 0x0101)
+        .unwrap();
+    assert_eq!(frame.body[77..79], [1, 0]);
+    assert_eq!(sent(A3959, 0x1082), [[0], [1]]);
+    assert_eq!(sent(A3959, 0x0187), [[1], [0]]);
+    for (prompt, gaming) in [(1, 0), (0, 0), (1, 1), (0, 1)] {
+        frame.body[77..79].copy_from_slice(&[prompt, gaming]);
+        let Ok(Message::State(state)) = decode(&frame, model) else {
+            panic!("not a state");
+        };
+        let read = |flag| state.flags.iter().find(|(f, _)| *f == flag).unwrap().1;
+        assert_eq!(read(Flag::LowBatteryPrompt), prompt);
+        assert_eq!(read(Flag::GamingMode), gaming);
+    }
+}
+
+// Rule A1: a setting that needs a certain firmware is one that the row reads, listed once, with its reason.
+#[test]
+fn every_firmware_entry_is_for_a_setting_of_the_row() {
+    use super::super::models::FLAG_FIRMWARE;
+    for (i, entry) in FLAG_FIRMWARE.iter().enumerate() {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == entry.model);
+        let flags = model.unwrap().layout.flags;
+        assert!(flags.iter().any(|slot| slot.flag == entry.flag));
+        assert!(!entry.ranges.is_empty() && !entry.sources.is_empty());
+        assert!(!entry.outside.is_empty());
+        let key = (entry.model, entry.flag);
+        let mut rest = FLAG_FIRMWARE.iter().skip(i + 1);
+        assert!(rest.all(|o| (o.model, o.flag) != key));
+    }
 }

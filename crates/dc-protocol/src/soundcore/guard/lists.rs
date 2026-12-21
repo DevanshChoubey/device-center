@@ -322,6 +322,16 @@ pub const MODEL_SENDS: &[ModelSends] = &[
                 A3959,
             ),
             recorded(
+                0x0187,
+                "OpenSCQ30 a3959.rs:59 and common/packet/outbound.rs:43, b9d2bab",
+                A3959,
+            ),
+            recorded(
+                0x1082,
+                "OpenSCQ30 a3959.rs:58 and common/packet/outbound.rs:50, b9d2bab",
+                A3959,
+            ),
+            recorded(
                 0x0283,
                 "OpenSCQ30 a3959.rs:44 and common/packet/outbound/set_equalizer_with_drc.rs:22, b9d2bab",
                 A3959,
@@ -566,24 +576,15 @@ pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
     reason: "only one source has the command for touch lock, so this app does not change it",
 }];
 
-/// Values of automatic power off that are not set, as the sources have other bytes for them than ours or no recording has them.
-pub const OFF_POWER_OFF: &[OffPowerOff] = &[
-    OffPowerOff {
-        model: SoundcoreModelId::P30i,
-        value: SoundcoreAutoPowerOff::Off,
-        others: "the vendor's app sends 00 03 (captures/a3959_01.65.txt) and OpenSCQ30 b9d2bab 00 with the index of the \
-                 state (common/modules/auto_power_off/setting_handler.rs:107); we send 00 00",
-        reason: "sources disagree on how automatic power off is turned off on this model, so this app only \
-                 sets a time",
-    },
-    OffPowerOff {
-        model: SoundcoreModelId::P30i,
-        value: SoundcoreAutoPowerOff::Minutes(60),
-        others: "the recording (captures/a3959_01.65.txt) sets 10, 20 and 30 minutes, 01 00 to 01 02, and has index 3 only in 00 03 for off. \
-                 OpenSCQ30 b9d2bab has 60 minutes as index 3",
-        reason: "no recording shows this automatic power off time on this model, so this app does not set it",
-    },
-];
+/// Values of automatic power off that are not set, as no recording has them.
+pub const OFF_POWER_OFF: &[OffPowerOff] = &[OffPowerOff {
+    model: SoundcoreModelId::P30i,
+    value: SoundcoreAutoPowerOff::Minutes(60),
+    others: "the recording (captures/a3959_01.65.txt) sets 10, 20 and 30 minutes, 01 00 to 01 02, and has index 3 only in 00 03 for off. \
+                 OpenSCQ30 b9d2bab has 60 minutes as index 3. PairFree 0ebba78 offers it and names the recording as its source \
+                 (SoundcoreSession.kt:598), which has no 01 03",
+    reason: "no recording shows this automatic power off time on this model, so this app does not set it",
+}];
 
 /// Touch actions that are not set for one kind of press.
 pub const OFF_ACTIONS: &[OffActions] = &[OffActions {
