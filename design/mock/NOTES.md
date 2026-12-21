@@ -831,3 +831,12 @@ Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model
 | Options left out | "Not offered: {names}. {reason}" |
 | Custom curve | "A band is sent when you let go of it, with the other seven."; "This curve has gains between whole decibels, which this app cannot send. Choose a preset, then Custom, to make a new one." |
 | Values | "HearID (set in the Soundcore app)"; "None ({n} remembered)" |
+
+### Bose settings (G132, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+`brands/bose.js`, scenes `bose`…`bose-reads-headphones`. Pictures: `review/bose.*`, `review/bose-qc35ii.dark.png`,
+`review/bose-reads.light.png`. Approved lines are reused for "Connect to two devices", "Sidetone", "On calls", "EQ preset",
+"Spatial audio" and the pause line. New copy: the row titles "Mode", "Bass", "Mid", "Treble", "Auto pause", "Auto transparency",
+"Prompt language", "Announce battery level" and "Left earbud" / "Right earbud" with "In ear" / "Not in ear"; the group titles "Voice
+prompts", "Power" and "Readings"; "Answers calls while you wear the earbuds"; "The earbuds switch to transparency when one comes
+out"; and the noise cancelling level's reason, which is dc-api's.
