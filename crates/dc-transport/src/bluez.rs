@@ -360,6 +360,19 @@ impl BluezTransport {
         Ok(Link { rx, tx })
     }
 
+    /// The name the paired device at `address` has itself (not one the user gave it here).
+    async fn name_of(&self, address: Address) -> Result<String, TransportError> {
+        let adapter = self.adapter().await?;
+        let device = adapter
+            .device(address)
+            .map_err(|e| map_bluer_error(&e, Stage::Device))?;
+        let name = device
+            .name()
+            .await
+            .map_err(|e| map_bluer_error(&e, Stage::Device))?;
+        name.ok_or(TransportError::ServiceNotFound)
+    }
+
     /// Opens a GATT link on the second address of a device that is paired and connected.
     async fn open_gatt(&self, target: bluez_gatt::GattTarget) -> Result<Link, TransportError> {
         let deadline = Instant::now()
@@ -521,7 +534,25 @@ impl Transport for BluezTransport {
                 } => {
                     let target = bluez_gatt::GattTarget {
                         classic: addr,
-                        manufacturer,
+                        peer: bluez_gatt::Peer::Claims(manufacturer),
+                        notify,
+                        write,
+                        discover,
+                    };
+                    return self.open_gatt(target).await;
+                }
+                LinkProfile::GattNamed {
+                    suffix,
+                    notify,
+                    write,
+                    discover,
+                } => {
+                    let target = bluez_gatt::GattTarget {
+                        classic: addr,
+                        peer: bluez_gatt::Peer::Named {
+                            classic: self.name_of(Address(addr.0)).await?,
+                            suffix,
+                        },
                         notify,
                         write,
                         discover,

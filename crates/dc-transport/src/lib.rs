@@ -40,7 +40,7 @@ pub use fake_radio::*;
 pub use fixture::{Dir, Fixture, FixtureError, FixtureLine, parse, render};
 pub use link::{
     BoxFuture, BtAddr, Link, LinkProfile, PERMISSION_DENIED, PairedDevice, Transport,
-    TransportError, TransportEvent, claims_address,
+    TransportError, TransportEvent, claims_address, named_after,
 };
 pub use radio::{
     ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, CancelReason, CodeKind, Nearby, PAIR_ANSWERS,

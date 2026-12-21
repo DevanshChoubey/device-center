@@ -1,4 +1,5 @@
-//! The GATT link of [`LinkProfile::Gatt`](crate::LinkProfile::Gatt) on BlueZ.
+//! The GATT link of [`LinkProfile::Gatt`](crate::LinkProfile::Gatt) and
+//! [`LinkProfile::GattNamed`](crate::LinkProfile::GattNamed) on BlueZ.
 //!
 //! Some earbuds (Edifier's) put their control channel on a second, LE address next to the classic
 //! one that carries audio. That address advertises manufacturer data that starts with the classic
@@ -12,6 +13,10 @@
 //! 3. The LE address is connected and its services resolved ([`CONNECT_LIMIT`]).
 //! 4. Notifications start on the notify characteristic; every chunk to send is written to the
 //!    write characteristic without response.
+//!
+//! JBL's second address advertises no classic address; it is named after the classic device, so for
+//! `GattNamed` the name decides ([`named_after`]) and the session checks the address the device
+//! reports. Its writes wait for the device's response.
 //!
 //! When the link ends the LE address is disconnected; the classic device is never touched.
 //!
@@ -33,7 +38,7 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::bluez::{Stage, map_bluer_error};
 use crate::redact::sanitize;
-use crate::{BtAddr, Link, TransportError, claims_address};
+use crate::{BtAddr, Link, TransportError, claims_address, named_after};
 
 /// How long the LE scan for the second address may run.
 pub(crate) const SCAN_LIMIT: Duration = Duration::from_secs(30);
@@ -42,11 +47,35 @@ pub(crate) const CONNECT_LIMIT: Duration = Duration::from_secs(15);
 /// Capacity of each `Link` channel.
 const LINK_CAPACITY: usize = 64;
 
+/// How the second address is told from others, and how it is written to.
+#[derive(Clone)]
+pub(crate) enum Peer {
+    /// Its manufacturer data for this company starts with the classic address; written without
+    /// response.
+    Claims(u16),
+    /// It is named after the classic device, called `classic`, with `suffix`; written with
+    /// response.
+    Named {
+        classic: String,
+        suffix: &'static str,
+    },
+}
+
+/// The device's name is left out (rule D7).
+impl std::fmt::Debug for Peer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Claims(_) => "Claims",
+            Self::Named { .. } => "Named",
+        })
+    }
+}
+
 /// What the link needs from [`LinkProfile::Gatt`](crate::LinkProfile::Gatt).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct GattTarget {
     pub(crate) classic: BtAddr,
-    pub(crate) manufacturer: u16,
+    pub(crate) peer: Peer,
     pub(crate) notify: Uuid128,
     pub(crate) write: Uuid128,
     pub(crate) discover: bool,
@@ -62,9 +91,9 @@ pub(crate) async fn open(
     target: GattTarget,
     runtime: &tokio::runtime::Handle,
 ) -> Result<Link, TransportError> {
-    let peer = match known_peer(&adapter, target).await? {
+    let peer = match known_peer(&adapter, &target).await? {
         Some(peer) => peer,
-        None if target.discover => scan_for_peer(&adapter, target).await?,
+        None if target.discover => scan_for_peer(&adapter, &target).await?,
         None => return Err(TransportError::ServiceNotFound),
     };
     let deadline = Instant::now()
@@ -76,7 +105,7 @@ pub(crate) async fn open(
                 .await
                 .map_err(|e| map_bluer_error(&e, Stage::Device))?;
         }
-        characteristics(&peer, target).await
+        characteristics(&peer, &target).await
     };
     let (notify, write) = match timeout_at(deadline, ready).await {
         Ok(Ok(found)) => found,
@@ -96,12 +125,16 @@ pub(crate) async fn open(
             return Err(os(&e));
         }
     };
+    let op_type = match target.peer {
+        Peer::Claims(_) => WriteOp::Command,
+        Peer::Named { .. } => WriteOp::Request,
+    };
     let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
     let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
     runtime.spawn(supervise(
         peer,
         Box::pin(notifications),
-        write,
+        (write, op_type),
         from_host,
         to_host,
     ));
@@ -116,20 +149,28 @@ async fn reachable(device: &Device) -> bool {
 }
 
 /// Whether `device` is the classic device's second address.
-async fn claims(device: &Device, target: GattTarget) -> bool {
+async fn claims(device: &Device, target: &GattTarget) -> bool {
     if device.address().0 == target.classic.0 {
         return false;
     }
-    let data = device.manufacturer_data().await.ok().flatten();
-    data.as_ref()
-        .and_then(|m| m.get(&target.manufacturer))
-        .is_some_and(|d| claims_address(d, target.classic))
+    match &target.peer {
+        Peer::Claims(manufacturer) => {
+            let data = device.manufacturer_data().await.ok().flatten();
+            data.as_ref()
+                .and_then(|m| m.get(manufacturer))
+                .is_some_and(|d| claims_address(d, target.classic))
+        }
+        Peer::Named { classic, suffix } => {
+            let name = device.name().await.ok().flatten();
+            name.is_some_and(|name| named_after(&name, classic, suffix))
+        }
+    }
 }
 
 /// A device BlueZ already knows that claims the address and is reachable.
 async fn known_peer(
     adapter: &Adapter,
-    target: GattTarget,
+    target: &GattTarget,
 ) -> Result<Option<Device>, TransportError> {
     let addresses = adapter
         .device_addresses()
@@ -148,7 +189,7 @@ async fn known_peer(
 
 /// Scans LE until a device that claims the address shows up, by [`SCAN_LIMIT`]; `ServiceNotFound`
 /// if none did. The scan stops when the stream is dropped.
-async fn scan_for_peer(adapter: &Adapter, target: GattTarget) -> Result<Device, TransportError> {
+async fn scan_for_peer(adapter: &Adapter, target: &GattTarget) -> Result<Device, TransportError> {
     let deadline = Instant::now()
         .checked_add(SCAN_LIMIT)
         .unwrap_or_else(Instant::now);
@@ -190,7 +231,7 @@ fn same(uuid: Uuid, ours: Uuid128) -> bool {
 /// The notify and write characteristics of the second address.
 async fn characteristics(
     peer: &Device,
-    target: GattTarget,
+    target: &GattTarget,
 ) -> Result<(Characteristic, Characteristic), TransportError> {
     let mut notify = None;
     let mut write = None;
@@ -214,12 +255,12 @@ async fn characteristics(
 async fn supervise(
     peer: Device,
     mut notifications: Pin<Box<dyn futures_util::Stream<Item = Vec<u8>> + Send>>,
-    write: Characteristic,
+    (write, op_type): (Characteristic, WriteOp),
     mut from_host: mpsc::Receiver<Vec<u8>>,
     to_host: mpsc::Sender<Vec<u8>>,
 ) {
     let request = CharacteristicWriteRequest {
-        op_type: WriteOp::Command,
+        op_type,
         ..CharacteristicWriteRequest::default()
     };
     loop {
