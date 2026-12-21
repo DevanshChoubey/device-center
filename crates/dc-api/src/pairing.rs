@@ -22,7 +22,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use tracing::debug;
 
-use crate::bose_snapshot::has_settings;
+use crate::bose_offer::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
@@ -1242,11 +1242,11 @@ mod recognise_tests {
         );
     }
 
-    // our rule A1: the Ultra Headphones have no setting in the CLI, so pairing does not promise one.
+    // our rule A1: these headphones have no setting in the CLI (only read), so pairing does not promise one.
     #[test]
     fn pairing_promises_no_settings_for_a_bose_model_without_any() {
         let model = dc_protocol::bose::models::model_by_id(
-            dc_protocol::bose::models::BoseModelId::QcUltraHeadphones,
+            dc_protocol::bose::models::BoseModelId::QcHeadphones2,
         );
         assert!(matches!(
             recognise(Kind::Bose(model)),

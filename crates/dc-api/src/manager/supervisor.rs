@@ -137,7 +137,7 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the message stream is on.
         profile: Uuid128,
     },
-    /// A Bose model, reached over RFCOMM on the SPP service.
+    /// A Bose model, reached over RFCOMM on the service its table row names (SPP on all but one).
     Bose {
         /// The model's table entry.
         model: &'static BoseModel,
@@ -233,11 +233,13 @@ impl SessionKind {
             Self::Sennheiser => LinkProfile::Rfcomm {
                 service: SENNHEISER_UUID,
             },
+            Self::Bose { model } => LinkProfile::Rfcomm {
+                service: model.service(),
+            },
+            Self::Cambridge | Self::MaybeSoundcore { .. } | Self::Huawei { .. } => {
+                LinkProfile::Rfcomm { service: SPP_UUID }
+            }
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
-            Self::Bose { .. }
-            | Self::Cambridge
-            | Self::MaybeSoundcore { .. }
-            | Self::Huawei { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier { model } => edifier_profile(model),
             Self::Jbl { .. } => LinkProfile::GattNamed {
@@ -1007,7 +1009,6 @@ fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
         TransportError::PermissionDenied
         | TransportError::ProfileBusy
         | TransportError::HeldBySystem
-        | TransportError::ConnectionRefused
         | TransportError::NotConnected
         | TransportError::NotPaired
         | TransportError::AdapterMissing

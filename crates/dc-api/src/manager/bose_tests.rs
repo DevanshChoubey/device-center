@@ -149,3 +149,31 @@ async fn the_manager_and_the_tap_agree_on_which_devices_are_bose() {
         assert_eq!(tap.chooses_bose(device.addr), bose, "the tap");
     }
 }
+
+// derived-doc: docs/bose-id-audit.md, "Models": the QuietComfort Earbuds of 2020 list Bose's
+// service and no serial port, and are opened on it.
+#[test]
+fn the_earbuds_without_a_serial_port_open_on_the_bose_service() {
+    let mut device = bose_device(Some("bluetooth:v009Ep402Fd0100"));
+    device.uuids = vec![BOSE_UUID];
+    let Kind::Bose(model) = Kind::of(&device) else {
+        panic!("not Bose");
+    };
+    assert_eq!(model.id, BoseModelId::QcEarbuds);
+    let kind = supervisor::SessionKind::Bose { model };
+    assert!(matches!(
+        kind.profile(),
+        LinkProfile::Rfcomm { service } if service == BOSE_UUID
+    ));
+}
+
+// our rule A1: a model that is only recognised gets no session, and says it is not supported.
+#[test]
+fn a_recognised_bose_model_that_is_not_read_has_no_session() {
+    let device = bose_device(Some("bluetooth:v009Ep4014d0100"));
+    let kind = Kind::of(&device);
+    assert!(kind.session().is_none());
+    let s = kind.snapshot(DeviceId::from_bytes([1; 16]), device.name.clone(), None);
+    assert_eq!(s.model, Some("QuietControl 30"));
+    assert_eq!(s.settings, SettingsSupport::NotSupported);
+}

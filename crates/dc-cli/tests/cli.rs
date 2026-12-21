@@ -3239,7 +3239,7 @@ fn jbl_status_and_changes() {
         assert!(shown.starts_with(value), "{label}: {shown}");
     }
     let level = galaxy_line(&text, "Noise cancelling level");
-    assert!(level.contains("not verified on this model yet"), "{level}");
+    assert!(level.contains("not confirmed on this model yet"), "{level}");
     assert!(!text.contains("Listening mode"), "{text}");
 
     let set = ["set", "JBL Live 770NC", "jbl"];
@@ -3260,7 +3260,7 @@ fn jbl_status_and_changes() {
             ["noise-cancelling-level", "3"],
             "",
             1,
-            "this setting is not verified on this model yet",
+            "this setting is not confirmed on this model yet",
         ),
     ] {
         let fixture = env.fixture("set.txt", &format!("{JBL_LIVE}{frames}"));

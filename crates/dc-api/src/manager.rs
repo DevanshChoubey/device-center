@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Clock, DeviceId};
+use dc_protocol::bose::guard::nothing_sent as bose_nothing_sent;
 use dc_protocol::soundcore::guard::nothing_sent;
 use dc_transport::{BtAddr, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
@@ -759,6 +760,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::CambridgeOther(_) => Err(ApiError::NotSupported {
             reason: crate::cambridge::NOT_SUPPORTED_YET,
         }),
+        Kind::Bose(model) if let Some(reason) = bose_nothing_sent(model) => {
+            Err(ApiError::NotSupported { reason })
+        }
         Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
             Err(ApiError::NotSupported {
                 reason: if entry.state.borrow().identified {

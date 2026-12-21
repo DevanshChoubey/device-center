@@ -3,6 +3,7 @@
 
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
+use dc_protocol::bose::guard::nothing_sent as bose_nothing_sent;
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::cambridge::models::{CambridgeMatch, OtherModel, other_melomania};
 use dc_protocol::edifier::catalog::{EdifierModel, UNKNOWN, by_name as edifier_by_name};
@@ -28,7 +29,8 @@ use dc_transport::PairedDevice;
 use super::supervisor::SessionKind;
 use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
-use crate::bose_snapshot::{bose_unreadable, has_settings};
+use crate::bose_offer::has_settings;
+use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::{MODEL, cambridge_unreadable, other_unsupported};
 use crate::edifier::{edifier_model_unreadable, edifier_unreadable};
 use crate::frames::{bose_of, cambridge_of, galaxy_of, huawei_of, maybe_soundcore_of};
@@ -311,6 +313,7 @@ impl Kind {
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Huawei(model) if model.nothing_sent().is_some() => return None,
             Self::CambridgeOther(_) => return None,
+            Self::Bose(model) if bose_nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -473,7 +476,7 @@ impl Kind {
             Self::MaybeSoundcore(_) => {
                 not_identified_snapshot(id, name, LinkState::NotConnected { last_seen: None })
             }
-            Self::Bose(model) => bose_listed(id, name, model),
+            Self::Bose(model) => bose_listed(id, name, model, link),
             Self::Oppo { .. } => oppo_listed(id, name),
             Self::Cambridge => cambridge_listed(id, name),
             Self::Xiaomi => xiaomi_listed(id, name),
@@ -577,12 +580,21 @@ fn airpods_listed(
 }
 
 /// The snapshot of a Bose device when it is first listed: settings in the CLI when the model has
-/// any, readings only otherwise.
-fn bose_listed(id: DeviceId, name: Option<String>, model: &'static BoseModel) -> DeviceSnapshot {
+/// any, readings only otherwise, and not supported when nothing is sent to it.
+fn bose_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static BoseModel,
+    link: LinkState,
+) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
     s.brand = Some(Brand::Bose);
     bose_unreadable(&mut s, model, &ReadError::NotConnected);
-    s.settings = if has_settings(model) {
+    s.settings = if bose_nothing_sent(model).is_some() {
+        // Without a session nothing else follows the link.
+        s.link = link;
+        SettingsSupport::NotSupported
+    } else if has_settings(model) {
         SettingsSupport::CliOnly
     } else {
         SettingsSupport::ReadingsOnly
@@ -625,6 +637,21 @@ fn cambridge_other_listed(
     other_unsupported(&mut s, model);
     s.link = link;
     s.settings = SettingsSupport::NotSupported;
+    s
+}
+
+/// The snapshot of a Galaxy Buds device when it is first listed. Every Galaxy model has a session:
+/// the CLI reads and writes it, and the supervisor follows the link.
+fn galaxy_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static GalaxyModel,
+) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    s.brand = Some(Brand::Samsung);
+    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = SettingsSupport::CliOnly;
     s
 }
 
@@ -769,22 +796,6 @@ pub(super) fn not_identified_snapshot(
     s.paired_hosts = Reading::Error(ReadError::NotReadYet);
     s.touch_functions = Reading::Error(ReadError::NotReadYet);
     s.nc_cycle = Reading::Error(ReadError::NotReadYet);
-    s
-}
-
-/// The snapshot of a Galaxy model when it is first listed.
-fn galaxy_listed(
-    id: DeviceId,
-    name: Option<String>,
-    model: &'static GalaxyModel,
-) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
-    s.brand = Some(Brand::Samsung);
-    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
-    // Every Galaxy model has a session: the CLI reads and writes it, and the supervisor
-    // follows the link.
-    s.settings = SettingsSupport::CliOnly;
     s
 }
 

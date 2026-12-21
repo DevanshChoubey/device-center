@@ -2,7 +2,7 @@
 //! Expected texts are the mock's (design/mock/brands/jbl.js) or dc-api's reasons as sentences.
 
 use dc_api::{AncState, GfpsReadings};
-use dc_core::{DeviceClass, DeviceId, LinkState, ReadError};
+use dc_core::{DeviceClass, DeviceId, LinkState, ReadError, Reading, WriteState};
 
 use super::*;
 use crate::view::fixtures::{at, live_at, now};
@@ -183,7 +183,7 @@ fn a_mode_that_is_not_verified_is_no_segment_and_is_named() {
             "Noise control",
             vec![
                 "strip",
-                "Switching noise control off is not verified on this model yet."
+                "Switching noise control off is not confirmed on this model yet."
             ]
         )]
     );
@@ -210,7 +210,7 @@ fn a_model_that_is_only_read_has_no_control() {
     assert_eq!(v.value.as_deref(), Some("TalkThru"));
     assert_eq!(
         note,
-        "Changing noise control is not verified on this model yet."
+        "Not confirmed on this model yet, so Device Center only shows it."
     );
 }
 
