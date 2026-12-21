@@ -6,7 +6,8 @@ use dc_protocol::pixel::messages::EqPreset;
 
 use crate::ApiError;
 pub use crate::pixel_snapshot::{
-    AncState, EqBands, NoiseMode, PixelEqPreset, PixelReadings, PixelSetting,
+    AncState, EqBands, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelEqPreset,
+    PixelReadings, PixelSetting, PixelSide, PixelSwitch,
 };
 use crate::session::pixel::request_for;
 

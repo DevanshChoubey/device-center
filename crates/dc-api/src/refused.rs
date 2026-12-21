@@ -185,6 +185,18 @@ fn pixel_readings(r: &mut PixelReadings, reason: &str) {
         eq,
         eq_preset,
         last_saved_eq,
+        hold_modes,
+        hold_actions,
+        balance,
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
     } = r;
     one(noise_control, reason);
     one(noise_modes, reason);
@@ -192,6 +204,22 @@ fn pixel_readings(r: &mut PixelReadings, reason: &str) {
     one(eq, reason);
     one(eq_preset, reason);
     one(last_saved_eq, reason);
+    one(hold_modes, reason);
+    one(hold_actions, reason);
+    one(balance, reason);
+    for switch in [
+        in_ear_detection,
+        touch_controls,
+        multipoint,
+        mono,
+        volume_notifications,
+        conversation_detection,
+        case_alerts,
+        case_return_sound,
+        head_gestures,
+    ] {
+        one(switch, reason);
+    }
 }
 
 fn nothing_readings(r: &mut NothingReadings, reason: &str) {

@@ -20,7 +20,7 @@
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
 use dc_protocol::pixel::messages::{
     AncState, ChargeState, EqBands, GestureLoop, MessageError, NoiseMode, PartBattery,
-    RuntimeBattery, SettingId, SettingValue, SettingsChange,
+    PixelSwitch, RuntimeBattery, SettingId, SettingValue, SettingsChange,
 };
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::pixel::rpc::Status;
@@ -59,6 +59,23 @@ pub(super) fn setting_name(id: SettingId) -> &'static str {
         SettingId::VolumeEqEnable => "volume EQ",
         SettingId::CurrentUserEq => "equalizer",
         SettingId::LastSavedUserEq => "last saved equalizer",
+        SettingId::HoldActions => "press and hold",
+        SettingId::Balance => "balance",
+        SettingId::Switch(switch) => switch_name(switch),
+    }
+}
+
+fn switch_name(switch: PixelSwitch) -> &'static str {
+    match switch {
+        PixelSwitch::InEarDetection => "in-ear detection",
+        PixelSwitch::TouchControls => "touch controls",
+        PixelSwitch::Multipoint => "multipoint",
+        PixelSwitch::Mono => "mono audio",
+        PixelSwitch::VolumeNotifications => "volume notifications",
+        PixelSwitch::ConversationDetection => "conversation detection",
+        PixelSwitch::CaseAlerts => "case alerts",
+        PixelSwitch::CaseReturnSound => "the case's return sound",
+        PixelSwitch::HeadGestures => "head gestures",
     }
 }
 
@@ -96,7 +113,9 @@ pub(super) fn refused(id: SettingId, status: Status) -> Gap {
 /// length of the payload that did not parse.
 pub(super) fn undecodable(id: SettingId, error: &MessageError, payload_len: usize) -> Gap {
     let raw = match error {
-        MessageError::BoolOutOfRange(value) => u32::try_from(*value).unwrap_or(u32::MAX),
+        MessageError::BoolOutOfRange(value) | MessageError::BalanceOutOfRange(value) => {
+            u32::try_from(*value).unwrap_or(u32::MAX)
+        }
         MessageError::Proto(_) | MessageError::NotFinite | MessageError::GainOutOfRange => {
             u32::try_from(payload_len).unwrap_or(u32::MAX)
         }
@@ -203,6 +222,7 @@ pub(super) fn apply_value(
                 value: loop_,
                 freshness,
             };
+            report(&mut p.hold_modes, loop_, freshness);
         }
         SettingValue::AncState(state) => report(&mut p.noise_control, state, freshness),
         SettingValue::VolumeEq(on) => report(&mut p.volume_eq, on, freshness),
@@ -213,6 +233,9 @@ pub(super) fn apply_value(
                 freshness,
             };
         }
+        SettingValue::HoldActions(actions) => report(&mut p.hold_actions, actions, freshness),
+        SettingValue::Balance(balance) => report(&mut p.balance, balance, freshness),
+        SettingValue::Switch(switch, on) => report(p.switch_mut(switch), on, freshness),
     }
     derive(p, gesture);
 }
@@ -233,6 +256,9 @@ pub(super) fn apply_change(
     if let Some(bands) = change.eq {
         apply_value(p, gesture, SettingValue::CurrentEq(bands), freshness);
     }
+    if let Some(value) = change.other {
+        apply_value(p, gesture, value, freshness);
+    }
 }
 
 /// A setting that has no value: its reading says why.
@@ -243,11 +269,17 @@ pub(super) fn apply_gap(
     gap: &Gap,
 ) {
     match id {
-        SettingId::AncGestureLoop => *gesture = gap.reading(),
+        SettingId::AncGestureLoop => {
+            *gesture = gap.reading();
+            p.hold_modes = gap.reading();
+        }
         SettingId::CurrentAncState => p.noise_control = gap.reading(),
         SettingId::VolumeEqEnable => p.volume_eq = gap.reading(),
         SettingId::CurrentUserEq => p.eq = gap.reading(),
         SettingId::LastSavedUserEq => p.last_saved_eq = gap.reading(),
+        SettingId::HoldActions => p.hold_actions = gap.reading(),
+        SettingId::Balance => p.balance = gap.reading(),
+        SettingId::Switch(switch) => *p.switch_mut(switch) = gap.reading(),
     }
     derive(p, gesture);
 }
@@ -260,11 +292,17 @@ pub(super) fn apply_no_reply(
     id: SettingId,
 ) {
     match id {
-        SettingId::AncGestureLoop => NoReply.reading(gesture),
+        SettingId::AncGestureLoop => {
+            NoReply.reading(gesture);
+            NoReply.write(&mut p.hold_modes);
+        }
         SettingId::CurrentAncState => NoReply.write(&mut p.noise_control),
         SettingId::VolumeEqEnable => NoReply.write(&mut p.volume_eq),
         SettingId::CurrentUserEq => NoReply.write(&mut p.eq),
         SettingId::LastSavedUserEq => NoReply.reading(&mut p.last_saved_eq),
+        SettingId::HoldActions => NoReply.write(&mut p.hold_actions),
+        SettingId::Balance => NoReply.write(&mut p.balance),
+        SettingId::Switch(switch) => NoReply.write(p.switch_mut(switch)),
     }
     derive(p, gesture);
 }
@@ -472,6 +510,10 @@ pub(super) fn finish_write(
         Expected::Anc(want) => settle(&mut p.noise_control, &want, confirmed),
         Expected::VolumeEq(want) => settle(&mut p.volume_eq, &want, confirmed),
         Expected::Eq(want) => settle(&mut p.eq, &want, confirmed),
+        Expected::HoldModes(want) => settle(&mut p.hold_modes, &want, confirmed),
+        Expected::HoldActions(want) => settle(&mut p.hold_actions, &want, confirmed),
+        Expected::Balance(want) => settle(&mut p.balance, &want, confirmed),
+        Expected::Switch(switch, want) => settle(p.switch_mut(switch), &want, confirmed),
     }
     derive(p, gesture);
 }
