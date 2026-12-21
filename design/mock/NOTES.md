@@ -655,3 +655,17 @@ Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put togethe
 are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
+
+## Edifier and Cambridge Audio settings (G138, G139)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/edifier.js`, `brands/cambridge.js`.
+
+- **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
+  ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
+  not know.") stand in the row, with a dash and no strip.
+- **Melomania A100** (`a100`…): the earbuds never say which noise control mode is on, and a touch on an earbud changes it. No segment
+  is ever selected. The status line has the kit's words for a value that is none of the options: "Noise control: the earbuds do not
+  say which mode is on. No option is selected.", and after a confirmed change "Noise control: the earbuds confirmed Transparency, and
+  a touch on an earbud can change it. No option is selected." A change that was not confirmed says "… did not confirm Transparency.
+  No option is selected.", as there is no mode to be "still on". The line belongs to the link it was made on. The footnote claims
+  only mono: "Mono shows what the earbuds last confirmed."
