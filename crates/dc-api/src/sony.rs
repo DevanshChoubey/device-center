@@ -227,7 +227,7 @@ mod tests {
                 ambient_level: 1,
             }),
             freshness: Freshness::Live {
-                at: "2026-12-21T12:00:00Z".parse().unwrap(),
+                received_at: dc_core::Timestamp::from_millis(1),
             },
         };
         assert_eq!(refuses_listening(&s), Some(READ_ONLY_MODEL));
