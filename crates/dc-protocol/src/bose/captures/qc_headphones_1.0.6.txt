@@ -1,5 +1,5 @@
 # provenance: observed
-# model: QuietComfort Headphones (4075), a model this app does not list
+# model: QuietComfort Headphones (4075)
 # firmware: 1.0.6
 # os: Linux, Fedora Workstation 45 (BudsLink)
 # date: 2026-11-23

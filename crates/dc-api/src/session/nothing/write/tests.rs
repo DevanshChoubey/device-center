@@ -39,7 +39,7 @@ fn readings(model: &NothingModel) -> NothingReadings {
     n.eq_preset = confirmed(EqPreset::Balanced);
     n.enhanced_bass = confirmed(EnhancedBass {
         enabled: true,
-        level: 3,
+        level: Some(3),
     });
     n.low_latency = confirmed(false);
     n.in_ear_detection = confirmed(true);
@@ -132,7 +132,7 @@ fn bass_off_carries_the_reported_level() {
     let ear = model_by_id(0xB171).unwrap();
     let off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
     assert_eq!(wire(ear, off).unwrap(), {
         let bytes = encode(0xF051, 13, &[0, 6]).unwrap();
@@ -177,7 +177,7 @@ fn refusals_are_typed_and_build_nothing() {
     let bass = |level| {
         NothingSetting::EnhancedBass(EnhancedBass {
             enabled: true,
-            level,
+            level: Some(level),
         })
     };
     // (enhanced bass is turned off on this model, so its range check is asked directly)
@@ -222,29 +222,53 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     };
     let bass_off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
-    assert!(off(0xB186, bass_off).contains("enhanced bass is turned off for this model"));
+    assert!(
+        off(0xB186, bass_off)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
     let anc = NothingSetting::NoiseControl(NothingNoise::NoiseCancelling);
     // A CMF Buds. (A CMF Buds 2a stood here until real ones settled its byte: abhinavbahadursingh/
     // cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36.)
-    assert!(off(0xB168, anc).contains("noise control is turned off for this model"));
+    assert!(
+        off(0xB168, anc)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
     let buds_2a = model_by_id(0xB185).unwrap();
     assert!(wire(buds_2a, anc).is_ok());
     for enabled in [true, false] {
-        let bass = NothingSetting::EnhancedBass(EnhancedBass { enabled, level: 1 });
-        assert!(off(0xB185, bass).contains("enhanced bass can only be read on this model"));
+        let bass = NothingSetting::EnhancedBass(EnhancedBass {
+            enabled,
+            level: Some(1),
+        });
+        assert!(
+            off(0xB185, bass)
+                .contains("not confirmed on this model yet, so Device Center only shows it")
+        );
     }
     let personal = NothingSetting::PersonalizedAnc(true);
-    assert!(off(0xB171, personal).contains("personalised noise cancelling is turned off"));
+    assert!(
+        off(0xB171, personal)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
     let dirac = NothingSetting::EqPreset(EqPreset::Dirac);
-    assert!(off(0xB179, dirac).contains("the Dirac preset is turned off"));
+    assert!(
+        off(0xB179, dirac)
+            .contains("not confirmed on this model yet, so Device Center does not set it")
+    );
     let latency = NothingSetting::LowLatency(true);
     // An Ear (a): no source shows its payload. (A B170 stood here until a source confirmed its
     // one-byte form on a real one: nothing-toolbox `docs/PROTOCOL.md` L115, L121, eaa27f1.)
-    assert!(off(0xB162, latency).contains("low latency mode can only be read on this model"));
+    assert!(
+        off(0xB162, latency)
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
     let balanced = NothingSetting::EqPreset(EqPreset::Balanced);
-    assert!(off(0xB162, balanced).contains("the equalizer can only be read on this model"));
+    assert!(
+        off(0xB162, balanced)
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
     assert!(wire(model_by_id(0xB170).unwrap(), latency).is_ok());
     assert!(wire(model_by_id(0xB170).unwrap(), balanced).is_ok());
     let voice = NothingSetting::EqPreset(EqPreset::Voice);
@@ -278,7 +302,7 @@ fn what_a_front_end_is_told_is_what_the_session_refuses() {
         let n = readings(model);
         let bass = NothingSetting::EnhancedBass(EnhancedBass {
             enabled: true,
-            level: 1,
+            level: Some(1),
         });
         for (feature, setting) in [
             (F::PersonalizedAnc, NothingSetting::PersonalizedAnc(true)),
@@ -420,8 +444,14 @@ fn a_gesture_or_curve_that_is_not_checked_is_refused() {
         NothingPress::Double,
         NothingAction::Next,
     ));
-    assert!(reason(0xB155, left).contains("gestures can only be read on this model"));
-    assert!(reason(0xB171, left).contains("gestures are not supported on this model yet"));
+    assert!(
+        reason(0xB155, left)
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
+    assert!(
+        reason(0xB171, left)
+            .contains("not confirmed on this model yet, so Device Center does not show it")
+    );
     let curve = |treble| {
         NothingSetting::CustomEq(NothingCurve {
             bass: 0,
@@ -429,7 +459,10 @@ fn a_gesture_or_curve_that_is_not_checked_is_refused() {
             treble,
         })
     };
-    assert!(reason(0xB170, curve(1)).contains("curve can only be read on this model"));
+    assert!(
+        reason(0xB170, curve(1))
+            .contains("not confirmed on this model yet, so Device Center only shows it")
+    );
     assert!(wire(model_by_id(0xB172).unwrap(), curve(1)).is_ok());
     assert_eq!(
         wire(model_by_id(0xB172).unwrap(), curve(7)),

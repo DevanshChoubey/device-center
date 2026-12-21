@@ -17,13 +17,18 @@ mod bose_snapshot;
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {
     pub use crate::bose_offer::{
-        BoseFeature, BoseSupport, bose_auto_power_off_minutes, bose_languages, bose_named_modes,
-        bose_support,
+        BoseFeature, BoseSupport, bose_auto_power_off_minutes, bose_change_off, bose_eq_read_at,
+        bose_highest_noise_cancelling_level, bose_languages, bose_named_modes, bose_offered_modes,
+        bose_reports_in_ear, bose_support,
     };
     pub use crate::bose_snapshot::{
         AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
-        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains, bose_highest_mode,
     };
+    /// Why a setting is only shown on a model: no real device was shown taking the change there. The
+    /// reason of [`BoseSupport::ReadOnly`] for it, so a page where most settings have it can say it
+    /// once.
+    pub use dc_protocol::bose::guard::NOT_CONFIRMED;
 }
 
 pub mod cambridge;
@@ -66,6 +71,9 @@ mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
 mod hosts;
+pub mod huawei;
+pub mod jabra;
+pub mod jbl;
 pub mod json;
 mod manager;
 pub mod nothing;
@@ -141,7 +149,8 @@ pub use snapshot::{
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
     NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting,
     SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchAction, TouchFunction, TouchFunctions, TouchHold, WearState, WriteOutcome,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchFunction, TouchFunctions, TouchHold,
+    WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
 pub use touch::{TouchControls, not_reported_by_device, touch_controls};

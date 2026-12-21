@@ -657,7 +657,10 @@ async fn an_undecodable_sound_modes_push_is_a_typed_error() {
 // The wait starts after the 100 ms connect delay, so it ends when the link is 5.1 s old.
 #[tokio::test(start_paused = true)]
 async fn the_state_is_awaited_for_its_whole_reply_wait() {
-    let text = format!("# provenance: derived-upstream\n100 out {OUT_STATE}\n");
+    // asked again after 1.5 s, twice at most (`STATE_REPEAT`); the wait stays that of the first
+    let text = format!(
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n1600 out {OUT_STATE}\n3100 out {OUT_STATE}\n"
+    );
     let h = start(&text, None).await;
     h.at(5_050).await;
     let s = h.state.borrow().clone();

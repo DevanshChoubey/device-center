@@ -418,6 +418,8 @@ pub enum Message {
         /// The level (wire byte divided by two).
         level: u8,
     },
+    /// Enhanced bass on a model whose level byte is disputed (see [`bass_switch`]).
+    BassSwitch(bool),
     /// Low latency.
     Latency(bool),
     /// In-ear detection.
@@ -589,6 +591,15 @@ fn in_ear(kind: u16, payload: &[u8]) -> Result<Message, MessageError> {
         Some([_, value]) => Ok(Message::InEar(boolean(kind, Some(value))?)),
         None => Err(MessageError::InvalidValue { kind }),
     }
+}
+
+/// Reads an enhanced bass reply or push as on or off alone, for a model whose level byte is
+/// disputed ([`super::guard::bass_level_disputed`]).
+///
+/// # Errors
+/// [`MessageError`] when the payload is empty or its first byte is not 00 or 01.
+pub fn bass_switch(frame: &Frame) -> Result<Message, MessageError> {
+    bool_at(frame.kind, frame.payload.as_slice(), 0).map(Message::BassSwitch)
 }
 
 /// Reads the payload of a frame.

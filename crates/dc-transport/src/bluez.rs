@@ -136,11 +136,27 @@ fn is_busy(kind: &ErrorKind, message: &str, stage: Stage) -> bool {
     }
 }
 
+/// Whether a failed connect was refused by the device: the socket ended with `ECONNREFUSED`.
+///
+/// derived-doc: BlueZ answers `Failed` with "br-connection-refused" (bluez `fc302ab` src/error.c
+/// `btd_error_bredr_str`) or, in older versions, `strerror` (bluez 5.55 src/device.c
+/// `device_profile_connected`). Linux gives that code when the device answers an RFCOMM connect
+/// with DM or DISC (net/bluetooth/rfcomm/core.c `rfcomm_recv_dm`, `rfcomm_recv_disc`) or an L2CAP
+/// connect with a result other than success or pending (l2cap_core.c `l2cap_connect_create_rsp`).
+/// It gives the same code when authentication with the device fails, which nothing here can tell
+/// apart.
+fn is_refused(kind: &ErrorKind, message: &str) -> bool {
+    *kind == ErrorKind::Failed && matches!(message, "br-connection-refused" | "Connection refused")
+}
+
 /// Maps a bluer error at `stage` to a [`TransportError`]. Anything without a typed meaning
 /// becomes [`TransportError::Os`] with every address masked.
 pub(crate) fn map_bluer_error(e: &bluer::Error, stage: Stage) -> TransportError {
     if is_busy(&e.kind, &e.message, stage) {
         return TransportError::ProfileBusy;
+    }
+    if stage == Stage::Connect && is_refused(&e.kind, &e.message) {
+        return TransportError::ConnectionRefused;
     }
     if matches!(e.kind, ErrorKind::NotFound | ErrorKind::DoesNotExist) {
         match stage {
@@ -356,6 +372,20 @@ impl BluezTransport {
         Ok(Link { rx, tx })
     }
 
+    /// The name the paired and connected device at `address` has itself (not one the user gave it here).
+    async fn name_of(&self, address: Address) -> Result<String, TransportError> {
+        let name = timeout_at(open_deadline(), async {
+            let device = self.connected(address).await?;
+            device
+                .name()
+                .await
+                .map_err(|e| map_bluer_error(&e, Stage::Device))
+        });
+        name.await
+            .map_err(|_| TransportError::Timeout)??
+            .ok_or(TransportError::ServiceNotFound)
+    }
+
     /// Opens a GATT link on the second address of a device that is paired and connected.
     async fn open_gatt(&self, target: bluez_gatt::GattTarget) -> Result<Link, TransportError> {
         let device = timeout_at(open_deadline(), self.connected(Address(target.classic.0)))
@@ -546,7 +576,25 @@ impl Transport for BluezTransport {
                 } => {
                     let target = bluez_gatt::GattTarget {
                         classic: addr,
-                        manufacturer,
+                        peer: bluez_gatt::Peer::Claims(manufacturer),
+                        notify,
+                        write,
+                        discover,
+                    };
+                    return self.open_gatt(target).await;
+                }
+                LinkProfile::GattNamed {
+                    suffix,
+                    notify,
+                    write,
+                    discover,
+                } => {
+                    let target = bluez_gatt::GattTarget {
+                        classic: addr,
+                        peer: bluez_gatt::Peer::Named {
+                            classic: self.name_of(Address(addr.0)).await?,
+                            suffix,
+                        },
                         notify,
                         write,
                         discover,

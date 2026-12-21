@@ -1,18 +1,34 @@
-//! What `dcx` prints for the readings of Edifier earbuds.
+//! What `dcx` prints for the readings of Edifier devices.
 
-use dc_api::edifier::{EdifierReadings, EdifierSetting, NoiseMode};
-use dc_core::Freshness;
+use dc_api::edifier::{EdifierReadings, EdifierSetting, EqPreset, Ldac, NoiseMode, SoundMode};
+use dc_core::{Freshness, Reading};
 
 use crate::render::{reading, write_state};
 
-/// The lines of a status block, as (label, text).
+/// The lines of a status block, as (label, text). What only some models have is listed on those.
 pub(crate) fn lines(e: &EdifierReadings) -> Vec<(String, String)> {
-    vec![(
+    let mut lines = vec![(
         "Noise control".to_owned(),
         reading(&e.noise_control, |w| {
             write_state(w, |v| mode(*v).to_owned())
         }),
-    )]
+    )];
+    if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
+        lines.push((
+            "Sound mode".to_owned(),
+            reading(&e.sound_mode, |w| write_state(w, |v| sound(*v).to_owned())),
+        ));
+    }
+    if !matches!(e.equalizer, Reading::Unsupported { .. }) {
+        lines.push((
+            "Equalizer".to_owned(),
+            reading(&e.equalizer, |w| write_state(w, |v| preset(*v).to_owned())),
+        ));
+    }
+    if !matches!(e.ldac, Reading::Unsupported { .. }) {
+        lines.push(("LDAC".to_owned(), reading(&e.ldac, |v| ldac(*v).to_owned())));
+    }
+    lines
 }
 
 /// The last value the device reported for the setting asked for, or why there is none.
@@ -24,6 +40,8 @@ pub(crate) fn confirmed_value(
         EdifierSetting::NoiseControl(_) => {
             crate::confirmed(&e.noise_control, |v| mode(*v).to_owned())
         }
+        EdifierSetting::SoundMode(_) => crate::confirmed(&e.sound_mode, |v| sound(*v).to_owned()),
+        EdifierSetting::Equalizer(_) => crate::confirmed(&e.equalizer, |v| preset(*v).to_owned()),
     }
 }
 
@@ -32,5 +50,40 @@ const fn mode(v: NoiseMode) -> &'static str {
         NoiseMode::NoiseCancelling => "Noise cancelling",
         NoiseMode::Ambient => "Ambient sound",
         NoiseMode::Off => "Off",
+        NoiseMode::Deep => "Deep noise cancelling",
+        NoiseMode::Comfort => "Comfort noise cancelling",
+        NoiseMode::Light => "Light noise cancelling",
+        NoiseMode::Broadband => "Broadband noise cancelling",
+        NoiseMode::Wind => "Wind noise reduction",
+    }
+}
+
+const fn sound(v: SoundMode) -> &'static str {
+    match v {
+        SoundMode::Music => "Music",
+        SoundMode::Game => "Game",
+        SoundMode::Spatial => "Spatial sound",
+    }
+}
+
+const fn preset(v: EqPreset) -> &'static str {
+    match v {
+        EqPreset::Classic => "Classic",
+        EqPreset::Pop => "Pop",
+        EqPreset::Classical => "Classical",
+        EqPreset::Rock => "Rock",
+        EqPreset::Dynamic => "Dynamic",
+        EqPreset::Vocal => "Vocal",
+        EqPreset::Bass => "Bass",
+        EqPreset::Treble => "Treble",
+        EqPreset::Custom => "Custom",
+    }
+}
+
+const fn ldac(v: Ldac) -> &'static str {
+    match v {
+        Ldac::Off => "Off",
+        Ldac::Khz48 => "Up to 48 kHz",
+        Ldac::Khz96 => "Up to 96 kHz",
     }
 }

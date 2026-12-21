@@ -152,7 +152,12 @@ async fn reason(packets: &SeqPacket) -> TransportError {
     }
 }
 
+/// `ECONNREFUSED` is the device's refusal (see `is_refused` in the parent module); the kernel's own
+/// connect timeout gives it too, but only after 40 s, when nobody waits any more.
 fn os(error: &io::Error) -> TransportError {
+    if error.kind() == io::ErrorKind::ConnectionRefused {
+        return TransportError::ConnectionRefused;
+    }
     TransportError::Os(sanitize(&error.to_string()))
 }
 

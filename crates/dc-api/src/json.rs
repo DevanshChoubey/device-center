@@ -15,9 +15,14 @@ use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode, Placement};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::edifier::NoiseMode as EdifierNoiseMode;
+use crate::huawei::{self, HuaweiReadings};
+use crate::jabra::{
+    EqPreset as JabraEqPreset, Equalizer as JabraEqualizer, HearThroughLevel, JabraReadings,
+    NoiseMode as JabraNoiseMode,
+};
 use crate::nothing::{
-    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingFeature,
-    NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings,
+    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingGesture,
+    NothingHosts, NothingNoise, NothingPress, NothingReadings,
 };
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
@@ -39,7 +44,7 @@ use crate::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, DeviceSnapshot, EqPreset, Equalizer,
     GalaxyEq, GalaxyReadings, GfpsReadings, ListeningMode, NcAsmSetting, NoiseControl, NoiseCycle,
     PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchAction, TouchHold, WearState,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchHold, WearState,
 };
 
 /// The version of the format, in every object printed.
@@ -135,7 +140,9 @@ words! {
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
         CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
         Edifier: "edifier", Oppo: "oppo", Dizo: "dizo",
-        Vivo: "vivo", Iqoo: "iqoo",
+        Vivo: "vivo", Iqoo: "iqoo", Jbl: "jbl",
+        Huawei: "huawei", Honor: "honor",
+        Jabra: "jabra",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -151,6 +158,10 @@ words! {
         Off: "off", Bright: "bright", Excited: "excited", Mellow: "mellow", Relaxed: "relaxed",
         Vocal: "vocal", TrebleBoost: "treble-boost", BassBoost: "bass-boost", Speech: "speech",
         Manual: "manual", Custom1: "custom-1", Custom2: "custom-2",
+    } Unknown;
+    TenBandPreset {
+        Off: "off", Heavy: "heavy", Clear: "clear", Hard: "hard", Soft: "soft",
+        Custom: "custom", User1: "user-1", User2: "user-2",
     } Unknown;
     Speak2ChatSensitivity { Auto: "auto", High: "high", Low: "low" } Unknown;
     Speak2ChatTimeout { Short: "short", Standard: "standard", Long: "long", Off: "off" } Unknown;
@@ -206,6 +217,39 @@ words! {
     Place { Worn: "worn", InCase: "in-case", Out: "out" };
     EdifierNoiseMode {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
+        Deep: "noise-cancelling-deep", Comfort: "noise-cancelling-comfort",
+        Light: "noise-cancelling-light", Broadband: "noise-cancelling-broadband",
+        Wind: "wind",
+    };
+    crate::edifier::SoundMode { Music: "music", Game: "game", Spatial: "spatial" };
+    crate::edifier::EqPreset {
+        Classic: "classic", Pop: "pop", Classical: "classical", Rock: "rock", Dynamic: "dynamic",
+        Vocal: "vocal", Bass: "bass", Treble: "treble", Custom: "custom",
+    };
+    crate::edifier::Ldac { Off: "off", Khz48: "48-khz", Khz96: "96-khz" };
+    crate::jbl::NoiseMode {
+        NoiseCancelling: "noise-cancelling", AmbientAware: "ambient-aware", TalkThru: "talkthru",
+        Off: "off",
+    };
+    crate::jbl::Equalizer {
+        Off: "off", Jazz: "jazz", Vocal: "vocal", Bass: "bass", Club: "club", Studio: "studio",
+        ExtremeBass: "extreme-bass", Custom: "custom",
+    };
+    crate::jbl::SpatialSound { Off: "off", Music: "music", Movie: "movie", Game: "game" };
+    huawei::NoiseMode {
+        Off: "off", NoiseCancelling: "noise-cancelling", Awareness: "awareness",
+    };
+    huawei::CancellingLevel {
+        Dynamic: "dynamic", Cozy: "cozy", General: "general", Ultra: "ultra",
+    } Unknown;
+    huawei::EqPreset {
+        Default: "default", Bass: "bass", Treble: "treble", Voice: "voice", Sport: "sport",
+        Movie: "movie", Game: "game", Podcast: "podcast", Adaptive: "adaptive",
+    } Unknown;
+    JabraNoiseMode { Off: "off", HearThrough: "hear-through", Anc: "noise-cancelling" };
+    JabraEqPreset {
+        Neutral: "neutral", BassBoost: "bass-boost", Smooth: "smooth", Speech: "speech",
+        TrebleBoost: "treble-boost", Energize: "energize",
     };
     AirpodsNoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
@@ -337,6 +381,14 @@ values! {
         "focus_on_voice": v.focus_on_voice,
     });
     Equalizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
+    TenBandEqualizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
+    // 0 lets in the least sound, 4 the most.
+    HearThroughLevel: |v| json!(v.get());
+    // Gains low band to high, in sixtieths of a decibel; the device keeps no preset name.
+    JabraEqualizer: |v| match v {
+        JabraEqualizer::Preset(preset) => json!({ "preset": preset.json() }),
+        JabraEqualizer::Custom(gains) => json!({ "preset": "custom", "gains": gains }),
+    };
     SpeakToChatConfig: |v| json!({
         "sensitivity": v.sensitivity.json(), "duration": v.timeout.json(),
     });
@@ -403,7 +455,10 @@ values! {
             Some(AncLevel::High) => "noise-cancelling-high",
         }),
     };
-    EnhancedBass: |v| json!({ "enabled": v.enabled, "level": v.level });
+    EnhancedBass: |v| match v.level {
+        Some(level) => json!({ "enabled": v.enabled, "level": level }),
+        None => json!({ "enabled": v.enabled }),
+    };
     EqState: |v| match v {
         EqState::Preset(preset) => json!({ "preset": preset.json() }),
         EqState::Custom(bands) => json!({ "tenths_of_db": bands }),
@@ -480,6 +535,7 @@ fn error(e: &ReadError) -> Value {
         ReadError::LinkDropped => "link-dropped",
         ReadError::ControlChannelBusy => "control-channel-busy",
         ReadError::HeldBySystem => "held-by-system",
+        ReadError::ConnectionRefused => "connection-refused",
         ReadError::NotReported => "not-reported",
         ReadError::InvalidValue { .. } => "invalid-value",
     };
@@ -546,6 +602,13 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         pixel(&mut r, p);
     } else if let Some(g) = &s.gfps {
         gfps(&mut r, g);
+        // A JBL device read over Fast Pair: why its own control link is not used.
+        if let Some(reason) = s.jbl.as_ref().and_then(|j| j.link_refused.as_ref()) {
+            r.put(
+                "jbl_control_link",
+                json!({ "state": "unsupported", "reason": reason }),
+            );
+        }
     } else if let Some(b) = &s.bose {
         bose(&mut r, b);
     } else if let Some(n) = &s.nothing {
@@ -564,8 +627,24 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
         r.setting("noise_control", &e.noise_control);
+        // Only some models have these; the others do not list them.
+        if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
+            r.setting("sound_mode", &e.sound_mode);
+        }
+        if !matches!(e.equalizer, Reading::Unsupported { .. }) {
+            r.setting("equalizer", &e.equalizer);
+        }
+        if !matches!(e.ldac, Reading::Unsupported { .. }) {
+            r.value("ldac", &e.ldac);
+        }
     } else if let Some(v) = &s.vivo {
         vivo(&mut r, v);
+    } else if let Some(j) = &s.jbl {
+        jbl(&mut r, j);
+    } else if let Some(h) = &s.huawei {
+        huawei_earbuds(&mut r, h);
+    } else if let Some(j) = &s.jabra {
+        jabra(&mut r, j);
     } else {
         sony(&mut r, s);
     }
@@ -599,6 +678,9 @@ fn battery(r: &mut Readings, s: &DeviceSnapshot) {
 fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.setting("listening", &s.listening);
     r.setting("equalizer", &s.equalizer);
+    if let Some(reading) = &s.ten_band_equalizer {
+        r.setting("ten_band_equalizer", reading);
+    }
     r.setting("speak_to_chat", &s.speak_to_chat);
     r.setting("speak_to_chat_config", &s.speak_to_chat_config);
     r.setting("dsee", &s.dsee);
@@ -608,6 +690,17 @@ fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.value("paired_devices", &s.paired_hosts);
     r.setting("touch_functions", &s.touch_functions);
     r.setting("noise_control_cycle", &s.nc_cycle);
+}
+
+fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
+    r.setting("noise_control", &h.noise_control);
+    r.setting("noise_cancelling_level", &h.cancelling_level);
+    for ear in &h.in_ear {
+        r.value(part_key("in_ear", ear.part), &ear.reading);
+    }
+    r.setting("wear_detection", &h.wear_detection);
+    r.setting("low_latency", &h.low_latency);
+    r.setting("equalizer", &h.eq_preset);
 }
 
 fn galaxy(r: &mut Readings, g: &GalaxyReadings) {
@@ -750,6 +843,20 @@ fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.value("ear_detection", &a.ear_detection);
 }
 
+fn jbl(r: &mut Readings, j: &crate::jbl::JblReadings) {
+    r.setting("noise_control", &j.noise_control);
+    r.setting("noise_cancelling_level", &j.noise_cancelling_level);
+    r.setting("equalizer", &j.equalizer);
+    r.setting("spatial_sound", &j.spatial_sound);
+    r.setting("low_volume_equalizer", &j.low_volume_equalizer);
+}
+
+fn jabra(r: &mut Readings, j: &JabraReadings) {
+    r.setting("noise_control", &j.noise_mode);
+    r.setting("hear_through_level", &j.hear_through_level);
+    r.setting("equalizer", &j.equalizer);
+}
+
 fn gfps(r: &mut Readings, g: &GfpsReadings) {
     r.setting("noise_control", &g.noise_control);
     r.value("noise_control_modes", &g.noise_modes);
@@ -797,16 +904,6 @@ fn nothing(r: &mut Readings, n: &NothingReadings) {
         );
     }
     r.setting("enhanced_bass", &n.enhanced_bass);
-    if let Reading::Error(ReadError::InvalidValue { raw, .. }) = &n.enhanced_bass
-        && n.read_only_reason(NothingFeature::Bass).is_some()
-    {
-        // As above: the levels are not settled on this model.
-        let reason = format!("value {raw} has no confirmed level on this model yet");
-        r.put(
-            "enhanced_bass",
-            json!({ "state": "unsupported", "reason": reason }),
-        );
-    }
     r.setting("low_latency", &n.low_latency);
     r.setting("in_ear_detection", &n.in_ear_detection);
     r.setting("spatial_audio", &n.spatial_audio);

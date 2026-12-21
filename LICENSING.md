@@ -25,6 +25,8 @@
   publish are kept as masked test data (`docs/soundcore-id-audit.md`).
 - vivo and iQOO: the brand is not in BudsLink. Names, numbers, layouts and values are taken from public projects, one of
   them without a licence and one under CC-BY-SA-4.0, as facts, and the code is written fresh (`docs/vivo-id-audit.md`).
+- Huawei and Honor: the brands are not in BudsLink. Names, numbers, layouts, values and single published frames are taken
+  from public projects, one of them without a licence, as facts, and the code is written fresh (`docs/huawei-id-audit.md`).
 - Releases up to and including 0.1.6 were labelled GPL-3.0-or-later.
 - device-center has no network interaction: it talks only to local Bluetooth devices and serves
   nothing to remote users, so section 13 of the AGPL (the source offer to users who interact with

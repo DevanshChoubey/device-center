@@ -52,7 +52,7 @@ use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::nothing::frame::{Decoder, Frame, next_seq};
-use dc_protocol::nothing::message::{Message, MessageError, Request, decode, kind};
+use dc_protocol::nothing::message::{Message, MessageError, Request, kind};
 use dc_protocol::nothing::models::{NothingModel, model_by_id};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -514,7 +514,7 @@ impl Session {
             debug!(kind = frame.kind, "frame cannot settle the write");
             return;
         }
-        match decode(frame) {
+        match read::decoded(self.model, frame) {
             Ok(Message::Model(id)) => self.model_reply(Reported::Id(id)),
             Ok(message) if self.still_old(frame, &message, freshness) => {}
             Ok(message) => self.apply(message, freshness),

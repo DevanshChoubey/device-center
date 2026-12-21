@@ -31,9 +31,13 @@ use crate::session::reading::time_out;
 pub struct EnhancedBass {
     /// Whether it is on.
     pub enabled: bool,
-    /// The level, as the device reports it (half the wire byte).
-    pub level: u8,
+    /// The level (half the wire byte). `None` where the sources disagree on what the byte means
+    /// ([`BASS_LEVEL_UNKNOWN`]), and in a request to turn it off, which keeps the device's level.
+    pub level: Option<u8>,
 }
+
+/// Why a reading of enhanced bass has no level.
+pub const BASS_LEVEL_UNKNOWN: &str = "Not known on this model yet";
 
 /// A press that can be given an action, and the actions it takes.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -636,7 +640,7 @@ mod tests {
     // `guard::READS_BY_MODEL`, `models::EXTRA_MODELS`.
     #[test]
     fn an_unchecked_feature_says_it_is_not_supported_yet() {
-        let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not supported on this model yet"));
+        let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not confirmed on this model yet, so Device Center does not show it"));
         let ear = NothingReadings::for_model(model_by_id(0xB171), &ReadError::NotReadYet);
         assert!(not_yet(&ear.gestures), "{:?}", ear.gestures);
         assert_eq!(ear.off_reason(NothingFeature::Gestures), None);
@@ -645,7 +649,7 @@ mod tests {
         for reading in [&clip.low_latency, &clip.in_ear_detection] {
             assert!(
                 matches!(reading, Reading::Unsupported { reason }
-                    if reason.contains("not supported yet")),
+                    if reason.contains("not confirmed yet")),
                 "{reading:?}"
             );
         }

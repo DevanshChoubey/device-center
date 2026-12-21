@@ -14,7 +14,7 @@
 //! This module is the only place a front end imports OPPO types from (`dc_api::oppo`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::oppo::guard::{set_eq_preset, write_off};
+use dc_protocol::oppo::guard::{every_change_off, set_eq_preset, write_off};
 use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
@@ -181,7 +181,8 @@ impl CustomCurve {
 /// Why a custom equalizer curve is never changed: no owner's confirmation names custom curves (the
 /// confirmations name the equalizer, and their test only selects presets), and saving a curve also
 /// selects it, which one source denies (`docs/oppo-id-audit.md`, "Custom equalizer").
-pub const CUSTOM_EQ_NOT_NAMED: &str = "no owner confirmation names custom equalizer curves on these earbuds, so this app only reads them";
+pub const CUSTOM_EQ_NOT_NAMED: &str =
+    "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why the custom equalizer is not read on a link whose command bitmap does not list it (bit 34).
 /// The next link reads it again where its bitmap allows.
@@ -430,38 +431,67 @@ pub fn speaker_of(s: &DeviceSnapshot) -> Option<&'static Speaker> {
     speaker_by_label(s.brand?, s.model?)
 }
 
+/// The request that changes `setting` on `model`; `None` where the model does not have it, does not
+/// list the value, or it is never written (a custom curve, `CUSTOM_EQ_NOT_NAMED`). A gesture's names
+/// one button: the guard's checks do not depend on which.
+fn request_of(model: &OppoModel, setting: OppoSetting) -> Option<Request> {
+    match setting {
+        OppoSetting::NoiseControl(mode) => {
+            Some(Request::SetNoiseControl(model.noise_of(mode)?.set))
+        }
+        OppoSetting::EqPreset(preset) => Some(set_eq_preset(model, model.preset_id(preset)?)),
+        OppoSetting::BassLevel(level) => model.bass_level.then_some(Request::SetBassLevel(level)),
+        OppoSetting::Switch(feature, on) => model
+            .has(feature)
+            .then_some(Request::SetFeatureSwitch(feature, on)),
+        OppoSetting::Find(action) => Some(Request::Find(action == FindAction::Start)),
+        OppoSetting::Gesture(side, gesture, action) => {
+            gesture_request(model, side, gesture, action, 0b10)
+        }
+        OppoSetting::CustomEq(_) => None,
+    }
+}
+
 /// Whether this app sends `setting` to `model`: the model has it, and it is not on the protocol's
 /// list of changes not made (`docs/oppo-id-audit.md`), whose reason `dcx` shows and a write is
-/// refused with. A front end asks this rather than reading the reason. The value itself is not
-/// checked against the readings (a write still needs a current one).
+/// refused with. [`change_refusal`] gives that reason. The value itself is not checked against the
+/// readings (a write still needs a current one).
 #[must_use]
 pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
-    let request = match setting {
-        OppoSetting::NoiseControl(mode) => match model.noise_of(mode) {
-            Some(bytes) => Request::SetNoiseControl(bytes.set),
-            None => return false,
-        },
-        OppoSetting::EqPreset(preset) => match model.preset_id(preset) {
-            Some(id) => set_eq_preset(model, id),
-            None => return false,
-        },
-        OppoSetting::BassLevel(level) if model.bass_level => Request::SetBassLevel(level),
-        OppoSetting::Switch(feature, on) if model.has(feature) => {
-            Request::SetFeatureSwitch(feature, on)
-        }
-        OppoSetting::Find(action) => Request::Find(action == FindAction::Start),
-        OppoSetting::Gesture(side, gesture, action) => {
-            // The guard also refuses a function byte it does not send (voice assistant).
-            return gesture_request(model, side, gesture, action, 0b10)
-                .is_some_and(|r| write_off(model, &r).is_none() && r.encode(0).is_ok());
-        }
-        // A bass level or a switch the model does not have, and a custom curve: none is ever
-        // written (`CUSTOM_EQ_NOT_NAMED`).
-        OppoSetting::BassLevel(_) | OppoSetting::Switch(..) | OppoSetting::CustomEq(_) => {
-            return false;
-        }
+    let Some(request) = request_of(model, setting) else {
+        return false;
     };
-    write_off(model, &request).is_none()
+    // The guard also refuses a function byte it does not send (voice assistant).
+    let sent = !matches!(setting, OppoSetting::Gesture(..)) || request.encode(0).is_ok();
+    sent && write_off(model, &request).is_none()
+}
+
+/// Why this app only reads `setting` on `model`, as a sentence without its capital and full stop.
+/// `None` where it changes it, and where the model does not have it.
+#[must_use]
+pub fn change_refusal(model: &OppoModel, setting: OppoSetting) -> Option<&'static str> {
+    write_off(model, &request_of(model, setting)?)
+}
+
+/// Whether one reason covers every setting of `model` (the Buds Wireless 3 of `200005`): nothing
+/// shows how the model confirms a change. [`reads_only`] is also true for a model whose settings
+/// each have a reason of their own.
+#[must_use]
+pub fn changes_nothing(model: &OppoModel) -> bool {
+    every_change_off(model).is_some()
+}
+
+/// Whether `model` has anything besides its battery and firmware to show: a setting this app reads,
+/// an equalizer whose presets it cannot name yet, or gestures.
+#[must_use]
+pub fn has_settings(model: &OppoModel) -> bool {
+    !model.noise.is_empty()
+        || !model.eq_presets.is_empty()
+        || model.eq_not_ported()
+        || model.bass_level
+        || model.has_custom_eq()
+        || Feature::ALL.into_iter().any(|f| model.has(f))
+        || (model.gestures().is_some() && !model.gestures_not_ported())
 }
 
 /// Why this app does not ring `model` (find my earbuds), or `None` where an owner line names it.

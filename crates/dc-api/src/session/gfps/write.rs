@@ -208,6 +208,7 @@ impl Session {
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -237,12 +238,15 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
-            | Setting::Vivo(_) => {
+            | Setting::Vivo(_)
+            | Setting::Huawei(_)
+            | Setting::Jabra(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: MODEL_LABEL,
                 });
             }
+            Setting::Jbl(_) => return Err(crate::jbl::NOT_ON_FAST_PAIR),
         };
         let last = self.last_anc.ok_or(ApiError::StateUnknown {
             feature: NOISE_CONTROL,

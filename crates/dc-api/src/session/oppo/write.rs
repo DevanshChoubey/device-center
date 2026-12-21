@@ -88,7 +88,7 @@ const HOLD_CYCLES: &str = "this hold cycles noise control; changing which modes 
 /// Why voice assistant is never written: the sources disagree on its byte (`03` in the capture and
 /// the maker's table, `04` in BudsLink), and a disputed byte is never written.
 const VOICE_ASSISTANT_DISPUTED: &str =
-    "the sources disagree on which value sets the voice assistant, so this app only reads it";
+    "not confirmed on this model yet, so Device Center does not set it";
 /// Why a gesture is not changed while the gesture table has not been read on this link: the write
 /// takes its buttons from it.
 const NO_TABLE: &str = "gestures";
@@ -130,19 +130,15 @@ fn usable<'a, T>(
     }
 }
 
-/// Whether dynamic bass is confirmed on, as the device last reported it.
+/// Whether dynamic bass is on, as the device last reported it: a change of it that was not
+/// confirmed does not take that away.
 fn dynamic_bass_on(current: &OppoReadings) -> Result<(), ApiError> {
-    match usable(&current.dynamic_bass, DYNAMIC_BASS)? {
-        WriteState::Confirmed(true) => Ok(()),
-        WriteState::Confirmed(false) => Err(ApiError::NotSupported {
+    if *usable(&current.dynamic_bass, DYNAMIC_BASS)?.shown() {
+        Ok(())
+    } else {
+        Err(ApiError::NotSupported {
             reason: BASS_NEEDS_DYNAMIC,
-        }),
-        // A write that did not get its confirmation says nothing about the value.
-        WriteState::NotConfirmed { .. } | WriteState::Pending { .. } => {
-            Err(ApiError::StateUnknown {
-                feature: DYNAMIC_BASS,
-            })
-        }
+        })
     }
 }
 
@@ -418,9 +414,8 @@ trait Slot {
     fn is_pending(&self) -> bool;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// The write ends without its value: what the device reported since is shown as such, or with no
-    /// report the write is not confirmed.
-    fn end(&mut self, reported: bool);
+    /// The write ends without its value: not confirmed, beside what the device last reported.
+    fn time_out(&mut self);
 }
 
 struct Target<'a, T> {
@@ -464,16 +459,8 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
         )
     }
 
-    fn end(&mut self, reported: bool) {
-        match &mut *self.reading {
-            Reading::Value {
-                value: value @ WriteState::Pending { .. },
-                ..
-            } if reported => *value = WriteState::Confirmed(value.shown().clone()),
-            Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                update(self.reading, time_out);
-            }
-        }
+    fn time_out(&mut self) {
+        update(self.reading, time_out);
     }
 }
 
@@ -497,7 +484,7 @@ impl Slot for NeverWritten {
         false
     }
 
-    fn end(&mut self, _reported: bool) {}
+    fn time_out(&mut self) {}
 }
 
 /// The reading `setting` writes.
@@ -567,26 +554,22 @@ impl Session {
         self.refused = None;
         self.exchange(request, ACK_WAIT).await?;
         if let Some(status) = self.refused.take() {
-            self.conclude(
-                false,
-                Some(ApiError::Refused {
-                    reason: refusal(setting, status),
-                }),
-            );
+            self.conclude(Some(ApiError::Refused {
+                reason: refusal(setting, status),
+            }));
             return Ok(());
         }
-        let mut reported = false;
         while let Some(back) = read_back(setting, model)
             && !self.settled()
             && Instant::now() < due
         {
             let left = due.saturating_duration_since(Instant::now());
-            reported |= self.ask(back, left).await?;
+            self.ask(back, left).await?;
             let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
             self.pump_until(again.min(due), |s| s.settled() || s.stop_held().is_some())
                 .await?;
         }
-        self.conclude(reported, None);
+        self.conclude(None);
         // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
         // read again where this link reads it (bit 29), after the write is answered.
         if let OppoSetting::Switch(Feature::DualConnection, _) = setting
@@ -679,6 +662,9 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
+            | Setting::Jbl(_)
+            | Setting::Huawei(_)
+            | Setting::Jabra(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,
@@ -686,6 +672,7 @@ impl Session {
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
@@ -759,9 +746,8 @@ impl Session {
         settled
     }
 
-    /// Answers the write in flight. `reported` says whether the device answered the read-back; `refused`
-    /// is its refusal.
-    fn conclude(&mut self, reported: bool, refused: Option<ApiError>) {
+    /// Answers the write in flight. `refused` is the device's refusal.
+    fn conclude(&mut self, refused: Option<ApiError>) {
         let Some(write) = self.write.take() else {
             return;
         };
@@ -770,7 +756,7 @@ impl Session {
             if let Some(o) = s.oppo.as_mut() {
                 let mut slot = slot(o, write.setting);
                 confirmed = slot.is_confirmed();
-                slot.end(reported);
+                slot.time_out();
             }
         });
         let outcome = match refused {

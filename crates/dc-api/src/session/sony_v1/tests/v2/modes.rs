@@ -1,6 +1,7 @@
 //! The listening modes a v2 snapshot offers: what the write path accepts for the type in the
 //! device's own T1 function list, and nothing for a type it does not write.
 
+use super::write::adaptive_session;
 use super::*;
 
 async fn modes_of(text: &str, model: &'static ModelEntry) -> &'static [ListeningMode] {
@@ -22,6 +23,37 @@ async fn the_devices_own_list_decides_the_modes() {
         modes_of(WF_INIT, wf()).await,
         [NoiseCancelling, Wind, Ambient, Off]
     );
+}
+
+// provenance: ours (rule A2): the WH-1000XM6's type 19 is written, and its modes are offered from
+// the reply to 66 19 on, which carries the bytes a write sends back. The WF-1000XM6 is only read
+// (docs/sony-id-audit.md), so it offers none on the same list.
+#[tokio::test(start_paused = true)]
+async fn the_xm6_headphones_offer_their_modes_and_the_earbuds_do_not() {
+    use ListeningMode::{Ambient, NoiseCancelling, Off};
+    let mut h = start_v2(&xm6_init(), model("WH-1000XM6"), None).await;
+    let s = hosts_done(&mut h).await;
+    assert_eq!(s.listening_modes, [NoiseCancelling, Ambient, Off]);
+    assert_eq!(crate::sony::refuses_listening(&s), None);
+    for (name, modes) in [("WH-1000XM6", 3), ("WF-1000XM6", 0)] {
+        let mut session = adaptive_session(model(name));
+        assert!(session.state.borrow().listening_modes.is_empty(), "{name}");
+        session.apply_payload(
+            MessageType::Command1,
+            &[0x67, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00],
+        );
+        assert_eq!(
+            session.state.borrow().listening_modes.len(),
+            modes,
+            "{name}"
+        );
+        // A sensitivity no source names cannot be sent back, so nothing is offered again.
+        session.apply_payload(
+            MessageType::Command1,
+            &[0x69, 0x19, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x03],
+        );
+        assert!(session.state.borrow().listening_modes.is_empty(), "{name}");
+    }
 }
 
 // our rules A10 and H3: a type whose write is not ported (19, adaptive ambient) or a list without

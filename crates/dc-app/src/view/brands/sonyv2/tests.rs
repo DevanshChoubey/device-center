@@ -65,6 +65,29 @@ fn xm5() -> DeviceSnapshot {
     device("WH-1000XM5", DeviceClass::Headphones)
 }
 
+const TEN: TenBandEqualizer = TenBandEqualizer {
+    preset: TenBandPreset::Custom,
+    bands: [4, 3, 1, 0, 0, -1, 0, 2, 3, 1],
+};
+
+/// The inputs of the mock's Desk Cans: a WH-1000XM6, whose noise control and ten bands are
+/// written.
+fn xm6() -> DeviceSnapshot {
+    let mut s = device("WH-1000XM6", DeviceClass::Headphones);
+    s.equalizer = none("no preset, for the test");
+    s.ten_band_equalizer = Some(live(TEN));
+    s
+}
+
+/// The inputs of the mock's Coast Buds: a WF-1000XM6, whose noise control and ten bands are only
+/// read.
+fn xm6_buds() -> DeviceSnapshot {
+    let mut s = xm6();
+    s.model = Some("WF-1000XM6");
+    s.class = Some(DeviceClass::Earbuds);
+    s
+}
+
 fn groups(s: &DeviceSnapshot) -> Vec<Group> {
     match page(s, &Writes::new(), &now()).expect("the device has a page") {
         Page::Groups { groups, .. } => groups,
@@ -304,11 +327,11 @@ fn a_level_below_the_slider_is_its_lowest_end() {
     assert_eq!(level.words, "0");
 }
 
-// Scene sonyv2-adaptive: the session offers no mode for the adaptive type, so the values are
+// Scene sonyv2-xm6-buds: the session offers no mode for the adaptive type, so the values are
 // shown, the reason is said once, and there is nothing to click.
 #[test]
 fn the_adaptive_type_shows_values_and_why_they_cannot_change() {
-    let mut s = xm5();
+    let mut s = xm6_buds();
     s.listening_modes = &[];
     let reason = refuses_listening(&s).expect("dc-api refuses every mode");
     let group = groups(&s).remove(0);
@@ -376,6 +399,112 @@ fn a_band_sends_all_six_gains() {
     );
 }
 
+// Scene sonyv2-xm6: the type 19 noise control is a strip like any other (docs/sony-id-audit.md:
+// two sources on this model).
+#[test]
+fn the_xm6_headphones_have_a_strip_that_changes() {
+    let rows = rows(&xm6());
+    assert_eq!(
+        strip(&rows).write(0),
+        Some(Setting::Listening(NcAsmSetting {
+            mode: ListeningMode::NoiseCancelling,
+            ..AMBIENT
+        }))
+    );
+    assert!(slider(&rows, "Ambient level").enabled);
+}
+
+// Values of an earlier link, before this one has said which modes it takes: the strip stays, off,
+// and no reason is made up.
+#[test]
+fn the_xm6_strip_is_off_until_the_link_reports() {
+    let mut s = lost(xm6());
+    s.listening_modes = &[];
+    assert_eq!(refuses_listening(&s), None);
+    let rows = rows(&s);
+    for i in 0..USUAL_MODES.len() {
+        assert_eq!(strip(&rows).write(i), None);
+    }
+}
+
+// Scene sonyv2-xm6: ten sliders from -6 to 6; one band sends all ten gains, the others as last
+// confirmed (rule A5). The preset is shown with dc-api's reason. The frequencies are
+// derived-upstream (BudsLink configureWindow.js L234, a7fce99).
+#[test]
+fn a_band_of_ten_sends_all_ten_gains() {
+    let group = groups(&xm6()).remove(1);
+    assert_eq!(group.title, "Equalizer");
+    assert_eq!(
+        group.note.as_deref(),
+        Some("A change to a band selects the Custom preset.")
+    );
+    assert_eq!(
+        plain(&group.rows, "Preset"),
+        (
+            Some("Custom".to_owned()),
+            Some("No preset, for the test.".to_owned())
+        )
+    );
+    let bands: Vec<(&str, i32, i32, i32)> = group
+        .rows
+        .iter()
+        .filter_map(|r| match r {
+            Row::Slider(s) => Some((s.title.as_str(), s.value, s.range.min, s.range.max)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        bands,
+        [
+            ("31 Hz", 4, -6, 6),
+            ("63 Hz", 3, -6, 6),
+            ("125 Hz", 1, -6, 6),
+            ("250 Hz", 0, -6, 6),
+            ("500 Hz", 0, -6, 6),
+            ("1 kHz", -1, -6, 6),
+            ("2 kHz", 0, -6, 6),
+            ("4 kHz", 2, -6, 6),
+            ("8 kHz", 3, -6, 6),
+            ("16 kHz", 1, -6, 6),
+        ]
+    );
+    // Position 12 is +6.
+    assert_eq!(
+        slider(&group.rows, "1 kHz").write(12),
+        Some(Setting::TenBandEqBands([4, 3, 1, 0, 0, 6, 0, 2, 3, 1]))
+    );
+}
+
+// Scene sonyv2-xm6-buds: where the bands cannot be changed they are one value with dc-api's
+// reason, and there is nothing to move.
+#[test]
+fn ten_bands_that_are_only_read_are_one_row_with_the_reason() {
+    let group = groups(&xm6_buds()).remove(1);
+    assert_eq!(group.rows.len(), 2);
+    assert_eq!(group.note, None);
+    let reason = refuses_ten_bands("WF-1000XM6").expect("dc-api refuses the bands");
+    assert_eq!(
+        plain(&group.rows, "Bands"),
+        (
+            Some("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1".to_owned()),
+            Some(reason.to_owned())
+        )
+    );
+}
+
+// Ten bands without a value: one row that says why.
+#[test]
+fn ten_bands_that_were_not_read_are_one_row() {
+    let mut s = xm6();
+    s.ten_band_equalizer = Some(none("a reason from dc-api"));
+    let group = groups(&s).remove(1);
+    assert_eq!(group.rows.len(), 1);
+    assert_eq!(
+        plain(&group.rows, "Equalizer"),
+        (None, Some("A reason from dc-api.".to_owned()))
+    );
+}
+
 // A write of one band is that band's: the others stay as confirmed, and none can be moved until
 // it is settled (rule A5).
 #[test]
@@ -404,7 +533,7 @@ fn a_waiting_band_marks_its_own_row_and_turns_the_page_off() {
     assert_eq!(strip(&rows).write(0), None);
 }
 
-// Scene sonyv2-adaptive: one row with dc-api's reason, no control and no empty bands.
+// An equalizer without a value: one row with dc-api's reason, no control and no empty bands.
 #[test]
 fn an_equalizer_that_is_not_ported_is_one_row_with_the_reason() {
     let mut s = xm5();
@@ -535,4 +664,73 @@ fn a_lost_link_offers_no_change() {
     assert_eq!(strip(&rows).write(0), None);
     assert_eq!(choice(&rows, "Preset").write(0), None);
     assert_eq!(slider(&rows, "Ambient level").write(0), None);
+}
+
+/// The inputs of the mock's Loft Cans: a WH-1000XM4C, which is only read.
+fn xm4c() -> DeviceSnapshot {
+    let mut s = xm6();
+    s.model = Some("WH-1000XM4C");
+    s.settings = SettingsSupport::ReadingsOnly;
+    s.listening_modes = &[];
+    s
+}
+
+// Scene sonyv2-readonly (approved 2026-12-21 by the coordinator, under the owner's delegation).
+// Which groups there are is the model table's (duckysilicon/BudsLink 61fb995).
+#[test]
+fn a_model_that_is_only_read_shows_values_and_one_footnote() {
+    let s = xm4c();
+    assert!(has_page(&s));
+    let Some(Page::Groups { groups, footnote }) = page(&s, &Writes::new(), &now()) else {
+        panic!("the device has a page");
+    };
+    assert_eq!(
+        footnote.as_deref(),
+        Some(
+            "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app."
+        )
+    );
+    let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
+    let shown: Vec<_> = rows
+        .iter()
+        .map(|r| match r {
+            Row::Value(v) => (v.title.as_str(), v.value.as_deref(), v.sub.as_deref()),
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_) => panic!("a control: {r:?}"),
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Listening mode", Some("Ambient Sound"), None),
+            ("Ambient level", Some("12"), None),
+            ("Focus on voice", Some("On"), None),
+            ("Preset", Some("Custom"), None),
+            ("Bands", Some("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1"), None),
+            ("DSEE", Some("On"), None),
+            ("Pause when you take them off", Some("On"), None),
+            ("Auto power off", Some("When taken off"), None),
+            (
+                "Voice notifications",
+                None,
+                Some("Turned off for the test.")
+            ),
+        ]
+    );
+}
+
+// Scene sonyv2-readonly-buds: the LinkBuds Clip has no noise control (observed, the model table).
+#[test]
+fn the_linkbuds_clip_shows_its_equalizer_and_dsee() {
+    let mut s = xm4c();
+    s.model = Some("LinkBuds Clip");
+    s.class = Some(DeviceClass::Earbuds);
+    assert!(has_page(&s));
+    assert_eq!(
+        titles(&s),
+        ["Equalizer", "Enhancements", "Voice notifications"]
+    );
 }

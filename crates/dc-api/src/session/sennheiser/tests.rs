@@ -466,7 +466,13 @@ async fn a_device_that_keeps_the_old_value_says_so() {
     }
     let e = connect(&lines).await;
     assert_eq!(e.set(SET_NOISE_OFF).await, NOT_CONFIRMED);
-    assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));
+    assert_eq!(
+        e.noise(),
+        Some(WriteState::NotConfirmed {
+            requested: false,
+            last_confirmed: true
+        })
+    );
     e.check();
 }
 
@@ -795,7 +801,10 @@ async fn a_dial_the_device_ignores_is_not_confirmed() {
     assert_eq!(e.set(set).await, NOT_CONFIRMED);
     assert_eq!(
         e.readings().transparency_level.value(),
-        Some(&WriteState::Confirmed(100))
+        Some(&WriteState::NotConfirmed {
+            requested: 30,
+            last_confirmed: 100
+        })
     );
     e.check();
 }

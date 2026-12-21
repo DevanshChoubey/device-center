@@ -199,7 +199,16 @@ async fn v2_dsee_not_confirmed_when_reply_differs() {
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     // our deviation (rule A5): the reading shows what the device reported (on, read at 1030),
     // never the request
-    assert_eq!(h.state.borrow().dsee, value(true, 1030));
+    assert_eq!(
+        h.state.borrow().dsee,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: false,
+                last_confirmed: true,
+            },
+            freshness: snapshot_at(1030),
+        }
+    );
     // nothing is re-sent: one SET and one GET only
     settled(&h).await;
 }
@@ -229,14 +238,27 @@ async fn v2_eq_preset_not_confirmed_when_reply_differs() {
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     // our rule A5: the reading shows what the device reported (Bright, read at 1030), never the
     // request
+    let equalizer = h.state.borrow().equalizer.clone();
+    let Reading::Value {
+        value:
+            WriteState::NotConfirmed {
+                requested,
+                last_confirmed,
+            },
+        freshness,
+    } = equalizer
+    else {
+        panic!("not a not-confirmed write: {equalizer:?}");
+    };
+    assert_eq!(requested.preset, EqPreset::Vocal);
     assert_eq!(
-        h.state.borrow().equalizer,
-        value(
+        (last_confirmed, freshness),
+        (
             Equalizer {
                 preset: EqPreset::Bright,
                 bands: [0, 2, 3, 0, -1, 1],
             },
-            1030
+            snapshot_at(1030)
         )
     );
     // nothing is re-sent: one SET and one GET only
@@ -292,7 +314,7 @@ async fn v2_wind_refused_on_dual_type() {
 
 #[tokio::test(start_paused = true)]
 async fn v2_ten_band_eq_write_refused() {
-    let mut h = start_v2(streams::XM5_NO_EQ, model("WH-1000XM6"), None).await;
+    let mut h = start_v2(&xm6_init(), model("WH-1000XM6"), None).await;
     hosts_done(&mut h).await;
     let refused = Err(ApiError::NotSupported { reason: TEN_BANDS });
     let outcome = h.set(Setting::EqPreset(EqPreset::Bright)).await;
@@ -306,7 +328,8 @@ async fn v2_ten_band_eq_write_refused() {
 
 #[tokio::test(start_paused = true)]
 async fn v2_listening_refused_on_adaptive_ambient_type() {
-    // type `19` is read but not ported to write (v2::set_nc_asm): NotSupported, no frame
+    // type `19` is read, and written only on the models two sources agree on (v2::set_nc_asm), of
+    // which this is none: NotSupported, no frame
     let mut h = start_v2(streams::XM5_ASM_NA, xm5(), None).await;
     hosts_done(&mut h).await;
     let outcome = h
@@ -319,7 +342,7 @@ async fn v2_listening_refused_on_adaptive_ambient_type() {
     assert_eq!(
         outcome.await.unwrap(),
         Err(ApiError::NotSupported {
-            reason: "noise control on models with adaptive ambient sound is not supported yet",
+            reason: dc_protocol::sony::v2::ADAPTIVE_AMBIENT,
         })
     );
     quiet_after(&h, 1000).await;
@@ -393,4 +416,160 @@ async fn v2_the_reply_to_the_previous_read_back_does_not_settle_the_next_write()
     assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(h.state.borrow().pause_when_taken_off, value(true, 1530));
     settled(&h).await;
+}
+
+// ---- WH-1000XM6: the ten-band equalizer and the adaptive-ambient noise control -----------------
+
+// provenance: derived-doc, a WH-1000XM6 (firmware 3.1.5) takes `58 04 a0 0a band*10` and answers
+// `56 04` with it, and takes `68 19 01 on mode voice level auto sensitivity` (Sony-Sound-Studio
+// src-tauri/src/discovery.rs L1343-1353, L2439-2453, c089ec8f); derived-upstream, BudsLink
+// sonySocketV2.js L413-450, L585-665 build the same bytes. The values are synthetic and the frames
+// computed by hand from the framing algorithm.
+const TEN_BANDS_SET: &str = "1000 out 3e 0c 01 00 00 00 0e 58 04 a0 0a 00 03 06 06 06 07 08 09 0a 0c 64 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 56 04 68 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 0e 57 04 a0 0a 00 03 06 06 06 07 08 09 0a 0c 63 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+const ADAPTIVE_NC: &str = "1000 out 3e 0c 01 00 00 00 09 68 19 01 01 00 00 01 00 00 9a 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 19 8d 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 09 67 19 01 01 00 00 01 00 00 99 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+const TEN_GAINS: [i8; 10] = [-6, -3, 0, 0, 0, 1, 2, 3, 4, 6];
+
+fn ten_bands_of(h: &Harness) -> Reading<WriteState<TenBandEqualizer>> {
+    h.state.borrow().ten_band_equalizer.clone().unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn v2_ten_bands_are_written_and_confirmed_on_the_xm6() {
+    let text = format!("{}{TEN_BANDS_SET}", xm6_init());
+    let mut h = start_v2(&text, model("WH-1000XM6"), None).await;
+    hosts_done(&mut h).await;
+    let outcome = h.set(Setting::TenBandEqBands(TEN_GAINS)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        ten_bands_of(&h),
+        value(
+            TenBandEqualizer {
+                preset: TenBandPreset::Custom,
+                bands: TEN_GAINS,
+            },
+            1030
+        )
+    );
+}
+
+// The auto and sensitivity bytes of the SET are the ones the init reply carried.
+#[tokio::test(start_paused = true)]
+async fn v2_adaptive_ambient_mode_is_written_and_confirmed_on_the_xm6() {
+    let text = format!("{}{ADAPTIVE_NC}", xm6_init());
+    let mut h = start_v2(&text, model("WH-1000XM6"), None).await;
+    hosts_done(&mut h).await;
+    let requested = NcAsmSetting {
+        mode: ListeningMode::NoiseCancelling,
+        focus_on_voice: false,
+        ambient_level: 1,
+    };
+    let outcome = h.set(Setting::Listening(requested)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, value(requested, 1030));
+}
+
+// provenance: as `ADAPTIVE_NC`. The device pushes other bytes (auto on, sensitivity low) after the
+// init reply (auto off, standard): the write sends back the pushed ones, the latest of this link.
+// Frames framed by refit.py, not by our encoder.
+#[tokio::test(start_paused = true)]
+async fn v2_adaptive_ambient_write_echoes_the_latest_report() {
+    let exchange = "900 in 3e 0c 01 00 00 00 09 69 19 01 01 01 01 0c 01 02 ab 3c\n\
+900 out 3e 01 00 00 00 00 00 01 3c\n\
+1000 out 3e 0c 01 00 00 00 09 68 19 01 01 00 00 0c 01 02 a8 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 66 19 8d 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 00 00 00 00 09 67 19 01 01 00 00 0c 01 02 a6 3c\n\
+1030 out 3e 01 01 00 00 00 00 02 3c\n";
+    let text = format!("{}{exchange}", xm6_init());
+    let mut h = start_v2(&text, model("WH-1000XM6"), None).await;
+    hosts_done(&mut h).await;
+    quiet_after(&h, 1000).await;
+    let requested = NcAsmSetting {
+        mode: ListeningMode::NoiseCancelling,
+        focus_on_voice: false,
+        ambient_level: 12,
+    };
+    let outcome = h.set(Setting::Listening(requested)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().listening, value(requested, 1030));
+}
+
+/// A session over a closed link whose device listed the adaptive-ambient type (0x6D) and has
+/// reported nothing yet.
+pub(super) fn adaptive_session(model: &'static ModelEntry) -> Session {
+    let (_to_session, rx) = mpsc::channel(1);
+    let (tx, _from_session) = mpsc::channel(1);
+    let (state, _watch) = watch::channel(DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(model.name),
+        Some(model.class),
+    ));
+    let (_commands, command_rx) = mpsc::channel(COMMAND_CAPACITY);
+    let clock = Clock::from_source(Arc::new(|| Timestamp::from_millis(0)));
+    let mut session = Session::new(
+        dc_transport::Link { rx, tx },
+        model,
+        clock,
+        state,
+        command_rx,
+    );
+    session.protocol = Protocol::V2 { context: None };
+    session.learn_support(&[0x28, 0x57, 0x6D]);
+    session
+}
+
+// provenance: ours (rule A2): before the first report of this link there is nothing to send back,
+// so no SET is built; a new support list (a new init) forgets the bytes of the one before.
+#[tokio::test]
+async fn v2_adaptive_ambient_write_before_the_first_report_builds_nothing() {
+    let mut session = adaptive_session(model("WH-1000XM6"));
+    let set = Setting::Listening(NcAsmSetting {
+        mode: ListeningMode::NoiseCancelling,
+        focus_on_voice: false,
+        ambient_level: 12,
+    });
+    let unknown = ApiError::StateUnknown {
+        feature: "noise control",
+    };
+    assert_eq!(session.prepare(set).unwrap_err(), unknown);
+    let report = [0x67, 0x19, 0x01, 0x01, 0x01, 0x01, 0x0c, 0x01, 0x02];
+    session.apply_payload(MessageType::Command1, &report);
+    let (_, payload, ..) = session.prepare(set).unwrap();
+    assert_eq!(
+        payload,
+        [0x68, 0x19, 0x01, 0x01, 0x00, 0x00, 0x0c, 0x01, 0x02]
+    );
+    session.learn_support(&[0x28, 0x57, 0x6D]);
+    assert_eq!(session.prepare(set).unwrap_err(), unknown);
+}
+
+// provenance: ours: a six-band model has no ten bands, so nothing is sent. The models with ten
+// bands and no second source for the write are refused in dc-protocol (`v2::ten_band_tests`).
+#[tokio::test(start_paused = true)]
+async fn v2_ten_band_write_refused_on_a_six_band_model() {
+    let mut h = start_v2(XM5_INIT, xm5(), None).await;
+    hosts_done(&mut h).await;
+    assert_eq!(h.state.borrow().ten_band_equalizer, None);
+    let outcome = h.set(Setting::TenBandEqBands(TEN_GAINS)).await;
+    assert_eq!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel {
+            feature: "Ten-band equalizer",
+            model: "WH-1000XM5",
+        })
+    );
+    quiet_after(&h, 1000).await;
 }

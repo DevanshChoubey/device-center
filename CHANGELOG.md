@@ -12,29 +12,50 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Settings pages in the app for Sony protocol v2 models (such as the WH-1000XM5), Nothing and CMF, Soundcore, Pixel
   Buds, AirPods and Beats, Bose, Sennheiser, Xiaomi and Redmi, Edifier, the Melomania A100 and Fast Pair devices.
   They were in `dcx` only.
-- OnePlus, OPPO and realme pages: hearing profile, touch controls, find my earbuds, custom presets and connected devices.
+- New brands, in the app and `dcx`:
+  - JBL Live 770NC, Tune Flex 2 and Wave Buds 2: noise control, and equalizer presets on the first two; the TUNE BUDS are
+    shown only. Linux only; elsewhere they are read over Fast Pair.
+  - Huawei and Honor: settings of 16 models, battery and firmware of 8 more; 21 are named only.
+  - Jabra Elite 8 Active and Elite 10: noise control and equalizer presets; the Elite Active 75t and Elite 7 Active are
+    shown only, and 29 models are named only.
+  - vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5 and TWS 5 Hi-Fi: battery and settings; 38 other vivo and iQOO models are
+    named only.
+- Every OnePlus, OPPO and realme model has its page in the app, with hearing profile, touch controls, find my earbuds,
+  custom presets and connected devices where it has them. Presets without a name are chosen by number.
+- Bose: settings on the QuietComfort Ultra Headphones (both generations), QuietComfort Ultra Earbuds (2nd Gen), Noise
+  Cancelling Headphones 700, QuietComfort 45, QuietComfort Headphones, QuietComfort Earbuds (2020) and Ultra Open
+  Earbuds. `docs/devices.md` says which on each. Nine more models are recognised.
+- Sony WH-1000XM6: noise control and the ten-band equalizer can be changed. The WF-1000XM6 shows both.
+- Sony WH-1000XM4C and LinkBuds Clip: recognised, with a page that shows their settings and changes none.
+- Edifier: 13 models are read by their own rules, and ten of them can be changed (noise control, and game mode, sound mode
+  or equalizer on some). 28 more are named.
 - Galaxy Buds: adaptive noise control (Buds3 Pro, Buds4, Buds4 Pro), equalizer presets (Buds2, Buds2 Pro, Buds3 Pro,
-  Buds4, Buds4 Pro), low latency (seven models) and the noise cancelling level of the Buds4 Pro.
+  Buds4, Buds4 Pro), low latency (seven models), the ambient level of the Buds2 and the noise cancelling level
+  of the Buds4 Pro.
 - Galaxy Buds, in `dcx` only: find my earbuds (Buds, Buds Live, Buds Pro, Buds2, Buds2 Pro), refused while an earbud
   may be in an ear; and the modes touch and hold goes through on the Buds4 and Buds4 Pro.
 - Soundcore: equalizer of the Space A40; gaming mode, low battery prompt and power off "off" on the P30i / R50i NC;
   the noise control mode of the Liberty 4 and Life Q30 / Q30; the Life Tune is shown.
 - Nothing and CMF: gestures (Headphone (1), CMF Buds Pro 2), custom equalizer (Ear (2), CMF Buds Pro 2), names of the
-  paired devices, and equalizer presets and low latency of the Headphone (1) and CMF Headphone Pro.
-- Pixel Buds Pro, Pro 2 and 2a are named, and `dcx` shows eleven more settings and changes them on the Pro and Pro 2.
-- Sony WH-1000XM4C: recognised as its own model; `dcx` shows its settings and nothing changes them.
-- vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5 and TWS 5 Hi-Fi: battery and settings, in the app and `dcx`. 38 other vivo
-  and iQOO models are named only.
+  paired devices, equalizer presets of the Headphone (1) and CMF Headphone Pro, noise control of the CMF Buds 2a, and
+  low latency of the Headphone (1), Ear (3), CMF Headphone Pro, CMF Buds 2 and CMF Buds 2 Plus.
+- Pixel Buds Pro, Pro 2 and 2a are named, with more settings, such as in-ear detection, touch controls and balance. They
+  can be changed on the Pro and Pro 2.
 - Sennheiser: more settings on the Momentum 4, and settings on the Momentum 5, HDB 630, Accentum,
   Accentum Plus and Momentum True Wireless 4.
 - Xiaomi and Redmi: seven more models take changes (noise control, equalizer preset or tap gestures).
 - AirPods and Beats: where the earbuds are, and noise control on the Powerbeats Pro 2.
 - OnePlus Nord Buds 3 Pro: the equalizer presets.
 - Recognised now, with little or nothing to change: Beats 360, CMF Clip Pro, Nothing Headphone (1) Pro, Momentum Sport,
-  six Xiaomi and Redmi models, and the realme Cobble, Brick and Pocket speakers.
+  six Xiaomi and Redmi models, seven more Melomania models, Galaxy Buds On, and the realme Cobble, Brick
+  and Pocket speakers.
 
 ### Changed
 
+- Settings that cannot be changed say why in plain words.
+- Bose QuietComfort Ultra Earbuds: sidetone, voice prompts and multipoint are only shown, because no source shows the
+  earbuds accepting a change.
+- CMF Buds 2a: the bass level is no longer guessed. Only on or off is shown.
 - Galaxy Buds4: double tap for volume is no longer sent, because the sources no longer agree that they have it.
 - OnePlus, OPPO and realme: the bass level is changed only on earbuds that report the range -5 to 5.
 - When something else keeps closing a device's control channel, Device Center reconnects more and more slowly.
@@ -43,6 +64,13 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 ### Fixed
 
+- A device page no longer says "did not answer" while the app still waits for the first answer.
+- A connected device that never answers says so, and one that refuses the connection says that (Linux and Windows).
+  Device Center keeps trying.
+- One unreadable device no longer hides the others (Linux and Windows).
+- Linux: when the computer's own Bluetooth service holds the Fast Pair channel, it is named instead of "another app".
+- A stuck Bluetooth connection can no longer freeze the app while closing (Windows).
+- CMF Buds Pro 2 and CMF Headphone Pro: changes that worked no longer end as "not confirmed".
 - Sony protocol v1: equalizer bands never reached the headphones, and other messages could be shown as the DSEE or
   voice notification switch.
 - Sony WF-C700N and WH-CH720N: their paired devices are listed.
@@ -61,7 +89,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Fast Pair headphones that report three empty batteries (JLab JBuds Lux ANC) are not shown as empty.
 - Linux: devices on a second Bluetooth adapter are found, two devices with the same service work at once, and "another
   app is using it" is no longer said while the audio is still connecting.
-- Add device said that settings are in `dcx` for models that have a page in the app.
+- Add device no longer sends people to `dcx`.
 - `dcx` no longer lets a name or version sent by a device control the terminal.
 - The AUR and RPM packages keep the licence files on systems that install no documentation.
 

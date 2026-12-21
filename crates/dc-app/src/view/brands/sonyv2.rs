@@ -5,15 +5,19 @@
 //! The words are the approved WH-1000XM4 pages' (`view::labels`, `view::sub`, `screens::sub`)
 //! where a setting is the same thing. The rows a model has come from its table entry
 //! ([`dc_api::sony::settings_of`]); one it has and the device or this app does not give keeps its
-//! row with dc-api's reason (the ten-band equalizer, voice notifications). The touch controls stay
-//! on their own page (`view::sony_touch`, G124) and the hosts on the Connection page (G123).
+//! row with dc-api's reason (a ten-band equalizer that is only read, voice notifications). The touch
+//! controls stay on their own page (`view::sony_touch`, G124) and the hosts on the Connection page
+//! (G123). A model that is only read shows values and one footnote.
 
-use dc_api::sony::{SonySettings, auto_power_off_choices, is_v2, refuses_listening, settings_of};
+use dc_api::sony::{
+    SonySettings, auto_power_off_choices, is_v2, reads_only, refuses_listening, refuses_ten_bands,
+    settings_of,
+};
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, Equalizer, ListeningMode, NcAsmSetting, Setting,
-    Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig, TenBandEqualizer, TenBandPreset,
 };
-use dc_core::DeviceClass;
+use dc_core::{DeviceClass, Reading, WriteState};
 
 use crate::view::headphones::eq_preset_label;
 use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, signed, unrecognised};
@@ -51,6 +55,19 @@ const POWER_OFF_SUB_EARBUDS: &str = "Powers off when you take the earbuds out. N
 /// The approved page writes the bands' frequencies under vertical sliders ("400", "1k"); here each
 /// is a row's title, so it has its unit. In the order of the gains from index 1.
 const BANDS: [&str; 5] = ["400 Hz", "1 kHz", "2.5 kHz", "6.3 kHz", "16 kHz"];
+/// The ten bands of the WH-1000XM6 and WF-1000XM6, in the order of the gains.
+// derived-upstream: BudsLink configureWindow.js L234 (tenBandFreqs), a7fce99; derived-doc: mos9527
+// HeadphonesV2T1.cpp L1118 (6d6296ad), the frequencies a WH-1000XM6 reported.
+const TEN_BANDS: [&str; 10] = [
+    "31 Hz", "63 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz",
+];
+/// A gain of the ten-band equalizer goes from -6 to 6.
+const TEN_BAND_RANGE: Range = Range::new(-6, 6);
+const TEN_BANDS_ROW: &str = "Bands";
+const TEN_BANDS_NOTE: &str = "A change to a band selects the Custom preset.";
+/// The footnote of a model that is only read. The app is "Sony | Sound Connect" in its stores
+/// (Headphones Connect until October 2024).
+const READS_ONLY: &str = "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app.";
 /// `<input type="range" min="1" max="20">` (`modesBlock`).
 const LEVEL_MIN: u8 = 1;
 const LEVEL_MAX: u8 = 20;
@@ -67,10 +84,17 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let model = s.model.filter(|_| is_v2(s))?;
     let has = settings_of(model)?;
     let mut k = Kit::new(s, writes, now);
-    if has.listening {
-        listening(&mut k, s);
+    // On such a model no setting changes, for one reason: the footnote says it once.
+    let reads_only = reads_only(model);
+    if reads_only {
+        k.values_only(READS_ONLY);
     }
-    if has.equalizer {
+    if has.listening {
+        listening(&mut k, s, refuses_listening(s).filter(|_| !reads_only));
+    }
+    if let Some(ten) = &s.ten_band_equalizer {
+        ten_band_equalizer(&mut k, s, ten, refuses_ten_bands(model), reads_only);
+    } else if has.equalizer {
         equalizer(&mut k, s);
     }
     if has.dsee {
@@ -141,7 +165,7 @@ fn segment(mode: ListeningMode) -> Segment<ListeningMode> {
 
 /// The modes this device takes, and in Ambient Sound the level and the voice switch, as on the
 /// approved page. A type this app does not write shows its values and why.
-fn listening(k: &mut Kit<'_>, s: &DeviceSnapshot) {
+fn listening(k: &mut Kit<'_>, s: &DeviceSnapshot, refused: Option<&'static str>) {
     let field = Field::from(&s.listening);
     let shown = field.shown().copied();
     // One message carries all three, so a change keeps the other two as last confirmed. Without
@@ -151,13 +175,14 @@ fn listening(k: &mut Kit<'_>, s: &DeviceSnapshot) {
         focus_on_voice: false,
         ambient_level: LEVEL_MIN,
     });
-    let modes = if shown.is_none() && s.listening_modes.is_empty() {
+    // No modes and no refusal: this link has not said yet, so the value (if any) is an earlier
+    // one and the strip is off.
+    let modes = if refused.is_none() && s.listening_modes.is_empty() {
         &USUAL_MODES[..]
     } else {
         s.listening_modes
     };
     let segments: Vec<_> = modes.iter().map(|m| segment(*m)).collect();
-    let refused = refuses_listening(s);
     k.group(LISTENING);
     k.modes(
         LISTENING,
@@ -246,6 +271,87 @@ fn band(k: &mut Kit<'_>, field: &Field<Equalizer>, shown: Equalizer, title: &str
             Setting::EqBands(bands)
         },
     );
+}
+
+/// The ten-band equalizer: its preset, which is only shown, and the bands as sliders where they
+/// can be changed or as one row with dc-api's reason where they cannot.
+fn ten_band_equalizer(
+    k: &mut Kit<'_>,
+    s: &DeviceSnapshot,
+    reading: &Reading<WriteState<TenBandEqualizer>>,
+    refused: Option<&'static str>,
+    reads_only: bool,
+) {
+    let field = Field::from(reading);
+    let shown = field.shown().copied();
+    k.group(EQUALIZER);
+    let Some(shown) = shown else {
+        k.value(EQUALIZER, field, |e| ten_band_preset(e.preset));
+        return;
+    };
+    let preset = k.value(PRESET, field.clone().map(|e| e.preset), |p| {
+        ten_band_preset(*p)
+    });
+    // dc-api gives the six-band reading of these models the reason a preset cannot be chosen.
+    if let Reading::Unsupported { reason } = &s.equalizer
+        && !reads_only
+    {
+        preset.read_only(Some(reason.clone()));
+    }
+    if let Some(reason) = refused {
+        k.value(TEN_BANDS_ROW, field.map(|e| e.bands), |bands| {
+            let gains: Vec<_> = bands.iter().map(|b| signed(&i32::from(*b))).collect();
+            gains.join(", ")
+        })
+        .read_only(Some(reason).filter(|_| !reads_only));
+        return;
+    }
+    for (i, title) in TEN_BANDS.iter().enumerate() {
+        ten_band(k, &field, &shown, title, i);
+    }
+    k.group_note(TEN_BANDS_NOTE);
+}
+
+/// One gain of the ten. All go out together, the other nine as last confirmed.
+fn ten_band(
+    k: &mut Kit<'_>,
+    field: &Field<TenBandEqualizer>,
+    shown: &TenBandEqualizer,
+    title: &str,
+    index: usize,
+) {
+    let Some(confirmed) = shown.bands.get(index).copied() else {
+        return;
+    };
+    k.slider(
+        title,
+        field
+            .clone()
+            .map(|e| e.bands.get(index).copied().unwrap_or(confirmed)),
+        TEN_BAND_RANGE,
+        signed,
+        |level| {
+            let mut bands = shown.bands;
+            if let (Some(gain), Ok(level)) = (bands.get_mut(index), i8::try_from(level)) {
+                *gain = level;
+            }
+            Setting::TenBandEqBands(bands)
+        },
+    );
+}
+
+fn ten_band_preset(preset: TenBandPreset) -> String {
+    match preset {
+        TenBandPreset::Off => "Off".to_owned(),
+        TenBandPreset::Heavy => "Heavy".to_owned(),
+        TenBandPreset::Clear => "Clear".to_owned(),
+        TenBandPreset::Hard => "Hard".to_owned(),
+        TenBandPreset::Soft => "Soft".to_owned(),
+        TenBandPreset::Custom => "Custom".to_owned(),
+        TenBandPreset::User1 => "User 1".to_owned(),
+        TenBandPreset::User2 => "User 2".to_owned(),
+        TenBandPreset::Unknown(code) => unrecognised(u32::from(code)),
+    }
 }
 
 fn speak_to_chat(k: &mut Kit<'_>, s: &DeviceSnapshot, has: SonySettings) {

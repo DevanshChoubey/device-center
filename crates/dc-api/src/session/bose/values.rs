@@ -7,7 +7,11 @@
 //! them (stale, not-busy, no reply, unsupported). No I/O, no clock: the caller says when.
 //!
 //! Rules (plan calls 2, 4, 9, 10):
-//! - A battery of 0 is `Error(NotReported)`, above 100 `Error(InvalidValue)`.
+//! - A battery of 0, or of 255 (a part that is absent), is `Error(NotReported)`, any other above 100
+//!   `Error(InvalidValue)`.
+//! - A left earbud reported as not in the ear is `Error(NotReported)`: no source shows that a model
+//!   sets that bit (`docs/bose-id-audit.md`).
+//! - The equalizer is never `Live` on a model that does not push it.
 //! - A record for a part the model lacks, or with an unknown bud id, is ignored.
 //! - Charging goes to the single battery of headphones; one that arrives before the level is held
 //!   and attached when the level arrives. On earbuds it is unknown: what upstream shows as the case
@@ -18,7 +22,7 @@ use dc_core::{
     Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState,
 };
 use dc_protocol::bose::messages::{BatteryRecord, BudId, ChargeState, Message, function as f};
-use dc_protocol::bose::models::BoseModel;
+use dc_protocol::bose::models::{BoseModel, BoseModelId};
 use tracing::debug;
 
 use crate::DeviceSnapshot;
@@ -194,7 +198,10 @@ impl Visitor for NotBusy {
         if matches!(
             reading,
             Reading::Error(
-                ReadError::ControlChannelBusy | ReadError::HeldBySystem | ReadError::NotConnected
+                ReadError::ControlChannelBusy
+                    | ReadError::HeldBySystem
+                    | ReadError::ConnectionRefused
+                    | ReadError::NotConnected
             )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);
@@ -215,6 +222,7 @@ impl Visitor for NoReply {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
                 | ReadError::HeldBySystem
+                | ReadError::ConnectionRefused
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply => true,
@@ -284,9 +292,18 @@ fn part_of(model: &BoseModel, bud: BudId) -> Option<Part> {
     model.parts.contains(&part).then_some(part)
 }
 
-/// A battery level: 0 is "no reading", above 100 is not a percentage.
+/// The level of a part that is absent (`docs/bose-id-audit.md`).
+const ABSENT: u8 = 0xFF;
+
+/// Whether the model does not push an equalizer changed by another app: observed on a
+/// `QuietComfort` Headphones (`BudsLink` issue 163).
+pub(crate) fn eq_not_pushed(model: &BoseModel) -> bool {
+    model.id == BoseModelId::QcHeadphones
+}
+
+/// A battery level: 0 and [`ABSENT`] are "no reading", above 100 is not a percentage.
 fn level(level: u8, charging: Option<bool>, freshness: Freshness) -> Reading<Battery> {
-    if level == 0 {
+    if level == 0 || level == ABSENT {
         return Reading::Error(ReadError::NotReported);
     }
     match Percent::new(level) {
@@ -430,18 +447,33 @@ fn apply_setting(
     match message {
         Message::InEar { left, right } => with(s, |b| {
             for part in &mut b.in_ear {
-                let inside = match part.part {
-                    Part::Left => *left,
-                    Part::Right => *right,
+                part.reading = match part.part {
+                    // On the Sport Earbuds the left bit never changed, so a clear one is no news.
+                    Part::Left if !*left => Reading::Error(ReadError::NotReported),
+                    Part::Left => Reading::Value {
+                        value: true,
+                        freshness,
+                    },
+                    Part::Right => Reading::Value {
+                        value: *right,
+                        freshness,
+                    },
                     Part::Single | Part::Case => continue,
-                };
-                part.reading = Reading::Value {
-                    value: inside,
-                    freshness,
                 };
             }
         }),
-        Message::Eq(bands) if has.eq => with(s, |b| observe(&mut b.eq, bands.clone(), freshness)),
+        Message::Eq(bands) if has.eq => {
+            // "Live" would promise that a later change is pushed too.
+            let freshness = match freshness {
+                Freshness::Live { received_at } if eq_not_pushed(model) => Freshness::Snapshot {
+                    read_at: received_at,
+                },
+                Freshness::Live { .. } | Freshness::Snapshot { .. } | Freshness::Stale { .. } => {
+                    freshness
+                }
+            };
+            with(s, |b| observe(&mut b.eq, bands.clone(), freshness));
+        }
         Message::Anr(mode) if has.anr => with(s, |b| observe(&mut b.anr, *mode, freshness)),
         Message::AudioMode(index) if has.audio_mode => with(s, |b| {
             observe(&mut b.audio_mode, audio_mode(model, *index), freshness);

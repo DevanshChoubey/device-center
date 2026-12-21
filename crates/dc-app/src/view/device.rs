@@ -40,7 +40,7 @@ pub enum LinkView {
         earlier: Option<Timestamp>,
     },
     /// Connected, but another app or the computer's own Bluetooth service holds the control
-    /// channel, so nothing can be read (G8).
+    /// channel, or the device refused the connection to it, so nothing can be read (G8).
     Busy,
     /// The link dropped and nothing is reconnecting it.
     Lost {
@@ -346,7 +346,7 @@ fn holder<T>(reading: &Reading<T>) -> Option<&ReadError> {
     if let Reading::Error(error) = reading
         && matches!(
             error,
-            ReadError::ControlChannelBusy | ReadError::HeldBySystem
+            ReadError::ControlChannelBusy | ReadError::HeldBySystem | ReadError::ConnectionRefused
         )
     {
         Some(error)
@@ -425,6 +425,11 @@ fn any_busy(s: &DeviceSnapshot) -> Option<&ReadError> {
 /// `ReadError` message, or `None` when no reading is blocked that way.
 pub fn busy_note(snapshot: &DeviceSnapshot) -> Option<String> {
     any_busy(snapshot).map(ToString::to_string)
+}
+
+/// Whether nothing is read because the device refused the connection.
+pub fn refused(snapshot: &DeviceSnapshot) -> bool {
+    any_busy(snapshot) == Some(&ReadError::ConnectionRefused)
 }
 
 /// How a freshness line is styled (the mock's `.fresh`, `.live`, `.stale`, `.off`).
@@ -635,6 +640,7 @@ fn read_error_note(error: &ReadError) -> String {
         | ReadError::LinkDropped
         | ReadError::ControlChannelBusy
         | ReadError::HeldBySystem
+        | ReadError::ConnectionRefused
         | ReadError::InvalidValue { .. } => error.to_string(),
     }
 }
@@ -767,6 +773,10 @@ pub fn brand_label(brand: Brand) -> &'static str {
         Brand::Dizo => "DIZO",
         Brand::Vivo => "vivo",
         Brand::Iqoo => "iQOO",
+        Brand::Jbl => "JBL",
+        Brand::Huawei => "Huawei",
+        Brand::Honor => "Honor",
+        Brand::Jabra => "Jabra",
         Brand::Bose => "Bose",
         Brand::Soundcore => "Soundcore",
         Brand::Nothing => "Nothing",

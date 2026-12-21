@@ -88,7 +88,8 @@ pub fn mode_line(s: &DeviceSnapshot) -> String {
         Cell::OutOfRange(n) => out_of_range(n),
         Cell::Missing(NO_ANSWER) => MODE_NO_ANSWER.to_owned(),
         Cell::Missing(text) => text.to_owned(),
-        Cell::Unsupported(text) | Cell::Error(text) => text,
+        Cell::Unsupported(text) => text.trim_end_matches('.').to_owned(),
+        Cell::Error(text) => text,
     }
 }
 

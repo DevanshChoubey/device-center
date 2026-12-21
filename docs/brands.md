@@ -33,29 +33,30 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Brand | Status | Protocol source | Transport | Milestone | Models |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Sony (protocol v1) | Supported | upstream `sony/` | RFCOMM (v1 service UUID) | M1 | [devices.md](devices.md); WH-1000XM4 Verified on Linux (owner, 2026-12-07) |
-| Sony (protocol v2) | Supported (Untested) | BudsLink `sonySocketV2.js` at `c7d169b` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`); hardware check pending | [devices.md](devices.md); ported, derived fixtures, not verified on hardware (Untested); LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM4C (settings shown in `dcx`, not changed), WH-1000XM5, WH-1000XM6, WH-CH720N; ten-band EQ and noise-adaptation noise-control writes are not ported |
+| Sony (protocol v2) | Supported (Untested) | BudsLink `sonySocketV2.js` at `c7d169b` | RFCOMM (v2 service UUID) | Before M2 (plan `2026-11-30-sony-v2`); hardware check pending | [devices.md](devices.md); ported, derived fixtures, not verified on hardware (Untested); LinkBuds Clip (settings shown, not changed), LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5, WF-1000XM6, WF-C700N, WH-1000XM4C (settings shown, not changed), WH-1000XM5, WH-1000XM6, WH-CH720N; the ten-band EQ and noise-adaptation noise control are changed on the WH-1000XM6 only |
 | Samsung Galaxy Buds | Supported in 0.1.0 (Untested) | upstream `galaxyBuds/` | RFCOMM (serial UUID, legacy UUID on old models) | M6 (1st) | 13 models, [devices.md](devices.md). **Controls:** Galaxy Buds Pro: the app's device page and five sub pages, and `dcx`. The other 12 models (Buds, Buds+, Buds Live, Buds Core, Buds FE, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro): read and changed in `dcx`, and since 0.1.17 on the same pages in the app, with what each model's status carries (the Buds, Buds+ and Live have an on/off form of the noise control, the Buds3 and later show charging only from their battery message). The equalizer preset is changed on five models, low latency on seven and adaptive on three, in the app and `dcx`; find my earbuds is in `dcx` only, on five. What is refused: [devices.md](devices.md); not tested on hardware. Galaxy Buds Pro Verified on Linux (owner, 2026-12-07); the other models are not tested on hardware |
 | Apple AirPods and Beats | Supported (Untested) | upstream `airpods/` | L2CAP PSM `0x1001` (see caveats) | M6 (2nd) | 31 models: batteries and charging; ear detection on most earbuds; noise control in the app (G135) and `dcx` on the models that have it, [airpods-id-audit.md](airpods-id-audit.md); not tested on hardware |
 | Nothing and CMF | Supported (Untested) | upstream `nothingBuds/` | RFCOMM (vendor service UUID) | M6 (3rd) | 19 models (22 ids), [devices.md](devices.md). **Settings in the app and `dcx`** (`dcx status`, `dcx set <device> nothing …`): noise control, equalizer preset, enhanced bass, low latency, in-ear detection, personalised noise cancelling, spatial audio, multipoint, and battery and firmware. The app's page shows the same settings (docs/m2-mock-gaps.md, G133). Some features are disabled on some models because sources disagree ([nothing-id-audit.md](nothing-id-audit.md)). No Nothing hardware here, so nothing is Verified |
 | Soundcore | Supported (Untested) | upstream `soundcore/` (the Liberty 4 NC and Liberty 5 Pro); OpenSCQ30 at `b9d2bab` and PairFree at `46e760b` and `0ebba78`, facts only, for the others | RFCOMM (per-model vendor service UUID) | M6 (4th) | 41 models. **Settings in the app and `dcx`:** Liberty 4 NC, and some settings of the Space A40, P30i / R50i NC, Liberty 4, Life Q30 / Q30 and Q20i. **Display only** (9): P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune, Space One Pro and Space 2. **Recognised only, sent nothing** (26): the Liberty 5 Pro uses a newer protocol, and no recording of the other 25 is published. Nine models may never be recognised, as no source shows that they list the vendor UUID. The app has their page (G131). Per model: [devices.md](devices.md); per command: [soundcore-id-audit.md](soundcore-id-audit.md). Nothing is tested on Soundcore hardware, so nothing is Verified; the volume limiter, LDAC and the host list are shown, never set |
-| Bose | Supported (Untested) | BudsLink `boseBuds/` at `c7d169b` | RFCOMM (serial UUID) | M6 (5th) | 7 models, [devices.md](devices.md). **Settings in the app and `dcx`:** QuietComfort Ultra Earbuds, QuietComfort 35, QuietComfort 35 II. **Battery, firmware and what else they report, no settings:** QuietComfort Earbuds II, QuietComfort Ultra Earbuds (2nd Gen), QuietComfort Ultra Headphones and (2nd Gen). Ids and layouts: [bose-id-audit.md](bose-id-audit.md). Nothing is tested on Bose hardware |
+| Bose | Supported (Untested) | BudsLink `boseBuds/` at `c7d169b` | RFCOMM (serial UUID) | M6 (5th) | 21 models, [devices.md](devices.md). **Settings changed in the app and `dcx`** (11; which ones differs per model): QuietComfort Ultra Earbuds and Headphones, both generations, QuietComfort 35, 35 II, 45, Headphones and Earbuds (2020), Noise Cancelling Headphones 700, Ultra Open Earbuds. **Shown only:** QuietComfort Earbuds II, Sport Earbuds. **Battery and firmware only:** 4 models. **Named only, nothing sent:** 4 models. Ids, layouts and evidence: [bose-id-audit.md](bose-id-audit.md). Nothing is tested on Bose hardware |
 | Google Fast Pair (cross-brand) | Supported (Untested) | BudsLink `gfps/` at `c7d169b` | RFCOMM (Fast Pair message stream UUID) | M6 (rest); plan `2026-11-30-brand-gfps` | No model list; matched by service UUID. Any device advertising the Fast Pair message stream that no brand module claims: battery, noise control, firmware and model ID in `dcx`, as far as the device reports them; the app has a page with the same readings and the noise control modes the device accepts. Several devices report no noise control, and only Pixel Buds were seen answering it: [gfps-id-audit.md](gfps-id-audit.md). Not tested on hardware. Pixel Buds are excluded (they get their own module) |
-| Google Pixel Buds | Supported (Untested) | BudsLink `googleBuds/` at `c7d169b` | RFCOMM (Maestro service UUID) | M6 (rest) | Matched by the Maestro UUID; the product id names the Pro, Pro 2 and 2a. Noise control, Volume EQ and equalizer in the app (G134) and `dcx`; more settings of the Pro and Pro 2 in `dcx` only. Captures exist for the Pro and the Pro 2 only (`pixel-id-audit.md`) |
-| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` (the OnePlus Buds 4); private protocol notes (owner-held) for the others | RFCOMM (vendor service UUID) | M6 (rest) | 90 models: OnePlus 32 (18 confirmed, 14 unconfirmed), OPPO 58 (13 confirmed, 45 unconfirmed). **Confirmed** (an owner reported the model's settings working): `dcx` changes the settings that report names, some only where the earbuds list the command in the capabilities they report on the connection; the rest are read. **Unconfirmed**: recognised and read, never changed. The app has the settings page of some confirmed models (G105) and a values-only page for every unconfirmed one (G125); the others point at `dcx`. Per model: [devices.md](devices.md); per setting: [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
+| Google Pixel Buds | Supported (Untested) | BudsLink `googleBuds/` at `c7d169b` | RFCOMM (Maestro service UUID) | M6 (rest) | Matched by the Maestro UUID; the product id names the Pro, Pro 2 and 2a. Noise control, Volume EQ and equalizer in the app (G134) and `dcx`; so are more settings of the Pro and Pro 2, except the press-and-hold modes, changed in `dcx` only. Captures exist for the Pro and the Pro 2 only (`pixel-id-audit.md`) |
+| OPPO and OnePlus | Supported (Untested) | upstream `opoBuds/` (the OnePlus Buds 4); private protocol notes (owner-held) for the others | RFCOMM (vendor service UUID) | M6 (rest) | 90 models: OnePlus 32 (18 confirmed, 14 unconfirmed), OPPO 58 (13 confirmed, 45 unconfirmed). **Confirmed** (an owner reported the model's settings working): `dcx` changes the settings that report names, some only where the earbuds list the command in the capabilities they report on the connection; the rest are read. **Unconfirmed**: recognised and read, never changed. The app has a settings page for every confirmed model (G105) and a values-only page for every unconfirmed one (G125). Per model: [devices.md](devices.md); per setting: [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | Realme | Supported (Untested) | upstream `opoBuds/`; private protocol notes (owner-held) for the others | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 45 models: 24 confirmed, 21 unconfirmed, as for OPPO and OnePlus. Read only although confirmed: Buds Wireless 3 (`200005`), Buds Air 3 Neo, Buds T200 Lite. Per model: [devices.md](devices.md); per setting: [oppo-id-audit.md](oppo-id-audit.md); not tested on hardware |
 | DIZO | Supported (Untested) | private protocol notes (owner-held) | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 3 models, none confirmed: their entries carry no settings, so the app and `dcx` read the battery only. Per model: [devices.md](devices.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 38 models: battery and firmware (two headphones: firmware only); 24 read settings; eight change some of them; in the app and `dcx`, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
 | Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | All 8 models and the Momentum Sport: battery. Six have settings, in the app and `dcx` (Momentum 4, Momentum 5, HDB 630, Accentum, Accentum Plus, Momentum True Wireless 4); what each reads and changes is under "Models" in [sennheiser-id-audit.md](sennheiser-id-audit.md). Not tested on hardware |
-| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
-| Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
+| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group. 13 named models have their own protocol (some over RFCOMM), 28 are named only, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
+| Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono; seven other Melomania models are recognised and not opened, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | vivo and iQOO | Supported (Untested) | public projects, facts only ([vivo-id-audit.md](vivo-id-audit.md)); not in BudsLink | RFCOMM (vendor service UUID) | M6 (rest) | 43 models. **Settings in the app and `dcx`** (5, each tried on real earbuds by a public project): vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi. The other 38, every iQOO model among them, are named and not read: no project tried one. Not tested by us on hardware |
-| Jabra | Research needed | None known | Not known | Later | None |
-| JBL and Harman | Research needed | None known | Not known | Later | None |
+| Jabra | Supported (Untested) | public projects, facts only (see the audit) | RFCOMM (serial UUID) | M6 (rest) | Elite 8 Active and Elite 10: batteries, firmware, noise control and equalizer presets, read and changed in the app and `dcx` (the HearThrough level on the Elite 8 Active only); Elite Active 75t and Elite 7 Active: read only, without the earbuds' batteries; 29 more models by name only, sent nothing, [jabra-id-audit.md](jabra-id-audit.md); not tested on hardware |
+| JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer), Tune Flex 2 (noise control and its level, equalizer presets), Wave Buds 2 (three noise control modes). **Read only:** TUNE BUDS. Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
 | Skullcandy | Research needed | None known | Not known | Later | None |
 | Shokz | Research needed | None known | Not known | Later | None |
-| Huawei FreeBuds | Research needed | None known | Not known | Later | None |
+| Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 14 change settings, 7 battery and firmware only, 11 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
+| Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars and EarLink, facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 4 battery and firmware only, 10 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Audio-Technica | Research needed | None known | Not known | Later | None |
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
@@ -80,12 +81,16 @@ them.
   `dc-transport` opens it (`LinkProfile::Gatt`) on the LE peer whose manufacturer data names the
   classic address, after up to 30 s of LE discovery when BlueZ has not seen it in range. Discovery
   runs at most once per connection of the device; without a peer the device shows "no Edifier
-  control channel found" until it reconnects. Not tried on a real device yet. The NeoBuds Pro 3 answers the same frames over RFCOMM (marcwgls), which
-  this app does not open.
+  control channel found" until it reconnects. Not tried on a real device yet. The named models with a protocol of their own use
+  RFCOMM instead, except the Atom Max.
+- JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so
+  the session checks the address the device reports before it reads anything. Without that link, on
+  Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
+  a real device yet.
 - Windows (WinRT) and macOS (IOBluetooth) have a Bluetooth transport that opens RFCOMM links
   only. Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
   as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods and Beats
-  (L2CAP) and Edifier (GATT) stay Linux only: on Windows and macOS their readings say why
+  (L2CAP) and the Edifier models on GATT stay Linux only: on Windows and macOS their readings say why
   ("L2CAP not available on Windows", "Bluetooth LE (GATT) devices are not supported on Windows
   yet", and the macOS equivalents). Adding a device from the app or `dcx pair` is Linux only;
   Connect and Disconnect work on all three, on Windows for Bluetooth audio devices only.
@@ -157,7 +162,7 @@ From `soundcore/`: Liberty 4 NC and Liberty 5 Pro. The names and codes of the ot
 </details>
 
 <details>
-<summary>Bose (<code>boseBuds/</code>, 7)</summary>
+<summary>Bose (7 in <code>boseBuds/</code>, 21 here)</summary>
 
 - QuietComfort 35
 - QuietComfort 35 II
@@ -166,6 +171,9 @@ From `soundcore/`: Liberty 4 NC and Liberty 5 Pro. The names and codes of the ot
 - QuietComfort Ultra Earbuds (2nd Gen)
 - QuietComfort Ultra Headphones
 - QuietComfort Ultra Headphones (2nd Gen)
+- Not in BudsLink: Noise Cancelling Headphones 700, QuietComfort 45, QuietComfort Headphones and (2nd Gen), QuietComfort
+  Earbuds (2020), Sport Earbuds, Ultra Open Earbuds and (2nd Gen), Sport Open Earbuds and (2025), SoundSport, SoundSport
+  Pulse, SoundSport Free, QuietControl 30
 
 </details>
 
@@ -242,6 +250,15 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 
 - Settings: vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi
 - Named only: the 38 other models of `crates/dc-protocol/src/vivo/models.rs`
+
+</details>
+
+<details>
+<summary>Huawei and Honor (not in BudsLink, 45)</summary>
+
+- Settings: HUAWEI FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC, Pro 2, Pro 3, Pro 4, Pro 5, FreeClip 2; HONOR CHOICE Earbuds X5 Pro, X5s Pro
+- Batteries and firmware: HUAWEI FreeClip, FreeBuds Pro, SE, SE 2, Studio, FreeLace Pro, FreeLace Pro 2; HONOR Earbuds 4
+- Named only: the 21 other models of `crates/dc-protocol/src/huawei/models.rs`
 
 </details>
 

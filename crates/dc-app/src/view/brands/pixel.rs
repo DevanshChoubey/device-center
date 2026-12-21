@@ -11,7 +11,7 @@ use dc_api::pixel::{
     PixelReadings, PixelSetting, PixelSide, PixelSwitch, preset_of, refusal, with_gain,
 };
 use dc_api::{ApiError, DeviceSnapshot, Setting};
-use dc_core::{ReadError, Reading, WriteState};
+use dc_core::{Reading, WriteState};
 
 use crate::view::device::link_is_connected;
 use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, on_off, sentence};
@@ -66,7 +66,6 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         s,
         p: s.pixel.as_ref()?,
         now,
-        refused: refused(s, writes),
         said_once: false,
     };
     if buds.mostly_not_confirmed() {
@@ -93,7 +92,7 @@ fn settings(buds: &Buds<'_>, writes: &Writes) -> Page {
     }
     buds.noise(&mut k);
     k.group("Sound");
-    k.switch("Volume EQ", &buds.answered(&p.volume_eq), |on| {
+    k.switch("Volume EQ", row(&p.volume_eq), |on| {
         Setting::Pixel(PixelSetting::VolumeEq(on))
     });
     let rest = buds.rest_not_read();
@@ -132,44 +131,17 @@ struct Buds<'a> {
     s: &'a DeviceSnapshot,
     p: &'a PixelReadings,
     now: &'a Now,
-    /// The buds answered the last request with a refusal.
-    refused: bool,
     /// The footnote says [`NOT_CONFIRMED`] for the rows.
     said_once: bool,
 }
 
-/// The reading as a row words it. A reply that did not decode "could not be read": dc-api's raw
-/// number is then the length of the reply, not a code of the buds.
-fn readable<T: Clone>(reading: &Reading<T>) -> Reading<T> {
-    match reading {
-        Reading::Error(ReadError::InvalidValue { .. }) => Reading::Error(ReadError::NotReported),
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => reading.clone(),
-    }
-}
-
-/// Whether the buds answered the last request with a refusal.
-fn refused(s: &DeviceSnapshot, writes: &Writes) -> bool {
-    matches!(writes.refusal(s.id), Some(ApiError::Refused { .. }))
+/// The reading as a row shows it. dc-api's raw number of a reply that did not decode is the length
+/// of the reply, not a code of the buds.
+fn row<T: Clone>(reading: &Reading<WriteState<T>>) -> Field<T> {
+    Field::from(reading).codeless()
 }
 
 impl Buds<'_> {
-    /// [`readable`], and a change the buds refused is not one they left unanswered: the setting is
-    /// what they hold, and the kit words the refusal beside it.
-    fn answered<T: Clone>(&self, reading: &Reading<WriteState<T>>) -> Reading<WriteState<T>> {
-        match readable(reading) {
-            Reading::Value {
-                value: WriteState::NotConfirmed { last_confirmed, .. },
-                freshness,
-            } if self.refused => Reading::Value {
-                value: WriteState::Confirmed(last_confirmed),
-                freshness,
-            },
-            reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
-                reading
-            }
-        }
-    }
-
     /// Why `setting` is never changed on these buds, in dc-api's words. What stands in the way
     /// only now (a value not read yet, a write that waits) is the kit's to say.
     fn never(&self, setting: PixelSetting) -> Option<&'static str> {
@@ -224,12 +196,12 @@ impl Buds<'_> {
     }
 
     fn switch(&self, k: &mut Kit<'_>, switch: PixelSwitch, sub: Option<&str>) {
-        let (title, reading) = (switch_label(switch), self.answered(self.p.switch(switch)));
+        let (title, reading) = (switch_label(switch), self.p.switch(switch));
         if self.bare(PixelSetting::Switch(switch, true)) {
-            k.value(title, &reading, |on| on_off(*on));
+            k.value(title, row(reading), |on| on_off(*on));
             return;
         }
-        let row = k.switch(title, &reading, |on| {
+        let row = k.switch(title, row(reading), |on| {
             Setting::Pixel(PixelSetting::Switch(switch, on))
         });
         if let Some(sub) = sub {
@@ -239,13 +211,15 @@ impl Buds<'_> {
     }
 
     fn sound(&self, k: &mut Kit<'_>) {
-        let balance = self.answered(&self.p.balance);
+        let balance = &self.p.balance;
         if self.bare(PixelSetting::Balance(0)) {
-            k.value("Balance", &balance, |side| balance_words(i32::from(*side)));
+            k.value("Balance", row(balance), |side| {
+                balance_words(i32::from(*side))
+            });
         } else {
             k.slider(
                 "Balance",
-                &balance,
+                row(balance),
                 BALANCE,
                 |side| balance_words(*side),
                 // Every stop is -100 to 100; dc-api refuses anything else.
@@ -287,9 +261,9 @@ impl Buds<'_> {
 
     /// What pressing and holding each bud does: one reading, a row per bud.
     fn hold_actions(&self, k: &mut Kit<'_>) {
-        let both = self.answered(&self.p.hold_actions);
+        let both = &self.p.hold_actions;
         if both.value().is_none() && !reading_in_flight(self.s, &self.p.hold_actions, self.now) {
-            k.value("Press and hold", &both, |_| String::new());
+            k.value("Press and hold", row(both), |_| String::new());
             return;
         }
         for (title, side) in [
@@ -297,7 +271,7 @@ impl Buds<'_> {
             ("Press and hold, right", PixelSide::Right),
         ] {
             let set = |action| PixelSetting::HoldAction(side, action);
-            let bud = Field::from(&both).map(|both| match side {
+            let bud = row(both).map(|both| match side {
                 PixelSide::Left => both.left,
                 PixelSide::Right => both.right,
             });
@@ -321,13 +295,15 @@ impl Buds<'_> {
 
     /// The modes press and hold goes through. At least two are needed; the row only shows them.
     fn hold_modes(&self, k: &mut Kit<'_>) {
-        let modes = self.answered(&self.p.hold_modes);
+        let modes = &self.p.hold_modes;
         let why = modes.value().and_then(|state| {
             let same = PixelSetting::HoldModes(*state.shown());
             (!self.bare(same)).then(|| self.never(same).unwrap_or(MODES_ONLY_SHOWN))
         });
-        k.value("Press-and-hold modes", &modes, |modes| modes_words(*modes))
-            .read_only(why);
+        k.value("Press-and-hold modes", row(modes), |modes| {
+            modes_words(*modes)
+        })
+        .read_only(why);
     }
 
     fn noise(&self, k: &mut Kit<'_>) {
@@ -352,7 +328,7 @@ impl Buds<'_> {
         k.group(NOISE);
         k.modes(
             NOISE,
-            &self.answered(&p.noise_control),
+            row(&p.noise_control),
             &segments,
             |state| noise_words(*state),
             |state| Setting::Pixel(PixelSetting::NoiseControl(asked_mode(state))),
@@ -368,16 +344,16 @@ impl Buds<'_> {
     fn equalizer_group(&self, k: &mut Kit<'_>) {
         let p = self.p;
         k.group("Equalizer");
-        let eq = self.answered(&p.eq);
+        let eq = &p.eq;
         if eq.value().is_some() || reading_in_flight(self.s, &p.eq, self.now) {
             equalizer(k, p, &eq);
         } else {
             // One reading is behind the preset and the bands: why it has no value is said once.
-            k.value("Equalizer", &eq, |b| bands_words(*b));
+            k.value("Equalizer", row(eq), |b| bands_words(*b));
         }
         k.value(
             SAVED_ROW,
-            Field::reported(&readable(&p.last_saved_eq)),
+            Field::reported(&p.last_saved_eq).codeless(),
             |b| saved_words(*b),
         );
     }
@@ -407,10 +383,10 @@ fn action_words(action: HoldAction) -> String {
 
 /// "Middle", "30 to the left", "30 to the right", as `dcx` words it.
 fn balance_words(side: i32) -> String {
-    let size = side.unsigned_abs();
+    let amount = side.unsigned_abs();
     match side.signum() {
-        -1 => format!("{size} to the left"),
-        1 => format!("{size} to the right"),
+        -1 => format!("{amount} to the left"),
+        1 => format!("{amount} to the right"),
         _ => "Middle".to_owned(),
     }
 }

@@ -1,0 +1,24 @@
+# provenance: derived-doc
+# sources: bosectl NOTES.md lines 53 to 125 (67386bf, firmware 1.8.2, read 2026-12-21), which list what this model answers, with bytes
+# model: Noise Cancelling Headphones 700
+# address: 02:00:00:00:00:01
+# name: Desk Cans
+# note: the values, the battery, the firmware and the times are synthetic, not observed; they are the ones of design/mock/brands/bose.js, scene bose-nc700. The level counts down from the most cancelling, so step 4 is our level 6
+0 out 09 02 02 05 01 00 00 02 27
+20 in 09 02 03 04 00 00 02 27
+21 out 00 05 01 00
+41 in 00 05 03 05 31 2e 32 2e 33
+42 out 02 02 01 00
+62 in 02 02 03 04 50 00 00 00
+63 out 02 05 01 00
+83 in 02 05 03 01 00
+84 out 01 07 01 00
+104 in 01 07 03 0c f6 0a 00 00 f6 0a 00 01 f6 0a 00 02
+105 out 01 05 01 00
+125 in 01 05 03 03 0b 04 01
+126 out 01 0a 01 00
+146 in 01 0a 03 01 03
+147 out 01 0b 01 00
+167 in 01 0b 03 03 01 02 0f
+168 out 01 04 01 00
+188 in 01 04 03 01 b4

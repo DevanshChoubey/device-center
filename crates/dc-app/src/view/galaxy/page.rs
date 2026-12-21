@@ -343,8 +343,9 @@ fn mode_note(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<String> {
         )),
         Cell::OutOfRange(n) => Some(format!("Noise control: out of range ({n})")),
         Cell::Missing(why) => Some(format!("Noise control: {}", lower_first(why))),
-        Cell::Unsupported(why) => Some(format!("Noise control: {why}")),
-        Cell::Error(why) => Some(format!("Noise control: {}", lower_first(&why))),
+        Cell::Unsupported(why) | Cell::Error(why) => {
+            Some(format!("Noise control: {}", lower_first(&why)))
+        }
     }
 }
 
@@ -366,9 +367,13 @@ fn refusal_for<'a>(
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Jbl(_)
+        | Setting::Huawei(_)
+        | Setting::Jabra(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -540,7 +545,7 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) ->
 const BUDS2: &str = "Galaxy Buds2";
 /// The ambient level of the extra-loud setting, one above the highest the Buds2 is asked for, so dc-api
 /// reports it as out of range. derived-upstream: BudsLink `GalaxyBuds2.js:13` (`ambientExtraLoud`) and
-/// `GalaxyBudsPlus.js:13` ("3 if ExtraLoud is set"), c7d169b.
+/// `GalaxyBudsPlus.js:13` ("3 if `ExtraLoud` is set"), c7d169b.
 const EXTRA_LOUD: u32 = 3;
 
 /// The ambient level (mock :1034-1035; the Buds2: scenes `galaxy-ambient`, `-wait`, `-loud`).
@@ -664,7 +669,8 @@ fn on_off_word(c: &Cell<bool>) -> String {
             "Not reported by this firmware" => "not reported".to_owned(),
             other => lower_first(other),
         },
-        Cell::Unsupported(why) | Cell::Error(why) => lower_first(why),
+        Cell::Unsupported(why) => lower_first(why.trim_end_matches('.')),
+        Cell::Error(why) => lower_first(why),
         Cell::Unrecognised(n) => unrecognised(*n).to_lowercase(),
         Cell::OutOfRange(n) => out_of_range(*n).to_lowercase(),
     }
@@ -716,6 +722,7 @@ fn firmware_text(s: &DeviceSnapshot) -> String {
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NoReply
             | ReadError::InvalidValue { .. }),
         ) => format!("Firmware: {}", lower_first(&e.to_string())),

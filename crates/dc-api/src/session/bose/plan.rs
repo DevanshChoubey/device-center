@@ -6,7 +6,7 @@
 //! Nothing here talks to the device; [`super::write`] sends the plan and judges the reports.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::bose::guard::{Refusal, write_off};
+use dc_protocol::bose::guard::Refusal;
 use dc_protocol::bose::messages::{
     AnrMode, Cnc, EqBand, MessageError, Request, Sidetone, SpatialMode, VoicePrompts,
     encode_request,
@@ -14,9 +14,9 @@ use dc_protocol::bose::messages::{
 use dc_protocol::bose::models::BoseModel;
 
 use crate::ApiError;
-use crate::bose_offer::language_listed;
+use crate::bose_offer::{change_off, language_listed};
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
-use crate::session::reading::{time_out, update};
+use crate::session::reading::{fail, reopen, waiting_since};
 
 /// Why a setting the device has no reading for cannot be written.
 const NOT_REPORTED: &str =
@@ -57,7 +57,8 @@ pub(super) enum Target {
 /// A write that can be sent: its requests in order, and what must be reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Plan {
-    /// The SET (or, for the equalizer, one SET per changed band, or one GET if none changed).
+    /// The SET (or, for the equalizer, one SET per changed band, or one GET if none changed; two to
+    /// switch noise cancelling on at a level).
     pub(super) requests: Vec<Request>,
     /// The value the device must report.
     pub(super) target: Target,
@@ -127,7 +128,8 @@ fn lacks(model: &BoseModel, has: bool, feature: &'static str) -> Result<(), ApiE
 ///
 /// # Errors
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
-/// - [`ApiError::NotSupported`] when the wire guard turns the change off on this model.
+/// - [`ApiError::NotSupported`] when the wire guard turns the change off on this model: what
+///   [`crate::bose::bose_support`] tells a front end.
 /// - [`ApiError::NotSupported`] when the device errored its GET for this setting.
 /// - [`ApiError::StateUnknown`] when the reading is stale or has no value.
 /// - [`ApiError::InvalidValue`] for a value outside its range, a language the device does not
@@ -139,7 +141,7 @@ pub(super) fn plan_write(
     current: &BoseReadings,
     model: &'static BoseModel,
 ) -> Result<Plan, ApiError> {
-    if let Some(reason) = write_off(model, setting.feature().function()) {
+    if let Some(reason) = change_off(model, setting.feature()) {
         return Err(ApiError::NotSupported { reason });
     }
     let has = Has::of(model);
@@ -161,13 +163,26 @@ pub(super) fn plan_write(
                 level: level.unwrap_or(kept.level),
                 enabled: enabled.unwrap_or(kept.enabled),
             };
-            (
-                vec![Request::SetCnc {
-                    level: next.level,
-                    enabled: next.enabled,
-                }],
-                Target::Cnc(next),
-            )
+            // While it is off the device keeps its level, whatever is asked (see below).
+            if !next.enabled && next.level != kept.level {
+                return Err(ApiError::InvalidValue {
+                    what: "noise cancelling level (it changes only while noise cancelling is on)",
+                });
+            }
+            let request = Request::SetCnc {
+                level: next.level,
+                enabled: next.enabled,
+            };
+            // Observed on a Noise Cancelling Headphones 700 (bosectl NOTES.md :79-86, 67386bf):
+            // switching on ignores the level and recalls a stored one; the same request again,
+            // now that it is on, sets the level. Both are always part of this one change: the
+            // second goes out once the first is answered with "on", never because no answer came.
+            let requests = if next.enabled && !kept.enabled {
+                vec![request, request]
+            } else {
+                vec![request]
+            };
+            (requests, Target::Cnc(next))
         }
         BoseSetting::AudioMode(index) => {
             lacks(model, has.audio_mode, AUDIO_MODE)?;
@@ -292,8 +307,12 @@ pub(super) trait Slot {
     fn start(&mut self, now: Timestamp) -> Result<(), ApiError>;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// No report came in time: a pending write becomes not confirmed.
-    fn time_out(&mut self);
+    /// When the pending write was sent, for [`Self::reopen`].
+    fn waiting_since(&self) -> Option<Timestamp>;
+    /// What was just applied is not the answer: the write waits again.
+    fn reopen(&mut self, since: Timestamp);
+    /// The write ends without its value: not confirmed, beside what the device last reported.
+    fn fail(&mut self);
 }
 
 struct Slotted<'a, T> {
@@ -327,8 +346,16 @@ impl<T: Clone + PartialEq> Slot for Slotted<'_, T> {
         )
     }
 
-    fn time_out(&mut self) {
-        update(self.reading, time_out);
+    fn waiting_since(&self) -> Option<Timestamp> {
+        waiting_since(self.reading)
+    }
+
+    fn reopen(&mut self, since: Timestamp) {
+        reopen(self.reading, since);
+    }
+
+    fn fail(&mut self) {
+        fail(self.reading, self.want.clone());
     }
 }
 

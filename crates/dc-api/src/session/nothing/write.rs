@@ -81,6 +81,9 @@ const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
 const FEATURE_VIVO: &str = "vivo and iQOO settings";
+const FEATURE_JBL: &str = "JBL settings";
+const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
+const FEATURE_JABRA: &str = "Jabra settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -203,6 +206,12 @@ fn run_op<T: Clone>(
     }
 }
 
+/// Whether the enhanced bass `reported` is the one asked for: off is off whatever level the device
+/// reports with it.
+pub(super) fn bass_met(want: &EnhancedBass, reported: &EnhancedBass) -> bool {
+    reported.enabled == want.enabled && (!want.enabled || reported.level == want.level)
+}
+
 /// Applies `op` to the reading `setting` writes.
 fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
     fn exact<T: PartialEq>(a: &T, b: &T) -> bool {
@@ -212,13 +221,10 @@ fn on_slot(n: &mut NothingReadings, setting: NothingSetting, op: Op) -> bool {
         NothingSetting::NoiseControl(v) => run_op(&mut n.noise_control, &v, exact, op),
         NothingSetting::PersonalizedAnc(v) => run_op(&mut n.personalized_anc, &v, exact, op),
         NothingSetting::EqPreset(v) => run_op(&mut n.eq_preset, &v, exact, op),
-        // Off is off whatever level the device reports with it.
         NothingSetting::EnhancedBass(v) => run_op(
             &mut n.enhanced_bass,
             &v,
-            |reported, want| {
-                reported.enabled == want.enabled && (!want.enabled || reported.level == want.level)
-            },
+            |reported, want| bass_met(want, reported),
             op,
         ),
         NothingSetting::LowLatency(v) => run_op(&mut n.low_latency, &v, exact, op),
@@ -450,22 +456,26 @@ fn bass_request(
         return Err(lacks(feature, model));
     };
     if asked.enabled {
-        if asked.level == 0 || asked.level > bass_max(cap) {
+        let Some(level) = asked
+            .level
+            .filter(|level| (1..=bass_max(cap)).contains(level))
+        else {
             return Err(ApiError::InvalidValue {
                 what: "enhanced bass level",
             });
-        }
-        let request = Request::SetBass {
-            on: true,
-            level: asked.level,
         };
+        let request = Request::SetBass { on: true, level };
         return Ok((NothingSetting::EnhancedBass(asked), request));
     }
-    let kept = usable(&n.enhanced_bass, feature)?.shown().level;
+    let Some(kept) = usable(&n.enhanced_bass, feature)?.shown().level else {
+        return Err(ApiError::InvalidValue {
+            what: "enhanced bass level",
+        });
+    };
     Ok((
         NothingSetting::EnhancedBass(EnhancedBass {
             enabled: false,
-            level: kept,
+            level: Some(kept),
         }),
         Request::SetBass {
             on: false,
@@ -557,9 +567,13 @@ impl Session {
             Setting::Airpods(_) => return Err(self.not_on_model(FEATURE_AIRPODS)),
             Setting::Edifier(_) => return Err(self.not_on_model(FEATURE_EDIFIER)),
             Setting::Vivo(_) => return Err(self.not_on_model(FEATURE_VIVO)),
+            Setting::Jbl(_) => return Err(self.not_on_model(FEATURE_JBL)),
+            Setting::Huawei(_) => return Err(self.not_on_model(FEATURE_HUAWEI)),
+            Setting::Jabra(_) => return Err(self.not_on_model(FEATURE_JABRA)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)
+            | Setting::TenBandEqBands(_)
             | Setting::SpeakToChat(_)
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)

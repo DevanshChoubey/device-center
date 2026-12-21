@@ -372,13 +372,21 @@ fn disputed_bass_levels_are_read_and_never_sent() {
     for (on, level) in [(true, 1), (true, 5), (false, 0)] {
         assert!(matches!(
             Request::SetBass { on, level }.frame(Some(buds_2a), 1),
-            Err(FrameError::Refused(Refusal::Disabled { reason })) if reason.contains("can only be read")
+            Err(FrameError::Refused(Refusal::Disabled { reason })) if reason.contains("Device Center only shows it")
         ));
     }
     assert!(Request::Bass.frame(Some(buds_2a), 1).is_ok());
     assert!(read_only(buds_2a, Feature::Bass).is_some());
     assert_eq!(off(buds_2a, Feature::Bass), None);
     assert_eq!(read_only(model_by_id(0xB172).unwrap(), Feature::Bass), None);
+    for model in &NOTHING_MODELS {
+        assert_eq!(
+            bass_level_disputed(model),
+            model.id == 0xB185,
+            "{}",
+            model.name
+        );
+    }
 }
 
 // provenance: derived-doc: a CMF Headphone Pro takes its presets through `F01D`, and `F010` does

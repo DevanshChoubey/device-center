@@ -46,16 +46,9 @@ pub(super) async fn relist(
     let mut start = Vec::new();
     {
         let mut devices = shared.devices();
-        let unread: Vec<DeviceId> = list
-            .unread
-            .iter()
-            .map(|d| device_id(&shared.config.id_key, d.addr))
-            .collect();
-        let seen: Vec<DeviceId> = list
-            .devices
-            .iter()
-            .map(|d| device_id(&shared.config.id_key, d.addr))
-            .collect();
+        let id_of = |addr| device_id(&shared.config.id_key, addr);
+        let unread: Vec<DeviceId> = list.unread.iter().map(|d| id_of(d.addr)).collect();
+        let seen: Vec<DeviceId> = list.devices.iter().map(|d| id_of(d.addr)).collect();
         devices.retain(|id, entry| {
             let keep = seen.contains(id) || unread.contains(id);
             if !keep {
@@ -122,6 +115,7 @@ fn radio_unavailable(error: &TransportError) -> bool {
         | TransportError::NotConnected
         | TransportError::ProfileBusy
         | TransportError::HeldBySystem
+        | TransportError::ConnectionRefused
         | TransportError::Timeout
         | TransportError::NotOnThisPlatform
         | TransportError::ServiceNotFound

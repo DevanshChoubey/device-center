@@ -283,6 +283,15 @@ fn write_off(model: &NothingModel, id: u16) -> Option<&'static str> {
         })
 }
 
+/// Whether the sources disagree on what the enhanced bass level byte means on `model`: no level may
+/// be shown there. They agree on the byte before it, on or off.
+#[must_use]
+pub fn bass_level_disputed(model: &NothingModel) -> bool {
+    WRITES_OFF
+        .iter()
+        .any(|w| w.model == model.id && w.id == kind::BASS_SET)
+}
+
 /// Why `feature` can be read but not changed on `model`, if its write is not checked there.
 #[must_use]
 pub fn read_only(model: &NothingModel, feature: Feature) -> Option<&'static str> {
