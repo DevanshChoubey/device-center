@@ -8,6 +8,7 @@ use dc_api::{
 
 use crate::Failure;
 use crate::args::OnOff;
+use crate::oppo::FindArg;
 
 /// A Galaxy Buds setting to change, on any Galaxy Buds model. A setting the model has no feature
 /// for, or whose change the protocol does not carry yet (the equalizer, the touch lock of a model
@@ -122,6 +123,14 @@ pub(crate) enum GalaxyChange {
     LowLatency {
         /// On or off.
         state: OnOff,
+    },
+    /// Find my earbuds: both earbuds beep until you stop them. `start` asks first and stays open;
+    /// press Enter or Ctrl-C to stop. It is refused while an earbud is in your ear, when that is
+    /// not known, and on models with no proven safe start (Buds+, FE, Core, 3, 3 Pro, 3 FE, 4
+    /// and 4 Pro). `stop` works on every model and does not ask.
+    Find {
+        /// Start or stop.
+        action: FindArg,
     },
 }
 
@@ -306,6 +315,7 @@ impl GalaxyChange {
                 *tone,
             )?),
             Self::LowLatency { state } => GalaxySetting::LowLatency(state.is_on()),
+            Self::Find { action } => GalaxySetting::Find(action.action()),
         };
         Ok(Setting::Galaxy(galaxy))
     }

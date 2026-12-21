@@ -18,6 +18,7 @@ mod bose;
 mod edifier;
 mod forget;
 mod galaxy;
+mod galaxy_find;
 mod gfps;
 mod helpers;
 mod json;

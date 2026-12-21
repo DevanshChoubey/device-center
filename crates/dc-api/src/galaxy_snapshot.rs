@@ -16,6 +16,7 @@ pub use dc_protocol::galaxy::models::TouchAction;
 
 use crate::DeviceSnapshot;
 use crate::manager::EVENTS_CLOSED_HINT;
+use crate::oppo::FindAction;
 
 /// The touch-and-hold action of each earbud, mapped through the model's touch table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -109,6 +110,12 @@ pub enum GalaxySetting {
     AmbientCustom(AmbientCustom),
     /// Turn low latency (Samsung's "Gaming mode") on or off.
     LowLatency(bool),
+    /// Find my earbuds: make both earbuds beep, or stop it. It has no reading, and nothing is sent
+    /// again. A start is a sensitive action (rule A4): [`crate::DeviceManager::set`] refuses it
+    /// ([`crate::oppo::FIND_NEEDS_CONFIRMATION`]) and only [`crate::DeviceManager::find_earbuds`]
+    /// sends it, while both earbuds report that they are not worn. The session stops the beeping
+    /// when an earbud goes into an ear and when it closes.
+    Find(FindAction),
 }
 
 const PARTS_WITH_CASE: [Part; 3] = [Part::Left, Part::Right, Part::Case];

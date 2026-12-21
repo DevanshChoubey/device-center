@@ -80,6 +80,9 @@
 //!   write slot late is indistinguishable from the honest run: after a single late ghost reply,
 //!   back-to-back writes whose replies each come one slot late are each decided by the previous
 //!   write's reply.
+//! - Find my earbuds (0xA0, 0xA1) is not a setting and has no reading; see `find`. A start is
+//!   refused unless both earbuds are known not to be worn, and the session stops the beeping when
+//!   an earbud goes into an ear and before it closes.
 //! - A refresh sends one 0x61 (never while another is in flight) and does not wait: the reply is
 //!   handled like any frame. An unanswered refresh leaves every value as it was, each with the
 //!   time it was read (rule A2).
@@ -98,11 +101,13 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, trace};
 
+mod find;
 mod values;
 mod write;
 
 pub(crate) use self::values::{Stale, StaleKeepingWrites, visit_galaxy};
 
+use self::find::Ring;
 use self::values::{
     NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
     apply_status_update, apply_touch, apply_touch_lock, pushed_mode, revision_of, trusted_charging,
@@ -200,6 +205,8 @@ struct Session {
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]). Refreshes are never held: a read is already under way.
     deferred: VecDeque<SessionCommand>,
+    /// Whether this session made the earbuds beep (find my earbuds).
+    ring: Ring,
 }
 
 impl Session {
@@ -235,6 +242,7 @@ impl Session {
             last_status: None,
             newer: Vec::new(),
             deferred: VecDeque::new(),
+            ring: Ring::Quiet,
         }
     }
 
@@ -242,6 +250,9 @@ impl Session {
         info!(model = self.model.name, "session started");
         self.start();
         let Err(stop) = self.serve().await;
+        if matches!(stop, Stop::Closed) {
+            self.stop_ringing_before_close().await;
+        }
         self.finish(stop);
         info!(?stop, "session ended");
         SessionEnd {
@@ -471,7 +482,7 @@ impl Session {
             // Only the id: nothing from the payload goes to a log, and nothing is applied.
             Err(_) => debug!(id = frame.id, "message did not decode; nothing changed"),
         }
-        Ok(())
+        self.stop_ringing_if_worn().await
     }
 
     /// An extended status: our reply (`Snapshot`) inside the 5 s after our request, else a push
@@ -672,6 +683,10 @@ impl Session {
             Message::AmbientOn(_) | Message::NoiseReduction(_) => {
                 self.apply_on_off_push(pushed, keep, freshness);
             }
+            Message::FindStopped => {
+                debug!("the earbuds stopped beeping");
+                self.ring = Ring::Quiet;
+            }
             // Only the id is logged.
             Message::Ack { id, value } => {
                 let taken = self.acknowledge(id, &value, freshness);
@@ -763,6 +778,7 @@ fn pushed_setting(model: &GalaxyModel, message: &Message) -> Option<Request> {
         | Message::Status(_)
         | Message::Firmware(_)
         | Message::FirmwareRead(_)
+        | Message::FindStopped
         | Message::Ack { .. }
         | Message::Unknown { .. } => None,
     }

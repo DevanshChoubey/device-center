@@ -17,6 +17,7 @@ use crate::GALAXY_EQ_OFF;
 use crate::galaxy_snapshot::{
     AmbientCustom, ConversationTimeout, CycleSet, GalaxySetting, NoiseControl, NoiseCycle,
 };
+use crate::oppo::FindAction;
 use crate::{DeviceSnapshot, GalaxyEq, TouchAction};
 
 #[cfg(test)]
@@ -64,6 +65,8 @@ pub enum GalaxyFeature {
     AmbientCustom,
     /// Low latency.
     LowLatency,
+    /// Find my earbuds, asked as a start (a stop goes to every model).
+    Find,
 }
 
 impl GalaxyFeature {
@@ -86,6 +89,7 @@ impl GalaxyFeature {
             GalaxySetting::OutsideDoubleTap(_) => Self::OutsideDoubleTap,
             GalaxySetting::AmbientCustom(_) => Self::AmbientCustom,
             GalaxySetting::LowLatency(_) => Self::LowLatency,
+            GalaxySetting::Find(_) => Self::Find,
         }
     }
 
@@ -130,6 +134,7 @@ impl GalaxyFeature {
                 tone: 0,
             }),
             Self::LowLatency => GalaxySetting::LowLatency(false),
+            Self::Find => GalaxySetting::Find(FindAction::Start),
         }
     }
 }
@@ -156,6 +161,11 @@ pub enum GalaxyRefusal {
     },
     /// Equalizer changes are turned off on this model in this version ([`GALAXY_EQ_OFF`]).
     EqualizerOff,
+    /// The sources do not show a safe way to do this on the model: nothing is sent.
+    Unproven {
+        /// Why, as a sentence fragment.
+        reason: &'static str,
+    },
     /// The value asked for is not one the model lists (a touch option it has no number for, a
     /// level above its highest).
     NoSuchValue {
@@ -181,6 +191,7 @@ impl GalaxyRefusal {
                 format!("Device Center cannot change this setting on {model} yet.")
             }
             Self::EqualizerOff => format!("{}.", capital(GALAXY_EQ_OFF)),
+            Self::Unproven { reason } => format!("{}.", capital(reason)),
             Self::NoSuchValue { what } => format!("This model does not list that {what}."),
         }
     }
@@ -247,6 +258,7 @@ fn request_of(
         GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
         GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
         GalaxySetting::LowLatency(on) => Request::SetLowLatency(on),
+        GalaxySetting::Find(action) => Request::Find(action == FindAction::Start),
     })
 }
 
@@ -261,6 +273,7 @@ fn refusal(error: &MessageError, model: &'static str) -> GalaxyRefusal {
         MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
             GalaxyRefusal::NoSuchValue { what }
         }
+        MessageError::Unproven { reason, .. } => GalaxyRefusal::Unproven { reason },
         // Not ported, turned off, or an id the wire guard does not list: nothing is sent. The
         // decoding errors cannot come from a request built here; they are refused the same way.
         MessageError::NotPorted { .. }

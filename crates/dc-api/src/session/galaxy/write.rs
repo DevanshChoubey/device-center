@@ -37,9 +37,11 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::find::not_worn;
 use super::values::{NOT_IN_LAYOUT, touch_hold};
 use super::{Session, Stop};
 use crate::galaxy_snapshot::GalaxyReadings;
+use crate::oppo::FindAction;
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, GALAXY_EQ_OFF, GalaxySetting, Setting, WriteOutcome};
 
@@ -142,7 +144,7 @@ pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, reque
         }
         Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
         Request::SetLowLatency(_) => now.low_latency = before.low_latency.clone(),
-        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {}
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData | Request::Find(_) => {}
     }
 }
 
@@ -186,6 +188,7 @@ pub(crate) fn request_for(
         GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
         GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
         GalaxySetting::LowLatency(on) => Request::SetLowLatency(on),
+        GalaxySetting::Find(action) => Request::Find(action == FindAction::Start),
     };
     // The model's table and ranges are the protocol's to judge; the frame is not kept.
     request
@@ -243,6 +246,7 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::OutOfRange { what, .. } | MessageError::Unknown { what, .. } => {
             ApiError::InvalidValue { what }
         }
+        MessageError::Unproven { reason, .. } => ApiError::NotSupported { reason },
         MessageError::NotPorted { .. } => ApiError::NotSupported { reason: NOT_PORTED },
         // The equalizer has its own wording; any other disabled feature gets the general one.
         MessageError::Disabled { what: "equalizer" } => ApiError::NotSupported {
@@ -316,6 +320,8 @@ fn ready(request: &Request, g: &GalaxyReadings) -> Result<(), ApiError> {
         }
         Request::SetAmbientCustom(_) => usable(&g.ambient_custom, AMBIENT_CUSTOM).map(drop),
         Request::SetLowLatency(_) => usable(&g.low_latency, LOW_LATENCY).map(drop),
+        Request::Find(true) => not_worn(&g.wear),
+        Request::Find(false) => Ok(()),
         // Not settings: never built by `request_for`.
         Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {
             Err(ApiError::InvalidValue { what: "setting" })
@@ -428,7 +434,10 @@ fn slot<'a>(
         Request::SetOutsideDoubleTap(v) => target(&mut g.outside_double_tap, v, OUTSIDE_DOUBLE_TAP),
         Request::SetAmbientCustom(v) => target(&mut g.ambient_custom, v, AMBIENT_CUSTOM),
         Request::SetLowLatency(v) => target(&mut g.low_latency, v, LOW_LATENCY),
-        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => return None,
+        // Find my earbuds has no reading: `Session::find` sends it.
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData | Request::Find(_) => {
+            return None;
+        }
     };
     Some(slot)
 }
@@ -451,6 +460,9 @@ impl Session {
                 Stop::Closed => ApiError::Shutdown,
             }));
             return Err(stop);
+        }
+        if let Setting::Galaxy(GalaxySetting::Find(action)) = setting {
+            return self.find(action, reply).await;
         }
         let request = match self.begin(setting) {
             Ok(request) => request,

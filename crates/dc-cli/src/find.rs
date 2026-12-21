@@ -4,6 +4,7 @@
 //! yes makes the [`Confirmation`] that `DeviceManager::find_earbuds` needs; the start is sent once
 //! and never again. Stopping it (`oppo find stop`) is an ordinary `dcx set`.
 
+pub(crate) mod galaxy;
 #[cfg(test)]
 mod tests;
 
@@ -146,6 +147,15 @@ pub(crate) async fn confirm(
     s: &DeviceSnapshot,
     t: &mut impl Terminal,
     mut interrupt: Interrupt<'_>,
+) -> Option<Confirmation> {
+    ask(s, t, &mut interrupt).await
+}
+
+/// [`confirm`] with an interrupt the caller goes on listening to.
+async fn ask(
+    s: &DeviceSnapshot,
+    t: &mut impl Terminal,
+    interrupt: &mut Interrupt<'_>,
 ) -> Option<Confirmation> {
     let _ = t.write(&facts(s));
     let _ = t.write(&format!("Ring {} now? [y/N] ", render::name(s)));

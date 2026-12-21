@@ -36,7 +36,7 @@ const fn gbc(id: u8, budslink: &'static str, name: &'static str, value: u16) -> 
 /// `galaxyBudsConfig.js:82-112`) and its `GalaxyBudsClient` name and value (`MsgIds`,
 /// `SppMessageEnums.cs`, commit da9da27, read 2026-12-01, decimal values). Adding an id here is a
 /// safety decision: it needs a second source or a hardware capture (`docs/galaxy-id-audit.md`).
-pub const SENT_IDS: [SentId; 17] = [
+pub const SENT_IDS: [SentId; 19] = [
     gbc(
         0x61,
         "EXTENDED_STATUS_UPDATED",
@@ -100,6 +100,15 @@ pub const SENT_IDS: [SentId; 17] = [
     // 0 off`). Neither id is on `NEVER_SENT_IDS`.
     gbc(0x80, "SET_AMBIENT_MODE", "SET_AMBIENT_MODE", 128),
     gbc(0x98, "SET_NOISE_REDUCTION", "SET_NOISE_REDUCTION", 152),
+    // Find my earbuds, both with an empty payload. Off `NEVER_SENT_IDS` since 2026-12-21: a start is
+    // sent only after a confirmation (rule A4), and only to the models `messages/find.rs` lists.
+    // BudsLink a7fce99: `galaxyBudsConfig.js:108-109`, `galaxyBudsSocket.js:889-899`.
+    // GalaxyBudsClient 9896f5e: `SppMessageEnums.cs:190-191`, `FindMyBudsPageViewModel.cs:39-53`.
+    // BudsLink's Galaxy table is partly taken from GalaxyBudsClient, so a third client was read,
+    // which names no other: Gadgetbridge a0948ee `GalaxyBudsProtocol.java:68-69`, `:321-324`
+    // (0xa0 and 0xa1, no payload). docs/galaxy-id-audit.md, section "Find my earbuds".
+    gbc(0xA0, "FIND_MY_EARBUDS_START", "FIND_MY_EARBUDS_START", 160),
+    gbc(0xA1, "FIND_MY_EARBUDS_STOP", "FIND_MY_EARBUDS_STOP", 161),
 ];
 
 /// One message id we send that BudsLink does not have for this use, or has under another value: two
@@ -192,7 +201,7 @@ pub const OTHER_SENT_IDS: [OtherSentId; 3] = [
 ];
 
 /// Message ids that must never be sent: test, power, reset, factory, debug, log, firmware-update,
-/// find-my-earbuds and similar. Values and names are copied exactly.
+/// ringing earbuds that are worn, and similar. Values and names are copied exactly.
 // derived-doc: timschneeb/GalaxyBudsClient, `GalaxyBudsClient/Message/SppMessageEnums.cs`
 // (`MsgIds`, decimal values written here in hex) and `GalaxyBudsClient/Message/HiddenCmds.cs`
 // (`HiddenCmds.Commands`), commit da9da2783f865b97c560e78c5153bc0228c72674, read 2026-12-01.
@@ -239,8 +248,8 @@ pub const NEVER_SENT_IDS: &[(u8, &str)] = &[
     (103, "SET_HEARING_TEST_RESULT"),
     (114, "PAIRING_MODE"),
     (141, "TAP_TEST_MODE"),
-    (160, "FIND_MY_EARBUDS_START"),
-    (161, "FIND_MY_EARBUDS_STOP"),
+    // 160 and 161 (find my earbuds, start and stop) are not here: see `SENT_IDS`. 166 stays: it
+    // rings earbuds that are in someone's ears, whatever they report (hearing risk, rule A4).
     (166, "FIND_MY_EARBUDS_ON_WEARING_START"),
     (169, "COUPLING_HELPER_READ"),
     (170, "COUPLING_HELPER_WRITE"),

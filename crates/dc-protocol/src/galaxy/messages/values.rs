@@ -76,6 +76,19 @@ impl WearState {
             other => WearState::Unknown(other),
         }
     }
+
+    /// Whether the earbud is in an ear: `None` when that is not known, which is so for an earbud
+    /// that is not connected and for a code we do not know. An earbud of the 2019 Buds that is not
+    /// worn reads as `Unknown(0)` (they do not say where it is), and that is a "no".
+    #[must_use]
+    pub fn worn(self) -> Option<bool> {
+        match self {
+            WearState::Wearing => Some(true),
+            WearState::Idle | WearState::Case | WearState::ClosedCase => Some(false),
+            state if state == super::layouts::NOT_WORN => Some(false),
+            WearState::Disconnected | WearState::Unknown(_) => None,
+        }
+    }
 }
 
 /// The wear state of both earbuds.

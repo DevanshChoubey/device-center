@@ -512,7 +512,8 @@ fn level_retry(g: &GalaxyReadings, field: Option<Field>) -> Option<GalaxySetting
         | Field::Touch
         | Field::Cycle
         | Field::Custom
-        | Field::LowLatency => None,
+        | Field::LowLatency
+        | Field::Find => None,
     }
 }
 
@@ -548,7 +549,8 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> ModeGr
             | Field::Touch
             | Field::Cycle
             | Field::Custom
-            | Field::LowLatency,
+            | Field::LowLatency
+            | Field::Find,
         )
         | None => false,
     };

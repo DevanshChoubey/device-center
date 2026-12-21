@@ -324,6 +324,8 @@ fn all_requests() -> Vec<Request> {
             tone: 0,
         }),
         Request::SetLowLatency(true),
+        Request::Find(true),
+        Request::Find(false),
     ]
 }
 

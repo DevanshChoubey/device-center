@@ -40,7 +40,7 @@ use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
-use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
+use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 
 mod kind;
 mod link_change;
@@ -468,7 +468,9 @@ impl DeviceManager {
     /// ([`crate::oppo::FIND_NEEDS_CONFIRMATION`]): it is a sensitive action, made only by
     /// [`DeviceManager::find_earbuds`]. Stopping it is not refused.
     pub fn set(&self, id: &DeviceId, setting: Setting) -> Ticket<WriteOutcome> {
-        if setting == Setting::Oppo(OppoSetting::Find(FindAction::Start)) {
+        if setting == Setting::Oppo(OppoSetting::Find(FindAction::Start))
+            || setting == Setting::Galaxy(GalaxySetting::Find(FindAction::Start))
+        {
             return Ticket::ready(Err(ApiError::NotSupported {
                 reason: FIND_NEEDS_CONFIRMATION,
             }));
@@ -476,12 +478,18 @@ impl DeviceManager {
         self.send_setting(id, setting)
     }
 
-    /// Makes both earbuds of an OPPO-family device play a tone (find my earbuds), a sensitive action
+    /// Makes both earbuds of an OPPO-family or Galaxy Buds device play a tone (find my earbuds), a
+    /// sensitive action
     /// (rule A4): it needs a [`Confirmation`] made by [`Confirmation::shown`] once the user has seen
     /// a dialog naming the device, its model and [`FIND_EFFECT`]. The start is sent once and never
     /// again; the ticket answers [`WriteOutcome::Confirmed`] when the earbuds acknowledge it, an
     /// [`ApiError::Refused`] when they refuse it, and [`WriteOutcome::NotConfirmed`] with no answer.
     /// Stop it with [`DeviceManager::set`] and [`crate::oppo::FindAction::Stop`].
+    ///
+    /// Galaxy Buds are not known to acknowledge a start, so theirs always answers
+    /// [`WriteOutcome::NotConfirmed`]. It is refused while an earbud is worn or it is not known
+    /// whether one is, and the session stops the tone when an earbud goes into an ear and when it
+    /// closes.
     ///
     /// Refusals: [`ApiError::InvalidValue`] (`what: "confirmation"`) if the confirmation names
     /// another device or an effect other than [`FIND_EFFECT`], before anything else; then those of
@@ -493,7 +501,16 @@ impl DeviceManager {
                 what: "confirmation",
             }));
         }
-        self.send_setting(id, Setting::Oppo(OppoSetting::Find(FindAction::Start)))
+        let galaxy = matches!(
+            self.shared.devices().get(id).map(|entry| &entry.kind),
+            Some(Kind::Galaxy(..))
+        );
+        let start = if galaxy {
+            Setting::Galaxy(GalaxySetting::Find(FindAction::Start))
+        } else {
+            Setting::Oppo(OppoSetting::Find(FindAction::Start))
+        };
+        self.send_setting(id, start)
     }
 
     /// Hands `setting` to the device's session.

@@ -10,8 +10,9 @@
 //!
 //! Status messages (0x61, 0x60) are decoded for every [`Layout`](super::models::Layout); the byte places of each layout are
 //! in the private `layouts` module. The debug serial (0x29) is never requested.
-//! There is no ring or find request: those ids (0xA0, 0xA1, 0xA6) are sensitive (rule A4) and
-//! need a confirmation flow first.
+//! [`Request::Find`] is find my earbuds (0xA0 start, 0xA1 stop). A start is a sensitive action
+//! (rule A4): the caller asks for a confirmation first. The start that also rings worn earbuds
+//! (0xA6) is never sent.
 
 use thiserror::Error;
 
@@ -20,9 +21,11 @@ use super::guard;
 use super::models::{GalaxyCaps, GalaxyModel};
 
 mod all_data;
+mod find;
 mod layouts;
 mod values;
 
+pub use find::{FIND_NOT_INDEPENDENT, FIND_ONLY_WHILE_WORN};
 pub use values::{
     AmbientCustom, Charging, ConversationTimeout, CycleSet, GalaxyEq, NoiseControl, NoiseCycle,
     TouchAndHold, Wear, WearState,
@@ -57,6 +60,10 @@ mod id {
     /// Noise cancelling on or off, Buds Live (`SET_NOISE_REDUCTION`, `galaxyBudsConfig.js:105`).
     pub(super) const SET_NOISE_REDUCTION: u8 = 0x98;
     pub(super) const NOISE_REDUCTION: u8 = 0x9B;
+    /// Both earbuds start to beep (`FIND_MY_EARBUDS_START`, `galaxyBudsConfig.js:108`).
+    pub(super) const FIND_START: u8 = 0xA0;
+    /// They stop; the earbuds send it too (`FIND_MY_EARBUDS_STOP`, `galaxyBudsConfig.js:109`).
+    pub(super) const FIND_STOP: u8 = 0xA1;
     /// The equalizer preset (`EQUALIZER = 134`, GalaxyBudsClient `SppMessageEnums.cs:164`, commit
     /// 9896f5eac3bee0a45e4e29f1fceb265dce0935f7; `galaxy/captures/*_equalizer.txt`).
     ///
@@ -118,6 +125,14 @@ pub enum MessageError {
     Disabled {
         /// The feature.
         what: &'static str,
+    },
+    /// The sources do not show a safe way to do this on this model.
+    #[error("{what} is not sent to this model: {reason}")]
+    Unproven {
+        /// The feature.
+        what: &'static str,
+        /// Why, as a sentence fragment.
+        reason: &'static str,
     },
     /// The request encodes an id that is not on the list of ids we send (see [`super::guard`]).
     #[error("message {id:#04x} is not one this app sends")]
@@ -271,6 +286,9 @@ pub enum Message {
     /// The firmware version in the reply to [`Request::AllData`] (0x26). Nothing else of the reply
     /// is kept: it also carries both earbuds' Bluetooth addresses.
     FirmwareRead(String),
+    /// The earbuds stopped beeping (0xA1). `GalaxyBudsClient` ends its search when it gets this
+    /// (`SppMessageReceiver.cs:79-80`, 9896f5e).
+    FindStopped,
     /// An acknowledgement (0x42): the id of the message the earbuds took, then the value they took
     /// (see [`Request::acknowledged_by`]). Upstream ignores it.
     Ack {
@@ -419,6 +437,7 @@ pub fn decode(frame: &Frame, model: &GalaxyModel) -> Result<Message, MessageErro
                 len: frame.payload.len(),
             },
         },
+        id::FIND_STOP => Message::FindStopped,
         id::ACK => Message::Ack {
             id: require(frame, 0)?,
             value: frame.payload.get(1..).unwrap_or_default().to_vec(),
@@ -473,6 +492,10 @@ pub enum Request {
     /// Low latency on or off (0x85): the switch the earbuds keep. The phone's "a game is running"
     /// message (0x87) is not sent, see `docs/galaxy-id-audit.md`.
     SetLowLatency(bool),
+    /// Find my earbuds: both earbuds start (`true`, 0xA0) or stop (`false`, 0xA1) beeping. A
+    /// start is sensitive (rule A4) and only for the models in `messages/find.rs`; a stop goes to
+    /// every model.
+    Find(bool),
 }
 
 /// The touch-and-hold frame: both earbuds' option codes, each through the model's table.
@@ -548,7 +571,10 @@ impl Request {
     /// [`MessageError::NotPorted`] for a wire form that is not ported yet, and for a setting on a
     /// model where BudsLink, GalaxyBudsClient's data in PairFree and Samsung's own apps disagree
     /// (`send_gate.rs` lists each case);
-    /// [`MessageError::Disabled`] for the equalizer on a model it is not shown to work on.
+    /// [`MessageError::Disabled`] for the equalizer on a model it is not shown to work on;
+    /// [`MessageError::Unproven`] for a start of find my earbuds on a model the sources only show
+    /// the start for that also rings worn earbuds, and on the Buds+, whose sources may not be
+    /// independent.
     pub fn frame(&self, model: &GalaxyModel) -> Result<Frame, MessageError> {
         let caps = &model.caps;
         let disputes = send_gate::disputes(model.id);
@@ -626,6 +652,7 @@ impl Request {
             }
             Request::SetAmbientCustom(custom) => custom_ambient_payload(model, disputes, *custom)?,
             Request::SetLowLatency(on) => low_latency_payload(model, disputes, *on)?,
+            Request::Find(start) => (find::id(model.id, *start)?, Vec::new()),
         };
         check_sent(id)?;
         Ok(Frame { id, payload })
@@ -673,7 +700,9 @@ impl Request {
             Request::ExtendedStatus
             | Request::ManagerInfo
             | Request::AllData
-            | Request::SetStereoBalance(_) => false,
+            | Request::SetStereoBalance(_)
+            // No source says what an acknowledgement of these holds, or that one comes.
+            | Request::Find(_) => false,
         }
     }
 }

@@ -273,3 +273,40 @@ fn charging_follows_the_capability_table() {
     ))));
     assert!(galaxy_reports_charging(&snapshot_of(Some("Galaxy Buds2"))));
 }
+
+// provenance: `dc-protocol` `galaxy/messages/find.rs`: 0xA0 on these five (BudsLink a7fce99,
+// GalaxyBudsClient 9896f5e, Gadgetbridge a0948ee), the Buds+ has no
+// source shown to be independent, 0xA6 only on the others. A stop goes to all.
+#[test]
+fn find_starts_on_five_models_and_stops_on_every_model() {
+    use dc_protocol::galaxy::messages::{FIND_NOT_INDEPENDENT, FIND_ONLY_WHILE_WORN};
+
+    let ringable = [
+        "Galaxy Buds",
+        "Galaxy Buds Live",
+        "Galaxy Buds Pro",
+        "Galaxy Buds2",
+        "Galaxy Buds2 Pro",
+    ];
+    for model in &GALAXY_MODELS {
+        let s = snapshot_of(Some(model.name));
+        let expected = if ringable.contains(&model.name) {
+            Ok(())
+        } else {
+            let reason = if model.name == "Galaxy Buds+" {
+                FIND_NOT_INDEPENDENT
+            } else {
+                FIND_ONLY_WHILE_WORN
+            };
+            Err(GalaxyRefusal::Unproven { reason })
+        };
+        assert_eq!(
+            galaxy_can_set_feature(&s, GalaxyFeature::Find),
+            expected,
+            "{}",
+            model.name
+        );
+        let stop = GalaxySetting::Find(FindAction::Stop);
+        assert_eq!(galaxy_can_set(&s, &stop), Ok(()), "{}", model.name);
+    }
+}
