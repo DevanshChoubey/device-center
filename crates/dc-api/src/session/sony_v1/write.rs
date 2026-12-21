@@ -629,7 +629,7 @@ impl Session {
 }
 
 /// Whether the equalizer the device reported is what `target` asked for.
-pub(super) fn equalizer_met(target: Target, v1: bool, reported: &Equalizer) -> bool {
+pub(super) fn equalizer_met(target: Target, v1: bool, reported: Equalizer) -> bool {
     match target {
         Target::EqPreset(preset) => reported.preset == preset,
         // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
@@ -712,7 +712,7 @@ fn reports(snapshot: &crate::DeviceSnapshot, target: &Target, v1: bool) -> bool 
     match *target {
         Target::Listening(requested) => confirmed_value(&snapshot.listening) == Some(&requested),
         Target::EqPreset(_) | Target::EqBands(_) => {
-            confirmed_value(&snapshot.equalizer).is_some_and(|e| equalizer_met(*target, v1, e))
+            confirmed_value(&snapshot.equalizer).is_some_and(|e| equalizer_met(*target, v1, *e))
         }
         Target::TenBands(bands) => {
             snapshot

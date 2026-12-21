@@ -1506,7 +1506,7 @@ impl Session {
                     equalizer,
                     freshness(pushed, now),
                     |requested, reported| match target {
-                        Some(target) => equalizer_met(target, v1, reported),
+                        Some(target) => equalizer_met(target, v1, *reported),
                         None => requested == reported,
                     },
                 );

@@ -416,7 +416,9 @@ pub(super) fn apply(
                         enabled: on,
                         level: Some(level),
                     };
-                    observe_as(&mut n.enhanced_bass, value, freshness, bass_met);
+                    observe_as(&mut n.enhanced_bass, value, freshness, |want, got| {
+                        bass_met(*want, *got)
+                    });
                 }
             }),
             // Above the model's highest level, or a model that has no enhanced bass at all.
