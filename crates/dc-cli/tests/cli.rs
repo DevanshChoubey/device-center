@@ -2324,6 +2324,11 @@ fn momentum_4_status_and_noise_cancelling_read_back() {
         ("Noise cancelling", "On"),
         ("Adaptive", "On"),
         ("Anti-wind", "Auto"),
+        ("Transparency level", "100%"),
+        ("On-head detection", "On"),
+        ("Auto power off", "After 15 minutes"),
+        ("Equalizer", "+6.0, +6.0, +2.2, +2.2, 0.0 dB"),
+        ("Paired devices", "PC-A (connected)"),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");

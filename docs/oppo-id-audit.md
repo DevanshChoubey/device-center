@@ -548,6 +548,10 @@ Since 2026-12-17. Both earbuds play a tone until it is stopped.
   Another status: refused, "the earbuds refused to play the tone". No answer in 2 s: not confirmed. It is sent once and
   never again, and there is no reading: the earbuds report no ringing state. So `dcx` says the earbuds acknowledged
   the start and that this cannot show whether they ring; it never says they play the tone.
+- **In the app** (since 2026-12-21, G142). The page of a model on `FIND_WRITES` has "Find My Buds…": its dialog names the
+  device, the model, both earbuds and `FIND_EFFECT`, and says that the app cannot tell whether they are worn. Stop asks
+  nothing and stays on each page of the device until the earbuds acknowledge a stop. Closing the app or disconnecting while
+  they ring sends no stop.
 
 ## High-res audio and 3D audio
 

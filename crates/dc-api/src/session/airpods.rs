@@ -7,14 +7,17 @@
 //! The AirPods and Beats session. `docs/airpods-id-audit.md` names the evidence.
 //!
 //! - The model is known from the modalias before the link opens.
-//! - After connecting, the handshake goes out, then, 250 ms later, the request for every report.
-//!   The device answers nothing before the handshake, and asks nothing: every value is a report,
-//!   so every value is `Live`. A value with no report within 5 s of the request is `NoReply`.
+//! - After connecting, the handshake goes out, then, once the device answered it and 250 ms have
+//!   passed, the request for every report. A device that has only just connected can take over a
+//!   second to answer, and drops what it is sent before that. It asks nothing: every value is a
+//!   report, so every value is `Live`. A value with no report within 5 s of the request, or of an
+//!   unanswered handshake, is `NoReply`.
 //! - Only noise control is changed. The device answers a change with a report of the mode it
 //!   took (librepods and `MagicPodsCore`), so that report is what confirms it. Another mode keeps
 //!   the change waiting, until 5 s pass: then it is not confirmed, and the reported mode is shown
-//!   as confirmed. A change to the mode the device last reported on this link is confirmed without
-//!   sending anything.
+//!   as confirmed, unless it is the mode the change replaces: AirPods 4 with ANC report that after
+//!   a change they made. A change to the mode the device last reported on this link is confirmed
+//!   without sending anything.
 //! - There is no silence check (rule H6): an idle device sends nothing.
 
 use std::convert::Infallible;
@@ -40,7 +43,7 @@ use crate::airpods::{
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
-/// How long after the handshake the request for reports goes out.
+/// How long after the handshake the request for reports goes out at the earliest.
 const AFTER_HANDSHAKE: Duration = Duration::from_millis(250);
 /// What an invalid noise control mode is called.
 const NOISE: &str = "noise control mode";
@@ -84,6 +87,13 @@ enum Stop {
 enum Stage {
     /// The handshake is to be sent.
     Handshake,
+    /// The handshake is not answered yet.
+    Unanswered {
+        /// The request for reports goes out no earlier than this.
+        ask: Instant,
+        /// What has not come by this time had no reply; `None` once that is said.
+        due: Option<Instant>,
+    },
     /// The request for reports goes out at this time.
     AskAt(Instant),
     /// The reports were asked for; what has not come by this time had no reply.
@@ -99,7 +109,9 @@ struct Write {
     mode: NoiseMode,
     /// When it is given up.
     due: Instant,
-    /// The device reported another mode since it was sent.
+    /// The mode the device was in before.
+    before: NoiseMode,
+    /// The device last reported a third mode since it was sent.
     reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
@@ -135,6 +147,7 @@ impl Session {
             let due = [
                 match self.stage {
                     Stage::AskAt(at) | Stage::WaitUntil(at) => Some(at),
+                    Stage::Unanswered { due, .. } => due,
                     Stage::Handshake | Stage::Running => None,
                 },
                 self.write.as_ref().map(|w| w.due),
@@ -177,13 +190,16 @@ impl Session {
         match self.stage {
             Stage::Handshake => {
                 self.send(Request::Handshake).await?;
-                self.stage = Stage::AskAt(now.checked_add(AFTER_HANDSHAKE).unwrap_or(now));
+                self.stage = Stage::Unanswered {
+                    ask: now.checked_add(AFTER_HANDSHAKE).unwrap_or(now),
+                    due: Some(now.checked_add(REPLY_WAIT).unwrap_or(now)),
+                };
             }
             Stage::AskAt(at) if at <= now => {
                 self.send(Request::Notifications).await?;
                 self.stage = Stage::WaitUntil(now.checked_add(REPLY_WAIT).unwrap_or(now));
             }
-            Stage::AskAt(_) | Stage::WaitUntil(_) | Stage::Running => {}
+            Stage::Unanswered { .. } | Stage::AskAt(_) | Stage::WaitUntil(_) | Stage::Running => {}
         }
         Ok(())
     }
@@ -200,10 +216,20 @@ impl Session {
 
     fn timer(&mut self) {
         let now = Instant::now();
-        if let Stage::WaitUntil(at) = self.stage
-            && at <= now
-        {
-            self.stage = Stage::Running;
+        let silent = match self.stage {
+            Stage::WaitUntil(at) if at <= now => Some(Stage::Running),
+            // An answer that comes later is still followed by the request.
+            Stage::Unanswered { ask, due: Some(at) } if at <= now => {
+                Some(Stage::Unanswered { ask, due: None })
+            }
+            Stage::Handshake
+            | Stage::Unanswered { .. }
+            | Stage::AskAt(_)
+            | Stage::WaitUntil(_)
+            | Stage::Running => None,
+        };
+        if let Some(next) = silent {
+            self.stage = next;
             self.state.send_modify(|s| {
                 for part in &mut s.battery {
                     no_reply(&mut part.reading);
@@ -226,7 +252,12 @@ impl Session {
             received_at: self.clock.now(),
         };
         match message {
-            Message::HandshakeAck | Message::Other => {}
+            Message::HandshakeAck => {
+                if let Stage::Unanswered { ask, .. } = self.stage {
+                    self.stage = Stage::AskAt(ask);
+                }
+            }
+            Message::Other => {}
             Message::Battery(cells) => {
                 self.initialised = true;
                 self.battery(cells, freshness);
@@ -304,7 +335,7 @@ impl Session {
                 self.conclude(WriteOutcome::Confirmed);
             }
             Some(write) => {
-                write.reported = true;
+                write.reported = mode != write.before;
                 self.readings(|a| keep_pending(&mut a.noise_control, mode, freshness));
             }
             None => self.readings(|a| observe(&mut a.noise_control, mode, freshness)),
@@ -321,8 +352,8 @@ impl Session {
         while let Ok(packet) = self.rx.try_recv() {
             self.receive(&packet);
         }
-        let mode = match self.begin(setting) {
-            Ok(Begin::Send(mode)) => mode,
+        let (mode, before) = match self.begin(setting) {
+            Ok(Begin::Send { mode, before }) => (mode, before),
             Ok(Begin::AlreadySo) => {
                 let _ = reply.send(Ok(WriteOutcome::Confirmed));
                 return Ok(());
@@ -336,6 +367,7 @@ impl Session {
         self.write = Some(Write {
             mode,
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
+            before,
             reported: false,
             reply,
         });
@@ -380,7 +412,8 @@ impl Session {
         let reported = write.reported;
         self.readings(|a| {
             update(&mut a.noise_control, |old| match old {
-                // The device reported that it is in another mode.
+                // The device reported that it is in a third mode. A report of the mode before can
+                // be old news, so it does not say the change was refused.
                 Reading::Value { value, freshness } if reported => Reading::Value {
                     value: WriteState::Confirmed(*value.shown()),
                     freshness,
@@ -433,8 +466,8 @@ impl Session {
 
 /// What a change asks of the device.
 enum Begin {
-    /// Send it.
-    Send(NoiseMode),
+    /// Send it; the device was in mode `before`.
+    Send { mode: NoiseMode, before: NoiseMode },
     /// The device reported this mode on this link already.
     AlreadySo,
 }
@@ -487,10 +520,11 @@ fn start(
             if *value == WriteState::Confirmed(mode) {
                 return Ok(Begin::AlreadySo);
             }
+            let before = *value.shown();
             match value.clone().request(mode, now) {
                 Ok(pending) => {
                     *value = pending;
-                    Ok(Begin::Send(mode))
+                    Ok(Begin::Send { mode, before })
                 }
                 Err(_) => Err(ApiError::WritePending),
             }

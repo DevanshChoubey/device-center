@@ -114,6 +114,7 @@ fn cnc(c: Cnc) -> String {
 fn audio_mode(m: AudioMode) -> String {
     match m.name {
         Some(name) => format!("{name} (mode {})", m.index),
+        None if m.index == AudioMode::NONE_ACTIVE => "no saved mode active".to_owned(),
         None => format!("mode {} (name not read)", m.index),
     }
 }
@@ -267,4 +268,29 @@ fn in_ear(parts: &[PartReading<bool>]) -> Option<String> {
         }
     };
     Some(format!("{}; {}", one("Left", left), one("Right", right)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mode_ff_is_no_mode_and_not_mode_255() {
+        // provenance: observed (two device owners' published notes, read 2026-12-21):
+        // QuietComfort Ultra Earbuds (2nd Gen), firmware 8.4.8, `[31.3]` = ff with the buds in the
+        // case (depau/bosectl-android 1ece0cd docs/PROTOCOL.md section 9); QuietComfort Ultra
+        // Headphones, firmware 1.6.7, `[31.3]` = ff after a spatial audio write, 2026-12-17
+        // (narendran-kannan/quietcontrol 0030dd9 docs/hardware-notes.md). The wording is ours.
+        let none = AudioMode {
+            index: 0xFF,
+            name: None,
+        };
+        assert_eq!(audio_mode(none), "no saved mode active");
+        // a user mode still says its name was not read
+        let user = AudioMode {
+            index: 4,
+            name: None,
+        };
+        assert_eq!(audio_mode(user), "mode 4 (name not read)");
+    }
 }

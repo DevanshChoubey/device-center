@@ -12,7 +12,7 @@ pub const FORGET_EFFECT: &str = "Unpaired from this computer only";
 
 /// The effect a find-my-earbuds confirmation names, and the only one
 /// [`DeviceManager::find_earbuds`](crate::DeviceManager::find_earbuds) accepts a [`Confirmation`]
-/// for. Ours (no mock shows this dialog; the app has no find screen yet).
+/// for. Ours; the app's dialog shows it (design/mock/index.html `oxFindDialog`, G142).
 pub const FIND_EFFECT: &str =
     "Both earbuds play a loud tone until you stop it. Take them out of your ears first.";
 

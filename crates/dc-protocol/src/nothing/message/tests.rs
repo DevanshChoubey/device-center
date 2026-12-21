@@ -9,6 +9,8 @@ use super::*;
 use crate::nothing::frame::{Decoder, encode};
 use crate::nothing::models::{NoiseMode, model_by_id};
 
+mod headphone_a;
+
 fn bytes(text: &str) -> Vec<u8> {
     text.split_whitespace()
         .map(|b| u8::from_str_radix(b, 16).expect("hex byte"))
@@ -453,4 +455,45 @@ fn noise_byte_is_read_per_model() {
     assert_eq!(b157.noise.mode(0x01), Some(NoiseMode::Off));
     assert_eq!(b171.noise.mode(0x06), None);
     assert_eq!(b157.noise.mode(0x06), None);
+}
+
+// provenance: derived-doc: the replies of a Headphone (1) and a CMF Buds Pro 2 (see `gesture/tests.rs`
+// and `hosts.rs`), and a curve never saved (`custom_eq/tests.rs`). Which type holds which reading:
+// marc-alexis-com/nothing-toolbox `docs/PROTOCOL.md` L102, L117, L147, commit eaa27f1.
+#[test]
+fn the_later_replies_are_decoded_by_type() {
+    let reply = |kind, payload: &[u8]| {
+        decode(&Frame {
+            control: 0x0160,
+            kind,
+            seq: 1,
+            payload: payload.to_vec(),
+        })
+    };
+    assert!(matches!(
+        reply(0x4018, &[1, 6, 1, 7, 1]),
+        Ok(Message::Gestures(table)) if table.len() == 1
+    ));
+    assert!(matches!(
+        reply(0x4044, &[0; 53]),
+        Ok(Message::CustomEq(Curve {
+            bass: 0,
+            mid: 0,
+            treble: 0
+        }))
+    ));
+    assert_eq!(
+        reply(0x4028, &[1, 0, 0]),
+        Ok(Message::PairedDevices {
+            list: Vec::new(),
+            more: false
+        })
+    );
+    for kind in [0x4018, 0x4044, 0x4028] {
+        assert_eq!(
+            reply(kind, &[9, 9]),
+            Err(MessageError::InvalidValue { kind })
+        );
+        assert!(kind::is_listed(kind) && kind::is_listed(kind | 0x8000));
+    }
 }

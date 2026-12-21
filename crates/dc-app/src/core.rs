@@ -17,6 +17,7 @@ use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
 use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
+use crate::finds::Finds;
 use crate::forgets::Forgets;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
@@ -32,6 +33,8 @@ const MIN_IDLE: Duration = Duration::from_secs(1);
 /// How soon the app looks again for the answer of a worker that opens the Bluetooth settings.
 const BLUETOOTH_POLL: Duration = Duration::from_millis(100);
 const MINUTE_MS: i64 = 60_000;
+
+mod find;
 
 /// What one [`AppCore::tick`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +110,8 @@ pub struct AppCore {
     pub(crate) writes: Writes,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
+    /// Find my earbuds: its open dialog, and the sound of each device it was asked of.
+    finds: Finds,
     /// The connects and disconnects asked for here, and how the last of each device ended.
     link_requests: LinkRequests,
     /// The Forget dialog that is open: the device it is for, and the confirmation made when it
@@ -171,6 +176,7 @@ impl AppCore {
             add: AddFlow::default(),
             writes: Writes::new(),
             forgets: Forgets::new(),
+            finds: Finds::new(),
             link_requests: LinkRequests::new(),
             forget_dialog: None,
             links: BTreeMap::new(),
@@ -305,6 +311,7 @@ impl AppCore {
         let writes = self.writes.poll();
         changed |= !writes.is_empty();
         changed |= !self.forgets.poll().is_empty();
+        changed |= self.finds.poll(self.clock.now());
         let links = self.link_requests.poll();
         changed |= !links.is_empty();
         let add_wake = self.add.poll(self.clock.now());
@@ -808,7 +815,7 @@ impl AppCore {
     /// the device's current snapshot, and kept with the dialog; the dialog names the device and
     /// model from that snapshot only. Returns whether the dialog opened.
     pub(crate) fn open_forget(&mut self, id: DeviceId) -> bool {
-        if self.forget_dialog.is_some() || self.manager.is_none() || self.forgets.pending(id) {
+        if self.dialog_open() || self.manager.is_none() || self.forgets.pending(id) {
             return false;
         }
         let Some(device) = self.devices.iter().find(|d| d.id == id) else {
@@ -829,6 +836,7 @@ impl AppCore {
     /// Closes the dialog and sends nothing.
     pub(crate) fn cancel_dialog(&mut self) {
         self.forget_dialog = None;
+        self.finds.cancel();
     }
 
     /// Closes the Forget dialog if the device it is for has left the list. Nothing is sent.
@@ -1044,6 +1052,7 @@ impl AppCore {
                 self.link_requests.link_changed(device.id, link.is_some());
                 self.writes.forget_refusal(device.id);
                 self.forgets.forget_refusal(device.id);
+                self.finds.link_changed(device.id);
                 // BlueZ drops the link before it removes the device, so a drop is no reason
                 // to offer Forget again; a new connected link is.
                 if link.is_some() {
@@ -1055,6 +1064,13 @@ impl AppCore {
         let listed: Vec<DeviceId> = self.devices.iter().map(|d| d.id).collect();
         self.forgets.retain_forgotten(&listed);
         self.link_requests.retain(&listed);
+        let connected: Vec<DeviceId> = self
+            .devices
+            .iter()
+            .filter(|d| matches!(d.link, LinkState::Connected { .. }))
+            .map(|d| d.id)
+            .collect();
+        self.finds.retain(&listed, &connected);
     }
 
     /// When to draw again if nothing happens: while closing, when the wait runs out; otherwise

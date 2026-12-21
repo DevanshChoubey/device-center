@@ -22,6 +22,8 @@ use super::*;
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 
+mod real_device;
+
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
 const HANDSHAKE: &str = "out 00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00";
@@ -200,6 +202,7 @@ async fn headphones_have_one_battery_and_adaptive_is_read() {
         "AirPods Max",
         &[
             (0, HANDSHAKE),
+            (10, HANDSHAKE_ACK),
             (250, NOTIFY),
             (260, BATTERY_MAX),
             (260, ADAPTIVE),
@@ -217,7 +220,11 @@ async fn headphones_have_one_battery_and_adaptive_is_read() {
 
 #[tokio::test(start_paused = true)]
 async fn a_silent_device_is_no_reply_and_stays_connected() {
-    let e = connect("AirPods Pro 2nd Gen", &[(0, HANDSHAKE), (250, NOTIFY)]).await;
+    let e = connect(
+        "AirPods Pro 2nd Gen",
+        &[(0, HANDSHAKE), (10, HANDSHAKE_ACK), (250, NOTIFY)],
+    )
+    .await;
     assert_eq!(
         e.readings().noise_control,
         Reading::Error(ReadError::NotReadYet)
@@ -378,7 +385,11 @@ async fn adaptive_off_without_its_setting_and_unknown_state_are_refused() {
     e.check();
 
     // before any report
-    let e = connect("AirPods Pro", &[(0, HANDSHAKE), (250, NOTIFY)]).await;
+    let e = connect(
+        "AirPods Pro",
+        &[(0, HANDSHAKE), (10, HANDSHAKE_ACK), (250, NOTIFY)],
+    )
+    .await;
     assert_eq!(
         e.set(SET_OFF).await,
         Err(ApiError::StateUnknown {
@@ -392,6 +403,7 @@ async fn adaptive_off_without_its_setting_and_unknown_state_are_refused() {
 async fn off_is_sent_to_a_model_that_offers_it() {
     let lines = [
         (0, HANDSHAKE),
+        (10, HANDSHAKE_ACK),
         (250, NOTIFY),
         (260, NC),
         (400, TO_OFF),
@@ -408,7 +420,13 @@ async fn off_is_sent_to_a_model_that_offers_it() {
 async fn a_model_without_noise_control_ignores_its_reports_and_refuses_changes() {
     let e = connect(
         "Beats Flex",
-        &[(0, HANDSHAKE), (250, NOTIFY), (260, BATTERY_MAX), (260, NC)],
+        &[
+            (0, HANDSHAKE),
+            (10, HANDSHAKE_ACK),
+            (250, NOTIFY),
+            (260, BATTERY_MAX),
+            (260, NC),
+        ],
     )
     .await;
     assert_eq!(e.state.borrow().settings, SettingsSupport::ReadingsOnly);

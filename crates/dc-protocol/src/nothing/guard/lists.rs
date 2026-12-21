@@ -1,11 +1,11 @@
 // derived-upstream (the BudsLink names): nothingBuds/nothingBudsConfig.js `PayloadType`, commit
 // c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. Second sources and the denylist are derived-doc: each
-// row has its URL; all were read 2026-12-05. See docs/nothing-id-audit.md.
+// row has its URL and the date it was read. See docs/nothing-id-audit.md.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The Nothing guard's lists. They are data; [`super`] checks them.
 
-use super::{Feature, NeverSentRange, OffOnModel, OffPreset, SentId, WriteByModel};
+use super::{Feature, NeverSentRange, OffOnModel, OffPreset, ReadByModel, SentId, WriteByModel};
 use crate::nothing::message::kind;
 use crate::nothing::models::EqPreset;
 use crate::wire::Source;
@@ -17,6 +17,17 @@ const fn sent(
     theirs: u16,
     url: &'static str,
 ) -> SentId {
+    sent_on(id, budslink, name, theirs, url, "2026-12-05")
+}
+
+const fn sent_on(
+    id: u16,
+    budslink: &'static str,
+    name: &'static str,
+    theirs: u16,
+    url: &'static str,
+    date: &'static str,
+) -> SentId {
     SentId {
         id,
         budslink,
@@ -24,7 +35,7 @@ const fn sent(
             name,
             id: theirs,
             url,
-            date: "2026-12-05",
+            date,
         },
     }
 }
@@ -194,6 +205,46 @@ pub const SENT_IDS: &[SentId] = &[
         0xF01A,
         "https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L122",
     ),
+    sent_on(
+        kind::CUSTOM_EQ_GET,
+        "CUSTOM_EQ_GET",
+        "Custom EQ (3 bands) C044",
+        0xC044,
+        "https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L117",
+        "2026-12-21",
+    ),
+    sent_on(
+        kind::GESTURES_GET,
+        "GESTURES_GET",
+        "C018",
+        0xC018,
+        "https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L147",
+        "2026-12-21",
+    ),
+    sent_on(
+        kind::DUAL_DEVICES_GET,
+        "DUAL_CONNECTION_DEVICES_GET",
+        "C028 <packet> paired devices",
+        0xC028,
+        "https://github.com/marc-alexis-com/nothing-toolbox/blob/eaa27f1872b46c3b0fae73d0ec5f3d0f8a339180/docs/PROTOCOL.md#L102",
+        "2026-12-21",
+    ),
+    sent_on(
+        kind::CUSTOM_EQ_SET,
+        "CUSTOM_EQ_SET",
+        "Custom EQ 0xF041",
+        0xF041,
+        "https://github.com/arslanovngc/nada/blob/415eb848461126d9576febfbf8bd11ddcdc83b44/VERIFIED.md#L51",
+        "2026-12-21",
+    ),
+    sent_on(
+        kind::GESTURES_SET,
+        "GESTURES_SET",
+        "Set gestures 0xF003",
+        0xF003,
+        "https://github.com/arslanovngc/nada/blob/415eb848461126d9576febfbf8bd11ddcdc83b44/VERIFIED.md#L55",
+        "2026-12-21",
+    ),
 ];
 
 const fn never(id: u16, name: &'static str, what: &'static str) -> NeverSentRange {
@@ -294,6 +345,25 @@ const EQ_READ_ONLY: &str = "the equalizer can only be read on this model until i
 const LATENCY_READ_ONLY: &str = "low latency mode can only be read on this model until it is \
     checked on a real device: the sources we have disagree on its command";
 
+const CUSTOM_EQ_READ_ONLY: &str = "the custom equalizer curve can only be read on this model until \
+    it is checked on a real device: the sources we have disagree on its frequencies";
+const GESTURES_READ_ONLY: &str = "gestures can only be read on this model until changing them is \
+    checked on a real device";
+
+const CUSTOM_EQ_UNCHECKED: &str = "the custom equalizer curve is not supported on this model yet: we \
+    have not checked it there";
+const GESTURES_UNCHECKED: &str = "gestures are not supported on this model yet: we have not checked \
+    them there";
+const PAIRED_UNCHECKED: &str = "the list of paired devices is not supported on this model yet: we have \
+    not checked it there";
+/// Why nothing but the battery and the firmware is read on [`EXTRA_MODELS`].
+///
+/// [`EXTRA_MODELS`]: crate::nothing::models::EXTRA_MODELS
+pub(super) const NEW_MODEL: &str = "the settings of this model are not supported yet: we have no \
+    checked source for its commands";
+/// Why a value the model was never seen to take is refused.
+pub(super) const VALUE_OFF: &str = "this value is not one that was checked on this model";
+
 const fn off(
     model: u16,
     feature: Feature,
@@ -347,12 +417,6 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         Feature::PersonalizedAnc,
         PERSONAL_OFF,
         "BudsLink lists it. The vendor config does not",
-    ),
-    off(
-        0xB175,
-        Feature::Eq,
-        EQ_OFF,
-        "BudsLink: C01F and F010. ear-web: C050 and F01D",
     ),
     off(
         0xB193,
@@ -465,19 +529,72 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
     WriteByModel {
         id: kind::EQ_SET,
         // derived-doc: noctalia-plugins PROTOCOL.md L168 (B155); nothing-ear-linux
-        // equalizer.rs `encode` (B171).
-        models: &[0xB155, 0xB171],
-        others: "We send two bytes, as on B155 and B171. nothing-toolbox (a real B170), the vendor \
-            app: one",
+        // equalizer.rs `encode` (B171); nothing-toolbox PROTOCOL.md L115 (B170, one byte).
+        models: &[0xB155, 0xB170, 0xB171],
+        others: "Two bytes on B155 and B171. One byte on a real B170 (nothing-toolbox) and in the \
+            vendor app",
         reason: EQ_READ_ONLY,
     },
     WriteByModel {
         id: kind::LATENCY_SET,
         // derived-doc: noctalia-plugins PROTOCOL.md L242 (B155); nothing-ear-linux switches.rs
-        // L67-69 (B171).
-        models: &[0xB155, 0xB171],
-        others: "We send two bytes, as on B155 and B171. nothing-toolbox (a real B170), \
-            Gadgetbridge, the vendor app: one",
+        // L67-69 (B171); nothing-toolbox PROTOCOL.md L121 (B170, one byte); noctalia-plugins
+        // PROTOCOL.md L377 (B175: an owner reports that its two-byte form works).
+        models: &[0xB155, 0xB170, 0xB171, 0xB175],
+        others: "Two bytes on B155, B171 and B175. One byte on a real B170 (nothing-toolbox), in \
+            Gadgetbridge and in the vendor app",
         reason: LATENCY_READ_ONLY,
     },
+    WriteByModel {
+        id: kind::CUSTOM_EQ_SET,
+        // derived-doc: noctalia-plugins PROTOCOL.md L420-429 (B155, written and read back); nada
+        // crates/protocol/src/command.rs L383-413 (B172, eight captured writes).
+        models: &[0xB155, 0xB172],
+        others: "The frequencies differ by model. B170: nothing-toolbox read 6900 Hz back, the \
+            vendor config says 3500",
+        reason: CUSTOM_EQ_READ_ONLY,
+    },
+    WriteByModel {
+        id: kind::GESTURES_SET,
+        // derived-doc: nothing-toolbox PROTOCOL.md L145-162 (B170, written and read back); nada
+        // VERIFIED.md L55 (B172, captured).
+        models: &[0xB170, 0xB172],
+        others: "noctalia-plugins read the table on a B155 and never wrote it",
+        reason: GESTURES_READ_ONLY,
+    },
 ];
+
+/// Features read only on the models where a real reply shows the layout.
+pub const READS_BY_MODEL: &[ReadByModel] = &[
+    ReadByModel {
+        feature: Feature::CustomEq,
+        // derived-doc: noctalia-plugins PROTOCOL.md L420-429 (B155); nothing-toolbox PROTOCOL.md
+        // L117 (B170); nada VERIFIED.md L51 (B172).
+        models: &[0xB155, 0xB170, 0xB172],
+        others: "nothing-ear-linux read a B171 (3500 Hz, where ear-web has 3400). Left out until a new \
+            recording of a B171's connection can cover the request",
+        reason: CUSTOM_EQ_UNCHECKED,
+    },
+    ReadByModel {
+        feature: Feature::Gestures,
+        // derived-doc: noctalia-plugins PROTOCOL.md L217-222 (B155); nothing-toolbox PROTOCOL.md
+        // L145-162 (B170); nada VERIFIED.md L54 (B172).
+        models: &[0xB155, 0xB170, 0xB172],
+        others: "nothing-ear-linux read a B171. Left out until a new recording of a B171's connection \
+            can cover the request",
+        reason: GESTURES_UNCHECKED,
+    },
+    ReadByModel {
+        feature: Feature::PairedDevices,
+        // derived-doc: nothing-toolbox PROTOCOL.md L102 (B170); nada VERIFIED.md L66 (B172).
+        models: &[0xB170, 0xB172],
+        others: "No reply from another model; the two we have already differ on the flags",
+        reason: PAIRED_UNCHECKED,
+    },
+];
+
+/// Writes a model takes as one byte, where the others take that byte and a zero.
+// derived-doc: nothing-toolbox PROTOCOL.md L115 (`F010 [p]`) and L121 (`F040 [s]`), confirmed on a
+// B170, commit eaa27f1; the vendor app sends the same (chukfinley/nada, commit 4e7b1a7); read
+// 2026-12-21.
+pub const ONE_BYTE: &[(u16, u16)] = &[(0xB170, kind::EQ_SET), (0xB170, kind::LATENCY_SET)];

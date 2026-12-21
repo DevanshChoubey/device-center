@@ -492,7 +492,7 @@ pub fn offered(model: &OppoModel, gesture: Gesture) -> Vec<GestureAction> {
 }
 
 /// Whether this app only reads every setting of `model` the app's page shows (the Buds Wireless 3):
-/// no change of any of them is sent to it. Gestures are not counted: the page does not show them
+/// no change of any of them is sent to it. Gestures are not counted: they have a page of their own
 /// ([`changes_gesture`] says whether they are changed).
 #[must_use]
 pub fn reads_only(model: &OppoModel) -> bool {

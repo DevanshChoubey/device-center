@@ -51,7 +51,7 @@ use dc_protocol::cambridge::models::{MODEL as CAMBRIDGE_MODEL, QUALCOMM_UUIDS};
 use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
-use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
+use dc_protocol::nothing::models::{EXTRA_MODELS, NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::oppo::models::{FAMILY_LABEL, SPEAKERS, all_models};
 use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
@@ -120,6 +120,25 @@ pub enum ReplayError {
         /// What it said.
         value: String,
     },
+}
+
+/// A Nothing or CMF device that was never read, of the model with the id it reports (`0xB171`):
+/// the features and choices of that model, and no value. `None` for an id no model has. For tests
+/// of a front end over every model.
+#[must_use]
+pub fn nothing_snapshot(name: &str, model_id: u16) -> Option<crate::DeviceSnapshot> {
+    let model = dc_protocol::nothing::models::model_by_id(model_id)?;
+    let mut s = crate::DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([7; 16]),
+        Some(name.to_owned()),
+        None,
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Nothing);
+    s.settings = crate::SettingsSupport::CliOnly;
+    crate::nothing::apply(&mut s, Some(model), &dc_core::ReadError::NotConnected);
+    crate::nothing::set_identity(&mut s, model);
+    Some(s)
 }
 
 /// A transport replaying one fixture as one paired device.
@@ -309,7 +328,11 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 (uuids, None)
             } else if model == PIXEL_MODEL {
                 (vec![GOOGLE_MAESTRO_UUID], None)
-            } else if NOTHING_MODELS.iter().any(|m| m.name == model) {
+            } else if NOTHING_MODELS
+                .iter()
+                .chain(&EXTRA_MODELS)
+                .any(|m| m.name == model)
+            {
                 (vec![NOTHING_UUID], None)
             } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
                 (vec![SPP_UUID, m.vendor_uuid()], None)

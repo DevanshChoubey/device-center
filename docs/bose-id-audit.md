@@ -179,6 +179,13 @@ The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`
   earbuds together. It is not shown, and the case says "not reported".
 - They refuse the in-ear request with error 4, so in-ear shows as not supported.
 
+From notes other projects' authors made on their own devices (read 2026-12-21), not from frames kept here:
+
+- The current mode `0x1F03` reads `ff` when no saved mode is active. Seen on the QuietComfort Ultra Earbuds (2nd
+  Gen) with the buds in the case (depau/bosectl-android `1ece0cd`, `docs/PROTOCOL.md`), and on the QuietComfort
+  Ultra Headphones after a spatial audio write (narendran-kannan/quietcontrol `0030dd9`, `docs/hardware-notes.md`).
+  `dcx` says "no saved mode active".
+
 ## Not settled
 
 - No capture shows a write on the QC Ultra Earbuds. Their owner reports that modes, spatial audio, equalizer presets,
@@ -191,3 +198,11 @@ The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`
 - What each new model still lacks is a capture of the change: any owner's log settles a row of "Off".
 - Whether the serial port of the QC Earbuds of 2020 opens by Bose's service on every system. On an NC 700 that
   service leads to a channel that ignores requests (bosectl, line 57), which is why every other model uses the standard one.
+- A battery level of `ff` is said to mean an absent part (depau/bosectl-android, `docs/PROTOCOL.md`), without a
+  frame. It shows as an invalid value, not as a percentage.
+- A multipoint write of a bare `00` or `01` did nothing on one QuietComfort Ultra Earbuds (2nd Gen): the value had to
+  keep bits 1 and 2 (`06`, `07`; same file). Ours sends the bare value, only on the QC Ultra Earbuds, where no capture
+  shows it. If they ignore it too, the write ends as not confirmed.
+- On macOS one author did not find the `deca-fade` service among the records the system keeps for a QuietComfort Ultra
+  Headphones (2nd Gen) (NightMachinery/bosectl `f6d9966`, `docs/protocol.org`). We need it to recognise a Bose, so
+  such a device may not be recognised there.

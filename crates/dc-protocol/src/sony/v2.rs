@@ -256,6 +256,11 @@ pub const LIMITED_TOUCH: &str =
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
+/// The error for a noise-control write on a device whose type is the adaptive-ambient one: its
+/// state is read, but the SET's auto-ambient and sensitivity bytes are not ported.
+pub const ADAPTIVE_AMBIENT: &str =
+    "noise control on models with adaptive ambient sound is not ported yet";
+
 /// The error for a noise-control request on a device that listed no ambient-sound type.
 const NO_NC: MessageError = MessageError::NotListed {
     what: "the device lists no noise-control function",
@@ -459,7 +464,7 @@ pub fn as_sent(setting: NcAsmSetting) -> NcAsmSetting {
 // `amb` is left out on the no-NC types (:436), `sub` is only on the wind type (:439-440).
 fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
     if asm == ASM_NA {
-        return not_ported("noise control on models with adaptive ambient sound is not ported yet");
+        return not_ported(ADAPTIVE_AMBIENT);
     }
     let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let mode = setting.mode;
