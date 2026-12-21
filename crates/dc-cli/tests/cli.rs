@@ -1848,7 +1848,10 @@ fn dc_set_oppo_eq_custom_is_refused_and_sends_nothing() {
     ]);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("only reads them"), "{text}");
+    assert!(
+        text.contains("not confirmed on this model yet, so Device Center only shows it"),
+        "{text}"
+    );
     assert!(!text.contains("Confirmed"), "{text}");
     // A gain outside the range the earbuds reported is named as such.
     let out = env.run(&[
@@ -2114,7 +2117,10 @@ fn dc_set_oppo_gesture_refuses_voice_assistant_as_disputed() {
     let out = env.run(&args);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("sources disagree"), "{text}");
+    assert!(
+        text.contains("not confirmed on this model yet, so Device Center does not set it"),
+        "{text}"
+    );
     assert!(!text.contains("Confirmed"), "{text}");
 }
 
@@ -2440,7 +2446,8 @@ fn an_untried_iqoo_model_is_named_and_not_read() {
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(
-        galaxy_line(&text, "Settings").contains("no public project has tried this model"),
+        galaxy_line(&text, "Settings")
+            .contains("not confirmed on this model yet, so Device Center reads nothing from it"),
         "{text}"
     );
 }
@@ -2569,8 +2576,7 @@ fn set_nothing_not_confirmed_names_the_value_it_is_still_on() {
 fn a_turned_off_nothing_feature_says_why() {
     let env = Env::new();
     let fixture = env.fixture("ear.txt", NOTHING_INIT);
-    let why = "personalised noise cancelling is turned off for this model until it is checked on a \
-               real device";
+    let why = "not confirmed on this model yet, so Device Center does not show it";
     let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
     let text = stdout(&out);
     let line = status_line(&text, "Personalised ANC");
@@ -2766,7 +2772,7 @@ fn the_disputed_soundcore_preset_is_refused_with_its_reason() {
     assert_ne!(out.status.code(), Some(0));
     let text = stderr(&out);
     assert!(
-        text.contains("sources disagree on this preset's curve"),
+        text.contains("not confirmed on this model yet, so Device Center does not set it"),
         "{text}"
     );
 }

@@ -19,8 +19,9 @@
   const noise = { title: "Noise control", rows: [{ type: "modes", key: "noise", title: "Noise control", value: "nc", options: STRIP, words: v => NOISE[v] || v }] };
   const eq = (options, value) => ({ type: "choice", key: "eq", title: "EQ preset", value, options, words: EQ_WORDS });
   const latency = why => ({ type: "switch", key: "latency", title: "Low latency", sub: "Less audio delay, for games", value: "off", readOnly: why });
-  const WHY = "Device Center does not change this setting on this model: two independent sources do not agree on how.";
-  const READ_ONLY = "Device Center only reads the settings of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app.";
+  const WHY = "Not confirmed on this model yet, so Device Center only shows it.";
+  const READ_ONLY = "Device Center only shows the settings of this model. Change them in the Xiaomi Earbuds app.";
+  const ONLY_SHOWN = "Device Center only shows the settings without a control on this model. Change them in the Xiaomi Earbuds app.";
   const parts = (l, r, c) => [{ key: "l", label: "Left", pct: l }, { key: "r", label: "Right", pct: r }, { key: "c", label: "Case", pct: c }];
   const P = "xiplay", R = "xipro", L = "xilite", V = "xifive";
   const PRO = { none: "Single Triple", hold: false };
@@ -32,7 +33,8 @@
       { id: R, name: "Loft Buds", model: "Redmi Buds 6 Pro", brand: "Xiaomi", cls: "earbuds", tone: "#4fb0e8", parts: parts(90, 85, 40), about: { firmware: "2.0.1.7" },
         page: () => ({ groups: [noise, { title: "Sound", rows: [eq(EQ_PRO, "bass"), latency(WHY)] }, ear("Left", "l", PRO), ear("Right", "r", PRO)] }) },
       { id: L, name: "Quay Buds", model: "Redmi Buds 6 Lite", brand: "Xiaomi", cls: "earbuds", tone: "#2fc9b4", parts: parts(65, 70, 55), about: { firmware: "1.1.0.4" },
-        page: () => ({ groups: [noise, { title: "Sound", rows: [eq(EQ_PRO, "standard")] }, ear("Left", "l", { fixed: true, note: WHY }), ear("Right", "r", { fixed: true, note: WHY })] }) },
+        /* The footnote says it once; old values and a lost link have a footnote of their own, so the cards say it then. */
+        page: d => { const once = isLiveish(d) && fv("kit.state") !== "earlier"; return { note: once ? ONLY_SHOWN : undefined, groups: [noise, { title: "Sound", rows: [eq(EQ_PRO, "standard")] }, ear("Left", "l", { fixed: true, note: once ? "" : WHY }), ear("Right", "r", { fixed: true, note: once ? "" : WHY })] }; } },
       { id: V, name: "Mill Buds", model: "Redmi Buds 5", brand: "Xiaomi", cls: "earbuds", tone: "#b67cff", parts: parts(95, 90, 35), about: { firmware: "1.0.2.9" },
         page: () => ({ readOnly: READ_ONLY, groups: [noise, { title: "Sound", rows: [eq(EQ_PRO, "standard")] }, ear("Left", "l", { fixed: true }), ear("Right", "r", { fixed: true })] }) }],
     scenes: {
@@ -59,6 +61,7 @@
       "xiaomi-noise-refused": ["Noise control refused", { dev: R, f: { "noise.refused": "the earbuds refused the change" } }],
       "xiaomi-noise-unrec": ["Noise control not recognised", { dev: R, f: { "noise.unrec": "0x03" } }],
       "xiaomi-lite": ["Gestures only shown", { dev: L }],
+      "xiaomi-lite-lost": ["Gestures only shown: link lost", { dev: L, f: { "kit.link": "stale" } }],
       "xiaomi-read": ["Values only", { dev: V }],
       "xiaomi-read-noanswer": ["Values only: no answer", { dev: V, f: { "kit.state": "noanswer" } }],
       "xiaomi-read-lost": ["Values only: link lost", { dev: V, f: { "kit.link": "stale" } }]

@@ -372,7 +372,7 @@ fn disputed_bass_levels_are_read_and_never_sent() {
     for (on, level) in [(true, 1), (true, 5), (false, 0)] {
         assert!(matches!(
             Request::SetBass { on, level }.frame(Some(buds_2a), 1),
-            Err(FrameError::Refused(Refusal::Disabled { reason })) if reason.contains("can only be read")
+            Err(FrameError::Refused(Refusal::Disabled { reason })) if reason.contains("Device Center only shows it")
         ));
     }
     assert!(Request::Bass.frame(Some(buds_2a), 1).is_ok());

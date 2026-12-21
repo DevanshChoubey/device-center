@@ -246,12 +246,12 @@ pub enum XiaomiFeature {
     Gesture(GestureKind),
 }
 
-/// Why nothing is changed on a model.
-const READ_ONLY: &str = "device-center only reads the settings of this model: two independent \
-                         sources do not show how to change any of them";
-/// Why one setting is not changed on a model that takes others.
-const NOT_CHANGED: &str = "device-center does not change this setting on this model: two \
-                           independent sources do not agree on how";
+/// Why nothing is changed on a model: two independent sources do not show how to change any of its
+/// settings (`docs/xiaomi-id-audit.md`).
+const READ_ONLY: &str = "Device Center only shows the settings of this model";
+/// Why one setting is not changed on a model that takes others: two independent sources do not agree on
+/// how (`docs/xiaomi-id-audit.md`).
+const NOT_CHANGED: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// Whether `model` takes changes to nothing at all.
 #[must_use]

@@ -640,7 +640,7 @@ mod tests {
     // `guard::READS_BY_MODEL`, `models::EXTRA_MODELS`.
     #[test]
     fn an_unchecked_feature_says_it_is_not_supported_yet() {
-        let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not supported on this model yet"));
+        let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not confirmed on this model yet, so Device Center does not show it"));
         let ear = NothingReadings::for_model(model_by_id(0xB171), &ReadError::NotReadYet);
         assert!(not_yet(&ear.gestures), "{:?}", ear.gestures);
         assert_eq!(ear.off_reason(NothingFeature::Gestures), None);
@@ -649,7 +649,7 @@ mod tests {
         for reading in [&clip.low_latency, &clip.in_ear_detection] {
             assert!(
                 matches!(reading, Reading::Unsupported { reason }
-                    if reason.contains("not supported yet")),
+                    if reason.contains("not confirmed yet")),
                 "{reading:?}"
             );
         }

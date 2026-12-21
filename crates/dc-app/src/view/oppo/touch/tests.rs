@@ -185,7 +185,7 @@ fn a_model_not_named_has_values_and_no_control() {
     assert_eq!(
         p.note.as_deref(),
         Some(
-            "Device Center only reads the gestures of the Buds 4: no owner has confirmed that changing them works. Change them in the OnePlus app."
+            "Device Center only shows the gestures of this model. Change them in the OnePlus app."
         )
     );
 }

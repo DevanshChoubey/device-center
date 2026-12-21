@@ -315,22 +315,21 @@ pub const CAPS_NOT_READ: &str =
 /// Why no gesture is changed on a confirmed model that is not on [`GESTURE_WRITES`]: its owner's
 /// confirmation does not name gestures.
 pub const GESTURES_NOT_NAMED: &str =
-    "no owner confirmation names gestures on these earbuds, so this app only reads them";
+    "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why the hearing profile is not changed on a confirmed model that is not on [`HEARING_WRITES`]:
 /// its owner's confirmation does not name it.
 pub const HEARING_NOT_NAMED: &str =
-    "no owner confirmation names the hearing profile on these earbuds, so this app only reads it";
+    "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why dual connection is not changed on a confirmed model that is not on [`DUAL_WRITES`]: no owner
 /// confirmation names it.
-pub const DUAL_NOT_NAMED: &str =
-    "no owner confirmation names dual connection on these earbuds, so this app only reads it";
+pub const DUAL_NOT_NAMED: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why find my earbuds is not sent to a confirmed model that is not on [`FIND_WRITES`]: no owner
 /// confirmation names it, or its owner says it plays no tone.
 pub const FIND_NOT_NAMED: &str =
-    "no owner confirmation names find my earbuds on these earbuds, so this app does not ring them";
+    "not confirmed on this model yet, so Device Center does not ring these earbuds";
 
 /// Why find my earbuds is not sent where the bitmap does not list it (`0x0400`, bit 5).
 pub const NO_FIND: &str =
@@ -342,8 +341,7 @@ pub const NO_GESTURE_SET: &str =
 
 /// Why game mode is not changed where a bit whose meaning the sources dispute is set (bit 41 or 49,
 /// [`super::bitmap`]): the earbuds may turn it with another switch.
-pub const CAPS_DISPUTED: &str =
-    "the earbuds' capability bit is disputed, so this app only reads it";
+pub const CAPS_DISPUTED: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why a switch of a [`BY_LINK`] row is not changed where the bitmap does not list switch changes
 /// (`0x0403`, bit 7).

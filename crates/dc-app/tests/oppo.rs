@@ -26,7 +26,7 @@ use rig::{Rig, Screen, ThemeMode};
 /// What a CLI-only page says in place of the settings.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 /// Why dynamic bass is read only on the Nord Buds 4.
-const DYNAMIC_BASS_LINE: &str = "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.";
+const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
 /// Why dual connection is read only, on a `OnePlus` page.
 const ONEPLUS_DUAL_LINE: &str =
     "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
@@ -217,7 +217,7 @@ fn unconfirmed_note(model: &str, brand: &str) -> String {
 }
 
 /// The footnote of the Buds Wireless 3, which an unconfirmed model never shows.
-const W3_WORDS: &str = "nothing shows how they confirm a change";
+const W3_WORDS: &str = "Device Center only shows the settings of this model.";
 
 /// Every text the last frame painted.
 fn painted(rig: &Rig) -> Vec<String> {

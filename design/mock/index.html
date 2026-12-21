@@ -1886,7 +1886,7 @@ function pageOppoMore(d0, m) {
     const val = (t, v) => fr(t, "", `<span class="row-value">${v}</span>`);
     return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling")])}
       ${fgrp("Sound", [val("EQ preset", "Deep bass"), val("Bass level", "+2"), val("Spatial audio", "Off"), val("Dynamic bass", "On")])}
-      ${fgrp("Controls", [val("Game mode", "Off")], `Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change them in the ${m.brand} app.`)}${tail}`;
+      ${fgrp("Controls", [val("Game mode", "Off")], `Device Center only shows the settings of this model. Change them in the ${m.brand} app.`)}${tail}`;
   }
   const lock = opWaiting() || ["op.dyn", "op.game", "op.vocal", "op.wind", "op.answer", "op.bass"].some(k => fval(k, OP_MORE_DEF[k]).wait);
   const def = k => OP_DEF[k] ?? OP_MORE_DEF[k];
@@ -1931,7 +1931,7 @@ function pageOppo(d) {
     fmsg("op.eq", OP_DEF["op.eq"], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${top}${opNoise(d, lock)}
     ${fgrp("Sound", [...eqRows, ...opTog(d, "op.spatial", "Spatial audio", "", lock),
-      opRO("Dynamic bass", "Off", "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.")])}
+      opRO("Dynamic bass", "Off", "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.")])}
     ${fgrp("Controls", [...opTog(d, "op.ear", "In-ear detection", "The earbuds pause music when one comes out", lock),
       opRO("Dual connection", "On", "Read only: changing it can disconnect your other device. Change it in the OnePlus app.")],
       earlier ? "Changes are off until the earbuds send current values." : "Every setting shows what the earbuds last confirmed.")}
@@ -2052,12 +2052,12 @@ function oxGroups(d) {
   if (st === "reading") return fgrp("Hearing", [skValueRow("Hearing profile", 40)]) + fgrp("Custom EQ", [skValueRow("Custom presets", 120)]) + fgrp("Connected devices", [skValueRow("Connected devices", 120)]);
   const why = st === "noanswer" && `${d.name} did not answer.`;
   if (why) return fgrp("Hearing", [fr("Hearing profile", why, fdash)]) + fgrp("Custom EQ", [fr("Custom presets", why, fdash)]) + fgrp("Connected devices", [fr("Connected devices", why, fdash)]);
-  const hear = st === "ro" ? [fr("Hearing profile", `Read only: no owner has confirmed that changing it works on this model. Change it in the ${b} app.`, oxVal("Off"))] : opTogOx(d, "ox.hear", "Hearing profile", H);
+  const hear = st === "ro" ? [fr("Hearing profile", `Not confirmed on this model yet, so Device Center only shows it. Change it in the ${b} app.`, oxVal("Off"))] : opTogOx(d, "ox.hear", "Hearing profile", H);
   const eq = st === "empty" ? [fr("Custom presets", "The earbuds keep none.", oxVal("None"))]
     : [fr("Custom1", "62 Hz -2 · 250 Hz 0 · 1000 Hz +2 · 4000 Hz +1 · 8000 Hz 0 · 16000 Hz +3", oxVal("Not in use")), fr("Late night", "62 Hz +4 · 250 Hz +2 · 1000 Hz 0 · 4000 Hz 0 · 8000 Hz -1 · 16000 Hz -3", oxVal("Not in use"))];
   const dev = st === "empty" ? [fr("Connected devices", "The earbuds list no device.", oxVal("None"))]
     : [fr("Desk Laptop", "This computer", oxVal("Playing")), fr("Pocket Phone", "", oxVal("Connected")), fr("Old Tablet", "", oxVal("Not connected"))];
-  return fgrp("Hearing", hear) + fgrp("Custom EQ", eq, st === "empty" ? "" : `Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the ${b} app.`)
+  return fgrp("Hearing", hear) + fgrp("Custom EQ", eq, st === "empty" ? "" : `Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the ${b} app.`)
     + fgrp("Connected devices", dev, `The list comes from the earbuds. Device Center only reads it. Change it in the ${b} app.`);
 }
 const opTogOx = (d, k, title, sub) => [fr(title, sub, (() => { const v = fval(k, OX_DEF[k]), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: opWaiting() && !v.wait }); })()),
