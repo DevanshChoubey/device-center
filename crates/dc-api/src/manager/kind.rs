@@ -640,6 +640,21 @@ fn cambridge_other_listed(
     s
 }
 
+/// The snapshot of a Galaxy Buds device when it is first listed. Every Galaxy model has a session:
+/// the CLI reads and writes it, and the supervisor follows the link.
+fn galaxy_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static GalaxyModel,
+) -> DeviceSnapshot {
+    let mut s =
+        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
+    s.brand = Some(Brand::Samsung);
+    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+    s.settings = SettingsSupport::CliOnly;
+    s
+}
+
 /// The snapshot of a JBL device when it is first listed.
 fn jbl_listed(id: DeviceId, name: Option<String>, model: &'static JblModel) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
@@ -781,22 +796,6 @@ pub(super) fn not_identified_snapshot(
     s.paired_hosts = Reading::Error(ReadError::NotReadYet);
     s.touch_functions = Reading::Error(ReadError::NotReadYet);
     s.nc_cycle = Reading::Error(ReadError::NotReadYet);
-    s
-}
-
-/// The snapshot of a Galaxy model when it is first listed.
-fn galaxy_listed(
-    id: DeviceId,
-    name: Option<String>,
-    model: &'static GalaxyModel,
-) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(model.name), Some(DeviceClass::Earbuds));
-    s.brand = Some(Brand::Samsung);
-    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
-    // Every Galaxy model has a session: the CLI reads and writes it, and the supervisor
-    // follows the link.
-    s.settings = SettingsSupport::CliOnly;
     s
 }
 

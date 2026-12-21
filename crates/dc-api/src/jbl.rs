@@ -43,11 +43,12 @@ pub const LEVELS: (u8, u8) = (
 );
 
 /// Why a setting the sources do not prove on this model has no value.
-pub(crate) const NOT_PROVEN: &str = "this setting is not verified on this model yet";
+pub(crate) const NOT_PROVEN: &str = "this setting is not confirmed on this model yet";
 /// Why switching noise control off is not offered on a model with the other modes.
-pub const OFF_NOT_PROVEN: &str = "switching noise control off is not verified on this model yet";
+pub const OFF_NOT_PROVEN: &str = "switching noise control off is not confirmed on this model yet";
 /// Why no noise control mode can be set.
-pub const MODES_NOT_PROVEN: &str = "changing noise control is not verified on this model yet";
+pub const MODES_NOT_PROVEN: &str =
+    "Not confirmed on this model yet, so Device Center only shows it";
 
 /// Why the control link is not used: none was found.
 pub(crate) const NO_LINK: &str = "no JBL control link was found; close the JBL app on your phone, then reconnect the device \
