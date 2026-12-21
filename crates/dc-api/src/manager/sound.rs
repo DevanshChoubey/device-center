@@ -28,7 +28,7 @@ fn stop_of(s: &DeviceSnapshot) -> Option<Setting> {
         .map(|_| Setting::Oppo(OppoSetting::Find(FindAction::Stop)))
 }
 
-/// Sends one stop if the device may ring and none was sent, and waits up to [`WAIT`] for the
+/// Sends one stop if the device may ring and none is on its way, and waits up to [`WAIT`] for the
 /// earbuds to say they stopped. The disconnect goes on whatever comes of it.
 pub(super) async fn stop(shared: &Shared, id: &DeviceId) {
     let (sender, mut state) = {
@@ -46,7 +46,7 @@ pub(super) async fn stop(shared: &Shared, id: &DeviceId) {
     };
     let answered = async {
         match sound {
-            FindSound::Quiet | FindSound::StopNotConfirmed { .. } => {}
+            FindSound::Quiet => {}
             FindSound::Stopping { .. } => {
                 let _ = state
                     .wait_for(|s| !matches!(s.find_sound(), FindSound::Stopping { .. }))
@@ -55,6 +55,8 @@ pub(super) async fn stop(shared: &Shared, id: &DeviceId) {
             FindSound::Starting { .. }
             | FindSound::Accepted { .. }
             | FindSound::Sent { .. }
+            // Given up, and this is the last chance: one more.
+            | FindSound::StopNotConfirmed { .. }
             | FindSound::LinkEnded { .. } => {
                 let Some(stop) = stop else { return };
                 let (reply, answer) = oneshot::channel();

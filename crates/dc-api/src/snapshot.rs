@@ -229,6 +229,9 @@ pub struct DeviceSnapshot {
     pub vivo: Option<crate::vivo::VivoReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
+    /// Which stops of find my earbuds the Galaxy earbuds never answered. For the session only.
+    #[serde(default)]
+    pub find_answers: crate::FindAnswers,
 }
 
 impl DeviceSnapshot {
@@ -377,6 +380,7 @@ impl DeviceSnapshot {
             edifier: None,
             vivo: None,
             settings: SettingsSupport::Full,
+            find_answers: crate::FindAnswers::default(),
         }
     }
 }

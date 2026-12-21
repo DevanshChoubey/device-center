@@ -272,3 +272,88 @@ async fn a_stop_does_not_wait_behind_a_write() {
     assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(sound(&h), FindSound::Quiet);
 }
+
+// ---- the acknowledgement of an earlier command, and a stop that must come first ----
+// provenance: the coordinator's rulings of 2026-12-21 (hearing safety); the frames are those above.
+
+/// `s`, answered `delay` ms after it was sent.
+fn late(mut s: Step, delay: u64) -> Step {
+    s.delay = delay;
+    s
+}
+
+// An acknowledgement carries the number of its command, so an old stop's is not taken for the new
+// start's, nor an old start's for the new stop's.
+#[tokio::test(start_paused = true)]
+async fn the_late_answer_of_an_old_command_is_not_taken_for_the_new_one() {
+    let script = nord3_with(&AIR7_PRO_BITMAP)
+        .push_step(late(stop_at(1000), 9_050))
+        .push_step(unanswered(set_at(0x0400, &[0x01], &[], 10_000)));
+    let (h, first) = find(&script, FindAction::Stop).await;
+    assert_eq!(first, Ok(WriteOutcome::NotConfirmed));
+    h.at(10_000).await;
+    let answer = h.set(START).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(sound(&h), FindSound::Sent { at: ms(10_000) });
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    let script = nord3_with(&AIR7_PRO_BITMAP)
+        .push_step(late(set_at(0x0400, &[0x01], &[0x00], 1000), 9_050))
+        .push_step(unanswered(stop_at(10_000)));
+    let (h, first) = find(&script, FindAction::Start).await;
+    assert_eq!(first, Ok(WriteOutcome::NotConfirmed));
+    h.at(10_000).await;
+    let answer = h.set(STOP).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    let sent_at = ms(1000);
+    assert_eq!(sound(&h), FindSound::StopNotConfirmed { sent_at });
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The models that answer with a number of their own could mix the two up; none of them is rung. One
+// that is allowed later needs the count the Galaxy session keeps (`FindAnswers`).
+#[test]
+fn no_model_that_answers_with_its_own_number_is_rung() {
+    let own: Vec<_> = dc_protocol::oppo::models::all_models()
+        .filter(|m| m.replies_with_own_seq())
+        .collect();
+    assert_ne!(own.len(), 0);
+    for m in own {
+        assert!(crate::oppo::find_refusal(m).is_some(), "{}", m.name);
+    }
+}
+
+// Both asked for before the model is read: the stop goes out as soon as it may, the start never.
+#[tokio::test(start_paused = true)]
+async fn a_stop_cancels_a_start_that_was_not_sent_yet() {
+    let mut script = nord3_with(&AIR7_PRO_BITMAP);
+    // after the handshake, the registration and the product id
+    script.steps.insert(3, step(0x0400, &[0x00], &[0x00]));
+    let mut h = start(&script.numbered().text(), None).await;
+    let start = h.set(START).await;
+    let stop = h.set(STOP).await;
+    let answer = start.await.unwrap();
+    assert!(
+        matches!(answer, Err(ApiError::Refused { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.init_done().await;
+    h.at(9000).await;
+    assert_eq!(sound(&h), FindSound::Quiet);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The last chance to stop them: one more goes out, though an earlier one was given up.
+#[tokio::test(start_paused = true)]
+async fn closing_sends_one_more_stop_after_one_that_was_not_confirmed() {
+    let h = ringing(&[unanswered(stop_at(2000)), stop_at(10_000)], None).await;
+    h.at(2000).await;
+    let answer = h.set(STOP).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    h.at(10_000).await;
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    let (s, transport, _) = h.ended().await;
+    assert_eq!(s.find_sound(), FindSound::Quiet);
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}

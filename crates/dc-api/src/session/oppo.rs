@@ -52,7 +52,6 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState};
-use dc_protocol::oppo::answer::answer;
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
@@ -65,6 +64,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
+mod answers;
 mod find;
 mod paced;
 mod probe;
@@ -423,6 +423,9 @@ impl Session {
     /// write waits, else held for up to [`HOLD_LIMIT`] until the session is idle (the held queue
     /// is bounded, rule D2); a refresh is remembered and runs when the session is idle.
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
+        if matches!(&command, Some(SessionCommand::Set(setting, _)) if find::is_stop(setting)) {
+            self.cancel_held_start();
+        }
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
             Some(SessionCommand::Set(setting, reply))
@@ -658,38 +661,6 @@ impl Session {
                 }
             }
         }
-    }
-
-    /// A request of the earbuds gets its answer at once, ahead of any request of ours that follows
-    /// (derived-private: PN-OPPO-400, PN-OPPO-402). Only a frame the earbuds sent is answered. It is
-    /// not a request of ours: nothing waits for a reply, and the request in flight is untouched. A
-    /// clock outside what four bytes of Unix seconds hold gives no time answer: no time is made up.
-    fn answer(&self, frame: &Frame) {
-        let Some(answer) = answer(frame, self.unix_seconds(frame)) else {
-            return;
-        };
-        match answer.encode() {
-            // The channel is bounded and the link task drains it; a full one drops this answer.
-            Ok(bytes) => match self.tx.try_send(bytes) {
-                Ok(()) => debug!(
-                    command = answer.command,
-                    "answered a request of the earbuds"
-                ),
-                // Some earbuds drop the link when an answer does not come, so it is a warning.
-                Err(error) => warn!(command = answer.command, %error, "answer not sent"),
-            },
-            Err(error) => debug!(%error, "answer not sent"),
-        }
-    }
-
-    /// The clock in the whole seconds of a time answer, or `None` when four bytes do not hold it; the
-    /// log then says why a time request gets no answer.
-    fn unix_seconds(&self, frame: &Frame) -> Option<u32> {
-        let seconds = u32::try_from(self.clock.now().as_millis().div_euclid(1000)).ok();
-        if seconds.is_none() && frame.command == 0x0500 {
-            debug!("time request not answered: the clock does not fit");
-        }
-        seconds
     }
 
     /// What a noise mode read says where the earbuds answer the level Auto chose, not Auto

@@ -425,3 +425,183 @@ async fn earbuds_that_were_in_the_case_all_along_do_not_end_the_sound() {
     no_mismatch(&h, 3_000).await;
     assert_eq!(sound(&h.state.borrow()), FindSound::Sent { at: ms(1000) });
 }
+
+// ---- the 0xA1 of an earlier stop, and a stop that must come first ----
+// provenance: the coordinator's rulings of 2026-12-21 (hearing safety): an 0xA1 that may be the late
+// answer to a stop sent before the start does not end the new sound. The frames are those above; the
+// times are ours.
+
+/// A start at 1000 ms and a stop at 2000 ms that is given up, then a second start at 10 s.
+async fn started_again(tail: &str) -> Harness {
+    let tail = format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n10000 out {OUT_START}\n{tail}");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    h.at(10_000).await;
+    let answer = h.set(find(FindAction::Start)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    h
+}
+
+fn sent_again() -> FindSound {
+    FindSound::Sent { at: ms(10_000) }
+}
+
+// The stop when one is worn still goes out after it, and its answer ends the sound.
+#[tokio::test(start_paused = true)]
+async fn the_late_answer_of_an_old_stop_does_not_end_a_new_sound() {
+    let h = started_again(&format!(
+        "11000 in {IN_STOPPED}\n12000 in {PUSH_WORN}\n12000 out {OUT_STOP}\n\
+         12100 in {IN_STOPPED}\n"
+    ))
+    .await;
+    h.at(11_500).await;
+    assert_eq!(sound(&h.state.borrow()), sent_again());
+    no_mismatch(&h, 13_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// Once the old answer came, the next one nobody asked for ends the sound.
+#[tokio::test(start_paused = true)]
+async fn an_unasked_stop_ends_the_sound_once_no_old_stop_is_open() {
+    let h = started_again(&format!("11000 in {IN_STOPPED}\n12000 in {IN_STOPPED}\n")).await;
+    h.at(11_500).await;
+    assert_eq!(sound(&h.state.borrow()), sent_again());
+    h.at(12_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+
+    let tail = format!("1000 out {OUT_START}\n2000 in {IN_STOPPED}\n");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    no_mismatch(&h, 2_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// Two stops, one answer: the other may still come, after the next start.
+#[tokio::test(start_paused = true)]
+async fn every_stop_without_an_answer_counts() {
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 out {OUT_STOP}\n2500 out {OUT_STOP}\n2600 in {IN_STOPPED}\n\
+         3000 out {OUT_START}\n3100 in {IN_STOPPED}\n4000 in {IN_STOPPED}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let _first = h.set(find(FindAction::Stop)).await;
+    h.at(2_500).await;
+    let second = h.set(find(FindAction::Stop)).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    h.at(3_000).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(3_500).await;
+    let at = ms(3000);
+    assert_eq!(sound(&h.state.borrow()), FindSound::Sent { at });
+    no_mismatch(&h, 4_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// The old answer was lost: the first 0xA1 may be it, so the stop is not confirmed; the next stop is.
+#[tokio::test(start_paused = true)]
+async fn a_stop_pressed_again_is_confirmed_when_the_old_answer_never_came() {
+    let h = started_again(&format!(
+        "11000 out {OUT_STOP}\n11100 in {IN_STOPPED}\n20000 out {OUT_STOP}\n\
+         20100 in {IN_STOPPED}\n"
+    ))
+    .await;
+    h.at(11_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    let sent_at = ms(10_000);
+    assert_eq!(
+        sound(&h.state.borrow()),
+        FindSound::StopNotConfirmed { sent_at }
+    );
+    h.at(20_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+    no_mismatch(&h, 30_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_case_ends_a_new_sound_though_an_old_stop_is_open() {
+    let h = started_again(&format!("11000 in {PUSH_CASED}\n")).await;
+    no_mismatch(&h, 11_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// Nothing shows that the earbuds cannot send the old answer on their next link.
+#[tokio::test(start_paused = true)]
+async fn an_old_stop_stays_open_on_the_next_link() {
+    let tail = format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n");
+    let mut payload = status_payload();
+    payload[6] = IDLE;
+    let mut h = start(&init_with(&payload, &tail), Some(9_000)).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    let (left, _, _) = h.ended().await;
+
+    let tail = format!("1000 out {OUT_START}\n2000 in {IN_STOPPED}\n3000 in {IN_STOPPED}\n");
+    let mut h = start_after(left, &init_with(&payload, &tail)).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Sent { at: ms(1000) });
+    no_mismatch(&h, 3_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// Both asked for while the first status is awaited: the stop goes out at once and the start never.
+#[tokio::test(start_paused = true)]
+async fn a_stop_cancels_a_start_that_was_not_sent_yet() {
+    let mut payload = status_payload();
+    payload[6] = IDLE;
+    let text = init_with(&payload, &format!("1100 in {PUSH_IDLE}\n"));
+    let text = text.replace("40 in ", &format!("20 out {OUT_STOP}\n40 in "));
+    let mut h = start(&text, None).await;
+    h.at(10).await;
+    let start = h.set(find(FindAction::Start)).await;
+    h.at(20).await;
+    let stop = h.set(find(FindAction::Stop)).await;
+    h.at(30).await;
+    let answer = start.await.unwrap();
+    assert!(
+        matches!(answer, Err(ApiError::Refused { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    push_seen(&mut h).await;
+    no_mismatch(&h, 30_000).await;
+}
+
+// The last chance to stop them: one more goes out, though an earlier one was given up.
+#[tokio::test(start_paused = true)]
+async fn closing_sends_one_more_stop_after_one_that_was_not_confirmed() {
+    for answered in [true, false] {
+        let mut tail = format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n10000 out {OUT_STOP}\n");
+        if answered {
+            tail.push_str(&format!("10100 in {IN_STOPPED}\n"));
+        }
+        let h = session(IDLE, &tail).await;
+        h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+        h.at(2_000).await;
+        let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+        assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+        h.at(10_000).await;
+        let asked = Instant::now();
+        h.commands.send(SessionCommand::Close).await.unwrap();
+        let (s, transport, _) = h.ended().await;
+        // it waits for the answer, up to a second
+        let expected = if answered { 100 } else { 1_000 };
+        assert_eq!(asked.elapsed(), Duration::from_millis(expected));
+        assert_eq!(sound(&s) == FindSound::Quiet, answered);
+        assert_eq!(transport.mismatches(), Vec::<String>::new());
+    }
+}

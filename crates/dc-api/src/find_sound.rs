@@ -8,6 +8,10 @@ use dc_core::Timestamp;
 
 use crate::DeviceSnapshot;
 
+/// Why a start that waited for the session was not sent: a stop came first. Nobody hears a loud
+/// sound after pressing Stop.
+pub(crate) const STOPPED_BEFORE_SENT: &str = "it was stopped before it was sent";
+
 /// What is known of the find-my-earbuds sound this app started on this device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FindSound {
@@ -105,6 +109,42 @@ impl FindSound {
     }
 }
 
+/// The stops sent to Galaxy earbuds that they have not answered. Their 0xA1 has no number, so one that
+/// comes after a new start may be the late answer to an earlier stop, and then says nothing of the new
+/// sound. It belongs to the device, not to a link: nothing shows that the earbuds cannot send an old
+/// answer on their next link.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FindAnswers {
+    /// Stops with no 0xA1 yet, however long ago.
+    open: u8,
+    /// How many of them were sent before the last start.
+    old: u8,
+}
+
+impl FindAnswers {
+    /// A start was sent: every answer still open is an old one.
+    pub(crate) fn started(&mut self) {
+        self.old = self.open;
+    }
+
+    /// A stop was sent. The count ends at 255 and never holds up a start.
+    pub(crate) fn stop_sent(&mut self) {
+        self.open = self.open.saturating_add(1);
+    }
+
+    /// An 0xA1 came. Whether it is news of the sound started last: `false` while it may answer an
+    /// older stop, which it then pays off. An old answer that was lost makes a real one count as old,
+    /// so the sound "may still be ringing" until the next stop is answered: the safe side.
+    pub(crate) fn stopped(&mut self) -> bool {
+        self.open = self.open.saturating_sub(1);
+        if self.old == 0 {
+            return true;
+        }
+        self.old = self.old.saturating_sub(1);
+        false
+    }
+}
+
 impl DeviceSnapshot {
     /// What is known of the find my earbuds sound this app started on this device; quiet for a
     /// device of a brand it does not ring.
@@ -114,5 +154,36 @@ impl DeviceSnapshot {
         galaxy
             .or_else(|| self.oppo.as_ref().map(|o| o.find))
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FindAnswers;
+
+    // It ends at its highest value instead of growing or wrapping, and answers bring it back down.
+    #[test]
+    fn the_count_of_unanswered_stops_is_bounded() {
+        let mut answers = FindAnswers::default();
+        for _ in 0..1000 {
+            answers.stop_sent();
+        }
+        answers.started();
+        for _ in 0..u8::MAX {
+            assert!(!answers.stopped());
+        }
+        assert!(answers.stopped());
+        assert_eq!(answers, FindAnswers::default());
+    }
+
+    // The first 0xA1 may answer the stop before the start; the second cannot.
+    #[test]
+    fn only_a_stop_sent_before_the_last_start_is_an_old_one() {
+        let mut answers = FindAnswers::default();
+        answers.stop_sent();
+        answers.started();
+        answers.stop_sent();
+        assert!(!answers.stopped());
+        assert!(answers.stopped());
     }
 }

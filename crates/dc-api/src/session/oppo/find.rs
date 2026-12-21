@@ -7,6 +7,10 @@
 //!   reads neither whether they are worn nor whether they are in the case: only an acknowledged stop
 //!   ends it.
 //! - A stop never waits behind a whole write or the first reads: it goes out before the next request.
+//!   A start that waits then is cancelled.
+//! - An acknowledgement carries the number of its command, so a late one is never taken for another
+//!   command's. The models that answer with a number of their own are not rung (`guard::FIND_WRITES`);
+//!   one that is would need the count the Galaxy session keeps ([`crate::FindAnswers`]).
 //! - The session sends one stop before it closes the link. A link that drops cannot.
 
 use std::time::Duration;
@@ -14,8 +18,8 @@ use std::time::Duration;
 use tokio::time::timeout;
 use tracing::debug;
 
-use super::{Awaiting, Session, SessionCommand, Stop};
-use crate::find_sound::FindSound;
+use super::{Awaiting, Held, Session, SessionCommand, Stop};
+use crate::find_sound::{FindSound, STOPPED_BEFORE_SENT};
 use crate::oppo::{FindAction, OppoSetting};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -80,21 +84,29 @@ impl Session {
         });
     }
 
-    /// The held stop that may go out now: no start is held (it would then go out after the stop),
-    /// and what decides whether it may be sent was read on this link.
+    /// Answers a held start as not sent: a stop was asked for after it.
+    pub(super) fn cancel_held_start(&mut self) {
+        for held in std::mem::take(&mut self.deferred) {
+            match held.command {
+                SessionCommand::Set(setting, reply) if is_start(&setting) => {
+                    let _ = reply.send(Err(ApiError::Refused {
+                        reason: STOPPED_BEFORE_SENT,
+                    }));
+                }
+                command => self.deferred.push_back(Held { command, ..held }),
+            }
+        }
+    }
+
+    /// The held stop that may go out now: what decides whether it may be sent was read on this link.
+    /// A start still held was asked for after it ([`Self::cancel_held_start`]).
     pub(super) fn stop_held(&self) -> Option<usize> {
         if self.caps.is_none() || self.model.is_none() {
             return None;
         }
-        let held = |is: fn(&Setting) -> bool| {
-            self.deferred
-                .iter()
-                .position(|h| matches!(&h.command, SessionCommand::Set(s, _) if is(s)))
-        };
-        if held(is_start).is_some() {
-            return None;
-        }
-        held(is_stop)
+        self.deferred
+            .iter()
+            .position(|h| matches!(&h.command, SessionCommand::Set(s, _) if is_stop(s)))
     }
 
     /// Sends the stop that is held, if one may go out: before the next request, not after them all.
@@ -107,11 +119,11 @@ impl Session {
         Ok(())
     }
 
-    /// Sends one stop if the earbuds may ring and none was sent, and gives the link up to
-    /// [`CLOSE_WAIT`] to carry it, or one asked for a moment ago.
+    /// Sends one stop if the earbuds may ring, also after a stop that was given up: it is the last
+    /// chance. Gives the link up to [`CLOSE_WAIT`] to carry it, or one asked for a moment ago.
     pub(super) async fn stop_ringing_before_close(&mut self) {
         let sound = self.sound();
-        if matches!(sound, FindSound::Quiet | FindSound::StopNotConfirmed { .. }) {
+        if sound == FindSound::Quiet {
             return;
         }
         let stopped = matches!(

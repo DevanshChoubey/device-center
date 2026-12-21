@@ -118,7 +118,7 @@ pub use dc_transport::winrt::AUDIO_ONLY;
 pub use device_id::{ID_KEY_FILE, load_or_create_id_key};
 pub use error::{ApiError, GALAXY_EQ_OFF};
 pub use events::DeviceEvent;
-pub use find_sound::FindSound;
+pub use find_sound::{FindAnswers, FindSound};
 pub use galaxy_gate::{
     GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
     galaxy_reports_charging,

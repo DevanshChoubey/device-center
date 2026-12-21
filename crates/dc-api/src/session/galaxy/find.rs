@@ -11,8 +11,12 @@
 //! - What was sent is in the snapshot ([`FindSound`]) and outlives the link: the next session on the
 //!   device takes it over, so a sound a lost link left behind can still be stopped. It ends when the
 //!   earbuds say they stopped, asked to or not, or when both go back in the case.
+//! - An 0xA1 after a new start may be the late answer to an earlier stop. The stops that were never
+//!   answered are counted ([`crate::FindAnswers`]), and while one of them is open an 0xA1 does not end
+//!   the new sound: it may still ring, an earbud that is worn still stops it, and so can the user.
 //! - A stop never waits behind another request: it goes out while a write or the first read is
-//!   under way, and other requests go on while its answer is awaited.
+//!   under way, and other requests go on while its answer is awaited. A start that waits then is
+//!   cancelled.
 //!
 //! No source shows an acknowledgement of a start, so one is never `Confirmed` (rule H5). The earbuds
 //! send 0xA1 themselves when they stop (`SppMessageReceiver.cs:79-80`): that confirms a stop. A
@@ -28,7 +32,7 @@ use tracing::debug;
 
 use super::write::request_for;
 use super::{REPLY_WAIT, Session, SessionCommand, Stop};
-use crate::find_sound::FindSound;
+use crate::find_sound::{FindAnswers, FindSound, STOPPED_BEFORE_SENT};
 use crate::galaxy_snapshot::{
     FindWear, GALAXY_FIND_WEAR_NOT_KNOWN as WEAR_NOT_KNOWN, GALAXY_FIND_WORN as WORN, WearState,
 };
@@ -127,6 +131,7 @@ impl Session {
                     let _ = reply.send(Err(ApiError::NotConnected));
                     return Err(stop);
                 }
+                self.answers(FindAnswers::started);
                 self.beeping.ring = Ring::Started;
                 self.beeping.cased = self.both_in_case();
                 let at = self.clock.now();
@@ -159,6 +164,7 @@ impl Session {
 
     /// Sends one stop and awaits the earbuds' own 0xA1 without holding anything else up.
     async fn send_stop(&mut self, reply: Option<Reply>) -> Result<(), Stop> {
+        self.answers(FindAnswers::stop_sent);
         if let Err(stop) = self.send(&Request::Find(false)).await {
             if let Some(reply) = reply {
                 let _ = reply.send(Err(ApiError::NotConnected));
@@ -194,6 +200,16 @@ impl Session {
         });
     }
 
+    /// Counts a start, a stop or an 0xA1. Nothing that is shown changes, so nobody is told.
+    fn answers<T>(&self, count: impl FnOnce(&mut FindAnswers) -> T) -> Option<T> {
+        let mut counted = None;
+        self.state.send_if_modified(|s| {
+            counted = Some(count(&mut s.find_answers));
+            false
+        });
+        counted
+    }
+
     /// Answers the stop that is awaited, if one is.
     fn answer_stop(&mut self, outcome: WriteOutcome) {
         let Some(stop) = self.beeping.stop.take() else {
@@ -205,8 +221,13 @@ impl Session {
         }
     }
 
-    /// The earbuds said they stopped (0xA1), asked to or not.
+    /// The earbuds said they stopped (0xA1), asked to or not. It ends nothing, and confirms no stop,
+    /// while it may be the answer to a stop sent before the last start.
     pub(super) fn beeping_stopped(&mut self) {
+        if self.answers(FindAnswers::stopped) == Some(false) {
+            debug!("it may answer an earlier stop: the new sound may still go on");
+            return;
+        }
         self.beeping.ring = Ring::Quiet;
         self.show_sound(|_| FindSound::Quiet);
         self.answer_stop(WriteOutcome::Confirmed);
@@ -229,24 +250,38 @@ impl Session {
         self.show_sound(FindSound::link_ended);
     }
 
-    /// Takes a command while the session waits on the device: a stop is sent at once, unless a held
-    /// start would then go out after it. Any other command is held.
+    /// Takes a command while the session waits on the device: a stop is sent at once, and a start
+    /// that is held never goes out. Any other command is held.
     pub(super) async fn stop_or_hold(
         &mut self,
         command: Option<SessionCommand>,
     ) -> Result<(), Stop> {
-        let start_held = self.deferred.iter().any(|c| {
-            matches!(
-                c,
-                SessionCommand::Set(Setting::Galaxy(GalaxySetting::Find(FindAction::Start)), _)
-            )
-        });
         match command {
             Some(SessionCommand::Set(
                 Setting::Galaxy(GalaxySetting::Find(FindAction::Stop)),
                 reply,
-            )) if !start_held => self.find(FindAction::Stop, reply).await,
+            )) => {
+                self.cancel_held_start();
+                self.find(FindAction::Stop, reply).await
+            }
             other => self.hold(other),
+        }
+    }
+
+    /// Answers a held start as not sent.
+    fn cancel_held_start(&mut self) {
+        for command in std::mem::take(&mut self.deferred) {
+            match command {
+                SessionCommand::Set(
+                    Setting::Galaxy(GalaxySetting::Find(FindAction::Start)),
+                    reply,
+                ) => {
+                    let _ = reply.send(Err(ApiError::Refused {
+                        reason: STOPPED_BEFORE_SENT,
+                    }));
+                }
+                other => self.deferred.push_back(other),
+            }
         }
     }
 
@@ -299,16 +334,14 @@ impl Session {
         self.send_stop(None).await
     }
 
-    /// Sends one stop if this session's beeping still goes on, and gives the link time to carry it,
-    /// or one asked for a moment ago.
+    /// Sends one stop if the beeping may still go on, also after a stop that was given up: it is the
+    /// last chance. Gives the link time to carry it, or one asked for a moment ago.
     pub(super) async fn stop_ringing_before_close(&mut self) {
-        if self.beeping.ring == Ring::Quiet
-            || (self.beeping.ring == Ring::StopSent && self.beeping.stop.is_none())
-        {
+        if self.beeping.ring == Ring::Quiet {
             return;
         }
         let stop = async {
-            if self.beeping.ring == Ring::Started {
+            if self.beeping.stop.is_none() {
                 self.send_stop(None).await?;
             }
             while self.beeping.ring != Ring::Quiet {

@@ -69,6 +69,10 @@ async fn only_a_confirmed_find_rings_galaxy_buds() {
 
 /// The same earbuds on a transport that says what the manager asked the OS for.
 fn earbuds() -> Arc<Scripted> {
+    earbuds_that(FIND)
+}
+
+fn earbuds_that(text: &str) -> Arc<Scripted> {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Galaxy Buds Pro".to_owned()),
@@ -77,7 +81,7 @@ fn earbuds() -> Arc<Scripted> {
         connected: true,
         identity_known: true,
     };
-    let inner = RecordedTransport::new(device, parse(FIND).unwrap());
+    let inner = RecordedTransport::new(device, parse(text).unwrap());
     let scripted = Scripted::new(inner, 0);
     *scripted.modalias.lock().unwrap() = None;
     Arc::new(scripted)
@@ -154,4 +158,45 @@ async fn a_shutdown_stops_the_sound_first() {
     // link closes at once.
     assert!(h.now_ms() > asked + 50, "{} {asked}", h.now_ms());
     assert_eq!(t.inner.mismatches(), Vec::<String>::new());
+}
+
+// The last chance to stop them: a disconnect, a forget and a quit each send one more stop after one
+// that was not confirmed. The replay answers only that one.
+// provenance: the coordinator's ruling of 2026-12-21; the frames are those above.
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_was_not_confirmed_is_sent_once_more_before_the_link_goes() {
+    for action in ["disconnect", "forget", "quit"] {
+        let t = earbuds_that(&FIND.replace("2100 in", "10000 out fd 03 00 a1 cb a5 dd\n10100 in"));
+        let (mut h, s) = ringing(&t).await;
+        let stop = h.manager().set(&s.id, find(FindAction::Stop));
+        assert_eq!(answer(&stop).await, Ok(WriteOutcome::NotConfirmed));
+        assert!(matches!(
+            h.devices()[0].find_sound(),
+            FindSound::StopNotConfirmed { .. }
+        ));
+        h.at(10_000).await;
+        match action {
+            "disconnect" => {
+                let _ticket = h.manager().disconnect(&s.id);
+                h.at(11_500).await;
+                assert_eq!(t.link_calls().len(), 1);
+                assert_eq!(h.devices()[0].find_sound(), FindSound::Quiet);
+            }
+            "forget" => {
+                let forget = Confirmation::shown(&s, FORGET_EFFECT);
+                let _ticket = h.manager().forget(&s.id, forget);
+                h.at(10_050).await;
+                assert_eq!(t.forget_calls.load(Ordering::SeqCst), 0, "it waits first");
+                h.at(11_500).await;
+                assert_eq!(t.forget_calls.load(Ordering::SeqCst), 1);
+            }
+            _ => {
+                let manager = h.manager.take().unwrap();
+                assert_eq!(answer(&manager.shutdown()).await, Ok(()));
+                let now = h.now_ms();
+                assert!((10_100..11_000).contains(&now), "{now}");
+            }
+        }
+        assert_eq!(t.inner.mismatches(), Vec::<String>::new(), "{action}");
+    }
 }

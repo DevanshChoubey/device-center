@@ -72,6 +72,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         edifier,
         vivo,
         settings: _,
+        find_answers: _,
     } = s;
     parts(battery, reason);
     one(listening, reason);
