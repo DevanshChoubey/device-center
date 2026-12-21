@@ -237,6 +237,10 @@ pub struct DeviceSnapshot {
     /// `Unsupported`. A JBL device whose own control link is not used is read over Fast Pair: then
     /// [`DeviceSnapshot::gfps`] is there too, and `link_refused` in here says why.
     pub jbl: Option<crate::jbl::JblReadings>,
+    /// The readings only Huawei and Honor earbuds have; `None` on every other device. On such a
+    /// device the batteries and firmware are in the generic fields above, and every Sony-only field
+    /// is `Unsupported`.
+    pub huawei: Option<crate::huawei::HuaweiReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -327,6 +331,9 @@ impl DeviceSnapshot {
         if let Some(j) = self.jbl.as_mut() {
             j.make_stale(since, end_writes);
         }
+        if let Some(h) = self.huawei.as_mut() {
+            h.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -391,6 +398,7 @@ impl DeviceSnapshot {
             edifier: None,
             vivo: None,
             jbl: None,
+            huawei: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -487,6 +495,8 @@ pub enum Setting {
     Vivo(crate::vivo::VivoSetting),
     /// A JBL setting; only a JBL session accepts it.
     Jbl(crate::jbl::JblSetting),
+    /// A Huawei or Honor setting; only a Huawei session accepts it.
+    Huawei(crate::huawei::HuaweiSetting),
 }
 
 /// How a write ended.

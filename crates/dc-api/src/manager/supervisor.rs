@@ -73,6 +73,7 @@ use crate::cambridge::cambridge_unreadable;
 use crate::edifier::{edifier_unreadable, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
+use crate::huawei::{HuaweiModel, huawei_unreadable};
 use crate::jbl::{
     NO_LINK, NOT_OPENED, jbl_unreadable, jbl_unsupported, link_tried_again, read_over_fast_pair,
 };
@@ -87,6 +88,7 @@ use crate::session::cambridge::run_cambridge;
 use crate::session::edifier::run_edifier;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
+use crate::session::huawei::run_huawei;
 use crate::session::jbl::run_jbl;
 use crate::session::nothing::run_nothing;
 use crate::session::oppo::run_oppo;
@@ -200,6 +202,11 @@ pub(crate) enum SessionKind {
         /// The Fast Pair RFCOMM service, if the device lists it.
         fast_pair: Option<Uuid128>,
     },
+    /// A Huawei or Honor model, reached over RFCOMM on the SPP service.
+    Huawei {
+        /// The model's table entry, from the name.
+        model: &'static HuaweiModel,
+    },
 }
 
 /// Why an Edifier device shows nothing while its control channel cannot be found.
@@ -224,9 +231,10 @@ impl SessionKind {
                 service: SENNHEISER_UUID,
             },
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
-            Self::Bose { .. } | Self::Cambridge | Self::MaybeSoundcore { .. } => {
-                LinkProfile::Rfcomm { service: SPP_UUID }
-            }
+            Self::Bose { .. }
+            | Self::Cambridge
+            | Self::MaybeSoundcore { .. }
+            | Self::Huawei { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier => LinkProfile::Gatt {
                 manufacturer: EDIFIER_MANUFACTURER,
@@ -290,6 +298,7 @@ impl SessionKind {
             Self::Jbl { model, address, .. } => {
                 run_jbl(link, model, *address, clock, state, commands).await
             }
+            Self::Huawei { model } => run_huawei(link, clock, model, state, commands).await,
         }
     }
 
@@ -315,6 +324,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier
             | Self::Vivo { .. }
+            | Self::Huawei { .. }
             | Self::Jbl { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
@@ -343,6 +353,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier
             | Self::Vivo { .. }
+            | Self::Huawei { .. }
             | Self::Jbl { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
@@ -376,6 +387,7 @@ impl SessionKind {
             Self::Edifier => edifier_unreadable(s, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
+            Self::Huawei { model } => huawei_unreadable(s, model, error),
         }
     }
 
@@ -410,7 +422,8 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Vivo { .. } => self.unreadable(s, &ReadError::NoReply),
+            | Self::Vivo { .. }
+            | Self::Huawei { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }

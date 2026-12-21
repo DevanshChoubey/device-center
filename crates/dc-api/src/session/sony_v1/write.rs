@@ -46,6 +46,7 @@ const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
 const FEATURE_VIVO: &str = "vivo and iQOO settings";
 const FEATURE_JBL: &str = "JBL settings";
+const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
 
 /// Feature names in [`ApiError::StateUnknown`] (lower case, they sit inside a sentence).
 const STATE_LISTENING: &str = "noise control";
@@ -86,6 +87,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Edifier(_) => FEATURE_EDIFIER,
         Setting::Vivo(_) => FEATURE_VIVO,
         Setting::Jbl(_) => FEATURE_JBL,
+        Setting::Huawei(_) => FEATURE_HUAWEI,
     }
 }
 
@@ -286,6 +288,7 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
+            | Setting::Huawei(_)
             | Setting::Jbl(_) => Err(self.not_on_model(state_name(setting))),
         }
     }

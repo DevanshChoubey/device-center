@@ -544,6 +544,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         Setting::Airpods(_) => "AirPods and Beats settings",
         Setting::Edifier(_) => "Edifier settings",
         Setting::Jbl(_) => "JBL settings",
+        Setting::Huawei(_) => "Huawei and Honor settings",
         Setting::Pixel(_)
         | Setting::Nothing(_)
         | Setting::Soundcore(_)

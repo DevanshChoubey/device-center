@@ -125,5 +125,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "huawei_stream"
+path = "fuzz_targets/huawei_stream.rs"
+test = false
+doc = false
+bench = false
+
 # Not a member of the main workspace.
 [workspace]

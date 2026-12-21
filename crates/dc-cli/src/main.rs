@@ -18,6 +18,7 @@ mod args_cambridge;
 mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
+mod args_huawei;
 mod args_jbl;
 mod args_nothing;
 mod args_pixel;
@@ -37,6 +38,7 @@ mod render_cambridge;
 mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
+mod render_huawei;
 mod render_jbl;
 mod render_nothing;
 mod render_oppo;
@@ -438,6 +440,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Edifier { change } => Ok(change.setting()),
         Change::Vivo { change } => Ok(change.setting()),
         Change::Jbl { change } => Ok(change.setting()),
+        Change::Huawei { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -626,6 +629,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Jbl(jbl) => match &s.jbl {
             Some(readings) => render_jbl::confirmed_value(readings, jbl),
             None => Err("the device has no JBL readings".to_owned()),
+        },
+        Setting::Huawei(huawei) => match &s.huawei {
+            Some(readings) => render_huawei::confirmed_value(readings, huawei),
+            None => Err("the device has no Huawei readings".to_owned()),
         },
     };
     match shown {

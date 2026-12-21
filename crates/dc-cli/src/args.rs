@@ -8,6 +8,7 @@ use crate::args_cambridge::CambridgeChange;
 use crate::args_edifier::EdifierChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
+use crate::args_huawei::HuaweiChange;
 use crate::args_jbl::JblChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
@@ -318,6 +319,15 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: JblChange,
+    },
+    /// Settings of Huawei and Honor earbuds.
+    #[command(
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC and Pro 2 to Pro 5, FreeClip 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
+    )]
+    Huawei {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: HuaweiChange,
     },
 }
 

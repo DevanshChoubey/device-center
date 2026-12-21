@@ -82,6 +82,7 @@ const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
 const FEATURE_VIVO: &str = "vivo and iQOO settings";
 const FEATURE_JBL: &str = "JBL settings";
+const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -559,6 +560,7 @@ impl Session {
             Setting::Edifier(_) => return Err(self.not_on_model(FEATURE_EDIFIER)),
             Setting::Vivo(_) => return Err(self.not_on_model(FEATURE_VIVO)),
             Setting::Jbl(_) => return Err(self.not_on_model(FEATURE_JBL)),
+            Setting::Huawei(_) => return Err(self.not_on_model(FEATURE_HUAWEI)),
             Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

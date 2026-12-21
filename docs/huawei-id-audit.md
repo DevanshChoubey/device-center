@@ -1,0 +1,110 @@
+# Huawei and Honor frame audit
+
+Every frame the Huawei and Honor module sends or reads, with its sources. Written 2026-12-21. The lists are in
+`crates/dc-protocol/src/huawei/guard.rs` (`SENT_HUAWEI`, `SENT_HONOR`, `NEVER_SENT`) and the models in `huawei/models.rs`; those
+files are the authority and their tests check them.
+
+**Result.** Of 45 models (32 Huawei, 13 Honor), 16 change settings, 8 show the batteries and the firmware version, and 21 are
+known by name only and are sent nothing. Honor earbuds have their own list of commands and one setting, the noise control mode.
+The owner has none of these devices, and nothing here has been tried on a real device by us.
+
+BudsLink does not have these brands. As the owner agreed (rule G6), only facts are taken from the projects below: numbers,
+layouts, values and published frames. No code is copied.
+
+## Sources
+
+| Source | Commit | Licence | What it gives | Independent |
+| :--- | :--- | :--- | :--- | :--- |
+| melianmiko/OpenFreebuds | `d2b4905` | GPL-3.0 | The oldest driver; captures of the 7i, SE 4 ANC and FreeClip 2 in its tests | Its FreeBuds 7 driver is taken from HuaweiPods, so it is no second source there |
+| Nshpiter/HuaweiPods | `bb3ffac` | GPL-3.0-or-later | Captures of Huawei's app and of real earbuds, as tests; the FreeBuds 7 was checked on the device | Yes |
+| librebuds/librebuds | `c7b0833` | GPL-3.0-or-later | Own captures of the FreeBuds 5, 6 and Pro 3 (`test-vectors/round2`) and a table of what was verified on which model | Yes |
+| Omega-Destroyer/PairFree | `0ebba78` | GPL-3.0 | Numbers and per-model features read from Huawei's own app (`docs/huawei/PROTOCOL.md`, `data/huawei/devices.json`) | Yes; not hardware |
+| hrbtnog/freebuds-client | `c687739` | MIT | FreeBuds Pro 5: changes with read-back (`docs/PROTOCOL.md` L113-120, L499-500) | Yes |
+| IAL32/freebuddies | `f5bbdef` | LGPL-3.0 | FreeBuds Pro 4: own log of Huawei's app (`app/README.md` L321, L503-519, L561, L664) | Yes |
+| TheLastGimbus/FreeBuddy | `9f6d206` | Apache-2.0 | FreeBuds 4i: hardware and app logs (`lib/headphones/huawei/PROTOCOL.md`) | Yes |
+| silverpoetry/HyperEars | `4b5ab1a` | GPL-3.0 | FreeBuds 5i, where changing the level failed; X5s Pro frames of Honor's app (`docs/honor-x5s-protocol.md` L19-23) | Yes |
+| MrFrederic/MFBuds | `e5aaee3` | Apache-2.0 | Honor X5 Pro: a probe of the real earbuds and changes with read-back | Yes |
+| shui-tiao/my-x5s-pro | `085240f` | GPL-3.0 | Honor X5s Pro: changes with read-back (`README.md` L69, L121-138, L157-159) | Yes |
+| UgurErdgn/EarLink | `d5102c2` | MIT | HONOR Earbuds 4: battery and firmware requests | Yes |
+| Gadgetbridge | `a0948ee` | AGPL-3.0 | FreeBuds 5i, in a copy two years old (2024-12-22) | No: it names OpenFreebuds |
+| p4radigma/kalm `394e3e9`, erentomurcuk/huawei-buds-control-decky `e135adc` | | | Nothing new | No: from OpenFreebuds |
+| Nezerkill/honor-earbuds `470d310`, TeskiOke/HonorEarbuds `5339563` | | (the second has no licence) | The Earbuds X5 has another, one-byte layout, so it is known by name only | Yes |
+
+OpenFreebuds' issues could not be read from here, only its repository.
+
+## Link
+
+RFCOMM on the serial port service. Any maker may use that service, so the whole Bluetooth name must be in the model table too,
+and every other brand is asked first. The user can change the name, so no setting is read or changed until the earbuds report a
+model number of the same model (`BTFT0013-000141` ends in the FreeBuds 5's `000141`). Another number makes every setting
+unsupported.
+
+A frame is `5A`, a two-byte length, `00`, the group and command, fields (tag, length, value) and a CRC-16/XMODEM of all before it.
+
+## Frames sent
+
+| Command | What | Payload | Huawei | Honor |
+| :--- | :--- | :--- | :--- | :--- |
+| `01 07` | Model number and firmware | Tags `00` to `1F`, empty; tag `07` alone for a model without a known number | freebuds-client 4.1; PairFree L113 | MFBuds, probe of 2026-11-02; EarLink `HonorInfo.java` L26 |
+| `01 08` | Batteries | Tags 1, 2, 3, empty | HuaweiPods `HuaweiAncPacketsTest.kt` L187; PairFree L114 | MFBuds `docs/protocol.md` L36; EarLink L17 |
+| `2B 2A` | Noise control | Tag 1, empty | HuaweiPods L276; PairFree L145 | MFBuds L37; my-x5s-pro L69 |
+| `2B 04` | Change noise control | Tag 1: mode, second byte | HuaweiPods L24; PairFree L145 | HyperEars L21-23; my-x5s-pro L157-159 |
+| `2B 11` | Wearing detection | Tag 1, empty | HuaweiPods `HuaweiWearDetectionControllerTest.kt` L25; PairFree L159 | MFBuds L47; PairFree L401 |
+| `2B 10` | Change wearing detection | Tag 1: 0 or 1 | The same test, L30; PairFree L159 | Never |
+| `2B 6C` | Low latency | Tag 2, empty; to change it tag 1: 0 or 1 | HuaweiPods `HuaweiLowLatencyControllerTest.kt` L25-29; PairFree L159 | Never: on the X5s Pro it changes dual connection |
+| `2B 4A` | Equalizer | Tag 2, empty | LibreBuds `equalizer.jsonl`; PairFree L151 | Never |
+| `2B 49` | Change the preset | Tag 1: the preset's number on that model | HuaweiPods `HuaweiEqualizerCodecTest.kt` L58; PairFree L151 | Never |
+
+The second byte of a noise control change depends on the model: `00` for off everywhere; `FF` (the level used last) or a level
+(3 dynamic, 1 cozy, 0 general, 2 ultra) for noise cancelling; `FF` or `02` for awareness. Honor earbuds are told the level byte
+they last reported, up to 3, as Honor's app does. The report has the two bytes the other way round: level, mode.
+
+The info reply also carries serial numbers and an address. They are not kept, not logged, and masked in recordings.
+
+## Models
+
+| Models | Evidence | Changes |
+| :--- | :--- | :--- |
+| FreeBuds 5, 6 | Frames: LibreBuds, HuaweiPods; features: PairFree | Noise cancelling and off, three levels, equalizer, wearing detection, low latency |
+| FreeBuds 6i, 7i | Frames: HuaweiPods (6i), OpenFreebuds (7i); features: PairFree | Three modes, four levels, equalizer, wearing detection, low latency |
+| FreeBuds 7 | HuaweiPods, checked on the device; features: PairFree | Three modes, three levels, equalizer, wearing detection, low latency |
+| FreeBuds Pro 5 | freebuds-client, HuaweiPods, LibreBuds | As the 6i |
+| FreeBuds Pro 2 | HuaweiPods, from a user's capture; LibreBuds; PairFree | As the 6i |
+| FreeBuds Pro 4 | freebuddies, HuaweiPods | As the 6i without low latency |
+| FreeBuds Pro 3 | LibreBuds, HuaweiPods | Three modes, wearing detection, low latency |
+| FreeBuds 5i | HyperEars, HuaweiPods | Three modes, wearing detection, low latency |
+| FreeBuds 4E | HuaweiPods; features: PairFree | Noise cancelling and off, two levels, three presets, wearing detection |
+| FreeBuds SE 4 ANC | OpenFreebuds, HuaweiPods | Three modes, three levels, equalizer, low latency |
+| FreeClip 2 | OpenFreebuds, HuaweiPods | Equalizer, wearing detection, low latency |
+| FreeBuds 4i | FreeBuddy (described, no frame published for each setting); PairFree | Three modes, wearing detection |
+| HONOR CHOICE Earbuds X5 Pro, X5s Pro | MFBuds; HyperEars, my-x5s-pro. One model number | Three modes |
+| FreeClip, FreeBuds Pro, SE, SE 2, Studio, FreeLace Pro, FreeLace Pro 2, HONOR Earbuds 4 | A project was used on them | None: batteries and firmware only |
+| FreeBuds 3, 3i, 4, Pro 2+, SE 3, SE 5 MAX, Neo, Lipstick, Lipstick 2, FreeArc, FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, 3 Pro, S2, X10 Pro, X9, FlyPods 3, Magic Earbuds | A name | Nothing is sent |
+
+## What confirms a change
+
+A report of the value asked for, within 5 s. Noise control is reported on its own; the rest is asked for once after the earbuds
+answer. The answer (`7F 04 00 01 86 A0`) proves nothing: the X5 Pro sends it for a wearing detection change it does not make
+(MFBuds `docs/protocol.md` L47), and FreeBuddy says the same of the 4i.
+
+Batteries, noise control and which earbud is worn are pushed, so they are live. The rest is read when connecting and on a
+refresh. Which earbud is worn is never asked for, so it is not reported until it changes. A battery at 0 is a part that is not
+there. Charging is shown only for Huawei: on Honor the third battery field does not mean charging (my-x5s-pro).
+
+## Never sent
+
+`NEVER_SENT`: factory reset (`01 0D`), connection check (`01 13`), the clock (`01 05`), Honor's setting by number (`01 39`), the
+firmware update (`09`) and log (`0A`) services, the ear tip test (`2B 26`, plays a sound), dual connection (`2B 2E`), the
+preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing an earbud (`2B 5D`, Honor `2B 73`), pairing
+(`2B 90`) and sound quality (`2B A2`).
+
+## Left out
+
+- **Levels of the FreeBuds Pro 3 and of Honor earbuds, presets of the Pro 3**: the sources give the numbers different meanings.
+- **Level of the FreeBuds 5i**: HyperEars tried it on the earbuds and it failed (L102-111).
+- **Low latency of the FreeBuds Pro 4**: freebuddies' log shows `2B 6C` changing head control there; others call it low latency.
+- **Wearing detection on Honor**: read, never changed (above).
+- **Find my earbuds**: Huawei and Honor use different commands, and no source shows a stop confirmed on the earbuds. It would also
+  need the confirmation dialog.
+- **Dual connection, sound quality, gestures, the user's own presets**: not read. The first two can drop the link.
+- **Glasses** (Eyewear, W Buds): not earbuds this app lists.
