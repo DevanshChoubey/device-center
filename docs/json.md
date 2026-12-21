@@ -143,6 +143,7 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | --- | --- |
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, `adaptive` (models with noise control only; adaptive is read, never set) |
 | `conversational_awareness` | Always unsupported: the earbuds report it only when they connect, not when it changes |
+| `ear_detection` | Two of `in-ear`, `out-of-ear`, `in-case`, `not-connected`, the most worn first; the earbuds do not say which is the left one (earbuds that report it only; not read until an earbud moves) |
 
 ### Edifier
 

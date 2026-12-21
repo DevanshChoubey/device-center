@@ -18,6 +18,8 @@
 //!   as confirmed, unless it is the mode the change replaces: AirPods 4 with ANC report that after
 //!   a change they made. A change to the mode the device last reported on this link is confirmed
 //!   without sending anything.
+//! - Ear detection is reported when an earbud moves. No source shows a report right after the
+//!   request, so none is owed: without one the reading stays `NotReadYet`.
 //! - There is no silence check (rule H6): an idle device sends nothing.
 
 use std::convert::Infallible;
@@ -27,7 +29,7 @@ use std::time::Duration;
 use dc_core::Part;
 use dc_core::{Battery, Clock, Freshness, LinkState, Percent, ReadError, Reading, WriteState};
 use dc_protocol::airpods::messages::{
-    Cell, Charging, Component, Level, Message, NoiseMode, Raw, Request, decode,
+    Cell, Charging, Component, Level, Message, NoiseMode, Placement, Raw, Request, decode,
 };
 use dc_protocol::airpods::models::AirpodsModel;
 use dc_transport::Link;
@@ -47,6 +49,8 @@ use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 const AFTER_HANDSHAKE: Duration = Duration::from_millis(250);
 /// What an invalid noise control mode is called.
 const NOISE: &str = "noise control mode";
+/// What an invalid ear detection byte is called.
+const EAR_DETECTION: &str = "ear detection";
 
 /// Drives one AirPods or Beats device of `model` over `link` until the link closes or
 /// [`SessionCommand::Close`] arrives (or every command sender is dropped). On return every value
@@ -180,6 +184,7 @@ impl Session {
             }
             if let Some(a) = s.airpods.as_mut() {
                 not_read_yet(&mut a.noise_control);
+                not_read_yet(&mut a.ear_detection);
             }
         });
     }
@@ -266,6 +271,12 @@ impl Session {
                 self.initialised = true;
                 if self.model.noise_control.is_some() {
                     self.noise_control(mode, freshness);
+                }
+            }
+            Message::EarDetection(placements) => {
+                self.initialised = true;
+                if self.model.ear_detection {
+                    self.readings(|a| a.ear_detection = worn(placements, freshness));
                 }
             }
             // Reported once, when reports are asked for, and never on a change (librepods
@@ -560,6 +571,21 @@ fn not_read_yet<T>(reading: &mut Reading<T>) {
 fn no_reply<T>(reading: &mut Reading<T>) {
     if matches!(reading, Reading::Error(ReadError::NotReadYet)) {
         *reading = Reading::Error(ReadError::NoReply);
+    }
+}
+
+/// The placements of the two earbuds, the most worn first: the order on the wire is that of a role
+/// that moves between them, so it means nothing to a person.
+fn worn(placements: [Raw<Placement>; 2], freshness: Freshness) -> Reading<[Placement; 2]> {
+    match placements {
+        [Ok(a), Ok(b)] => Reading::Value {
+            value: if a <= b { [a, b] } else { [b, a] },
+            freshness,
+        },
+        [Err(raw), _] | [_, Err(raw)] => Reading::Error(ReadError::InvalidValue {
+            what: EAR_DETECTION,
+            raw: u32::from(raw),
+        }),
     }
 }
 
