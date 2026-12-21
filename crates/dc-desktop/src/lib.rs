@@ -26,6 +26,7 @@ pub mod mic;
 pub mod notify;
 pub mod output;
 pub mod player;
+pub mod sandbox;
 pub mod service;
 pub mod shortcuts;
 pub mod tray;

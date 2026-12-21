@@ -33,7 +33,7 @@ pub mod desktop {
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
     pub use dc_desktop::{
-        DesktopError, codec, login, mic, notify, output, player, service, shortcuts, tray,
+        DesktopError, codec, login, mic, notify, output, player, sandbox, service, shortcuts, tray,
     };
 
     pub mod press;

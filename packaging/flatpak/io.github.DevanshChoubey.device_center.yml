@@ -9,24 +9,23 @@ rename-desktop-file: device-center.desktop
 rename-icon: device-center
 finish-args:
   # Not tried with a device or a real BlueZ. Read from crates/dc-transport and bluer 0.17.4:
-  # pairing, scanning, GATT and RFCOMM go over D-Bus (BlueZ hands over each RFCOMM connection).
+  # RFCOMM (BlueZ hands over each connection), GATT, pairing and scanning go over D-Bus.
   - --system-talk-name=org.bluez
-  # AirPods only: their L2CAP channel (crates/dc-transport/src/bluez.rs, open_l2cap) is an
-  # AF_BLUETOOTH socket the app opens itself. The kernel refuses such a socket outside the host's
-  # network namespace (bt_sock_create in net/bluetooth/af_bluetooth.c), so it needs both lines.
-  # The app itself uses no network. Without them, only AirPods should fail to connect.
-  - --allow=bluetooth
-  - --share=network
-  # Tray icon. ksni 0.3.8 owns org.kde.StatusNotifierItem-<pid>-<count>; in the sandbox the app is
-  # process 2. A tray turned off and on again needs a second name and stays off until a restart.
+  # AirPods do not work in the Flatpak: their L2CAP channel (open_l2cap in
+  # crates/dc-transport/src/bluez.rs) is a raw AF_BLUETOOTH socket, which the kernel refuses
+  # outside the host's network namespace. It would take --allow=bluetooth and --share=network;
+  # they are left out because the project promises no network access.
+  # Tray icon. 0.1.17 owns org.kde.StatusNotifierItem-<pid>-<count> (the app is process 2), so a
+  # tray turned off and on again stays off until a restart. Later versions own no name in a
+  # sandbox: drop the --own-name line when this manifest moves past 0.1.17.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --own-name=org.kde.StatusNotifierItem-2-1
   # Low battery alerts, and pausing media players.
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.mpris.MediaPlayer2.*
-  # Not covered: open at login writes its autostart file inside the sandbox, where the desktop does
-  # not read it (it needs the Background portal, not a permission); the headset microphone, codec
-  # and default output need pw-dump and wpctl in the runtime (not checked) and the host's PipeWire.
+  # Not covered (docs/m2-mock-gaps.md, G112 (d)): open at login, which 0.1.17 wrongly shows as on
+  # once turned on; one running copy at a time, and dcx reaching the app; the headset microphone,
+  # codec and default output, which need pw-dump and wpctl in the runtime and the host's PipeWire.
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
