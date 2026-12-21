@@ -140,10 +140,12 @@ fn the_mode_byte_models_keep_0x78() {
     expect(M::Buds3, mode(NC), Sent(0x78, &[1]));
     expect(M::Buds3, mode(AMBIENT), NotPorted);
     expect(M::Buds3, mode(ADAPTIVE), NotPorted);
-    // Adaptive: BudsLink has it for four models; only the Buds4 and Buds4 Pro are left after the
-    // comparison with PairFree and the notes of the private clone.
+    // Adaptive: BudsLink has it for four models. The Buds4 and Buds4 Pro are GalaxyBudsClient's too;
+    // provenance: derived-doc: a real Buds3 Pro (R630XXU0AZG2) acknowledged it from
+    // jcarmog/galaxybook-settings (`PLAN.md:74-81`, `daemon/galaxybudsd.py:46`, `:69`, `:368`,
+    // 277defa475e134eb60904e8b74f4d7c108158b3d). Only BudsLink has it for the Buds3 FE.
     expect(M::Buds3Pro, mode(AMBIENT), Sent(0x78, &[2]));
-    expect(M::Buds3Pro, mode(ADAPTIVE), NotPorted);
+    expect(M::Buds3Pro, mode(ADAPTIVE), Sent(0x78, &[3]));
     expect(M::Buds3Fe, mode(AMBIENT), Sent(0x78, &[2]));
     expect(M::Buds3Fe, mode(ADAPTIVE), NotPorted);
     for id in [M::Buds4, M::Buds4Pro] {
@@ -204,7 +206,7 @@ fn an_acknowledgement_confirms_the_mode_byte_on_other_models() {
     }
     // A request the model refuses is not confirmed by anything.
     assert!(!mode(AMBIENT).acknowledged_by(model(M::Buds3), 0x78, &[2]));
-    assert!(!mode(ADAPTIVE).acknowledged_by(model(M::Buds3Pro), 0x78, &[3]));
+    assert!(!mode(ADAPTIVE).acknowledged_by(model(M::Buds3Fe), 0x78, &[3]));
 }
 
 // ---- the other settings, per model ------------------------------------------------------------
@@ -260,10 +262,14 @@ fn ambient_level_frame_bytes() {
 
 #[test]
 fn noise_cancelling_level_per_model() {
-    // Only the Buds Pro: BudsLink gives it 0 to 1 and PairFree says two levels, 1 high, 0 low.
+    // The Buds Pro: BudsLink gives it 0 to 1 and PairFree says two levels, 1 high, 0 low.
     expect(M::BudsPro, Request::SetAncLevel(1), Sent(0x83, &[1]));
     expect(M::BudsPro, Request::SetAncLevel(2), OutOfRange(2));
-    for id in [M::BudsFe, M::Buds3Pro, M::Buds3Fe, M::BudsCore, M::Buds4Pro] {
+    // provenance: observed, galaxy/captures/buds4_pro_anc_level.txt: 0, 2, 3 and 4 acknowledged.
+    expect(M::Buds4Pro, Request::SetAncLevel(0), Sent(0x83, &[0]));
+    expect(M::Buds4Pro, Request::SetAncLevel(4), Sent(0x83, &[4]));
+    expect(M::Buds4Pro, Request::SetAncLevel(5), OutOfRange(5));
+    for id in [M::BudsFe, M::Buds3Pro, M::Buds3Fe, M::BudsCore] {
         expect(id, Request::SetAncLevel(0), NotPorted);
         expect(id, Request::SetAncLevel(1), NotPorted);
     }

@@ -3,7 +3,7 @@
 //! "Show" and "Hide" into [`Intent::ShowAddress`] and [`Intent::HideAddress`]. The address is
 //! turned into text only here, to paint it; nothing logs it (rule D7).
 
-use dc_core::DeviceId;
+use dc_core::{DeviceClass, DeviceId};
 use egui::{Ui, WidgetInfo, WidgetType};
 
 use crate::paint::svg::Svgs;
@@ -13,7 +13,7 @@ use crate::theme::text::ROW_VALUE;
 use crate::theme::tokens::Palette;
 use crate::view::connection::devices::{
     ADDRESS, ADDRESS_GROUP, AddressRow, DevicesGroup, GROUP, HIDDEN, HIDDEN_SUB, HIDE, NOTE,
-    READING_WIDTH, SHOW, SHOW_NAME, SHOWN_SUB, TWO_DEVICES,
+    NOTE_EARBUDS, READING_WIDTH, SHOW, SHOW_NAME, SHOWN_SUB, TWO_DEVICES,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title};
@@ -37,7 +37,13 @@ fn spec<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> Row
 }
 
 /// The "Connected devices" group, above the codec's.
-pub(super) fn devices(ui: &mut Ui, page: &DevicesGroup, svgs: &mut Svgs, pal: &Palette) {
+pub(super) fn devices(
+    ui: &mut Ui,
+    page: &DevicesGroup,
+    class: Option<DeviceClass>,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
     group_title(ui, GROUP, pal);
     group(ui, pal, |ui| match page {
         DevicesGroup::NotOnModel(line) => {
@@ -64,7 +70,8 @@ pub(super) fn devices(ui: &mut Ui, page: &DevicesGroup, svgs: &mut Svgs, pal: &P
         }
     });
     if matches!(page, DevicesGroup::List(_)) {
-        footnote_of(ui, NOTE, pal);
+        let earbuds = class == Some(DeviceClass::Earbuds);
+        footnote_of(ui, if earbuds { NOTE_EARBUDS } else { NOTE }, pal);
     }
 }
 

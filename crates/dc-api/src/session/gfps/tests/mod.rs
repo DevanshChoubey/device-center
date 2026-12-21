@@ -30,6 +30,7 @@ use crate::{AncState, ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod confirm;
 mod no_level;
+mod gate;
 mod ordering;
 mod reads;
 mod writes;

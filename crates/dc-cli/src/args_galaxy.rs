@@ -21,8 +21,8 @@ use crate::oppo::FindArg;
 pub(crate) enum GalaxyChange {
     /// Noise control: off, ambient sound, noise cancelling or adaptive, whichever the model has.
     /// The Galaxy Buds and Buds+ have ambient sound only and the Buds Live noise cancelling only;
-    /// adaptive is taken on the Buds4 and Buds4 Pro. A mode the model lacks, or one not confirmed
-    /// for it, is refused and nothing is sent.
+    /// adaptive is taken on the Buds3 Pro, Buds4 and Buds4 Pro. A mode the model lacks, or one not
+    /// confirmed for it, is refused and nothing is sent.
     NoiseControl {
         /// The mode.
         mode: NoiseControlArg,

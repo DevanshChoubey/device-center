@@ -50,7 +50,8 @@ fn sent(request: &Request) -> String {
     hex(&encode(Direction::HostToDevice, &frame).expect("encode"))
 }
 
-/// The hearing test bytes of a Space A40 without one (observed, second hand: captures/a3936_06.43.txt, from byte 32 of the state).
+/// The hearing test bytes of a Space A40 without one (observed, second hand:
+/// `captures/a3936_06.43.txt`, from byte 32 of the state).
 fn untested() -> HearingBytes {
     let capture = include_str!("../captures/a3936_06.43.txt");
     let line = capture.lines().find_map(|l| l.strip_prefix("< 0101 "));

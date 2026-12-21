@@ -33,6 +33,7 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 
 mod acks;
+mod case_battery;
 mod find;
 mod layouts;
 mod reads;

@@ -32,17 +32,7 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
         ),
         (
             "Equalizer",
-            shown(n, NothingFeature::Eq, &n.eq_preset, |w| match w {
-                // Not the device's mistake: some preset numbers have no settled name here.
-                Reading::Error(ReadError::InvalidValue { raw, .. })
-                    if !n.choices.eq_off.is_empty() =>
-                {
-                    format!("—  preset number {raw} has no confirmed name on this model yet")
-                }
-                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                    reading(w, |w| write_state(w, |v| eq(*v)))
-                }
-            }),
+            shown(n, NothingFeature::Eq, &n.eq_preset, |r| equalizer(n, r)),
         ),
         (
             "Enhanced bass",
@@ -94,6 +84,19 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
     all.into_iter()
         .filter_map(|(label, text)| text.map(|t| (label.to_owned(), t)))
         .collect()
+}
+
+/// The equalizer preset, or why it has no name.
+fn equalizer(n: &NothingReadings, r: &Reading<WriteState<NothingEq>>) -> String {
+    match r {
+        // Not the device's mistake: some preset numbers have no settled name here.
+        Reading::Error(ReadError::InvalidValue { raw, .. }) if !n.choices.eq_off.is_empty() => {
+            format!("—  preset number {raw} has no confirmed name on this model yet")
+        }
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
+            reading(r, |w| write_state(w, |v| eq(*v)))
+        }
+    }
 }
 
 /// The line of a reading, or `None` when the model does not have it (it is `Unsupported`). One that

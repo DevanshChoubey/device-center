@@ -3,7 +3,10 @@
 // airpods/deviceConfigs/*.js (:3-15), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. Every
 // product id is also in steam3d/MagicPodsCore (GPL-3.0) src/sdk/aap/enums/AapModelIds.h (:9-38),
 // commit 31714b419cd9b93368105d0dfb27f4b321a25818, read 2026-12-05; see
-// `docs/airpods-id-audit.md`. The code is ours.
+// `docs/airpods-id-audit.md`. Beats 360, the noise control of the Powerbeats Pro 2, the conversational
+// awareness of the AirPods Max 2 and which models report ear detection are from MagicPodsCore and
+// d4rken-org/capod (GPL-3.0) `PodModel.kt`, commit 1c2bb94924bb742c25064cff54807483cf4c772b, read
+// 2026-12-21. The code is ours.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Recognising Apple AirPods and Beats: the accessory service and the Apple product id in the
@@ -50,10 +53,27 @@ pub struct AirpodsModel {
     pub product_id: u16,
     /// What it is, and so its batteries.
     pub body: Body,
-    /// Whether it has noise control, and whether off is one of its modes. `None`: it has none.
+    /// Whether this app reads its noise control, and whether off is one of its modes. `None`: it has
+    /// none, or no source shows that it reports the mode ([`Self::unread_noise_control`]).
     pub noise_control: Option<Off>,
     /// Whether it reports conversational awareness.
     pub conversational_awareness: bool,
+    /// Whether it reports where its two earbuds are (in the ear, out of it, in the case). Only for
+    /// true wireless earbuds: what the report's two bytes mean on headphones is not known.
+    pub ear_detection: bool,
+}
+
+/// Models that have noise control although no source shows them reporting the mode over this link:
+/// only feature lists name it.
+const UNREAD_NOISE_CONTROL: [u16; 4] = [0x2009, 0x200C, 0x2011, 0x2038];
+
+impl AirpodsModel {
+    /// Whether it has noise control that this app cannot read, for want of evidence. Such a model
+    /// must not be said to have none.
+    #[must_use]
+    pub fn unread_noise_control(&self) -> bool {
+        UNREAD_NOISE_CONTROL.contains(&self.product_id)
+    }
 }
 
 /// Every model this app knows.
@@ -64,6 +84,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods 2nd Gen",
@@ -71,6 +92,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods 3rd Gen",
@@ -78,6 +100,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods 4th Gen",
@@ -85,6 +108,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods 4th Gen with ANC",
@@ -92,6 +116,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::Offered),
         conversational_awareness: true,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods 5th Gen",
@@ -99,6 +124,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::NeedsListeningMode),
         conversational_awareness: true,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods 5th Gen with Wireless Charging Case",
@@ -106,6 +132,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::NeedsListeningMode),
         conversational_awareness: true,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods Pro",
@@ -113,6 +140,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods Pro 2nd Gen",
@@ -120,6 +148,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::NeedsListeningMode),
         conversational_awareness: true,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods Pro 2nd Gen USB-C",
@@ -127,6 +156,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::NeedsListeningMode),
         conversational_awareness: true,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods Pro 3rd Gen",
@@ -134,6 +164,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::NeedsListeningMode),
         conversational_awareness: true,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "AirPods Max",
@@ -141,6 +172,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Headphones,
         noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "AirPods Max USB-C",
@@ -148,13 +180,23 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Headphones,
         noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "AirPods Max 2",
         product_id: 0x202D,
         body: Body::Headphones,
         noise_control: Some(Off::Offered),
+        conversational_awareness: true,
+        ear_detection: false,
+    },
+    AirpodsModel {
+        name: "Beats 360",
+        product_id: 0x2038,
+        body: Body::Headphones,
+        noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Fit Pro",
@@ -162,6 +204,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "Beats Flex",
@@ -169,6 +212,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Neckband,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Solo 3",
@@ -176,6 +220,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Headphones,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Solo 4",
@@ -183,6 +228,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Headphones,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Solo Buds",
@@ -190,6 +236,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Solo Pro",
@@ -197,6 +244,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Headphones,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Studio 3",
@@ -204,6 +252,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Headphones,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Studio Buds",
@@ -211,6 +260,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Studio Buds Plus",
@@ -218,6 +268,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats Studio Pro",
@@ -225,6 +276,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Headphones,
         noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Beats X",
@@ -232,6 +284,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Neckband,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Powerbeats 3",
@@ -239,6 +292,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Neckband,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Powerbeats 4",
@@ -246,6 +300,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Neckband,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Powerbeats Fit",
@@ -253,6 +308,7 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: false,
     },
     AirpodsModel {
         name: "Powerbeats Pro",
@@ -260,13 +316,15 @@ pub static AIRPODS_MODELS: &[AirpodsModel] = &[
         body: Body::Earbuds,
         noise_control: None,
         conversational_awareness: false,
+        ear_detection: true,
     },
     AirpodsModel {
         name: "Powerbeats Pro 2",
         product_id: 0x201D,
         body: Body::Earbuds,
-        noise_control: None,
+        noise_control: Some(Off::Offered),
         conversational_awareness: false,
+        ear_detection: true,
     },
 ];
 
@@ -347,9 +405,9 @@ mod tests {
             match_airpods(&facts(Some("bluetooth:v004Dp2014d0001"), &uuids)),
             None
         );
-        // Beats 360 (MagicPodsCore only) is not in the table.
+        // provenance: derived-upstream, no source lists the product id 20FF.
         assert_eq!(
-            match_airpods(&facts(Some("bluetooth:v004Cp2038d0001"), &uuids)),
+            match_airpods(&facts(Some("bluetooth:v004Cp20ffd0001"), &uuids)),
             None
         );
         assert_eq!(
@@ -372,8 +430,10 @@ mod tests {
     }
 
     #[test]
-    fn the_table_has_thirty_models_with_unique_product_ids() {
-        assert_eq!(AIRPODS_MODELS.len(), 30);
+    fn the_table_has_thirty_one_models_with_unique_product_ids() {
+        // provenance: derived-upstream, MagicPodsCore AapModelIds.h:9-39 (30 shared with BudsLink, and
+        // Beats 360).
+        assert_eq!(AIRPODS_MODELS.len(), 31);
         for (i, a) in AIRPODS_MODELS.iter().enumerate() {
             assert!(
                 AIRPODS_MODELS
@@ -383,6 +443,33 @@ mod tests {
             );
             // Conversational awareness only where there is noise control.
             assert!(!a.conversational_awareness || a.noise_control.is_some());
+            // Two placements only where there are two earbuds.
+            assert!(!a.ear_detection || a.body == Body::Earbuds);
+            // A mode is either read or not.
+            assert!(!a.unread_noise_control() || a.noise_control.is_none());
         }
+        for id in UNREAD_NOISE_CONTROL {
+            assert!(AIRPODS_MODELS.iter().any(|m| m.product_id == id));
+        }
+    }
+
+    // provenance: derived-upstream, MagicPodsCore AapModelIds.h:39 and CAPod Beats360.kt:66.
+    #[test]
+    fn beats_360_is_known() {
+        let uuids = [AIRPODS_UUID];
+        let m = match_airpods(&facts(Some("bluetooth:v004Cp2038d0001"), &uuids));
+        assert!(matches!(m, Some(AirpodsMatch::Model(m))
+            if m.name == "Beats 360" && m.body == Body::Headphones && m.unread_noise_control()));
+    }
+
+    // provenance: derived-upstream, CAPod PodModel.kt:538-545 and MagicPodsCore
+    // AapPressAndHoldAirPodModeAncCapability.cpp:123 (Powerbeats Pro 2), CAPod PodModel.kt:381-388
+    // and MagicPodsCore AapInitExt.cpp:27 (AirPods Max 2).
+    #[test]
+    fn features_two_sources_give_that_the_first_one_lacks() {
+        let of = |id| AIRPODS_MODELS.iter().find(|m| m.product_id == id).unwrap();
+        assert_eq!(of(0x201D).noise_control, Some(Off::Offered));
+        assert!(!of(0x201D).conversational_awareness);
+        assert!(of(0x202D).conversational_awareness);
     }
 }
