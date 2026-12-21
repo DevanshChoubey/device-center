@@ -186,6 +186,9 @@ struct Session {
     /// The gesture table the earbuds last reported on this link; `None` until a reply with
     /// entries came. A gesture write takes its buttons from it, and nothing else does.
     table: Option<Vec<GestureEntry>>,
+    /// The lowest and highest bass level the earbuds last reported on this link; `None` until they
+    /// did. A bass write carries a fixed range, so it is refused where theirs is another.
+    bass_range: Option<(i8, i8)>,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]).
     deferred: VecDeque<Held>,
@@ -239,6 +242,7 @@ impl Session {
             initialised: false,
             caps: None,
             table: None,
+            bass_range: None,
             deferred: VecDeque::new(),
             refresh_due: false,
             rules,
@@ -273,6 +277,7 @@ impl Session {
         let now = self.clock.now();
         self.caps = None;
         self.table = None;
+        self.bass_range = None;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.silence = Silence::Answering;
@@ -583,6 +588,7 @@ impl Session {
                     // A reply with no entry is no table: nothing is written from it.
                     self.table = (!entries.is_empty()).then(|| entries.clone());
                 }
+                self.note_bass_range(&message);
                 let freshness = Freshness::Snapshot { read_at: now };
                 // The read of one switch alone: the row's other switches are not in it.
                 if let Some(Target::Feature(feature)) = target {
@@ -640,12 +646,20 @@ impl Session {
         seconds
     }
 
+    /// Keeps the bass range a reply or push reports, for the next bass write.
+    fn note_bass_range(&mut self, message: &Message) {
+        if let Message::BassLevel { min, max, .. } = message {
+            self.bass_range = Some((*min, *max));
+        }
+    }
+
     /// A push: the earbuds report a value on their own.
     fn push(&mut self, frame: &Frame) {
         let now = self.clock.now();
         let model = self.model;
         match decode(frame) {
             Ok(message) => {
+                self.note_bass_range(&message);
                 let freshness = Freshness::Live { received_at: now };
                 self.state
                     .send_modify(|s| apply(s, model, &message, freshness, false));

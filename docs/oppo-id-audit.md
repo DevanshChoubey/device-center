@@ -30,8 +30,77 @@ on 2026-12-05. Only names, numbers and single captured frames were taken, no cod
 | OP22007/Sony-Sound-Studio | `c089ec8` | MIT | Bass level of the Buds 4. Since 2026-12-17, the reading order of the command bitmap and its bits 38, 47 and 49 (`src-tauri/src/oneplus.rs` L221-224, L259, L422, L1195) |
 | Logs in BudsLink issues 85, 94, 95 and 112, and the logs of PN-OPPO-24 | | | What real earbuds answer. In the BudsLink logs, BudsLink sent the requests |
 
-A candidate extra second source for `041B`, `0403`, `0404` and `0406`: Sony-Sound-Studio's
-`src-tauri/src/oneplus.rs` (`c089ec8`). It has not been read for these commands, and nothing here cites it for them.
+Sony-Sound-Studio's `src-tauri/src/oneplus.rs` (`c089ec8`) has been read for `041B`, `0403`, `0404` and `0406` since
+2026-12-21: it agrees on each number and payload (next section).
+
+## Extra sources
+
+Read 2026-12-21, because most rows rested on realme-buds-control as their only public second source. The rows are
+`MORE_COMMANDS` and `MORE_SWITCHES` in `oppo/guard/lists.rs`, each with its file, its line, where the source has its
+facts from (`Origin`) and whether it gives our payload too (`Gives`). PairFree was read at `0ebba78` for these.
+
+**No source contradicts a byte this app sends.** Two differences are noted below: the bass range, and the name of one
+preset of the Buds T01, which is not written.
+
+**What is independent of what.**
+
+| Source | Has its facts from | Counts as |
+| :--- | :--- | :--- |
+| Sony-Sound-Studio `oneplus.rs`, `oneplus_models.json`, `docs/research/` | Its own reading of HeyMelody 117.6.6 (`docs/research/oneplus-heymelody.md` L5-14). It names no other client | HeyMelody |
+| PairFree `docs/oneplus/PROTOCOL.md` sections 1 to 13, `data/oneplus/commands.json`, `devices.json` | Its own reading of the same HeyMelody file: both give the package hash `c646b6f6…` | HeyMelody. With Sony-Sound-Studio it is one source read twice: that rules out a misreading, not an error of the app |
+| PairFree `data/oneplus/emulator_vectors.json` | The frames the unmodified HeyMelody 117.6.6 sent to a made-up Buds Pro 2. The app's bytes, not a reading of its code; no real earbuds | HeyMelody |
+| PairFree `docs/oneplus/PROTOCOL.md` section 14, `data/oneplus/realme.json` | Its own reading of realme Link 5.8.811 | realme Link |
+| hakimifr/realme-buds `docs/PROTOCOL.md` L36-51, level `app` | Its own reading of realme Link 5.8.811 | realme Link |
+| The same file, level `reported` | A real Buds Air 7 Pro, as its notes say; only the frames of `tests/test_real_capture.py` are published | A real device, by report |
+| The same file, level `family`, and its generated profiles | Other clients, realme-buds-control among them (its `NOTICE.md`) | **Not** a source of its own: not used here |
+| realme-buds-control `buds/protocol.py` | Made against a real Buds Air 8; it does not say where the numbers come from | Its own |
+
+HeyMelody and realme Link are two apps by related makers that share this protocol's code (class `OPPOv1Wrapper`, PairFree
+`docs/oneplus/PROTOCOL.md` L238), so they are two origins, not strangers. The model data of HeyMelody is one origin
+however many projects list it.
+
+**The commands.** SSS is Sony-Sound-Studio `src-tauri/src/oneplus.rs`, frames are PairFree
+`data/oneplus/emulator_vectors.json`, hakimifr is `docs/PROTOCOL.md`.
+
+| Command | HeyMelody | realme Link | Other | Payload agrees |
+| :--- | :--- | :--- | :--- | :--- |
+| `0406` | frames L156-181: `03`, `02`, `01`, `00`; SSS L1260 `[value]` | hakimifr L42 `[preset id]` | | Yes, all of 0 to 3 |
+| `041B` | SSS L24, L251-256, L1310 `[min, max, current]` | hakimifr L45; PairFree `PROTOCOL.md` L255 | | Yes, where the earbuds report -5 to 5 (below) |
+| `0404` | frames L135-146: `01 01 04`, `01 01 02`; SSS L1029-1034 | hakimifr L41 | | Yes |
+| `0403` | frames L191-202: `06 01`, `06 00`; SSS L1360-1365 | hakimifr L40 | | Yes |
+| `0401` | frames L114-125 | hakimifr L43 | rbc L108 (number only) | Yes |
+| `0400` | hakimifr L262 (number only, `1024 find`) | | rbc L108 (number only) | No extra source. The byte is BudsLink's, PairFree's (L121 at `0ebba78`) and the private notes' |
+| `0100`, `0103`, `0105`, `0106` | frames L37, L65, L107, L51; SSS L1523, L1515, L1540, L1546 | | | Yes, empty |
+| `0108` | frames L128 sends `02 03 01` | | hakimifr L137, a real Buds Air 7 Pro | Empty: hakimifr only (section "Gestures") |
+| `010C`, `010D`, `010F` | frames L86, L205, L184; SSS L1008, L1741, L1660 | | | Yes |
+| `0122`, `0124` | SSS L1403, L22 | | | Yes, empty |
+| `0112`, `0205` | (their second source) | | rbc L113, L112 (number only) | No extra source |
+
+Switches: `04`, `06`, `1B` and `1D` from both apps (SSS L1350, frames L191, SSS L1128, L1353; hakimifr L47, L49-50);
+`08`, `09`, `0B`, `11` and `1A` from realme Link (hakimifr L47-49, L226).
+
+**The bass level.** realme-buds-control gives the number `041B` but not our payload: it always adds a fourth byte, the
+band (`buds/protocol.py` L301-303). That is the form for three bands (`012C`); the Buds 4, the only model whose
+bass level is written, have one level: their bitmap has bit 38 and not bit 54 (PairFree
+`data/oneplus/reports/OnePlusBuds4_065414_0.11.1.txt`). The three bytes are now given by both apps. But the apps send the
+**range the earbuds reported**, and Sony-Sound-Studio warns that no range is fixed (`docs/research/bass-controls.md` L36),
+while BudsLink and this app always send `FB 05`. So since 2026-12-21 a bass write is refused, before any byte, where the
+earbuds report a range other than -5 to 5 on the link. The bytes themselves did not change. No Buds 4 is known to report
+another range; no captured `0124` answer of theirs is cited here.
+
+**The models.** The set bytes of every noise mode, the preset ids and the switches of our rows were compared, by a script
+on 2026-12-21, with `oneplus_models.json` (18 OnePlus rows) and PairFree's `devices.json` and `realme.json` (all confirmed rows
+but the realme Buds Wireless 3 `200005` and the Buds T100, which PairFree lists only by its second id `061412`). They
+agree, with these notes:
+
+- **Buds T01, equalizer: disputed name.** Our row calls id 1 Balanced (PN-OPPO-114); PairFree gives 0 Balanced, 1 Bass Boost+,
+  2 Bright (`realme.json`, `PROTOCOL.md` L250). The equalizer of this model is read only and stays so, but the app may name
+  preset 1 wrongly. Needed to settle it: a reading of `010F` next to what realme Link shows.
+- **Buds Air 3S, Air 3 Neo and T100: another noise form.** realme Link writes their noise mode as `01 02 <mask>`, not `01 01`
+  (PairFree `PROTOCOL.md` L248, `noise_write_type` 2). Our rows have no noise control, so nothing is sent; a row that
+  gains it must not use `01 01`.
+- **These lists are the makers' data**, and so are the private notes' entries: they show that our rows copy it
+  correctly, not that a model does what it says.
 
 ## Sent
 
@@ -58,7 +127,7 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `0403` | Change a switch | rbc L45 `CMD_SET_FEATURE` | the switch, then 0 or 1 |
 | `0404` | Change noise control | rbc L46 `CMD_SET_ANC` | `01 01`, then the bytes of a mode in the model table |
 | `0406` | Select an equalizer preset | rbc L47 `CMD_SET_EQ_PRESET` | 0 to 3 |
-| `041B` | Change the bass level | rbc L49 `CMD_SET_BASS_ENGINE` | `FB 05`, then -5 to 5 |
+| `041B` | Change the bass level | rbc L49 `CMD_SET_BASS_ENGINE` (the number; its payload has a fourth byte, section "Extra sources") | `FB 05`, then -5 to 5; refused where the earbuds report another range |
 
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
 `08` (L77), vocal enhancement `09` (L78), dual connection `11` (17, L80, "Dual device connect"; also PairFree
@@ -122,7 +191,7 @@ source assumes every command until the answer comes; only the Nord rows' reads d
 | 38 | `0124`, `041B` (bass level) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L259 |
 | 43 | `EF03`, `041E` (the earbuds make the 3D effect) | PN-OPPO-245 only |
 | 47 | `0422`, `012A` (3D audio by type) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L422 |
-| 41 | `EF01` in the private notes (PN-OPPO-247); `0423` in Sony-Sound-Studio's notes (L116). Disputed | |
+| 41 | `EF01` in the private notes (PN-OPPO-247); `0423` in Sony-Sound-Studio's notes (L116). Disputed | PairFree `docs/oneplus/CAPABILITIES.md` L48 (`0ebba78`, read 2026-12-21) also gives `EF01`, and `0423` at bit 49 (L56) |
 | 49 | `0423`, `012B` (game sound) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L1195 and L1909. The same project's notes (`docs/research/oneplus-heymelody.md` L116) and a test name (`oneplus.rs` L3689) put `0423` at bit 41 instead |
 
 Tests check the decoder against two captured answers: Buds Air 7 Pro (hakimifr/realme-buds
@@ -170,8 +239,8 @@ hand (`guard::write_off`) says that `dcx` changes game mode and 3D audio once th
 - **Left as before.** Rows whose owner line does not name the switch or says it fails (table above). The rows with
   game sound or the byte-3 push keep game mode "not ported yet" (`oppo/models/not_ported.rs`).
 - **Bass level.** No confirmed owner line names the bass level, BassWave or bass boost, so no row's bass level is
-  changed; it stays "not ported yet" where the entry lists it. The command already has a second source (rbc L49), and
-  Sony-Sound-Studio `oneplus.rs` L24 names `0x041b` too.
+  changed; it stays "not ported yet" where the entry lists it. The command and its payload have their sources (section
+  "Extra sources").
 
 ## Silence check
 
@@ -222,6 +291,7 @@ target, a noise control change to these earbuds is refused like every other chan
 | A frame's length can take two bytes, and a long message comes in pieces | Reads the length as it is, and skips pieces |
 | The sources disagree about `041E`, which BudsLink sends with spatial audio | Changes the switch only |
 | Earbuds took up to 3.6 s to answer | Waits 5 s |
+| BudsLink writes the bass range as -5 to 5 whatever the earbuds report; the makers' apps send the reported range (section "Extra sources") | Refuses the bass level where the reported range is another |
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, the private protocol notes for something else (PN-OPPO-36) | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 | BudsLink's gesture configs (Buds 4, Air 7, Air 7 Pro, Air 8, Wireless 5 ANC) write voice assistant as `04` and switch device as `0A`, the switch-track byte. The private notes measured `03` for voice assistant on Buds 4 and say `04` is not an alias (PN-OPPO-249); the maker's table gives 3 and 13 (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27, L29) | Writes neither: both are read only (section "Gestures", "Disputed bytes"); a reported `0D` shows as an unnamed byte. BudsLink's gesture code is not ported: the menus come from the private notes (section "Gestures") |

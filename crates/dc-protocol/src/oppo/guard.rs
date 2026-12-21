@@ -27,7 +27,7 @@ mod lists;
 
 pub use lists::{
     ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GESTURE_WRITES, HEARING_WRITES,
-    INIT_SENT, NEVER_SENT, OFF, SENT, SWITCHES,
+    INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, SENT, SWITCHES,
 };
 
 /// A command we send.
@@ -51,6 +51,43 @@ pub struct Switch {
     pub budslink: &'static str,
     /// The second source that gives the same number.
     pub second: Source,
+}
+
+/// Where a source has its facts from. Two sources of one origin are one source read twice: they show
+/// that it was read correctly, not that it is right (`docs/oppo-id-audit.md`, "Extra sources").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// The maker's app for OPPO and `OnePlus`, `HeyMelody` 117.6.6: its code or its own frames.
+    HeyMelody,
+    /// The maker's app for realme, realme Link 5.8.811: its code.
+    RealmeLink,
+    /// realme-buds-control, a client made against a real Buds Air 8; it does not say where its
+    /// numbers come from.
+    RealmeControl,
+    /// A real realme Buds Air 7 Pro answered it, as its client's notes say (no frame published).
+    Air7Pro,
+}
+
+/// What a source gives of a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gives {
+    /// The number and a payload of the shape we send.
+    Payload,
+    /// The number alone, or with another payload than ours.
+    IdOnly,
+}
+
+/// One more source of a command or switch, besides the two its own row has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MoreSource {
+    /// The command or the switch.
+    pub id: u16,
+    /// Where the source has it from.
+    pub origin: Origin,
+    /// Whether it gives our payload too.
+    pub gives: Gives,
+    /// The file and line.
+    pub source: Source,
 }
 
 /// A gesture function we write with command `0x0401`: the byte that says what a gesture does.

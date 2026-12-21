@@ -96,6 +96,11 @@ const NO_TABLE: &str = "gestures";
 
 /// The range the bass level is written in (`setBassLevel` always sends -5 and 5, :633-634).
 const BASS_RANGE: std::ops::RangeInclusive<i8> = -5..=5;
+/// Why the bass level is not changed where the earbuds report another range: the write carries the
+/// range, and the makers' apps send the one the earbuds reported (Sony-Sound-Studio
+/// `docs/research/bass-controls.md` L34-36, c089ec8).
+const OTHER_BASS_RANGE: &str =
+    "these earbuds report another bass range than -5 to 5, so this app only reads the bass level";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -707,6 +712,7 @@ impl Session {
             let table = self.table.as_deref();
             result =
                 request_for(setting, model, o, self.caps.as_ref(), table).and_then(|request| {
+                    self.bass_range_fits(&request)?;
                     slot(o, setting).start(now)?;
                     Ok((model, request))
                 });
@@ -714,6 +720,22 @@ impl Session {
         });
         debug!(ok = result.is_ok(), "write requested");
         result
+    }
+
+    /// Refuses a bass write whose range is not the one the earbuds reported on this link.
+    fn bass_range_fits(&self, request: &Request) -> Result<(), ApiError> {
+        if !matches!(request, Request::SetBassLevel(_)) {
+            return Ok(());
+        }
+        match self.bass_range {
+            Some((min, max)) if (min..=max) == BASS_RANGE => Ok(()),
+            Some(_) => Err(ApiError::NotSupported {
+                reason: OTHER_BASS_RANGE,
+            }),
+            None => Err(ApiError::StateUnknown {
+                feature: BASS_LEVEL,
+            }),
+        }
     }
 
     /// Whether the write in flight no longer waits: the device reported its value, or one that
