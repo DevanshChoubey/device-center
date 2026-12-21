@@ -29,7 +29,7 @@ use tracing::debug;
 
 use super::plan::{Plan, Target, plan_write, slot};
 use super::queue::{OWED_FORGET, Owed};
-use super::values::function_of;
+use super::values::{apply, function_of};
 use super::{Session, Stop};
 use crate::bose_snapshot::BoseSetting;
 use crate::{ApiError, Setting, WriteOutcome};
@@ -253,7 +253,7 @@ impl Session {
             // undone by timing the write out.
             self.state.send_modify(|s| {
                 if let Some(b) = s.bose.as_mut() {
-                    slot(b, &plan.target).time_out();
+                    slot(b, &plan.target).fail();
                 }
             });
             let _ = reply.send(Err(ApiError::InvalidValue { what: "setting" }));
@@ -330,7 +330,7 @@ impl Session {
             self.report_of(message)
         };
         match report {
-            Report::Other => self.apply_reading(message, freshness),
+            Report::Other => self.show_no_answer(message, freshness),
             Report::Final => {
                 self.apply_reading(message, freshness);
                 self.settled_by(message);
@@ -341,6 +341,23 @@ impl Session {
                 self.next_band(message, freshness);
             }
         }
+    }
+
+    /// Shows a reading that is not the answer to the write in flight: if it is of the setting being
+    /// changed, the write waits on.
+    fn show_no_answer(&mut self, message: &Message, freshness: Freshness) {
+        let model = self.model;
+        let write = self.write.as_ref();
+        let charging = &mut self.charging;
+        self.state.send_modify(|s| {
+            let since = write
+                .and_then(|w| Some(slot(s.bose.as_mut()?, &w.target)))
+                .and_then(|slot| slot.waiting_since());
+            apply(s, model, message, freshness, charging);
+            if let (Some(since), Some(w), Some(b)) = (since, write, s.bose.as_mut()) {
+                slot(b, &w.target).reopen(since);
+            }
+        });
     }
 
     /// An equalizer band is confirmed: the write stays pending, shows what the device now holds,
@@ -489,10 +506,9 @@ impl Session {
         self.state.send_modify(|s| {
             if let Some(b) = s.bose.as_mut() {
                 let mut slot = slot(b, &write.target);
-                if reported {
-                    confirmed = slot.is_confirmed();
-                } else {
-                    slot.time_out();
+                confirmed = reported && slot.is_confirmed();
+                if !confirmed {
+                    slot.fail();
                 }
             }
         });
