@@ -16,10 +16,7 @@ use dc_core::{Freshness, LinkState, Reading};
 use rig::{Rig, Screen, ThemeMode};
 
 const BASE: &str = "sony_v2_walk_touch_derived.txt";
-/// `pageWalk`'s footnote.
-const PAGE_NOTE: &str =
-    "The other settings of this model have no screen yet. They are in the dcx command.";
-/// The notice of a v2 device page without touch controls.
+/// What a page says in place of settings the app does not draw.
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 const FUNCTIONS: [&str; 4] = ["Noise control", "Volume", "Playback", "Nothing"];
 const CYCLES: [&str; 4] = [
@@ -47,11 +44,14 @@ fn connected(rig: &Rig) -> bool {
     matches!(rig.device().link, LinkState::Connected { .. })
 }
 
-// stouch-page (`pageWalk`): More with Touch Controls and About, the forget group and the footnote,
-// in place of the notice; no other setting (G66, partly overridden by G124).
+// stouch-page (`pageWalk`): Touch Controls and About under More. Since G141 the device's other
+// settings are above them (design/mock/brands/sonyv2.js), so `pageWalk`'s footnote about `dcx` is
+// gone, and there is a Connection row.
 #[test]
 fn the_v2_device_page_has_touch_controls_and_about_under_more() {
     let mut rig = rig_at(BASE, ThemeMode::Dark, Screen::Device);
+    // High enough that More is in view for the click below.
+    rig.resize(1140.0, 2400.0, 1.0);
     assert!(connected(&rig));
     assert!(rig.has("More"));
     assert!(rig.has("Touch Controls"));
@@ -64,10 +64,11 @@ fn the_v2_device_page_has_touch_controls_and_about_under_more() {
         rig.description_of("About").as_deref(),
         Some("Firmware 2.0.1")
     );
-    assert!(rig.has(PAGE_NOTE));
     assert!(!rig.has(NOTICE));
-    for text in ["Listening mode", "Sound", "Controls & Gestures", "Battery"] {
-        assert!(!rig.has(text), "{text} is on the page");
+    assert!(rig.has("Connection"));
+    assert!(rig.has("Listening mode"));
+    for text in ["Sound", "Controls & Gestures"] {
+        assert_eq!(rig.count(text), 0, "{text}: a row of the WH-1000XM4's page");
     }
     rig.click("Touch Controls");
     let id = rig.device().id;

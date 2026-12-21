@@ -31,6 +31,8 @@ pub const NOT_ON_MODEL: &str = "Device Center does not read the list on this mod
 pub const UNNAMED: &str = "Unnamed device";
 /// `devices`: the group's footnote under a list.
 pub const NOTE: &str = "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.";
+/// [`NOTE`] of earbuds.
+pub const NOTE_EARBUDS: &str = "The list comes from the earbuds. Device Center only reads it. Connect or disconnect the others from those devices.";
 /// A host playing audio to the device.
 pub const PLAYING: &str = "Playing";
 /// A host connected to the device.

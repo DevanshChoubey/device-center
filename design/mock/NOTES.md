@@ -655,3 +655,24 @@ Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put togethe
 are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
+
+## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
+
+`brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer-failed`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit
+page. Where a setting is the WH-1000XM4's, the words are its approved pages'. The order is Listening mode, Equalizer, Enhancements,
+Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its table entry names.
+
+**New against the WH-1000XM4 pages.**
+- "Sensitivity" (Auto, High, Low) and "Duration" (Short, Standard, Long, Off), "How long it waits after you stop talking". One change
+  sets both: while one has an unknown value the other is off, with the approved Touch Controls line reworded ("Device Center sets both
+  in one change, so duration cannot change until sensitivity has a value Device Center knows.").
+- The equalizer bands are the kit's horizontal sliders, titled "400 Hz" to "16 kHz" and "Clear Bass". "DSEE", as the models differ in
+  which DSEE they have.
+- "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
+  earbuds out. No timer.". A model with a timer has the times as chips: Off, 5 minutes, 30 minutes, 1 hour, 3 hours.
+- "Voice notifications", a dash with dc-api's reason: the command is turned off until it is verified.
+- Read only, with dc-api's reason: the noise control of a model with adaptive ambient sound. One row with the reason: its ten-band equalizer.
+- Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
+
+**Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
+Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.
