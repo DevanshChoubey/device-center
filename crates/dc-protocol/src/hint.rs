@@ -222,6 +222,7 @@ mod tests {
             Some(NameMatch::Huawei(m)) => Some(m.name),
             Some(
                 NameMatch::Galaxy(_)
+                | NameMatch::GalaxyBudsOn
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
                 | NameMatch::Vivo(_),
