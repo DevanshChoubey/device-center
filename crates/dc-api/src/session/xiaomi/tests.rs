@@ -547,13 +547,10 @@ async fn a_read_only_model_reads_its_settings_and_changes_none() {
     assert_eq!(s.model, Some("Redmi Buds 5"));
     assert_eq!(s.settings, crate::SettingsSupport::CliOnly);
     let x = e.readings();
-    assert!(matches!(
-        x.noise_control,
-        Reading::Value {
-            value: NoiseControl::NoiseCancelling,
-            ..
-        }
-    ));
+    assert_eq!(
+        confirmed(&x.noise_control),
+        Some(&NoiseControl::NoiseCancelling)
+    );
     assert_eq!(confirmed(&x.eq_preset), Some(&EqPreset::Standard));
     assert_eq!(confirmed(&x.gestures).map(Vec::len), Some(4));
     assert!(matches!(x.low_latency, Reading::Unsupported { .. }));
@@ -583,7 +580,7 @@ fn six_lite(more: &[(u32, &'static str)]) -> Lines {
 }
 
 fn noise(e: &Earbuds) -> Option<NoiseControl> {
-    e.readings().noise_control.value().copied()
+    e.readings().noise_control.value().map(|w| *w.shown())
 }
 
 #[tokio::test(start_paused = true)]
@@ -601,6 +598,13 @@ async fn noise_control_is_switched_and_read_back() {
         // Asked for, and not shown before the earbuds say so.
         sleep(Duration::from_millis(5)).await;
         assert_eq!(noise(&e), Some(NoiseControl::NoiseCancelling));
+        assert!(matches!(
+            e.readings().noise_control.value(),
+            Some(WriteState::Pending {
+                requested: NoiseControl::Transparency,
+                ..
+            })
+        ));
     });
     assert_eq!(outcome, CONFIRMED);
     assert_eq!(noise(&e), Some(NoiseControl::Transparency));
@@ -628,6 +632,13 @@ async fn a_noise_control_change_the_earbuds_do_not_take() {
     .await;
     assert_eq!(e.set(TRANSPARENCY).await, NOT_CONFIRMED);
     assert_eq!(noise(&e), Some(NoiseControl::NoiseCancelling));
+    assert!(matches!(
+        e.readings().noise_control.value(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseControl::Transparency,
+            ..
+        })
+    ));
     e.check();
 }
 

@@ -671,12 +671,7 @@ impl Session {
             Ok(Parsed::EqPreset(p)) => observe(&mut x.eq_preset, p, freshness),
             Ok(Parsed::LowLatency(on)) => observe(&mut x.low_latency, on, freshness),
             Ok(Parsed::Gestures(g)) => observe(&mut x.gestures, g, freshness),
-            Ok(Parsed::NoiseControl(mode)) => {
-                x.noise_control = Reading::Value {
-                    value: mode,
-                    freshness,
-                };
-            }
+            Ok(Parsed::NoiseControl(mode)) => observe(&mut x.noise_control, mode, freshness),
             Err(why) => set_error(x, config, &why),
         });
     }
