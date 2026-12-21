@@ -574,6 +574,7 @@ fn the_add_flow_and_the_device_pages_agree() {
         ("bose_qc_ultra_earbuds_init_derived.txt", Brand::Bose),
         ("airpods_pro_2_init_derived.txt", Brand::Apple),
         ("momentum_4_init_derived.txt", Brand::Sennheiser),
+        ("vivo_tws_4_init_derived.txt", Brand::Vivo),
         ("redmi_buds_6_play_init_derived.txt", Brand::Xiaomi),
     ] {
         let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
