@@ -313,6 +313,7 @@ fn no_value<T>(s: &DeviceSnapshot, r: &Reading<T>, now: &Now) -> Option<NoValue>
             }
             ReadError::ControlChannelBusy => BUSY.to_owned(),
             ReadError::HeldBySystem => HELD.to_owned(),
+            ReadError::ConnectionRefused => format!("{name} refused the connection."),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 format!("{name} sent a value Device Center could not read.")
             }

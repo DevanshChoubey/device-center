@@ -480,6 +480,7 @@ fn error(e: &ReadError) -> Value {
         ReadError::LinkDropped => "link-dropped",
         ReadError::ControlChannelBusy => "control-channel-busy",
         ReadError::HeldBySystem => "held-by-system",
+        ReadError::ConnectionRefused => "connection-refused",
         ReadError::NotReported => "not-reported",
         ReadError::InvalidValue { .. } => "invalid-value",
     };

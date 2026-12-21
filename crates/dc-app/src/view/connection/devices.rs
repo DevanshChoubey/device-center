@@ -209,6 +209,9 @@ fn hosts(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             }
             ReadError::ControlChannelBusy => DevicesGroup::Dash(BUSY.to_owned()),
             ReadError::HeldBySystem => DevicesGroup::Dash(HELD.to_owned()),
+            ReadError::ConnectionRefused => {
+                DevicesGroup::Dash(format!("{name} refused the connection."))
+            }
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 DevicesGroup::Dash(format!("{name} sent a list Device Center could not read."))
             }

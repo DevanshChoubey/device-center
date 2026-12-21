@@ -716,6 +716,7 @@ fn firmware_text(s: &DeviceSnapshot) -> String {
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NoReply
             | ReadError::InvalidValue { .. }),
         ) => format!("Firmware: {}", lower_first(&e.to_string())),

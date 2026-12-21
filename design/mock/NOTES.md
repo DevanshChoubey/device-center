@@ -945,6 +945,12 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   itself holds it. Same banner, same places.
 - **No answer (in the app, existing copy).** A device whose channel times out through the first five attempts shows as connected
   with the existing "did not answer" copy instead of "Connecting…". The attempts go on every 30 seconds.
-- **Refused (proposed, NOT in the app).** A device that turns the connection down stays on "Connecting…", as "did not answer" would
-  be untrue. Proposed banner after the same five attempts: "{name} refused the connection. Device Center tries again every 30
-  seconds."
+- **Refused (in the app and `dcx`, approved 2026-12-21 by the coordinator, under the owner's delegation).** After the same five
+  attempts, if the device itself refused the last one, the banner is "**{name} refused the connection.** Device Center tries again
+  every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect
+  {name} from it." Rows without a value say "{name} refused the connection." `dcx` says the same without the promise to try again,
+  as the command ends. Scene: Headphones link, "Refused by the device".
+  - Counts as a refusal: `ECONNREFUSED` on Linux (BlueZ's "br-connection-refused") and `WSAECONNREFUSED` (0x8007274D) on Windows.
+    macOS documents no code for it, so nothing counts there. Everything else keeps its text.
+  - The hint: Posandu/earbuds-control (`2cf358e`, README, "Connection refused" means another device holds the control connection,
+    most often a phone running the maker's app; Soundcore earbuds). It says "may", as other causes exist.

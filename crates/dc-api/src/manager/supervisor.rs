@@ -17,6 +17,7 @@
 //! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged. A device that
 //!   was never reached (`Connecting`) and still times out at the end of the first round of
 //!   attempts is `Connected` with every reading `Error(NoReply)`, while the retries go on.
+//! - `ConnectionRefused`: as `Timeout`, with every reading `Error(ConnectionRefused)`.
 //! - `ServiceNotFound` on a GATT link: the device offers no control channel. `link = Connected`,
 //!   the readings say why ([`SessionKind::no_channel`]), and nothing is opened again until the OS
 //!   reports the device disconnected (the supervisor then ends; the manager starts a new one when
@@ -449,7 +450,7 @@ pub(super) async fn run(
         discovered: false,
         parked: false,
         busy_since: None,
-        silent_since: None,
+        unreached_since: None,
         last_seen: target.last_seen,
         target,
     };
@@ -484,8 +485,8 @@ struct Supervisor {
     parked: bool,
     /// When the control channel was first found busy, while it stays busy.
     busy_since: Option<Timestamp>,
-    /// When the device was first shown as not answering, while it stays so.
-    silent_since: Option<Timestamp>,
+    /// When the device was first shown as not answering or refusing, while it stays so.
+    unreached_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
     last_seen: Option<Timestamp>,
 }
@@ -597,9 +598,14 @@ impl Supervisor {
                 self.busy(Control::HeldBySystem, &ReadError::HeldBySystem);
                 Ok(())
             }
+            TransportError::ConnectionRefused => {
+                debug!("the device refused the open; retrying on the backoff");
+                self.unreached(Control::RefusedByDevice, &ReadError::ConnectionRefused);
+                Ok(())
+            }
             TransportError::Timeout => {
                 debug!("open timed out; retrying on the backoff");
-                self.no_answer();
+                self.unreached(Control::NoAnswer, &ReadError::NoReply);
                 Ok(())
             }
             TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
@@ -746,7 +752,7 @@ impl Supervisor {
 
     /// The channel is busy: the device is connected but cannot be read.
     fn busy(&mut self, control: Control, error: &ReadError) {
-        self.silent_since = None;
+        self.unreached_since = None;
         let now = self.now();
         let since = *self.busy_since.get_or_insert(now);
         debug!("control channel busy; retrying on the backoff");
@@ -760,34 +766,38 @@ impl Supervisor {
         });
     }
 
-    /// The device did not answer the open. From the end of the first round of attempts on, that is
-    /// the reason nothing is read, unless the link already says it was lost.
-    fn no_answer(&mut self) {
-        if self.silent_since.is_some()
-            || self.attempt.saturating_add(1) < self.shared.config().round()
+    /// The device did not answer the open, or refused it. From the end of the first round of
+    /// attempts on, `error` is the reason nothing is read, unless the link already says it was lost.
+    fn unreached(&mut self, control: Control, error: &ReadError) {
+        if self.unreached_since.is_none()
+            && self.attempt.saturating_add(1) < self.shared.config().round()
         {
             return;
         }
-        let now = self.now();
+        let since = self.unreached_since.unwrap_or_else(|| self.now());
         let kind = self.target.kind;
-        let shown = self.state.send_if_modified(|s| {
-            let connecting = s.link == LinkState::Connecting || self.busy_since.is_some();
-            if connecting {
-                s.link = LinkState::Connected { since: now };
-                kind.unreadable(s, &ReadError::NoReply);
+        let mut shown = false;
+        self.state.send_if_modified(|s| {
+            shown = s.link == LinkState::Connecting
+                || self.busy_since.is_some()
+                || self.unreached_since.is_some();
+            let before = s.clone();
+            if shown {
+                s.link = LinkState::Connected { since };
+                kind.unreadable(s, error);
             }
-            connecting
+            *s != before
         });
         if shown {
             self.busy_since = None;
-            self.silent_since = Some(now);
-            self.set_control(Control::NoAnswer);
+            self.unreached_since = Some(since);
+            self.set_control(control);
         }
     }
 
-    /// The device is not silent any more: back to `Connecting`, with nothing read.
+    /// The device neither stays silent nor refuses any more: back to `Connecting`, with nothing read.
     fn answered(&mut self) {
-        if self.silent_since.take().is_none() {
+        if self.unreached_since.take().is_none() {
             return;
         }
         self.set_control(Control::Idle);
@@ -824,7 +834,7 @@ impl Supervisor {
         });
         let now = self.now();
         let kind = self.target.kind;
-        let busy = self.busy_since.is_some() || self.silent_since.is_some() || self.parked;
+        let busy = self.busy_since.is_some() || self.unreached_since.is_some() || self.parked;
         let last_seen = self.last_seen;
         let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {

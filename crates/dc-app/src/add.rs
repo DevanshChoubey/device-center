@@ -538,6 +538,7 @@ fn refusal(e: &ApiError) -> (&'static str, &'static str) {
         | ApiError::InvalidValue { .. }
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
+        | ApiError::ConnectionRefused
         | ApiError::Transport(_)
         | ApiError::StateUnknown { .. }
         | ApiError::TooManyRequests
