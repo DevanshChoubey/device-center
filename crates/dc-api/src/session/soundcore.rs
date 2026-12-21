@@ -71,7 +71,7 @@ pub(crate) use self::values::apply_state as state_applied;
 use self::values::{
     NoReply, NotBusy, apply_another_model, apply_hosts, apply_hosts_discarded,
     apply_hosts_no_reply, apply_layout_not_ported, apply_ldac, apply_ldac_no_reply,
-    apply_sound_modes, apply_state, apply_undecodable, modes_off, visit,
+    apply_sound_modes, apply_undecodable, modes_off, visit,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -608,9 +608,7 @@ impl Session {
         self.pay_off();
         self.initialised = true;
         self.layout_not_ported = false;
-        let model = self.model;
-        self.state
-            .send_modify(|s| apply_state(s, model, &state, freshness));
+        self.show_state(&state, freshness);
         // an equalizer that does not decode is not a base for a write
         self.cycle = state.cycle;
         self.sound_modes = state.sound_modes;
