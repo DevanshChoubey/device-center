@@ -576,6 +576,53 @@ async fn a_second_change_waits_for_the_first() {
     d.check();
 }
 
+// rule A5: a later read of the old value does not hide that the change failed
+#[tokio::test(start_paused = true)]
+async fn a_failed_change_stays_failed_until_the_device_reports_something_new() {
+    let d = live(&[
+        (3000, TO_AMBIENT),
+        (4500, ASK_NOISE),
+        (9000, NC),
+        (10_000, TALK),
+    ])
+    .await;
+    assert_eq!(d.set(SET_AMBIENT).await, NOT_CONFIRMED);
+    d.at(9500).await;
+    assert_eq!(
+        d.noise(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseMode::AmbientAware,
+            last_confirmed: NoiseMode::NoiseCancelling,
+        })
+    );
+    d.at(10_500).await;
+    assert_eq!(d.noise(), Some(WriteState::Confirmed(NoiseMode::TalkThru)));
+    d.check();
+}
+
+// A change that waits behind a read is not sent when the device reports its value meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_change_met_before_its_turn_is_not_sent() {
+    let lines = [
+        (3000, "out aa 25 01 00"),
+        (3200, AMBIENT),
+        (3300, "in aa 25 0d 01 00 00 5a 5a 00 00 00 00 00 00 00 00"),
+        (3750, ASK_NOISE),
+    ];
+    let d = live(&lines).await;
+    d.commands.send(SessionCommand::Refresh).await.unwrap();
+    d.at(3100).await;
+    assert_eq!(d.set(SET_AMBIENT).await, CONFIRMED);
+    assert_eq!(d.opened.elapsed().as_millis(), 3200);
+    d.at(3600).await;
+    assert_eq!(
+        d.noise(),
+        Some(WriteState::Confirmed(NoiseMode::AmbientAware))
+    );
+    d.at(4000).await;
+    d.check();
+}
+
 #[tokio::test(start_paused = true)]
 async fn headphones_whose_two_sides_differ_have_no_level() {
     let d = connect(
