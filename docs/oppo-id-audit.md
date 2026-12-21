@@ -603,11 +603,14 @@ What `dcx` does with them:
 - **Noise reports are compared by value.** The source reads the mode as a little-endian number of one to four bytes
   (PN-OPPO-31). The width these models send is in no source, so `[08]` and `[08 00]` are both
   Off. BudsLink's rows keep comparing bytes.
-- **Off and Transparency are also read by their own bit.** The source also reads a parent's slot as a report
-  (PN-OPPO-32: `0x01` Off, `0x04` Transparency, `0x02` noise cancelling with no level). Until 2026-12-21 all three were
-  invalid values here. Owners' readings show that the Nord Buds 3 Pro and the Buds Pro do report `01` and `04` (section
-  "Owners' recordings"), so the rows compared by value now read both forms. `02` stays an invalid value: these models have
-  no mode without a level. No recording of a Nord Buds 4 is public, so which form it sends is not known.
+- **Off and Transparency by their own bit: only where a recording shows it.** The source also reads a parent's slot as a
+  report (PN-OPPO-32: `0x01` Off, `0x04` Transparency, `0x02` noise cancelling with no level). One row with report bits of
+  their own reads that form too (`models::OWN_BIT_REPORTS`; section "Owners' recordings"): the Nord Buds 3 Pro, Off `01` and
+  Transparency `04` (S1M0N38/opnb3p `c034d1b`, `docs/wire.md` L54, L72). The Buds Pro also report Off as `01`
+  (GazzasaurusRex/oneplus-buds-omarchy `b85229d`, `tests/fixtures/opo_sessions.json`), which is the report bit of their own
+  table (PN-OPPO-159). On every other row, the Nord Buds 4 and 4 Pro among them, such a report is an invalid value and a
+  change read back that way ends "not confirmed" (rule H5). `02` is an invalid value there too: these models have no mode
+  without a level. No recording of a Nord Buds 4 is public, so which form it sends is not known; one would settle it.
 - **One source per value.** Every per-model value (which bit, which preset id) comes from HeyMelody's data, read
   through the private protocol notes and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
   model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
@@ -642,7 +645,7 @@ Read on 2026-12-21: public repositories whose authors own the earbuds. Facts and
 | :--- | :--- | :--- |
 | `8105` is `00 <count>`, then `<component>,<kind>,<version>` records; the phone shows kind 2 of left, right and case joined with dots | Buds 4 `138.138.105`: shashank99928/BudsDesk `995d0bc`, `captures/oneplus-buds-4-2026-10-17/frames.hex`. Buds 3 `127.127.101`: Omraj09/MacMelody `d6d076a`. Nord Buds 3 Pro `155.155.101`: chirag3082/nordbuds `4eba62d`. Buds Pro `541.541.510`, compared with the phone: GazzasaurusRex/oneplus-buds-omarchy `b85229d` | Shows the same text. It showed the first field, `1`, before. A dotted version (realme) still wins |
 | Nord Buds 3 Pro report Off as `01` and Transparency as `04`; with no earbud in an ear they read `01` | S1M0N38/opnb3p `c034d1b`, `docs/wire.md` L54, L72 (firmware 155.155); toreluntang/oneplus-nord-buds-3-pro-protocol `3284e79`, `PROTOCOL.md` L71 to L73 | Reads both forms |
-| Buds Pro report Off as `01` | GazzasaurusRex, `tests/fixtures/opo_sessions.json` | Reads both forms |
+| Buds Pro report Off as `01` | GazzasaurusRex, `tests/fixtures/opo_sessions.json` | Reads it: the bit of their own table |
 | Buds 4 and Buds Pro 2 report Off as `08 00` and Transparency as `00 01` | GazzasaurusRex, the same file | As before |
 | The Buds Pro's `8100` reply counts one payload byte too few; the frame's own length is right | GazzasaurusRex, `docs/protocols/OPOv1.md` L44 | Takes the frame's length, for `8100` alone |
 | With Auto on, `010C 01 01` on the Nord Buds 3 Pro answers the level Auto chose; only the push `0204 03` says `80` | S1M0N38, `docs/wire.md` L67 | A read level shows as noise cancelling with no level until a push names the mode; a change to a level is confirmed by the push. The Nord Buds 3 Pro only |

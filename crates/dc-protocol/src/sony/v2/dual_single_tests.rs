@@ -23,19 +23,15 @@ fn read(bytes: &[u8]) -> Result<Message, MessageError> {
     decode(MessageType::Command1, bytes, &listed())
 }
 
-fn is(
-    mode: ListeningMode,
-    focus_on_voice: bool,
-    ambient_level: u8,
-) -> Result<Message, MessageError> {
-    Ok(Message::NcAsm {
+fn is(mode: ListeningMode, focus_on_voice: bool, ambient_level: u8) -> Message {
+    Message::NcAsm {
         setting: NcAsmSetting {
             mode,
             focus_on_voice,
             ambient_level,
         },
         pushed: false,
-    })
+    }
 }
 
 #[test]
@@ -56,17 +52,17 @@ fn the_modes_both_sources_name_are_read() {
     let nc = ListeningMode::NoiseCancelling;
     assert_eq!(
         read(&[0x67, 0x16, 0x01, 0x01, 0x00, 0x02, 0x00, 0x0A]),
-        is(nc, false, 10)
+        Ok(is(nc, false, 10))
     );
     assert_eq!(
         read(&[0x67, 0x16, 0x01, 0x00, 0x00, 0x02, 0x00, 0x0A]),
-        is(ListeningMode::Off, false, 10)
+        Ok(is(ListeningMode::Off, false, 10))
     );
     // Ambient sound does not depend on the byte that is not decoded.
     for byte in [0x00, 0x01, 0x02] {
         assert_eq!(
             read(&[0x67, 0x16, 0x01, 0x01, 0x01, byte, 0x01, 0x0C]),
-            is(ListeningMode::Ambient, true, 12),
+            Ok(is(ListeningMode::Ambient, true, 12)),
             "{byte:#04x}"
         );
     }

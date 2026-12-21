@@ -15,6 +15,7 @@ use super::{
     unrecognised, value_label,
 };
 use crate::view::device::{can_write, display_name};
+use crate::view::kit::sentence;
 use crate::view::labels::{EarlierWhy, earlier};
 use crate::view::time::{Now, day_time};
 use crate::writes::Writes;
@@ -166,7 +167,7 @@ fn preset_line(
             Some(GalaxySetting::Eq(*requested)),
         ),
         WriteState::Confirmed(preset) => match (refused, none) {
-            (Some(error), _) => line(error.to_string(), true, None),
+            (Some(error), _) => line(sentence(&error.to_string()), true, None),
             (None, Some(text)) => line(text, false, None),
             (None, None) => line(
                 format!("{} \u{b7} confirmed by the device", label(*preset)),
