@@ -161,7 +161,7 @@ async fn init_reads() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 3
+                level: Some(3)
             },
             snapshot_at(480)
         )

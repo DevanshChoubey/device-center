@@ -10,12 +10,12 @@
 //! a footnote that says so.
 
 use dc_api::nothing::{
-    EnhancedBass, NOTHING_MAX_GAIN, NothingAction, NothingControl, NothingCurve, NothingEq,
-    NothingFeature, NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings,
-    NothingSetting,
+    BASS_LEVEL_UNKNOWN, EnhancedBass, NOTHING_MAX_GAIN, NothingAction, NothingControl,
+    NothingCurve, NothingEq, NothingFeature, NothingGesture, NothingHosts, NothingNoise,
+    NothingPress, NothingReadings, NothingSetting,
 };
 use dc_api::{DeviceSnapshot, Setting};
-use dc_core::{DeviceClass, ReadError, Reading, WriteState};
+use dc_core::{DeviceClass, Reading, WriteState};
 
 use crate::view::connection::devices::{CONNECTED, HOST_NOT_CONNECTED, UNNAMED};
 use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, sentence, signed, unrecognised};
@@ -369,23 +369,13 @@ fn bass(k: &mut Kit<'_>, n: &NothingReadings) {
         return;
     }
     let field = Field::from(&n.enhanced_bass);
-    let unknown = matches!(
-        n.enhanced_bass,
-        Reading::Error(ReadError::InvalidValue { .. })
-    );
-    if let (Some(reason), true) = (read_only(n, feature), unknown) {
-        // The sources disagree on the levels here: the device's value has no name, and that is not
-        // a fault of the device.
-        k.value(BASS, field, |_| String::new()).sub(reason);
-        return;
-    }
     let max = n.choices.bass_max.unwrap_or(1).max(1);
     let shown = field.shown().copied();
-    let keep = shown.map_or(1, |b| b.level).clamp(1, max);
+    let keep = shown.and_then(|b| b.level).unwrap_or(1).clamp(1, max);
     k.switch(BASS, field.clone().map(|b| b.enabled), |enabled| {
         set(NothingSetting::EnhancedBass(EnhancedBass {
             enabled,
-            level: keep,
+            level: Some(keep),
         }))
     })
     .read_only(read_only(n, feature));
@@ -393,17 +383,30 @@ fn bass(k: &mut Kit<'_>, n: &NothingReadings) {
     let Some(shown) = shown else {
         return;
     };
+    let Some(level) = shown.level else {
+        let unknown = Reading::<WriteState<u8>>::Unsupported {
+            reason: BASS_LEVEL_UNKNOWN.to_owned(),
+        };
+        k.value(BASS_LEVEL, &unknown, |_| String::new());
+        return;
+    };
     k.slider(
         BASS_LEVEL,
         // Turning it on is the switch's change, whatever level goes with it.
-        field.map(|b| if shown.enabled { b.level } else { shown.level }),
+        field.map(|b| {
+            if shown.enabled {
+                b.level.unwrap_or(level)
+            } else {
+                level
+            }
+        }),
         Range::new(1, i32::from(max)),
         i32::to_string,
         |level| {
             set(NothingSetting::EnhancedBass(EnhancedBass {
                 enabled: true,
                 // The slider's range is 1 to `max`, a `u8`.
-                level: u8::try_from(level).unwrap_or(max),
+                level: Some(u8::try_from(level).unwrap_or(max)),
             }))
         },
     )
