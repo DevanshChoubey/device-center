@@ -25,7 +25,7 @@ use tracing::debug;
 use crate::bose_offer::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
-use crate::scan::{Support, Target, galaxy_support, sony_support};
+use crate::scan::{Support, Target, galaxy_support, jabra_support, sony_support};
 use crate::{ApiError, DeviceSnapshot};
 use dc_protocol::galaxy::buds_on;
 use dc_protocol::model::Family;
@@ -934,6 +934,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::VivoListed(_)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)
+        | Kind::Jabra(_)
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -1021,6 +1022,8 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             crate::huawei::brand(model),
             crate::huawei::support(model),
         )),
+        // As for Bose: a model that is only read, or not at all, pairs as a plain audio device.
+        Kind::Jabra(model) => Some(known(model.name, Brand::Jabra, jabra_support(model))),
         Kind::Galaxy(model, _) => Some(known(model.name, Brand::Samsung, galaxy_support())),
         // No session: it pairs as a plain audio device.
         Kind::GalaxyBudsOn => Some(known(buds_on::NAME, Brand::Samsung, Support::NotPorted)),

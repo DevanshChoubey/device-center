@@ -20,6 +20,7 @@ use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
 use crate::huawei::HuaweiReadings;
+use crate::jabra::JabraReadings;
 use crate::jbl::JblReadings;
 use crate::nothing::NothingReadings;
 use crate::oppo::OppoReadings;
@@ -77,6 +78,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         vivo,
         jbl,
         huawei,
+        jabra,
         settings: _,
     } = s;
     parts(battery, reason);
@@ -139,6 +141,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = huawei {
         huawei_readings(r, reason);
+    }
+    if let Some(r) = jabra {
+        jabra_readings(r, reason);
     }
 }
 
@@ -533,4 +538,15 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
     one(wear_detection, reason);
     one(low_latency, reason);
     one(eq_preset, reason);
+}
+
+fn jabra_readings(r: &mut JabraReadings, reason: &str) {
+    let JabraReadings {
+        noise_mode,
+        hear_through_level,
+        equalizer,
+    } = r;
+    one(noise_mode, reason);
+    one(hear_through_level, reason);
+    one(equalizer, reason);
 }

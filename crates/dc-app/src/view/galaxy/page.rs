@@ -369,6 +369,7 @@ fn refusal_for<'a>(
         | Setting::Vivo(_)
         | Setting::Jbl(_)
         | Setting::Huawei(_)
+        | Setting::Jabra(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)

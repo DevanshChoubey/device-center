@@ -239,7 +239,8 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
-            | Setting::Huawei(_) => {
+            | Setting::Huawei(_)
+            | Setting::Jabra(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: MODEL_LABEL,

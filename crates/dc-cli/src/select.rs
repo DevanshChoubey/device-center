@@ -120,6 +120,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                 && vivo_settled(s)
                 && jbl_settled(s)
                 && huawei_settled(s)
+                && jabra_settled(s)
         }
     }
 }
@@ -332,6 +333,15 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&h.paired_devices))
 }
 
+/// Whether a connected Jabra device has reported every setting its model has on this link (a
+/// value, or no reply within the session's 5 s).
+fn jabra_settled(s: &DeviceSnapshot) -> bool {
+    let Some(j) = &s.jabra else {
+        return true;
+    };
+    !(waiting(&j.noise_mode) || waiting(&j.hear_through_level) || waiting(&j.equalizer))
+}
+
 /// Whether a connected AirPods or Beats device has reported every setting its model has on this
 /// link (a value, or no reply within the session's 5 s). Ear detection is not waited for: it is
 /// reported when an earbud moves, and that may be never.
@@ -436,6 +446,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || jbl_pending(s)
         || vivo_pending(s)
         || huawei_pending(s)
+        || jabra_pending(s)
         || xiaomi_pending(s)
         || pixel_pending(s)
         || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control))
@@ -487,6 +498,13 @@ fn huawei_pending(s: &DeviceSnapshot) -> bool {
             || pending(&h.wear_detection)
             || pending(&h.low_latency)
             || pending(&h.eq_preset)
+    })
+}
+
+/// Whether a write to a Jabra setting waits for the device.
+fn jabra_pending(s: &DeviceSnapshot) -> bool {
+    s.jabra.as_ref().is_some_and(|j| {
+        pending(&j.noise_mode) || pending(&j.hear_through_level) || pending(&j.equalizer)
     })
 }
 

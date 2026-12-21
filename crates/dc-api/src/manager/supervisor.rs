@@ -45,6 +45,7 @@ use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
 use dc_protocol::edifier::catalog::EdifierModel;
 use dc_protocol::galaxy::models::GalaxyModel;
+use dc_protocol::jabra::models::JabraModel;
 use dc_protocol::jbl::models::{
     JblModel, NOTIFY as JBL_NOTIFY, PEER_NAME_SUFFIX, WRITE as JBL_WRITE,
 };
@@ -73,6 +74,7 @@ use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsuppor
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
 use crate::huawei::{HuaweiModel, huawei_unreadable};
+use crate::jabra::jabra_unreadable;
 use crate::jbl::{
     NO_LINK, NOT_OPENED, jbl_unreadable, jbl_unsupported, link_tried_again, read_over_fast_pair,
 };
@@ -88,6 +90,7 @@ use crate::session::edifier::run_edifier_model;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
 use crate::session::huawei::run_huawei;
+use crate::session::jabra::run_jabra;
 use crate::session::jbl::run_jbl;
 use crate::session::nothing::run_nothing;
 use crate::session::oppo::run_oppo;
@@ -210,6 +213,11 @@ pub(crate) enum SessionKind {
         /// The model's table entry, from the name.
         model: &'static HuaweiModel,
     },
+    /// A Jabra device, reached over RFCOMM on the SPP service.
+    Jabra {
+        /// The model, from the Bluetooth name. The session checks its product id.
+        model: &'static JabraModel,
+    },
 }
 
 /// Why an Edifier device shows nothing while its control channel cannot be found.
@@ -236,9 +244,10 @@ impl SessionKind {
             Self::Bose { model } => LinkProfile::Rfcomm {
                 service: model.service(),
             },
-            Self::Cambridge | Self::MaybeSoundcore { .. } | Self::Huawei { .. } => {
-                LinkProfile::Rfcomm { service: SPP_UUID }
-            }
+            Self::Cambridge
+            | Self::MaybeSoundcore { .. }
+            | Self::Huawei { .. }
+            | Self::Jabra { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier { model } => edifier_profile(model),
@@ -299,6 +308,7 @@ impl SessionKind {
                 run_jbl(link, model, *address, clock, state, commands).await
             }
             Self::Huawei { model } => run_huawei(link, clock, model, state, commands).await,
+            Self::Jabra { model } => run_jabra(link, clock, model, state, commands).await,
         }
     }
 
@@ -325,7 +335,8 @@ impl SessionKind {
             | Self::Edifier { .. }
             | Self::Vivo { .. }
             | Self::Huawei { .. }
-            | Self::Jbl { .. } => {
+            | Self::Jbl { .. }
+            | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
             }
@@ -354,7 +365,8 @@ impl SessionKind {
             | Self::Edifier { .. }
             | Self::Vivo { .. }
             | Self::Huawei { .. }
-            | Self::Jbl { .. } => {
+            | Self::Jbl { .. }
+            | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
             }
@@ -388,6 +400,7 @@ impl SessionKind {
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
             Self::Huawei { model } => huawei_unreadable(s, model, error),
+            Self::Jabra { model } => jabra_unreadable(s, model, error),
         }
     }
 
@@ -423,7 +436,8 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Vivo { .. }
-            | Self::Huawei { .. } => self.unreadable(s, &ReadError::NoReply),
+            | Self::Huawei { .. }
+            | Self::Jabra { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }

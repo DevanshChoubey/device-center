@@ -493,7 +493,8 @@ impl Session {
             | Setting::Edifier(_)
             | Setting::Vivo(_)
             | Setting::Huawei(_)
-            | Setting::Jbl(_) => {
+            | Setting::Jbl(_)
+            | Setting::Jabra(_) => {
                 return Err(ApiError::FeatureNotOnModel {
                     feature: FEATURE_OTHER,
                     model: self.model.name,

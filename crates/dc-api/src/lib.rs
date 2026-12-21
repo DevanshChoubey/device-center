@@ -71,6 +71,7 @@ mod gfps_snapshot;
 mod headphones;
 mod hosts;
 pub mod huawei;
+pub mod jabra;
 pub mod jbl;
 pub mod json;
 mod manager;

@@ -51,6 +51,7 @@ const FEATURE_EDIFIER: &str = "Edifier settings";
 const FEATURE_VIVO: &str = "vivo and iQOO settings";
 const FEATURE_JBL: &str = "JBL settings";
 const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
+const FEATURE_JABRA: &str = "Jabra settings";
 
 /// The feature named when a model has no ten-band equalizer.
 const FEATURE_TEN_BANDS: &str = "Ten-band equalizer";
@@ -95,6 +96,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Vivo(_) => FEATURE_VIVO,
         Setting::Jbl(_) => FEATURE_JBL,
         Setting::Huawei(_) => FEATURE_HUAWEI,
+        Setting::Jabra(_) => FEATURE_JABRA,
     }
 }
 
@@ -299,7 +301,8 @@ impl Session {
             | Setting::Edifier(_)
             | Setting::Vivo(_)
             | Setting::Huawei(_)
-            | Setting::Jbl(_) => Err(self.not_on_model(state_name(setting))),
+            | Setting::Jbl(_)
+            | Setting::Jabra(_) => Err(self.not_on_model(state_name(setting))),
         }
     }
 

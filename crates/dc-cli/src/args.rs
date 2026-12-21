@@ -9,6 +9,7 @@ use crate::args_edifier::EdifierChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
 use crate::args_huawei::HuaweiChange;
+use crate::args_jabra::JabraChange;
 use crate::args_jbl::JblChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
@@ -339,6 +340,13 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: HuaweiChange,
+    },
+    /// Settings of Jabra earbuds.
+    #[command(about = "Settings of Jabra earbuds (Elite 8 Active and Elite 10)")]
+    Jabra {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: JabraChange,
     },
 }
 

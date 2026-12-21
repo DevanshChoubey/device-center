@@ -256,6 +256,10 @@ pub struct DeviceSnapshot {
     /// device the batteries and firmware are in the generic fields above, and every Sony-only field
     /// is `Unsupported`.
     pub huawei: Option<crate::huawei::HuaweiReadings>,
+    /// The readings only Jabra devices have; `None` on every other device. On such a device the
+    /// batteries, parts and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub jabra: Option<crate::jabra::JabraReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -352,6 +356,9 @@ impl DeviceSnapshot {
         if let Some(h) = self.huawei.as_mut() {
             h.make_stale(since, end_writes);
         }
+        if let Some(j) = self.jabra.as_mut() {
+            j.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -418,6 +425,7 @@ impl DeviceSnapshot {
             vivo: None,
             jbl: None,
             huawei: None,
+            jabra: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -519,6 +527,8 @@ pub enum Setting {
     Jbl(crate::jbl::JblSetting),
     /// A Huawei or Honor setting; only a Huawei session accepts it.
     Huawei(crate::huawei::HuaweiSetting),
+    /// A Jabra setting; only a Jabra session accepts it.
+    Jabra(crate::jabra::JabraSetting),
 }
 
 /// How a write ended.

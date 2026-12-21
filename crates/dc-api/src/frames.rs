@@ -37,6 +37,8 @@ use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
 use dc_protocol::huawei::models::{HuaweiModel, match_huawei};
 use dc_protocol::huawei::scrub::HuaweiScrubber;
+use dc_protocol::jabra::models::{JabraModel, match_readable};
+use dc_protocol::jabra::scrub::JabraScrubber;
 use dc_protocol::jbl::scrub::JblScrubber;
 use dc_protocol::model::{
     BOSE_UUID, DeviceFacts, GALAXY_MEP_UUID, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID,
@@ -285,6 +287,8 @@ pub(crate) struct Tap {
     bose: Arc<Mutex<HashSet<BtAddr>>>,
     /// The same for every paired Melomania A100, which also connects on the SPP UUID.
     cambridge: Arc<Mutex<HashSet<BtAddr>>>,
+    /// The same for every paired Jabra device a session may talk to, also on the SPP UUID.
+    jabra: Arc<Mutex<HashSet<BtAddr>>>,
     /// The same for every paired device that is tried as a Soundcore model by its name, on the SPP UUID.
     soundcore: Arc<Mutex<HashMap<BtAddr, &'static SoundcoreModel>>>,
     /// The same for every paired Huawei and Honor device, which also connect on the SPP UUID.
@@ -302,6 +306,7 @@ impl Tap {
             galaxy: Arc::new(Mutex::new(HashMap::new())),
             bose: Arc::new(Mutex::new(HashSet::new())),
             cambridge: Arc::new(Mutex::new(HashSet::new())),
+            jabra: Arc::new(Mutex::new(HashSet::new())),
             soundcore: Arc::new(Mutex::new(HashMap::new())),
             huawei: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -342,6 +347,16 @@ impl Tap {
 /// What a paired device says about being a Melomania A100; the manager and the tap both ask here.
 pub(crate) fn cambridge_of(device: &PairedDevice) -> Option<CambridgeMatch> {
     match_cambridge(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
+/// The Jabra model a session may talk to, if a paired device is one; the manager and the tap both
+/// ask here.
+pub(crate) fn jabra_of(device: &PairedDevice) -> Option<&'static JabraModel> {
+    match_readable(&DeviceFacts {
         name: device.name.as_deref(),
         modalias: device.modalias.as_deref(),
         uuids: &device.uuids,
@@ -423,6 +438,11 @@ impl Tap {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(&addr);
+        let is_jabra = self
+            .jabra
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&addr);
         let soundcore = self
             .soundcore
             .lock()
@@ -474,6 +494,7 @@ impl Tap {
             None if is_cambridge && service == SPP_UUID => {
                 TapScrubber::Cambridge(CambridgeScrubber::new())
             }
+            None if is_jabra && service == SPP_UUID => TapScrubber::Jabra(JabraScrubber::new()),
             None if service == SPP_UUID && soundcore.is_some() => {
                 TapScrubber::Soundcore(match soundcore {
                     Some(model) => SoundcoreScrubber::for_model(rules, model),
@@ -498,6 +519,7 @@ impl Transport for Tap {
         let galaxy = Arc::clone(&self.galaxy);
         let bose = Arc::clone(&self.bose);
         let cambridge = Arc::clone(&self.cambridge);
+        let jabra = Arc::clone(&self.jabra);
         let soundcore = Arc::clone(&self.soundcore);
         let huawei = Arc::clone(&self.huawei);
         Box::pin(async move {
@@ -542,6 +564,12 @@ impl Transport for Tap {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .extend(a100s.map(|d| d.addr));
+            jabra.lock().unwrap_or_else(PoisonError::into_inner).extend(
+                devices
+                    .iter()
+                    .filter(|d| jabra_of(d).is_some())
+                    .map(|d| d.addr),
+            );
             let soundcores = devices
                 .iter()
                 .filter_map(|d| maybe_soundcore_of(d).map(|model| (d.addr, model)));
@@ -644,6 +672,8 @@ enum TapScrubber {
     Jbl(JblScrubber),
     /// Huawei and Honor frames.
     Huawei(HuaweiScrubber),
+    /// Jabra frames.
+    Jabra(JabraScrubber),
 }
 
 impl TapScrubber {
@@ -665,6 +695,7 @@ impl TapScrubber {
             TapScrubber::Vivo(s) => s.push(bytes),
             TapScrubber::Jbl(s) => s.push(bytes),
             TapScrubber::Huawei(s) => s.push(bytes),
+            TapScrubber::Jabra(s) => s.push(bytes),
         }
     }
 
@@ -686,6 +717,7 @@ impl TapScrubber {
             TapScrubber::Vivo(s) => s.finish(),
             TapScrubber::Jbl(s) => s.finish(),
             TapScrubber::Huawei(s) => s.finish(),
+            TapScrubber::Jabra(s) => s.finish(),
         }
     }
 }

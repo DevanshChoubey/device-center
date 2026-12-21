@@ -424,6 +424,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         }
         return crate::render_huawei::lines(huawei);
     }
+    if let Some(jabra) = &s.jabra {
+        return crate::render_jabra::lines(jabra);
+    }
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);
     }
@@ -569,6 +572,7 @@ fn sony_only(s: &DeviceSnapshot) -> bool {
         && s.vivo.is_none()
         && s.huawei.is_none()
         && s.jbl.is_none()
+        && s.jabra.is_none()
 }
 
 /// `  Label                      text`
@@ -624,7 +628,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor
-            | Brand::Jbl,
+            | Brand::Jbl
+            | Brand::Jabra,
         )
         | None => model.to_owned(),
     }
@@ -676,7 +681,8 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.edifier.as_ref().map(drop))
         .or(s.vivo.as_ref().map(drop))
         .or(s.huawei.as_ref().map(drop))
-        .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop));
+        .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop))
+        .or(s.jabra.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             let what = match s.class {
