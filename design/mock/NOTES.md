@@ -583,3 +583,57 @@ State (`#scene=`): `oppo-unconf` (OPPO Enco Air3).
 - Whether the OPPO session really takes one write at a time (assumed from the Sony touch page) must be checked when the screen is
   built.
 - Not checked on real earbuds: the Nord Buds 4 rows come from private protocol notes, owner-held (`docs/devices.md`).
+
+## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130, NOT approved)
+
+Four Galaxy Buds settings the app cannot show, drawn for the owner to approve. No screen may be built from them before that
+(rule F7). They appear only through the four "Galaxy … (proposed, not approved)" groups of "Show a state" (or `#scene=`); every
+approved scene renders as before. Pictures of each scene, both themes: `design/mock/review/<scene>.<theme>.png`.
+Which models get which control stays with the command audit (`docs/galaxy-id-audit.md`, `send_gate.rs`): the models drawn are
+examples, their names, firmware and values are fictional, and approving a picture does not enable a command.
+
+**1. Adaptive (G127).** A fourth segment, after Noise Cancelling as on the OnePlus Buds 4, with the same icon; with four modes
+"Ambient Sound" is "Ambient" (P0-7). No level row is drawn, because the levels of these models are disputed.
+Scenes: `galaxy-adaptive`, `-wait`, `-on`, `-failed`, `-stale` (Buds4 Pro); `-model` (Buds2 Pro, which has no Adaptive: three
+modes and no line about it); `-unconf` (Buds3 Pro: sources disagree, so three modes and the reason) and `-unconf-on` (Buds3 Pro
+set to Adaptive elsewhere: the reading is shown, no segment is selected).
+
+**2. Low latency (G128).** A switch in a new "Games" group on the Sound page, after Balance.
+Scenes: `galaxy-latency`, `-wait`, `-on`, `-failed`, `-stale`, `-noanswer`. A model without it has no group.
+
+**3. Find my earbuds (G129).** The approved "Find My Buds…" row and dialog of Commute Buds, on the Galaxy page above Disconnect.
+The dialog's "Stops" fact becomes "Effect" (rule A4). Refused before the dialog while an earbud is worn or that is not reported,
+and again after it if one was put in meanwhile. While it may ring, a banner with Stop is on every page of the device, and the
+row has Stop too. Nothing is sent twice by itself.
+Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-failed`, `-failed`, `-worn`, `-refused`,
+`-unknown`, `-lost`, `-nc`.
+
+**4. Equalizer presets enabled (G130).** The six presets as a working strip with the listening mode's status lines, for a model
+where writes are allowed. Scenes: `galaxy-eq`, `-wait`, `-failed`, `-stale` (Buds2 Pro), and `galaxy-eq-readonly`, the approved
+read-only state, unchanged, to compare.
+
+**New copy in this proposal (nothing here is approved).** Lines not listed reuse approved wording.
+
+| Where | Copy |
+| --- | --- |
+| Mode name, status words | "Adaptive"; "Adaptive · confirmed by the device"; "Waiting for {name} to confirm Adaptive…"; "{name} did not confirm Adaptive. Still on Noise Cancelling." |
+| `galaxy-adaptive-unconf` | "Device Center cannot set Adaptive on the {model} yet, because it has not been checked on this model. Use the Galaxy Wearable app." |
+| Low latency | Group "Games"; row "Low latency", "Less audio delay, for games"; footnote "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same." |
+| Low latency, change | "Waiting for {name} to confirm low latency…"; "{name} did not confirm low latency. Still off." |
+| Find, dialog | "The buds will play a loud sound until you stop it. **Take them out of your ears first.**"; fact "Effect": "Loud sound until you press Stop" |
+| Find, starting and ringing | "Starting…"; "**The earbuds should be ringing.** {name} accepted the sound at {time}. Press Stop when you have found them."; row "Sound started at {time}"; button "Stop"; sidebar "Find sound started" |
+| Find, stopping | "**Stopping the sound…** Waiting for {name} to confirm."; row "Stopping…"; sidebar "Stopping the sound" |
+| Find, stop not confirmed | "**{name} did not confirm the stop.** They may still be ringing. Keep them out of your ears."; row "They may still be ringing"; sidebar "May still be ringing" |
+| Find, start not confirmed | "**{name} did not confirm the sound.** They may or may not be ringing. Keep them out of your ears. Device Center does not send it again by itself."; row "They may or may not be ringing"; sidebar "May be ringing" |
+| Find, worn | "The right earbud is in your ear. Take both earbuds out first."; "The left earbud is in your ear. Take both earbuds out first."; "Both earbuds are in your ears. Take them out first." |
+| Find, refused after the dialog | "No sound was played. An earbud was put in your ear before it started." |
+| Find, wear not known | "The earbuds have not said whether they are worn, so no sound can be played."; wear value "Not reported yet" |
+| Find, lost while ringing | "**The earbuds may still be ringing.** The connection was lost while the sound was playing. Device Center can stop it once they connect again." |
+| Equalizer | "{preset} · confirmed by the device"; "Waiting for {name} to confirm {preset}…"; "{name} did not confirm {preset}. Still on {preset}."; "Preset from 14:29 · controls are off while disconnected" (also "… controls come back when it reconnects", "… controls are off while it is not responding") |
+
+**Left open for the owner.**
+- "Low latency", or "Game mode" as the approved OnePlus page says? And is the footnote wanted: upstream says the setting works with
+  Samsung devices only; nobody has checked it on a computer.
+- Find while one earbud is in the case, or both: allowed as drawn; not checked what the earbuds do.
+- "Disconnect" stays available while the sound plays, though Stop cannot be sent afterwards.
+- Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here.

@@ -707,7 +707,7 @@ const D = {
   }
 };
 const ORDER = ["xm4", "buds", "gbp", "watch", "fe", "mic"];
-const MODE_LABEL = { nc: "Noise Cancelling", wind: "Wind Noise Reduction", ambient: "Ambient Sound", off: "Off" };
+const MODE_LABEL = { nc: "Noise Cancelling", adaptive: "Adaptive", wind: "Wind Noise Reduction", ambient: "Ambient Sound", off: "Off" };
 
 const S = {
   view: "home", dev: null, sub: null, scrolled: false,
@@ -1121,6 +1121,7 @@ function dialogHtml() {
   const ad = addDialog(); if (ad) return ad;
   if (!S.dialog) return "";
   const d = view(S.dialog.dev);
+  if (S.dialog.kind === "gfind") return gxFindDialog(d);
   if (S.dialog.kind === "find") return `<div class="scrim"><div class="dialog">
       <div class="dialog-icon">${I.speaker}</div><h2>Play a sound on ${d.name}?</h2>
       <p>The buds will play a loud, rising sound. <b>Take them out of your ears first.</b></p>
@@ -1224,6 +1225,7 @@ function viewGalaxy(d) {
   if (w === "caseNR") { C.pct = null; C.note = "not reported"; }
   if (w === "lowBud") L.pct = 12;
   if (un) d.model = "Samsung Galaxy Buds2";
+  gxView(d);
   d.link = g === "connecting" || g === "busy" ? "unsupported" : g;
   d.seen = g === "snapshot" ? "2 min ago" : g === "off" ? null : "now";
   if (g === "off") d.unread = true;
@@ -1244,14 +1246,17 @@ function viewGalaxy(d) {
 function galaxyAlerts() {
   if (!gbpListed()) return [];
   const d = view("gbp"), a = [];
-  if (d.gs === "busy") a.push({ icon: I.warn, color: "var(--red)", title: "Galaxy Buds Pro is in use by another app", sub: "Device Center keeps trying" });
-  if (d.link === "silent") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro stopped responding at 14:29", sub: "Not responding. Waiting for the device." });
-  else if (d.link === "stale" || d.link === "reconnecting") a.push({ icon: I.link, color: "var(--orange)", title: "Galaxy Buds Pro lost connection at 14:29", sub: d.link === "stale" ? "Values are from before then." : "Values are from before then. Reconnecting automatically." });
+  if (d.gs === "busy") a.push({ icon: I.warn, color: "var(--red)", title: gName() + " is in use by another app", sub: "Device Center keeps trying" });
+  if (d.link === "silent") a.push({ icon: I.link, color: "var(--orange)", title: gName() + " stopped responding at 14:29", sub: "Not responding. Waiting for the device." });
+  else if (d.link === "stale" || d.link === "reconnecting") a.push({ icon: I.link, color: "var(--orange)", title: gName() + " lost connection at 14:29", sub: d.link === "stale" ? "Values are from before then." : "Values are from before then. Reconnecting automatically." });
   const low = d.parts.slice(0, 2).filter(x => x.pct != null && x.pct <= 15);
-  if (!d.gs && isLiveish(d) && low.length) a.push({ icon: I.battery, color: "var(--red)", title: `Galaxy Buds Pro ${low[0].label.toLowerCase()} earbud battery is low (${low[0].pct}%)`, sub: "Reported by the earbuds" });
+  if (!d.gs && isLiveish(d) && low.length) a.push({ icon: I.battery, color: "var(--red)", title: `${gName()} ${low[0].label.toLowerCase()} earbud battery is low (${low[0].pct}%)`, sub: "Reported by the earbuds" });
   return a;
 }
 function gBanner(d) {
+  return gxBanner(d) + gLinkBanner(d);
+}
+function gLinkBanner(d) {
   if (d.gs === "busy") return `<div class="banner err">${I.warn}<span class="grow"><b>Another app is using the control channel.</b> The earbuds are connected for audio, but Device Center cannot read or change them. Device Center keeps trying and reads them as soon as the other app lets go.</span></div>`;
   if (d.gs === "unread" && FX()) return fBanner(d);
   if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer.</span>${btBtn()}</div>`;
@@ -1278,8 +1283,8 @@ function gMsg(fields) {
   const p = S.pending;
   if (!p || p.dev !== "gbp" || !fields.includes(p.field)) return "";
   if (p.field === "mode") return "";
-  if (p.state === "pending") return `<div class="status-line"><span class="spin-s"></span>Waiting for Galaxy Buds Pro to confirm ${GN[p.field]}…</div>`;
-  if (p.state === "failed" && p.field !== "mode") return `<div class="status-line err">Galaxy Buds Pro did not confirm ${GN[p.field]}. Still ${gval(p.field, D.gbp[p.field])}. <button class="btn small" data-retry="1">Try again</button></div>`;
+  if (p.state === "pending") return `<div class="status-line"><span class="spin-s"></span>Waiting for ${gName()} to confirm ${GN[p.field]}…</div>`;
+  if (p.state === "failed" && p.field !== "mode") return `<div class="status-line err">${gName()} did not confirm ${GN[p.field]}. Still ${gval(p.field, D.gbp[p.field])}. <button class="btn small" data-retry="1">Try again</button></div>`;
   if (p.state === "refused") return `<div class="status-line err">${p.msg}</div>`;
   return "";
 }
@@ -1298,7 +1303,7 @@ function gOnOff(f) { const w = gnote(f); return w ? (w === "The earbuds did not 
 function pageGalaxy(d) {
   const can = isLiveish(d), g = D.gbp;
   const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
-  const forget = `<div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
+  const forget = `<div class="group-title"> </div><div class="group">${gxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   if (reading(d)) return `${hero(d)}${gBanner(d)}
       <div class="group-title">Earbuds</div><div class="group">${skValueRow("Left earbud", 90)}${skValueRow("Right earbud", 90)}</div>
       <div class="group-title">Listening mode</div><div class="group">${skModes(d)}</div>
@@ -1310,14 +1315,14 @@ function pageGalaxy(d) {
   const wear = `<div class="group-title">Earbuds</div><div class="group">
       ${row({ title: "Left earbud", value: wearVal(d.wear.l) })}${row({ title: "Right earbud", value: wearVal(d.wear.r) })}</div>`;
   const ancNote = gnote("anc") || (gunrec("anc") != null ? gOut("anc") : null);
-  const anc = d.mode === "nc" ? (ancNote ? `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span><span class="row-sub">${ancNote}</span></span><span class="row-value">—</span></div>` : `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span></span>${gSeg(d, "anc", [[0, "Level 0"], [1, "Level 1"]])}</div>${gMsg(["anc"])}`) : "";
+  const anc = d.mode === "nc" && !gx() ? (ancNote ? `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span><span class="row-sub">${ancNote}</span></span><span class="row-value">—</span></div>` : `<div class="row noicon"><span class="row-main"><span class="row-title">Noise cancelling level</span></span>${gSeg(d, "anc", [[0, "Level 0"], [1, "Level 1"]])}</div>${gMsg(["anc"])}`) : "";
   const amb = d.mode === "ambient" ? `${gSlider(d, "amb", 0, 3, "Ambient level", g.amb)}${gMsg(["amb"])}` : "";
   const tn = (sd) => gunrec("touch." + sd) != null ? "unrecognised (" + gunrec("touch." + sd) + ")" : TLN[g.touch[sd]];
   const touchSub = gnote("touch") ? "—" : tn("l") === tn("r") ? tn("l") : `left ${tn("l")}, right ${tn("r")}`;
   const eqSub = gnote("eq") ? "—" : gunrec("eq") != null ? gOut("eq") : EQL[g.eq];
   const balSub = gnote("bal") ? "Balance —" : gunrec("bal") != null ? "Balance " + gOut("bal").toLowerCase() : `Balance ${g.bal} of 32`;
   return `${hero(d)}${gBanner(d)}${wear}
-    <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}${gMsg(["mode"])}${anc}${amb}${can ? "" : ""}</div>
+    <div class="group-title">Listening mode</div><div class="group">${modesBlock(d)}${gxModeNote()}${gMsg(["mode"])}${anc}${amb}${can ? "" : ""}</div>
     <div class="group-title">More</div>
     <div class="group">
       ${row({ icon: I.nc, color: "#8a5cf5", title: "Noise Control", sub: `Voice detection: ${gOnOff("detect")} · One earbud: ${gOnOff("oneBud")}`, link: true, go: "sub:g-noise" })}
@@ -1342,8 +1347,8 @@ function pageGSub(d) {
         gSwitch(d, "detect", "Voice detection", "Detect conversations"),
         (gnote("tmo") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Wait before it ends</span><span class="row-sub">${gnote("tmo")}</span></span><span class="row-value">—</span></div>` : side("Wait before it ends", gSeg(d, "tmo", [[5, "5 s"], [10, "10 s"], [15, "15 s"]])) + (gunrec("tmo") != null ? `<div class="status-line">Wait: ${gOut("tmo")}. Pick a value to set it.</div>` : ""))], null, ["detect", "tmo"]) +
       grp("Earbuds", [gSwitch(d, "oneBud", "Noise control with one earbud")], "Each setting shows what the earbuds last confirmed. A change shows as pending until they confirm it.", ["oneBud"]);
-    case "g-sound": return grp("Equalizer", [`<div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k && !gnote("eq") && gunrec("eq") == null ? "on" : ""}" data-gset="eq:${k}" disabled><span>${EQL[k]}</span></button>`).join("")}</div><div class="mode-status">${EQ_OFF}${gnote("eq") ? ` ${gnote("eq")}. Equalizer: —` : gunrec("eq") != null ? ` Equalizer: ${gOut("eq").toLowerCase()}. No preset is selected.` : ""}</div>`], "Galaxy Buds Pro has presets only. There are no band sliders.", ["eq"]) +
-      grp("Balance", [gnote("bal") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gnote("bal")}</span></span><span class="row-value">—</span></div>` : gunrec("bal") != null ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gOut("bal")}</span></span><span class="row-value">—</span></div>` : `<div class="slider-row"><span class="lbl">Left to right</span><input type="range" min="0" max="32" value="${g.bal}" data-gr="bal" ${can && !gWait() ? "" : "disabled"}><span class="val wide">${g.bal} of 32</span></div>`], null, ["bal"]);
+    case "g-sound": return (gx("eq") ? gxEq(d) : grp("Equalizer", [`<div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k && !gnote("eq") && gunrec("eq") == null ? "on" : ""}" data-gset="eq:${k}" disabled><span>${EQL[k]}</span></button>`).join("")}</div><div class="mode-status">${EQ_OFF}${gnote("eq") ? ` ${gnote("eq")}. Equalizer: —` : gunrec("eq") != null ? ` Equalizer: ${gOut("eq").toLowerCase()}. No preset is selected.` : ""}</div>`], `${gName()} has presets only. There are no band sliders.`, ["eq"])) +
+      grp("Balance", [gnote("bal") ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gnote("bal")}</span></span><span class="row-value">—</span></div>` : gunrec("bal") != null ? `<div class="row noicon"><span class="row-main"><span class="row-title">Left to right</span><span class="row-sub">${gOut("bal")}</span></span><span class="row-value">—</span></div>` : `<div class="slider-row"><span class="lbl">Left to right</span><input type="range" min="0" max="32" value="${g.bal}" data-gr="bal" ${can && !gWait() ? "" : "disabled"}><span class="val wide">${g.bal} of 32</span></div>`], null, ["bal"]) + gxLatency(d);
     case "g-ambient": return grp("Custom ambient sound", [
         gSwitch(d, "custom", "Custom ambient sound", null),
         ...(gnote("custom") ? [] : [gSlider(d, "custom", 0, 4, "Left volume", g.custom.l, "custom.l"), gSlider(d, "custom", 0, 4, "Right volume", g.custom.r, "custom.r"), gSlider(d, "custom", 0, 4, "Tone", g.custom.tone, "custom.tone")])], "Custom ambient sound is written as one set: the switch, both volumes and the tone.", ["custom"]) +
@@ -1902,6 +1907,96 @@ function pageFEar(d) {
     live ? "A lost connection is never read as an earbud coming out." : "Both settings are kept and work again when the earbuds connect.");
 }
 
+/* ---------- 11. Galaxy settings not in the app yet: proposed 2026-12-21, NOT owner-approved (G127 to G130) ----------
+   Drawn only by the "Galaxy ... (proposed, not approved)" scenes: every one of them sets "gx.on", and without it each function
+   here returns nothing, so the approved Galaxy screens stay as they are. Which models get which control is dc-protocol's
+   decision (send_gate.rs and the guards); the models named here are examples. */
+const GX_MODELS = {
+  pro: { name: "Galaxy Buds Pro" },
+  buds2pro: { name: "Galaxy Buds2 Pro", fw: "R510XXU0AWK2" },
+  buds3pro: { name: "Galaxy Buds3 Pro", fw: "R630XXU0AXK1", adaptive: "unconfirmed" },
+  buds4pro: { name: "Galaxy Buds4 Pro", fw: "R640XXU0AZB1", adaptive: "offered" }
+};
+const gx = part => FX() && S.f["gx.on"] !== undefined && (!part || S.f["gx.on"] === part);
+const gxModel = () => GX_MODELS[gx() && S.f["gx.model"] || "pro"];
+const gName = () => gxModel().name;
+const GBP0 = structuredClone({ mode: D.gbp.mode, eq: D.gbp.eq, about: D.gbp.about });
+/* A scene starts from the mock's own readings, then its own (o.gbp) and a change in flight (o.pend). */
+function gxReset(o) {
+  const m = GX_MODELS[(o.f || {})["gx.model"]];
+  Object.assign(D.gbp, structuredClone(GBP0), o.gbp);
+  if (m && m.fw) D.gbp.about.firmware = m.fw;
+  if (o.pend) S.pending = { dev: "gbp", field: o.pend[0], value: o.pend[1], prev: D.gbp[o.pend[0]], prevLabel: gval(o.pend[0], D.gbp[o.pend[0]]), state: o.pend[2] || "pending" };
+}
+function gxView(d) {
+  if (!gx()) return;
+  const m = gxModel(), w = fv("gx.wear", "");
+  d.name = m.name; d.model = "Samsung " + m.name;
+  if (m.adaptive === "offered") d.modes = ["nc", "adaptive", "ambient", "off"];
+  if (d.wear && w) d.wear = { out: { l: "Idle", r: "Idle" }, left: { l: "Wearing", r: "Idle" }, right: { l: "Idle", r: "Wearing" }, unknown: { l: "Unread", r: "Unread" } }[w];
+  if (isLiveish(d)) { const n = { ring: "Find sound started", stopwait: "Stopping the sound", stopfail: "May still be ringing", startfail: "May be ringing" }[fv("gx.find", "")]; if (n) d.navNote = n; }
+}
+WEAR.Unread = "Not reported yet";
+/* A model whose Adaptive nobody has checked: the three modes, and why the fourth is missing. */
+const gxModeNote = () => gx("adaptive") && gxModel().adaptive === "unconfirmed" ? `<div class="status-line" style="padding-top:0">Device Center cannot set Adaptive on the ${gName()} yet, because it has not been checked on this model. Use the Galaxy Wearable app.</div>` : "";
+
+/* Equalizer where changes are allowed: the approved preset strip, enabled, with the listening mode's status lines. */
+function gxEq(d) {
+  const g = D.gbp, p = S.pending && S.pending.field === "eq" ? S.pending : null, can = isLiveish(d), wait = p && p.state === "pending";
+  const status = !can ? { reconnecting: "Preset from 14:29 · controls come back when it reconnects", silent: "Preset from 14:29 · controls are off while it is not responding" }[d.link] || "Preset from 14:29 · controls are off while disconnected"
+    : wait ? `<span>Waiting for ${d.name} to confirm ${EQL[p.value]}…</span>`
+    : p ? `${d.name} did not confirm ${EQL[p.value]}. Still on ${EQL[g.eq]}. <button class="btn small" data-retry="1">Try again</button>`
+    : `${EQL[g.eq]} · confirmed by the device`;
+  return `<div class="group-title">Equalizer</div><div class="group"><div class="modes six" style="--n:6">${Object.keys(EQL).map(k => `<button class="mode ${g.eq === k ? "on" : ""} ${wait && p.value === k ? "pending" : ""}" aria-pressed="${g.eq === k}" data-gset="eq:${k}" ${can && !gWait() ? "" : "disabled"}><span>${EQL[k]}</span></button>`).join("")}</div>
+    <div class="mode-status ${p && !wait && can ? "err" : ""}">${status}</div></div><p class="footnote">${d.name} has presets only. There are no band sliders.</p>`;
+}
+
+/* Low latency: a switch on the Sound page. Samsung's own app calls it Gaming mode. */
+function gxLatency(d) {
+  if (!gx("latency")) return "";
+  const v = fval("gx.lat", "off"), can = isLiveish(d), why = fv("gx.latread", "ok") === "noanswer";
+  const ctl = why ? fdash : fsw(v.now === "on", fto("gx.lat", v.now, v.now === "on" ? "off" : "on"), "Low latency", { pending: !!v.wait, disabled: !can || gWait() });
+  return fgrp("Games", [fr("Low latency", why ? "The earbuds did not answer" : "Less audio delay, for games", ctl),
+    can && !why && fmsg("gx.lat", "off", `Waiting for ${d.name} to confirm low latency…`, n => `${d.name} did not confirm low latency. Still ${n}.`)],
+    "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same.");
+}
+
+/* Find my earbuds: the approved row and dialog of Commute Buds, plus the ringing states. Sensitive (rule A4): asked every time,
+   refused while an earbud is worn or that is not known. The earbuds only answer the command (no ringing state), so it never says
+   more than "should be ringing". Sent once and never again, and Stop stays reachable from every page of the device. */
+const gxStop = cls => fbtn("Stop", "gx.find:stopwait::stopfail", cls, `Stop the sound on ${gName()}`, `Stop the sound on ${gName()}`);
+const gxWorn = d => { const l = d.wear && d.wear.l === "Wearing", r = d.wear && d.wear.r === "Wearing"; return l && r ? "both" : l ? "left" : r ? "right" : d.wear && d.wear.l === "Unread" ? "unknown" : ""; };
+function gxBanner(d) {
+  if (!gx("find")) return "";
+  const f = fv("gx.find", ""), B = (k, i, h, t, b) => `<div class="banner ${k}" role="status">${i}<span class="grow"><b>${h}</b> ${t}</span>${b ? `<span class="f-acts">${b}</span>` : ""}</div>`;
+  if (!isLiveish(d)) return f === "ring" ? B("err", I.warn, "The earbuds may still be ringing.", "The connection was lost while the sound was playing. Device Center can stop it once they connect again.") : "";
+  switch (f) {
+    case "ring": return B("info", I.info, "The earbuds should be ringing.", `${d.name} accepted the sound at 14:32. Press Stop when you have found them.`, gxStop("primary"));
+    case "stopwait": return B("info", I.info, "Stopping the sound…", `Waiting for ${d.name} to confirm.`);
+    case "stopfail": return B("err", I.warn, `${d.name} did not confirm the stop.`, "They may still be ringing. Keep them out of your ears.", gxStop("primary"));
+    case "startfail": return B("err", I.warn, `${d.name} did not confirm the sound.`, "They may or may not be ringing. Keep them out of your ears. Device Center does not send it again by itself.", gxStop("primary"));
+  }
+  return "";
+}
+function gxFindRow(d) {
+  if (!gx("find")) return "";
+  const f = fv("gx.find", ""), can = isLiveish(d), worn = gxWorn(d), idle = can && !worn;
+  const R = (sub, ctl) => `<div class="row"><span class="row-icon" style="--c:var(--orange)">${I.find}</span><span class="row-main"><span class="row-title">Find My Buds…</span><span class="row-sub">${sub}</span></span>${ctl || ""}</div>`;
+  if (!can) return R("Connect first to play a sound");
+  if (f === "wait") return R("Plays a loud sound from the buds", fbusy("Starting…"));
+  if (f === "ring") return R("Sound started at 14:32", gxStop());
+  if (f === "stopwait") return R("Sound started at 14:32", fbusy("Stopping…"));
+  if (f === "stopfail" || f === "startfail") return R(f === "stopfail" ? "They may still be ringing" : "They may or may not be ringing", gxStop());
+  const side = { both: "Both earbuds are in your ears. Take them out first.", left: "The left earbud is in your ear. Take both earbuds out first.", right: "The right earbud is in your ear. Take both earbuds out first.", unknown: "The earbuds have not said whether they are worn, so no sound can be played." }[worn];
+  if (f === "refused") return R(side) + `<div class="status-line err" role="status">No sound was played. An earbud was put in your ear before it started.</div>`;
+  return idle ? row({ icon: I.find, color: "var(--orange)", title: "Find My Buds…", sub: "Plays a loud sound from the buds", link: true, act: "gfind" }) : R(side);
+}
+const gxFindDialog = d => `<div class="scrim"><div class="dialog" role="alertdialog" aria-label="Play a sound on ${d.name}?">
+      <div class="dialog-icon">${I.speaker}</div><h2>Play a sound on ${d.name}?</h2>
+      <p>The buds will play a loud sound until you stop it. <b>Take them out of your ears first.</b></p>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>${d.model}</b></div><div><span>Plays on</span><b>Left and right bud</b></div><div><span>Effect</span><b>Loud sound until you press Stop</b></div></div>
+      <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1" data-fx="gx.find:wait:ring:startfail">Play Sound</button></div></div></div>`;
+
 /* ---------- Pages and rows that hold the above ---------- */
 function fRows(d) {
   if (!FX()) return "";
@@ -2011,6 +2106,8 @@ function fxRun(s) {
 
 /* Every new state by name: the "Show a state" list in the panel, or #scene=<name> in the address. */
 const X = { view: "device", dev: "xm4" }, G = { view: "device", dev: "gbp" }, FE = { view: "device", dev: "fe" }, DK = { view: "device", dev: "desk" }, TC = { view: "device", dev: "trip" }, SG = { view: "device", dev: "walk", sub: "s-touch" }, OP = { view: "device", dev: "oppo" }, SET = { view: "settings" };
+/* The proposed Galaxy scenes: ids "galaxy-<part><state>", each with its model, its readings and a change in flight. */
+const GXS = (part, model, list, sub) => Object.fromEntries(list.map(([id, l, o]) => [`galaxy-${part}${id}`, [l, { ...G, ...(sub ? { sub } : {}), ...o, f: { "gx.on": part, "gx.model": model, ...(part === "find" ? { "gx.wear": "out" } : {}), ...(o.f || {}) } }]]));
 const SCENES = {
   "Connect and disconnect": {
     "connect-home": ["Home, not connected: Connect", { view: "home" }], "connect": ["Not connected: Connect", FE], "connect-lost": ["Connection lost: Connect", { ...X, mock: { link: "stale" } }], "connect-unread": ["Nothing read yet: Connect", { ...G, mock: { glink: "off" } }],
@@ -2051,6 +2148,22 @@ const SCENES = {
     "oppo-air7": ["Realme Buds Air 7: presets and switches", { ...OP, f: { "op.model": "air7", "op.nc": "nc-high", "op.eq": "Deep bass" } }],
     "oppo-w3": ["Realme Buds Wireless 3: read only", { ...OP, f: { "op.model": "w3" } }],
     "oppo-unconf": ["OPPO Enco Air3: not confirmed yet, read only", { ...OP, f: { "op.model": "unconf" } }] },
+  "Galaxy Adaptive (proposed, not approved, G127)": GXS("adaptive", "buds4pro", [
+    ["", "Buds4 Pro: Adaptive offered", {}], ["-wait", "Adaptive waiting", { pend: ["mode", "adaptive"] }], ["-on", "Adaptive on", { gbp: { mode: "adaptive" } }],
+    ["-failed", "Adaptive not confirmed", { pend: ["mode", "adaptive", "failed"] }], ["-stale", "Connection lost with Adaptive on", { gbp: { mode: "adaptive" }, mock: { glink: "stale" } }],
+    ["-model", "Buds2 Pro: no Adaptive on this model", { f: { "gx.model": "buds2pro" } }], ["-unconf", "Buds3 Pro: Adaptive not confirmed on this model", { f: { "gx.model": "buds3pro" } }],
+    ["-unconf-on", "Buds3 Pro: Adaptive on, set in another app", { f: { "gx.model": "buds3pro" }, gbp: { mode: "adaptive" } }]]),
+  "Galaxy low latency (proposed, not approved, G128)": GXS("latency", "pro", [
+    ["", "Off", {}], ["-wait", "Turning on, waiting", { f: { "gx.lat": "off>on" } }], ["-on", "On", { f: { "gx.lat": "on" } }], ["-failed", "Not confirmed", { f: { "gx.lat": "off!on" } }],
+    ["-stale", "Connection lost", { f: { "gx.lat": "on" }, mock: { glink: "stale" } }], ["-noanswer", "Not read", { f: { "gx.latread": "noanswer" } }]], "g-sound"),
+  "Galaxy find my earbuds (proposed, not approved, G129)": GXS("find", "pro", [
+    ["", "Row, earbuds not worn", {}], ["-confirm", "Confirmation", { dialog: "gfind" }], ["-wait", "Starting", { f: { "gx.find": "wait" } }], ["-ringing", "Ringing, Stop", { f: { "gx.find": "ring" } }],
+    ["-stop-wait", "Stopping", { f: { "gx.find": "stopwait" } }], ["-stop-failed", "Stop not confirmed", { f: { "gx.find": "stopfail" } }], ["-failed", "Start not confirmed", { f: { "gx.find": "startfail" } }],
+    ["-worn", "Refused: an earbud is worn", { f: { "gx.wear": "right" } }], ["-refused", "Refused after the confirmation", { f: { "gx.wear": "right", "gx.find": "refused" } }],
+    ["-unknown", "Refused: wear not reported", { f: { "gx.wear": "unknown" } }], ["-lost", "Connection lost while ringing", { f: { "gx.find": "ring" }, mock: { glink: "stale" } }], ["-nc", "Not connected", { mock: { glink: "off" } }]]),
+  "Galaxy equalizer (proposed, not approved, G130)": { ...GXS("eq", "buds2pro", [
+    ["", "Buds2 Pro: presets enabled", {}], ["-wait", "Preset waiting", { pend: ["eq", "bass"] }], ["-failed", "Preset not confirmed", { pend: ["eq", "bass", "failed"] }],
+    ["-stale", "Connection lost", { mock: { glink: "stale" } }]], "g-sound"), "galaxy-eq-readonly": ["Buds Pro: read only, as today (approved)", { ...G, sub: "g-sound" }] },
   "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])
     .concat([["ear-sony", ["Sony: the headphones pause themselves", { ...X, sub: "controls" }]], ["ear-sony-wait", ["Sony: change waiting", { ...X, sub: "controls", f: { "xm4.pause": "on>off" } }]], ["ear-sony-failed", ["Sony: change not confirmed", { ...X, sub: "controls", f: { "xm4.pause": "on!off" } }]], ["ear-toast", ["Notification", { view: "home", f: { toast: "paused" } }]], ["ear-out-left", ["Left earbud out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "left" } }]], ["ear-out-both", ["Both earbuds out, paused", { ...G, sub: "f-ear", f: { ear: "out", "ear.side": "both" } }]], ["ear-idle", ["Earbud out, nothing playing", { ...G, sub: "f-ear", f: { ear: "idle" } }]], ["ear-toast-left", ["Notification: left earbud", { view: "home", f: { toast: "pausedleft" } }]], ["ear-toast-both", ["Notification: both earbuds", { view: "home", f: { toast: "pausedboth" } }]], ["ear-model", ["Not on this model", { ...DK, sub: "f-ear" }]], ["ear-nc", ["Not connected", { ...G, sub: "f-ear", f: { "conn.gbp": "down" } }]]])),
   "Shortcuts and command line": { "keys": ["None set", SET], "keys-wait": ["Desktop is asking", { ...SET, f: { keys: "wait" } }], "keys-set": ["Set", { ...SET, f: { keys: "set" } }], "keys-refused": ["Desktop refused", { ...SET, f: { keys: "refused" } }], "keys-own": ["Windows and macOS: set one", { ...SET, f: { keys: "own" } }], "keys-record": ["Windows and macOS: press the keys", { ...SET, f: { keys: "record" } }], "keys-used": ["Keys already in use", { ...SET, f: { keys: "used" } }], "keys-os": ["Not offered by this desktop", { ...SET, f: { keys: "os" } }],
@@ -2058,7 +2171,7 @@ const SCENES = {
 };
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
-  const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = null;
+  const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
   Object.assign(S, { view: o.view, dev: o.dev || null, sub: o.sub || null, f: { ...(o.f || {}) }, scrolled: false });
   Object.assign(S.mock, { feat: "on", scene: id, link: "live", glink: "live" }, o.mock);
   for (const k of ["feat", "scene", "link", "glink"]) document.getElementById("m-" + k).value = S.mock[k];
@@ -2079,7 +2192,7 @@ function write(dev, field, value) {
 document.addEventListener("click", e => {
   const t = e.target.closest("[data-bt],[data-dev],[data-go],[data-mode],[data-act],[data-close],[data-retry],[data-toggle],[data-add],[data-gset],[data-gcyc],[data-appear],[data-fx]");
   if (!t) return;
-  if (t.dataset.fx) return fxRun(t.dataset.fx);
+  if (t.dataset.fx) { if (t.dataset.close) S.dialog = null; return fxRun(t.dataset.fx); }
   if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);
   if (t.dataset.appear) { S.appearance = t.dataset.appear; return render(); }
@@ -2139,7 +2252,7 @@ for (const k of ["feat", "theme", "blur", "win", "chrome", "devices", "link", "b
   document.getElementById("m-" + k).addEventListener("change", e => {
     S.mock[k] = e.target.value; S.pending = null;
     if (k === "add") { clearTimeout(S.addTimer); S.addTimer = null; S.addTarget = null; S.view = "add"; S.sub = null; }
-    if (k === "feat") { clearTimeout(S.fTimer); S.f = {}; S.mock.scene = document.getElementById("m-scene").value = ""; if (S.mock.feat === "off") { S.view = "home"; S.sub = null; } }
+    if (k === "feat") { clearTimeout(S.fTimer); S.f = {}; gxReset({}); S.mock.scene = document.getElementById("m-scene").value = ""; if (S.mock.feat === "off") { S.view = "home"; S.sub = null; } }
     if (k === "devices") { S.view = "home"; S.sub = null; }
     if (k === "link" && e.target.value === "connecting") { S.view = "device"; S.dev = "xm4"; S.sub = null; }
     if (["glink", "gwear", "gread", "gmodel"].includes(k) && !(S.view === "device" && S.dev === "gbp")) { S.view = "device"; S.dev = "gbp"; S.sub = null; }
