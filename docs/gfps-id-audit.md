@@ -62,7 +62,16 @@ answers late and one that sends updates nobody asked for.
 | :--- | :--- | :--- |
 | Redmi Buds 5 | Sends no battery, or two bytes (`94 94`), or one byte that is no level (`fe`) | Shows no level |
 | Sony WH-CH520 | Sends no battery | Shows none. Our Sony table does not list this model yet |
+| JLab JBuds Lux ANC (over-ear headphones) | Three batteries at 0% while the system reads 100% ([BudsLink issue 144](https://github.com/maniacx/BudsLink/issues/144), the owner's report, read 2026-12-21; no bytes published) | Shows no level and no left, right or case. After real levels: "not reported" |
 | JBL Wave Buds 2, Redmi Buds 5, Sony WH-CH520 | Never answer `08 11` | Noise control: "the device did not reply" |
+
+## BlueZ 5.88 can hold the channel
+
+BlueZ 5.88 has its own Fast Pair profile, which runs only when `Experimental` is on. It then owns the message stream:
+the connection succeeds but never reaches us, and the device shows "control channel busy" for as long as BlueZ holds
+it. Seen by another project on a Sony WH-CH720N, a soundcore Liberty 5 and a JBL Tune 230NC
+([ncr/omarchy-headphones](https://github.com/ncr/omarchy-headphones), `PROTOCOL.md`, read 2026-12-21). BlueZ
+publishes the levels it reads as battery objects of its own. We do not read those yet.
 
 ## No silence check
 
