@@ -198,7 +198,11 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
         ],
         // `view::galaxy::sound`.
         Scope::Sub(SubPage::GalaxySound) => {
-            vec![freshness_of(&g.eq), freshness_of(&g.stereo_balance)]
+            vec![
+                freshness_of(&g.eq),
+                freshness_of(&g.stereo_balance),
+                freshness_of(&g.low_latency),
+            ]
         }
         // `view::galaxy::ambient::page`.
         Scope::Sub(SubPage::GalaxyAmbient) => {

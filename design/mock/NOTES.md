@@ -210,11 +210,10 @@ text (the earbuds did not answer, unrecognised value). The equalizer has no pend
 state any more. Balance is the only writable control on the page. Restore the old behaviour only
 after the equalizer id and payload are checked on real hardware.
 
-Added 2026-12-21 (proposed, not owner-approved): on the Buds2, Buds2 Pro, Buds3 Pro, Buds4 and Buds4 Pro
-the right equalizer message is known to work and `dcx` sends it, so the line above would be false there.
-On those models it reads "This page only shows the preset. Change it with the dcx command-line tool."
-The page is otherwise unchanged: the presets stay disabled on every model. Making them clickable needs an
-approved mock.
+Changed 2026-12-21: on the Buds2, Buds2 Pro, Buds3 Pro, Buds4 and Buds4 Pro the right equalizer message is
+known to work, so there the presets can be set as G130 draws them (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session; see "Galaxy settings not in the app
+yet"). The interim line "This page only shows the preset. Change it with the dcx command-line tool." is gone.
+Every other model keeps the read-only presets and the line above.
 
 ## UX review P0 (proposed, controller rulings 2026-12-01; not owner-approved)
 
@@ -621,18 +620,21 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 
 **Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
 
-## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130, NOT approved)
+## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130; G129 NOT approved)
 
-Four Galaxy Buds settings the app cannot show, drawn for the owner to approve. No screen may be built from them before that
-(rule F7). They appear only through the four "Galaxy … (proposed, not approved)" groups of "Show a state" (or `#scene=`); every
-approved scene renders as before. Pictures of each scene, both themes: `design/mock/review/<scene>.<theme>.png`.
+G127 (Adaptive), G128 (low latency) and G130 (equalizer presets enabled): approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session, as drawn, then built the same day.
+G129 (find my earbuds) is proposed and not approved: no screen may be built from it before that (rule F7).
+
+Four Galaxy Buds settings the app could not show. They appear only through their four "Galaxy …" groups of "Show a state" (or
+`#scene=`); every other scene renders as before. Pictures of each scene, both themes: `design/mock/review/<scene>.<theme>.png`.
 Which models get which control stays with the command audit (`docs/galaxy-id-audit.md`, `send_gate.rs`): the models drawn are
 examples, their names, firmware and values are fictional, and approving a picture does not enable a command.
 
 **1. Adaptive (G127).** A fourth segment, after Noise Cancelling as on the OnePlus Buds 4, with the same icon; with four modes
-"Ambient Sound" is "Ambient" (P0-7). No level row is drawn, because the levels of these models are disputed.
+"Ambient Sound" is "Ambient" (P0-7). No level row is drawn, because the levels of these models are disputed. (Since then a
+recording settled the Buds4 Pro's, 0 to 4: the app draws the approved level row there, with five segments. The scenes do not.)
 Scenes: `galaxy-adaptive`, `-wait`, `-on`, `-failed`, `-stale` (Buds4 Pro); `-model` (Buds2 Pro, which has no Adaptive: three
-modes and no line about it); `-unconf` (Buds3 Pro: sources disagree, so three modes and the reason) and `-unconf-on` (Buds3 Pro
+modes and no line about it); `-unconf` (Buds3 FE: sources disagree, so three modes and the reason) and `-unconf-on` (Buds3 FE
 set to Adaptive elsewhere: the reading is shown, no segment is selected).
 
 **2. Low latency (G128).** A switch in a new "Games" group on the Sound page, after Balance.
@@ -649,7 +651,8 @@ Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-fai
 where writes are allowed. Scenes: `galaxy-eq`, `-wait`, `-failed`, `-stale` (Buds2 Pro), and `galaxy-eq-readonly`, the approved
 read-only state, unchanged, to compare.
 
-**New copy in this proposal (nothing here is approved).** Lines not listed reuse approved wording.
+**New copy in this proposal (the Adaptive, Low latency and Equalizer rows are approved with G127, G128 and G130; the Find rows
+are not).** Lines not listed reuse approved wording.
 
 | Where | Copy |
 | --- | --- |
@@ -670,10 +673,11 @@ read-only state, unchanged, to compare.
 
 **Left open for the owner.**
 - "Low latency", or "Game mode" as the approved OnePlus page says? And is the footnote wanted: upstream says the setting works with
-  Samsung devices only; nobody has checked it on a computer.
+  Samsung devices only; nobody has checked it on a computer. (Built as drawn: "Low latency", with the footnote.)
 - Find while one earbud is in the case, or both: allowed as drawn; not checked what the earbuds do.
 - "Disconnect" stays available while the sound plays, though Stop cannot be sent afterwards.
-- Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here.
+- Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here. Until it is, the
+  cycle row keeps its line "… Device Center shows it but does not offer it yet." (approved with G127).
 
 ## The page kit for the other brands (2026-12-21, for the coordinator's review)
 
