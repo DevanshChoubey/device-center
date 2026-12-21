@@ -40,7 +40,8 @@ manufacturer data (company `0x07E0`) starts with the six bytes of the classic ad
 `edifierBudsDevice.js`). `dc-transport` (`LinkProfile::Gatt`, Linux) opens the link only when BlueZ says the classic
 device is connected. It takes a known LE peer whose manufacturer data names the classic address and that is in range
 (BlueZ has its signal strength or is connected to it), or else, when the open may discover, runs LE discovery for up
-to 30 s for one. It never picks a peer by name or by the tail of an address. It connects (15 s limit), finds the two
+to 30 s for one that is in range too: BlueZ first lists the addresses it remembers, and one it no longer hears blocked
+the X5 Pro's connect in pull request 76. It never picks a peer by name or by the tail of an address. It connects (15 s limit), finds the two
 characteristics, subscribes to notifications and, when the link closes, disconnects the LE peer it connected.
 Windows and macOS have no transport yet.
 

@@ -10,10 +10,17 @@
 //! This module is the only place a front end imports Nothing types from (`dc_api::nothing`).
 
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::nothing::gesture;
 use dc_protocol::nothing::guard;
 use dc_protocol::nothing::models::{BatteryLayout, NothingModel};
 
+pub use dc_protocol::nothing::custom_eq::{Curve as NothingCurve, MAX_GAIN as NOTHING_MAX_GAIN};
+pub use dc_protocol::nothing::gesture::{
+    Action as NothingAction, Control as NothingControl, Gesture as NothingGesture,
+    Press as NothingPress,
+};
 pub use dc_protocol::nothing::guard::Feature as NothingFeature;
+pub use dc_protocol::nothing::hosts::{Host as NothingHost, Hosts as NothingHosts};
 pub use dc_protocol::nothing::models::{EqPreset as NothingEq, NoiseMode as NothingNoise};
 
 use crate::DeviceSnapshot;
@@ -26,6 +33,17 @@ pub struct EnhancedBass {
     pub enabled: bool,
     /// The level, as the device reports it (half the wire byte).
     pub level: u8,
+}
+
+/// A press that can be given an action, and the actions it takes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NothingGestureChoice {
+    /// What is pressed.
+    pub control: NothingControl,
+    /// How.
+    pub press: NothingPress,
+    /// What it can do.
+    pub actions: Vec<NothingAction>,
 }
 
 /// What the model offers, for a front end to list and to check a value against before it asks.
@@ -43,6 +61,13 @@ pub struct NothingChoices {
     pub bass_max: Option<u8>,
     /// Whether multipoint can be changed from here: not on a model that restarts when it changes.
     pub multipoint_settable: bool,
+    /// Whether a custom equalizer curve can be set (each gain up to [`NOTHING_MAX_GAIN`] either
+    /// way).
+    #[serde(default)]
+    pub custom_eq: bool,
+    /// The presses that can be changed. Press and hold is one setting for both earbuds.
+    #[serde(default)]
+    pub gestures: Vec<NothingGestureChoice>,
 }
 
 /// The readings only Nothing and CMF devices have. Battery, parts and firmware are in the generic
@@ -71,10 +96,17 @@ pub struct NothingReadings {
     pub spatial_audio: Reading<WriteState<bool>>,
     /// Multipoint (dual connection). Read-only on a model that restarts when it changes.
     pub multipoint: Reading<WriteState<bool>>,
+    /// The custom equalizer curve. It sounds only while the custom preset is selected.
+    pub custom_eq: Reading<WriteState<NothingCurve>>,
+    /// What each press does.
+    pub gestures: Reading<WriteState<Vec<NothingGesture>>>,
+    /// The devices it is paired with, for multipoint. Read-only.
+    pub paired_devices: Reading<NothingHosts>,
     /// What the model offers.
     pub choices: NothingChoices,
     /// The features turned off on this model, with the reason to show. Their readings are
-    /// `Unsupported` with the same reason; a feature the model simply lacks is not here.
+    /// `Unsupported` with the same reason; a feature the model simply lacks is not here, and
+    /// neither is one that is not supported on it yet (its reading says so).
     #[serde(deserialize_with = "dc_core::constants::with_text")]
     pub turned_off: Vec<(NothingFeature, &'static str)>,
     /// The features that are read on this model but not changed, with the reason to show.
@@ -101,6 +133,10 @@ pub enum NothingSetting {
     SpatialAudio(bool),
     /// Turn multipoint on or off.
     Multipoint(bool),
+    /// Set the custom equalizer curve. The preset stays as it is.
+    CustomEq(NothingCurve),
+    /// Give a press an action.
+    Gesture(NothingGesture),
 }
 
 /// Why multipoint is read but never changed on a model that restarts when it changes: said by the
@@ -145,6 +181,9 @@ pub(crate) fn visit(n: &mut NothingReadings, v: &mut impl Visitor) {
     v.write(&mut n.in_ear_detection);
     v.write(&mut n.spatial_audio);
     v.write(&mut n.multipoint);
+    v.write(&mut n.custom_eq);
+    v.write(&mut n.gestures);
+    v.plain(&mut n.paired_devices);
 }
 
 /// Every value turns stale as of the time; a pending write is not confirmed first (rule A5).
@@ -227,6 +266,9 @@ impl NothingReadings {
             in_ear_detection: e(why),
             spatial_audio: e(why),
             multipoint: e(why),
+            custom_eq: e(why),
+            gestures: e(why),
+            paired_devices: e(why),
             choices: NothingChoices::default(),
             turned_off: Vec::new(),
             read_only: Vec::new(),
@@ -286,7 +328,10 @@ impl NothingReadings {
         self.turned_off.clear();
         self.read_only.clear();
         for (feature, has) in features(model) {
-            if has && let Some(reason) = guard::off(model, feature) {
+            if has
+                && guard::unchecked(model, feature).is_none()
+                && let Some(reason) = guard::off(model, feature)
+            {
                 self.turned_off.push((feature, reason));
             }
             if has
@@ -295,10 +340,10 @@ impl NothingReadings {
             {
                 self.read_only.push((feature, reason));
             }
-            let why = if has {
-                guard::off(model, feature).map(str::to_owned)
-            } else {
-                Some(format!("{} has no {}", model.name, feature_name(feature)))
+            let why = match guard::off(model, feature) {
+                Some(reason) => Some(reason.to_owned()),
+                None if has => None,
+                None => Some(format!("{} has no {}", model.name, feature_name(feature))),
             };
             match feature {
                 NothingFeature::Noise => shape(&mut self.noise_control, why),
@@ -309,6 +354,9 @@ impl NothingReadings {
                 NothingFeature::InEar => shape(&mut self.in_ear_detection, why),
                 NothingFeature::Spatial => shape(&mut self.spatial_audio, why),
                 NothingFeature::Multipoint => shape(&mut self.multipoint, why),
+                NothingFeature::CustomEq => shape(&mut self.custom_eq, why),
+                NothingFeature::Gestures => shape(&mut self.gestures, why),
+                NothingFeature::PairedDevices => shape(&mut self.paired_devices, why),
             }
         }
         self.choices = self.choices_for(model);
@@ -333,12 +381,56 @@ impl NothingReadings {
         }
         choices.multipoint_settable =
             on(NothingFeature::Multipoint) && caps.dual_connection && !caps.dual_connection_reboot;
+        let settable = |feature| {
+            guard::off(model, feature).is_none() && guard::read_only(model, feature).is_none()
+        };
+        choices.custom_eq = settable(NothingFeature::CustomEq);
+        if settable(NothingFeature::Gestures) {
+            choices.gestures = gesture_choices(model);
+        }
         choices
     }
 }
 
-/// Every feature, and whether the model's table lists it.
-fn features(model: &NothingModel) -> [(NothingFeature, bool); 8] {
+/// Every press of the model that can be changed. An action that needs a Nothing phone is left out.
+fn gesture_choices(model: &NothingModel) -> Vec<NothingGestureChoice> {
+    let mut choices = Vec::new();
+    for control in [
+        NothingControl::Left,
+        NothingControl::Right,
+        NothingControl::CaseDial,
+        NothingControl::CaseDialInCall,
+        NothingControl::Wheel,
+        NothingControl::Button,
+    ] {
+        for press in [
+            NothingPress::Single,
+            NothingPress::Double,
+            NothingPress::Triple,
+            NothingPress::Hold,
+            NothingPress::DoubleHold,
+            NothingPress::Rotate,
+        ] {
+            let actions: Vec<NothingAction> = gesture::accepted(model.id, control, press)
+                .iter()
+                .copied()
+                .filter(|a| !a.needs_nothing_phone())
+                .collect();
+            if !actions.is_empty() {
+                choices.push(NothingGestureChoice {
+                    control,
+                    press,
+                    actions,
+                });
+            }
+        }
+    }
+    choices
+}
+
+/// Every feature, and whether the model's table lists it. The last three are in no table: which
+/// models they are read on is the guard's list.
+fn features(model: &NothingModel) -> [(NothingFeature, bool); 11] {
     let caps = model.caps;
     [
         (NothingFeature::Noise, !model.noise.is_empty()),
@@ -349,6 +441,9 @@ fn features(model: &NothingModel) -> [(NothingFeature, bool); 8] {
         (NothingFeature::InEar, caps.in_ear_detection),
         (NothingFeature::Spatial, caps.spatial_audio),
         (NothingFeature::Multipoint, caps.dual_connection),
+        (NothingFeature::CustomEq, true),
+        (NothingFeature::Gestures, true),
+        (NothingFeature::PairedDevices, true),
     ]
 }
 
@@ -363,6 +458,9 @@ pub(crate) fn feature_name(feature: NothingFeature) -> &'static str {
         NothingFeature::InEar => "in-ear detection",
         NothingFeature::Spatial => "spatial audio",
         NothingFeature::Multipoint => "multipoint",
+        NothingFeature::CustomEq => "custom equalizer curve",
+        NothingFeature::Gestures => "gestures",
+        NothingFeature::PairedDevices => "paired-device list",
     }
 }
 
@@ -528,6 +626,47 @@ mod tests {
         let buds_2 = NothingReadings::for_model(model_by_id(0xB179), &ReadError::NotReadYet);
         assert_eq!(buds_2.choices.eq_off, [NothingEq::Dirac]);
         assert!(!buds_2.choices.eq.contains(&NothingEq::Dirac));
+    }
+
+    // A reading no source shows on this model says so and is not on the list of disputes; a model
+    // that is only recognised says it of every setting, never "has no". Rows:
+    // `guard::READS_BY_MODEL`, `models::EXTRA_MODELS`.
+    #[test]
+    fn an_unchecked_feature_says_it_is_not_supported_yet() {
+        let not_yet = |r: &Reading<WriteState<Vec<NothingGesture>>>| matches!(r, Reading::Unsupported { reason } if reason.contains("not supported on this model yet"));
+        let ear = NothingReadings::for_model(model_by_id(0xB171), &ReadError::NotReadYet);
+        assert!(not_yet(&ear.gestures), "{:?}", ear.gestures);
+        assert_eq!(ear.off_reason(NothingFeature::Gestures), None);
+        assert!(!ear.choices.custom_eq && ear.choices.gestures.is_empty());
+        let clip = NothingReadings::for_model(model_by_id(0xB189), &ReadError::NotReadYet);
+        for reading in [&clip.low_latency, &clip.in_ear_detection] {
+            assert!(
+                matches!(reading, Reading::Unsupported { reason }
+                    if reason.contains("not supported yet")),
+                "{reading:?}"
+            );
+        }
+        assert!(clip.turned_off.is_empty() && clip.read_only.is_empty());
+    }
+
+    // Rows: `guard::WRITES_BY_MODEL` and `gesture::accepted`.
+    #[test]
+    fn gesture_and_curve_choices_follow_the_guard() {
+        let of = |id| NothingReadings::for_model(model_by_id(id), &ReadError::NotReadYet);
+        // Read, not written.
+        let ear_2 = of(0xB155);
+        assert!(ear_2.choices.custom_eq && ear_2.choices.gestures.is_empty());
+        assert!(ear_2.read_only_reason(NothingFeature::Gestures).is_some());
+        let headphone = of(0xB170);
+        assert!(!headphone.choices.custom_eq);
+        assert_eq!(headphone.choices.gestures.len(), 3);
+        // An action for a Nothing phone is not offered.
+        assert!(
+            headphone.choices.gestures.iter().all(|c| {
+                !c.actions.contains(&NothingAction::ChannelHop) && !c.actions.is_empty()
+            })
+        );
+        assert_eq!(of(0xB172).choices.gestures.len(), 15);
     }
 
     #[test]
