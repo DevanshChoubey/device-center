@@ -347,6 +347,10 @@ fn a_reason_is_shown_as_a_sentence() {
         ("aptX is not listed", "aptX is not listed."),
         ("dcx can change it", "dcx can change it."),
         ("Read only on this model.", "Read only on this model."),
+        (
+            "device-center does not know it",
+            "Device Center does not know it.",
+        ),
         ("not listed (3 bytes)", "Not listed (3 bytes)."),
         ("", ""),
     ] {

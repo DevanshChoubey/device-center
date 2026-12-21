@@ -200,16 +200,13 @@ impl<T> Segment<T> {
     }
 }
 
-/// Names that keep their lower-case first letter and have no capital to show it.
-const LOWER_CASE_NAMES: [&str; 2] = ["dcx", "device-center"];
-
 /// `reason` as a sentence: the first letter upper-case, unless the first word is a name with its
 /// own spelling ("dcx", "aptX"), and a full stop. dc-api's reasons are fragments, as `dcx` prints
-/// them after a dash.
+/// them after a dash, and write the app's name as the command line does.
 pub fn sentence(reason: &str) -> String {
-    let reason = reason.trim();
+    let reason = reason.trim().replace("device-center", "Device Center");
     let first = reason.split_whitespace().next().unwrap_or_default();
-    let own_spelling = LOWER_CASE_NAMES.contains(&first)
+    let own_spelling = first == "dcx"
         || first
             .chars()
             .skip(1)
@@ -217,7 +214,7 @@ pub fn sentence(reason: &str) -> String {
     let mut letters = reason.chars();
     let mut text: String = match letters.next() {
         Some(letter) if !own_spelling => letter.to_uppercase().chain(letters).collect(),
-        Some(_) | None => reason.to_owned(),
+        Some(_) | None => reason.clone(),
     };
     if !text.is_empty() && !text.ends_with(['.', '!', '?', '\u{2026}']) {
         text.push('.');
