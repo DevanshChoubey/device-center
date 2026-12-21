@@ -45,6 +45,22 @@ fn presets_round_trip() {
     assert_eq!(EqPreset::Unknown(3).wire(), None);
 }
 
+// derived-doc: thetriu/OpenXia docs/feature-capture-findings.md:58 (the values of config 0x000B),
+// f2650cf, and creeperkafasi/redmi-buds-linux PROTOCOL.md:317-319 (the same in the target info),
+// e8a9b48, read 2026-12-21
+#[test]
+fn noise_control_modes_round_trip() {
+    for (raw, mode) in [
+        (0, NoiseControl::Off),
+        (1, NoiseControl::NoiseCancelling),
+        (2, NoiseControl::Transparency),
+    ] {
+        assert_eq!(NoiseControl::of(raw), mode);
+        assert_eq!(mode.wire(), Some(raw));
+    }
+    assert_eq!(NoiseControl::of(3).wire(), None);
+}
+
 #[test]
 fn a_model_reads_only_what_it_has() {
     let six_play = XIAOMI_MODELS
@@ -84,6 +100,7 @@ fn readings_and_settings_survive_json() {
     let json = serde_json::to_string(&x).unwrap();
     assert_eq!(serde_json::from_str::<XiaomiReadings>(&json).unwrap(), x);
     for setting in [
+        XiaomiSetting::NoiseControl(NoiseControl::Transparency),
         XiaomiSetting::EqPreset(EqPreset::Treble),
         XiaomiSetting::LowLatency(false),
         XiaomiSetting::Gesture {

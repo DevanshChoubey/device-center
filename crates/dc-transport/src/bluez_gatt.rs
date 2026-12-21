@@ -212,7 +212,10 @@ async fn scan_for_peer(adapter: &Adapter, target: &GattTarget) -> Result<Device,
             let Ok(device) = adapter.device(address) else {
                 continue;
             };
-            if claims(&device, target).await {
+            // The stream starts with every device BlueZ knows, heard or not: an address left from
+            // an earlier link blocked an X5 Pro's connect (BudsLink pull request 76). Being heard
+            // is a property change, which reports the device again.
+            if claims(&device, target).await && reachable(&device).await {
                 return Ok(device);
             }
         }
