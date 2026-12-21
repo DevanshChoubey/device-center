@@ -1,0 +1,26 @@
+# provenance: observed (by another project, on its author's earbuds)
+# source: matthewbpt/headphone-bridge, crates/fixtures/galaxy-buds4-pro/real-nc-level-set.frames,
+#   commit e0af0c874141ed715eb6491fb80c1ed91ccb2659, read 2026-12-21. Copyright (c) 2026 Matthew
+#   Tompsett, MIT or Apache-2.0.
+# model: Galaxy Buds4 Pro (SM-R640)
+# firmware: R640XXU0AZD2
+# os: Linux (frame log of that app)
+# date: 2026-10-12
+# note: only the noise cancelling level writes (0x83, out) and the acknowledgements that name them
+#   (0x42 83, in), bytes unchanged, times in ms from the first write. Left out: the connect, two mode
+#   changes between the third and fourth write, the app's 0x88 after each write, and log frames.
+# note: in order: levels 4, 3, 2, 3, 4, 0, 4
+0 out fd 04 00 83 04 4f 0e dd
+96 in fd 05 d0 42 83 04 82 7d dd
+3833 out fd 04 00 83 03 a8 7e dd
+3927 in fd 05 50 42 83 03 65 0d dd
+7506 out fd 04 00 83 02 89 6e dd
+7587 in fd 05 d0 42 83 02 44 1d dd
+17912 out fd 04 00 83 03 a8 7e dd
+17988 in fd 05 50 42 83 03 65 0d dd
+20500 out fd 04 00 83 04 4f 0e dd
+20602 in fd 05 d0 42 83 04 82 7d dd
+22806 out fd 04 00 83 00 cb 4e dd
+22898 in fd 05 50 42 83 00 06 3d dd
+25329 out fd 04 00 83 04 4f 0e dd
+25433 in fd 05 d0 42 83 04 82 7d dd
