@@ -9,7 +9,7 @@
 //! - [`super::frame::encode`] refuses a frame whose function is on [`NEVER_SENT`], or whose
 //!   function and operator together are not on [`SENT`].
 //! - [`super::messages::encode_request`], the only way the session builds a frame, also refuses a
-//!   request that is turned off for the connected model ([`OFF`]).
+//!   request that is turned off for the connected model ([`OFF`], [`NOT_READ`]).
 //!
 //! Both fail closed, for reads as for writes.
 
@@ -21,7 +21,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, OFF, SENT};
+pub use lists::{NEVER_SENT, NOT_READ, OFF, SENT};
 
 /// One function we deliberately send, with the operators we use on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +58,17 @@ pub struct Off {
     pub models: &'static [BoseModelId],
     /// Only changing it is turned off; it is still read.
     pub read_only: bool,
+    /// What the sources say, for the audit (`docs/bose-id-audit.md`).
+    pub others: &'static str,
+    /// The reason shown to the user.
+    pub reason: &'static str,
+}
+
+/// Models that are recognised and sent nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotRead {
+    /// The models.
+    pub models: &'static [BoseModelId],
     /// What the sources say, for the audit (`docs/bose-id-audit.md`).
     pub others: &'static str,
     /// The reason shown to the user.
@@ -123,18 +134,30 @@ fn off(model: &BoseModel, function: u16) -> Option<&'static Off> {
         .find(|o| o.function == function && o.models.contains(&model.id))
 }
 
+/// Why nothing at all is sent to `model`, reads included, if it is not. A session with it would
+/// wait for an answer to a question that is never asked.
+#[must_use]
+pub fn nothing_sent(model: &BoseModel) -> Option<&'static str> {
+    NOT_READ
+        .iter()
+        .find(|n| n.models.contains(&model.id))
+        .map(|n| n.reason)
+}
+
 /// Why `function` is not even read on `model`, if it is not.
 #[must_use]
 pub fn read_off(model: &BoseModel, function: u16) -> Option<&'static str> {
-    off(model, function)
-        .filter(|o| !o.read_only)
-        .map(|o| o.reason)
+    nothing_sent(model).or_else(|| {
+        off(model, function)
+            .filter(|o| !o.read_only)
+            .map(|o| o.reason)
+    })
 }
 
 /// Why `function` is not changed on `model`, if it is not.
 #[must_use]
 pub fn write_off(model: &BoseModel, function: u16) -> Option<&'static str> {
-    off(model, function).map(|o| o.reason)
+    nothing_sent(model).or_else(|| off(model, function).map(|o| o.reason))
 }
 
 /// Checks a function and operator for the connected model: that it is not turned off there. The

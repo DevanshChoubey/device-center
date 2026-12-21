@@ -7,9 +7,9 @@
 //! ([`DeviceSnapshot::bose`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::bose::guard::read_off;
+use dc_protocol::bose::guard::{nothing_sent, read_off, write_off};
 use dc_protocol::bose::messages::function as f;
-use dc_protocol::bose::models::{BoseModel, BoseModelId, model_by_id};
+use dc_protocol::bose::models::{BOSE_MODELS, BoseModel, BoseModelId, model_by_id};
 
 pub use dc_protocol::bose::models::EqPreset as BoseEqPreset;
 
@@ -44,7 +44,8 @@ pub struct BoseReadings {
     pub in_ear: Vec<PartReading<bool>>,
     /// Active noise reduction (`QuietComfort` 35 family).
     pub anr: Reading<WriteState<AnrMode>>,
-    /// Noise-cancelling level and switch (`QuietComfort` Ultra Earbuds).
+    /// Noise-cancelling level and switch. On most models the audio mode sets it and it is only
+    /// read; [`bose_change_off`] says so.
     pub noise_cancelling: Reading<WriteState<Cnc>>,
     /// The current audio mode.
     pub audio_mode: Reading<WriteState<AudioMode>>,
@@ -114,6 +115,37 @@ pub enum BoseSetting {
     AutoPowerOff(u8),
 }
 
+impl BoseSetting {
+    /// The function that changes this setting.
+    pub(crate) const fn function(self) -> u16 {
+        match self {
+            Self::Anr(_) => f::ANR,
+            Self::NoiseCancelling { .. } => f::CNC,
+            Self::AudioMode(_) => f::AUDIO_MODE_CURRENT,
+            Self::Eq(_) => f::EQ,
+            Self::Spatial(_) => f::SPATIAL,
+            Self::Multipoint(_) => f::DUAL_CONNECTION,
+            Self::Sidetone(_) => f::SIDETONE,
+            Self::AutoAnswer(_) => f::AUTO_ANSWER,
+            Self::AutoPause(_) => f::AUTO_PAUSE,
+            Self::AutoTransparency(_) => f::AUTO_TRANSPARENCY,
+            Self::VoicePrompts { .. } => f::VOICE_PROMPTS,
+            Self::AutoPowerOff(_) => f::AUTO_POWER_OFF,
+        }
+    }
+}
+
+/// Why this app only shows a setting, and does not change it, on the Bose model with this name
+/// ([`DeviceSnapshot::model`]). `None` when nothing turns the change off there; the value of
+/// `setting` does not matter. A front end uses it to draw a reading instead of a control.
+#[must_use]
+pub fn bose_change_off(model: &str, setting: BoseSetting) -> Option<&'static str> {
+    BOSE_MODELS
+        .iter()
+        .find(|m| m.name == model)
+        .and_then(|m| write_off(m, setting.function()))
+}
+
 /// The band gains (bass, mid, treble) of a named equalizer preset. Presets are client-side band
 /// sets (never sent as such); one table serves every model that has an equalizer, so no model is
 /// needed to expand one. `None` only if that table lacked the preset (a test checks it does not).
@@ -144,9 +176,10 @@ fn unsupported<T>(model: &BoseModel) -> Reading<T> {
     }
 }
 
-/// `Error(error)`, unless the model lacks the feature or the wire guard turns it off there.
+/// `Error(error)`, unless the model lacks the feature or the wire guard turns it off there. What a
+/// model that is sent nothing lacks is not known, so it gives that reason instead (rule A1).
 fn gated<T>(has: bool, model: &BoseModel, function: u16, error: &ReadError) -> Reading<T> {
-    if !has {
+    if !has && nothing_sent(model).is_none() {
         return unsupported(model);
     }
     match read_off(model, function) {
@@ -187,7 +220,7 @@ impl Has {
         Self {
             in_ear: model.parts.len() > 1,
             anr: caps.anr.is_some(),
-            noise_cancelling: audio.is_some_and(|m| m.show_cnc),
+            noise_cancelling: caps.cnc().is_some(),
             audio_mode: audio.is_some(),
             eq: caps.eq.is_some(),
             spatial: audio.is_some_and(|m| m.spatial),
@@ -202,10 +235,26 @@ impl Has {
     }
 }
 
-/// Whether the model has any setting the CLI can change.
+/// Whether the model has any setting the CLI can change: one it has and the wire guard does not turn
+/// off there.
 pub(crate) fn has_settings(model: &BoseModel) -> bool {
     let has = Has::of(model);
-    has.anr || has.audio_mode || has.eq || has.voice_prompts
+    [
+        (has.anr, f::ANR),
+        (has.noise_cancelling, f::CNC),
+        (has.audio_mode, f::AUDIO_MODE_CURRENT),
+        (has.eq, f::EQ),
+        (has.spatial, f::SPATIAL),
+        (has.multipoint, f::DUAL_CONNECTION),
+        (has.sidetone, f::SIDETONE),
+        (has.auto_answer, f::AUTO_ANSWER),
+        (has.auto_pause, f::AUTO_PAUSE),
+        (has.auto_transparency, f::AUTO_TRANSPARENCY),
+        (has.voice_prompts, f::VOICE_PROMPTS),
+        (has.auto_power_off, f::AUTO_POWER_OFF),
+    ]
+    .into_iter()
+    .any(|(on_model, function)| on_model && write_off(model, function).is_none())
 }
 
 impl BoseReadings {
@@ -218,7 +267,7 @@ impl BoseReadings {
                     .iter()
                     .map(|part| PartReading {
                         part: *part,
-                        reading: Reading::Error(error.clone()),
+                        reading: gated(true, model, f::IN_EAR, error),
                     })
                     .collect()
             } else {
@@ -316,10 +365,10 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &BoseModel, error: &ReadError
         .iter()
         .map(|part| PartReading {
             part: *part,
-            reading: Reading::Error(error.clone()),
+            reading: gated(true, model, f::BATTERY, error),
         })
         .collect();
-    s.firmware = Reading::Error(error.clone());
+    s.firmware = gated(true, model, f::FIRMWARE, error);
     s.bose = Some(BoseReadings::for_model(model, error));
 }
 
@@ -347,7 +396,7 @@ mod tests {
 
     fn want<T>() -> Reading<T> {
         Reading::Unsupported {
-            reason: "not available on QuietComfort Ultra Headphones".to_owned(),
+            reason: "not available on QuietComfort Headphones (2nd Gen)".to_owned(),
         }
     }
 
@@ -380,7 +429,7 @@ mod tests {
     // derived-doc: plan Task 6 (a feature the model lacks is Unsupported, naming the model).
     #[test]
     fn features_not_on_model_are_unsupported() {
-        let m = model_by_id(BoseModelId::QcUltraHeadphones);
+        let m = model_by_id(BoseModelId::QcHeadphones2);
         let mut s = snapshot(m);
         bose_unreadable(&mut s, m, &ReadError::NotConnected);
         let b = s.bose.unwrap();
@@ -415,6 +464,63 @@ mod tests {
         assert!(matches!(b.auto_power_off, Reading::Unsupported { .. }));
         assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
         assert_eq!(s.link, LinkState::NotConnected { last_seen: None });
+    }
+
+    // our rule A1: a model that is sent nothing says so in every reading, never "not available": what
+    // it has is not known.
+    #[test]
+    fn a_model_that_is_only_recognised_says_why() {
+        let m = model_by_id(BoseModelId::QuietControl30);
+        let mut s = snapshot(m);
+        bose_unreadable(&mut s, m, &ReadError::NotConnected);
+        let reason = nothing_sent(m).unwrap();
+        let says = |r: &Reading<WriteState<bool>>| matches!(r, Reading::Unsupported { reason: got } if got == reason);
+        let b = s.bose.as_ref().unwrap();
+        assert!(says(&b.multipoint) && says(&b.auto_pause));
+        assert!(matches!(&s.firmware, Reading::Unsupported { reason: got } if got == reason));
+        assert!(
+            matches!(&s.battery[0].reading, Reading::Unsupported { reason: got } if got == reason)
+        );
+        assert!(!has_settings(m));
+    }
+
+    // derived-doc: docs/bose-id-audit.md, "Off": what the Sport Earbuds report is not in-ear.
+    #[test]
+    fn an_in_ear_state_that_means_something_else_is_not_shown() {
+        let m = model_by_id(BoseModelId::SportEarbuds);
+        let mut s = snapshot(m);
+        bose_unreadable(&mut s, m, &ReadError::NotConnected);
+        let b = s.bose.unwrap();
+        assert_eq!(b.in_ear.len(), 2);
+        assert!(
+            b.in_ear
+                .iter()
+                .all(|p| matches!(p.reading, Reading::Unsupported { .. }))
+        );
+        assert_eq!(
+            b.eq,
+            Reading::Error(ReadError::NotConnected),
+            "read, not changed"
+        );
+        assert!(!has_settings(m));
+    }
+
+    // derived-doc: docs/bose-id-audit.md, "Models".
+    #[test]
+    fn a_front_end_can_ask_whether_a_setting_is_only_shown() {
+        let level = BoseSetting::NoiseCancelling {
+            level: Some(5),
+            enabled: None,
+        };
+        let off = |id: BoseModelId, setting| bose_change_off(model_by_id(id).name, setting);
+        assert!(off(BoseModelId::QcUltraHeadphones, level).is_some());
+        assert_eq!(off(BoseModelId::Nc700, level), None);
+        assert!(off(BoseModelId::Qc45, BoseSetting::Multipoint(true)).is_some());
+        assert_eq!(
+            off(BoseModelId::QcHeadphones, BoseSetting::Multipoint(true)),
+            None
+        );
+        assert_eq!(bose_change_off("another device", level), None);
     }
 
     // derived-doc: plan call 10: names come from the model's presets only.

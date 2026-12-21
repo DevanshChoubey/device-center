@@ -1,6 +1,6 @@
 # provenance: derived-upstream
-# upstream: boseBudsSocket.js (postConnectInitialization :48-53, _getConfiguration :370-431, _setNotificationByBlock :433-455, _encodeBose :104-114, _extractMessage :129-148, the _parse* functions named in the plan's Task 4), boseBudsDevice.js isBoseBuds :21-44, deviceConfigs/QCUltraHeadphones.js, commit c7d169b
-# model: QuietComfort Ultra Headphones
+# upstream: boseBudsSocket.js (postConnectInitialization :48-53, _getConfiguration :370-431, _setNotificationByBlock :433-455, _encodeBose :104-114, _extractMessage :129-148, the _parse* functions named in the plan's Task 4), boseBudsDevice.js isBoseBuds :21-44, deviceConfigs/QCUltraHeadphones.js (a model upstream reads without settings, as we do this one), commit c7d169b
+# model: QuietComfort Headphones (2nd Gen)
 # address: 02:00:00:00:00:01
 # name: Studio Cans
 # note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, and subscribes notification block 2 and not block 4 (docs/bose-id-audit.md)

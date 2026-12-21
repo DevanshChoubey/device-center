@@ -122,7 +122,7 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the message stream is on.
         profile: Uuid128,
     },
-    /// A Bose model, reached over RFCOMM on the SPP service.
+    /// A Bose model, reached over RFCOMM on the service its table row names (SPP on all but one).
     Bose {
         /// The model's table entry.
         model: &'static BoseModel,
@@ -186,7 +186,10 @@ impl SessionKind {
             Self::Sennheiser => LinkProfile::Rfcomm {
                 service: SENNHEISER_UUID,
             },
-            Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Bose { model } => LinkProfile::Rfcomm {
+                service: model.service(),
+            },
+            Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier => LinkProfile::Gatt {
                 manufacturer: EDIFIER_MANUFACTURER,

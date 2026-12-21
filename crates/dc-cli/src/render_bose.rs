@@ -4,7 +4,7 @@
 
 use dc_api::bose::{
     AnrMode, AudioMode, BoseReadings, BoseSetting, Cnc, EqBand, Language, Sidetone, SpatialMode,
-    VoicePrompts,
+    VoicePrompts, bose_change_off,
 };
 use dc_core::{Freshness, Part, PartReading, Reading, WriteState};
 
@@ -13,8 +13,15 @@ use crate::render::{freshness, reading, switch, unrecognised, write_state};
 /// The start of the reason a reading has when the model does not have the feature.
 const NOT_ON_MODEL: &str = "not available on";
 
-/// The Bose lines of a status block, as (label, text), in a stable order.
-pub(crate) fn lines(b: &BoseReadings) -> Vec<(String, String)> {
+/// The Bose lines of a status block, as (label, text), in a stable order. `model` is the name of
+/// the model, which decides whether the noise cancelling level is its own setting.
+pub(crate) fn lines(b: &BoseReadings, model: Option<&str>) -> Vec<(String, String)> {
+    // Only read where the mode sets it (the wire guard says so).
+    let level = BoseSetting::NoiseCancelling {
+        level: None,
+        enabled: None,
+    };
+    let by_mode = model.is_some_and(|m| bose_change_off(m, level).is_some());
     let mut lines = Vec::new();
     let mut add = |label: &str, text: Option<String>| {
         if let Some(text) = text {
@@ -25,9 +32,12 @@ pub(crate) fn lines(b: &BoseReadings) -> Vec<(String, String)> {
     add("Noise cancelling", setting(&b.anr, |v| anr(*v)));
     add(
         "Noise cancelling level",
-        // Only read on every model listed (the wire guard says why).
         setting(&b.noise_cancelling, |v| {
-            format!("{}, set by the mode", cnc(*v))
+            if by_mode {
+                format!("{}, set by the mode", cnc(*v))
+            } else {
+                cnc(*v)
+            }
         }),
     );
     add("Mode", setting(&b.audio_mode, |v| audio_mode(*v)));

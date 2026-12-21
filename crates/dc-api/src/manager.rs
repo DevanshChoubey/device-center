@@ -25,6 +25,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dc_core::{Clock, DeviceId};
+use dc_protocol::bose::guard::nothing_sent as bose_nothing_sent;
 use dc_protocol::soundcore::guard::nothing_sent;
 use dc_transport::{BtAddr, Transport, TransportError, TransportEvent};
 use tokio::runtime::Handle;
@@ -711,6 +712,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
             reason: NOT_IDENTIFIED,
         }),
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
+            Err(ApiError::NotSupported { reason })
+        }
+        Kind::Bose(model) if let Some(reason) = bose_nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
         Kind::SonyV1 { .. }

@@ -17,7 +17,7 @@ mod bose_snapshot;
 pub mod bose {
     pub use crate::bose_snapshot::{
         AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
-        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+        Sidetone, SpatialMode, VoicePrompts, bose_change_off, bose_eq_preset_gains,
     };
 }
 

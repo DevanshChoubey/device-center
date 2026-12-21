@@ -18,7 +18,7 @@ use std::process::{Command, Output, Stdio};
 
 const QCUE: &str = include_str!("../../dc-api/tests/fixtures/qc_ultra_earbuds_init_derived.txt");
 const QC35II: &str = include_str!("../../dc-api/tests/fixtures/qc35_ii_init_derived.txt");
-const QCUH: &str = include_str!("../../dc-api/tests/fixtures/qc_ultra_headphones_init_derived.txt");
+const QCH2: &str = include_str!("../../dc-api/tests/fixtures/qc_headphones_2_init_derived.txt");
 
 struct Env {
     dir: tempfile::TempDir,
@@ -151,7 +151,7 @@ fn qc35_ii_status() {
 #[test]
 fn headphones_without_features_show_battery_and_firmware_only() {
     let env = Env::new();
-    let f = env.fixture(QCUH);
+    let f = env.fixture(QCH2);
     let out = env.run(&f, &["status", "Studio Cans"]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
@@ -212,11 +212,11 @@ fn set_noise_cancelling_level_says_why_it_is_off() {
 #[test]
 fn set_refused_feature_exits_1() {
     let env = Env::new();
-    let f = env.fixture(QCUH);
+    let f = env.fixture(QCH2);
     let out = env.run(&f, &["set", "Studio Cans", "bose", "spatial", "still"]);
     assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
     assert!(
-        stderr(&out).contains("not available on QuietComfort Ultra Headphones"),
+        stderr(&out).contains("not available on QuietComfort Headphones (2nd Gen)"),
         "{}",
         stderr(&out)
     );

@@ -211,8 +211,8 @@ async fn qc35_ii_init_reads_every_value() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn qc_ultra_headphones_reads_battery_and_firmware_only() {
-    let mut h = start(QCUH, BoseModelId::QcUltraHeadphones, None).await;
+async fn headphones_without_settings_read_battery_and_firmware_only() {
+    let mut h = start(QCH2, BoseModelId::QcHeadphones2, None).await;
     let s = h
         .until("the charging", |s| {
             s.battery
@@ -238,7 +238,7 @@ async fn qc_ultra_headphones_reads_battery_and_firmware_only() {
         }
     );
     let b = s.bose.as_ref().unwrap();
-    let name = "QuietComfort Ultra Headphones";
+    let name = "QuietComfort Headphones (2nd Gen)";
     assert_eq!(b.in_ear, Vec::new());
     assert_eq!(b.anr, unsupported(name));
     assert_eq!(b.noise_cancelling, unsupported(name));
@@ -365,9 +365,9 @@ async fn battery_edge_values() {
 async fn charging_before_level_is_held() {
     let text = format!(
         "{}700 in 02 02 03 04 3c 00 00 00\n",
-        QCUH.replace("62 in 02 02 03 04 3c 00 00 00\n", "")
+        QCH2.replace("62 in 02 02 03 04 3c 00 00 00\n", "")
     );
-    let mut h = start(&text, BoseModelId::QcUltraHeadphones, None).await;
+    let mut h = start(&text, BoseModelId::QcHeadphones2, None).await;
     h.at(600).await;
     let s = h.state.borrow().clone();
     // no level yet: no part has a value, so nothing claims to be charging

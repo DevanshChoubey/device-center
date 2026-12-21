@@ -9,7 +9,7 @@ use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::bose::guard::{Refusal, write_off};
 use dc_protocol::bose::messages::{
     AnrMode, Cnc, EqBand, Language, MessageError, Request, Sidetone, SpatialMode, VoicePrompts,
-    encode_request, function as f,
+    encode_request,
 };
 use dc_protocol::bose::models::BoseModel;
 
@@ -56,7 +56,8 @@ pub(super) enum Target {
 /// A write that can be sent: its requests in order, and what must be reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Plan {
-    /// The SET (or, for the equalizer, one SET per changed band, or one GET if none changed).
+    /// The SET (or, for the equalizer, one SET per changed band, or one GET if none changed; two to
+    /// switch noise cancelling on at a level).
     pub(super) requests: Vec<Request>,
     /// The value the device must report.
     pub(super) target: Target,
@@ -138,7 +139,7 @@ pub(super) fn plan_write(
     current: &BoseReadings,
     model: &'static BoseModel,
 ) -> Result<Plan, ApiError> {
-    if let Some(reason) = write_off(model, function_of(setting)) {
+    if let Some(reason) = write_off(model, setting.function()) {
         return Err(ApiError::NotSupported { reason });
     }
     let has = Has::of(model);
@@ -160,13 +161,26 @@ pub(super) fn plan_write(
                 level: level.unwrap_or(kept.level),
                 enabled: enabled.unwrap_or(kept.enabled),
             };
-            (
-                vec![Request::SetCnc {
-                    level: next.level,
-                    enabled: next.enabled,
-                }],
-                Target::Cnc(next),
-            )
+            // While it is off the device keeps its level, whatever is asked (see below).
+            if !next.enabled && next.level != kept.level {
+                return Err(ApiError::InvalidValue {
+                    what: "noise cancelling level (it changes only while noise cancelling is on)",
+                });
+            }
+            let request = Request::SetCnc {
+                level: next.level,
+                enabled: next.enabled,
+            };
+            // Observed on a Noise Cancelling Headphones 700 (bosectl NOTES.md :79-86, 67386bf):
+            // switching on ignores the level and recalls a stored one; the same request again,
+            // now that it is on, sets the level. The second goes out only after the first is
+            // answered with "on".
+            let requests = if next.enabled && !kept.enabled {
+                vec![request, request]
+            } else {
+                vec![request]
+            };
+            (requests, Target::Cnc(next))
         }
         BoseSetting::AudioMode(index) => {
             lacks(model, has.audio_mode, AUDIO_MODE)?;
@@ -283,24 +297,6 @@ pub(super) fn plan_write(
         encode_request(request, model).map_err(|error| refusal(&error, model.name))?;
     }
     Ok(Plan { requests, target })
-}
-
-/// The function that changes a setting.
-fn function_of(setting: BoseSetting) -> u16 {
-    match setting {
-        BoseSetting::Anr(_) => f::ANR,
-        BoseSetting::NoiseCancelling { .. } => f::CNC,
-        BoseSetting::AudioMode(_) => f::AUDIO_MODE_CURRENT,
-        BoseSetting::Eq(_) => f::EQ,
-        BoseSetting::Spatial(_) => f::SPATIAL,
-        BoseSetting::Multipoint(_) => f::DUAL_CONNECTION,
-        BoseSetting::Sidetone(_) => f::SIDETONE,
-        BoseSetting::AutoAnswer(_) => f::AUTO_ANSWER,
-        BoseSetting::AutoPause(_) => f::AUTO_PAUSE,
-        BoseSetting::AutoTransparency(_) => f::AUTO_TRANSPARENCY,
-        BoseSetting::VoicePrompts { .. } => f::VOICE_PROMPTS,
-        BoseSetting::AutoPowerOff(_) => f::AUTO_POWER_OFF,
-    }
 }
 
 /// Whether the device's list of languages (bit n for language code n) has `language`.

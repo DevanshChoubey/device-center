@@ -5,7 +5,7 @@
 
 //! The Bose guard's lists. They are data; [`super`] checks them.
 
-use super::{NeverSentRange, Off, Sent};
+use super::{NeverSentRange, NotRead, Off, Sent};
 use crate::bose::frame::Operator;
 use crate::bose::models::BoseModelId;
 use crate::wire::Source;
@@ -85,7 +85,7 @@ pub static SENT: &[Sent] = &[
         [1, 4],
         earshot!(52),
     ),
-    sent(0x0105, READ, "CNC", "Cnc", [1, 5], earshot!(53)),
+    sent(0x0105, READ_AND_CHANGE, "CNC", "Cnc", [1, 5], earshot!(53)),
     sent(0x0106, READ_AND_CHANGE, "ANR", "Anr", [1, 6], earshot!(54)),
     sent(
         0x0107,
@@ -237,24 +237,157 @@ pub static NEVER_SENT: &[NeverSentRange] = &[
     ),
 ];
 
-/// What is turned off on some models, with the reason shown.
+/// Why a setting is shown and not changed when no capture and no two sources show the change on that
+/// model.
+const NOT_SHOWN: &str = "this app only shows this setting on this model: no reliable source shows the model accepting a change";
+
+/// Why an earbud's in-ear state is not read.
+const IN_EAR_UNKNOWN: &str =
+    "no source shows how this model reports whether an earbud is in the ear";
+
+/// What is turned off on some models, with the reason shown. A model is listed once per function.
 pub static OFF: &[Off] = &[
     Off {
         function: 0x0105,
-        models: &[BoseModelId::QcUltraEarbuds],
+        models: &[
+            BoseModelId::QcUltraEarbuds,
+            BoseModelId::QcEarbudsIi,
+            BoseModelId::QcUltraEarbuds2,
+            BoseModelId::QcUltraHeadphones2,
+            BoseModelId::QcUltraHeadphones,
+            BoseModelId::Qc45,
+            BoseModelId::QcHeadphones,
+        ],
         read_only: true,
-        others: "BudsLink writes it. The owner of these earbuds reports that it changes nothing in any mode \
-                 (BudsLink issue 36), and bosectl notes that newer models refuse it without \
-                 authentication.",
+        others: "BudsLink writes it on the QC Ultra Earbuds, whose owner reports that it changes nothing \
+                 in any mode (BudsLink issue 36). The vendor's app makes the level part of a mode, and \
+                 bosectl and libreqc are refused with an authentication error on the 4039, 4075 and 4082. \
+                 On the QC Earbuds II no source writes it.",
         reason: "the mode sets the noise cancelling level on this model; choose a mode instead",
     },
     Off {
         function: 0x010A,
         models: &[BoseModelId::Qc35, BoseModelId::Qc35Ii],
         read_only: false,
-        others: "BudsLink enables it. A QC35 refuses the request with error 4 (bose-rfcomm's own capture), and \
-                 bosectl lists it as not supported on the QC35 and QC35 II.",
+        others: "BudsLink enables it. A QC35 refuses the request with error 4 (bose-rfcomm's own \
+                 capture), and bosectl lists it as not supported on the QC35 and QC35 II.",
         reason: "this model has no multipoint switch",
+    },
+    Off {
+        function: 0x010A,
+        models: &[BoseModelId::QcEarbudsIi, BoseModelId::SportEarbuds],
+        read_only: false,
+        others: "Both answered 00 (bose-rfcomm, its own hardware). The vendor's app reads bit 1 of that \
+                 as 'supported', and it is clear, so 'off' would be the wrong thing to show.",
+        reason: "this model reports that it has no multipoint",
+    },
+    Off {
+        function: 0x010A,
+        models: &[BoseModelId::Nc700],
+        read_only: true,
+        others: "It reports 03, on and supported, with the bit for 'can be turned off' clear; the \
+                 vendor's app shows no switch then (bosectl, its own hardware).",
+        reason: "this model does not let multipoint be switched",
+    },
+    Off {
+        function: 0x010A,
+        models: &[
+            BoseModelId::QcUltraEarbuds2,
+            BoseModelId::Qc45,
+            BoseModelId::QcEarbuds,
+            BoseModelId::UltraOpen,
+        ],
+        read_only: true,
+        others: "Read on real devices (bosectl). No source changed it on these models.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x0107,
+        models: &[
+            BoseModelId::QcEarbudsIi,
+            BoseModelId::QcUltraEarbuds2,
+            BoseModelId::Qc45,
+            BoseModelId::SportEarbuds,
+        ],
+        read_only: true,
+        others: "Read on real devices (bose-rfcomm, bosectl). On the QC45 one bosectl report says a \
+                 change works and a later one was refused with error 6; on the others no source changed \
+                 it.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x010B,
+        models: &[
+            BoseModelId::QcEarbudsIi,
+            BoseModelId::QcUltraEarbuds2,
+            BoseModelId::QcEarbuds,
+        ],
+        read_only: true,
+        others: "Read on real devices (bose-rfcomm, bosectl). No source changed it on these models.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x0118,
+        models: &[BoseModelId::QcEarbudsIi, BoseModelId::QcUltraEarbuds2],
+        read_only: true,
+        others: "As sidetone.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x011B,
+        models: &[BoseModelId::QcEarbudsIi, BoseModelId::QcUltraEarbuds2],
+        read_only: true,
+        others: "As sidetone.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x011D,
+        models: &[BoseModelId::QcEarbudsIi],
+        read_only: true,
+        others: "Read by bose-rfcomm. No source changed it on this model.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x0103,
+        models: &[BoseModelId::QcUltraHeadphones2],
+        read_only: true,
+        others: "It reports 41, with the bit for 'the user may switch them' clear (PairFree's report and \
+                 bosectl).",
+        reason: "this model does not let its voice prompts be changed",
+    },
+    Off {
+        function: 0x0103,
+        models: &[
+            BoseModelId::QcEarbudsIi,
+            BoseModelId::QcUltraEarbuds2,
+            BoseModelId::QcEarbuds,
+            BoseModelId::SportEarbuds,
+            BoseModelId::UltraOpen,
+        ],
+        read_only: true,
+        others: "Read on real devices (bose-rfcomm, bosectl). No source changed it on these models.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x0104,
+        models: &[BoseModelId::Nc700],
+        read_only: true,
+        others: "bosectl read b4 (180 minutes). No source changed it on this model.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x050F,
+        models: &[BoseModelId::QcUltraHeadphones],
+        read_only: true,
+        others: "bose-rfcomm read 0, 1 and 2 as the mode changed. No source wrote it on this model.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x1F03,
+        models: &[BoseModelId::QcEarbudsIi],
+        read_only: true,
+        others: "bose-rfcomm read it. No source switched the mode on this model.",
+        reason: NOT_SHOWN,
     },
     Off {
         function: 0x0205,
@@ -264,19 +397,59 @@ pub static OFF: &[Off] = &[
             BoseModelId::QcEarbudsIi,
             BoseModelId::QcUltraEarbuds2,
             BoseModelId::QcUltraEarbuds,
+            BoseModelId::QcEarbuds,
+            BoseModelId::SportEarbuds,
+            BoseModelId::UltraOpen,
+            BoseModelId::SportOpen,
+            BoseModelId::UltraOpen2,
+            BoseModelId::SportOpen2,
         ],
         read_only: false,
-        others: "BudsLink asks every model and shows it as the case charging. The QC35 and QC35 II refuse it with \
-                 error 4 (captures), and on earbuds it follows the earbuds being in the case, not the case charging \
-                 (bosectl).",
+        others: "BudsLink asks every model and shows it as the case charging. The QC35 and QC35 II refuse \
+                 it with error 4 (captures), and on earbuds it follows the earbuds being in the case, not \
+                 the case charging (bosectl; bose-rfcomm on the Sport Earbuds).",
         reason: "this model does not report whether it is charging",
+    },
+    Off {
+        function: 0x0209,
+        models: &[BoseModelId::SportEarbuds],
+        read_only: false,
+        others: "It follows the right earbud being in the case, not in the ear (bose-rfcomm, thirteen \
+                 labelled moves).",
+        reason: "this model reports whether an earbud is in the case, not in the ear",
+    },
+    Off {
+        function: 0x0209,
+        models: &[
+            BoseModelId::QcEarbuds,
+            BoseModelId::UltraOpen,
+            BoseModelId::SportOpen,
+            BoseModelId::UltraOpen2,
+            BoseModelId::SportOpen2,
+        ],
+        read_only: false,
+        others: "In no source for these models, and on the Sport Earbuds it means something else.",
+        reason: IN_EAR_UNKNOWN,
     },
     Off {
         function: 0x0902,
         models: &[BoseModelId::Qc35, BoseModelId::Qc35Ii],
         read_only: false,
-        others: "BudsLink sends four bytes. The QC35 keeps a two-byte list (bose-rfcomm's own capture), and a \
-                 captured QC35 II reports its changes without being asked.",
+        others: "BudsLink sends four bytes. The QC35 keeps a two-byte list (bose-rfcomm's own capture), \
+                 and a captured QC35 II reports its changes without being asked.",
         reason: "this model reports its changes without being asked",
     },
 ];
+
+/// Models that are recognised and sent nothing at all, reads included.
+pub static NOT_READ: &[NotRead] = &[NotRead {
+    models: &[
+        BoseModelId::SoundSport,
+        BoseModelId::SoundSportPulse,
+        BoseModelId::QuietControl30,
+        BoseModelId::SoundSportFree,
+    ],
+    others: "The vendor's app 13.3.4 names their product ids and does not support them. No public \
+                 source shows what one of them answers.",
+    reason: "this app recognises this model and cannot read it yet: no public source shows what it answers",
+}];

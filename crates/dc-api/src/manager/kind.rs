@@ -3,6 +3,7 @@
 
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
+use dc_protocol::bose::guard::nothing_sent as bose_nothing_sent;
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::cambridge::models::CambridgeMatch;
 use dc_protocol::edifier::models::is_edifier;
@@ -238,11 +239,12 @@ impl Kind {
     }
 
     /// The session a supervisor runs for a device of this kind, or `None` when no session can
-    /// run (not recognised, not identified yet, or a Soundcore model that is sent nothing).
+    /// run (not recognised, not identified yet, or a Soundcore or Bose model that is sent nothing).
     pub(super) fn session(self) -> Option<SessionKind> {
         Some(match self {
             Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
+            Self::Bose(model) if bose_nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -347,7 +349,7 @@ impl Kind {
                 s
             }
             Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
-            Self::Bose(model) => bose_listed(id, name, model),
+            Self::Bose(model) => bose_listed(id, name, model, link),
             Self::Oppo { .. } => oppo_listed(id, name),
             Self::Cambridge => cambridge_listed(id, name),
             Self::Xiaomi => xiaomi_listed(id, name),
@@ -448,12 +450,21 @@ fn airpods_listed(
 }
 
 /// The snapshot of a Bose device when it is first listed: settings in the CLI when the model has
-/// any, readings only otherwise.
-fn bose_listed(id: DeviceId, name: Option<String>, model: &'static BoseModel) -> DeviceSnapshot {
+/// any, readings only otherwise, and not supported when nothing is sent to it.
+fn bose_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static BoseModel,
+    link: LinkState,
+) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
     s.brand = Some(Brand::Bose);
     bose_unreadable(&mut s, model, &ReadError::NotConnected);
-    s.settings = if has_settings(model) {
+    s.settings = if bose_nothing_sent(model).is_some() {
+        // Without a session nothing else follows the link.
+        s.link = link;
+        SettingsSupport::NotSupported
+    } else if has_settings(model) {
         SettingsSupport::CliOnly
     } else {
         SettingsSupport::ReadingsOnly

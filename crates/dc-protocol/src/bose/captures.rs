@@ -5,7 +5,8 @@
 use super::frame::{Decoder, Frame, Operator};
 use super::guard::read_off;
 use super::messages::{
-    AnrMode, BudId, Language, Message, Request, Sidetone, decode, encode_request, function as f,
+    AnrMode, BudId, ChargeState, Cnc, Language, Message, Request, Sidetone, decode, encode_request,
+    function as f,
 };
 use super::models::{BoseModelId, model_by_id};
 
@@ -165,12 +166,12 @@ fn the_ultra_earbuds_report_each_earbud_and_no_case() {
     assert!(bands.len() == 3 && bands.iter().all(|b| (b.min, b.max, b.gain) == (-10, 10, 0)));
 }
 
-// observed: QuietComfort Headphones (4075), firmware 1.0.6, Linux, 2026-11-23. Not a model this app
-// lists; it is the only capture of a mode switch. The same START from us, answered by PROCESSING
+// observed: QuietComfort Headphones (4075), firmware 1.0.6, Linux, 2026-11-23. The only capture of a
+// mode switch. The same START from us, answered by PROCESSING
 // (not a report) and then RESULT with the new mode.
 #[test]
 fn a_mode_switch_is_answered_by_processing_and_then_the_result() {
-    let model = model_by_id(BoseModelId::QcUltraEarbuds);
+    let model = model_by_id(BoseModelId::QcHeadphones);
     let all = frames(QC_HEADPHONES);
     let start = all
         .iter()
@@ -228,4 +229,220 @@ fn a_five_byte_list_of_notification_blocks_keeps_its_last_four() {
     assert!(decode(&other, model).is_err(), "no guess for other lengths");
     other.payload = vec![0; 6];
     assert!(decode(&other, model).is_err(), "no guess for other lengths");
+}
+
+// observed: QuietComfort Headphones (4075), firmware 1.0.6, Linux, 2026-11-23 (the committed
+// capture): every setting this app shows for it.
+#[test]
+fn the_quietcomfort_headphones_report_their_settings() {
+    let id = BoseModelId::QcHeadphones;
+    let last = |function| reports(QC_HEADPHONES, id, function).pop();
+    assert_eq!(last(f::DUAL_CONNECTION), None, "the capture has no answer");
+    assert_eq!(last(f::SIDETONE), Some(Message::Sidetone(Sidetone::High)));
+    assert_eq!(last(f::AUTO_POWER_OFF), Some(Message::AutoPowerOff(60)));
+    assert_eq!(
+        last(f::CHARGING),
+        Some(Message::Charging(ChargeState::NotCharging))
+    );
+    let Some(Message::VoicePrompts(prompts)) = last(f::VOICE_PROMPTS) else {
+        panic!("no voice prompts report");
+    };
+    assert_eq!(
+        (prompts.enabled, prompts.language),
+        (true, Language::EnglishUs)
+    );
+    let Some(Message::Eq(bands)) = last(f::EQ) else {
+        panic!("no equalizer report");
+    };
+    assert!(bands.len() == 3 && bands.iter().all(|b| (b.min, b.max) == (-10, 10)));
+}
+
+/// Hex bytes as the sources print them.
+fn hex(text: &str) -> Vec<u8> {
+    text.split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+/// What `payload` in a STATUS for `function` decodes to on `id`.
+fn status(id: BoseModelId, function: u16, payload: &str) -> Message {
+    let frame = Frame {
+        function,
+        operator: Operator::Status,
+        flags: 0,
+        payload: hex(payload),
+    };
+    decode(&frame, model_by_id(id)).unwrap()
+}
+
+// observed: writes real devices accepted, as the sources print them, read 2026-12-21.
+// 4075: libreqc captures/rfcomm-eq-bass-step-2026-06-15.txt and
+// rfcomm-multipoint-toggle-restore-2026-06-16.txt (df25b2d, firmware 1.0.6, Android).
+// 4066: bose-rfcomm docs/PROTOCOL.md :1229-1322, the vendor's app captured on Android, and
+// :3089-3104, its own mode changes (bb97860).
+// 4024: bosectl NOTES.md :79-86 and :117-119 (67386bf, firmware 1.8.2, Linux). The level byte counts
+// down from the most cancelling, so step 4 is our level 6.
+#[test]
+fn our_writes_are_the_ones_newer_models_accepted() {
+    use BoseModelId as M;
+    let cases = [
+        (
+            M::QcHeadphones,
+            Request::SetEqBand { band: 0, gain: 3 },
+            "01 07 02 02 03 00",
+        ),
+        (
+            M::QcHeadphones,
+            Request::SetMultipoint(false),
+            "01 0a 02 01 00",
+        ),
+        (
+            M::QcHeadphones,
+            Request::SetMultipoint(true),
+            "01 0a 02 01 01",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SetEqBand { band: 2, gain: -10 },
+            "01 07 02 02 f6 02",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SetVoicePrompts {
+                enabled: true,
+                language: Language::SpanishMx,
+                battery_announce: Some(false),
+            },
+            "01 03 02 02 26 00",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SetSidetone(Sidetone::Low),
+            "01 0b 02 02 01 03",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SetAutoPowerOff(60),
+            "01 04 02 01 3c",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SetAutoPause(true),
+            "01 18 02 01 01",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SetAutoAnswer(false),
+            "01 1b 02 01 00",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SetMultipoint(true),
+            "01 0a 02 01 01",
+        ),
+        (
+            M::QcUltraHeadphones,
+            Request::SelectAudioMode(2),
+            "1f 03 05 02 02 00",
+        ),
+        (
+            M::Nc700,
+            Request::SetCnc {
+                level: 6,
+                enabled: true,
+            },
+            "01 05 02 02 04 01",
+        ),
+        (
+            M::Nc700,
+            Request::SetCnc {
+                level: 5,
+                enabled: false,
+            },
+            "01 05 02 02 05 00",
+        ),
+        (
+            M::Nc700,
+            Request::SetEqBand { band: 2, gain: 1 },
+            "01 07 02 02 01 02",
+        ),
+    ];
+    for (id, request, bytes) in cases {
+        let ours = encode_request(&request, model_by_id(id)).unwrap();
+        assert_eq!(ours, hex(bytes), "{id:?} {request:?}");
+    }
+}
+
+// observed: replies of real devices, as the sources print them, read 2026-12-21.
+// 4066: bose-rfcomm docs/PROTOCOL.md, the table at :427-447 (bb97860). 4082: PairFree
+// data/bose/reports/4082_10.12.14_usb.txt (0ebba78). 4024: bosectl NOTES.md :62-119. 4039: bosectl
+// docs/quietcomfort-45-duran.md. 4062: bosectl NOTES.md :37-46 (67386bf).
+#[test]
+fn replies_of_the_newer_models_are_read() {
+    use BoseModelId as M;
+    let cnc = |level, enabled| Message::Cnc(Cnc { level, enabled });
+    assert_eq!(
+        status(M::QcUltraHeadphones, f::AUTO_POWER_OFF, "05 00 00"),
+        Message::AutoPowerOff(5)
+    );
+    assert_eq!(
+        status(M::QcUltraHeadphones, f::CNC, "0b 0a 03"),
+        cnc(0, true)
+    );
+    assert_eq!(
+        status(M::QcUltraHeadphones2, f::CNC, "0b 00 03"),
+        cnc(10, true)
+    );
+    assert_eq!(
+        status(M::QcUltraHeadphones2, f::AUTO_PAUSE, "01"),
+        Message::AutoPause(true)
+    );
+    assert_eq!(
+        status(M::QcUltraHeadphones2, f::AUTO_ANSWER, "01"),
+        Message::AutoAnswer(true)
+    );
+    let Message::VoicePrompts(prompts) = status(
+        M::QcUltraHeadphones2,
+        f::VOICE_PROMPTS,
+        "41 00 00 81 02 00 00",
+    ) else {
+        panic!("not voice prompts");
+    };
+    assert_eq!(
+        (prompts.enabled, prompts.language, prompts.battery_announce),
+        (false, Language::EnglishUs, None)
+    );
+    assert_eq!(status(M::Nc700, f::CNC, "0b 05 00"), cnc(5, false));
+    assert_eq!(
+        status(M::Nc700, f::AUTO_POWER_OFF, "b4"),
+        Message::AutoPowerOff(180)
+    );
+    assert_eq!(
+        status(M::Nc700, f::DUAL_CONNECTION, "03"),
+        Message::DualConnection(true)
+    );
+    let Message::Eq(bands) = status(M::Nc700, f::EQ, "f6 0a 0a 00 f6 0a 00 01 f6 0a 01 02") else {
+        panic!("not an equalizer");
+    };
+    assert_eq!(bands.iter().map(|b| b.gain).collect::<Vec<_>>(), [10, 0, 1]);
+    assert_eq!(
+        status(M::Qc45, f::SIDETONE, "01 02 0f"),
+        Message::Sidetone(Sidetone::Medium)
+    );
+    let Message::Battery(records) = status(
+        M::QcUltraEarbuds2,
+        f::BATTERY,
+        "3c ff ff 01 3c ff ff 02 50 ff ff 03 3c ff ff 04",
+    ) else {
+        panic!("not a battery");
+    };
+    assert_eq!(
+        records.iter().map(|b| (b.bud, b.level)).collect::<Vec<_>>(),
+        [
+            (BudId::Right, 60),
+            (BudId::Left, 60),
+            (BudId::Case, 80),
+            (BudId::Unknown(4), 60)
+        ]
+    );
 }

@@ -236,7 +236,7 @@ impl Session {
 
     /// Queues the init requests, then serves frames and commands until the session ends.
     async fn serve(&mut self) -> Result<Infallible, Stop> {
-        if self.model.caps.legacy {
+        if self.model.caps.legacy || self.model.caps.init {
             self.queue.push(Request::Init);
         }
         if write_off(self.model, request_function(&Request::Notifications)).is_none() {

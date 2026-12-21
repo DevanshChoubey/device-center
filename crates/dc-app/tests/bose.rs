@@ -35,11 +35,11 @@ fn earbuds() -> Rig {
 }
 
 fn headphones() -> Rig {
-    bose("bose_qc_ultra_headphones_init_derived.txt")
+    bose("bose_qc_headphones_2_init_derived.txt")
 }
 
 // our rule A1 and the mock-first rule: the mock has no Bose screens, so no control is drawn, and
-// the page says where the settings are. The Ultra Headphones have none in the CLI either, so their
+// the page says where the settings are. The QuietComfort Headphones (2nd Gen) have none in the CLI either, so their
 // page does not point there.
 #[test]
 fn bose_pages_draw_no_control_and_say_where_the_settings_are() {

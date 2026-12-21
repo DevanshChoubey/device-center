@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::bose::frame::{FrameError, encode};
-use crate::bose::messages::{MessageError, Request, encode_request};
+use crate::bose::messages::{
+    AnrMode, Language, MessageError, Request, Sidetone, SpatialMode, encode_request,
+};
 use crate::bose::models::{BOSE_MODELS, model_by_id};
 
 const OPERATORS: [Operator; 8] = [
@@ -98,20 +100,52 @@ fn refused(request: Request, model: BoseModelId) -> bool {
     )
 }
 
-// observed and derived-doc: docs/bose-id-audit.md, "Turned off". The models are typed out.
+// observed and derived-doc: docs/bose-id-audit.md, "Off". The models are typed out.
 #[test]
 fn what_is_off_is_off_on_exactly_those_models() {
     use BoseModelId as M;
     for m in &BOSE_MODELS {
+        let unread = matches!(
+            m.id,
+            M::SoundSport | M::SoundSportPulse | M::QuietControl30 | M::SoundSportFree
+        );
         let qc35 = matches!(m.id, M::Qc35 | M::Qc35Ii);
         let earbuds = matches!(
             m.id,
-            M::QcEarbudsIi | M::QcUltraEarbuds2 | M::QcUltraEarbuds
+            M::QcEarbudsIi
+                | M::QcUltraEarbuds2
+                | M::QcUltraEarbuds
+                | M::QcEarbuds
+                | M::SportEarbuds
+                | M::UltraOpen
+                | M::SportOpen
+                | M::UltraOpen2
+                | M::SportOpen2
         );
-        assert_eq!(refused(Request::GetMultipoint, m.id), qc35, "{}", m.name);
-        assert_eq!(refused(Request::Notifications, m.id), qc35, "{}", m.name);
-        assert_eq!(refused(Request::GetCharging, m.id), qc35 || earbuds);
-        assert!(!refused(Request::GetCnc, m.id), "{}: still read", m.name);
+        let no_in_ear = matches!(
+            m.id,
+            M::QcEarbuds
+                | M::SportEarbuds
+                | M::UltraOpen
+                | M::SportOpen
+                | M::UltraOpen2
+                | M::SportOpen2
+        );
+        let off = |request| refused(request, m.id);
+        let no_multipoint = qc35 || matches!(m.id, M::QcEarbudsIi | M::SportEarbuds);
+        assert_eq!(
+            off(Request::GetMultipoint),
+            no_multipoint || unread,
+            "{}",
+            m.name
+        );
+        assert_eq!(off(Request::Notifications), qc35 || unread, "{}", m.name);
+        assert_eq!(off(Request::GetCharging), qc35 || earbuds || unread);
+        assert_eq!(off(Request::GetInEar), no_in_ear || unread, "{}", m.name);
+        for read in [Request::GetCnc, Request::GetBattery, Request::GetFirmware] {
+            assert_eq!(off(read), unread, "{}: still read", m.name);
+        }
+        assert_eq!(nothing_sent(m).is_some(), unread, "{}", m.name);
     }
     let level = Request::SetCnc {
         level: 5,
@@ -122,5 +156,106 @@ fn what_is_off_is_off_on_exactly_those_models() {
     assert!(!refused(Request::SetMultipoint(true), M::QcUltraEarbuds));
     for o in OFF {
         assert!(!o.models.is_empty() && !o.others.is_empty() && !o.reason.is_empty());
+    }
+    for n in NOT_READ {
+        assert!(!n.models.is_empty() && !n.others.is_empty() && !n.reason.is_empty());
+    }
+}
+
+// The lookup takes the first entry, so a second one for the same model would be dead text.
+#[test]
+fn a_model_is_off_once_per_function() {
+    for m in &BOSE_MODELS {
+        for o in OFF {
+            let entries = OFF
+                .iter()
+                .filter(|p| p.function == o.function && p.models.contains(&m.id));
+            assert!(entries.count() <= 1, "{:#06x} {}", o.function, m.name);
+        }
+    }
+}
+
+// observed and derived-doc: docs/bose-id-audit.md, "Models": every change each model accepts, typed
+// out by hand from the sources named there. A change on no row is refused: the feature is not on
+// the model, or the guard turns it off.
+#[test]
+fn each_model_accepts_exactly_the_listed_changes() {
+    use BoseModelId as M;
+    let changes = [
+        (
+            "cnc",
+            Request::SetCnc {
+                level: 5,
+                enabled: true,
+            },
+        ),
+        ("eq", Request::SetEqBand { band: 0, gain: 1 }),
+        ("mode", Request::SelectAudioMode(1)),
+        ("spatial", Request::SetSpatial(SpatialMode::Still)),
+        ("multipoint", Request::SetMultipoint(true)),
+        ("sidetone", Request::SetSidetone(Sidetone::Low)),
+        ("answer", Request::SetAutoAnswer(true)),
+        ("pause", Request::SetAutoPause(true)),
+        ("transparency", Request::SetAutoTransparency(true)),
+        (
+            "voice",
+            Request::SetVoicePrompts {
+                enabled: true,
+                language: Language::EnglishUs,
+                battery_announce: None,
+            },
+        ),
+        ("auto off", Request::SetAutoPowerOff(60)),
+        ("anr", Request::SetAnr(AnrMode::Low)),
+    ];
+    for m in &BOSE_MODELS {
+        let want: &[&str] = match m.id {
+            M::Qc35 => &["voice", "auto off", "anr"],
+            M::Qc35Ii => &["sidetone", "voice", "auto off", "anr"],
+            M::QcUltraEarbuds => &[
+                "eq",
+                "mode",
+                "spatial",
+                "multipoint",
+                "sidetone",
+                "answer",
+                "pause",
+                "transparency",
+                "voice",
+            ],
+            M::QcUltraHeadphones => &[
+                "eq",
+                "mode",
+                "multipoint",
+                "sidetone",
+                "answer",
+                "pause",
+                "voice",
+                "auto off",
+            ],
+            M::QcUltraHeadphones2 => &["eq", "mode", "multipoint", "sidetone", "answer", "pause"],
+            M::QcUltraEarbuds2 => &["mode"],
+            M::Nc700 => &["cnc", "eq", "sidetone"],
+            M::Qc45 => &["mode", "sidetone", "voice"],
+            M::QcHeadphones => &["eq", "mode", "multipoint", "sidetone", "voice", "auto off"],
+            M::QcEarbuds => &["cnc", "eq", "mode"],
+            M::UltraOpen => &["eq", "mode"],
+            M::QcEarbudsIi
+            | M::QcHeadphones2
+            | M::SportEarbuds
+            | M::SportOpen
+            | M::UltraOpen2
+            | M::SportOpen2
+            | M::SoundSport
+            | M::SoundSportPulse
+            | M::QuietControl30
+            | M::SoundSportFree => &[],
+        };
+        let got: Vec<&str> = changes
+            .iter()
+            .filter(|(_, request)| encode_request(request, m).is_ok())
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(got, want, "{}", m.name);
     }
 }

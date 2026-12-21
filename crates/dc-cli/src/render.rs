@@ -348,7 +348,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_gfps::lines(gfps);
     }
     if let Some(bose) = &s.bose {
-        return crate::render_bose::lines(bose);
+        return crate::render_bose::lines(bose, s.model);
     }
     if let Some(nothing) = &s.nothing {
         return crate::render_nothing::lines(nothing);

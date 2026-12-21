@@ -1194,11 +1194,11 @@ mod recognise_tests {
         );
     }
 
-    // our rule A1: the Ultra Headphones have no setting in the CLI, so pairing does not promise one.
+    // our rule A1: these headphones have no setting in the CLI (only read), so pairing does not promise one.
     #[test]
     fn pairing_promises_no_settings_for_a_bose_model_without_any() {
         let model = dc_protocol::bose::models::model_by_id(
-            dc_protocol::bose::models::BoseModelId::QcUltraHeadphones,
+            dc_protocol::bose::models::BoseModelId::QcHeadphones2,
         );
         assert!(matches!(
             recognise(Kind::Bose(model)),

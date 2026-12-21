@@ -19,7 +19,8 @@ pub(crate) enum BoseChange {
         /// The level.
         level: AnrArg,
     },
-    /// Noise cancelling level and switch. No model listed so far can change it: the mode sets it.
+    /// Noise cancelling level and switch, on the Noise Cancelling Headphones 700 and `QuietComfort`
+    /// Earbuds (2020). On the other models the mode sets it. The level changes only while it is on.
     #[command(group = clap::ArgGroup::new("part").required(true).multiple(true))]
     NoiseCancelling {
         /// The level, 0 to 10.
