@@ -60,11 +60,13 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod mode_gap;
 pub(crate) mod offer;
 mod probe;
 mod values;
 mod write;
 
+pub use self::mode_gap::noise_option_off;
 #[cfg(feature = "testing")]
 pub(crate) use self::values::apply_state as state_applied;
 
@@ -78,7 +80,7 @@ use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
-use crate::soundcore::{hosts_off, soundcore_unreadable};
+use crate::soundcore::{hosts_off, soundcore_identified, soundcore_unreadable};
 use crate::{ApiError, DeviceSnapshot, Silence};
 
 /// Drives one Soundcore device over `link` until the link closes or [`SessionCommand::Close`]
@@ -101,9 +103,35 @@ pub(crate) async fn run_soundcore(
         .await
 }
 
+/// [`run_soundcore`] for a device that only its name points at `model`. Until a state names the model (its
+/// `soundcore` readings are absent until then) the session sends one state request and nothing else, shows nothing of the
+/// model, and ends when the answer is another one or does not come.
+pub(crate) async fn run_maybe_soundcore(
+    link: Link,
+    model: &'static SoundcoreModel,
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+) -> SessionEnd {
+    let span = info_span!("session", device = %state.borrow().id.short());
+    let unchecked = state.borrow().soundcore.is_none();
+    let mut session = Session::new(link, model, clock, state, commands);
+    session.unchecked = unchecked;
+    session.run().instrument(span).await
+}
+
+/// How long a first state request waits before it is sent again (`OpenSCQ30` sends it up to three
+/// times, 0.5 and 1 s apart, `packet_io_controller.rs:120-134`, b9d2bab; the wait here is longer).
+const STATE_REPEAT: Duration = Duration::from_millis(1500);
+
+/// How often the first state request of a link is repeated at most. It is a read; a write is never repeated (rule A5).
+const STATE_REPEATS: u8 = 2;
+
 /// Why the session ends.
 #[derive(Debug, Clone, Copy)]
 enum Stop {
+    /// The device was tried by its name, and no state named the model.
+    NotThisModel,
     /// The link closed.
     LinkLost,
     /// The owner asked to close, or dropped every command sender.
@@ -181,6 +209,10 @@ struct Session {
     push_settled: u32,
     /// How many states arrived on this link.
     state_count: u32,
+    /// How often the state request may still be repeated: only before the first answer.
+    state_repeats: u8,
+    /// Whether only the device's name points at the model, and no state has named it yet.
+    unchecked: bool,
     /// The same for the LDAC reply.
     ldac_due: Option<Instant>,
     ldac_count: u32,
@@ -236,6 +268,8 @@ impl Session {
             paid_upto: 0,
             push_settled: 0,
             state_count: 0,
+            state_repeats: STATE_REPEATS,
+            unchecked: false,
             ldac_due: None,
             ldac_count: 0,
             hosts_due: None,
@@ -271,7 +305,11 @@ impl Session {
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         let delay = Duration::from_millis(self.model.timing.connect_delay_ms);
         self.wait(delay).await?;
-        self.init().await?;
+        if self.unchecked {
+            self.check().await?;
+        } else {
+            self.init().await?;
+        }
         first_read_over(&self.state);
         self.idle().await
     }
@@ -282,6 +320,9 @@ impl Session {
     fn start(&mut self) {
         let now = self.clock.now();
         let model = self.model;
+        if self.unchecked {
+            return;
+        }
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.awaiting_first_read = true;
@@ -302,6 +343,63 @@ impl Session {
         self.pump_until(deadline, |_| false).await.map(|_| ())
     }
 
+    /// Asks a device that only its name points at the model for the state, once.
+    async fn check(&mut self) -> Result<(), Stop> {
+        let due = self.request(&Request::GetState).await?;
+        self.state_due = Some(due);
+        self.pump_until(due, |s| s.state_count != 0).await?;
+        if self.unchecked {
+            info!(
+                answered = self.state_count != 0,
+                "the device did not name the model that its name points at"
+            );
+            return Err(Stop::NotThisModel);
+        }
+        self.after_state().await
+    }
+
+    /// A frame of a device that no state has named yet: only a state of the model counts, and makes it that model.
+    fn check_frame(&mut self, frame: &Frame) {
+        let model = self.model;
+        if let Ok(Message::State(state)) = decode(frame, model) {
+            self.unchecked = false;
+            let now = self.clock.now();
+            self.state.send_modify(|s| {
+                soundcore_identified(s, model);
+                s.link = LinkState::Connected { since: now };
+            });
+            self.state_read(*state);
+        } else if frame.command == 0x0101 {
+            self.state_count = self.state_count.wrapping_add(1);
+        }
+    }
+
+    /// Waits for the state asked for until `due`. The first request of a link is repeated while nothing answers it: some
+    /// earbuds do not take it right after the connection. Returns whether a state came.
+    async fn await_state(&mut self, before: u32, due: Instant) -> Result<bool, Stop> {
+        while self.state_count == 0 && self.state_repeats > 0 {
+            let now = Instant::now();
+            let repeat_at = now.checked_add(STATE_REPEAT).unwrap_or(now);
+            if repeat_at >= due {
+                break;
+            }
+            if self
+                .pump_until(repeat_at, |s| s.state_count != before)
+                .await?
+            {
+                return Ok(true);
+            }
+            self.ready().await?;
+            if self.state_count != before {
+                return Ok(true);
+            }
+            debug!("no state yet: asking again");
+            self.state_repeats = self.state_repeats.saturating_sub(1);
+            self.state_due = Some(self.send_now(&Request::GetState).await?);
+        }
+        self.pump_until(due, |s| s.state_count != before).await
+    }
+
     /// Asks for the state, then (once it came) for the LDAC setting and the host list, in the
     /// order and at the times upstream does. With no state within the reply wait every reading
     /// says so; the session listens on either way. An LDAC or host list request that is not
@@ -313,11 +411,16 @@ impl Session {
         let before = self.state_count;
         let due = self.request(&Request::GetState).await?;
         self.state_due = Some(due);
-        if !self.pump_until(due, |s| s.state_count != before).await? {
+        if !self.await_state(before, due).await? {
             debug!("no state within the reply wait");
             self.state.send_modify(|s| visit(s, &mut NoReply));
             return Ok(());
         }
+        self.after_state().await
+    }
+
+    /// The state came: asks for the LDAC setting and the host list of a model that has them.
+    async fn after_state(&mut self) -> Result<(), Stop> {
         let state_at = Instant::now();
         let timing = self.model.timing;
         // a model that reports LDAC in its state is not asked again
@@ -641,6 +744,10 @@ impl Session {
 
     fn handle_frame(&mut self, frame: &Frame) {
         self.heard();
+        if self.unchecked {
+            self.check_frame(frame);
+            return;
+        }
         let model = self.model;
         match decode(frame, model) {
             Ok(Message::State(state)) => self.state_read(*state),
@@ -770,6 +877,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         let link = match stop {
+            Stop::NotThisModel => self.state.borrow().link,
             Stop::LinkLost => LinkState::Lost { at: now },
             Stop::Closed => LinkState::NotConnected {
                 last_seen: Some(now),

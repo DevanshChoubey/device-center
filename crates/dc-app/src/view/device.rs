@@ -685,6 +685,10 @@ pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported
 pub const NO_SETTINGS_YET: &str =
     "Settings for this model aren't supported yet; what it reports is shown";
 
+/// What a device page says while the model is not known: the system has not read what identifies the
+/// device, or it is being asked (design/mock/brands/soundcore.js, `soundcore-checking`).
+pub const MODEL_NOT_KNOWN: &str = "Device Center shows no controls until it knows the model.";
+
 /// Whether the app draws the device's settings: the generic pages ([`generic_pages`]), or a brand's
 /// page of the kit ([`super::brands`]).
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
@@ -697,7 +701,8 @@ pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
 /// among them) or the OPPO family's (`view::oppo`, G105).
 pub fn generic_pages(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
-        SettingsSupport::Full => true,
+        // it is not known whose settings these would be
+        SettingsSupport::Full => snapshot.identified,
         SettingsSupport::CliOnly
         | SettingsSupport::ReadingsOnly
         | SettingsSupport::NotSupported => false,
@@ -708,6 +713,9 @@ pub fn generic_pages(snapshot: &DeviceSnapshot) -> bool {
 pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
     if settings_in_app(snapshot) {
         return None;
+    }
+    if !snapshot.identified {
+        return Some(MODEL_NOT_KNOWN);
     }
     match snapshot.settings {
         SettingsSupport::Full => None,
@@ -778,6 +786,7 @@ pub fn model_label(snapshot: &DeviceSnapshot) -> String {
     match (snapshot.brand, snapshot.model) {
         (Some(brand), Some(model)) => brand_model_label(brand, model),
         (None, Some(model)) => model.to_owned(),
+        (Some(_) | None, None) if !snapshot.identified => "Model not known yet".to_owned(),
         (Some(_) | None, None) => "Unrecognised device".to_owned(),
     }
 }

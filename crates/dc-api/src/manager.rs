@@ -547,6 +547,7 @@ impl DeviceManager {
                 | Kind::Pixel(_)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
+                | Kind::MaybeSoundcore(_)
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
@@ -717,6 +718,15 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
+        Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
+            Err(ApiError::NotSupported {
+                reason: if entry.state.borrow().identified {
+                    NOT_RECOGNISED
+                } else {
+                    NOT_IDENTIFIED
+                },
+            })
+        }
         Kind::VivoListed(model) => Err(ApiError::NotSupported {
             reason: crate::vivo::nothing_sent(model),
         }),
@@ -725,6 +735,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Galaxy(..)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
+        | Kind::MaybeSoundcore(_)
         | Kind::Bose(_)
         | Kind::Pixel(_)
         | Kind::Oppo { .. }
@@ -881,6 +892,8 @@ mod nothing_tests;
 
 #[cfg(test)]
 mod gfps_tests;
+#[cfg(test)]
+mod soundcore_named_tests;
 
 #[cfg(test)]
 mod pixel_tests;

@@ -32,3 +32,4 @@ mod nothing_writes;
 mod oppo_find;
 mod pixel;
 mod soundcore;
+mod soundcore_named;

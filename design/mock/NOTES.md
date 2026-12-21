@@ -856,7 +856,7 @@ tell which Pixel Buds model this is, and models differ here."
 Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model has, and every reason, is dc-api's answer
 (`SoundcoreOffer`); the words of the values are those `dcx` prints. Scenes: `soundcore` (Liberty 4 NC), `-custom`, `-tenths`,
 `-hearid`, `-wait`, `-failed`, `-band-wait`, `-eq-failed`, `-reading`, `-noanswer`, `-earlier`, `-stale`, `-a40`, `-hearing`,
-`-alone`, `-p30i`, `-q20i`, `-modeonly`, `-readonly`.
+`-alone`, `-p30i`, `-p30i-manual`, `-p30i-transparency`, `-p30i-normal`, `-checking`, `-q20i`, `-modeonly`, `-readonly`.
 
 - A reason one row has is under its title; one that several rows of a group share is said once under the group; one about the
   whole model is the footnote.
@@ -869,6 +869,15 @@ Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model
 | Options left out | "Not offered: {names}. {reason}" |
 | Custom curve | "A band is sent when you let go of it, with the other seven."; "This curve has gains between whole decibels, which this app cannot send. Choose a preset, then Custom, to make a new one." |
 | Values | "HearID (set in the Soundcore app)"; "None ({n} remembered)" |
+
+**Options that need a mode** (P30i / R50i NC; approved 2026-12-21 by the coordinator, under the owner's delegation). An option that the
+device does not take in the noise control mode it reports keeps its value, is off, and says under its title what to turn on. Copy, dc-api's:
+"Turn on Noise Cancelling to change this."; "Turn on Noise Cancelling and choose the Manual type to change this."; "Choose the Manual type to
+change this."; the same two with "Multi scene"; "Turn on Noise Cancelling or Transparency to change this."
+
+**Model not known** (scene `soundcore-checking`; approved 2026-12-21 by the coordinator, under the owner's delegation). While a
+device that was tried by its name has not named its model, its page has no setting and no battery. New copy: "Model not known yet" in the place
+of the model, and "Device Center shows no controls until it knows the model." It is the page of every device that is not identified yet.
 
 ### Bose settings (G132, approved 2026-12-21 by the coordinator, under the owner's delegation)
 

@@ -825,6 +825,16 @@ mod tests {
         assert!(settings_settled(&s));
     }
 
+    // docs/soundcore-id-audit.md, "Models tried by their name": the answer is on its way, so `status` waits for it.
+    #[test]
+    fn a_device_that_is_being_asked_for_its_model_is_not_settled() {
+        let mut s = connected(device(3, "c"));
+        s.model = None;
+        s.identified = false;
+        s.link = LinkState::Connecting;
+        assert!(!settled(&s));
+    }
+
     #[test]
     fn busy_and_unrecognised_are_settled() {
         let mut s = connected(device(1, "a"));

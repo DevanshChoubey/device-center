@@ -910,6 +910,10 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::Xiaomi => recognise_xiaomi(listed?),
         Kind::Sennheiser => recognise_sennheiser(listed?),
+        Kind::MaybeSoundcore(model) => match listed? {
+            s if s.soundcore.is_some() => recognise(Kind::Soundcore(model, model.vendor_uuid())),
+            s => s.identified.then_some(Recognition::NoMatch),
+        },
         Kind::NotRecognised
         | Kind::NotIdentifiedYet
         | Kind::NeedsModalias
@@ -936,6 +940,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Oppo { .. }
         | Kind::Xiaomi
         | Kind::Sennheiser
+        | Kind::MaybeSoundcore(_)
         | Kind::NeedsModalias
         | Kind::NotIdentifiedYet => None,
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the

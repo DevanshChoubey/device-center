@@ -1981,6 +1981,8 @@ function pageKit(d) {
   const f = key => fval(`${d.id}.${key}`, defs[key] ?? "").now;
   /* A setting whose value was unknown has a known one once a choice is confirmed. */
   Object.keys(S.f).filter(k => k.endsWith(".unrec") && /^[^>!]+$/.test(S.f[k.slice(0, -6)] ?? "")).forEach(k => delete S.f[k]);
+  /* A page without settings, such as while the model is not known: the line that says why. */
+  if (KIT.pages[d.id](d, f).notice) return `${hero(d)}${linkBanner(d)}<div class="banner info">${I.info}<span class="grow">${KIT.pages[d.id](d, f).notice}</span></div><div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const p = KIT.pages[d.id](d, f), rows = find(p), live = isLiveish(d), st = fv("kit.state", ""), unread = d.unread;
   const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;

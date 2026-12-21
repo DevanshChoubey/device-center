@@ -15,7 +15,7 @@ use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model
 use dc_protocol::oppo::models::FAMILY_LABEL;
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::sennheiser::models::is_sennheiser;
-use dc_protocol::soundcore::guard::{nothing_sent, read_only};
+use dc_protocol::soundcore::guard::nothing_sent;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_protocol::vivo::models::{Tested, VivoMatch, VivoModel, match_vivo};
 use dc_protocol::xiaomi::models::is_xiaomi;
@@ -27,7 +27,7 @@ use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::cambridge::{MODEL, cambridge_unreadable};
 use crate::edifier::edifier_unreadable;
-use crate::frames::{bose_of, cambridge_of, galaxy_of};
+use crate::frames::{bose_of, cambridge_of, galaxy_of, maybe_soundcore_of};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::nothing::nothing_unreadable;
@@ -35,7 +35,7 @@ use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::sennheiser::sennheiser_unreadable;
 use crate::snapshot::{SettingsSupport, listening_modes_of};
-use crate::soundcore::soundcore_unreadable;
+use crate::soundcore::{settings_support, soundcore_unreadable};
 use crate::vivo::{vivo_unreadable, vivo_unsupported};
 use crate::xiaomi::xiaomi_unreadable;
 
@@ -75,6 +75,10 @@ pub(crate) enum Kind {
     },
     /// An Anker Soundcore model, recognised by its vendor UUID (never by name).
     Soundcore(&'static SoundcoreModel, Uuid128),
+    /// A device that no brand module and no Fast Pair service claims, with the exact name of a Soundcore model that is
+    /// reached on the serial port. It is not recognised: the session asks for the state once, and only a state that
+    /// names this model makes it one.
+    MaybeSoundcore(&'static SoundcoreModel),
     /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
     Bose(&'static BoseModel),
     /// A device that advertises the Google Fast Pair message stream and that no brand module
@@ -216,6 +220,7 @@ impl Kind {
             Self::Pixel(_) => "pixel",
             Self::Nothing { .. } => "nothing",
             Self::Soundcore(..) => "soundcore",
+            Self::MaybeSoundcore(_) => "soundcore by name, not checked",
             Self::Bose(_) => "bose",
             Self::Gfps(_) => "fast pair",
             Self::Oppo { .. } => "oppo",
@@ -236,6 +241,7 @@ impl Kind {
             Self::NotRecognised
             | Self::NotIdentifiedYet
             | Self::NeedsModalias
+            | Self::MaybeSoundcore(_)
             | Self::Gfps(_)
             | Self::Oppo { .. }
             | Self::Xiaomi
@@ -268,6 +274,7 @@ impl Kind {
             Self::Bose(model) => SessionKind::Bose { model },
             Self::Nothing { by_name, profile } => SessionKind::Nothing { by_name, profile },
             Self::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
+            Self::MaybeSoundcore(model) => SessionKind::MaybeSoundcore { model },
             Self::Oppo { profile } => SessionKind::Oppo { profile },
             Self::Cambridge => SessionKind::Cambridge,
             Self::Xiaomi => SessionKind::Xiaomi,
@@ -282,7 +289,8 @@ impl Kind {
     }
 
     /// The last fallback: a device no brand module claims is Fast Pair if it advertises the
-    /// message stream (and not the Pixel Buds Maestro UUID), else not recognised. A brand
+    /// message stream (and not the Pixel Buds Maestro UUID), else it may be a Soundcore model by its name, else it is not
+    /// recognised. A brand
     /// module always wins over Fast Pair, so this is asked only after every brand said no.
     fn not_recognised_or_gfps(device: &PairedDevice) -> Self {
         let facts = DeviceFacts {
@@ -294,7 +302,10 @@ impl Kind {
             Some(service) => Self::Gfps(service),
             None => match match_vivo(&facts) {
                 Some(VivoMatch::NothingSent(model)) => Self::VivoListed(model),
-                Some(VivoMatch::Model(..) | VivoMatch::NeedsName) | None => Self::NotRecognised,
+                Some(VivoMatch::Model(..) | VivoMatch::NeedsName) => Self::NotRecognised,
+                None => {
+                    maybe_soundcore_of(device).map_or(Self::NotRecognised, Self::MaybeSoundcore)
+                }
             },
         }
     }
@@ -316,6 +327,12 @@ impl Kind {
                 nothing_unreadable(s, by_name, &ReadError::NotConnected);
             }
             Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
+            Self::MaybeSoundcore(model) => {
+                // without a state that named the model there is nothing of it to mark
+                if s.soundcore.is_some() {
+                    soundcore_unreadable(s, model, &ReadError::NotConnected);
+                }
+            }
             Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
             Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
             Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
@@ -377,6 +394,10 @@ impl Kind {
                 s
             }
             Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
+            // The supervisor takes the link from here once the device is connected.
+            Self::MaybeSoundcore(_) => {
+                not_identified_snapshot(id, name, LinkState::NotConnected { last_seen: None })
+            }
             Self::Bose(model) => bose_listed(id, name, model),
             Self::Oppo { .. } => oppo_listed(id, name),
             Self::Cambridge => cambridge_listed(id, name),
@@ -532,10 +553,8 @@ fn soundcore_listed(
         // Without a session nothing else follows the link.
         s.link = link;
         SettingsSupport::NotSupported
-    } else if read_only(model).is_some() {
-        SettingsSupport::ReadingsOnly
     } else {
-        SettingsSupport::CliOnly
+        settings_support(model)
     };
     s
 }
@@ -550,7 +569,11 @@ fn vivo_named(id: DeviceId, name: Option<String>, model: Option<&VivoModel>) -> 
 }
 
 /// The snapshot of a device no brand module and no Fast Pair service claims: only its link.
-fn not_recognised_snapshot(id: DeviceId, name: Option<String>, link: LinkState) -> DeviceSnapshot {
+pub(super) fn not_recognised_snapshot(
+    id: DeviceId,
+    name: Option<String>,
+    link: LinkState,
+) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(id, name, None, None);
     s.link = link;
     s.listening = Reading::Error(ReadError::ModelNotRecognised);
@@ -570,7 +593,11 @@ fn not_recognised_snapshot(id: DeviceId, name: Option<String>, link: LinkState) 
 
 /// The snapshot of a device whose identity facts the OS has not read yet: only its link, and
 /// every reading not read yet (rule A1: not "not recognised", which would be a verdict).
-fn not_identified_snapshot(id: DeviceId, name: Option<String>, link: LinkState) -> DeviceSnapshot {
+pub(super) fn not_identified_snapshot(
+    id: DeviceId,
+    name: Option<String>,
+    link: LinkState,
+) -> DeviceSnapshot {
     let mut s = DeviceSnapshot::not_connected(id, name, None, None);
     s.identified = false;
     s.link = link;

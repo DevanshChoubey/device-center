@@ -56,6 +56,7 @@ use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
 use super::EVENTS_CLOSED_HINT;
+use super::kind::{not_identified_snapshot, not_recognised_snapshot};
 use super::link_change::Gate;
 use super::refusal::Refusal;
 use super::steady::ShortSessions;
@@ -83,7 +84,7 @@ use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
 use crate::session::sennheiser::run_sennheiser;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
-use crate::session::soundcore::run_soundcore;
+use crate::session::soundcore::{run_maybe_soundcore, run_soundcore};
 use crate::session::vivo::run_vivo;
 use crate::session::xiaomi::run_xiaomi;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -146,6 +147,12 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A device that may be a Soundcore model by its name, reached over RFCOMM on the serial port. The session checks it with
+    /// one state request.
+    MaybeSoundcore {
+        /// The model it may be.
+        model: &'static SoundcoreModel,
+    },
     /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
     /// model is not known until the session reads the product id.
     Oppo {
@@ -198,7 +205,9 @@ impl SessionKind {
                 service: SENNHEISER_UUID,
             },
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
-            Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Bose { .. } | Self::Cambridge | Self::MaybeSoundcore { .. } => {
+                LinkProfile::Rfcomm { service: SPP_UUID }
+            }
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier => LinkProfile::Gatt {
                 manufacturer: EDIFIER_MANUFACTURER,
@@ -233,6 +242,15 @@ impl SessionKind {
             Self::Soundcore { model, .. } => {
                 run_soundcore(link, model, clock, state, commands).await
             }
+            Self::MaybeSoundcore { model } => {
+                if self.unchecked(&state.borrow()) {
+                    // still being set up: a front end waits for the model and shows nothing of it
+                    state.send_modify(|s| {
+                        *s = not_identified_snapshot(s.id, s.name.take(), LinkState::Connecting);
+                    });
+                }
+                run_maybe_soundcore(link, model, clock, state, commands).await
+            }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
             Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
             Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
@@ -259,6 +277,7 @@ impl SessionKind {
             Self::Pixel { .. }
             | Self::Nothing { .. }
             | Self::Soundcore { .. }
+            | Self::MaybeSoundcore { .. }
             | Self::Bose { .. }
             | Self::Gfps { .. }
             | Self::Oppo { .. }
@@ -285,6 +304,7 @@ impl SessionKind {
             Self::Pixel { .. }
             | Self::Nothing { .. }
             | Self::Soundcore { .. }
+            | Self::MaybeSoundcore { .. }
             | Self::Bose { .. }
             | Self::Gfps { .. }
             | Self::Oppo { .. }
@@ -311,6 +331,11 @@ impl SessionKind {
             Self::Pixel { model } => pixel_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
+            Self::MaybeSoundcore { model } => {
+                if !self.unchecked(s) {
+                    soundcore_unreadable(s, model, error);
+                }
+            }
             Self::Bose { model } => bose_unreadable(s, model, error),
             Self::Gfps { .. } => gfps_unreadable(s, error),
             Self::Oppo { .. } => oppo_unreadable(s, error),
@@ -323,11 +348,20 @@ impl SessionKind {
         }
     }
 
+    /// Whether the device was tried by its name and no state has named the model.
+    pub(super) fn unchecked(&self, s: &DeviceSnapshot) -> bool {
+        matches!(self, Self::MaybeSoundcore { .. }) && s.soundcore.is_none()
+    }
+
     /// The readings of a device that offers no control channel of this kind. Only a GATT link
-    /// answers `ServiceNotFound`; the other kinds never get here, and would show `NoReply`.
+    /// answers `ServiceNotFound`, and a device tried by its name can turn out to be another one; the
+    /// other kinds never get here, and would show `NoReply`.
     fn no_channel(&self, s: &mut DeviceSnapshot) {
         match self {
             Self::Edifier => edifier_unsupported(s, NO_EDIFIER_CHANNEL),
+            Self::MaybeSoundcore { .. } => {
+                *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
+            }
             Self::SonyV1 { .. }
             | Self::SonyV2 { .. }
             | Self::Galaxy { .. }
@@ -535,6 +569,10 @@ impl Supervisor {
         self.busy_since = None;
         let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
+        // asked once: another try would send again to a device that did not name the model
+        if self.unchecked() {
+            return self.no_channel().await;
+        }
         if end.initialised && self.short.starts_over(opened.elapsed()) {
             self.attempt = 0;
         }
@@ -562,7 +600,7 @@ impl Supervisor {
                     error = error_kind(&error),
                     "open failed; retrying on the backoff"
                 );
-                Ok(())
+                self.keep_trying().await
             }
         }
     }
@@ -645,8 +683,22 @@ impl Supervisor {
             LinkProfile::Gatt { .. } => self.no_channel().await,
             LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => {
                 debug!("open found no such channel; retrying on the backoff");
-                Ok(())
+                self.keep_trying().await
             }
+        }
+    }
+
+    fn unchecked(&self) -> bool {
+        self.target.kind.unchecked(&self.state.borrow())
+    }
+
+    /// A failed open is tried again on the backoff. A device tried by its name is given up at the third one, so it
+    /// does not stay unidentified for as long as it is connected.
+    async fn keep_trying(&mut self) -> Result<(), Exit> {
+        if self.attempt >= 2 && self.unchecked() {
+            self.no_channel().await
+        } else {
+            Ok(())
         }
     }
 
