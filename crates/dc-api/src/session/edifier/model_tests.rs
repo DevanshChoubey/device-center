@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use super::*;
+use crate::edifier::Ldac;
 use crate::session::COMMAND_CAPACITY;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);

@@ -218,3 +218,16 @@ fn nothing_read_has_no_strip_and_says_why() {
         }
     }
 }
+
+#[test]
+fn another_melomania_has_the_notice_and_no_page() {
+    let mut s = buds(Reading::Unsupported {
+        reason: "recognised, not supported yet".to_owned(),
+    });
+    s.settings = SettingsSupport::NotSupported;
+    assert_eq!(page(&s, &Writes::new(), &now()), None);
+    assert_eq!(
+        crate::view::device::settings_notice(&s),
+        Some(crate::view::device::NOT_SUPPORTED_YET)
+    );
+}

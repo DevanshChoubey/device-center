@@ -17,6 +17,30 @@ KIT.brand({
         !quiet && { type: "reason", text: "Device Center does not know which Edifier model this is." }] }],
         note: none || quiet ? " " : "" };
     }
+  }, {
+    // A named model: what it has besides noise control. LDAC is only read.
+    id: "edifier-hp", name: "Shelf Headphones", model: "W820NB Double Gold", brand: "Edifier", cls: "headphones", tone: "#c9a86a",
+    parts: [{ key: "main", label: "Headphones", pct: 77 }],
+    about: { firmware: "1.0.0" },
+    page: () => ({ groups: [
+      { title: "Noise control", rows: [{ type: "modes", key: "noise", title: "Noise control", value: "nc",
+        options: [["nc", "nc", "Noise Cancelling"], ["ambient", "transparency", "Ambient"], ["off", "off", "Off"]],
+        words: v => ({ nc: "Noise cancelling", ambient: "Ambient sound", off: "Off" })[v] }] },
+      { title: "Sound", rows: [
+        { type: "choice", key: "sound", title: "Sound mode", value: "Music", options: [["Music"], ["Game"]] },
+        { type: "choice", key: "eq", title: "Equalizer", value: "Classic", options: [["Classic"], ["Pop"], ["Classical"], ["Rock"]] },
+        { type: "value", key: "ldac", title: "LDAC", value: "Up to 48 kHz" }] }] })
+  }, {
+    // Six noise control modes do not fit the strip: chips. The equalizer and the sound mode are only read on this model.
+    id: "edifier-six", name: "Travel Buds", model: "NeoBuds Evo", brand: "Edifier", cls: "earbuds", tone: "#7bbf8a",
+    parts: [{ key: "l", label: "Left", pct: 64 }, { key: "r", label: "Right", pct: 66 }, { key: "c", label: "Case", pct: 40 }],
+    about: { firmware: "1.2.0" },
+    page: () => ({ groups: [
+      { title: "Noise control", rows: [{ type: "choice", key: "noise", title: "Noise control", value: "Deep",
+        options: [["Deep"], ["Comfort"], ["Light"], ["Wind"], ["Ambient"], ["Off"]] }] },
+      { title: "Sound", rows: [
+        { type: "value", key: "sound", title: "Sound mode", value: "Music" },
+        { type: "value", key: "eq", title: "Equalizer", value: "Dynamic" }] }] })
   }],
   scenes: {
     "edifier": ["Noise cancelling, model not known", { dev: "edifier" }],
@@ -29,6 +53,10 @@ KIT.brand({
     "edifier-noanswer": ["No answer", { dev: "edifier", f: { "noise.read": "noanswer" } }],
     "edifier-busy": ["Another app has the channel", { dev: "edifier", f: { "kit.state": "busy" } }],
     "edifier-earlier": ["Values from earlier", { dev: "edifier", f: { "kit.state": "earlier" } }],
-    "edifier-stale": ["Connection lost", { dev: "edifier", f: { "kit.link": "stale" } }]
+    "edifier-stale": ["Connection lost", { dev: "edifier", f: { "kit.link": "stale" } }],
+    "edifier-hp": ["A named model", { dev: "edifier-hp" }],
+    "edifier-hp-wait": ["Named model, sound mode waiting", { dev: "edifier-hp", f: { sound: "Music>Game" } }],
+    "edifier-hp-failed": ["Named model, equalizer not confirmed", { dev: "edifier-hp", f: { eq: "Classic!Rock" } }],
+    "edifier-six": ["Six noise control modes", { dev: "edifier-six" }]
   }
 });

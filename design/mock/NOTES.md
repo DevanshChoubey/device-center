@@ -684,6 +684,11 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
 - **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
   ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
   not know.") stand in the row, with a dash and no strip.
+- **Edifier, named models** (`edifier-hp`…, `edifier-six`; added 2026-12-21, **not approved yet**): existing kit rows only. The strip has
+  the modes the model takes; six modes are chips. "Sound" has the sound mode, the equalizer and LDAC where the model has them, as a
+  value without a control where it is only read. A model with nothing but batteries has the approved notice "Settings for this model
+  aren't supported yet; what it reports is shown".
+- **Other Melomania models** have no page: the approved notice "This model is recognised, but not supported yet" stands.
 - **Melomania A100** (`a100`…): the earbuds never say which noise control mode is on, and a touch on an earbud changes it. No segment
   is ever selected. The status line has the kit's words for a value that is none of the options: "Noise control: the earbuds do not
   say which mode is on. No option is selected.", and after a confirmed change "Noise control: the earbuds confirmed Transparency, and

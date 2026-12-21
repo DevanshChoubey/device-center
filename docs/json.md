@@ -148,7 +148,10 @@ What a model does not have is `unsupported`. The names of the paired devices are
 
 | Name | Value |
 | --- | --- |
-| `noise_control` | `noise-cancelling`, `ambient`, `off` (`unsupported` on earbuds whose mode group is not the X5 Pro's) |
+| `noise_control` | `noise-cancelling`, `ambient`, `off`, or on named models also `noise-cancelling-` with `deep`, `comfort`, `light` or `broadband`, and `wind` (`unsupported` when the mode group is not the one known for the model, or the X5 Pro's when the model is not known) |
+| `sound_mode` | `music`, `game`, `spatial`. Left out on models not known to have it |
+| `equalizer` | `classic`, `pop`, `classical`, `rock`, `dynamic`, `vocal`, `bass`, `treble`, `custom`. Left out on models not known to have it |
+| `ldac` | `off`, `48-khz`, `96-khz`. Left out on models not known to have it |
 
 ### Nothing and CMF
 
