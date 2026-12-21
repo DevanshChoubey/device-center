@@ -264,7 +264,7 @@ async fn galaxy_readings() {
 async fn nothing_readings() {
     let r = readings(
         include_str!("../fixtures/nothing_ear_init_derived.txt"),
-        300,
+        600,
     )
     .await;
     assert_names(
@@ -292,6 +292,27 @@ async fn nothing_readings() {
         })
     );
     assert_eq!(r["spatial_audio"]["state"], "unsupported");
+}
+
+// The byte 05 is a level in one client and none in two others (`guard::WRITES_OFF`): the reading
+// names it and blames nobody.
+#[test]
+fn a_nothing_bass_level_without_a_settled_meaning_is_unsupported() {
+    let mut s = testing::nothing_snapshot("Pocket Buds", 0xB185).unwrap();
+    s.nothing.as_mut().unwrap().enhanced_bass =
+        dc_core::Reading::Error(dc_core::ReadError::InvalidValue {
+            what: "enhanced bass",
+            raw: 5,
+        });
+    let device = parsed(&s);
+    check(&device);
+    assert_eq!(
+        device["device"]["readings"]["enhanced_bass"],
+        json!({
+            "state": "unsupported",
+            "reason": "value 5 has no confirmed level on this model yet",
+        })
+    );
 }
 
 // derived-upstream: the values are those of the session tests (soundcore/tests/reads.rs) on the

@@ -7,7 +7,7 @@
   const CMF = [["dirac", "Dirac"], ["rock", "Rock"], ["electronic", "Electronic"], ["pop", "Pop"], ["vocals", "Enhance vocals"], ["classical", "Classical"], ["custom", "Custom"]];
   const off = (what, why) => `${what} is turned off for this model until it is checked on a real device: ${why}.`;
   const only = what => `${what} can only be read on this model until it is checked on a real device: the sources we have disagree on its command.`;
-  const EQ_RO = only("The equalizer"), LAT_RO = only("Low latency mode");
+  const EQ_RO = only("The equalizer"), LAT_RO = only("Low latency mode"), BASS_RO = "Enhanced bass can only be read on this model until it is checked on a real device: the sources we have disagree on its levels.";
   const RESTARTS = "Changing multipoint restarts this device, so it can only be read here.";
   const dash = (title, sub) => ({ type: "value", title, value: null, sub });
   const sw = (key, title, value, sub, readOnly) => ({ type: "switch", key, title, value, sub, readOnly });
@@ -22,10 +22,13 @@
       (f("nc") || value) === "nc" && { type: "choice", key: "level", title: "Noise cancelling level", value: "high", options: Object.entries(LEVEL) }
     ];
   };
+  /* A model whose noise cancelling has no levels. */
+  const noise3 = { type: "modes", key: "nc", title: "Noise control", value: "nc", words: v => ({ off: "Off", transparency: "Transparency", nc: "Noise cancelling" })[v],
+    options: [["off", "off", "Off"], ["transparency", "transparency", "Transparency"], ["nc", "nc", "Noise Cancelling"]] };
   const eq = (value, options, readOnly) => ({ type: "choice", key: "eq", title: "EQ preset", value, options, readOnly, words: v => v === "advanced" ? "Advanced" : (options.find(o => o[0] === v) || [])[1] });
-  const bass = f => [
-    sw("bass", "Enhanced bass", "on"),
-    { type: "slider", key: "basslevel", title: "Bass level", value: 3, min: 1, max: 5, step: 1, words: String, locked: (f("bass") || "on") === "on" ? "" : "Turn on Enhanced bass to change the level." }
+  const bass = (f, readOnly) => [
+    sw("bass", "Enhanced bass", "on", undefined, readOnly),
+    !f("bass.unrec") && { type: "slider", key: "basslevel", title: "Bass level", value: 3, min: 1, max: 5, step: 1, words: String, readOnly, locked: (f("bass") || "on") === "on" ? "" : "Turn on Enhanced bass to change the level." }
   ];
   const wear = sw("wear", "In-ear detection", "on", "The earbuds pause music when one comes out");
   const latency = readOnly => sw("latency", "Low latency", "off", "Less audio delay, for games", readOnly);
@@ -81,8 +84,8 @@
           paired("headphones", [["Laptop", "This computer"], ["Work phone", "Not connected"]])] }) },
       { id: "ntcmf", name: "Gym Buds 2a", model: "CMF Buds 2a", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.0.21" },
         page: (d, f) => ({ groups: [
-          { title: "Noise control", rows: [dash("Noise control", off("Noise control", "the sources we have disagree on its commands"))] },
-          { title: "Sound", rows: [eq("pop", CMF), ...bass(f)] },
+          { title: "Noise control", rows: [noise3] },
+          { title: "Sound", rows: [eq("pop", CMF), ...bass(f, BASS_RO)] },
           { title: "Controls", rows: [latency(LAT_RO), multi(f)] }] }) },
       { id: "ntopen", name: "Park Buds", model: "Nothing Ear (open)", brand: "Nothing", cls: "earbuds", parts, about: { firmware: "1.0.1.33" },
         page: () => ({ groups: [
@@ -117,7 +120,8 @@
       "nothing-headphone": ["Headphone (1): curve only read", { dev: "nthead" }],
       "nothing-open": ["Ear (open): nothing can be changed", { dev: "ntopen" }],
       "nothing-clip": ["CMF Clip Pro: only recognised", { dev: "ntclip" }],
-      "nothing-cmf2a": ["CMF Buds 2a: noise control off", { dev: "ntcmf" }]
+      "nothing-cmf2a": ["CMF Buds 2a: no noise cancelling levels, bass only read", { dev: "ntcmf" }],
+      "nothing-bass-unknown": ["Bass with no settled level", { dev: "ntcmf", f: { "bass.unrec": "0x05" } }]
     }
   });
 }

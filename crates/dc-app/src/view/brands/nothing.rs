@@ -15,7 +15,7 @@ use dc_api::nothing::{
     NothingSetting,
 };
 use dc_api::{DeviceSnapshot, Setting};
-use dc_core::{DeviceClass, Reading, WriteState};
+use dc_core::{DeviceClass, ReadError, Reading, WriteState};
 
 use crate::view::connection::devices::{CONNECTED, HOST_NOT_CONNECTED, UNNAMED};
 use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, signed, unrecognised};
@@ -376,6 +376,16 @@ fn bass(k: &mut Kit<'_>, n: &NothingReadings) {
         return;
     }
     let field = Field::from(&n.enhanced_bass);
+    let unknown = matches!(
+        n.enhanced_bass,
+        Reading::Error(ReadError::InvalidValue { .. })
+    );
+    if let (Some(reason), true) = (read_only(n, feature), unknown) {
+        // The sources disagree on the levels here: the device's value has no name, and that is not
+        // a fault of the device.
+        k.value(BASS, field, |_| String::new()).sub(reason);
+        return;
+    }
     let max = n.choices.bass_max.unwrap_or(1).max(1);
     let shown = field.shown().copied();
     let keep = shown.map_or(1, |b| b.level).clamp(1, max);
