@@ -6,9 +6,11 @@
 //! `out` line that is never written holds back the `in` line after it.
 
 use super::*;
-use crate::galaxy_snapshot::WearState;
+use crate::galaxy_snapshot::{
+    FindSound, GALAXY_FIND_WEAR_NOT_KNOWN as WEAR_NOT_KNOWN, GALAXY_FIND_WORN as WORN, WearState,
+};
 use crate::oppo::FindAction;
-use crate::session::galaxy::find::{WEAR_NOT_KNOWN, WORN, not_worn};
+use crate::session::galaxy::find::not_worn;
 
 // provenance: derived-upstream, BudsLink a7fce99 galaxyBudsConfig.js:108-109 and
 // galaxyBudsSocket.js:889-899 (0xA0 start, 0xA1 stop, no payload); derived-doc, GalaxyBudsClient
@@ -230,5 +232,108 @@ async fn closing_with_nothing_beeping_sends_nothing() {
     let h = session(IDLE, "").await;
     h.commands.send(SessionCommand::Close).await.unwrap();
     let (_, transport, _) = h.ended().await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// ---- what the snapshot says of the sound ----
+
+fn sound(s: &DeviceSnapshot) -> FindSound {
+    s.galaxy.as_ref().unwrap().find
+}
+
+// The times are the fixture's: the start at 1000 ms, the earbuds' own stop at 2100 ms.
+#[tokio::test(start_paused = true)]
+async fn the_snapshot_says_what_was_sent_until_the_earbuds_stop() {
+    let tail = format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n2100 in {IN_STOPPED}\n");
+    let mut h = session(IDLE, &tail).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    assert_eq!(sound(&h.state.borrow()), FindSound::Sent { at: ms(1000) });
+    h.at(2_000).await;
+    let stop = h.set(find(FindAction::Stop)).await;
+    h.until("the stop on its way", |s| {
+        sound(s) == FindSound::Stopping { sent_at: ms(1000) }
+    })
+    .await;
+    assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_is_not_confirmed_stays_in_the_snapshot() {
+    let tail = format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    let sent_at = ms(1000);
+    assert_eq!(
+        sound(&h.state.borrow()),
+        FindSound::StopNotConfirmed { sent_at }
+    );
+    no_mismatch(&h, 30_000).await;
+}
+
+// The 0xA1 of that stop would be taken for the end of the new beeping.
+#[tokio::test(start_paused = true)]
+async fn a_start_is_refused_while_a_stop_waits_for_its_answer() {
+    let h = session(IDLE, &format!("1000 out {OUT_STOP}\n")).await;
+    let stop = h.set(find(FindAction::Stop)).await;
+    let start = h.set(find(FindAction::Start)).await;
+    assert_eq!(start.await.unwrap(), Err(ApiError::WritePending));
+    assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    no_mismatch(&h, 30_000).await;
+}
+
+// provenance: derived-upstream, setNCModes :727-731 ([1] is noise reduction), c7d169b, as
+// `writes.rs`; the device never answers it, so the write is in flight when the stop is asked for.
+#[tokio::test(start_paused = true)]
+async fn a_stop_does_not_wait_behind_a_write() {
+    const SET_NOISE_REDUCTION: &str = "fd 04 00 78 01 d1 91 dd";
+    let tail = format!(
+        "1000 out {OUT_START}\n1000 out {SET_NOISE_REDUCTION}\n1000 out {OUT_STATUS}\n\
+         1500 out {OUT_STOP}\n1600 in {IN_STOPPED}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    let mode = GalaxySetting::NoiseControl(crate::NoiseControl::NoiseReduction);
+    let mut write = h.set(Setting::Galaxy(mode)).await;
+    h.at(1_500).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    assert!(write.try_recv().is_err(), "the write still waits");
+    no_mismatch(&h, 1_700).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_that_drops_leaves_the_sound_in_the_snapshot() {
+    let mut payload = status_payload();
+    payload[6] = IDLE;
+    let text = init_with(&payload, &format!("1000 out {OUT_START}\n"));
+    let mut h = start(&text, Some(3_000)).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    let (mut s, _, _) = h.ended().await;
+    let sent_at = ms(1000);
+    assert_eq!(sound(&s), FindSound::LinkEnded { sent_at });
+    // Nothing can be read any more, but they may go on ringing.
+    galaxy_unreadable(&mut s, pro(), &ReadError::ControlChannelBusy);
+    assert_eq!(sound(&s), FindSound::LinkEnded { sent_at });
+}
+
+// A stop asked for just before the close is waited for, not sent again.
+#[tokio::test(start_paused = true)]
+async fn closing_waits_for_a_stop_already_sent() {
+    let tail = format!("1000 out {OUT_START}\n1500 out {OUT_STOP}\n1600 in {IN_STOPPED}\n");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(1_500).await;
+    let stop = h.set(find(FindAction::Stop)).await;
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    let (s, transport, _) = h.ended().await;
+    assert_eq!(sound(&s), FindSound::Quiet);
     assert_eq!(transport.mismatches(), Vec::<String>::new());
 }

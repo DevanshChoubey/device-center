@@ -45,6 +45,7 @@ use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
 mod kind;
 mod link_change;
 mod refusal;
+mod sound;
 mod start;
 mod supervisor;
 mod table;
@@ -620,10 +621,16 @@ impl DeviceManager {
         };
         let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
         let shared = Arc::clone(&self.shared);
+        let id = *id;
         let device = id.short();
         self.shared.runtime.spawn(async move {
             let mut cancel = shared.cancel.subscribe();
-            let result = match or_cancelled(&mut cancel, shared.transport.forget(addr)).await {
+            // Unpairing drops the link, after which earbuds that ring cannot be told to stop.
+            let work = async {
+                sound::stop(&shared, &id).await;
+                shared.transport.forget(addr).await
+            };
+            let result = match or_cancelled(&mut cancel, work).await {
                 Some(Ok(())) => {
                     // The device leaves the list because the manager lists again and the OS no
                     // longer has it, whether or not the OS's own event arrives.

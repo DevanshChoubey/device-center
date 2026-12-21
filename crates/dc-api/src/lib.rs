@@ -113,6 +113,7 @@ pub use galaxy_gate::{
     GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
     galaxy_reports_charging,
 };
+pub use galaxy_snapshot::{FindSound, FindWear, GALAXY_FIND_WEAR_NOT_KNOWN, GALAXY_FIND_WORN};
 pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;
 pub use manager::{

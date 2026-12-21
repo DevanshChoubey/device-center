@@ -158,6 +158,7 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
         outside_double_tap,
         ambient_custom,
         low_latency,
+        find: _,
     } = r;
     parts(wear, reason);
     one(noise_control, reason);

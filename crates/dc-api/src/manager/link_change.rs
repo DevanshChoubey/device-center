@@ -9,7 +9,8 @@
 //! Opening a control channel can bring a device back (BlueZ `ConnectProfile`), so while a
 //! disconnect waits for its answer no supervisor opens one: an open in flight is dropped first,
 //! and a dropped session waits. A running session is left alone; it ends when the OS drops its
-//! link. Once disconnected, nothing here opens the device until the OS lists it connected again.
+//! link. If it makes the earbuds ring (find my earbuds), they are told to stop first, see `sound`.
+//! Once disconnected, nothing here opens the device until the OS lists it connected again.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -311,6 +312,8 @@ impl Request {
             transport.connect(self.addr)
         } else {
             self.stop_opening().await;
+            // The OS drops the session's link, which then cannot stop earbuds that ring.
+            super::sound::stop(&self.shared, &self.id).await;
             transport.disconnect(self.addr)
         };
         tokio::pin!(call);
