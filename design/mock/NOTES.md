@@ -1052,3 +1052,9 @@ New copy: "Awareness"; the levels "Dynamic", "Cozy", "General", "Ultra"; "Availa
 detection" with "The earbuds pause the music when you take one out"; "Left earbud in your ear" and "Right earbud in your ear",
 which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
 detection, read only). The names of modes, levels and presets are Huawei's own.
+
+## Add device: no line about dcx (2026-12-21)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line
+tool for now, once it is confirmed as that model. Untested on hardware." and "Its settings are in the dcx command-line tool for now." Every brand has its
+page now, so both are gone and the mock's own lines for a model with controls stand for every model that can be changed.

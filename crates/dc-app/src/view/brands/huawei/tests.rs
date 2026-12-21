@@ -135,8 +135,7 @@ fn honor_earbuds_take_the_mode_and_only_show_wearing_detection() {
 
 #[test]
 fn the_page_depends_on_the_model_alone() {
-    let mut s = device("HUAWEI FreeBuds 5");
-    s.link = lost();
+    let mut s = lost(device("HUAWEI FreeBuds 5"));
     assert!(page(&s, &Writes::new(), &now()).is_some());
     // Batteries only, and known by name only.
     for model in ["HUAWEI FreeClip", "HUAWEI FreeBuds 3"] {

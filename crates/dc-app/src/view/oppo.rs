@@ -24,7 +24,7 @@ use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
-use dc_core::{Brand, Freshness, ReadError, Reading, WriteState};
+use dc_core::{Freshness, ReadError, Reading, WriteState};
 
 use super::device::{brand_label, can_write, display_name, link_is_connected};
 use super::galaxy::WriteLine;
@@ -298,12 +298,6 @@ fn read_only_noise(model: &OppoModel) -> Option<OppoSetting> {
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
     let model = dc_api::oppo::model(s)?;
     Some((model, brand_label(model.brand)))
-}
-
-/// Whether the model with this brand and name has its settings on its page, for a device that has no
-/// snapshot yet. A name two models share is neither.
-pub fn draws(brand: Brand, name: &str) -> bool {
-    dc_api::oppo::model_by_label(brand, name).is_some()
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
