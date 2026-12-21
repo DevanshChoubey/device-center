@@ -323,9 +323,8 @@ impl Kind {
                 s.listening_modes = listening_modes_of(&model.caps);
                 s
             }
-            // The brand and parts only: dc-api reads and writes a v2 device (the CLI confirms it),
-            // but the approved mock has no v2 screens or mode list, so a front end draws its
-            // readings and no control.
+            // The brand and parts only: the listening modes come from the device's own function
+            // list, which the session reads (`sony_v1::reads`).
             Self::SonyV2 { model, .. } => {
                 let mut s =
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));

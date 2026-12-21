@@ -658,8 +658,8 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
-/// What a device page says for a model with a session (a Galaxy Buds Pro, a Sony protocol v2
-/// model): its settings have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
+/// What a device page says for a model with a session and no page of its own: its settings
+/// have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
 pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// What a device page says for a model dc-api has no session for (a Soundcore model that is sent
@@ -678,11 +678,9 @@ pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
 }
 
 /// Whether the device's settings are the generic ones, drawn by the pages of the first approved
-/// mock: only for Sony v1. A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
-/// [`settings_notice`] and no control; the one exception is a Sony v2 model with touch controls,
-/// whose page has Touch Controls and About instead of the notice (`view::sony_touch`, G124), and
-/// another is an OPPO-family model the approved page covers, whose page has its settings
-/// (`view::oppo`, G105).
+/// mock: only for Sony v1. A device without them shows the notice from [`settings_notice`] and no
+/// control, unless a page of its own draws its settings: a brand's ([`super::brands`], Sony v2
+/// among them) or the OPPO family's (`view::oppo`, G105).
 pub fn generic_pages(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,

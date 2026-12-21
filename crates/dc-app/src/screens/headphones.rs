@@ -31,7 +31,7 @@ use crate::view::device::{
 };
 use crate::view::headphones::{
     DISCONNECT_SUB, DISCONNECT_TITLE, DISCONNECTING, about_more_rows, footnote as footnote_text,
-    hero_is_off, hero_tone, link_banner, more_rows, offers_disconnect, touch_more_rows,
+    hero_is_off, hero_tone, link_banner, more_rows, offers_disconnect, sony_v2_more_rows,
 };
 use crate::view::labels::{ModeView, mode_block};
 use crate::view::loading::{
@@ -109,14 +109,6 @@ pub fn show(
             .or_else(|| link_banner(device, &now, Scope::Device, core.link_request(device.id)));
         let open = note.and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
         bluetooth_error(ui, core, svgs, pal);
-        // A Sony protocol v2 device with touch controls: Touch Controls and About, and its other
-        // settings in `dcx` (design/mock/index.html `pageWalk`, G124).
-        if crate::view::sony_touch::has_page(device) {
-            let go = more(ui, core, device, &now, svgs, pal);
-            let forget = forget(ui, core, device, svgs, pal);
-            footnote_of(ui, crate::view::sony_touch::PAGE_NOTE, pal);
-            return open.or(go).or(forget);
-        }
         // An OPPO-family model whose settings the approved page draws: those settings, About and
         // Forget, in place of the notice (design/mock/index.html `pageOppo`, G105).
         if crate::view::oppo::has_page(device) {
@@ -423,8 +415,8 @@ fn more(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let rows = if crate::view::sony_touch::has_page(device) {
-        touch_more_rows(device, now)
+    let rows = if crate::view::brands::sonyv2::has_page(device) {
+        sony_v2_more_rows(device, now)
     } else if crate::view::oppo::has_page(device) || crate::view::brands::has_page(device) {
         about_more_rows(device)
     } else {
