@@ -406,6 +406,8 @@ impl Session {
                 command = self.commands.recv() => self.hold(command)?,
                 () = sleep_until(wake) => {
                     if Instant::now() >= deadline {
+                        // Both can fall due at once; nothing more is asked on a silent link.
+                        self.check_silent()?;
                         return Ok(false);
                     }
                 }

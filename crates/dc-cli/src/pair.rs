@@ -218,7 +218,7 @@ fn tag(row: &NearbyRow) -> String {
     }
     match row.hint {
         Some(h) => match h.support {
-            Support::NotPorted => format!("Likely {} (controls not ported yet)", h.model),
+            Support::NotPorted => format!("Likely {} (controls not supported yet)", h.model),
             Support::InApp | Support::CliOnly => format!("Likely {}", h.model),
         },
         None if row.audio_looking => "Not recognised".to_owned(),

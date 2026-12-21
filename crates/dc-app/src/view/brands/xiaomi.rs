@@ -123,7 +123,7 @@ fn gestures(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
                 k.value(title, &not_listed(), |a| action_words(*a));
                 continue;
             }
-            let words = |a: &Option<GestureAction>| a.map(action_words).unwrap_or_default();
+            let words = |a: &Option<GestureAction>| a.map_or_else(String::new, action_words);
             if let Some(why) = reason(kind) {
                 let row = k.value(title, field, words);
                 // With no gesture to change, the reason is said once, not on every row.

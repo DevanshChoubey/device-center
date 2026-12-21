@@ -1251,7 +1251,7 @@ function viewGalaxy(d) {
   const gs = un ? "unported" : g === "busy" || g === "connecting" ? g : g === "off" ? "unread" : null;
   if (gs) {
     d.gs = gs; if (gs !== "unread") d.link = "unsupported"; d.wear = null; delete d.modes; delete d.mode;
-    const T = { unported: ["not ported yet", "Connected · controls not ported yet", "Not ported yet", "Not supported yet"],
+    const T = { unported: ["not supported yet", "Connected · controls not supported yet", "Not supported yet", "Not supported yet"],
       busy: ["not read", "Connected for audio · control channel in use", "Controls in use elsewhere", "Control channel in use"],
       connecting: ["not read yet", "Connecting…", "Connecting…", "Connecting…"],
       unread: ["not read yet", "", "", "Not read yet"] }[gs];
@@ -1277,7 +1277,7 @@ function gLinkBanner(d) {
   if (d.gs === "unread" && FX()) return fBanner(d);
   if (d.gs === "unread") return `<div class="banner info">${I.info}<span class="grow"><b>Not connected.</b> Nothing has been read from the earbuds since Device Center started, so no battery or settings are shown. Connect the earbuds in your Bluetooth settings; this page fills in when they answer.</span>${btBtn()}</div>`;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the earbuds answer.</span></div>`;
-  if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not ported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
+  if (d.gs === "unported") return `<div class="banner info">${I.info}<span class="grow"><b>Galaxy Buds2 support is not supported yet.</b> Device Center sees the earbuds but cannot read or change them.</span></div>`;
   return linkBanner(d);
 }
 /* A reading with no value says why (rule A1). */
@@ -1318,7 +1318,7 @@ function gOnOff(f) { const w = gnote(f); return w ? (w === "The earbuds did not 
 
 function pageGalaxy(d) {
   const can = isLiveish(d), g = D.gbp;
-  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not ported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
+  const about = `<div class="group-title">About</div><div class="group">${row({ title: "Model", value: d.model })}${row({ title: "Firmware", value: d.gs === "connecting" ? sk(64, 12, 6) + vh("Not read yet") : d.gs === "busy" || d.gs === "unread" ? "—" : d.gs === "unported" ? "—" : g.about.firmware, sub: d.gs === "unported" ? "Galaxy Buds2 support is not supported yet" : d.gs === "busy" ? "Another app has the control channel" : d.gs === "unread" ? "Not read yet" : "" })}</div>`;
   const forget = `<div class="group-title"> </div><div class="group">${gxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   if (reading(d)) return `${hero(d)}${gBanner(d)}
       <div class="group-title">Earbuds</div><div class="group">${skValueRow("Left earbud", 90)}${skValueRow("Right earbud", 90)}</div>
@@ -1393,7 +1393,7 @@ const DEFAULT_TARGET = { "success-checking": "xm5", "success-noinfo": "xm5", "su
 const TARGETS = {
   gbp: { name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", cls: "earbuds", tone: "#ec6aa5", tag: ["Likely Galaxy Buds Pro", "likely"], sub: "From its name only. Confirmed as a Galaxy Buds Pro, or not, once it is paired.", btn: "Pair", tip: "galaxy" },
   xm5: { name: "WH-1000XM5", model: "Sony WH-1000XM5", cls: "headphones", tone: "#6c7bff", tag: ["Likely WH-1000XM5", "likely"], sub: "From its name only. Confirmed as a Sony WH-1000XM5, or not, once it is paired.", btn: "Pair", tip: "xm5" },
-  buds2: { name: "Galaxy Buds2", model: "Samsung Galaxy Buds2", cls: "earbuds", tone: "#93a0b8", tag: ["Likely Galaxy Buds2", "warn"], sub: "From its name only. Controls for this model are not ported yet. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" },
+  buds2: { name: "Galaxy Buds2", model: "Samsung Galaxy Buds2", cls: "earbuds", tone: "#93a0b8", tag: ["Likely Galaxy Buds2", "warn"], sub: "From its name only. Controls for this model are not supported yet. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" },
   tv: { name: "Living room TV", model: "Not recognised", cls: "mic", tone: "#93a0b8", tag: ["Not an audio device", ""], sub: "Seen in this scan. Does not look like an audio device. Pairs without controls.", btn: "Pair as audio", tip: "other" },
   audio: { name: "Speaker 3C", model: "Not recognised", cls: "mic", tone: "#93a0b8", tag: ["Not recognised", ""], sub: "Its name matches no model Device Center knows. Pairs as a normal audio device.", btn: "Pair as audio", tip: "other" }
 };

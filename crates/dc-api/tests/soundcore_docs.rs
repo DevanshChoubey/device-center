@@ -147,7 +147,9 @@ fn devices_md_has_one_true_row_per_model() {
         note.push_str(match tier(m) {
             Tier::Full => "settings in the app (G131) and `dcx`",
             Tier::Partly => "some settings in the app (G131) and `dcx`",
-            Tier::Shown => "display only: the app and `dcx` show what it reports and change nothing",
+            Tier::Shown => {
+                "display only: the app and `dcx` show what it reports and change nothing"
+            }
             Tier::Recognised if model_off(m).is_some() => {
                 "recognised only, nothing is read: it uses a newer protocol"
             }
