@@ -517,3 +517,36 @@ async fn a_closed_session_leaves_stale_values() {
         }
     ));
 }
+
+// The questions go one at a time after the greeting, each with its own 5 s; after a greeting that
+// came too late the readings are awaited again.
+#[tokio::test(start_paused = true)]
+async fn the_readings_are_awaited_after_a_late_greeting() {
+    let e = connect(
+        "vivo TWS Air3 Pro",
+        &[
+            (0, HELLO),
+            (6000, HELLO_BACK),
+            (6000, BATTERY),
+            (11_000, MODEL),
+            (16_000, NOISE),
+            (21_000, "out ff 03 00 00 00 1b 02 18"),
+        ],
+    )
+    .await;
+    sleep(Duration::from_millis(5500)).await;
+    assert!(!e.state.borrow().awaiting_first_read);
+    assert_eq!(
+        e.readings().noise_control,
+        Reading::Error(ReadError::NoReply)
+    );
+    sleep(Duration::from_millis(9500)).await;
+    assert!(e.state.borrow().awaiting_first_read);
+    assert_eq!(
+        e.readings().noise_control,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    sleep(Duration::from_secs(60)).await;
+    assert!(!e.state.borrow().awaiting_first_read);
+    e.check();
+}

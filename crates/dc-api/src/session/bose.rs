@@ -61,6 +61,7 @@ use self::values::{
 };
 use self::write::{HOLD_MAX, PendingWrite, QueuedWrite};
 use super::SessionCommand;
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::Watchdog;
 use crate::bose_snapshot::{Has, bose_unreadable};
@@ -224,6 +225,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             if s.bose.is_none() {
                 bose_unreadable(s, model, &ReadError::NotReadYet);
@@ -250,6 +252,9 @@ impl Session {
             // came before a write's request cannot be taken for its report (review M1).
             while let Some(frame) = self.inbox.pop_front() {
                 self.handle_frame(&frame);
+            }
+            if self.queue.is_idle() {
+                first_read_over(&self.state);
             }
             if self.queued.is_some() && self.queue.is_idle() {
                 self.start_queued().await?;
@@ -520,6 +525,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             visit(s, &mut Stale(now));

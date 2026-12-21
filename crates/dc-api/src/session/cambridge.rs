@@ -30,7 +30,7 @@ mod write;
 
 use self::write::{Unanswered, Write};
 use super::SessionCommand;
-use super::reading::observe;
+use super::reading::{first_read_over, observe};
 use super::sony_v1::SessionEnd;
 use crate::cambridge::{CambridgeReadings, PARTS, batteries, cambridge_unreadable};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
@@ -110,6 +110,9 @@ impl Session {
         self.start();
         self.ask_mono().await?;
         loop {
+            if self.battery_due.is_none() && self.mono_due.is_none() {
+                first_read_over(&self.state);
+            }
             let due = [
                 self.battery_due,
                 self.mono_due,
@@ -133,6 +136,7 @@ impl Session {
         self.battery_due = Instant::now().checked_add(REPLY_WAIT);
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.cambridge.is_none() {
                 cambridge_unreadable(s, &ReadError::NotReadYet);
@@ -293,6 +297,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {
