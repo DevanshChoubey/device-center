@@ -4,7 +4,8 @@
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! Apple AirPods and Beats over the accessory protocol (AAP), an L2CAP channel: the batteries of
-//! every model, and the noise control and conversational awareness of the models that have them.
+//! every model, and the noise control, conversational awareness and ear detection of the models that
+//! have them.
 //! Only noise control is changed.
 
 pub mod guard;

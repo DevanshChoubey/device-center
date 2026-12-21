@@ -36,7 +36,7 @@ pub fn show(
     pal: &Palette,
 ) -> Option<Intent> {
     let hosts = core.devices_page(device);
-    devices::devices(ui, &hosts.devices, svgs, pal);
+    devices::devices(ui, &hosts.devices, device.class, svgs, pal);
     let page = core.codec_page(device);
     // `--tone`: the device's colour, as on its page.
     let tone = crate::view::headphones::hero_tone(core.devices(), device);

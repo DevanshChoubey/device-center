@@ -138,9 +138,18 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             freshness_of(&snapshot.touch_functions),
             freshness_of(&snapshot.nc_cycle),
         ],
+        // So does an OPPO-family device's (`view::oppo::touch`, `oppo-touch-nc`).
+        Scope::Sub(SubPage::OppoTouch) if link_is_connected(snapshot) => {
+            crate::view::oppo::touch::readings(snapshot)
+                .into_iter()
+                .flat_map(|g| g.all().map(|(_, _, r)| freshness_of(r)).collect::<Vec<_>>())
+                .collect()
+        }
         // The microphone and the codec are read from this computer's sound system, not from
         // the device; Touch Controls on a link that is not connected draws no value.
-        Scope::Sub(SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch) => Vec::new(),
+        Scope::Sub(
+            SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch | SubPage::OppoTouch,
+        ) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise
@@ -216,7 +225,8 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Battery
             | SubPage::Microphone
             | SubPage::Connection
-            | SubPage::SonyTouch,
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch,
         ) => Vec::new(),
     }
 }
@@ -658,8 +668,8 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
-/// What a device page says for a model with a session and no pages for its settings in the app (a
-/// Sony protocol v2 model without touch controls): the `dcx` CLI reads, sets and confirms them.
+/// What a device page says for a model with a session and no page of its own: its settings
+/// have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
 pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// What a device page says for a model dc-api has no session for (a Soundcore model that is sent
@@ -678,10 +688,9 @@ pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
 }
 
 /// Whether the device's settings are the generic ones, drawn by the pages of the first approved
-/// mock: only for Sony v1. A Galaxy device has pages of its own (`view::galaxy`), an OPPO-family
-/// model the approved page covers has its settings on its device page (`view::oppo`, G105), and a
-/// Sony v2 model with touch controls has Touch Controls and About (`view::sony_touch`, G124). Any
-/// other device shows a notice from [`settings_notice`] and no control.
+/// mock: only for Sony v1. A device without them shows the notice from [`settings_notice`] and no
+/// control, unless a page of its own draws its settings: a brand's ([`super::brands`], Sony v2
+/// among them) or the OPPO family's (`view::oppo`, G105).
 pub fn generic_pages(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,
@@ -789,10 +798,10 @@ mod tests {
     };
 
     // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
-    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // settings are on its page (`view::brands::fastpair`, G140), so there is no notice; the class comes
     // from the first battery message (earbuds for three parts) and is drawn as the mic until then
     #[test]
-    fn gfps_device_lists_battery_and_cli_notice() {
+    fn gfps_device_has_its_settings_and_no_notice() {
         let mut s = DeviceSnapshot::not_connected(
             DeviceId::from_bytes([7; 16]),
             None,
@@ -801,10 +810,16 @@ mod tests {
         );
         s.settings = dc_api::SettingsSupport::CliOnly;
         s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.gfps = Some(dc_api::GfpsReadings {
+            noise_control: Reading::Error(ReadError::NoReply),
+            noise_modes: Reading::Error(ReadError::NoReply),
+            noise_modes_now: Reading::Error(ReadError::NoReply),
+            model_id: Reading::Error(ReadError::NotReported),
+        });
         assert_eq!(model_label(&s), "Fast Pair device");
         assert_eq!(display_name(&s), "Fast Pair device");
-        assert!(!settings_in_app(&s));
-        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert!(settings_in_app(&s));
+        assert_eq!(settings_notice(&s), None);
         assert_eq!(art_for(s.class), Art::Earbuds);
         s.class = None;
         assert_eq!(art_for(s.class), Art::Mic);

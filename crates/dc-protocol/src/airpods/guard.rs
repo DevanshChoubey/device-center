@@ -113,7 +113,7 @@ pub static SENT: &[Sent] = &[
 pub static NEVER_SENT: &[NeverSent] = &[
     NeverSent {
         name: "set specific features (4D)",
-        why: "it changes how the earbuds behave and its bytes differ between the sources",
+        why: "it changes how the earbuds behave and each source sends other bytes",
     },
     NeverSent {
         name: "adaptive noise control (09 0D 04)",
@@ -125,7 +125,19 @@ pub static NEVER_SENT: &[NeverSent] = &[
     },
     NeverSent {
         name: "adaptive audio noise level (09 2E)",
-        why: "no source says the device confirms it",
+        why: "the device does not report a change, so nothing could confirm it",
+    },
+    NeverSent {
+        name: "noise cancelling with one earbud (09 1B)",
+        why: "the device does not report a change, so nothing could confirm it",
+    },
+    NeverSent {
+        name: "press speed, press-and-hold time and press-and-hold action (09 17, 09 18, 09 16)",
+        why: "the device does not report a change, and the sources disagree on the action numbers",
+    },
+    NeverSent {
+        name: "ear detection on or off (09 0A)",
+        why: "no source shows the device reporting a change",
     },
     NeverSent {
         name: "listening mode and press-and-hold cycle (09 34, 09 1A)",

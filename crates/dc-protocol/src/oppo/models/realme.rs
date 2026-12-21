@@ -63,8 +63,10 @@ pub(super) const NOISE_LEVELS_NO_AUTO: [NoiseBytes; 5] = [
     },
 ];
 
-/// Balanced (mode 11) at 1; modes 105 and 106 have no name (Buds T01; PN-OPPO-114, PN-OPPO-142).
-const PRESETS_T01: [(OppoEqPreset, u8); 1] = [(OppoEqPreset::Balanced, 0x01)];
+/// The Buds T01 has presets, but none is named here: the notes call id 1 Balanced (PN-OPPO-114) and
+/// `PairFree` calls it Bass Boost+, with Balanced at 0 (`realme.json`, `0ebba78`), and no reading
+/// settles it.
+const PRESETS_T01: [(OppoEqPreset, u8); 1] = [(OppoEqPreset::Unknown(0x01), 0x01)];
 
 /// The rows whose earbuds answer with their own sequence number: Buds T100 (both ids map to
 /// `060020`), T110 and T01 (PN-OPPO-144: `seqless`; PN-OPPO-150).

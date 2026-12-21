@@ -316,6 +316,7 @@ impl OppoModel {
                 self.noise
                     .iter()
                     .find(|n| le_value(n.event) == Some(value))
+                    .or_else(|| self.noise.iter().find(|n| n.reports_own_slot(value)))
                     .map(|n| n.mode)
             }
         }
@@ -343,6 +344,15 @@ impl OppoModel {
             .iter()
             .find(|(_, i)| *i == id)
             .map_or(OppoEqPreset::Unknown(id), |(p, _)| *p)
+    }
+}
+
+impl NoiseBytes {
+    /// Whether `value` is Off or Transparency reported by the bit that sets it, not by the bit of its
+    /// own report. The Nord Buds 3 Pro (firmware 155.155) and the Buds Pro (541.541.510) do so.
+    fn reports_own_slot(&self, value: u32) -> bool {
+        matches!(self.mode, NoiseMode::Off | NoiseMode::Transparency)
+            && le_value(self.set) == Some(value)
     }
 }
 
@@ -1103,9 +1113,9 @@ mod tests {
     // derived-private: the reported mode is a little-endian number of 1 to 4 bytes (PN-OPPO-31), so
     // the width does not matter.
     // Local design, narrower than the source: it also reads a parent's slot as a report (PN-OPPO-32:
-    // 0x01 Off, 0x04 Transparency, 0x02 noise cancelling with no level); only the report children
-    // that PN-OPPO-28 lists ([CAPTURE] on Buds 4) name a mode here, so a parent bit is an invalid
-    // value, never a guessed mode.
+    // 0x01 Off, 0x04 Transparency, 0x02 noise cancelling with no level). Off and Transparency are
+    // read that way too (`owner_frames_tests.rs`); noise cancelling with no level is not a mode of
+    // these models, so `02` is an invalid value, never a guessed level.
     #[test]
     fn nord_reports_compare_by_value() {
         let level = |l| NoiseMode::NoiseCancelling { level: Some(l) };

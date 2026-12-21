@@ -1,0 +1,19 @@
+# provenance: derived from an observed capture
+# source: Shaykhy/NothingBar Tests/main.swift L27-34, commit 3dada21c6ec194cb1e4b375641c3e82f3fe04b88: replies of a real Nothing ear (1), firmware 0.6700.1.88, control 0x0160 and no CRC. Changed here: the sequence numbers (they echo our requests) and the times. Whether an ear (1) answers the model request is not known, so it does not answer here
+# model: Nothing ear (1)
+# address: 02:00:00:00:00:31
+# name: Nothing ear (1)
+0 out 55 60 01 01 c0 00 00 01 24 df
+0 out 55 60 01 01 f0 00 00 02 6b de
+0 out 55 60 01 1c c0 00 00 03 49 1c
+2000 out 55 60 01 07 c0 00 00 04 6c dc
+2020 in 55 60 01 07 40 05 00 04 02 02 5a 03 5a
+2120 out 55 60 01 1f c0 00 00 05 8d 1e
+2140 in 55 60 01 1f 40 01 00 05 00
+2240 out 55 60 01 42 c0 00 00 06 20 d2
+2260 in 55 60 01 42 40 0b 00 06 30 2e 36 37 30 30 2e 31 2e 38 38
+2360 out 55 60 01 41 c0 00 00 07 a5 12
+2380 in 55 60 01 41 40 01 00 07 01
+2480 out 55 60 01 1e c0 00 00 08 71 1b
+2500 in 55 60 01 1e 40 03 00 08 01 05 00
+3000 in 55 00 01 01 e0 05 00 00 02 02 5a 03 5a

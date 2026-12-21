@@ -140,6 +140,15 @@ pub fn power_off_sub(view: PowerOffView) -> String {
     }
 }
 
+/// An auto power off setting in words, as one of several choices.
+pub fn power_off_words(setting: AutoPowerOff) -> String {
+    match setting {
+        AutoPowerOff::Off => "Off".to_owned(),
+        AutoPowerOff::WhenTakenOff => "When taken off".to_owned(),
+        AutoPowerOff::After(time) => time_text(time),
+    }
+}
+
 /// An idle time in words.
 fn time_text(time: PowerOffTime) -> String {
     match time {
