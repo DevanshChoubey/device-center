@@ -219,8 +219,7 @@ pub enum Field {
     Cycle,
     /// Custom ambient sound.
     Custom,
-    /// Low latency. No page draws it and it is not in [`FIELDS`]: it has no approved mock. Only
-    /// `dcx` changes it.
+    /// Low latency (the mock's `gxLatency`, G128), on the Sound page.
     LowLatency,
 }
 
@@ -422,8 +421,8 @@ fn phase(g: &GalaxyReadings, f: Field) -> Option<(Phase, GalaxySetting)> {
     }
 }
 
-/// Every field the mock has, in the order of its `GN`.
-pub const FIELDS: [Field; 14] = [
+/// Every field the mock has, in the order of its `GN`, then low latency (`gxLatency`).
+pub const FIELDS: [Field; 15] = [
     Field::Mode,
     Field::Anc,
     Field::Amb,
@@ -438,6 +437,7 @@ pub const FIELDS: [Field; 14] = [
     Field::Touch,
     Field::Cycle,
     Field::Custom,
+    Field::LowLatency,
 ];
 
 /// The value `f` shows: the last one the device confirmed, never the one asked for. `None` when
@@ -611,12 +611,12 @@ pub fn write_line(
 
 /// The line that says why a setting of `fields` that has a value is shown and not offered: the
 /// model does not take a change of it ([`refused_text`]). A setting with no value already says why
-/// in its row, the mode has its own status line and the equalizer its own (it is read-only on
-/// every model), so none of those has a line here.
+/// in its row, the mode and the equalizer have their own status lines and low latency its own
+/// reason (`sound::low_latency`), so none of those has a line here.
 fn not_offered(s: &DeviceSnapshot, g: &GalaxyReadings, fields: &[Field]) -> Option<WriteLine> {
     fields
         .iter()
-        .filter(|f| !matches!(**f, Field::Mode | Field::Eq))
+        .filter(|f| !matches!(**f, Field::Mode | Field::Eq | Field::LowLatency))
         .find_map(|f| phase(g, *f).and_then(|_| refused_text(s, *f)))
         .map(WriteLine::Refused)
 }
@@ -719,8 +719,8 @@ pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
         | Field::Touch
         | Field::Custom
         | Field::LowLatency => galaxy_can_set_feature(s, feature_of(f)),
-        // Where a cycle can hold Adaptive the page has no chip for it (that needs an approved
-        // mock), so the cycle is told and not changed here; `dcx set` changes it.
+        // Where a cycle can hold Adaptive the page has no chip for it (G127 leaves that undecided),
+        // so the cycle is told and not changed here; `dcx set` changes it.
         Field::Cycle => galaxy_can_set_feature(s, feature_of(f)).and_then(|()| {
             match s.model.filter(|_| takes_adaptive(s)) {
                 Some(model) => Err(GalaxyRefusal::NotSupportedYet { model }),
@@ -731,9 +731,37 @@ pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
     answer.err().map(|refusal| refusal.reason())
 }
 
-/// Whether the device's model takes the Adaptive mode, which no Galaxy page has a control for.
+/// Whether the device's model takes the Adaptive mode, so its cycle can hold it.
 fn takes_adaptive(s: &DeviceSnapshot) -> bool {
     dc_api::galaxy_noise_modes(s).contains(&NoiseControl::Adaptive)
+}
+
+/// What the app says about the Adaptive mode of a model (G127), by dc-api's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adaptive {
+    /// The model takes it: the strip has a segment for it.
+    Offered,
+    /// A source lists it for the model and dc-api refuses it: no segment, and a line says why.
+    NotChecked {
+        /// The model's name.
+        model: &'static str,
+    },
+    /// The model does not have it: no segment and no line.
+    NotOnModel,
+}
+
+/// Whether the device's model has Adaptive, from the protocol's gate alone.
+pub fn adaptive(s: &DeviceSnapshot) -> Adaptive {
+    match galaxy_can_set(s, &GalaxySetting::NoiseControl(NoiseControl::Adaptive)) {
+        Ok(()) => Adaptive::Offered,
+        Err(GalaxyRefusal::NotSupportedYet { model }) => Adaptive::NotChecked { model },
+        Err(
+            GalaxyRefusal::UnknownModel
+            | GalaxyRefusal::NotOnModel { .. }
+            | GalaxyRefusal::EqualizerOff
+            | GalaxyRefusal::NoSuchValue { .. },
+        ) => Adaptive::NotOnModel,
+    }
 }
 
 /// [`can_change`] for the control of `f`: also the device's model takes a change of it
@@ -743,11 +771,12 @@ pub fn can_change_field<T>(s: &DeviceSnapshot, f: Field, r: &Reading<T>, writes:
 }
 
 /// The noise control modes the device's model takes and the Listening mode strip has a button
-/// for, in the strip's order. Adaptive has no button (offering it needs an approved mock).
+/// for, in the strip's order (the mock's `gxView`: Adaptive after Noise Cancelling).
 pub fn offered_modes(s: &DeviceSnapshot) -> Vec<NoiseControl> {
     let taken = dc_api::galaxy_noise_modes(s);
     [
         NoiseControl::NoiseReduction,
+        NoiseControl::Adaptive,
         NoiseControl::Ambient,
         NoiseControl::Off,
     ]

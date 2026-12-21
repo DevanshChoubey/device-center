@@ -276,17 +276,18 @@ fn live<T>(value: T) -> Reading<WriteState<T>> {
     }
 }
 
-// Adaptive has no control on any Galaxy page until a mock is approved (rule F6). The models that
-// take it are dc-api's answer (`galaxy_noise_modes`).
+// Adaptive is a segment of the Listening mode on the models that take it (G127, approved
+// 2026-12-21; design/mock/index.html `gxView`), dc-api's answer (`galaxy_noise_modes`). The touch
+// and hold cycle has no chip for it: G127 leaves that undecided, so the cycle is still only told.
 #[test]
-fn adaptive_is_told_and_never_offered() {
+fn adaptive_is_offered_in_the_strip_and_only_told_in_the_cycle() {
     let rig = base();
     let writes = Writes::new();
     for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
         let mut device = of_model(&rig, model);
         assert_eq!(
             mode_labels(&rig, &device),
-            ["Noise Cancelling", "Ambient Sound", "Off"],
+            ["Noise Cancelling", "Adaptive", "Ambient Sound", "Off"],
             "{model}"
         );
         // A cycle with no Adaptive in it: the chips show it and take no click.
@@ -309,7 +310,10 @@ fn adaptive_is_told_and_never_offered() {
         });
         let p = page(&device, &writes, &now_of(&rig), None).expect("a Galaxy page");
         let mode = p.mode.expect("the Listening mode group");
-        assert!(mode.block.buttons.iter().all(|b| !b.on), "{model}");
+        for b in &mode.block.buttons {
+            assert_eq!(b.on, b.label == "Adaptive", "{model}: {}", b.label);
+        }
+        assert_eq!(mode.adaptive_note, None, "{model}");
         // The chips have no place for Adaptive, so the row names the modes instead.
         let cycle = controls::page(&device, &writes).cycle;
         assert_eq!(
@@ -344,28 +348,122 @@ fn double_tap_for_volume_has_no_control_on_the_buds4() {
     assert!(!row("Galaxy Buds4").enabled);
 }
 
-// The Sound page never writes the equalizer. The line under the presets is true for the model: the
-// Buds2 takes the change from dcx (provenance: observed, dc-protocol galaxy/captures/
-// buds2_equalizer.txt), the Buds Pro takes none (docs/galaxy-id-audit.md, "0x86").
+// Which models say why there is no Adaptive segment: the ones a source lists it for and dc-api
+// refuses (send_gate.rs `adaptive_mode`: the Buds3 family). A model without it has no line.
+// provenance: derived-doc: design/mock/NOTES.md "Galaxy settings not in the app yet", 1 (G127).
 #[test]
-fn the_equalizer_is_read_only_and_its_line_is_true_for_the_model() {
-    use dc_app::view::galaxy::sound::equalizer;
+fn only_a_model_whose_adaptive_is_not_checked_says_why_it_is_missing() {
     let rig = base();
-    for (model, line) in [
-        (
-            "Galaxy Buds2",
-            "This page only shows the preset. Change it with the dcx command-line tool.",
-        ),
-        (
-            "Galaxy Buds Pro",
-            "Equalizer changes are turned off in this version while a safety fix is checked.",
-        ),
+    let note = |model| {
+        page(&of_model(&rig, model), &Writes::new(), &now_of(&rig), None)
+            .expect("a Galaxy page")
+            .mode
+            .expect("the Listening mode group")
+            .adaptive_note
+    };
+    for model in ["Galaxy Buds3", "Galaxy Buds3 Pro", "Galaxy Buds3 FE"] {
+        assert_eq!(
+            note(model),
+            Some(format!(
+                "Device Center cannot set Adaptive on the {model} yet, because it has not been checked on this model. Use the Galaxy Wearable app."
+            )),
+        );
+        assert!(!mode_labels(&rig, &of_model(&rig, model)).contains(&"Adaptive".to_owned()));
+    }
+    for model in [
+        "Galaxy Buds",
+        "Galaxy Buds+",
+        "Galaxy Buds Live",
+        "Galaxy Buds Pro",
+        "Galaxy Buds2",
+        "Galaxy Buds2 Pro",
+        "Galaxy Buds FE",
+        "Galaxy Buds Core",
+        "Galaxy Buds4",
+        "Galaxy Buds4 Pro",
+    ] {
+        assert_eq!(note(model), None, "{model}");
+    }
+}
+
+// The presets take a click on the five models dc-protocol lets write 0x86 (docs/galaxy-id-audit.md,
+// "0x86") and are a read-only strip with dc-api's reason on the others.
+// provenance: derived-doc: design/mock/index.html `gxEq` (G130) and scene `galaxy-eq-readonly`.
+#[test]
+fn the_equalizer_is_usable_where_the_model_takes_it_and_its_line_is_true_for_the_model() {
+    use dc_app::view::galaxy::sound::equalizer;
+    const OFF: &str =
+        "Equalizer changes are turned off in this version while a safety fix is checked.";
+    const ON: &str = "Dynamic \u{b7} confirmed by the device";
+    let rig = base();
+    for (model, usable) in [
+        ("Galaxy Buds2", true),
+        ("Galaxy Buds2 Pro", true),
+        ("Galaxy Buds3 Pro", true),
+        ("Galaxy Buds4", true),
+        ("Galaxy Buds4 Pro", true),
+        ("Galaxy Buds", false),
+        ("Galaxy Buds+", false),
+        ("Galaxy Buds Live", false),
+        ("Galaxy Buds Pro", false),
+        ("Galaxy Buds FE", false),
+        ("Galaxy Buds3", false),
+        ("Galaxy Buds3 FE", false),
+        ("Galaxy Buds Core", false),
     ] {
         let device = of_model(&rig, model);
-        let shown = equalizer(&device, device.galaxy.as_ref().expect("a Galaxy device"));
-        assert!(!shown.usable, "{model}");
+        let g = device.galaxy.as_ref().expect("a Galaxy device");
+        let shown = equalizer(&device, g, &Writes::new(), &now_of(&rig));
+        assert_eq!(shown.usable, usable, "{model}");
+        let line = if usable { ON } else { OFF };
         assert_eq!(shown.status.as_deref(), Some(line), "{model}");
+        assert!(!shown.error && shown.retry.is_none(), "{model}");
         // The reading is still shown (the fixture is on Dynamic).
         assert!(shown.presets.iter().any(|p| p.on), "{model}");
     }
+}
+
+// Low latency: a switch on the seven models both sources list it for, the value and dc-api's reason
+// where they disagree, nothing on the first Buds (docs/galaxy-id-audit.md, "0x85"; G128).
+#[test]
+fn low_latency_follows_the_gate() {
+    use dc_app::view::galaxy::sound::low_latency;
+    let rig = base();
+    let shown = |model| {
+        let device = of_model(&rig, model);
+        let g = device.galaxy.as_ref().expect("a Galaxy device");
+        low_latency(&device, g, &Writes::new())
+    };
+    for model in [
+        "Galaxy Buds+",
+        "Galaxy Buds Live",
+        "Galaxy Buds2",
+        "Galaxy Buds2 Pro",
+        "Galaxy Buds3",
+        "Galaxy Buds3 Pro",
+        "Galaxy Buds3 FE",
+    ] {
+        let m = shown(model).expect("the Games group");
+        assert!(m.row.enabled, "{model}");
+        assert_eq!(m.read_only, None, "{model}");
+        assert_eq!(m.line.line, WriteLine::None, "{model}");
+    }
+    for model in [
+        "Galaxy Buds Pro",
+        "Galaxy Buds FE",
+        "Galaxy Buds Core",
+        "Galaxy Buds4",
+        "Galaxy Buds4 Pro",
+    ] {
+        let m = shown(model).expect("the Games group");
+        assert_eq!(m.row.state, Some(false), "{model}: the value is shown");
+        assert!(!m.row.enabled, "{model}");
+        assert_eq!(
+            m.read_only,
+            Some(format!(
+                "Device Center cannot change this setting on {model} yet."
+            )),
+        );
+    }
+    assert_eq!(shown("Galaxy Buds"), None);
 }

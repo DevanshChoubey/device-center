@@ -164,13 +164,18 @@ pub(crate) fn switch_row_of(
 /// whether "Try again" was clicked. `can_change` is [`crate::view::galaxy::can_change`] for the
 /// field: while it is false "Try again" is drawn disabled and is never clicked (plan :727).
 pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, can_change: bool, pal: &Palette) -> bool {
+    status_of(line, can_change).is_some_and(|line| status_line(ui, &line, pal))
+}
+
+/// What [`write_line`] draws, for a page that draws the line inside its card.
+pub(crate) fn status_of(line: &WriteLine, can_change: bool) -> Option<StatusLine<'_>> {
     let (text, error, spinning, retry) = match line {
-        WriteLine::None => return false,
+        WriteLine::None => return None,
         WriteLine::Waiting(text) => (text, false, true, false),
         WriteLine::NotConfirmed { text } => (text, true, false, true),
         WriteLine::Refused(text) => (text, true, false, false),
     };
-    let line = StatusLine {
+    Some(StatusLine {
         text,
         error,
         spinning,
@@ -179,8 +184,7 @@ pub(crate) fn write_line(ui: &mut Ui, line: &WriteLine, can_change: bool, pal: &
             (true, false) => Retry::Off,
             (true, true) => Retry::On,
         },
-    };
-    status_line(ui, &line, pal)
+    })
 }
 
 /// A titled group with its write line and footnote (mock `grp`, :1070), for a group whose

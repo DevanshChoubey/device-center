@@ -35,6 +35,12 @@ What a write fixture settles (the targets are what the page tasks click or drag 
   touch   click "Other (left action)"         -> 0x92 [05 02]
   cycle   tick the left earbud's "Off"        -> 0x79 [01 01 01 00 01 01]
   lock    flip "Lock the touchpad"            -> 0x90 [01]
+And on the models of `RECORDED`, whose status is a recorded one with the mock's values put in:
+  adaptive click "Adaptive" (Buds4 Pro)       -> 0x78 [03]
+  eq      click "Bass boost" (Buds2 Pro)      -> 0x86 [01]
+  latency flip "Low latency" (Buds2 Pro)      -> 0x85 [01]
+The bytes of those three and their sources: docs/galaxy-id-audit.md and the ids' notes in
+crates/dc-protocol/src/galaxy/guard.rs.
 A replay is in lockstep: a write whose bytes differ from the next `out` line closes the link.
 """
 import os
@@ -223,6 +229,53 @@ def session(s, live=True, status=True, firmware=True):
     return out
 
 
+# Extended status payloads recorded from real earbuds, for the models the Buds Pro layout above does
+# not fit (G127, G128, G130). Only the bytes `ext61_of` names are changed.
+RECORDED = {
+    # SM-R510, revision 13: the frame of crates/dc-protocol/src/galaxy/messages/layouts/tests/recorded.rs
+    # `recorded_galaxy_buds2_pro`, whose header names its source.
+    'Galaxy Buds2 Pro': (
+        '0d046464010033580001bf220001460146010000033500030010010101013203010101000cae0100030001000101',
+        b'R510XXU0AWK2'),
+    # SM-R630, revision 4: PairFree 0ebba78 data/samsung/reports/SM-R630_R630XXU0AZG2.txt
+    'Galaxy Buds3 Pro': (
+        '04085f00000110000000ff22020054015401030004bb000304100001010011020001000000000100000000000001010000000001000001010100000100',
+        b'R630XXU0AXK1'),
+    # SM-R640, revision 4: GalaxyBudsClient 9896f5e
+    # GalaxyBudsClient.Tests/TestData/ExtendedStatusUpdate/Buds4Pro_rev4.bin
+    'Galaxy Buds4 Pro': (
+        '040d4659010111000000ff220100670167010700049a00020410000000001102000000000000000000000000000000000101000000ff01010000000c0001',
+        b'R640XXU0AZB1'),
+}
+
+
+def ext61_of(model, s):
+    """The recorded status of `model` with the mock's batteries (2, 3), wear (6), case (7), low latency
+    (8), equalizer (9) and noise control mode (12) (`_parseExtendedStatusUpdate`, :582-624)."""
+    b = list(bytes.fromhex(RECORDED[model][0]))
+    b[2], b[3] = s['left'], s['right']
+    b[6] = s['wear_l'] << 4 | s['wear_r']
+    b[7] = s['case']
+    b[8] = s.get('latency', 0)
+    b[9] = s['eq']
+    b[12] = s['mode']
+    return frame(0x61, b)
+
+
+def session_of(model, s, status=True):
+    """`session` for a model of `RECORDED`. The Buds3 and later are not asked for 0x26: their reply is
+    not decoded (crates/dc-protocol/src/galaxy/messages/all_data.rs)."""
+    out = [(0, 'out', REQ_STATUS)]
+    if status:
+        out += [(40, 'in', ext61_of(model, s)), (41, 'out', REQ_MANAGER_INFO)]
+        if model == 'Galaxy Buds2 Pro':
+            out += [(41, 'out', REQ_ALL_DATA)]
+    out += [(900, 'in', push60(s)), (920, 'in', push68(with_(s, fw=RECORDED[model][1]))), (940, 'in', push77(s))]
+    if status:
+        out += [(960, 'in', ext61_of(model, s))]
+    return out
+
+
 def writing(s, mid, payload, answer=None):
     """A write at t = 1000 ms: the SET, then the 0x61 that asks for its report, then the ack.
 
@@ -244,10 +297,10 @@ def fixtures():
     out = {}
     b = BASE
 
-    def add(name, note, s=None, lines=None, model=PRO, extra=()):
+    def add(name, note, s=None, lines=None, model=PRO, extra=(), called=NAME):
         s = s or b
         out[f'galaxy_mock_{name}_derived.txt'] = render(
-            header(model, NAME, note, extra), lines if lines is not None else session(s))
+            header(model, called, note, extra), lines if lines is not None else session(s))
 
     add('base', 'the mock default: Live, all read, both buds in the ear (mock :515-522)')
     add('snapshot', 'the reply to our 0x61 and the pushes; no status nobody asked for, so the settings are Snapshot',
@@ -298,8 +351,8 @@ def fixtures():
         ('tmo', b, 0x7B, [2]),
         ('custom', b, 0x82, [1, 2, 2, 2]),
         ('sidetone', b, 0x8B, [1]),
-        # No 'eq' write: equalizer writes are turned off (galaxy-rf-hotfix). 0x56 is Samsung's RF
-        # test command, not the equalizer.
+        # No 'eq' write: the Buds Pro's presets are read-only (galaxy-rf-hotfix). 0x56 is Samsung's
+        # RF test command, not the equalizer. The Buds2 Pro's 'eq' write is below.
         ('bal', b, 0x8F, [32]),
         ('touch', b, 0x92, [5, 2]),
         ('cycle', b, 0x79, [1, 1, 1, 0, 1, 1]),
@@ -311,6 +364,32 @@ def fixtures():
     # The earbuds report another balance than asked for.
     add('write_bal_other', 'a balance write answered with another balance (18 for 32)',
         lines=session(b) + writing(b, 0x8F, [32], with_(b, bal=18)))
+
+    # Adaptive, low latency and the presets on the models that take them (mock GX_MODELS and the
+    # galaxy-adaptive, galaxy-latency and galaxy-eq scenes).
+    recorded = '# recorded: the 0x61 payload is a real one (gen_galaxy.py RECORDED) with the mock\'s values'
+
+    def add_of(model, name, note, s, lines=None):
+        add(name, note, lines=lines if lines is not None else session_of(model, s), model=model,
+            extra=(recorded,), called=model)
+    buds2, buds3, buds4 = 'Galaxy Buds2 Pro', 'Galaxy Buds3 Pro', 'Galaxy Buds4 Pro'
+    adaptive, latency = with_(b, mode=3), with_(b, latency=1)
+    add_of(buds4, 'buds4pro', 'a model that takes Adaptive', b)
+    add_of(buds4, 'buds4pro_adaptive', 'a model that takes Adaptive, set to it', adaptive)
+    add_of(buds2, 'buds2pro', 'no Adaptive on this model; its presets and low latency can be set', b)
+    add_of(buds2, 'buds2pro_latency', 'low latency on', latency)
+    add_of(buds2, 'buds2pro_eq_unrec', 'an equalizer preset outside our table (9)', with_(b, eq=9))
+    add_of(buds2, 'buds2pro_noreply', 'no extended status: only the pushes arrive', b,
+           session_of(buds2, b, status=False))
+    add_of(buds3, 'buds3pro', 'a model whose Adaptive is not confirmed', b)
+    add_of(buds3, 'buds3pro_adaptive', 'a model whose Adaptive is not confirmed, set to it elsewhere', adaptive)
+    for field, model, mid, payload in [
+        ('adaptive', buds4, 0x78, [3]),
+        ('eq', buds2, 0x86, [1]),
+        ('latency', buds2, 0x85, [1]),
+    ]:
+        add_of(model, f'write_{field}_never', f'a {field} write the earbuds acknowledge and never report', b,
+               session_of(model, b) + writing(b, mid, payload))
     return out
 
 

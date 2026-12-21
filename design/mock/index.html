@@ -1907,8 +1907,10 @@ function pageFEar(d) {
     live ? "A lost connection is never read as an earbud coming out." : "Both settings are kept and work again when the earbuds connect.");
 }
 
-/* ---------- 11. Galaxy settings not in the app yet: proposed 2026-12-21, NOT owner-approved (G127 to G130) ----------
-   Drawn only by the "Galaxy ... (proposed, not approved)" scenes: every one of them sets "gx.on", and without it each function
+/* ---------- 11. Galaxy settings proposed 2026-12-21 (G127 to G130) ----------
+   G127, G128 and G130: approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session,
+   and built. G129 (find my earbuds): proposed, NOT approved.
+   Drawn only by the scenes of those four groups: every one of them sets "gx.on", and without it each function
    here returns nothing, so the approved Galaxy screens stay as they are. Which models get which control is dc-protocol's
    decision (send_gate.rs and the guards); the models named here are examples. */
 const GX_MODELS = {
@@ -2148,12 +2150,12 @@ const SCENES = {
     "oppo-air7": ["Realme Buds Air 7: presets and switches", { ...OP, f: { "op.model": "air7", "op.nc": "nc-high", "op.eq": "Deep bass" } }],
     "oppo-w3": ["Realme Buds Wireless 3: read only", { ...OP, f: { "op.model": "w3" } }],
     "oppo-unconf": ["OPPO Enco Air3: not confirmed yet, read only", { ...OP, f: { "op.model": "unconf" } }] },
-  "Galaxy Adaptive (proposed, not approved, G127)": GXS("adaptive", "buds4pro", [
+  "Galaxy Adaptive (approved, G127)": GXS("adaptive", "buds4pro", [
     ["", "Buds4 Pro: Adaptive offered", {}], ["-wait", "Adaptive waiting", { pend: ["mode", "adaptive"] }], ["-on", "Adaptive on", { gbp: { mode: "adaptive" } }],
     ["-failed", "Adaptive not confirmed", { pend: ["mode", "adaptive", "failed"] }], ["-stale", "Connection lost with Adaptive on", { gbp: { mode: "adaptive" }, mock: { glink: "stale" } }],
     ["-model", "Buds2 Pro: no Adaptive on this model", { f: { "gx.model": "buds2pro" } }], ["-unconf", "Buds3 Pro: Adaptive not confirmed on this model", { f: { "gx.model": "buds3pro" } }],
     ["-unconf-on", "Buds3 Pro: Adaptive on, set in another app", { f: { "gx.model": "buds3pro" }, gbp: { mode: "adaptive" } }]]),
-  "Galaxy low latency (proposed, not approved, G128)": GXS("latency", "pro", [
+  "Galaxy low latency (approved, G128)": GXS("latency", "pro", [
     ["", "Off", {}], ["-wait", "Turning on, waiting", { f: { "gx.lat": "off>on" } }], ["-on", "On", { f: { "gx.lat": "on" } }], ["-failed", "Not confirmed", { f: { "gx.lat": "off!on" } }],
     ["-stale", "Connection lost", { f: { "gx.lat": "on" }, mock: { glink: "stale" } }], ["-noanswer", "Not read", { f: { "gx.latread": "noanswer" } }]], "g-sound"),
   "Galaxy find my earbuds (proposed, not approved, G129)": GXS("find", "pro", [
@@ -2161,7 +2163,7 @@ const SCENES = {
     ["-stop-wait", "Stopping", { f: { "gx.find": "stopwait" } }], ["-stop-failed", "Stop not confirmed", { f: { "gx.find": "stopfail" } }], ["-failed", "Start not confirmed", { f: { "gx.find": "startfail" } }],
     ["-worn", "Refused: an earbud is worn", { f: { "gx.wear": "right" } }], ["-refused", "Refused after the confirmation", { f: { "gx.wear": "right", "gx.find": "refused" } }],
     ["-unknown", "Refused: wear not reported", { f: { "gx.wear": "unknown" } }], ["-lost", "Connection lost while ringing", { f: { "gx.find": "ring" }, mock: { glink: "stale" } }], ["-nc", "Not connected", { mock: { glink: "off" } }]]),
-  "Galaxy equalizer (proposed, not approved, G130)": { ...GXS("eq", "buds2pro", [
+  "Galaxy equalizer (approved, G130)": { ...GXS("eq", "buds2pro", [
     ["", "Buds2 Pro: presets enabled", {}], ["-wait", "Preset waiting", { pend: ["eq", "bass"] }], ["-failed", "Preset not confirmed", { pend: ["eq", "bass", "failed"] }],
     ["-stale", "Connection lost", { mock: { glink: "stale" } }]], "g-sound"), "galaxy-eq-readonly": ["Buds Pro: read only, as today (approved)", { ...G, sub: "g-sound" }] },
   "Pause when an earbud comes out": Object.fromEntries([["ear", "Worn", "ok"], ["ear-out", "Earbud out, paused", "out"], ["ear-unknown", "Not reported yet", "unknown"], ["ear-failed", "Player did not pause", "noplayer"], ["ear-os", "Not possible on this system", "os"]].map(([id, l, m]) => [id, [l, { ...G, sub: "f-ear", f: { ear: m } }]])

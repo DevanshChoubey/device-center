@@ -37,7 +37,9 @@ use crate::view::time::Now;
 use crate::widgets::battery::batteries_with;
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
-use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
+use crate::widgets::modes::{
+    ModeStatusLine, ModesOutcome, mode_status_line, modes_galaxy, modes_loading,
+};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
 use crate::widgets::slider::{RangeOutcome, range, slider_row_columns};
@@ -223,12 +225,13 @@ fn setting(s: GalaxySetting) -> Setting {
 }
 
 /// The noise control a mode button sets.
-fn noise_control_of(mode: ListeningMode) -> Option<NoiseControl> {
+fn noise_control_of(mode: ListeningMode) -> NoiseControl {
     match mode {
-        ListeningMode::NoiseCancelling => Some(NoiseControl::NoiseReduction),
-        ListeningMode::Ambient => Some(NoiseControl::Ambient),
-        ListeningMode::Off => Some(NoiseControl::Off),
-        ListeningMode::Wind => None,
+        ListeningMode::NoiseCancelling => NoiseControl::NoiseReduction,
+        ListeningMode::Ambient => NoiseControl::Ambient,
+        ListeningMode::Off => NoiseControl::Off,
+        // `ADAPTIVE_SEGMENT`: no Galaxy model has Wind.
+        ListeningMode::Wind => NoiseControl::Adaptive,
     }
 }
 
@@ -253,9 +256,7 @@ fn listening(
         let outcome = modes_galaxy(ui, &mode.block, &display_name(device), tone, svgs, pal);
         match outcome {
             ModesOutcome::Pick(picked) => {
-                if let Some(nc) = noise_control_of(picked) {
-                    ask(GalaxySetting::NoiseControl(nc));
-                }
+                ask(GalaxySetting::NoiseControl(noise_control_of(picked)));
             }
             ModesOutcome::TryAgain => {
                 // `mode_retry` is `None` while the mode cannot be changed (plan :727).
@@ -264,6 +265,16 @@ fn listening(
                 }
             }
             ModesOutcome::None | ModesOutcome::Ambient(_) | ModesOutcome::Voice => {}
+        }
+        // `.status-line` with no padding above it: the box of the line over it.
+        if let Some(note) = &mode.adaptive_note {
+            let line = ModeStatusLine {
+                text: note,
+                error: false,
+                retry: None,
+            };
+            let (response, _) = mode_status_line(ui, &line, pal);
+            response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, note));
         }
         if let Some(anc) = &mode.anc {
             match anc {

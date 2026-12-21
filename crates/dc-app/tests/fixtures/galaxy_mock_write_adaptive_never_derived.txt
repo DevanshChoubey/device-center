@@ -1,0 +1,17 @@
+# provenance: derived-upstream
+# upstream: galaxyBudsSocket.js :128-135, :142-232, :507-690, :715-889, galaxyBudsConfig.js :49-, c7d169b; values design/mock/index.html:515-522, ad7aa27
+# model: Galaxy Buds4 Pro
+# address: 02:00:00:00:00:01
+# name: Galaxy Buds4 Pro
+# recorded: the 0x61 payload is a real one (gen_galaxy.py RECORDED) with the mock's values
+# note: a adaptive write the earbuds acknowledge and never report
+0 out fd 03 00 61 87 7c dd
+40 in fd 41 00 61 04 0d 40 3d 01 01 11 52 00 03 ff 22 01 00 67 01 67 01 07 00 04 9a 00 02 04 10 00 00 00 00 11 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 00 00 ff 01 01 00 00 00 0c 00 01 49 45 dd
+41 out fd 06 00 88 01 01 22 da 58 dd
+900 in fd 0b 00 60 00 40 3d 00 00 11 52 00 88 58 dd
+920 in fd 11 00 68 00 00 52 36 34 30 58 58 55 30 41 5a 42 31 b9 d9 dd
+940 in fd 04 00 77 01 ef 81 dd
+960 in fd 41 00 61 04 0d 40 3d 01 01 11 52 00 03 ff 22 01 00 67 01 67 01 07 00 04 9a 00 02 04 10 00 00 00 00 11 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 00 00 ff 01 01 00 00 00 0c 00 01 49 45 dd
+1000 out fd 04 00 78 03 93 b1 dd
+1001 out fd 03 00 61 87 7c dd
+1040 in fd 04 00 42 78 31 94 dd
