@@ -79,7 +79,8 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     let (at, tz) = core.now();
     let view = home(core.devices(), &Now { at, tz })
         .with_boot_error(core.boot_error().map(str::to_owned))
-        .with_link_requests(|id| core.link_request(id));
+        .with_link_requests(|id| core.link_request(id))
+        .with_find_notes(|id| core.find_note(id));
     // No manager means nothing was listed: while it starts and after it failed, "0 connected" would
     // be a guess (docs/m2-mock-gaps.md G8).
     let counted = !core.booting() && core.boot_error().is_none();

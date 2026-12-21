@@ -12,7 +12,7 @@ use dc_api::{ApiError, DeviceSnapshot, FIND_EFFECT, Setting};
 
 use super::drawn_model;
 use crate::finds::Ring;
-use crate::view::device::{display_name, link_is_connected};
+use crate::view::device::{display_name, link_is_connected, stop_sound_name};
 use crate::view::headphones::BannerTone;
 use crate::view::time::{Now, clock_time};
 
@@ -53,7 +53,7 @@ pub fn dialog_title(s: &DeviceSnapshot) -> String {
 
 /// The accessible name of a Stop button.
 pub fn stop_name(s: &DeviceSnapshot) -> String {
-    format!("Stop the sound on {}", display_name(s))
+    stop_sound_name(s)
 }
 
 /// What is at the right of the row.
@@ -167,7 +167,8 @@ pub fn banner(s: &DeviceSnapshot, ring: Option<Ring>, now: &Now) -> Option<Banne
             BannerTone::Info,
             "Stopping the sound\u{2026}".to_owned(),
             format!("Waiting for {name} to confirm."),
-            false,
+            // It can be pressed again at any time.
+            true,
         ),
         Ring::StopNotConfirmed => make(
             BannerTone::Err,

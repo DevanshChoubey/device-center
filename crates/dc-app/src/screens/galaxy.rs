@@ -11,11 +11,11 @@ use egui::{
     WidgetInfo, WidgetType, pos2, vec2,
 };
 
-use super::galaxy_sub::write_line;
+use super::galaxy_sub::{find_banner_of, write_line};
 use super::headphones::{
-    FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, disconnect_row, footnote_of,
+    FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, busy, disconnect_row, footnote_of,
 };
-use super::{Intent, bluetooth_error, note_banner};
+use super::{FindIntent, Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
@@ -28,13 +28,15 @@ use crate::theme::size::{
 };
 use crate::theme::text::{HERO_MODEL, HERO_NAME, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::{GALAXY_TONE, Palette};
-use crate::view::device::{art_for, display_name, model_label};
+use crate::view::device::{art_for, display_name, model_label, stop_sound_name};
+use crate::view::galaxy::find::{FIND_TITLE, FindControl};
 use crate::view::galaxy::page::{AmbView, AncView, GalaxyPage, HeroView, ModeGroup, page};
 use crate::view::galaxy::{GalaxyStatus, WriteLine};
 use crate::view::headphones::{hero_is_off, hero_tone};
 use crate::view::loading::more_row_width;
 use crate::view::time::Now;
 use crate::widgets::battery::batteries_with;
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::fresh::fresh;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{
@@ -43,6 +45,7 @@ use crate::widgets::modes::{
 use crate::widgets::row::{RowLoading, RowSpec, row, row_act, row_loading, row_with};
 use crate::widgets::seg::{GalaxySeg, seg_galaxy};
 use crate::widgets::slider::{RangeOutcome, range, slider_row_columns};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 use crate::widgets::{faded, galley, half_leading_lift, radius};
 
 /// `.hero margin-top` (design/mock/index.html:208).
@@ -94,10 +97,12 @@ pub fn show(
     let view = page(device, &core.writes, &now, core.link_request(device.id))?;
     ui.push_id(("galaxy", device.id), |ui| {
         hero(ui, core, device, &view.hero, view.status, svgs, pal);
+        let stop = find_banner_of(ui, core, device, svgs, pal);
         let open = view
             .banner
             .as_ref()
             .and_then(|n| note_banner(ui, core, device.id, n, svgs, pal));
+        let open = stop.or(open);
         bluetooth_error(ui, core, svgs, pal);
         if view.hero.loading {
             return open.or(loading_page(ui, core, device, svgs, pal));
@@ -708,8 +713,10 @@ fn forget(
     };
     let enabled = !pending;
     let mut clicked = false;
+    let mut find = None;
     let mut disconnect = None;
     group(ui, pal, |ui| {
+        find = find_row_of(ui, core, device, svgs, pal);
         disconnect = disconnect_row(ui, core, device, svgs, pal);
         let spec = RowSpec {
             icon: None,
@@ -721,5 +728,56 @@ fn forget(
         };
         clicked = row_act(ui, svgs, &spec, enabled, pal).clicked();
     });
-    disconnect.or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
+    find.or(disconnect)
+        .or((clicked && enabled).then_some(Intent::OpenForget(device.id)))
+}
+
+/// The "Find My Buds…" row above Disconnect (design/mock/index.html `gxFindRow`, G129): a link that
+/// opens the confirmation, or the Stop button while the earbuds may ring.
+fn find_row_of(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let view = core.find_row(device)?;
+    let spec = RowSpec {
+        icon: Some((Icon::Find, pal.orange)),
+        title: FIND_TITLE,
+        sub: Some(&view.sub),
+        value: None,
+        chevron: view.control == FindControl::Open,
+        danger: false,
+    };
+    let mut stop = false;
+    let opened = row_with(ui, svgs, &spec, pal, |ui| match view.control {
+        FindControl::None | FindControl::Open => {}
+        FindControl::Starting => busy(ui, "Starting\u{2026}", pal),
+        FindControl::Stopping => busy(ui, "Stopping\u{2026}", pal),
+        FindControl::Stop => {
+            let button = btn(ui, "Stop", BtnKind::Plain, true, true, pal);
+            let name = stop_sound_name(device);
+            ui.ctx()
+                .accesskit_node_builder(button.id, |node| node.set_label(name.clone()));
+            stop = button.clicked();
+            button.on_hover_text(name);
+        }
+    })
+    .clicked();
+    if let Some(text) = &view.refused {
+        let line = StatusLine {
+            text,
+            error: true,
+            spinning: false,
+            retry: Retry::None,
+        };
+        status_line_in_card(ui, &line, pal);
+    }
+    if stop {
+        Some(Intent::Find(FindIntent::Stop(device.id)))
+    } else {
+        (opened && view.control == FindControl::Open)
+            .then_some(Intent::Find(FindIntent::Open(device.id)))
+    }
 }

@@ -234,6 +234,7 @@ mod tests {
             hosts: e(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
+            find: dc_api::FindSound::Quiet,
         }
     }
 
@@ -630,6 +631,7 @@ mod tests {
             hosts: unsupported(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,
+            find: dc_api::FindSound::Quiet,
         });
         assert!(crate::select::settled(&s));
         let lines = crate::render::status_lines(&s);

@@ -646,12 +646,12 @@ only), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer rea
 
 **Built (2026-12-21).** `view::oppo` and `screens::oppo`.
 
-## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130; G129 NOT approved)
+## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130)
 
 G127 (Adaptive), G128 (low latency) and G130 (equalizer presets enabled): approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session, as drawn, then built the same day.
 The scenes `galaxy-levels*`, `galaxy-latency-readonly` and `galaxy-ambient*`: approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval,
 subject to the coordinator's look at the pictures.
-G129 (find my earbuds) is proposed and not approved: no screen may be built from it before that (rule F7).
+G129 (find my earbuds): approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval, and built the same day.
 
 Four Galaxy Buds settings the app could not show. They appear only through their four "Galaxy …" groups of "Show a state" (or
 `#scene=`); every other scene renders as before. Pictures of each scene, both themes: `design/mock/review/<scene>.<theme>.png`.
@@ -675,19 +675,25 @@ card says why. The other low latency scenes are drawn on the Buds Pro too, as ex
 `docs/galaxy-id-audit.md`, "Ambient level of the Buds2"). Level 3, which the extra-loud setting of another app can set, is told as
 "Level 3" with no slider. Scenes: `galaxy-ambient`, `-wait`, `-loud`. No other model's slider changes.
 
-**3. Find my earbuds (G129).** The approved "Find My Buds…" row and dialog of Commute Buds, on the Galaxy page above Disconnect.
+**3. Find my earbuds (G129; approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval, with the
+start's wording changed; built).** No source shows Galaxy earbuds answering a start, so a start that was sent is a plain information banner that asks the
+user to listen, never "accepted" and never a warning. The only failed start is one that could not be sent. The approved "Find My Buds…" row and dialog of Commute Buds, on the Galaxy page above Disconnect.
 The dialog's "Stops" fact becomes "Effect" (rule A4). Refused before the dialog while an earbud is worn or that is not reported,
 and again after it if one was put in meanwhile. While it may ring, a banner with Stop is on every page of the device, and the
 row has Stop too. Nothing is sent twice by itself.
-Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-failed`, `-failed`, `-worn`, `-refused`,
-`-unknown`, `-lost`, `-nc`.
+Changed 2026-12-21 at the coordinator's request, here and on the OPPO-family page: the banner keeps its Stop while an earlier stop
+waits (it can be pressed again at any time), and the sound counts as over when the earbuds say they stopped or, on Galaxy, when
+both go back in the case.
+Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-failed`, `-stop-unsent`, `-failed`,
+`-worn`, `-refused`, `-unknown`, `-away` (an earbud is not connected), `-lost`, `-back` (connected again after a loss), `-model` (a
+model Device Center does not ring: the row says why), `-nc`.
 
 **4. Equalizer presets enabled (G130).** The six presets as a working strip with the listening mode's status lines, for a model
 where writes are allowed. Scenes: `galaxy-eq`, `-wait`, `-failed`, `-stale` (Buds2 Pro), and `galaxy-eq-readonly`, the approved
 read-only state, unchanged, to compare.
 
-**New copy in this proposal (the Adaptive, Low latency and Equalizer rows are approved with G127, G128 and G130; the Find rows
-are not).** Lines not listed reuse approved wording.
+**New copy in this proposal (the Adaptive, Low latency and Equalizer rows are approved with G127, G128 and G130, the Find rows
+with G129).** Lines not listed reuse approved wording.
 
 | Where | Copy |
 | --- | --- |
@@ -698,21 +704,25 @@ are not).** Lines not listed reuse approved wording.
 | Low latency, read only | Value "Off" or "On"; "Device Center cannot change this setting on {model} yet." |
 | Ambient level above the slider | "Level 3" |
 | Find, dialog | "The buds will play a loud sound until you stop it. **Take them out of your ears first.**"; fact "Effect": "Loud sound until you press Stop" |
-| Find, starting and ringing | "Starting…"; "**The earbuds should be ringing.** {name} accepted the sound at {time}. Press Stop when you have found them."; row "Sound started at {time}"; button "Stop"; sidebar "Find sound started" |
+| Find, starting and sent | "Starting…"; "**The earbuds should be ringing.** {name} does not confirm this, so listen for them. Press Stop when you have found them."; row "Sound sent at {time}"; button "Stop"; sidebar "Find sound sent" |
 | Find, stopping | "**Stopping the sound…** Waiting for {name} to confirm."; row "Stopping…"; sidebar "Stopping the sound" |
 | Find, stop not confirmed | "**{name} did not confirm the stop.** They may still be ringing. Keep them out of your ears."; row "They may still be ringing"; sidebar "May still be ringing" |
-| Find, start not confirmed | "**{name} did not confirm the sound.** They may or may not be ringing. Keep them out of your ears. Device Center does not send it again by itself."; row "They may or may not be ringing"; sidebar "May be ringing" |
+| Find, start not sent | "**The sound could not be sent.** Device Center could not reach {name}. It does not try again by itself." |
+| Find, stop not sent | "**The stop could not be sent.** They may still be ringing. Keep them out of your ears." |
 | Find, worn | "The right earbud is in your ear. Take both earbuds out first."; "The left earbud is in your ear. Take both earbuds out first."; "Both earbuds are in your ears. Take them out first." |
 | Find, refused after the dialog | "No sound was played. An earbud was put in your ear before it started." |
 | Find, wear not known | "The earbuds have not said whether they are worn, so no sound can be played."; wear value "Not reported yet" |
-| Find, lost while ringing | "**The earbuds may still be ringing.** The connection was lost while the sound was playing. Device Center can stop it once they connect again." |
+| Find, an earbud not connected | "The left earbud is not connected, so it is not known whether it is worn. No sound can be played."; "The right earbud is …"; "The earbuds are not connected, so it is not known whether they are worn. No sound can be played." |
+| Find, lines the app adds to the drawn ones (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval) | Under the row: "No sound was played. It was not known whether both earbuds were out of your ears."; "No sound was played: {error}." The row's line: "Another app has the control channel"; "The earbuds are not connected, so it is not known whether they are worn. No sound can be played." |
+| Find, model not rung | The reason `dc-api` gives (`galaxy_can_set_feature`), as on the other Galaxy rows |
+| Find, link gone after a start | "**The earbuds may still be ringing.** The connection ended before {name} said the sound had stopped. Device Center can stop it once they connect again."; connected again: "**The earbuds may still be ringing.** The connection ended after the sound was sent, and is back. Keep them out of your ears and press Stop." |
 | Equalizer | "{preset} · confirmed by the device"; "Waiting for {name} to confirm {preset}…"; "{name} did not confirm {preset}. Still on {preset}."; "Preset from 14:29 · controls are off while disconnected" (also "… controls come back when it reconnects", "… controls are off while it is not responding") |
 
 **Left open for the owner.**
 - "Low latency", or "Game mode" as the approved OnePlus page says? And is the footnote wanted: upstream says the setting works with
   Samsung devices only; nobody has checked it on a computer. (Built as drawn: "Low latency", with the footnote.)
 - Find while one earbud is in the case, or both: allowed as drawn; not checked what the earbuds do.
-- "Disconnect" stays available while the sound plays, though Stop cannot be sent afterwards.
+- "Disconnect" stays available while the sound plays: Device Center sends the stop first, then disconnects.
 - Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here. Until it is, the
   cycle row keeps its line "… Device Center shows it but does not offer it yet." (approved with G127).
 

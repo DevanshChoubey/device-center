@@ -20,7 +20,7 @@ use crate::view::oppo::find::{
     self as view, BODY, EFFECT, End, PLAY, PLAYS_ON, STOP, TITLE, dialog_title, stop_name,
 };
 use crate::view::time::Now;
-use crate::widgets::banner::{BannerKind, banner_with_actions};
+use crate::widgets::banner::{BannerButton, BannerKind, banner_with_actions};
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::dialog::{DialogOutcome, DialogSpec, dialog as draw_dialog};
 use crate::widgets::row::{RowSpec, row as draw_row, row_with};
@@ -39,7 +39,7 @@ pub(crate) fn row(
     pal: &Palette,
 ) -> Option<Intent> {
     let (ring, refusal) = (core.find_ring(device.id), core.find_refusal(device.id));
-    let r = view::row(device, ring, refusal, &now_of(core))?;
+    let r = view::row(device, ring, refusal.as_ref(), &now_of(core))?;
     let spec = RowSpec {
         icon: Some((Icon::Find, pal.orange)),
         title: TITLE,
@@ -93,7 +93,12 @@ pub(crate) fn banner(
         BannerTone::Info => BannerKind::Info,
         BannerTone::Err => BannerKind::Err,
     };
-    let stop = [(STOP, BtnKind::Primary)];
+    let name = stop_name(device);
+    let stop = [BannerButton {
+        label: STOP,
+        kind: BtnKind::Primary,
+        name: Some(&name),
+    }];
     let buttons = if b.stop { &stop[..] } else { &[] };
     let (_, clicked) = banner_with_actions(ui, kind, &b.bold, &b.rest, buttons, svgs, pal);
     clicked.map(|_| Intent::Find(FindIntent::Stop(device.id)))
@@ -106,7 +111,8 @@ pub(crate) fn dialog(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let device = core.find_dialog()?;
+    // The Galaxy dialog has its own words (`screens::confirm`).
+    let device = core.find_dialog().filter(|d| d.galaxy.is_none())?;
     let (name, model) = (display_name(device), model_label(device));
     let title = dialog_title(device);
     let facts = [

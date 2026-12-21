@@ -6,7 +6,7 @@
 //! `Unsupported`, and every Galaxy-only reading of any other device is absent
 //! ([`DeviceSnapshot::galaxy`] is `None`).
 
-use dc_core::{Part, PartReading, ReadError, Reading, WriteState};
+use dc_core::{Freshness, Part, PartReading, ReadError, Reading, WriteState};
 use dc_protocol::galaxy::models::{GalaxyCaps, GalaxyModel};
 
 pub use dc_protocol::galaxy::messages::{
@@ -15,6 +15,7 @@ pub use dc_protocol::galaxy::messages::{
 pub use dc_protocol::galaxy::models::TouchAction;
 
 use crate::DeviceSnapshot;
+use crate::find_sound::FindSound;
 use crate::manager::EVENTS_CLOSED_HINT;
 use crate::oppo::FindAction;
 
@@ -67,6 +68,73 @@ pub struct GalaxyReadings {
     /// Low latency (Samsung's "Gaming mode") on or off: the switch the earbuds keep. It does not
     /// say what the delay is.
     pub low_latency: Reading<WriteState<bool>>,
+    /// The find-my-earbuds sound this app started. Not a reading: the earbuds report no ringing
+    /// state, so it only says what was sent and whether they said they stopped. Kept when the link
+    /// ends, as they may go on ringing.
+    #[serde(default)]
+    pub find: FindSound,
+}
+
+/// Why a start of find my earbuds is refused while an earbud is in an ear.
+pub const GALAXY_FIND_WORN: &str =
+    "an earbud is in your ear, and the tone is loud; take both earbuds out and try again";
+/// Why a start of find my earbuds is refused when an earbud does not say whether it is in an ear.
+pub const GALAXY_FIND_WEAR_NOT_KNOWN: &str = "it is not known whether both earbuds are out of \
+     your ears (one is not connected or did not say), and the tone is loud; nothing was sent";
+
+/// Whether the earbuds are out of the ears, as a start of find my earbuds asks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindWear {
+    /// Both earbuds reported on this link that they are not worn: a start is taken.
+    Out,
+    /// At least one is in an ear ([`GALAXY_FIND_WORN`]).
+    Worn {
+        /// The left one is.
+        left: bool,
+        /// The right one is.
+        right: bool,
+    },
+    /// Neither is known to be worn, and at least one is not known to be out
+    /// ([`GALAXY_FIND_WEAR_NOT_KNOWN`]).
+    NotKnown {
+        /// The left one reported that it is not connected.
+        left_away: bool,
+        /// The right one reported that it is not connected.
+        right_away: bool,
+    },
+}
+
+impl FindWear {
+    /// The answer for the wear readings of a device ([`GalaxyReadings::wear`]). The session refuses
+    /// a start by this same answer.
+    #[must_use]
+    pub fn of(wear: &[PartReading<WearState>]) -> Self {
+        let now = |part: Part| {
+            let reading = &wear.iter().find(|w| w.part == part)?.reading;
+            match reading {
+                Reading::Value { value, freshness } => match freshness {
+                    Freshness::Live { .. } | Freshness::Snapshot { .. } => Some(*value),
+                    Freshness::Stale { .. } => None,
+                },
+                Reading::Unsupported { .. } | Reading::Error(_) => None,
+            }
+        };
+        let [left, right] = EARBUDS.map(now);
+        let [left_worn, right_worn] = [left, right].map(|w| w.and_then(WearState::worn));
+        if left_worn == Some(true) || right_worn == Some(true) {
+            Self::Worn {
+                left: left_worn == Some(true),
+                right: right_worn == Some(true),
+            }
+        } else if left_worn == Some(false) && right_worn == Some(false) {
+            Self::Out
+        } else {
+            Self::NotKnown {
+                left_away: left == Some(WearState::Disconnected),
+                right_away: right == Some(WearState::Disconnected),
+            }
+        }
+    }
 }
 
 /// A Galaxy Buds setting a front end can ask the device to change. One variant per writable
@@ -248,6 +316,7 @@ impl GalaxyReadings {
             outside_double_tap: gated(has.outside_double_tap, model, why),
             ambient_custom: gated(has.ambient_custom, model, why),
             low_latency: gated(has.low_latency, model, why),
+            find: FindSound::Quiet,
         }
     }
 }
@@ -289,7 +358,12 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
         })
         .collect();
     s.firmware = fill(why);
-    s.galaxy = Some(GalaxyReadings::for_model(model, why));
+    // The earbuds may go on ringing though nothing can be read from them.
+    let find = s.galaxy.as_ref().map(|g| g.find).unwrap_or_default();
+    s.galaxy = Some(GalaxyReadings {
+        find,
+        ..GalaxyReadings::for_model(model, why)
+    });
 }
 
 /// Every reading of a Galaxy device becomes `error`, except those the model lacks (see

@@ -80,6 +80,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         huawei,
         jabra,
         settings: _,
+        find_answers: _,
     } = s;
     parts(battery, reason);
     one(listening, reason);
@@ -183,6 +184,7 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
         outside_double_tap,
         ambient_custom,
         low_latency,
+        find: _,
     } = r;
     parts(wear, reason);
     one(noise_control, reason);
@@ -386,6 +388,8 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         custom_eq,
         hosts,
         gestures,
+        // Not a reading: what was sent to the earbuds, which the channel's state does not change.
+        find: _,
         product_id: _,
     } = r;
     one(hearing_profile, reason);

@@ -265,6 +265,18 @@ impl HomeView {
         self
     }
 
+    /// The note of each card whose earbuds may ring after a stop that could not be sent
+    /// (`AppCore::find_note`), in place of what the snapshot alone says.
+    #[must_use]
+    pub fn with_find_notes(mut self, note: impl Fn(DeviceId) -> Option<&'static str>) -> Self {
+        for card in &mut self.connected {
+            if let Some(note) = note(card.id) {
+                note.clone_into(&mut card.mode_line);
+            }
+        }
+        self
+    }
+
     /// The same page with each card's connect or disconnect asked for here (`request`). A card
     /// waiting for its connect draws a short "Reconnecting…" and no old batteries; one whose
     /// connect failed says "Could not connect" (design/mock/index.html `freshness` and `mini`,
