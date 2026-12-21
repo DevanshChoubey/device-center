@@ -17,8 +17,8 @@
 //!   earbuds often leave the first request unanswered, so it is repeated within the same wait.
 //! - **Settings** the model has are read in one request after the model is known, and on refresh.
 //! - There is no silence check (rule H6): nothing shows that idle earbuds of every model answer.
-//! - Nothing is sent in reply to the earbuds' reports: neither second source does, and the link
-//!   stays up.
+//! - A report the earbuds send on their own is answered when it asks for that, once the handshake is
+//!   done: without an answer they send it again, and an old value would replace a newer one.
 
 use std::convert::Infallible;
 use std::future::pending;
@@ -28,7 +28,7 @@ use dc_core::{Clock, Freshness, LinkState, PartReading, ReadError, Reading};
 use dc_protocol::xiaomi::auth::challenge_response;
 use dc_protocol::xiaomi::frame::Decoder;
 use dc_protocol::xiaomi::messages::{
-    Cell, Config, ConfigValue, Message, Request, TargetInfo, decode, firmware_text,
+    Cell, Config, ConfigValue, Message, Request, TargetInfo, decode, firmware_text, report_answer,
 };
 use dc_protocol::xiaomi::models::{XiaomiModel, model_for};
 use dc_transport::Link;
@@ -250,7 +250,9 @@ impl Session {
     /// target info request is number 2 after our challenge 0, our verdict 1 and two answers).
     async fn send(&mut self, request: Request) -> Result<u8, Stop> {
         let seq = match request {
-            Request::Answer { seq, .. } | Request::VerdictAck { seq } => seq,
+            Request::Answer { seq, .. }
+            | Request::VerdictAck { seq }
+            | Request::ReportAnswer { seq, .. } => seq,
             Request::Challenge(_)
             | Request::Verdict
             | Request::TargetInfo
@@ -389,6 +391,12 @@ impl Session {
             if self.phase == Phase::Failed {
                 debug!(opcode = frame.opcode, "ignored after a failed handshake");
                 continue;
+            }
+            // Before what it says can start a request of ours. Not during the handshake, as in BudsLink.
+            if self.phase == Phase::Done
+                && let Some(answer) = report_answer(&frame)
+            {
+                self.send(answer).await?;
             }
             self.handle(message, frame.opcode).await?;
         }

@@ -2,7 +2,7 @@
 
 Every message the Xiaomi and Redmi port sends or reads, checked against a second source. Written 2026-12-05,
 widened 2026-12-21. The lists
-are in `crates/dc-protocol/src/xiaomi/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its tests
+are in `crates/dc-protocol/src/xiaomi/guard.rs` (`SENT`, `REPORT_ANSWERS`, `NEVER_SENT`); that file is the authority and its tests
 check it.
 
 **Result.** 38 models are recognised: the 32 of BudsLink's table and six only the vendor's lists name. 36 read their
@@ -55,10 +55,28 @@ firmware 2.0.2.2 (issue 46, three connections), 6 Pro on 1.3.9.9 (pull request 1
 read 2026-12-21. We ask up to five times, 500 ms apart, within the same 5 s, and take an answer to any of them. The
 request is the same read each time.
 
-**Open: the earbuds' reports are not acknowledged.** `0E` and `F4` reports come as `C7`, which asks for a reply. BudsLink
-and Gadgetbridge (one lineage) reply `04`, the same opcode, status `00` and the report's number. redmi-buds-bar (8 Pro)
-says that this stopped repeated reports, and OpenXia saw one battery report twice. We send no reply, so a repeated old
-report can briefly be shown over a newer value. No capture of it doing so is known.
+## Answering the earbuds' reports
+
+`0E` (status) and `F4` (a changed setting) come from the earbuds on their own, with bit 6 of the first byte set, which
+asks for an answer. Since 2026-12-21 we answer each: `04`, the same opcode, length 2, status `00` and the report's number
+(`fedcba040e00020003ef`). Without it the earbuds send the report again, and an old value could replace a newer one.
+
+| Source | First byte | What it shows |
+| :--- | :--- | :--- |
+| xiaomi-buds-watch-control `ProtocolSelfTest.java` L57 | `04` | **A frame of the official app**, for `0E`, from its log with a real Redmi Buds 8 Pro (the file's header says so). Its own client answers `0E` and `F4` so on that pair (`Session.java` L254-L259). It names neither BudsLink nor Gadgetbridge |
+| BudsLink `redmiBudsSocket.js` L213, L226 (`a7fce99`) | `04` | The same for both opcodes, once its first questions are through |
+| Komimi `docs/PROTOCOL.md` L65-L71, L121-L122, L165-L166 | `00` | A real Redmi Buds 6 Lite: "otherwise they keep repeating it" |
+| redmi-buds-bar `PROTOCOL.md` L40, `Protocol.swift` L54-L57 | `00` | A real 8 Pro: the answer stopped the repeated reports |
+| PairFree `XiaomiSession.kt` `receiveCommand`, `XiaomiFrame.kt` `answer` | the report's own (`07`) | From the vendor's app, `F4` only, no device |
+| OpenXia `auth-validation-results.md` L242-L244 | (none) | A real 6 Play that got no answer sent the same `0E` again 3 s later. The link stayed up |
+
+The opcode, status, number and length agree in all of them. The low bits of the first byte name the app the frame is
+for, and there the sources differ. We send the official app's `04`, which it also uses for its handshake answers to a
+6 Play (OpenXia L102, L114). Its own frame is recorded for `0E` alone; for `F4` the two sources are BudsLink and the
+xiaomi-buds-watch-control client.
+
+A report during the handshake is read and not answered (BudsLink waits too, and no source shows an answer there). One
+that does not ask for an answer gets none. Not tested on our own hardware.
 
 ## Sent
 
@@ -77,6 +95,9 @@ report can briefly be shown over a newer value. No capture of it doing so is kno
 | `C4 F2` | `0002` | Change one gesture | `GESTURES` | `feature-capture-findings.md` L186 | `PROTOCOL.md` L381 |
 | `C4 F2` | `0007` | Change the equalizer preset | `EQ_PRESET` | `feature-capture-findings.md` L84 | `PROTOCOL.md` L379 |
 | `C4 F2` | `002F` | Change low latency | `LOW_LATENCY` | `feature-capture-findings.md` L98 | `PROTOCOL.md` L380 |
+
+Beside these, two answers to reports: `04 0E` and `04 F4` (`REPORT_ANSWERS` in `guard.rs`, "Answering the earbuds'
+reports" above).
 
 A settings change is one `len id value` record, where `len` counts the id and the value. The guard also checks the
 values:
