@@ -88,6 +88,16 @@ fn a_frame_without_crc_stays_without_crc() {
     assert_eq!(out.bytes, hex("55 40 01 99 40 03 00 32 00 00 00"));
 }
 
+// The ear (1) sets the CRC bit and sends no CRC (capture in `frame/tests/no_crc.rs`): a masked frame
+// keeps its length, and the one after it is still found.
+#[test]
+fn an_announced_crc_that_is_missing_is_not_added() {
+    let out = scrub_all(&[&hex("55 60 01 99 40 03 00 32 01 02 03"), &hex(BATTERY)]);
+    let mut want = hex("55 60 01 99 40 03 00 32 00 00 00");
+    want.extend(hex(BATTERY));
+    assert_eq!(out.bytes, want);
+}
+
 #[test]
 fn known_frames_pass_unchanged() {
     let stream = [hex(BATTERY), hex(FIRMWARE)].concat();
