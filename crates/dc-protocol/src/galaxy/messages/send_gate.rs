@@ -158,6 +158,11 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // PairFree PROTOCOL.md:358-360: Samsung's plugin lists neither.
             ambient_level: true,
             custom_ambient: true,
+            // BudsLink: double tap volume (GalaxyBuds4.js:18, a7fce99); GalaxyBudsClient: not listed,
+            // because the firmware R540XXU0AZK2 has no handler for 0x95 (Buds4DeviceSpec.cs,
+            // Buds4Pro/DeviceSpecTests.cs:12-18, 9896f5e). It listed it at 754b6fd, which is what
+            // PairFree's devices.json:686 still holds (0ebba78).
+            double_tap: true,
             // PairFree PROTOCOL.md:308-311: the Buds4 family has other option codes (volume is 6,
             // not 3) and two more bytes.
             touch: true,

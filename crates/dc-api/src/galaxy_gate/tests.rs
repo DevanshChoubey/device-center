@@ -150,6 +150,18 @@ fn a_disputed_setting_is_refused_as_not_supported_yet() {
     );
 }
 
+// provenance: derived-upstream: GalaxyBudsClient Buds4Pro/DeviceSpecTests.cs:12-18 (9896f5e), the Buds4
+// firmware has no handler for 0x95; its Buds4 Pro does not list the feature either (`:27`).
+#[test]
+fn double_tap_for_volume_is_not_offered_on_the_buds4_family() {
+    for model in ["Galaxy Buds4", "Galaxy Buds4 Pro"] {
+        assert_eq!(
+            galaxy_can_set_feature(&snapshot_of(Some(model)), GalaxyFeature::OutsideDoubleTap),
+            Err(GalaxyRefusal::NotSupportedYet { model })
+        );
+    }
+}
+
 #[test]
 fn the_equalizer_is_off_on_every_model() {
     for model in &GALAXY_MODELS {

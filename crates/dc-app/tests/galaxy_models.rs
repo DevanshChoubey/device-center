@@ -327,3 +327,19 @@ fn adaptive_is_told_and_never_offered() {
         }
     }
 }
+
+// The Buds4 firmware has no handler for the double tap message (send_gate.rs, derived-upstream:
+// GalaxyBudsClient 9896f5e): the Controls page shows what was read, with a switch that is off limits.
+#[test]
+fn double_tap_for_volume_has_no_control_on_the_buds4() {
+    let rig = base();
+    let row = |model| {
+        controls::page(&of_model(&rig, model), &Writes::new())
+            .panel
+            .into_iter()
+            .find(|r| r.title == controls::DTAP_TITLE)
+            .expect("the double tap row")
+    };
+    assert!(row("Galaxy Buds Pro").enabled);
+    assert!(!row("Galaxy Buds4").enabled);
+}

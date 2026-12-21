@@ -362,12 +362,18 @@ fn one_earbud_sidetone_and_double_tap_per_model() {
     }
     expect(M::Buds3, Request::SetSidetone(true), NotPorted);
     expect(M::Buds, Request::SetSidetone(true), NotOnModel);
-    // Double tap for volume: the Buds FE and Buds4 Pro are disputed.
-    for id in [M::BudsPlus, M::Buds2, M::Buds3, M::Buds3Fe, M::Buds4] {
+    // Double tap for volume: the Buds FE and the Buds4 family are disputed.
+    // provenance: derived-upstream: the Buds4 was sent 0x95 here until 2026-12-21; GalaxyBudsClient
+    // no longer lists the feature for it, as its firmware has no handler for the id
+    // (Buds4Pro/DeviceSpecTests.cs:12-18, 9896f5e). BudsLink still does (GalaxyBuds4.js:18, a7fce99).
+    for id in [M::BudsPlus, M::Buds2, M::Buds3, M::Buds3Fe] {
         expect(id, Request::SetOutsideDoubleTap(true), Sent(0x95, &[1]));
     }
     expect(M::BudsFe, Request::SetOutsideDoubleTap(true), NotPorted);
-    expect(M::Buds4Pro, Request::SetOutsideDoubleTap(true), NotPorted);
+    for on in [false, true] {
+        expect(M::Buds4, Request::SetOutsideDoubleTap(on), NotPorted);
+        expect(M::Buds4Pro, Request::SetOutsideDoubleTap(on), NotPorted);
+    }
     expect(M::Buds, Request::SetOutsideDoubleTap(true), NotOnModel);
 }
 

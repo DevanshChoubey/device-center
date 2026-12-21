@@ -159,7 +159,7 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 - noise cancelling level: Buds FE, Buds Core, Buds3 Pro, Buds3 FE, Buds4 Pro (BudsLink 0 to 4 or
   none, PairFree two levels or none);
 - voice detection: Buds3 FE; one-earbud control: Buds2, Buds3; sidetone: Buds3; double tap for
-  volume: Buds FE, Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro;
+  volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro;
 - touch and hold options: Buds3, Buds3 FE, Buds4, Buds4 Pro (four bytes or other codes); the
   option codes themselves are checked on every model (0 to 6 on the Buds, 1 to 6 elsewhere);
 - noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds2, Buds2 Pro and Buds Core accept only
@@ -221,6 +221,16 @@ To settle the Buds3 family, a capture must hold a 0x61 state after the cycle was
 to ambient and off on the left and noise cancelling and ambient on the right (newer order: 0x59;
 old order: 0x36), and the 0x79 the app sent for it (expected `05 09`; `04 08` if GalaxyBudsClient's
 encoder is right).
+
+### Double tap for volume (0x95) on the Buds4
+
+Refused since 2026-12-21; it was sent before. BudsLink lists it (`GalaxyBuds4.js:18`), but
+GalaxyBudsClient dropped it: "R540XXU0AZK2 [...] has no SET_SIDE_DOUBLE_TAP handler"
+(`GalaxyBudsClient.Tests/Buds4Pro/DeviceSpecTests.cs:12-18`, and no `DoubleTapVolume` in
+`Buds4DeviceSpec.cs`). PairFree's row for the model (`devices.json:686`) is GalaxyBudsClient's older list
+(754b6fd), not a second source for it. The status byte is still read. To enable it, a capture of a
+Buds4 must show 0x95 sent, byte 32 of the next 0x61 state following it, and the volume changing on a
+double tap: an acknowledgement alone proves nothing, as this firmware acknowledges 0x82 and ignores it.
 
 ### Buds Pro byte order of 0x79: still contested
 
