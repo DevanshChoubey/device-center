@@ -208,7 +208,7 @@ async fn the_control_link_is_used_when_it_is_this_devices() {
         Some(&WriteState::Confirmed(Equalizer::Bass))
     );
     let text: serde_json::Value = serde_json::from_str(&json::device(&s)).unwrap();
-    assert_eq!(text["device"]["brand"], "jbl");
+    assert_eq!(text["device"]["maker"], "jbl");
     assert_eq!(text["device"]["readings"]["noise_control"]["value"], "off");
     assert_eq!(text["device"]["readings"]["equalizer"]["value"], "bass");
     assert_eq!(
@@ -237,8 +237,11 @@ async fn without_a_control_link_the_device_is_read_over_fast_pair() {
         .await;
     h.at(60_000).await;
     transport.set_connected(true);
-    h.manager().connect(&h.devices()[0].id);
-    h.first("read again", read_by_fast_pair).await;
+    transport.connect(ADDR).await.unwrap();
+    h.first("read again", |s| {
+        transport.opens().len() == 4 && read_by_fast_pair(s)
+    })
+    .await;
     assert_eq!(transport.opens()[2..], [Some(true), None]);
 }
 
