@@ -49,6 +49,17 @@ secret key. Two challenge and answer pairs from OpenXia and three from redmi-bud
 (`auth.rs`, `captured_pairs`). Our answers take no sequence number of ours, as in the capture: after them our target
 info request is number 2.
 
+**The first target info request often goes unanswered.** BudsLink sends it right behind the last acknowledgement, as we
+do. In its users' logs number 2 is never answered and the repeat, number 3, is within 45 to 85 ms: Redmi Buds 6 Play on
+firmware 2.0.2.2 (issue 46, three connections), 6 Pro on 1.3.9.9 (pull request 110) and 8 Lite on 1.1.0.7 (issue 79),
+read 2026-12-21. We ask up to five times, 500 ms apart, within the same 5 s, and take an answer to any of them. The
+request is the same read each time.
+
+**Open: the earbuds' reports are not acknowledged.** `0E` and `F4` reports come as `C7`, which asks for a reply. BudsLink
+and Gadgetbridge (one lineage) reply `04`, the same opcode, status `00` and the report's number. redmi-buds-bar (8 Pro)
+says that this stopped repeated reports, and OpenXia saw one battery report twice. We send no reply, so a repeated old
+report can briefly be shown over a newer value. No capture of it doing so is known.
+
 ## Sent
 
 | Kind, opcode | Config | Name | BudsLink | OpenXia | redmi-buds-linux |
