@@ -784,7 +784,7 @@ pub(crate) fn pair<'a>(
 ) -> BoxFuture<'a, Result<PairSession, PairError>> {
     Box::pin(async move {
         let slot_guard = slot.acquire()?;
-        let adapter = bounded(session.default_adapter()).await?;
+        let adapter = bounded(crate::bluez::adapters::preferred(session)).await?;
         let device = adapter
             .device(Address(addr.0))
             .map_err(|e| setup_error(&e))?;
