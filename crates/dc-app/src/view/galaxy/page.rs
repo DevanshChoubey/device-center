@@ -343,8 +343,9 @@ fn mode_note(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<String> {
         )),
         Cell::OutOfRange(n) => Some(format!("Noise control: out of range ({n})")),
         Cell::Missing(why) => Some(format!("Noise control: {}", lower_first(why))),
-        Cell::Unsupported(why) => Some(format!("Noise control: {why}")),
-        Cell::Error(why) => Some(format!("Noise control: {}", lower_first(&why))),
+        Cell::Unsupported(why) | Cell::Error(why) => {
+            Some(format!("Noise control: {}", lower_first(&why)))
+        }
     }
 }
 
@@ -665,7 +666,8 @@ fn on_off_word(c: &Cell<bool>) -> String {
             "Not reported by this firmware" => "not reported".to_owned(),
             other => lower_first(other),
         },
-        Cell::Unsupported(why) | Cell::Error(why) => lower_first(why),
+        Cell::Unsupported(why) => lower_first(why.trim_end_matches('.')),
+        Cell::Error(why) => lower_first(why),
         Cell::Unrecognised(n) => unrecognised(*n).to_lowercase(),
         Cell::OutOfRange(n) => out_of_range(*n).to_lowercase(),
     }

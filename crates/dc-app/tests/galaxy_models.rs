@@ -151,7 +151,7 @@ fn a_model_without_the_feature_says_so_in_the_row_it_already_has() {
     assert_eq!(on_calls.sidetone.state, None);
     assert_eq!(
         on_calls.sidetone.sub.as_deref(),
-        Some("not available on Galaxy Buds")
+        Some("Not available on Galaxy Buds.")
     );
     assert!(!on_calls.sidetone.enabled);
 }

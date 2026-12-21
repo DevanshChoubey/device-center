@@ -773,6 +773,11 @@ approval. Items 3 to 6: done as the coordinator asked on the same day.
 7. "Controls for this model are not supported yet." on the Add screen and in `dcx pair` ("controls not supported yet" in its list), where
    they said "not ported yet": approved 2026-12-21 by the coordinator, under the owner's delegation.
 8. The OnePlus, OPPO and Realme pages and the Galaxy pages show a refused change as a sentence too.
+9. The Sony WH-1000XM4 pages, its Touch Controls page included, show a refused change as a sentence too: approved 2026-12-21 by the
+   coordinator, under the owner's delegation. The mock draws no refusal there, so `index.html` is unchanged.
+10. The Galaxy pages show dc-api's reason for a setting it does not handle as a sentence ("Not available on Galaxy Buds."), without the
+   full stop inside a "More" line and in the device list: approved 2026-12-21 by the coordinator, under the owner's delegation. The
+   mock's own short words ("Not reported by this firmware") stay; it draws no other reason, so `index.html` is unchanged.
 
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 

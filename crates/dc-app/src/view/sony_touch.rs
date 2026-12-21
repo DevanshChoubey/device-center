@@ -335,7 +335,9 @@ fn refusal<'a>(
 }
 
 fn refused_line(error: Option<&ApiError>) -> WriteLine {
-    error.map_or(WriteLine::None, |e| WriteLine::Refused(e.to_string()))
+    error.map_or(WriteLine::None, |e| {
+        WriteLine::Refused(crate::view::kit::sentence(&e.to_string()))
+    })
 }
 
 /// Whether any control of the page can be clicked: the link is connected, the value is current,
