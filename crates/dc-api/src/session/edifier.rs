@@ -84,8 +84,6 @@ struct Write {
     mode: NoiseMode,
     /// When it is given up.
     due: Instant,
-    /// The device reported another mode since it was sent.
-    reported: bool,
     /// Noise control was asked for again after the device's answer to the change.
     asked: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -296,15 +294,12 @@ impl Session {
                 return;
             }
         };
-        match self.write.as_mut() {
+        match &self.write {
             Some(write) if write.mode == mode => {
                 self.readings(|e| observe(&mut e.noise_control, mode, freshness));
                 self.conclude(WriteOutcome::Confirmed);
             }
-            Some(write) => {
-                write.reported = true;
-                self.readings(|e| keep_pending(&mut e.noise_control, mode, freshness));
-            }
+            Some(_) => self.readings(|e| keep_pending(&mut e.noise_control, mode, freshness)),
             None => self.readings(|e| observe(&mut e.noise_control, mode, freshness)),
         }
     }
@@ -334,7 +329,6 @@ impl Session {
         self.write = Some(Write {
             mode,
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
-            reported: false,
             asked: false,
             reply,
         });
@@ -356,22 +350,10 @@ impl Session {
 
     /// No report of the mode asked for came in time.
     fn not_confirmed(&mut self) {
-        let Some(write) = &self.write else {
+        if self.write.is_none() {
             return;
-        };
-        let reported = write.reported;
-        self.readings(|e| {
-            update(&mut e.noise_control, |old| match old {
-                // The device reported that it is in another mode.
-                Reading::Value { value, freshness } if reported => Reading::Value {
-                    value: WriteState::Confirmed(*value.shown()),
-                    freshness,
-                },
-                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                    time_out(old)
-                }
-            });
-        });
+        }
+        self.readings(|e| update(&mut e.noise_control, time_out));
         self.conclude(WriteOutcome::NotConfirmed);
     }
 
