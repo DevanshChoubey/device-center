@@ -607,3 +607,26 @@ async fn empty_battery_reply_leaves_no_part_not_read_yet() {
     }
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// provenance: observed, value only: the current mode `[31.3]` reads ff when no mode is active, on a
+// QuietComfort Ultra Earbuds (2nd Gen) with firmware 8.4.8 (depau/bosectl-android 1ece0cd
+// docs/PROTOCOL.md section 9) and on QuietComfort Ultra Headphones with firmware 1.6.7
+// (narendran-kannan/quietcontrol 0030dd9 docs/hardware-notes.md, 2026-12-17). The frame around it is
+// the one-byte STATUS of the QCUE fixture.
+#[tokio::test(start_paused = true)]
+async fn no_active_mode_is_read_and_has_no_name() {
+    let text = QCUE.replace("146 in 1f 03 03 01 00", "146 in 1f 03 03 01 ff");
+    assert_ne!(text, QCUE);
+    let (h, s) = qcue_init(&text).await;
+    let Reading::Value { value, .. } = &s.bose.as_ref().unwrap().audio_mode else {
+        panic!("the mode was answered");
+    };
+    assert_eq!(
+        *value,
+        WriteState::Confirmed(AudioMode {
+            index: AudioMode::NONE_ACTIVE,
+            name: None
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
