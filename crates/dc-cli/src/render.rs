@@ -376,7 +376,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_xiaomi::lines(xiaomi);
     }
     if let Some(sennheiser) = &s.sennheiser {
-        return crate::render_sennheiser::lines(sennheiser);
+        return crate::render_sennheiser::lines(s, sennheiser);
     }
     if let Some(airpods) = &s.airpods {
         return crate::render_airpods::lines(airpods);

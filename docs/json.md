@@ -126,9 +126,16 @@ object, its fields are listed. A setting the model does not have is `unsupported
 
 | Name | Value |
 | --- | --- |
-| `noise_cancelling` | On or off (Momentum 4 Wireless only) |
-| `adaptive` | On or off (Momentum 4 Wireless only) |
-| `anti_wind` | `off`, `max`, `auto`; read only (Momentum 4 Wireless only) |
+| `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (Momentum True Wireless 4 and Accentum Wireless only, left out on the others) |
+| `noise_cancelling`, `adaptive` | On or off. Where there is a `noise_mode`, noise cancelling can be on while only transparency is heard |
+| `anti_wind` | `off`, `max`, `auto`. A change waiting to be confirmed is not shown |
+| `transparency`, `pause_in_transparency` | On or off |
+| `transparency_level` | 0 to 100 |
+| `on_head_detection`, `smart_pause`, `auto_answer`, `comfort_call`, `bass_boost` | On or off |
+| `auto_power_off` | `off`, or `{"after_minutes": n}` |
+| `equalizer` | The gain of each of the five bands, lowest first, in tenths of a decibel (Momentum 4 Wireless only) |
+
+What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.
 
 ### Apple AirPods and Beats
 
