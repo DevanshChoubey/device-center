@@ -145,6 +145,17 @@ impl Protocol {
         }
     }
 
+    /// Completes the context with the T2 support list `ids` (v2). Without a T1 list there is no
+    /// context to complete.
+    pub(super) fn learn_t2(&mut self, ids: &[u8]) {
+        match self {
+            Self::V1 | Self::V2 { context: None } => {}
+            Self::V2 {
+                context: Some(context),
+            } => context.learn_t2(ids),
+        }
+    }
+
     /// The payload of `request`.
     ///
     /// # Errors
