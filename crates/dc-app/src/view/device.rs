@@ -798,10 +798,10 @@ mod tests {
     };
 
     // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
-    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // settings are on its page (`view::brands::fastpair`, G140), so there is no notice; the class comes
     // from the first battery message (earbuds for three parts) and is drawn as the mic until then
     #[test]
-    fn gfps_device_lists_battery_and_cli_notice() {
+    fn gfps_device_has_its_settings_and_no_notice() {
         let mut s = DeviceSnapshot::not_connected(
             DeviceId::from_bytes([7; 16]),
             None,
@@ -810,10 +810,16 @@ mod tests {
         );
         s.settings = dc_api::SettingsSupport::CliOnly;
         s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.gfps = Some(dc_api::GfpsReadings {
+            noise_control: Reading::Error(ReadError::NoReply),
+            noise_modes: Reading::Error(ReadError::NoReply),
+            noise_modes_now: Reading::Error(ReadError::NoReply),
+            model_id: Reading::Error(ReadError::NotReported),
+        });
         assert_eq!(model_label(&s), "Fast Pair device");
         assert_eq!(display_name(&s), "Fast Pair device");
-        assert!(!settings_in_app(&s));
-        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert!(settings_in_app(&s));
+        assert_eq!(settings_notice(&s), None);
         assert_eq!(art_for(s.class), Art::Earbuds);
         s.class = None;
         assert_eq!(art_for(s.class), Art::Mic);
