@@ -64,6 +64,7 @@ pub fn about(device: &DeviceSnapshot) -> About {
             | ReadError::FeatureNotOnModel
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
             | ReadError::InvalidValue { .. }),
         ) => Firmware::Missing(e.to_string()),
     };

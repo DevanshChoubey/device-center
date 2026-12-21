@@ -484,7 +484,10 @@ fn reset_for_new_link(s: &mut DeviceSnapshot) {
 fn not_read_yet<T>(reading: &mut Reading<T>) {
     match reading {
         Reading::Error(
-            ReadError::NotConnected | ReadError::ControlChannelBusy | ReadError::NotReported,
+            ReadError::NotConnected
+            | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
+            | ReadError::NotReported,
         ) => *reading = Reading::Error(ReadError::NotReadYet),
         Reading::Error(
             ReadError::NotReadYet

@@ -39,7 +39,8 @@ pub enum LinkView {
         /// old, never current.
         earlier: Option<Timestamp>,
     },
-    /// Connected, but another app holds the control channel, so nothing can be read (G8).
+    /// Connected, but another app or the computer's own Bluetooth service holds the control
+    /// channel, so nothing can be read (G8).
     Busy,
     /// The link dropped and nothing is reconnecting it.
     Lost {
@@ -326,7 +327,7 @@ fn connected_view(snapshot: &DeviceSnapshot, scope: Scope) -> LinkView {
     if let (Some(_), Some(at)) = (earlier, drawn_since(snapshot, scope)) {
         return LinkView::Earlier { at };
     }
-    if any_busy(snapshot) {
+    if any_busy(snapshot).is_some() {
         LinkView::Busy
     } else {
         LinkView::NoValues
@@ -340,8 +341,18 @@ fn freshness_of<T>(reading: &Reading<T>) -> Option<Freshness> {
     }
 }
 
-fn is_busy<T>(reading: &Reading<T>) -> bool {
-    matches!(reading, Reading::Error(ReadError::ControlChannelBusy))
+/// Why the control channel is not ours, if `reading` says so.
+fn holder<T>(reading: &Reading<T>) -> Option<&ReadError> {
+    if let Reading::Error(error) = reading
+        && matches!(
+            error,
+            ReadError::ControlChannelBusy | ReadError::HeldBySystem
+        )
+    {
+        Some(error)
+    } else {
+        None
+    }
 }
 
 /// The freshness of every reading that has a value, a Galaxy device's own readings included.
@@ -394,27 +405,26 @@ fn galaxy_values(s: &DeviceSnapshot) -> Vec<Option<Freshness>> {
         .collect()
 }
 
-fn any_busy(s: &DeviceSnapshot) -> bool {
-    s.battery.iter().any(|p| is_busy(&p.reading))
-        || [
-            is_busy(&s.listening),
-            is_busy(&s.equalizer),
-            is_busy(&s.firmware),
-            is_busy(&s.speak_to_chat),
-            is_busy(&s.speak_to_chat_config),
-            is_busy(&s.dsee),
-            is_busy(&s.pause_when_taken_off),
-            is_busy(&s.auto_power_off),
-            is_busy(&s.voice_notifications),
-            is_busy(&s.paired_hosts),
-        ]
-        .contains(&true)
+fn any_busy(s: &DeviceSnapshot) -> Option<&ReadError> {
+    s.battery
+        .iter()
+        .find_map(|p| holder(&p.reading))
+        .or_else(|| holder(&s.listening))
+        .or_else(|| holder(&s.equalizer))
+        .or_else(|| holder(&s.firmware))
+        .or_else(|| holder(&s.speak_to_chat))
+        .or_else(|| holder(&s.speak_to_chat_config))
+        .or_else(|| holder(&s.dsee))
+        .or_else(|| holder(&s.pause_when_taken_off))
+        .or_else(|| holder(&s.auto_power_off))
+        .or_else(|| holder(&s.voice_notifications))
+        .or_else(|| holder(&s.paired_hosts))
 }
 
-/// The text of the `.banner.err` that says another app holds the control channel (G8): the
+/// The text of the `.banner.err` that says who holds the control channel (G8): the
 /// `ReadError` message, or `None` when no reading is blocked that way.
 pub fn busy_note(snapshot: &DeviceSnapshot) -> Option<String> {
-    any_busy(snapshot).then(|| ReadError::ControlChannelBusy.to_string())
+    any_busy(snapshot).map(ToString::to_string)
 }
 
 /// How a freshness line is styled (the mock's `.fresh`, `.live`, `.stale`, `.off`).
@@ -624,6 +634,7 @@ fn read_error_note(error: &ReadError) -> String {
         | ReadError::NoReply
         | ReadError::LinkDropped
         | ReadError::ControlChannelBusy
+        | ReadError::HeldBySystem
         | ReadError::InvalidValue { .. } => error.to_string(),
     }
 }
@@ -1144,6 +1155,18 @@ mod tests {
                 assert_eq!(l.kind, FreshKind::Plain);
             }
         }
+    }
+
+    // The sentence the coordinator asked for on 2026-12-21, in design/mock/NOTES.md.
+    #[test]
+    fn a_channel_the_computer_holds_is_not_blamed_on_another_app() {
+        let mut s = studio_cans(72);
+        s.battery = Vec::new();
+        s.listening = Reading::Error(ReadError::HeldBySystem);
+        assert_eq!(
+            busy_note(&s).as_deref(),
+            Some("the computer's own Bluetooth service is using the device's control channel")
+        );
     }
 
     // derived-doc: docs/m2-mock-gaps.md G8 ("Busy: .banner.err with the ReadError message"); the

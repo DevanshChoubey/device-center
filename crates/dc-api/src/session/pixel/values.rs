@@ -396,6 +396,7 @@ impl Visit for NewLink {
             Reading::Error(error) => match error {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
+                | ReadError::HeldBySystem
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply
@@ -441,6 +442,7 @@ fn unanswered<T>(reading: &Reading<T>) -> bool {
         Reading::Error(error) => match error {
             ReadError::NotConnected
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
             | ReadError::NotReadYet
             | ReadError::LinkDropped
             | ReadError::NoReply => true,

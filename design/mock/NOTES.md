@@ -925,3 +925,14 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app."
 - Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
+
+## Why a connected device cannot be read (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+- **Held by the computer (in the app, asked for by the coordinator 2026-12-21).** Where the page says "Another app is using the
+  device's control channel.", it says "The computer's own Bluetooth service is using the device's control channel." when BlueZ
+  itself holds it. Same banner, same places.
+- **No answer (in the app, existing copy).** A device whose channel times out through the first five attempts shows as connected
+  with the existing "did not answer" copy instead of "Connecting…". The attempts go on every 30 seconds.
+- **Refused (proposed, NOT in the app).** A device that turns the connection down stays on "Connecting…", as "did not answer" would
+  be untrue. Proposed banner after the same five attempts: "{name} refused the connection. Device Center tries again every 30
+  seconds."
