@@ -258,7 +258,7 @@ both answered `47 01 00 01`, and Gadgetbridge and mos9527 both send `46 01`.
 ## Models
 
 Read 2026-12-21. The table in `crates/dc-protocol/src/sony/models.rs` has the 23 models of BudsLink
-and one more.
+and two more: the LinkBuds Clip and the WH-1000XM4C (both read only).
 
 **LinkBuds Clip (WF-LC900), added, read only.** Observed: mos9527 `tests/WF-LC900-2.0.3`,
 `-equalizer` and `-listening` (firmware 2.0.3, protocol v2, received frames). The capture shows the
@@ -276,7 +276,7 @@ LinkBuds Speaker's name also matches. No source says which services the speaker 
 is left as upstream has it.
 
 **No public protocol source for the model found** (the list of models is Sony-Sound-Studio
-`docs/compatibility/devices.json`): WH-1000XX, WH-1000XM4C, WH-CH520, WH-CH530, WH-CH700N,
+`docs/compatibility/devices.json`): WH-1000XX, WH-CH520, WH-CH530, WH-CH700N,
 WH-CH730N, WH-H800, WH-H810, WH-H900N, WH-H910N, WH-XB700, WF-1000X, WF-H800, WF-SP700N, WF-SP900,
 WF-L900UC (LinkBuds UC), WI-1000X, WI-1000XM2, WI-C600N, WI-H700, MDR-XB950B1, MDR-XB950N1, WF-G700N
 (INZONE Buds) and WH-G910N (INZONE H9 II). Sony-Sound-Studio describes the listening modes of the

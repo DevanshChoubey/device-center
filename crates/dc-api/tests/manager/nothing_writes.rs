@@ -261,7 +261,13 @@ async fn old_value_in_reply_is_not_confirmed() {
     assert_eq!(rig.set(&s.id, HIGH).await, Ok(WriteOutcome::NotConfirmed));
     assert_eq!(
         rig.now().nothing.unwrap().noise_control,
-        ok(NothingNoise::Transparency, snapshot_at(1_020))
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: NothingNoise::AncHigh,
+                last_confirmed: NothingNoise::Transparency,
+            },
+            freshness: snapshot_at(1_020),
+        }
     );
     rig.h.at(8_000).await;
     assert_eq!(rig.transport.mismatches(), Vec::<String>::new());

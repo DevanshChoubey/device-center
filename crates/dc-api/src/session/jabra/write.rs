@@ -35,8 +35,6 @@ pub(super) struct Write {
     setting: JabraSetting,
     stage: Stage,
     due: Instant,
-    /// The read-back answered with another value since the change was sent.
-    reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -124,7 +122,6 @@ impl Session {
                     setting,
                     stage: Stage::Queued(request),
                     due: queued_until(),
-                    reported: false,
                     reply,
                 });
             }
@@ -228,7 +225,7 @@ impl Session {
     /// The setting `request` asks for has no value we know. A change waiting for it asks again;
     /// otherwise the reading says `why`.
     pub(super) fn unread(&mut self, request: Request, why: ReadError) {
-        if self.verdict(request, false, false) != Verdict::NotOurs {
+        if self.verdict(request, false) != Verdict::NotOurs {
             return;
         }
         self.readings(|j| match request {
@@ -287,7 +284,7 @@ impl Session {
 
     /// The device answered `question` with `value`: the reading takes it, and it may confirm the
     /// write in flight.
-    fn known<T: Clone>(
+    fn known<T: Clone + PartialEq>(
         &mut self,
         question: Request,
         wanted: bool,
@@ -295,7 +292,7 @@ impl Session {
         freshness: Freshness,
         field: impl FnOnce(&mut JabraReadings) -> &mut Reading<WriteState<T>>,
     ) {
-        let verdict = self.verdict(question, wanted, true);
+        let verdict = self.verdict(question, wanted);
         self.readings(|j| match verdict {
             Verdict::NotOurs | Verdict::Confirmed => observe(field(j), value, freshness),
             Verdict::Waiting => keep_pending(field(j), value, freshness),
@@ -307,7 +304,7 @@ impl Session {
 
     /// What the answer to `question` means for the write in flight. Only the answer to its
     /// read-back can confirm it; any other value there is asked for again.
-    fn verdict(&mut self, question: Request, wanted: bool, known: bool) -> Verdict {
+    fn verdict(&mut self, question: Request, wanted: bool) -> Verdict {
         let Some(write) = self.write.as_mut().filter(|w| w.read_back() == question) else {
             return Verdict::NotOurs;
         };
@@ -317,7 +314,6 @@ impl Session {
         if wanted {
             return Verdict::Confirmed;
         }
-        write.reported |= known;
         self.ask_again();
         Verdict::Waiting
     }
@@ -343,7 +339,7 @@ impl Session {
         let Some(write) = &self.write else {
             return;
         };
-        let (setting, reported) = (write.setting, write.reported);
+        let setting = write.setting;
         let waiting = match write.stage {
             Stage::Queued(request) => Some(request),
             Stage::Asking => Some(write.read_back()),
@@ -353,9 +349,9 @@ impl Session {
             self.queue.remove(at);
         }
         self.readings(|j| match setting {
-            JabraSetting::NoiseMode(_) => give_up(&mut j.noise_mode, reported),
-            JabraSetting::HearThroughLevel(_) => give_up(&mut j.hear_through_level, reported),
-            JabraSetting::Equalizer(_) => give_up(&mut j.equalizer, reported),
+            JabraSetting::NoiseMode(_) => give_up(&mut j.noise_mode),
+            JabraSetting::HearThroughLevel(_) => give_up(&mut j.hear_through_level),
+            JabraSetting::Equalizer(_) => give_up(&mut j.equalizer),
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -450,14 +446,7 @@ fn keep_pending<T>(reading: &mut Reading<WriteState<T>>, reported: T, now: Fresh
     }
 }
 
-/// The write ended without its value. With `reported` the device answered that it kept another
-/// one, which is then the value.
-fn give_up<T: Clone>(reading: &mut Reading<WriteState<T>>, reported: bool) {
-    update(reading, |old| match old {
-        Reading::Value { value, freshness } if reported => Reading::Value {
-            value: WriteState::Confirmed(value.shown().clone()),
-            freshness,
-        },
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => time_out(old),
-    });
+/// The write ended without its value: not confirmed, with the value the device reported last.
+fn give_up<T>(reading: &mut Reading<WriteState<T>>) {
+    update(reading, time_out);
 }

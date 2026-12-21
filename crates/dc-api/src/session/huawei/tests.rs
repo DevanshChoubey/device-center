@@ -367,9 +367,13 @@ async fn a_report_of_the_mode_confirms_it_and_opens_the_level() {
 // so it confirms nothing: the value read back does.
 #[tokio::test(start_paused = true)]
 async fn the_result_of_a_change_is_no_confirmation() {
+    let kept = WriteState::NotConfirmed {
+        requested: false,
+        last_confirmed: true,
+    };
     for (value, outcome, shown) in [
-        (WEAR_OFF, CONFIRMED, Some(false)),
-        (WEAR_ON, NOT_CONFIRMED, Some(true)),
+        (WEAR_OFF, CONFIRMED, WriteState::Confirmed(false)),
+        (WEAR_ON, NOT_CONFIRMED, kept),
     ] {
         let mut lines = fb5();
         lines.extend([
@@ -381,7 +385,9 @@ async fn the_result_of_a_change_is_no_confirmation() {
         let e = connect(FB5, &lines).await;
         e.sleep_until_ms(1000).await;
         assert_eq!(e.set(HuaweiSetting::WearDetection(false)).await, outcome);
-        assert_eq!(confirmed(&e.readings().wear_detection), shown);
+        assert!(
+            matches!(&e.readings().wear_detection, Reading::Value { value, .. } if *value == shown)
+        );
         e.check();
     }
 }

@@ -256,8 +256,14 @@ async fn another_mode_reported_is_not_a_confirmation() {
     let e = connect(&lines).await;
     e.sleep_until_ms(1000).await;
     assert_eq!(e.set(SET_OFF).await, NOT_CONFIRMED);
-    // The device said where it is: that is shown, as confirmed by the device.
-    assert_eq!(e.noise(), Some(WriteState::Confirmed(NoiseMode::Ambient)));
+    // The device said where it is: that is shown, and that the change was not made.
+    assert_eq!(
+        e.noise(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseMode::Off,
+            last_confirmed: NoiseMode::Ambient
+        })
+    );
     e.check();
 }
 

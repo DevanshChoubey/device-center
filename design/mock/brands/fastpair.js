@@ -12,7 +12,6 @@
     const drawn = MODES.filter(o => accepted.includes(o[0]) || o[0] === now), out = MODES.filter(o => !drawn.includes(o));
     return [
       { type: "modes", key: "noise", title: "Noise control", value: "nc", options: drawn, words: v => WORDS[v] || v, locked: m === "notworn" ? "The device does not allow this change right now; it may have to be worn" : "" },
-      m === "refused" && { type: "reason", text: "The device refused the change; it may accept it only from its own buttons or a phone" },
       out.length > 0 && { type: "reason", text: `Not accepted right now: ${out.map(o => WORDS[o[0]]).join(", ")}` }];
   };
   const page = silent => (d, f) => {
@@ -38,7 +37,7 @@
       "fastpair": ["Noise control listed", { dev: "fpbuds" }],
       "fastpair-wait": ["Mode waiting", { dev: "fpbuds", f: { noise: "nc>transparency" } }],
       "fastpair-failed": ["Mode not confirmed", { dev: "fpbuds", f: { noise: "nc!transparency" } }],
-      "fastpair-refused": ["Refused by the device", { dev: "fpbuds", f: { "kit.model": "refused", noise: "nc!transparency" } }],
+      "fastpair-refused": ["Refused by the device", { dev: "fpbuds", f: { noise: "nc!transparency", "noise.refused": "The device refused the change; it may accept it only from its own buttons or a phone" } }],
       "fastpair-notworn": ["Not worn: no mode accepted", { dev: "fpbuds", f: { "kit.model": "notworn", noise: "off" } }],
       "fastpair-some": ["Only some modes accepted", { dev: "fpbuds", f: { "kit.model": "some", noise: "off" } }],
       "fastpair-unrec": ["Unknown mode", { dev: "fpbuds", f: { "noise.unrec": "0x04" } }],

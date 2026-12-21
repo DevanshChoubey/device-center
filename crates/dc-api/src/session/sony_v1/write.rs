@@ -628,6 +628,27 @@ impl Session {
     }
 }
 
+/// Whether the equalizer the device reported is what `target` asked for.
+pub(super) fn equalizer_met(target: Target, v1: bool, reported: &Equalizer) -> bool {
+    match target {
+        Target::EqPreset(preset) => reported.preset == preset,
+        // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
+        Target::EqBands(requested) => {
+            reported.bands == requested.bands && (v1 || reported.preset == requested.preset)
+        }
+        Target::Listening(_)
+        | Target::TenBands(_)
+        | Target::SpeakToChat(_)
+        | Target::SpeakToChatConfig(_)
+        | Target::Dsee(_)
+        | Target::PauseWhenTakenOff(_)
+        | Target::AutoPowerOff(_)
+        | Target::VoiceNotifications(_)
+        | Target::TouchFunctions(_)
+        | Target::NcCycle(_) => false,
+    }
+}
+
 /// Why a write could not be marked pending.
 enum Refused {
     Pending,
@@ -690,13 +711,8 @@ fn refusal(error: &MessageError, model: &'static str) -> ApiError {
 fn reports(snapshot: &crate::DeviceSnapshot, target: &Target, v1: bool) -> bool {
     match *target {
         Target::Listening(requested) => confirmed_value(&snapshot.listening) == Some(&requested),
-        Target::EqPreset(preset) => {
-            confirmed_value(&snapshot.equalizer).map(|e| e.preset) == Some(preset)
-        }
-        Target::EqBands(requested) => {
-            // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
-            confirmed_value(&snapshot.equalizer)
-                .is_some_and(|e| e.bands == requested.bands && (e.preset == requested.preset || v1))
+        Target::EqPreset(_) | Target::EqBands(_) => {
+            confirmed_value(&snapshot.equalizer).is_some_and(|e| equalizer_met(*target, v1, e))
         }
         Target::TenBands(bands) => {
             snapshot

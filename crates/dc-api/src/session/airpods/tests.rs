@@ -335,7 +335,13 @@ async fn another_mode_keeps_the_change_waiting_and_ends_it_unconfirmed() {
         ));
     });
     assert_eq!(outcome, NOT_CONFIRMED);
-    assert_eq!(e.noise(), Some(WriteState::Confirmed(NoiseMode::Adaptive)));
+    assert_eq!(
+        e.noise(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseMode::Transparency,
+            last_confirmed: NoiseMode::Adaptive
+        })
+    );
     e.check();
 }
 

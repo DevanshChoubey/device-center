@@ -221,7 +221,13 @@ async fn a_hearing_profile_the_earbuds_do_not_report_is_not_confirmed() {
     assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
     assert_eq!(
         oppo(&s).hearing_profile,
-        confirmed(false, snapshot_at(5070))
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: true,
+                last_confirmed: false,
+            },
+            freshness: snapshot_at(5070),
+        }
     );
     no_byte_sent(h).await;
 }

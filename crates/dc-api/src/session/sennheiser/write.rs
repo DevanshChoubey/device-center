@@ -43,8 +43,6 @@ pub(super) struct Write {
     read_back: Request,
     stage: Stage,
     due: Instant,
-    /// The read-back answered with another value since the change was sent.
-    reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -176,30 +174,19 @@ fn with_band(mut gains: Gains, band: u8, gain: i8) -> Option<Gains> {
     Some(gains)
 }
 
-/// The change of `feature` was not confirmed.
-fn end(h: &mut SennheiserReadings, feature: Feature, reported: bool) {
+/// The change of `feature` was not confirmed. The reading shows what the device last reported.
+fn end(h: &mut SennheiserReadings, feature: Feature) {
     match feature {
-        Feature::NoiseCancelling => end_one(&mut h.noise_cancelling, reported),
-        Feature::Adaptive => end_one(&mut h.adaptive, reported),
-        Feature::Switch(switch) => end_one(h.switch_mut(switch), reported),
-        Feature::TransparencyLevel(_) => end_one(&mut h.transparency_level, reported),
-        Feature::PowerOff => end_one(&mut h.auto_power_off, reported),
-        Feature::Equalizer => end_one(&mut h.equalizer, reported),
-        Feature::AntiWind => end_one(&mut h.anti_wind, reported),
+        Feature::NoiseCancelling => update(&mut h.noise_cancelling, time_out),
+        Feature::Adaptive => update(&mut h.adaptive, time_out),
+        Feature::Switch(switch) => update(h.switch_mut(switch), time_out),
+        Feature::TransparencyLevel(_) => update(&mut h.transparency_level, time_out),
+        Feature::PowerOff => update(&mut h.auto_power_off, time_out),
+        Feature::Equalizer => update(&mut h.equalizer, time_out),
+        Feature::AntiWind => update(&mut h.anti_wind, time_out),
         // It is only read.
         Feature::PairedDevices => {}
     }
-}
-
-fn end_one<T: Clone>(reading: &mut Reading<WriteState<T>>, reported: bool) {
-    update(reading, |old| match old {
-        // The device answered that it kept the other value.
-        Reading::Value { value, freshness } if reported => Reading::Value {
-            value: WriteState::Confirmed(value.shown().clone()),
-            freshness,
-        },
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => time_out(old),
-    });
 }
 
 impl Session {
@@ -225,7 +212,6 @@ impl Session {
                     read_back: read_back(feature),
                     stage: Stage::Queued,
                     due: now.checked_add(wait).unwrap_or(now),
-                    reported: false,
                     reply,
                 };
                 self.queue.push_front(write.change);
@@ -390,7 +376,6 @@ impl Session {
         }
         let read_back = self.is_read_back(fit);
         let mut confirmed = false;
-        let valid = got.is_ok();
         if let Ok(value) = got {
             self.readings(|h| {
                 let reading = field(h);
@@ -405,7 +390,7 @@ impl Session {
         if confirmed {
             self.confirmed();
         } else if read_back {
-            self.other_value(valid);
+            self.ask_again();
         }
     }
 
@@ -441,14 +426,6 @@ impl Session {
         }
     }
 
-    /// The read-back has another value, or none that is `valid`.
-    fn other_value(&mut self, valid: bool) {
-        if let Some(write) = self.write.as_mut() {
-            write.reported |= valid;
-        }
-        self.ask_again();
-    }
-
     /// Asks again, or ends a write that had its time.
     pub(super) fn write_timer(&mut self, now: Instant) {
         let Some(write) = &self.write else {
@@ -471,12 +448,11 @@ impl Session {
             return;
         };
         let (feature, change, read_back) = (write.feature, write.change, write.read_back);
-        let reported = write.reported;
         if write.stage == Stage::Queued {
             self.queue.retain(|r| *r != change);
         }
         self.queue.retain(|r| *r != read_back);
-        self.readings(|h| end(h, feature, reported));
+        self.readings(|h| end(h, feature));
         self.conclude(WriteOutcome::NotConfirmed);
     }
 

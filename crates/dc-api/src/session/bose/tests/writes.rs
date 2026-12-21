@@ -863,6 +863,38 @@ async fn ghost_queue_path_status_refusal_is_not_confirmed() {
     assert_eq!(result, Ok(WriteOutcome::NotConfirmed));
 }
 
+// The same refusal in the reading: the late reply showed the target, the device then kept Off.
+#[tokio::test(start_paused = true)]
+async fn ghost_queue_path_status_refusal_is_told_by_the_reading() {
+    let tail = "32010 in 05 0f 03 01 01\n32020 in 05 0f 03 01 00\n";
+    let (_, shown) = ghost_queue_run(32_000, tail).await;
+    assert_eq!(
+        shown.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: SpatialMode::Still,
+            last_confirmed: SpatialMode::Off
+        })
+    );
+}
+
+// A late reply that differs is not the answer: the write waits on.
+#[tokio::test(start_paused = true)]
+async fn a_late_reply_with_the_old_value_leaves_the_write_waiting() {
+    let (h, _) = qcue_init(&ghost_queue_text(32_000, "32010 in 05 0f 03 01 00\n")).await;
+    h.at(1000).await;
+    h.refresh().await;
+    h.at(20_000).await;
+    h.refresh().await;
+    h.at(32_000).await;
+    let _rx = h.set(bose(BoseSetting::Spatial(SpatialMode::Still))).await;
+    h.at(32_015).await;
+    let shown = h.state.borrow().bose.as_ref().unwrap().spatial.clone();
+    assert!(
+        matches!(shown.value(), Some(WriteState::Pending { .. })),
+        "{shown:?}"
+    );
+}
+
 // G4, queue path, ERROR refusal.
 #[tokio::test(start_paused = true)]
 async fn ghost_queue_path_error_refusal_is_not_confirmed() {

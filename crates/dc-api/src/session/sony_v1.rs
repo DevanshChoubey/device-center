@@ -140,8 +140,8 @@ use self::values::{
     Replies, Want, freshness, gate, parts_of, read_error, support_read_error, text_read_error,
     unsupported,
 };
-use self::write::PendingWrite;
-use super::reading::{first_read_over, observe, time_out, update};
+use self::write::{PendingWrite, equalizer_met};
+use super::reading::{first_read_over, observe, observe_as, time_out, update};
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::manager::EVENTS_CLOSED_HINT;
@@ -1498,8 +1498,19 @@ impl Session {
         if self.hold_report(Want::Equalizer, pushed) {
             debug!("equalizer report held: a write waits for its read-back");
         } else if self.equalizer_on() {
-            self.state
-                .send_modify(|s| observe(&mut s.equalizer, equalizer, freshness(pushed, now)));
+            let v1 = matches!(self.protocol, Protocol::V1);
+            let target = self.write.as_ref().map(|w| w.target);
+            self.state.send_modify(|s| {
+                observe_as(
+                    &mut s.equalizer,
+                    equalizer,
+                    freshness(pushed, now),
+                    |requested, reported| match target {
+                        Some(target) => equalizer_met(target, v1, reported),
+                        None => requested == reported,
+                    },
+                );
+            });
         } else {
             debug!("equalizer report from a model without it ignored");
         }
@@ -1512,7 +1523,13 @@ impl Session {
         } else if self.ten_bands_on() {
             self.state.send_modify(|s| {
                 if let Some(reading) = s.ten_band_equalizer.as_mut() {
-                    observe(reading, equalizer, freshness(pushed, now));
+                    // Only the bands decide, as in `conclude`: the reply may name another preset.
+                    observe_as(
+                        reading,
+                        equalizer,
+                        freshness(pushed, now),
+                        |requested, reported| requested.bands == reported.bands,
+                    );
                 }
             });
         } else {

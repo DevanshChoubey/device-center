@@ -6,7 +6,6 @@ use dc_protocol::edifier::messages::{Ldac, Level};
 
 use super::Begin;
 use crate::edifier::EdifierSetting;
-use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting};
 
 /// The value a byte of the model stands for, or the reading that says why there is none.
@@ -44,18 +43,6 @@ pub(super) fn bad_length<T>(what: &'static str, len: usize) -> Reading<T> {
         what,
         raw: u32::try_from(len).unwrap_or(u32::MAX),
     })
-}
-
-/// The change in flight to this setting was not confirmed in time.
-pub(super) fn give_up<T: Copy>(reading: &mut Reading<WriteState<T>>, reported: bool) {
-    update(reading, |old| match old {
-        // The device reported another value.
-        Reading::Value { value, freshness } if reported => Reading::Value {
-            value: WriteState::Confirmed(*value.shown()),
-            freshness,
-        },
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => time_out(old),
-    });
 }
 
 /// The setting, if it is ours.
