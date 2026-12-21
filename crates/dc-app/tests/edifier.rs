@@ -55,7 +55,10 @@ fn the_page_has_batteries_and_noise_control() {
 #[test]
 fn a_change_moves_the_strip_only_when_the_earbuds_report_it() {
     let mut rig = page(ReplayOptions::default());
+    // The recording's change to Off: sent at 7464 ms, answered at 7532 and 7559 ms.
+    rig.advance_ms(5464);
     rig.click("Off");
+    rig.advance_ms(5);
     assert_eq!(
         rig.drawn_mode_status(),
         line("Waiting for EDIFIER X5 Pro to confirm Off\u{2026}")

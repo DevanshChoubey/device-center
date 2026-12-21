@@ -42,7 +42,7 @@ fn the_case_of_an_older_space_a40_counts_to_ten() {
     );
 }
 
-// provenance: observed, second hand: captures/a3028_03.50.txt: the level 4 of 5, not charging, the version, noise control off (02).
+// provenance: not observed: captures/a3028_03.50.txt, rebuilt from a summary of a user's log: the level 4 of 5, not charging, the version, noise control off (02).
 // The three bytes after the mode are ff, which is no kind of place, transparency or level.
 #[test]
 fn a_life_q30_with_older_firmware_is_read() {

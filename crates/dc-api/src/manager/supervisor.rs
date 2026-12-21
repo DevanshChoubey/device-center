@@ -4,7 +4,7 @@
 //! Open errors (exhaustive, rule A3):
 //! - `ProfileBusy`: another program holds the channel. `link = Connected` (audio is up), every
 //!   reading `Error(ControlChannelBusy)`, writes refused with `ControlChannelBusy`; retried on
-//!   the backoff.
+//!   the backoff. `HeldBySystem`: the same, naming the computer's own Bluetooth service.
 //! - `NotConnected`, `NotPaired`, `AdapterMissing`, `AdapterOff`: the device cannot be reached
 //!   right now. If the OS no longer lists it connected the supervisor ends (the manager starts a
 //!   new one when it is connected again); if the OS still lists it connected (the listing and
@@ -14,7 +14,9 @@
 //!   connected), every reading `Unsupported` with the reason, writes refused with
 //!   `NotSupported`. The manager does not start another supervisor until the device reconnects
 //!   or the Bluetooth listing recovers from an error (see `Entry::refused`).
-//! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged.
+//! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged. A device that
+//!   was never reached (`Connecting`) and still times out at the end of the first round of
+//!   attempts is `Connected` with every reading `Error(NoReply)`, while the retries go on.
 //! - `ServiceNotFound` on a GATT link: the device offers no control channel. `link = Connected`,
 //!   the readings say why ([`SessionKind::no_channel`]), and nothing is opened again until the OS
 //!   reports the device disconnected (the supervisor then ends; the manager starts a new one when
@@ -54,6 +56,7 @@ use tokio::sync::{mpsc, watch};
 use tracing::{Instrument as _, Span, debug, info};
 
 use super::EVENTS_CLOSED_HINT;
+use super::kind::{not_identified_snapshot, not_recognised_snapshot};
 use super::link_change::Gate;
 use super::refusal::Refusal;
 use super::steady::ShortSessions;
@@ -81,7 +84,7 @@ use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
 use crate::session::sennheiser::run_sennheiser;
 use crate::session::sony_v1::{self, SessionEnd, run_sony_v1, run_sony_v2};
-use crate::session::soundcore::run_soundcore;
+use crate::session::soundcore::{run_maybe_soundcore, run_soundcore};
 use crate::session::vivo::run_vivo;
 use crate::session::xiaomi::run_xiaomi;
 use crate::session::{COMMAND_CAPACITY, SessionCommand};
@@ -144,6 +147,12 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
+    /// A device that may be a Soundcore model by its name, reached over RFCOMM on the serial port. The session checks it with
+    /// one state request.
+    MaybeSoundcore {
+        /// The model it may be.
+        model: &'static SoundcoreModel,
+    },
     /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
     /// model is not known until the session reads the product id.
     Oppo {
@@ -200,7 +209,9 @@ impl SessionKind {
                 service: SENNHEISER_UUID,
             },
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
-            Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Bose { .. } | Self::Cambridge | Self::MaybeSoundcore { .. } => {
+                LinkProfile::Rfcomm { service: SPP_UUID }
+            }
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier { model } => edifier_profile(model),
             Self::Pixel { .. } => LinkProfile::Rfcomm {
@@ -230,6 +241,15 @@ impl SessionKind {
             Self::Soundcore { model, .. } => {
                 run_soundcore(link, model, clock, state, commands).await
             }
+            Self::MaybeSoundcore { model } => {
+                if self.unchecked(&state.borrow()) {
+                    // still being set up: a front end waits for the model and shows nothing of it
+                    state.send_modify(|s| {
+                        *s = not_identified_snapshot(s.id, s.name.take(), LinkState::Connecting);
+                    });
+                }
+                run_maybe_soundcore(link, model, clock, state, commands).await
+            }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
             Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
             Self::Oppo { .. } => run_oppo(link, clock, state, commands).await,
@@ -256,6 +276,7 @@ impl SessionKind {
             Self::Pixel { .. }
             | Self::Nothing { .. }
             | Self::Soundcore { .. }
+            | Self::MaybeSoundcore { .. }
             | Self::Bose { .. }
             | Self::Gfps { .. }
             | Self::Oppo { .. }
@@ -282,6 +303,7 @@ impl SessionKind {
             Self::Pixel { .. }
             | Self::Nothing { .. }
             | Self::Soundcore { .. }
+            | Self::MaybeSoundcore { .. }
             | Self::Bose { .. }
             | Self::Gfps { .. }
             | Self::Oppo { .. }
@@ -308,6 +330,11 @@ impl SessionKind {
             Self::Pixel { model } => pixel_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
+            Self::MaybeSoundcore { model } => {
+                if !self.unchecked(s) {
+                    soundcore_unreadable(s, model, error);
+                }
+            }
             Self::Bose { model } => bose_unreadable(s, model, error),
             Self::Gfps { .. } => gfps_unreadable(s, error),
             Self::Oppo { .. } => oppo_unreadable(s, error),
@@ -320,11 +347,20 @@ impl SessionKind {
         }
     }
 
+    /// Whether the device was tried by its name and no state has named the model.
+    pub(super) fn unchecked(&self, s: &DeviceSnapshot) -> bool {
+        matches!(self, Self::MaybeSoundcore { .. }) && s.soundcore.is_none()
+    }
+
     /// The readings of a device that offers no control channel of this kind. Only a GATT link
-    /// answers `ServiceNotFound`; the other kinds never get here, and would show `NoReply`.
+    /// answers `ServiceNotFound`, and a device tried by its name can turn out to be another one; the
+    /// other kinds never get here, and would show `NoReply`.
     fn no_channel(&self, s: &mut DeviceSnapshot) {
         match self {
             Self::Edifier { model } => edifier_unsupported(s, model, NO_EDIFIER_CHANNEL),
+            Self::MaybeSoundcore { .. } => {
+                *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
+            }
             Self::SonyV1 { .. }
             | Self::SonyV2 { .. }
             | Self::Galaxy { .. }
@@ -410,6 +446,7 @@ pub(super) async fn run(
         discovered: false,
         parked: false,
         busy_since: None,
+        silent_since: None,
         last_seen: target.last_seen,
         target,
     };
@@ -444,6 +481,8 @@ struct Supervisor {
     parked: bool,
     /// When the control channel was first found busy, while it stays busy.
     busy_since: Option<Timestamp>,
+    /// When the device was first shown as not answering, while it stays so.
+    silent_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
     last_seen: Option<Timestamp>,
 }
@@ -530,8 +569,13 @@ impl Supervisor {
     /// The control channel opened: run the session, then handle the drop.
     async fn opened(&mut self, link: dc_transport::Link) -> Result<(), Exit> {
         self.busy_since = None;
+        self.answered();
         let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
+        // asked once: another try would send again to a device that did not name the model
+        if self.unchecked() {
+            return self.no_channel().await;
+        }
         if end.initialised && self.short.starts_over(opened.elapsed()) {
             self.attempt = 0;
         }
@@ -543,7 +587,16 @@ impl Supervisor {
     async fn open_failed(&mut self, error: TransportError) -> Result<(), Exit> {
         match error {
             TransportError::ProfileBusy => {
-                self.busy();
+                self.busy(Control::Busy, &ReadError::ControlChannelBusy);
+                Ok(())
+            }
+            TransportError::HeldBySystem => {
+                self.busy(Control::HeldBySystem, &ReadError::HeldBySystem);
+                Ok(())
+            }
+            TransportError::Timeout => {
+                debug!("open timed out; retrying on the backoff");
+                self.no_answer();
                 Ok(())
             }
             TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
@@ -553,13 +606,17 @@ impl Supervisor {
             | TransportError::NotPaired
             | TransportError::AdapterMissing
             | TransportError::AdapterOff => self.unreachable(&error).await,
-            TransportError::ServiceNotFound => self.not_found().await,
-            TransportError::Timeout | TransportError::NotOnThisPlatform | TransportError::Os(_) => {
+            TransportError::ServiceNotFound => {
+                self.answered();
+                self.not_found().await
+            }
+            TransportError::NotOnThisPlatform | TransportError::Os(_) => {
+                self.answered();
                 debug!(
                     error = error_kind(&error),
                     "open failed; retrying on the backoff"
                 );
-                Ok(())
+                self.keep_trying().await
             }
         }
     }
@@ -642,8 +699,22 @@ impl Supervisor {
             LinkProfile::Gatt { .. } => self.no_channel().await,
             LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => {
                 debug!("open found no such channel; retrying on the backoff");
-                Ok(())
+                self.keep_trying().await
             }
+        }
+    }
+
+    fn unchecked(&self) -> bool {
+        self.target.kind.unchecked(&self.state.borrow())
+    }
+
+    /// A failed open is tried again on the backoff. A device tried by its name is given up at the third one, so it
+    /// does not stay unidentified for as long as it is connected.
+    async fn keep_trying(&mut self) -> Result<(), Exit> {
+        if self.attempt >= 2 && self.unchecked() {
+            self.no_channel().await
+        } else {
+            Ok(())
         }
     }
 
@@ -671,17 +742,56 @@ impl Supervisor {
     }
 
     /// The channel is busy: the device is connected but cannot be read.
-    fn busy(&mut self) {
+    fn busy(&mut self, control: Control, error: &ReadError) {
+        self.silent_since = None;
         let now = self.now();
         let since = *self.busy_since.get_or_insert(now);
         debug!("control channel busy; retrying on the backoff");
-        self.set_control(Control::Busy);
+        self.set_control(control);
         let kind = self.target.kind;
         self.state.send_if_modified(|s| {
             let before = s.clone();
             s.link = LinkState::Connected { since };
-            kind.unreadable(s, &ReadError::ControlChannelBusy);
+            kind.unreadable(s, error);
             *s != before
+        });
+    }
+
+    /// The device did not answer the open. From the end of the first round of attempts on, that is
+    /// the reason nothing is read, unless the link already says it was lost.
+    fn no_answer(&mut self) {
+        if self.silent_since.is_some()
+            || self.attempt.saturating_add(1) < self.shared.config().round()
+        {
+            return;
+        }
+        let now = self.now();
+        let kind = self.target.kind;
+        let shown = self.state.send_if_modified(|s| {
+            let connecting = s.link == LinkState::Connecting || self.busy_since.is_some();
+            if connecting {
+                s.link = LinkState::Connected { since: now };
+                kind.unreadable(s, &ReadError::NoReply);
+            }
+            connecting
+        });
+        if shown {
+            self.busy_since = None;
+            self.silent_since = Some(now);
+            self.set_control(Control::NoAnswer);
+        }
+    }
+
+    /// The device is not silent any more: back to `Connecting`, with nothing read.
+    fn answered(&mut self) {
+        if self.silent_since.take().is_none() {
+            return;
+        }
+        self.set_control(Control::Idle);
+        let kind = self.target.kind;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connecting;
+            kind.unreadable(s, &ReadError::NotConnected);
         });
     }
 
@@ -711,7 +821,7 @@ impl Supervisor {
         });
         let now = self.now();
         let kind = self.target.kind;
-        let busy = self.busy_since.is_some() || self.parked;
+        let busy = self.busy_since.is_some() || self.silent_since.is_some() || self.parked;
         let last_seen = self.last_seen;
         let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {

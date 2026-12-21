@@ -47,7 +47,7 @@ use self::values::{
     bad_length, chosen, give_up, keep_pending, ldac, no_reply, not_read_yet, own, reading, start,
 };
 use super::SessionCommand;
-use super::reading::observe;
+use super::reading::{first_read_over, observe};
 use super::sony_v1::SessionEnd;
 use crate::edifier::{EdifierReadings, EdifierSetting, PARTS, SINGLE, edifier_model_unreadable};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
@@ -160,6 +160,9 @@ impl Session {
         let version = self.model.protocol.version.then_some(Request::Version);
         self.ask(version.into_iter().chain(self.changing())).await?;
         loop {
+            if self.wait_until.is_none() {
+                first_read_over(&self.state);
+            }
             let due = [
                 self.next_question,
                 self.wait_until,
@@ -245,6 +248,7 @@ impl Session {
         let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             if s.edifier.is_none() {
                 edifier_model_unreadable(s, model, &ReadError::NotReadYet);
@@ -639,6 +643,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {

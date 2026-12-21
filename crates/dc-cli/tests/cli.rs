@@ -1285,7 +1285,7 @@ fn a_live_status_shows_its_batteries_and_what_it_lacks() {
     for label in ["Noise control cycle", "Sidetone"] {
         assert_eq!(galaxy_line(&text, label), lacks, "{label}");
     }
-    assert!(!text.contains("not ported yet"), "{text}");
+    assert!(!text.contains("not supported yet"), "{text}");
 }
 
 /// `text` with every `HH:MM:SS` replaced by `hh:mm:ss` (the times are the wall clock of the run).
@@ -1527,7 +1527,7 @@ fn status_on_a_v2_replay() {
             "{label}: {line}"
         );
     }
-    assert!(!text.contains("not ported"), "{text}");
+    assert!(!text.contains("not supported yet"), "{text}");
 }
 
 #[test]
@@ -1626,7 +1626,7 @@ fn pair_refuses_without_a_terminal() {
 // The fixtures are dc-api's Nothing exchanges (`nothing_ear_init_derived.txt`,
 // `nothing_ear_writes_derived.txt`; derived-upstream, nothingBudsSocket.js at c7d169b, device
 // bytes copied from the host encoder, not observed). The write tests drop the two push frames
-// (`400 in`, `500 in`) of the writes fixture: in real time a push that arrives after the SET was
+// (`700 in`, `800 in`) of the writes fixture: in real time a push that arrives after the SET was
 // built would end the write as not confirmed, which is the right answer but not what these
 // tests are about.
 
@@ -1639,7 +1639,7 @@ const NOTHING_WRITES: &str =
 fn nothing_noise_fixture() -> String {
     let mut text = String::new();
     for line in NOTHING_WRITES.lines() {
-        if line.starts_with("400 in ") || line.starts_with("500 in ") {
+        if line.starts_with("700 in ") || line.starts_with("800 in ") {
             continue;
         }
         if line.starts_with("2000 ") || line.starts_with("2020 ") || line.starts_with("2040 ") {
@@ -1824,7 +1824,7 @@ fn dc_status_shows_the_custom_equalizer_list() {
         "{text}"
     );
     assert!(
-        line("Hearing profile").contains("—  not ported yet"),
+        line("Hearing profile").contains("—  not supported yet"),
         "{text}"
     );
 }
@@ -1884,7 +1884,7 @@ fn dc_set_oppo_hearing_profile_is_refused_where_the_model_lacks_it() {
     ]);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("not ported yet"), "{text}");
+    assert!(text.contains("not supported yet"), "{text}");
     assert!(!text.contains("Confirmed"), "{text}");
 }
 
@@ -2395,19 +2395,29 @@ fn vivo_tws_4_status_and_noise_control_read_back() {
         "noise-control",
         "noise-cancelling",
     ];
-    let change = "301 out ff 03 00 03 00 1b 01 30 00 01 01\n\
-                  310 in ff 03 00 04 00 1b 81 30 00 00 01 01\n\
-                  310 out ff 03 00 00 00 1b 02 30\n";
+    // `dcx` asks for the change once every value is read, while the session still registers for reports.
+    // The change goes right after the request in flight (`session/vivo.rs`), so the first registration
+    // is answered late here, and the change comes before the other four.
+    let (reads, reports) = VIVO_TWS_4
+        .split_once("90 in ff 03 00 01 00 1b 82 02 00\n")
+        .unwrap();
+    let change = "1000 in ff 03 00 01 00 1b 82 02 00\n\
+                  1000 out ff 03 00 03 00 1b 01 30 00 01 01\n\
+                  1010 in ff 03 00 04 00 1b 81 30 00 00 01 01\n\
+                  1010 out ff 03 00 00 00 1b 02 30\n";
+    let registration = reports.lines().next().unwrap();
+    assert_eq!(registration, "90 out ff 04 00 00 00 1b 02 03");
+    let next = registration.replacen("90", "1020", 1);
     for (reply, code, says) in [
         (
-            "320 in ff 03 00 04 00 1b 82 30 00 00 01 01\n",
+            "1020 in ff 03 00 04 00 1b 82 30 00 00 01 01\n",
             0,
             "Confirmed",
         ),
         // The acknowledgement alone confirms nothing.
         ("", 3, "Not confirmed: still on Off"),
     ] {
-        let fixture = env.fixture("set.txt", &format!("{VIVO_TWS_4}{change}{reply}"));
+        let fixture = env.fixture("set.txt", &format!("{reads}{change}{reply}{next}\n"));
         let mut args = vec!["--replay", path(&fixture)];
         args.extend(set);
         let out = env.run(&args);

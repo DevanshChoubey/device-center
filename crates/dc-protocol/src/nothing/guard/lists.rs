@@ -5,7 +5,9 @@
 
 //! The Nothing guard's lists. They are data; [`super`] checks them.
 
-use super::{Feature, NeverSentRange, OffOnModel, OffPreset, ReadByModel, SentId, WriteByModel};
+use super::{
+    Feature, NeverSentRange, OffOnModel, OffPreset, ReadByModel, SentId, WriteByModel, WriteOff,
+};
 use crate::nothing::message::kind;
 use crate::nothing::models::EqPreset;
 use crate::wire::Source;
@@ -329,6 +331,8 @@ const EQ_OFF: &str = "the equalizer is turned off for this model until it is che
     device: we have no second source for its command";
 const BASS_OFF: &str = "enhanced bass is turned off for this model until it is checked on a real \
     device: the sources we have do not agree on its levels";
+const BASS_READ_ONLY: &str = "enhanced bass can only be read on this model until it is checked on a \
+    real device: the sources we have disagree on its levels";
 const IN_EAR_OFF: &str = "in-ear detection is turned off for this model until it is checked on a \
     real device: the sources we have disagree on whether it has it";
 const SPATIAL_OFF: &str = "spatial audio is turned off for this model until it is checked on a real \
@@ -395,16 +399,10 @@ pub const OFF_ON_MODEL: &[OffOnModel] = &[
         "BudsLink: noise cancelling 04. ear-web and the vendor mask (49): 01",
     ),
     off(
-        0xB185,
-        Feature::Noise,
-        NOISE_OFF,
-        "BudsLink: noise cancelling 04. Gadgetbridge, ear-web and the vendor mask (49): 01",
-    ),
-    off(
         0xB193,
         Feature::Noise,
         NOISE_OFF,
-        "No second source for this model; its BudsLink table has the 04 disputed on B168 and B185",
+        "No second source for this model; its BudsLink table has the 04 disputed on B168 and wrong on B185",
     ),
     off(
         0xB171,
@@ -538,10 +536,12 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
     WriteByModel {
         id: kind::LATENCY_SET,
         // derived-doc: noctalia-plugins PROTOCOL.md L242 (B155); nothing-ear-linux switches.rs
-        // L67-69 (B171); nothing-toolbox PROTOCOL.md L121 (B170, one byte); noctalia-plugins
-        // PROTOCOL.md L377 (B175: an owner reports that its two-byte form works).
-        models: &[0xB155, 0xB170, 0xB171, 0xB175],
-        others: "Two bytes on B155, B171 and B175. One byte on a real B170 (nothing-toolbox), in \
+        // L67-69 (B171); nothing-toolbox PROTOCOL.md L121 (B170, one byte). One byte, set and read
+        // back in ncr/omarchy-headphones docs/captures (commit a342576): nothing-ear-3.txt L84-94
+        // (B173), nothing-headphone-pro.txt L75-85 (B175), nothing-cmf-buds-2.txt L68-79 (B179);
+        // lucaciuc/NothingX PROTOCOL.md L106-108 (commit 95fddec, B184). Read 2026-12-21.
+        models: &[0xB155, 0xB170, 0xB171, 0xB173, 0xB175, 0xB179, 0xB184],
+        others: "Two bytes on B155 and B171. One byte on real B170, B173, B175, B179 and B184, in \
             Gadgetbridge and in the vendor app",
         reason: LATENCY_READ_ONLY,
     },
@@ -563,6 +563,18 @@ pub const WRITES_BY_MODEL: &[WriteByModel] = &[
         reason: GESTURES_READ_ONLY,
     },
 ];
+
+/// Writes that are off on one model, where its sources disagree on the values. It is still read.
+pub const WRITES_OFF: &[WriteOff] = &[WriteOff {
+    model: 0xB185,
+    id: kind::BASS_SET,
+    // derived-doc, read 2026-12-21, each run on real buds: abhinavbahadursingh/cmfBuds2
+    // `Payloads.kt` L218 (commit 9772e36, firmware 1.0.1.60); goesbyabhi/cmf_buds_control
+    // `README.md` (commit a0b81ea); howsillyistoosilly/nothingBluetooth (commit 6896903).
+    others: "BudsLink and cmfBuds2: twice the level. cmf_buds_control: 00, 05, 0A. \
+        nothingBluetooth: the level itself",
+    reason: BASS_READ_ONLY,
+}];
 
 /// Features read only on the models where a real reply shows the layout.
 pub const READS_BY_MODEL: &[ReadByModel] = &[
@@ -596,5 +608,13 @@ pub const READS_BY_MODEL: &[ReadByModel] = &[
 /// Writes a model takes as one byte, where the others take that byte and a zero.
 // derived-doc: nothing-toolbox PROTOCOL.md L115 (`F010 [p]`) and L121 (`F040 [s]`), confirmed on a
 // B170, commit eaa27f1; the vendor app sends the same (chukfinley/nada, commit 4e7b1a7); read
-// 2026-12-21.
-pub const ONE_BYTE: &[(u16, u16)] = &[(0xB170, kind::EQ_SET), (0xB170, kind::LATENCY_SET)];
+// 2026-12-21. The captures of the four other models are at `WRITES_BY_MODEL`; the vendor app is the
+// second source (LikelyLucid/nothing-headphone-cli commands.py, chukfinley/nada docs/PROTOCOL.md L55).
+pub const ONE_BYTE: &[(u16, u16)] = &[
+    (0xB170, kind::EQ_SET),
+    (0xB170, kind::LATENCY_SET),
+    (0xB173, kind::LATENCY_SET),
+    (0xB175, kind::LATENCY_SET),
+    (0xB179, kind::LATENCY_SET),
+    (0xB184, kind::LATENCY_SET),
+];

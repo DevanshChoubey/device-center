@@ -141,7 +141,8 @@ fn noise(
                 | ReadError::ModelNotRecognised
                 | ReadError::FeatureNotOnModel
                 | ReadError::LinkDropped
-                | ReadError::ControlChannelBusy,
+                | ReadError::ControlChannelBusy
+                | ReadError::HeldBySystem,
             )
             | (None, _) => return Reading::Error(error.clone()),
         },

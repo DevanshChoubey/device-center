@@ -643,6 +643,11 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
         ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
         ApiError::ControlChannelBusy => render::busy(s),
+        ApiError::HeldBySystem => format!(
+            "The computer's own Bluetooth service is using the control channel of {device}. Turn \
+             off BlueZ's experimental features (`Experimental` in /etc/bluetooth/main.conf), \
+             restart Bluetooth and try again."
+        ),
         ApiError::Transport(text) => format!("Bluetooth error with {device}: {text}"),
         ApiError::StateUnknown { feature } => {
             format!("{device} has not reported its current {feature} yet. Try again in a moment.")

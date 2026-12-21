@@ -51,6 +51,19 @@ pub struct RawDevice {
     pub identity_read: bool,
 }
 
+/// A paired device whose facts could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawUnread {
+    /// Its address.
+    pub addr: [u8; 6],
+    /// The name, if known.
+    pub name: Option<String>,
+    /// Whether Windows says it is connected; `false` also when that could not be read.
+    pub connected: bool,
+    /// Why it could not be read.
+    pub error: crate::WinError,
+}
+
 /// A change Windows reports about a device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RawEvent {

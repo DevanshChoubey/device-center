@@ -211,8 +211,9 @@ PairFree's per-model data (GalaxyBudsClient's feature list and highest ambient s
 data differ for a model the request fails with `MessageError::NotPorted` and nothing is sent. The
 list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment per case; in short:
 
-- ambient level: Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4 (different maximums or
-  only one source has it; the Buds2 Pro's maximum is a known doubt);
+- ambient level: Live, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4 (different maximums or
+  only one source has it; the Buds2 Pro's maximum is a known doubt). The Buds2 takes 0 to 2 since
+  2026-12-21, see "Ambient level of the Buds2";
 - noise cancelling level: Buds FE, Buds Core, Buds3 Pro, Buds3 FE (BudsLink 0 to 4 or none, PairFree
   two levels or none). The Buds4 Pro takes 0 to 4 since 2026-12-21: a real one acknowledged them
   (`crates/dc-protocol/src/galaxy/captures/buds4_pro_anc_level.txt`). The Buds3 Pro is close: an owner
@@ -243,6 +244,25 @@ real Buds4 Pro (R640XXU0AZD2, status revision 4) and Buds2 (revision 11).
   other models of the later layout stay unread: no recording of them has an earbud charging.
 - The case byte of a 0x61 can be 0 seconds after a 0x60 gave 100 (Buds4 Pro; a Buds3 Pro owner reports
   the same). So a 0 there does not erase a level read on this link; it keeps its own time.
+
+## Ambient level of the Buds2 (0x84, added 2026-12-21)
+
+`crates/dc-protocol/src/galaxy/captures/buds2_ambient_level.txt`: a real Buds2 acknowledges 0, 1 and 2,
+each by its number, which confirms a write. The status reports the level in byte 23: headphone-bridge
+(e0af0c8) and GalaxyBudsClient (`ExtendedStatusUpdateDecoder.cs:503`, 9896f5e) both read it there, and the
+later statuses hold 1, the last level written. Not proven: no recorded Buds2 status holds a level other
+than 1. BudsLink has no ambient volume for this model, so the capability table differs from it here on
+purpose. The level 3 of the extra-loud setting is not written.
+
+## Galaxy Buds On (SM-U600, added 2026-12-21)
+
+Recognised by name only (`crates/dc-protocol/src/galaxy/buds_on.rs`): the colour ids 0x016B to 0x016D, which
+no other model has, or the name "Galaxy Buds On" or "Galaxy Able" beside a Samsung service. The one source
+is GalaxyBudsClient 9896f5e (`GalaxyBudsRFCommProtocol.md:302-318`). It describes a 63-byte status, but its
+test frame is marked synthetic (`BudsOn/MessageTests.cs:22`) and BudsLink and PairFree do not have the
+model. So no Samsung link is opened and no Samsung command is sent. If it also offers Google's Fast Pair
+service it is read through that, as any unknown device is, and is not named. To add it: a recorded 0x61
+and 0x60 of a real one, with the values Samsung's app shows.
 
 ## Adaptive and the noise cycle (added 2026-12-21)
 
@@ -425,7 +445,10 @@ none of them shown to be independent of the others, so rule H2 is not met and it
 
 Buds3 Pro, found 2026-12-21: akafrmn/omarchy-galaxy-buds-pro (16c86a0, `CONTRIBUTING.md`, "Open problem")
 measured 0xA0 and 0xA1 on a real one: quiet chirps at once and the loud melody after about 3 s. With
-Budsy that makes two sources. Still refused here until that is reviewed: the start rings loudly.
+Budsy that makes two sources for the bytes. Still refused: 0xA0 plays the loud melody after about 3 s,
+and nothing proves that the check for a worn earbud protects ears on this model. To enable it, a
+recording must show what a real one does with 0xA0 while an earbud is worn, and that the earbuds
+report "worn" at once when an earbud is put in during the ringing.
 
 A stop (0xA1) is sent to every model: all sources agree on it and it can only make them quiet.
 

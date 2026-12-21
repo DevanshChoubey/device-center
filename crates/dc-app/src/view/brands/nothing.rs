@@ -15,10 +15,10 @@ use dc_api::nothing::{
     NothingSetting,
 };
 use dc_api::{DeviceSnapshot, Setting};
-use dc_core::{DeviceClass, Reading, WriteState};
+use dc_core::{DeviceClass, ReadError, Reading, WriteState};
 
 use crate::view::connection::devices::{CONNECTED, HOST_NOT_CONNECTED, UNNAMED};
-use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, signed, unrecognised};
+use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, sentence, signed, unrecognised};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -120,7 +120,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     gestures(&mut k, n);
     paired(&mut k, n, headphones);
     if let Some(reason) = no_settings(n) {
-        k.values_only(sentence(reason));
+        k.values_only(reason);
     }
     Some(k.finish())
 }
@@ -169,7 +169,7 @@ fn missing<T: Clone>(
 ) -> bool {
     if let Some(reason) = n.off_reason(feature) {
         let off = Reading::<WriteState<T>>::Unsupported {
-            reason: sentence(reason),
+            reason: reason.to_owned(),
         };
         k.value(title, &off, |_| String::new());
         return true;
@@ -180,13 +180,6 @@ fn missing<T: Clone>(
 /// Why `feature` is only read on this model, as a line of the page.
 fn read_only(n: &NothingReadings, feature: NothingFeature) -> Option<String> {
     n.change_refusal(feature).map(sentence)
-}
-
-/// A reason of dc-api, which sits inside a sentence there, as a sentence.
-fn sentence(reason: &str) -> String {
-    let mut chars = reason.chars();
-    let first = chars.next().map(|c| c.to_uppercase().to_string());
-    format!("{}{}.", first.unwrap_or_default(), chars.as_str())
 }
 
 /// A switch row.
@@ -376,6 +369,16 @@ fn bass(k: &mut Kit<'_>, n: &NothingReadings) {
         return;
     }
     let field = Field::from(&n.enhanced_bass);
+    let unknown = matches!(
+        n.enhanced_bass,
+        Reading::Error(ReadError::InvalidValue { .. })
+    );
+    if let (Some(reason), true) = (read_only(n, feature), unknown) {
+        // The sources disagree on the levels here: the device's value has no name, and that is not
+        // a fault of the device.
+        k.value(BASS, field, |_| String::new()).sub(reason);
+        return;
+    }
     let max = n.choices.bass_max.unwrap_or(1).max(1);
     let shown = field.shown().copied();
     let keep = shown.map_or(1, |b| b.level).clamp(1, max);

@@ -1,0 +1,8 @@
+# provenance: derived-doc
+# source: https://github.com/librepods-org/librepods/blob/89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/AAP%20Definitions.md#L9-L41 (the handshake L9 and the request for reports L41, verbatim), read 2026-12-05
+# model: AirPods Pro 2nd Gen
+# address: 02:00:00:00:00:01
+# name: AirPods Pro
+# note: earbuds that answer nothing; the times are ours
+0 out 00 00 04 00 01 00 02 00 00 00 00 00 00 00 00 00
+3000 out 04 00 04 00 0f 00 ff ff ff ff

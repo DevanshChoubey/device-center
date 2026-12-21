@@ -130,7 +130,13 @@ fn segment(mode: ListeningMode) -> Segment<ListeningMode> {
         ListeningMode::Ambient => Face::Transparency,
         ListeningMode::Off => Face::Off,
     };
-    Segment::new(face, mode_label(mode), mode)
+    let segment = Segment::new(face, mode_label(mode), mode);
+    // The approved short labels of a four-mode strip (`widgets::modes`).
+    match mode {
+        ListeningMode::Wind => segment.short("Wind"),
+        ListeningMode::Ambient => segment.short("Ambient"),
+        ListeningMode::NoiseCancelling | ListeningMode::Off => segment,
+    }
 }
 
 /// The modes this device takes, and in Ambient Sound the level and the voice switch, as on the

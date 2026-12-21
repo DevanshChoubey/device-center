@@ -172,7 +172,7 @@ async fn enco_buds_reads_the_battery_and_writes_nothing() {
     // Enco Buds" before): the source lists it, so it is not missing.
     assert!(matches!(
         &o.game_mode,
-        Reading::Unsupported { reason } if reason == "not ported yet"
+        Reading::Unsupported { reason } if reason == "not supported yet"
     ));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
@@ -205,7 +205,7 @@ const EQ_NOT_PORTED: [&str; 6] = [
 ];
 
 /// The reason the equalizer of those rows reads and is refused with.
-const NOT_PORTED: &str = "this model's equalizer presets are not ported yet";
+const NOT_PORTED: &str = "this model's equalizer presets are not supported yet";
 
 impl Script {
     /// An Enco X (`061410`, reply `00 10 14 06`): the light/deep noise tree reporting Off (`01`),

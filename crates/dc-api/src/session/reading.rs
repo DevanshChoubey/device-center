@@ -5,6 +5,22 @@
 //! device report, time a pending write out. One copy, so the confirm/time-out rules cannot drift.
 
 use dc_core::{Freshness, ReadError, Reading, WriteState};
+use tokio::sync::watch;
+
+use crate::DeviceSnapshot;
+
+/// The session's last first read was answered or given up: nothing more is awaited
+/// ([`DeviceSnapshot::awaiting_first_read`]). Publishes only a change.
+pub(crate) fn first_read_over(state: &watch::Sender<DeviceSnapshot>) {
+    state.send_if_modified(|s| std::mem::replace(&mut s.awaiting_first_read, false));
+}
+
+/// The device is asked again after it had no reply: the reading is awaited once more.
+pub(crate) fn asked_again<T>(reading: &mut Reading<T>) {
+    if matches!(reading, Reading::Error(ReadError::NoReply)) {
+        *reading = Reading::Error(ReadError::NotReadYet);
+    }
+}
 
 /// Replaces a reading in place with `f` of it.
 pub(crate) fn update<T>(reading: &mut Reading<T>, f: impl FnOnce(Reading<T>) -> Reading<T>) {

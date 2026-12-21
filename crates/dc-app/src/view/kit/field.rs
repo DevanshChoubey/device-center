@@ -3,8 +3,9 @@
 use dc_api::DeviceSnapshot;
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
 
+use super::sentence;
 use crate::view::device::{display_name, link_is_connected};
-use crate::view::sony_touch::{BUSY, NOT_CONNECTED};
+use crate::view::sony_touch::{BUSY, HELD, NOT_CONNECTED};
 
 /// Whether the model has the reading at all: not `Unsupported`. A row is drawn only then, unless
 /// the page means to show why the model does not have it.
@@ -136,7 +137,7 @@ impl<T> Field<T> {
     pub(super) fn no_value(&self, s: &DeviceSnapshot) -> String {
         let name = display_name(s);
         match &self.reading {
-            Reading::Unsupported { reason } => reason.clone(),
+            Reading::Unsupported { reason } => sentence(reason),
             Reading::Value { .. } | Reading::Error(_) if !link_is_connected(s) => {
                 NOT_CONNECTED.to_owned()
             }
@@ -147,6 +148,7 @@ impl<T> Field<T> {
                     format!("{name} did not answer.")
                 }
                 ReadError::ControlChannelBusy => BUSY.to_owned(),
+                ReadError::HeldBySystem => HELD.to_owned(),
                 ReadError::InvalidValue { .. } | ReadError::NotReported => {
                     format!("{name} sent a value Device Center could not read.")
                 }

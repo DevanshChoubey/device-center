@@ -61,7 +61,7 @@ async fn a_galaxy_model_is_not_tagged_as_unported() {
         "{}",
         t.out
     );
-    assert!(!t.out.contains("not ported yet"), "{}", t.out);
+    assert!(!t.out.contains("not supported yet"), "{}", t.out);
 }
 
 #[tokio::test(start_paused = true)]

@@ -72,7 +72,7 @@ fn model_not_known(s: &DeviceSnapshot) -> bool {
 }
 
 fn noise_control(k: &mut Kit<'_>, e: &EdifierReadings) {
-    let field = with_sentence(&e.noise_control);
+    let field = &e.noise_control;
     let to = |mode| Setting::Edifier(EdifierSetting::NoiseControl(mode));
     let said = |mode: &NoiseMode| words(*mode).to_owned();
     if e.noise_modes.len() > STRIP {
@@ -176,32 +176,6 @@ fn answered<T>(reading: &Reading<T>) -> bool {
         | Reading::Error(ReadError::InvalidValue { .. }) => true,
         Reading::Error(_) => false,
     }
-}
-
-/// The reading, with dc-api's reason as a sentence.
-fn with_sentence(reading: &Reading<WriteState<NoiseMode>>) -> Field<NoiseMode> {
-    match reading {
-        Reading::Unsupported { reason } => Field::from(&Reading::Unsupported {
-            reason: sentence(reason),
-        }),
-        Reading::Value { .. } | Reading::Error(_) => Field::from(reading),
-    }
-}
-
-/// dc-api's reason (lower case, the program's name as the command line writes it) as a sentence
-/// on a page.
-fn sentence(reason: &str) -> String {
-    let named = reason.replace("device-center", "Device Center");
-    let mut chars = named.chars();
-    let Some(first) = chars.next() else {
-        return named;
-    };
-    let mut text: String = first.to_uppercase().collect();
-    text.push_str(chars.as_str());
-    if !text.ends_with('.') {
-        text.push('.');
-    }
-    text
 }
 
 #[cfg(test)]

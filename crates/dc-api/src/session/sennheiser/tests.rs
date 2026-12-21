@@ -669,7 +669,10 @@ async fn a_model_id_question_after_the_model_is_known_changes_nothing() {
         e.state.borrow().battery[0].reading,
         Reading::Error(ReadError::NotReadYet)
     );
+    // and still awaited, though the link is 10 s old
+    assert!(e.state.borrow().awaiting_first_read);
     sleep(Duration::from_millis(200)).await;
+    assert!(!e.state.borrow().awaiting_first_read);
     assert_eq!(e.state.borrow().model, Some("Momentum 4 Wireless"));
     assert_eq!(e.levels(), [(Part::Single, Some(90), None)]);
     assert_eq!(e.noise(), Some(WriteState::Confirmed(true)));

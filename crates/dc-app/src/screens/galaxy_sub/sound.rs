@@ -159,7 +159,7 @@ pub fn show(
                     retry: eq.retry.as_ref().map(|_| eq.usable),
                 };
                 if status(ui, &line, pal) && eq.usable {
-                    picked = eq.retry.clone();
+                    picked = eq.retry;
                 }
             }
         },
@@ -461,7 +461,7 @@ fn games(
             && status_line_in_card(ui, &line, pal)
             && m.line.retry_enabled
         {
-            picked = m.line.retry.clone();
+            picked = m.line.retry;
         }
     });
     footnote_of(ui, LOW_LATENCY_NOTE, pal);

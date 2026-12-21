@@ -4,6 +4,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
+use crate::Listing;
 use dc_protocol::model::Uuid128;
 use tokio::sync::mpsc;
 
@@ -175,6 +176,9 @@ pub enum TransportError {
     /// Another client already holds the profile.
     #[error("the device's profile is in use by another connection")]
     ProfileBusy,
+    /// The computer's own Bluetooth service holds the profile.
+    #[error("the computer's Bluetooth service is using the device's profile")]
+    HeldBySystem,
     /// The device did not answer in time.
     #[error("the device did not answer in time")]
     Timeout,
@@ -214,6 +218,16 @@ pub trait Transport: Send + Sync {
     /// connected. It returns [`TransportError::AdapterOff`] or [`TransportError::AdapterMissing`],
     /// or lists every paired device as not connected; leaving devices out of the list is allowed.
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>>;
+    /// As [`Transport::paired_devices`], but a device that cannot be read is listed with its error
+    /// and does not fail the listing. A backend that reads each device on its own implements it.
+    fn list(&self) -> BoxFuture<'_, Result<Listing, TransportError>> {
+        Box::pin(async {
+            Ok(Listing {
+                devices: self.paired_devices().await?,
+                unread: Vec::new(),
+            })
+        })
+    }
     /// Opens a link to a paired, connected device.
     fn open(
         &self,
