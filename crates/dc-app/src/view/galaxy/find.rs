@@ -2,7 +2,7 @@
 //! the device opens with while the earbuds may ring, and the note beside its name.
 //!
 //! No source shows the earbuds answering a start, so nothing here says that they ring: only that
-//! the sound was sent. Copy and states are the mock's `gxFindRow` and `gxBanner`
+//! the sound was sent. The state is shared with the other brands ([`crate::finds`]). Copy and states are the mock's `gxFindRow` and `gxBanner`
 //! (`design/mock/index.html`, scenes `galaxy-find*`), approved 2026-12-21 by the coordinator, under
 //! the owner's delegation.
 
@@ -31,6 +31,8 @@ pub const FIND_NOT_SAID: &str =
     "The earbuds have not said whether they are worn, so no sound can be played.";
 /// The row's line while the earbuds may ring though a stop was asked for, or the link was lost.
 pub const FIND_MAY_RING: &str = "They may still be ringing";
+/// The note while they may ring though a stop was asked for, or the link was lost.
+const NOTE_MAY_RING: &str = "May still be ringing";
 /// Under the row: an earbud went in after the dialog opened.
 pub const FIND_PUT_IN: &str =
     "No sound was played. An earbud was put in your ear before it started.";
@@ -90,7 +92,7 @@ fn reachable(s: &DeviceSnapshot) -> bool {
 }
 
 fn ringing(s: &DeviceSnapshot, ask: &FindAsk) -> Ringing {
-    let sound = s.galaxy.as_ref().map(|g| g.find).unwrap_or_default();
+    let sound = s.find_sound();
     if sound == FindSound::Quiet {
         return Ringing::No;
     }
@@ -105,7 +107,10 @@ fn ringing(s: &DeviceSnapshot, ask: &FindAsk) -> Ringing {
     }
     match sound {
         FindSound::Quiet => Ringing::No,
-        FindSound::Sent { .. } => Ringing::Sent,
+        // Galaxy earbuds do not answer a start, so only `Sent` is reached.
+        FindSound::Starting { .. } | FindSound::Accepted { .. } | FindSound::Sent { .. } => {
+            Ringing::Sent
+        }
         FindSound::Stopping { .. } => Ringing::Stopping,
         FindSound::StopNotConfirmed { .. } => Ringing::StopNotConfirmed,
         FindSound::LinkEnded { .. } => Ringing::Back,
@@ -126,7 +131,8 @@ fn not_reached(error: &ApiError) -> bool {
 }
 
 /// The banner over every page of the device, if it has one. Every state in which the earbuds may
-/// ring and can be reached has the Stop button, except while a stop waits for its answer.
+/// ring and can be reached has the Stop button, also while a stop waits for its answer: it can be
+/// pressed again at any time.
 pub fn find_banner(s: &DeviceSnapshot, ask: &FindAsk) -> Option<LinkBanner> {
     let name = display_name(s);
     let make = |tone, bold: &str, rest: String, stop: bool| {
@@ -157,7 +163,7 @@ pub fn find_banner(s: &DeviceSnapshot, ask: &FindAsk) -> Option<LinkBanner> {
             BannerTone::Info,
             "Stopping the sound\u{2026}",
             format!("Waiting for {name} to confirm."),
-            false,
+            true,
         ),
         Ringing::StopNotConfirmed => make(
             BannerTone::Err,
@@ -311,10 +317,17 @@ pub fn find_note(s: &DeviceSnapshot) -> Option<&'static str> {
     }
     match s.galaxy.as_ref()?.find {
         FindSound::Quiet => None,
-        FindSound::Sent { .. } => Some("Find sound sent"),
-        FindSound::Stopping { .. } => Some("Stopping the sound"),
-        FindSound::StopNotConfirmed { .. } | FindSound::LinkEnded { .. } => {
-            Some("May still be ringing")
+        FindSound::Starting { .. } | FindSound::Accepted { .. } | FindSound::Sent { .. } => {
+            Some("Find sound sent")
         }
+        FindSound::Stopping { .. } => Some("Stopping the sound"),
+        FindSound::StopNotConfirmed { .. } | FindSound::LinkEnded { .. } => Some(NOTE_MAY_RING),
     }
+}
+
+/// The note when a stop could not be sent, which the snapshot does not know: it replaces
+/// [`find_note`]'s (`gx.find` `stopunsent`).
+pub fn unsent_note(s: &DeviceSnapshot, ask: &FindAsk) -> Option<&'static str> {
+    (s.galaxy.is_some() && link_is_connected(s) && ringing(s, ask) == Ringing::StopNotSent)
+        .then_some(NOTE_MAY_RING)
 }

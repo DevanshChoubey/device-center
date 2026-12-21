@@ -15,6 +15,7 @@ pub use dc_protocol::galaxy::messages::{
 pub use dc_protocol::galaxy::models::TouchAction;
 
 use crate::DeviceSnapshot;
+use crate::find_sound::FindSound;
 use crate::manager::EVENTS_CLOSED_HINT;
 use crate::oppo::FindAction;
 
@@ -72,49 +73,6 @@ pub struct GalaxyReadings {
     /// ends, as they may go on ringing.
     #[serde(default)]
     pub find: FindSound,
-}
-
-/// What is known of the find-my-earbuds sound this app started on this device.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum FindSound {
-    /// Nothing this app started goes on: none was sent, or the earbuds said they stopped.
-    #[default]
-    Quiet,
-    /// A start was sent and no stop. The earbuds do not confirm a start, so they should be ringing
-    /// and it is not known whether they are.
-    Sent {
-        /// When the start was sent.
-        at: Timestamp,
-    },
-    /// A stop was sent, and the earbuds have not said they stopped yet.
-    Stopping {
-        /// When the start was sent.
-        sent_at: Timestamp,
-    },
-    /// The earbuds did not say in time that they stopped: they may still ring.
-    StopNotConfirmed {
-        /// When the start was sent.
-        sent_at: Timestamp,
-    },
-    /// The link ended after the start and before a stop: they may still ring.
-    LinkEnded {
-        /// When the start was sent.
-        sent_at: Timestamp,
-    },
-}
-
-impl FindSound {
-    /// When the start was sent; `None` when nothing may be ringing.
-    #[must_use]
-    pub fn sent_at(self) -> Option<Timestamp> {
-        match self {
-            Self::Quiet => None,
-            Self::Sent { at: sent_at }
-            | Self::Stopping { sent_at }
-            | Self::StopNotConfirmed { sent_at }
-            | Self::LinkEnded { sent_at } => Some(sent_at),
-        }
-    }
 }
 
 /// Why a start of find my earbuds is refused while an earbud is in an ear.

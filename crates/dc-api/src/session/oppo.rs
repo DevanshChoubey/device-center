@@ -65,6 +65,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
+mod find;
 mod paced;
 mod probe;
 mod reads;
@@ -260,6 +261,9 @@ impl Session {
         info!("session started");
         self.start();
         let Err(stop) = self.serve().await;
+        if matches!(stop, Stop::Closed) {
+            self.stop_ringing_before_close().await;
+        }
         self.finish(stop);
         info!(?stop, "session ended");
         SessionEnd {
@@ -282,6 +286,10 @@ impl Session {
             s.link = LinkState::Connected { since: now };
             s.silence = Silence::Answering;
             restart(s, now);
+            // A sound an earlier link left behind can still be stopped.
+            if let Some(o) = s.oppo.as_mut() {
+                o.find = o.find.link_ended();
+            }
         });
     }
 
@@ -398,7 +406,9 @@ impl Session {
     fn hold(&mut self, command: Option<SessionCommand>) -> Result<(), Stop> {
         match command {
             None | Some(SessionCommand::Close) => Err(Stop::Closed),
-            Some(SessionCommand::Set(_, reply)) if self.write.is_some() => {
+            Some(SessionCommand::Set(setting, reply))
+                if self.write.is_some() && !find::is_stop(&setting) =>
+            {
                 // One write at a time, never queued behind another write.
                 let _ = reply.send(Err(ApiError::WritePending));
                 Ok(())
@@ -480,6 +490,7 @@ impl Session {
     /// that were waiting are handled first; an unanswered request turns what it asks about from
     /// "not read yet" into `NoReply`.
     async fn ask(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
+        self.send_held_stop().await?;
         self.drain()?;
         self.exchange(request, wait).await
     }
@@ -487,6 +498,18 @@ impl Session {
     /// [`Self::ask`] without the drain: the caller has drained and must not await before this.
     /// The wait also ends when the earbuds report the value of the write in flight.
     async fn exchange(&mut self, request: Request, wait: Duration) -> Result<bool, Stop> {
+        self.exchange_until(request, wait, |s| s.write.is_some() && s.settled())
+            .await
+    }
+
+    /// Sends one request and waits up to `wait` for its reply, or until `over`. Returns whether the
+    /// reply came.
+    async fn exchange_until(
+        &mut self,
+        request: Request,
+        wait: Duration,
+        over: impl Fn(&Self) -> bool,
+    ) -> Result<bool, Stop> {
         self.awaiting = None;
         self.seq = self.next_seq();
         let seq = self.seq;
@@ -509,7 +532,7 @@ impl Session {
         self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
         let done = self
             .pump_until(due, |s| {
-                s.awaiting.as_ref().is_none_or(|a| a.answered) || (s.write.is_some() && s.settled())
+                s.awaiting.as_ref().is_none_or(|a| a.answered) || over(s)
             })
             .await?;
         let answered = self.awaiting.take().is_some_and(|a| a.answered);
@@ -708,6 +731,10 @@ impl Session {
             s.link = link;
             s.silence = Silence::Answering;
             stale(s, now);
+            // The earbuds may go on ringing, and the snapshot says so.
+            if let Some(o) = s.oppo.as_mut() {
+                o.find = o.find.link_ended();
+            }
         });
         self.abandon_write();
         self.commands.close();

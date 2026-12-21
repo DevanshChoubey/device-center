@@ -370,7 +370,7 @@ fn find_plan(plan: &mut Plan, variant: &str) -> Option<()> {
                 Step::Click(label::FIND),
                 Step::Click(label::PLAY),
                 Step::At("14:28:02"),
-                Step::Click(label::STOP),
+                Step::ClickFirst(label::STOP),
                 Step::At("14:28:03"),
             ],
         ),

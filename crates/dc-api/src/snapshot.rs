@@ -130,7 +130,9 @@ pub struct DeviceSnapshot {
     /// The maker, if the model is recognised.
     pub brand: Option<Brand>,
     /// The listening modes the model has, in the model's order. Empty when the model is not
-    /// recognised or its listening control is not ported. The mode last read is
+    /// recognised or its listening control is not ported. On Sony protocol v2 the device's own
+    /// function list decides, so it is empty until that list was read, and stays empty for a type
+    /// this app reads and does not write (`crate::sony::refuses_listening`). The mode last read is
     /// [`DeviceSnapshot::listening`]; this is the set a front end may offer.
     #[serde(deserialize_with = "listening_modes")]
     pub listening_modes: &'static [ListeningMode],
@@ -282,6 +284,7 @@ impl DeviceSnapshot {
         if let Some(g) = self.gfps.as_mut() {
             stale_write(&mut g.noise_control, since, end_writes);
             stale(&mut g.noise_modes, since);
+            stale(&mut g.noise_modes_now, since);
             stale(&mut g.model_id, since);
         }
         if let Some(o) = self.oppo.as_mut() {
@@ -381,6 +384,12 @@ fn parts<'de, D: Deserializer<'de>>(d: D) -> Result<&'static [Part], D::Error> {
     PARTS
         .keep(Deserialize::deserialize(d)?)
         .ok_or_else(|| D::Error::custom("too many different lists of parts"))
+}
+
+/// One kept copy of `modes`, for a list a session learned from the device; empty when too many
+/// different lists were asked for, so nothing is offered rather than a wrong list.
+pub(crate) fn keep_modes(modes: Vec<ListeningMode>) -> &'static [ListeningMode] {
+    MODES.keep(modes.into_boxed_slice()).unwrap_or(&[])
 }
 
 /// The listening modes a Sony model has, in the model's order (upstream `deviceConfigs`
@@ -843,6 +852,7 @@ mod tests {
             value: vec![crate::AncState::Off],
             freshness: live,
         };
+        g.noise_modes_now = g.noise_modes.clone();
         g.model_id = Reading::Value {
             value: 7,
             freshness: live,
@@ -853,6 +863,9 @@ mod tests {
         let stale = Freshness::Stale { since: t(9) };
         assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
         assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(
+            matches!(g.noise_modes_now, Reading::Value { freshness, .. } if freshness == stale)
+        );
         assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
     }
 

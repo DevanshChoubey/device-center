@@ -68,9 +68,13 @@ pub fn show(
         SubPage::About => about::show(ui, core, device, svgs, pal),
         SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
         SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
-        // The Sony pages: the shell draws them with `screens::sub` and redirects them on a
+        // The Sony and OPPO pages: the shell draws them with `screens::sub` and redirects them on a
         // Galaxy device that `is_galaxy`, so this is never asked to draw them.
-        SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::SonyTouch => None,
+        SubPage::Sound
+        | SubPage::Controls
+        | SubPage::Battery
+        | SubPage::SonyTouch
+        | SubPage::OppoTouch => None,
     };
     open.or(intent)
 }
@@ -84,7 +88,7 @@ pub(crate) fn find_banner_of(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    find_banner(device, &core.finds.of(device.id))
+    find_banner(device, &core.find_ask(device.id))
         .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal))
 }
 

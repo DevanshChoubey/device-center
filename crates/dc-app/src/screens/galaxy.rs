@@ -15,7 +15,7 @@ use super::galaxy_sub::{find_banner_of, write_line};
 use super::headphones::{
     FORGET_PENDING, FORGET_REFUSED, FORGET_TITLE, busy, disconnect_row, footnote_of,
 };
-use super::{Intent, bluetooth_error, note_banner};
+use super::{FindIntent, Intent, bluetooth_error, note_banner};
 use crate::core::AppCore;
 use crate::paint::gradient::Radial;
 use crate::paint::svg::{ArtStyle, Icon, Svgs, shadow_margin};
@@ -28,7 +28,7 @@ use crate::theme::size::{
 };
 use crate::theme::text::{HERO_MODEL, HERO_NAME, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::{GALAXY_TONE, Palette};
-use crate::view::device::{art_for, display_name, model_label};
+use crate::view::device::{art_for, display_name, model_label, stop_sound_name};
 use crate::view::galaxy::find::{FIND_TITLE, FindControl};
 use crate::view::galaxy::page::{AmbView, AncView, GalaxyPage, HeroView, ModeGroup, page};
 use crate::view::galaxy::{GalaxyStatus, WriteLine};
@@ -436,7 +436,8 @@ fn more(
                 | crate::route::SubPage::Sound
                 | crate::route::SubPage::Controls
                 | crate::route::SubPage::Battery
-                | crate::route::SubPage::SonyTouch => (Icon::About, ABOUT_COLOR),
+                | crate::route::SubPage::SonyTouch
+                | crate::route::SubPage::OppoTouch => (Icon::About, ABOUT_COLOR),
             };
             // The Microphone and Connection rows' lines are the sound system's, read now.
             let codec_sub;
@@ -455,7 +456,8 @@ fn more(
                 | crate::route::SubPage::Sound
                 | crate::route::SubPage::Controls
                 | crate::route::SubPage::Battery
-                | crate::route::SubPage::SonyTouch => &r.sub,
+                | crate::route::SubPage::SonyTouch
+                | crate::route::SubPage::OppoTouch => &r.sub,
             };
             let spec = RowSpec {
                 icon: Some((icon, color)),
@@ -714,7 +716,7 @@ fn find_row_of(
         FindControl::Stopping => busy(ui, "Stopping\u{2026}", pal),
         FindControl::Stop => {
             let button = btn(ui, "Stop", BtnKind::Plain, true, true, pal);
-            let name = format!("Stop the sound on {}", display_name(device));
+            let name = stop_sound_name(device);
             ui.ctx()
                 .accesskit_node_builder(button.id, |node| node.set_label(name.clone()));
             stop = button.clicked();
@@ -732,8 +734,9 @@ fn find_row_of(
         status_line_in_card(ui, &line, pal);
     }
     if stop {
-        Some(Intent::StopFind(device.id))
+        Some(Intent::Find(FindIntent::Stop(device.id)))
     } else {
-        (opened && view.control == FindControl::Open).then_some(Intent::OpenFind(device.id))
+        (opened && view.control == FindControl::Open)
+            .then_some(Intent::Find(FindIntent::Open(device.id)))
     }
 }

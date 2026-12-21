@@ -24,6 +24,8 @@ pub fn sub_title(page: SubPage) -> &'static str {
         SubPage::Connection => crate::view::connection::ROW_TITLE,
         // design/mock/index.html `SUB_TITLE["s-touch"]`, G124.
         SubPage::SonyTouch => crate::view::sony_touch::TITLE,
+        // design/mock/index.html `SUB_TITLE["o-touch"]`, G142.
+        SubPage::OppoTouch => crate::view::oppo::touch::TITLE,
     }
 }
 
@@ -277,7 +279,7 @@ pub fn mode_block(snapshot: &DeviceSnapshot, now: &Now, refusal: Option<&ApiErro
 
 /// The line for a mode that cannot be changed, by the state of the link
 /// (design/mock/index.html:867).
-fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
+pub(super) fn earlier_status(snapshot: &DeviceSnapshot, mode: &Freshness, now: &Now) -> ModeStatus {
     let own = match mode {
         Freshness::Live { received_at } => *received_at,
         Freshness::Snapshot { read_at } => *read_at,

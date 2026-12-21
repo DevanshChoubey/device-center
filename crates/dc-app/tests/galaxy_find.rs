@@ -18,9 +18,10 @@ use dc_api::testing::ReplayOptions;
 use dc_api::{ApiError, DeviceSnapshot, FindSound, WearState};
 use dc_app::finds::FindAsk;
 use dc_app::route::{Route, SubPage};
-use dc_app::view::galaxy::find::{FindControl, find_banner, find_note, find_row};
+use dc_app::view::galaxy::find::{FindControl, find_banner, find_note, find_row, unsent_note};
 use dc_app::view::galaxy::home::mode_line;
 use dc_app::view::headphones::{BannerAction, BannerTone};
+use dc_app::view::nav::NavSub;
 use dc_app::view::time::Now;
 use dc_core::{Freshness, LinkState, Reading, Timestamp};
 use rig::{Rig, Screen, ThemeMode};
@@ -138,23 +139,31 @@ fn a_start_is_sent_once_and_stop_is_on_every_page() {
     ] {
         rig.go(Route::Sub(id, page));
         assert!(rig.has(RINGING), "{page:?}");
-        assert_eq!(rig.count("Stop"), 1, "{page:?} has no Stop");
+        assert_eq!(rig.count(STOP), 1, "{page:?} has no Stop");
+        assert_eq!(rig.count("Stop"), 0, "its name says what it stops");
     }
-    rig.click("Stop");
+    rig.click(STOP);
     rig.advance_ms(1_000);
     assert_eq!(sent(&rig, STOP_FRAME), 1);
     assert!(!rig.has(RINGING), "the earbuds said they stopped");
     assert_eq!(sent(&rig, START_FRAME), 1, "nothing starts again");
 }
 
+// provenance: the coordinator's ruling of 2026-12-21: Stop can be pressed again at any time. Only a
+// press sends another.
 #[test]
-fn a_stop_waits_and_is_not_sent_again() {
-    let rig = state("find-stopping");
+fn a_stop_is_sent_again_only_when_it_is_pressed_again() {
+    let mut rig = state("find-stopping");
     assert!(rig.has("Stopping the sound\u{2026}"));
-    assert_eq!(rig.count(STOP), 0, "no second Stop while one waits");
+    assert_eq!(rig.count(STOP), 1, "on the banner; the row has its spinner");
+    assert_eq!(sent(&rig, STOP_FRAME), 1);
+    rig.click(STOP);
+    rig.advance_ms(500);
+    // The fixture has one stop: the second is written, and is the one it does not expect.
+    assert_eq!(sent(&rig, STOP_FRAME), 2);
     let mut rig = state("find-unconfirmed");
     assert!(rig.has("Galaxy Buds Pro did not confirm the stop."));
-    assert_eq!(rig.count(STOP), 1);
+    assert_eq!(rig.count(STOP), 2, "on the banner and on the row");
     rig.advance_ms(60_000);
     assert_eq!(sent(&rig, STOP_FRAME), 1);
 }
@@ -315,10 +324,13 @@ fn each_state_that_may_ring_has_its_banner_and_note() {
             "Find sound sent",
         ),
         (
-            FindSound::Stopping { sent_at },
+            FindSound::Stopping {
+                sent_at,
+                accepted: false,
+            },
             BannerTone::Info,
             "Stopping the sound\u{2026}",
-            vec![],
+            stop.clone(),
             "Stopping the sound",
         ),
         (
@@ -372,6 +384,26 @@ fn what_was_not_sent_is_told_apart() {
         sub_and_control(&ringing, &stop),
         ("They may still be ringing".to_owned(), FindControl::Stop)
     );
+
+    // provenance: the mock's `navNote` for `gx.find` `stopunsent`. The sidebar and the card say it,
+    // where the snapshot alone would say that the sound was sent.
+    let note = unsent_note(&ringing, &stop);
+    assert_eq!(note, Some("May still be ringing"));
+    let nav = dc_app::view::nav::nav(std::slice::from_ref(&ringing), &now());
+    let NavSub::Status { what, .. } = &nav.connected[0].sub else {
+        panic!("a connected device has a status line");
+    };
+    assert_eq!(what, "Find sound sent");
+    let nav = nav.with_find_notes(|id| note.filter(|_| id == ringing.id));
+    let NavSub::Status { what, .. } = &nav.connected[0].sub else {
+        panic!("a connected device has a status line");
+    };
+    assert_eq!(what, "May still be ringing");
+    let home =
+        dc_app::view::home::home(std::slice::from_ref(&ringing), &now()).with_find_notes(|_| note);
+    assert_eq!(home.connected[0].mode_line, "May still be ringing");
+    assert_eq!(unsent_note(&ringing, &FindAsk::default()), None);
+    assert_eq!(unsent_note(&device(), &stop), None, "nothing rings");
 
     // dc-api refused it: under the row, not as a link that failed.
     let unknown = refused(

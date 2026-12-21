@@ -3,11 +3,13 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::nothing::custom_eq::{Bands, Curve};
 use crate::nothing::frame::{FrameError, encode};
+use crate::nothing::gesture::{Action, Control, Gesture, GestureWrite, Press};
 use crate::nothing::models::{NOTHING_MODELS, model_by_id};
 
 /// One of each request, with both equalizer kinds.
-const EVERY_REQUEST: [Request; 23] = [
+const EVERY_REQUEST: [Request; 28] = [
     Request::Protocol,
     Request::ProtocolSet,
     Request::Model,
@@ -41,6 +43,22 @@ const EVERY_REQUEST: [Request; 23] = [
     Request::SetInEar(true),
     Request::SetSpatial(true),
     Request::SetDual(true),
+    Request::CustomEq,
+    Request::Gestures,
+    Request::PairedDevices,
+    Request::SetCustomEq {
+        curve: Curve {
+            bass: 1,
+            mid: 0,
+            treble: 0,
+        },
+        bands: Bands::BudsPro2,
+    },
+    Request::SetGesture(GestureWrite::Changed(Gesture {
+        control: Control::Left,
+        press: Press::Double,
+        action: Action::Next,
+    })),
 ];
 
 // Rule H2: every id we send has a second source besides BudsLink that gives the same id, at a
@@ -65,7 +83,11 @@ fn every_sent_id_has_a_second_source_that_agrees() {
                 "{label}: {url} is not a pinned file with a line anchor"
             );
             assert!(!url.contains("BudsLink"), "{label}: not a second source");
-            assert_eq!(date, "2026-12-05", "{label}");
+            // The five ids of the equalizer curve, the gestures and the paired devices were
+            // looked up later than the rest.
+            let later = [0xC018, 0xC028, 0xC044, 0xF003, 0xF041].contains(&s.id);
+            let read = if later { "2026-12-21" } else { "2026-12-05" };
+            assert_eq!(date, read, "{label}");
         }
     }
 }
@@ -174,7 +196,8 @@ fn a_feature_turned_off_on_a_model_is_refused_there_only() {
             let expected = feature(request)
                 .and_then(|f| off(model, f))
                 .or_else(|| write_off(model, request.kind()))
-                .or_else(|| preset.and_then(|p| preset_off(model, p)));
+                .or_else(|| preset.and_then(|p| preset_off(model, p)))
+                .or_else(|| value_off(model, request));
             match request.frame(Some(model), 1) {
                 Ok(_) => assert_eq!(expected, None, "{} {request:?}", model.name),
                 Err(FrameError::Refused(Refusal::Disabled { reason })) => {
@@ -224,18 +247,24 @@ fn a_disputed_preset_is_refused_there_only() {
 // derived-doc: the two-byte form of these writes is seen on the Ear (2) (B155,
 // Zyrecx/noctalia-plugins `PROTOCOL.md` L168, L242, 3018710) and the Nothing Ear (B171,
 // SebastienDuruz/nothing-ear-linux `switches.rs` L67-69, `equalizer.rs`, 613c0c4). A Headphone (1)
-// (B170) takes one byte (marc-alexis-com/nothing-toolbox `PROTOCOL.md` L115, L121, eaa27f1).
+// (B170) takes one byte (marc-alexis-com/nothing-toolbox `PROTOCOL.md` L115, L121, eaa27f1), and
+// gets one (`a_headphone_1_gets_one_byte`). An owner of a CMF Headphone Pro (B175) reports that
+// the two-byte low latency works (noctalia-plugins `PROTOCOL.md` L377, 3018710).
 #[test]
 fn a_write_with_a_disputed_layout_goes_only_where_it_is_checked() {
     let eq = Request::SetEq {
         listening_mode: false,
         raw: 0,
     };
-    for write in [eq, Request::SetLatency(true)] {
+    let checked: [(Request, &[u16]); 2] = [
+        (eq, &[0xB155, 0xB170, 0xB171]),
+        (Request::SetLatency(true), &[0xB155, 0xB170, 0xB171, 0xB175]),
+    ];
+    for (write, models) in checked {
         for model in &NOTHING_MODELS {
             assert_eq!(
                 write.frame(Some(model), 1).is_ok(),
-                [0xB155, 0xB171].contains(&model.id),
+                models.contains(&model.id),
                 "{} {write:?}",
                 model.name
             );
@@ -252,5 +281,86 @@ fn an_unknown_model_gets_only_the_common_requests() {
     for request in EVERY_REQUEST {
         let common = feature(request).is_none();
         assert_eq!(request.frame(None, 1).is_ok(), common, "{request:?}");
+    }
+}
+
+// provenance: derived-doc: `F010 [p]` and `F040 [s]`, `1` on and `2` off, confirmed on a Headphone
+// (1): marc-alexis-com/nothing-toolbox `docs/PROTOCOL.md` L115, L121, commit eaa27f1. The frame
+// around them is `encode`'s, pinned elsewhere.
+#[test]
+fn a_headphone_1_gets_one_byte() {
+    let eq = Request::SetEq {
+        listening_mode: false,
+        raw: 2,
+    };
+    for (request, id, payload) in [
+        (eq, 0xF010, 2),
+        (Request::SetLatency(true), 0xF040, 1),
+        (Request::SetLatency(false), 0xF040, 2),
+    ] {
+        assert_eq!(
+            request.frame(model_by_id(0xB170), 9).unwrap(),
+            encode(id, 9, &[payload]).unwrap(),
+            "{request:?}"
+        );
+        // Two bytes everywhere else, as before.
+        assert_eq!(
+            request.frame(model_by_id(0xB155), 9).unwrap(),
+            encode(id, 9, &[payload, 0]).unwrap(),
+            "{request:?}"
+        );
+    }
+}
+
+// provenance: derived-doc: a CMF Headphone Pro takes its presets through `F01D`, and `F010` does
+// nothing on it (Zyrecx/noctalia-plugins `PROTOCOL.md` L377-384, L408, commit 3018710).
+#[test]
+fn a_headphone_pro_takes_its_presets_through_the_listening_mode() {
+    let set = |listening_mode| Request::SetEq {
+        listening_mode,
+        raw: 3,
+    };
+    let pro = model_by_id(0xB175);
+    assert_eq!(
+        set(true).frame(pro, 9).unwrap(),
+        encode(0xF01D, 9, &[3, 0]).unwrap()
+    );
+    assert!(set(false).frame(pro, 9).is_err());
+}
+
+// The new readings go only to the models a source read them on; in particular not to a Nothing Ear
+// (B171), whose recorded connection holds no such request.
+#[test]
+fn an_unchecked_reading_is_asked_only_where_it_is_checked() {
+    let checked: [(Request, &[u16]); 3] = [
+        (Request::CustomEq, &[0xB155, 0xB170, 0xB172]),
+        (Request::Gestures, &[0xB155, 0xB170, 0xB172]),
+        (Request::PairedDevices, &[0xB170, 0xB172]),
+    ];
+    for (read, models) in checked {
+        for model in &NOTHING_MODELS {
+            assert_eq!(
+                read.frame(Some(model), 1).is_ok(),
+                models.contains(&model.id),
+                "{} {read:?}",
+                model.name
+            );
+        }
+    }
+}
+
+// A model that is only recognised is asked for what every model answers, and nothing else.
+#[test]
+fn a_recognised_model_gets_only_the_common_requests() {
+    for model in &EXTRA_MODELS {
+        for request in EVERY_REQUEST {
+            let common = feature(request).is_none();
+            assert_eq!(
+                request.frame(Some(model), 1).is_ok(),
+                common,
+                "{} {request:?}",
+                model.name
+            );
+        }
     }
 }

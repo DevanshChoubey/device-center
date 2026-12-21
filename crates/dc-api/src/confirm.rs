@@ -12,8 +12,9 @@ pub const FORGET_EFFECT: &str = "Unpaired from this computer only";
 
 /// The effect a find-my-earbuds confirmation names, and the only one
 /// [`DeviceManager::find_earbuds`](crate::DeviceManager::find_earbuds) accepts a [`Confirmation`]
-/// for. The app's dialog says the same in the words of its mock (G129: "The buds will play a loud
-/// sound until you stop it. Take them out of your ears first.").
+/// for. The OPPO-family dialog shows it (design/mock/index.html `oxFindDialog`, G142); the Galaxy
+/// dialog says the same in the words of its mock (G129: "The buds will play a loud sound until you
+/// stop it. Take them out of your ears first.").
 pub const FIND_EFFECT: &str =
     "Both earbuds play a loud tone until you stop it. Take them out of your ears first.";
 

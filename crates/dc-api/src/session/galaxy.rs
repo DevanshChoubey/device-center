@@ -662,11 +662,7 @@ impl Session {
                 self.state
                     .send_modify(|s| apply_status_update(s, model, update, freshness));
             }
-            // The mode byte exists on some models only: a 0x77 from another is not read.
-            Message::NoiseControl(mode) if model.caps.noise_control => self.modify(keep, |s| {
-                apply_noise_control(s, model, mode, freshness);
-            }),
-            Message::NoiseControl(_) => debug!("noise control push of a model without it ignored"),
+            Message::NoiseControl(mode) => self.apply_mode_push(mode, keep, freshness),
             Message::AmbientLevel(level) => self.modify(keep, |s| {
                 apply_ambient_level(s, model, level, freshness);
             }),
@@ -691,12 +687,24 @@ impl Session {
                 debug!("the earbuds stopped beeping");
                 self.beeping_stopped();
             }
-            // Only the id is logged.
-            Message::Ack { id, value } => {
-                let taken = self.acknowledge(id, &value, freshness);
-                trace!(id, taken, "acknowledgement");
-            }
+            Message::Ack { id, value } => self.apply_ack(id, &value, freshness),
             Message::Unknown { id, len } => debug!(id, len, "message not handled"),
+        }
+    }
+
+    /// An acknowledgement. Only the id is logged.
+    fn apply_ack(&mut self, id: u8, value: &[u8], freshness: Freshness) {
+        let taken = self.acknowledge(id, value, freshness);
+        trace!(id, taken, "acknowledgement");
+    }
+
+    /// The mode byte exists on some models only: a 0x77 from another is not read.
+    fn apply_mode_push(&mut self, mode: NoiseControl, keep: &[Request], freshness: Freshness) {
+        let model = self.model;
+        if model.caps.noise_control {
+            self.modify(keep, |s| apply_noise_control(s, model, mode, freshness));
+        } else {
+            debug!("noise control push of a model without it ignored");
         }
     }
 

@@ -15,7 +15,7 @@ Removed 2026-12-01 (galaxy-rf-hotfix): `galaxy-sound.<theme>.eq-pending` and `.e
 changes are turned off (the id BudsLink uses for them is Samsung's RF test command), so an equalizer
 write can no longer wait or fail; the presets are read-only with the reason under them.
 
-Added 2026-12-21 (gap G129, approved 2026-12-21 by the coordinator, under the owner's delegation): the
+Added 2026-12-21 (gap G129, approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval): the
 `galaxy-device.<theme>.find*` rows. The other scenes of `galaxy-find*` have no replay id: `-wait` and `-stop-unsent`
 last until the session answers, `-failed`, `-back`, `-away`, `-unknown`, `-worn`, `-model` and `-nc` are checked on
 the view (`tests/galaxy_find.rs`). The new row is also on every `galaxy-device.*` state below, above Disconnect; the

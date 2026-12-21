@@ -6,8 +6,9 @@
 //! `out` line that is never written holds back the `in` line after it.
 
 use super::*;
+use crate::find_sound::FindSound;
 use crate::galaxy_snapshot::{
-    FindSound, GALAXY_FIND_WEAR_NOT_KNOWN as WEAR_NOT_KNOWN, GALAXY_FIND_WORN as WORN, WearState,
+    GALAXY_FIND_WEAR_NOT_KNOWN as WEAR_NOT_KNOWN, GALAXY_FIND_WORN as WORN, WearState,
 };
 use crate::oppo::FindAction;
 use crate::session::galaxy::find::not_worn;
@@ -28,9 +29,15 @@ const PUSH_WORN: &str = "fd 0b 00 60 00 47 41 00 00 11 28 00 21 e8 dd";
 // provenance: the same push with the wear byte 0x22, both idle; CRC by the same script.
 const PUSH_IDLE: &str = "fd 0b 00 60 00 47 41 00 00 22 28 00 d4 74 dd";
 
+// provenance: the same push with the wear bytes 0x33 (both in the case) and 0x23 (the left one still
+// out); CRCs by the same script.
+const PUSH_CASED: &str = "fd 0b 00 60 00 47 41 00 00 33 28 00 87 00 dd";
+const PUSH_ONE_CASED: &str = "fd 0b 00 60 00 47 41 00 00 23 28 00 e4 43 dd";
+
 // provenance: derived-upstream, GalaxyBudsEarDetectionState (galaxyBudsConfig.js:134-140, c7d169b):
 // left in the high half, right in the low half; 0 disconnected, 1 wearing, 2 idle, 3 case.
 const IDLE: u8 = 0x22;
+const CASED: u8 = 0x33;
 const LEFT_WORN: u8 = 0x12;
 const LEFT_DISCONNECTED: u8 = 0x02;
 const RIGHT_UNKNOWN: u8 = 0x37;
@@ -252,7 +259,11 @@ async fn the_snapshot_says_what_was_sent_until_the_earbuds_stop() {
     h.at(2_000).await;
     let stop = h.set(find(FindAction::Stop)).await;
     h.until("the stop on its way", |s| {
-        sound(s) == FindSound::Stopping { sent_at: ms(1000) }
+        sound(s)
+            == FindSound::Stopping {
+                sent_at: ms(1000),
+                accepted: false,
+            }
     })
     .await;
     assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::Confirmed));
@@ -336,4 +347,81 @@ async fn closing_waits_for_a_stop_already_sent() {
     let (s, transport, _) = h.ended().await;
     assert_eq!(sound(&s), FindSound::Quiet);
     assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// provenance: the coordinator's ruling of 2026-12-21: Stop can be pressed again at any time, and both
+// presses have the earbuds' one answer.
+#[tokio::test(start_paused = true)]
+async fn a_second_stop_is_sent_while_the_first_waits() {
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 out {OUT_STOP}\n2500 out {OUT_STOP}\n2600 in {IN_STOPPED}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let first = h.set(find(FindAction::Stop)).await;
+    h.at(2_500).await;
+    let second = h.set(find(FindAction::Stop)).await;
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+    no_mismatch(&h, 30_000).await;
+}
+
+// After a stop that was given up: a later stop, or the earbuds' own word at any time, ends it.
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_was_given_up_can_be_ended_later() {
+    let tail = format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n20000 in {IN_STOPPED}\n");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    no_mismatch(&h, 20_100).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 out {OUT_STOP}\n20000 out {OUT_STOP}\n20100 in {IN_STOPPED}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    h.at(20_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// provenance: the same ruling: the state ends when both are back in the case. One is not enough.
+#[tokio::test(start_paused = true)]
+async fn both_earbuds_back_in_the_case_end_a_stop_that_was_not_confirmed() {
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 out {OUT_STOP}\n20000 in {PUSH_ONE_CASED}\n\
+         21000 in {PUSH_CASED}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(2_000).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    h.at(20_500).await;
+    let sent_at = ms(1000);
+    assert_eq!(
+        sound(&h.state.borrow()),
+        FindSound::StopNotConfirmed { sent_at }
+    );
+    no_mismatch(&h, 21_500).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Quiet);
+}
+
+// Started in the case: that they are still there says nothing about the sound.
+#[tokio::test(start_paused = true)]
+async fn earbuds_that_were_in_the_case_all_along_do_not_end_the_sound() {
+    let tail = format!("1000 out {OUT_START}\n2000 in {PUSH_CASED}\n");
+    let h = session(CASED, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    no_mismatch(&h, 3_000).await;
+    assert_eq!(sound(&h.state.borrow()), FindSound::Sent { at: ms(1000) });
 }

@@ -32,19 +32,49 @@ fn the_service_and_an_apple_product_id_decide_before_fast_pair() {
 
 #[test]
 fn an_unknown_product_or_vendor_is_left_to_the_other_families() {
-    // Beats 360 is in MagicPodsCore only: not ours, so Fast Pair takes it.
+    // provenance: derived-upstream, no source lists the product id 20FF: not ours, so Fast Pair
+    // takes it.
     let unknown = device(
-        Some("bluetooth:v004Cp2038d0001"),
+        Some("bluetooth:v004Cp20ffd0001"),
         &[GFPS_UUID, AIRPODS_UUID],
     );
     assert!(matches!(Kind::of(&unknown), Kind::Gfps(_)));
-    let alone = device(Some("bluetooth:v004Cp2038d0001"), &[AIRPODS_UUID]);
+    let alone = device(Some("bluetooth:v004Cp20ffd0001"), &[AIRPODS_UUID]);
     assert_eq!(Kind::of(&alone), Kind::NotRecognised);
     let sony = device(
         Some("bluetooth:v054Cp0D58d0C00"),
         &[SONY_V1_UUID, AIRPODS_UUID],
     );
     assert!(matches!(Kind::of(&sony), Kind::SonyV1 { .. }));
+}
+
+// provenance: derived-upstream, MagicPodsCore AapModelIds.h:39 and CAPod Beats360.kt:66. Its noise
+// control is in feature lists only, so the reason must not say that it has none.
+#[test]
+fn beats_360_is_ours_and_its_noise_control_is_not_read() {
+    let beats = device(
+        Some("bluetooth:v004Cp2038d0001"),
+        &[GFPS_UUID, AIRPODS_UUID],
+    );
+    let Kind::Airpods(model) = Kind::of(&beats) else {
+        panic!("not taken for Beats");
+    };
+    assert_eq!(model.name, "Beats 360");
+    let s = Kind::Airpods(model).snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+    assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
+    let a = s.airpods.unwrap();
+    assert_eq!(
+        a.noise_control,
+        Reading::Unsupported {
+            reason: "no source shows that Beats 360 reports its noise control mode".to_owned()
+        }
+    );
+    assert_eq!(
+        a.ear_detection,
+        Reading::Unsupported {
+            reason: "Beats 360 is not known to report ear detection".to_owned()
+        }
+    );
 }
 
 #[test]

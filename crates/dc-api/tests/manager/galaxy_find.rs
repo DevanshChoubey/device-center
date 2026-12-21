@@ -96,6 +96,8 @@ async fn ringing(t: &Arc<Scripted>) -> (Harness, DeviceSnapshot) {
     let sent = answer(&h.manager().find_earbuds(&s.id, confirmed)).await;
     assert_eq!(sent, Ok(WriteOutcome::NotConfirmed));
     assert!(matches!(sound(&h.devices()[0]), FindSound::Sent { .. }));
+    // The scripted answer to the stop comes at 2100 ms, inside the second the app waits.
+    h.at(2000).await;
     (h, s)
 }
 

@@ -88,6 +88,11 @@ const PERSONAL: &[Personal] = &[
     },
     Personal {
         model: SoundcoreModelId::LifeQ30,
+        capture: include_str!("../../captures/a3028_03.50.txt"),
+        at: &[(12, 2), (15, 20)],
+    },
+    Personal {
+        model: SoundcoreModelId::LifeQ30,
         capture: include_str!("../../captures/a3028_05.19.txt"),
         at: &[(12, 2), (15, 20)],
     },

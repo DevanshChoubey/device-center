@@ -217,8 +217,7 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   protocol v2 model with touch controls, such as LinkBuds S, WF-1000XM4, WF-1000XM5 or
   WH-1000XM5; the XM4 is protocol v1 and has none. That the device's T1 function list names
   0xF3 and 0x69 as mos9527 says, and that it answers `F6 03` and `66 30` as BudsLink reads
-  them). Connect it and open its page. (1) "More" has Touch Controls and About, and the
-  footnote "The other settings of this model have no screen yet. They are in the dcx command.";
+  them). Connect it and open its page. (1) "More" has Touch Controls, Connection and About;
   Touch Controls' line is "Left … · right …" on earbuds, or the cycle on headphones. Record the
   model, the firmware and `dcx status <id>`. (2) Open Touch Controls: only the groups the model
   has; the chips that are on match Sony's app. (3) Pick another function for the left earbud:
@@ -232,6 +231,16 @@ Expect no match. A match is a D7 bug: report it and do not share the file.
   controls on this model.", record it with the touch lines of `dcx status <id>`, which give the
   reason.
   (8) The XM4's page has no Touch Controls row and its Controls & Gestures page is unchanged.
+- **W-19b Sony v2 settings** (G141; `pending`, **needs v2 hardware**, as W-19). Open the device's
+  page. (1) Its settings match Sony's app, "Every setting shows what the … last confirmed.", and
+  there is no "use the `dcx` CLI" notice. Record the model, the firmware and `dcx status <id>`.
+  (2) Pick another listening mode: "Waiting for {name} to confirm …", then it is confirmed and
+  audible. In Ambient Sound move the level and Focus on voice. (3) Pick each preset, move one band
+  and Clear Bass: the other bands keep their values. (4) Change DSEE, Speak-to-Chat, its
+  sensitivity and duration, the pause and the auto power off; each confirms. Put everything back.
+  (5) A row with a dash gives a reason; record it. On a WH-1000XM6 or WF-1000XM6 the listening mode
+  is a value without a control, and the equalizer one row with its reason. (6) Disconnect: the
+  values stay, dated, and nothing can be changed.
 - **W-20 OnePlus Nord Buds 4 settings** (G105; `pending`, **needs a Nord Buds 4**). Pair and
   connect them and open their page. Record the firmware and `dcx status <id>`. (1) The page has
   Noise control, Sound (EQ preset, Spatial audio, Dynamic bass read only) and Controls (In-ear

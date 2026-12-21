@@ -4,7 +4,7 @@
 //! the Part fact is :893).
 //!
 //! It names the device, its model, the part (the whole device) and the effect (rule A4). It
-//! returns an [`Intent`] and never calls the manager: Confirm is [`Intent::ConfirmDialog`], and
+//! returns an [`Intent`] and never calls the manager: Confirm is [`Intent::ConfirmDialog`] (or [`FindIntent::Confirm`]), and
 //! Cancel (the button or Escape) is [`Intent::CancelDialog`], which sends nothing. The dialog is
 //! drawn only for the device the latest snapshot lists (`AppCore::forget_dialog`); it names the
 //! device and model from that snapshot only, and a device whose model is not known is
@@ -13,7 +13,7 @@
 use dc_api::{DeviceSnapshot, FORGET_EFFECT};
 use egui::Context;
 
-use super::Intent;
+use super::{FindIntent, Intent};
 use crate::core::AppCore;
 use crate::paint::svg::{Icon, Svgs};
 use crate::theme::tokens::Palette;
@@ -38,7 +38,8 @@ pub const FIND_BODY: [(&str, bool); 2] = [
 
 /// Draws the open dialog, if there is one, and returns what the user did with it.
 pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    if let Some(device) = core.find_dialog() {
+    // The OPPO family's is `screens::oppo::find::dialog`.
+    if let Some(device) = core.find_dialog().filter(|d| d.galaxy.is_some()) {
         return find(ctx, device, svgs, pal);
     }
     let device = core.forget_dialog()?;
@@ -64,7 +65,7 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
         confirm: "Forget Device",
         confirm_kind: BtnKind::Red,
     };
-    outcome(ctx, &spec, svgs, pal)
+    outcome(ctx, &spec, Intent::ConfirmDialog, svgs, pal)
 }
 
 /// The find my earbuds dialog (`gxFindDialog`): the hearing risk is in it, and it is asked every time.
@@ -88,13 +89,19 @@ fn find(ctx: &Context, device: &DeviceSnapshot, svgs: &mut Svgs, pal: &Palette) 
         confirm: "Play Sound",
         confirm_kind: BtnKind::Primary,
     };
-    outcome(ctx, &spec, svgs, pal)
+    outcome(ctx, &spec, Intent::Find(FindIntent::Confirm), svgs, pal)
 }
 
-fn outcome(ctx: &Context, spec: &DialogSpec<'_>, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+fn outcome(
+    ctx: &Context,
+    spec: &DialogSpec<'_>,
+    confirm: Intent,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
     match dialog(ctx, spec, svgs, pal) {
         DialogOutcome::Open => None,
         DialogOutcome::Cancel | DialogOutcome::Escape => Some(Intent::CancelDialog),
-        DialogOutcome::Confirm => Some(Intent::ConfirmDialog),
+        DialogOutcome::Confirm => Some(confirm),
     }
 }

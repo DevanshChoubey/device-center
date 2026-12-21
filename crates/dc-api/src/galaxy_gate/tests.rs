@@ -68,18 +68,20 @@ fn a_mode_the_sources_disagree_on_is_not_offered() {
 
 // provenance: derived-upstream: GalaxyBudsClient Buds4DeviceSpec.cs:19 and Buds4ProDeviceSpec.cs:19
 // (`NoiseControlAdaptive`), 9896f5e; BudsLink GalaxyBuds4.js:9 and GalaxyBuds4Pro.js:9
-// (`adaptiveNoiseControl`), a7fce99. Only BudsLink lists it for the Buds3 Pro and Buds3 FE.
+// (`adaptiveNoiseControl`), a7fce99. derived-doc: the Buds3 Pro is BudsLink's and
+// jcarmog/galaxybook-settings' (277defa, `PLAN.md:81`, a real one acknowledged it). Only BudsLink
+// lists it for the Buds3 FE.
 #[test]
-fn adaptive_is_offered_on_the_buds4_family_only() {
+fn adaptive_is_offered_on_the_buds4_family_and_the_buds3_pro_only() {
     for model in &GALAXY_MODELS {
         let takes = matches!(model.name, "Galaxy Buds4" | "Galaxy Buds4 Pro");
         assert_eq!(
             modes(model.name).contains(&NoiseControl::Adaptive),
-            takes,
+            takes || model.name == "Galaxy Buds3 Pro",
             "{}",
             model.name
         );
-        // A cycle with Adaptive is taken on the same models (send_gate.rs `writes_new_cycle`).
+        // A cycle with Adaptive is taken on the Buds4 family (send_gate.rs `writes_new_cycle`).
         let side = CycleSet {
             off: false,
             ambient: false,

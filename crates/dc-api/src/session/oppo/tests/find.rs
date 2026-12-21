@@ -12,6 +12,7 @@ use dc_protocol::oppo::guard::{CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND};
 
 use super::nord3::{AIR7_PRO_BITMAP, BUDS4_BITMAP, nord3_with};
 use super::*;
+use crate::find_sound::FindSound;
 use crate::oppo::{FindAction, OppoSetting};
 
 fn set_at(command: u16, payload: &[u8], ack: &[u8], at: u64) -> Step {
@@ -112,4 +113,162 @@ async fn find_is_refused_before_any_byte_where_it_may_not_be_sent() {
             assert_eq!(h.transport.mismatches(), Vec::<String>::new());
         }
     }
+}
+
+// ---- what the snapshot says of the sound, and the stops the session sends itself ----
+// provenance: our rules A1 and A4 and the coordinator's rulings of 2026-12-21; the frames are the ones
+// above.
+
+const START: Setting = Setting::Oppo(OppoSetting::Find(FindAction::Start));
+const STOP: Setting = Setting::Oppo(OppoSetting::Find(FindAction::Stop));
+
+fn sound(h: &Harness) -> FindSound {
+    h.state.borrow().find_sound()
+}
+
+/// A session of a Nord Buds 3 that accepted a start at 1000 ms (its answer comes 10 ms later), with
+/// `then` after it.
+async fn ringing(then: &[Step], disconnect_ms: Option<u64>) -> Harness {
+    let mut script = nord3_with(&AIR7_PRO_BITMAP).push_step(set_at(0x0400, &[0x01], &[0x00], 1000));
+    for s in then {
+        script = script.push_step(s.clone());
+    }
+    let mut h = start(&script.text(), disconnect_ms).await;
+    h.init_done().await;
+    h.at(1000).await;
+    assert_eq!(sound(&h), FindSound::Quiet);
+    let answer = h.set(START).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    assert!(matches!(sound(&h), FindSound::Accepted { .. }));
+    h
+}
+
+fn stop_at(at: u64) -> Step {
+    set_at(0x0400, &[0x00], &[0x00], at)
+}
+
+fn unanswered(mut s: Step) -> Step {
+    s.reply = None;
+    s
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_snapshot_keeps_the_sound_until_a_stop_is_acknowledged() {
+    let h = ringing(&[unanswered(stop_at(2000)), stop_at(10_000)], None).await;
+    h.at(2000).await;
+    let first = h.set(STOP).await;
+    h.at(2500).await;
+    assert!(matches!(
+        sound(&h),
+        FindSound::Stopping { accepted: true, .. }
+    ));
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert!(matches!(sound(&h), FindSound::StopNotConfirmed { .. }));
+    h.at(10_000).await;
+    assert_eq!(
+        h.set(STOP).await.await.unwrap(),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert_eq!(sound(&h), FindSound::Quiet);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_that_is_refused_or_not_answered_is_told_apart() {
+    for (ack, quiet) in [(Some(0x01), true), (None, false)] {
+        let mut s = set_at(0x0400, &[0x01], &[0x01], 1000);
+        s.reply = ack.map(|status: u8| vec![status]);
+        let (h, _) = find(
+            &nord3_with(&AIR7_PRO_BITMAP).push_step(s),
+            FindAction::Start,
+        )
+        .await;
+        let expected = if quiet {
+            FindSound::Quiet
+        } else {
+            FindSound::Sent { at: ms(1000) }
+        };
+        assert_eq!(sound(&h), expected);
+    }
+}
+
+// A second stop pressed while the first waits is sent after it, not refused.
+#[tokio::test(start_paused = true)]
+async fn a_second_stop_goes_out_after_the_first() {
+    let h = ringing(&[unanswered(stop_at(2000)), stop_at(4000)], None).await;
+    h.at(2000).await;
+    let first = h.set(STOP).await;
+    h.at(2500).await;
+    let second = h.set(STOP).await;
+    assert_eq!(first.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(second.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(sound(&h), FindSound::Quiet);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The Close of a quit: one stop goes out first, and its answer is waited for.
+#[tokio::test(start_paused = true)]
+async fn closing_stops_the_sound_first() {
+    let h = ringing(&[stop_at(2000)], None).await;
+    h.at(2000).await;
+    let asked = Instant::now();
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    let (s, transport, _) = h.ended().await;
+    assert_eq!(s.find_sound(), FindSound::Quiet);
+    assert!(asked.elapsed() < Duration::from_secs(1));
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_does_not_wait_longer_than_a_second_for_the_answer() {
+    let h = ringing(&[unanswered(stop_at(2000))], None).await;
+    h.at(2000).await;
+    let asked = Instant::now();
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    let (s, transport, _) = h.ended().await;
+    assert!(asked.elapsed() <= Duration::from_millis(1_100));
+    assert!(matches!(s.find_sound(), FindSound::StopNotConfirmed { .. }));
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_with_nothing_ringing_sends_nothing() {
+    let mut h = start(&nord3_with(&AIR7_PRO_BITMAP).text(), None).await;
+    h.init_done().await;
+    h.at(1000).await;
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    let (_, transport, _) = h.ended().await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// A sound a lost link left behind can be stopped on the next one.
+#[tokio::test(start_paused = true)]
+async fn a_sound_outlives_its_link() {
+    let h = ringing(&[], Some(3000)).await;
+    let (s, _, _) = h.ended().await;
+    assert!(matches!(s.find_sound(), FindSound::LinkEnded { .. }));
+    let script = nord3_with(&AIR7_PRO_BITMAP).push_step(stop_at(1000));
+    let mut h = start_after(s, &script.text(), None).await;
+    h.init_done().await;
+    assert!(matches!(sound(&h), FindSound::LinkEnded { .. }));
+    h.at(1000).await;
+    assert_eq!(
+        h.set(STOP).await.await.unwrap(),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert_eq!(sound(&h), FindSound::Quiet);
+}
+
+// The stop goes out before the read-back of a write the earbuds have not answered.
+#[tokio::test(start_paused = true)]
+async fn a_stop_does_not_wait_behind_a_write() {
+    let set = unanswered(set_at(0x0403, &[0x06, 0x00], &[0], 2000));
+    let h = ringing(&[set, stop_at(4000)], None).await;
+    h.at(2000).await;
+    let write = OppoSetting::Switch(dc_protocol::oppo::models::Feature::GameMode, false);
+    let _write = h.set(Setting::Oppo(write)).await;
+    h.at(2500).await;
+    let stop = h.set(STOP).await;
+    assert_eq!(stop.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(sound(&h), FindSound::Quiet);
 }

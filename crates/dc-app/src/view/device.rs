@@ -138,9 +138,18 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             freshness_of(&snapshot.touch_functions),
             freshness_of(&snapshot.nc_cycle),
         ],
+        // So does an OPPO-family device's (`view::oppo::touch`, `oppo-touch-nc`).
+        Scope::Sub(SubPage::OppoTouch) if link_is_connected(snapshot) => {
+            crate::view::oppo::touch::readings(snapshot)
+                .into_iter()
+                .flat_map(|g| g.all().map(|(_, _, r)| freshness_of(r)).collect::<Vec<_>>())
+                .collect()
+        }
         // The microphone and the codec are read from this computer's sound system, not from
         // the device; Touch Controls on a link that is not connected draws no value.
-        Scope::Sub(SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch) => Vec::new(),
+        Scope::Sub(
+            SubPage::Microphone | SubPage::Connection | SubPage::SonyTouch | SubPage::OppoTouch,
+        ) => Vec::new(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise
@@ -216,7 +225,8 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             | SubPage::Battery
             | SubPage::Microphone
             | SubPage::Connection
-            | SubPage::SonyTouch,
+            | SubPage::SonyTouch
+            | SubPage::OppoTouch,
         ) => Vec::new(),
     }
 }
@@ -658,8 +668,8 @@ pub fn can_write<T>(snapshot: &DeviceSnapshot, reading: &Reading<T>) -> bool {
         }
 }
 
-/// What a device page says for a model with a session (a Galaxy Buds Pro, a Sony protocol v2
-/// model): its settings have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
+/// What a device page says for a model with a session and no page of its own: its settings
+/// have no approved mock yet, but the `dcx` CLI reads, sets and confirms them.
 pub const NOT_IN_APP_YET: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 
 /// What a device page says for a model dc-api has no session for (a Soundcore model that is sent
@@ -671,13 +681,17 @@ pub const NOT_SUPPORTED_YET: &str = "This model is recognised, but not supported
 pub const NO_SETTINGS_YET: &str =
     "Settings for this model aren't supported yet; what it reports is shown";
 
-/// Whether the app draws the device's settings: only for a model with an approved mock (Sony
-/// v1). A Galaxy device and a Sony v2 device have none drawn, so their pages show a notice from
-/// [`settings_notice`] and no control; the one exception is a Sony v2 model with touch controls,
-/// whose page has Touch Controls and About instead of the notice (`view::sony_touch`, G124), and
-/// another is an OPPO-family model the approved page covers, whose page has its settings
-/// (`view::oppo`, G105).
+/// Whether the app draws the device's settings: the generic pages ([`generic_pages`]), or a brand's
+/// page of the kit ([`super::brands`]).
 pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
+    generic_pages(snapshot) || super::brands::has_page(snapshot)
+}
+
+/// Whether the device's settings are the generic ones, drawn by the pages of the first approved
+/// mock: only for Sony v1. A device without them shows the notice from [`settings_notice`] and no
+/// control, unless a page of its own draws its settings: a brand's ([`super::brands`], Sony v2
+/// among them) or the OPPO family's (`view::oppo`, G105).
+pub fn generic_pages(snapshot: &DeviceSnapshot) -> bool {
     match snapshot.settings {
         SettingsSupport::Full => true,
         SettingsSupport::CliOnly
@@ -688,6 +702,9 @@ pub fn settings_in_app(snapshot: &DeviceSnapshot) -> bool {
 
 /// The notice a device page shows in place of the settings, if it has none to draw.
 pub fn settings_notice(snapshot: &DeviceSnapshot) -> Option<&'static str> {
+    if settings_in_app(snapshot) {
+        return None;
+    }
     match snapshot.settings {
         SettingsSupport::Full => None,
         SettingsSupport::CliOnly => Some(NOT_IN_APP_YET),
@@ -714,7 +731,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
-        // A factual compatibility label (rule F5); the mock has no Pixel copy (docs/m2-mock-gaps.md).
+        // A factual compatibility label (rule F5; design/mock/brands/pixel.js, G134).
         Brand::Google => "Google",
         Brand::OnePlus => "OnePlus",
         Brand::Realme => "Realme",
@@ -767,6 +784,12 @@ pub fn display_name(snapshot: &DeviceSnapshot) -> String {
     }
 }
 
+/// The accessible name of a button that stops the find-my-earbuds sound: "Stop" alone does not say
+/// on which device.
+pub fn stop_sound_name(snapshot: &DeviceSnapshot) -> String {
+    format!("Stop the sound on {}", display_name(snapshot))
+}
+
 #[cfg(test)]
 mod tests {
     use dc_api::DeviceSnapshot;
@@ -781,10 +804,10 @@ mod tests {
     };
 
     // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
-    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // settings are on its page (`view::brands::fastpair`, G140), so there is no notice; the class comes
     // from the first battery message (earbuds for three parts) and is drawn as the mic until then
     #[test]
-    fn gfps_device_lists_battery_and_cli_notice() {
+    fn gfps_device_has_its_settings_and_no_notice() {
         let mut s = DeviceSnapshot::not_connected(
             DeviceId::from_bytes([7; 16]),
             None,
@@ -793,10 +816,16 @@ mod tests {
         );
         s.settings = dc_api::SettingsSupport::CliOnly;
         s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.gfps = Some(dc_api::GfpsReadings {
+            noise_control: Reading::Error(ReadError::NoReply),
+            noise_modes: Reading::Error(ReadError::NoReply),
+            noise_modes_now: Reading::Error(ReadError::NoReply),
+            model_id: Reading::Error(ReadError::NotReported),
+        });
         assert_eq!(model_label(&s), "Fast Pair device");
         assert_eq!(display_name(&s), "Fast Pair device");
-        assert!(!settings_in_app(&s));
-        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert!(settings_in_app(&s));
+        assert_eq!(settings_notice(&s), None);
         assert_eq!(art_for(s.class), Art::Earbuds);
         s.class = None;
         assert_eq!(art_for(s.class), Art::Mic);
@@ -1201,8 +1230,8 @@ mod tests {
     }
 
     // derived-upstream: googleBuds/googleBudsDevice.js:92 (the device is named "Pixel Buds"), c7d169b.
-    // "Google" is the maker's name as a factual compatibility label (rule F5); the mock has no
-    // Pixel copy, so there is no mock line to match (recorded in docs/m2-mock-gaps.md).
+    // "Google" is the maker's name as a factual compatibility label (rule F5), as the mock
+    // has it (design/mock/brands/pixel.js, G134).
     #[test]
     fn brand_label_google() {
         assert_eq!(brand_label(Brand::Google), "Google");

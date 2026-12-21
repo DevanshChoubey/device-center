@@ -9,7 +9,8 @@
 //! - The session sends one stop before it closes the link, as `GalaxyBudsClient` does
 //!   (`MainWindow.axaml.cs:101-102`). A link that drops, or a process that is killed, cannot.
 //! - What was sent is in the snapshot ([`FindSound`]) and outlives the link: the next session on the
-//!   device takes it over, so a sound a lost link left behind can still be stopped.
+//!   device takes it over, so a sound a lost link left behind can still be stopped. It ends when the
+//!   earbuds say they stopped, asked to or not, or when both go back in the case.
 //! - A stop never waits behind another request: it goes out while a write or the first read is
 //!   under way, and other requests go on while its answer is awaited.
 //!
@@ -19,7 +20,7 @@
 
 use std::time::Duration;
 
-use dc_core::PartReading;
+use dc_core::{Freshness, PartReading, Reading};
 use dc_protocol::galaxy::messages::Request;
 use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep_until, timeout};
@@ -27,9 +28,9 @@ use tracing::debug;
 
 use super::write::request_for;
 use super::{REPLY_WAIT, Session, SessionCommand, Stop};
+use crate::find_sound::FindSound;
 use crate::galaxy_snapshot::{
-    FindSound, FindWear, GALAXY_FIND_WEAR_NOT_KNOWN as WEAR_NOT_KNOWN, GALAXY_FIND_WORN as WORN,
-    WearState,
+    FindWear, GALAXY_FIND_WEAR_NOT_KNOWN as WEAR_NOT_KNOWN, GALAXY_FIND_WORN as WORN, WearState,
 };
 use crate::oppo::FindAction;
 use crate::{ApiError, GalaxySetting, Setting, WriteOutcome};
@@ -58,7 +59,10 @@ impl Ring {
     fn left_by(sound: FindSound) -> Self {
         match sound {
             FindSound::Quiet => Self::Quiet,
-            FindSound::Sent { .. } | FindSound::LinkEnded { .. } => Self::Started,
+            FindSound::Starting { .. }
+            | FindSound::Accepted { .. }
+            | FindSound::Sent { .. }
+            | FindSound::LinkEnded { .. } => Self::Started,
             FindSound::Stopping { .. } | FindSound::StopNotConfirmed { .. } => Self::StopSent,
         }
     }
@@ -77,6 +81,8 @@ struct StopWait {
 pub(super) struct Beeping {
     ring: Ring,
     stop: Option<StopWait>,
+    /// Both earbuds were in the case at the last report, or when the beeping started.
+    cased: bool,
 }
 
 /// Resolves when the stop is given up; never when none is awaited.
@@ -122,6 +128,7 @@ impl Session {
                     return Err(stop);
                 }
                 self.beeping.ring = Ring::Started;
+                self.beeping.cased = self.both_in_case();
                 let at = self.clock.now();
                 self.show_sound(|_| FindSound::Sent { at });
                 debug!("find started");
@@ -138,6 +145,7 @@ impl Session {
         let left = state.galaxy.as_ref().map(|g| g.find).unwrap_or_default();
         drop(state);
         self.beeping.ring = Ring::left_by(left);
+        self.beeping.cased = false;
     }
 
     /// The request, checked against the model and, for a start, the wear readings.
@@ -170,10 +178,7 @@ impl Session {
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
             replies,
         });
-        self.show_sound(|sound| match sound.sent_at() {
-            Some(sent_at) => FindSound::Stopping { sent_at },
-            None => FindSound::Quiet,
-        });
+        self.show_sound(FindSound::stopping);
         Ok(())
     }
 
@@ -214,26 +219,14 @@ impl Session {
 
     /// The earbuds did not say in time that they stopped. Nothing is sent again.
     pub(super) fn stop_overdue(&mut self) {
-        self.show_sound(|sound| match sound {
-            FindSound::Stopping { sent_at } => FindSound::StopNotConfirmed { sent_at },
-            FindSound::Quiet
-            | FindSound::Sent { .. }
-            | FindSound::StopNotConfirmed { .. }
-            | FindSound::LinkEnded { .. } => sound,
-        });
+        self.show_sound(FindSound::stop_given_up);
         self.answer_stop(WriteOutcome::NotConfirmed);
     }
 
     /// The session ends: the earbuds may go on beeping, and the snapshot says so.
     pub(super) fn leave_beeping(&mut self) {
         self.stop_overdue();
-        self.show_sound(|sound| match sound {
-            FindSound::Sent { at: sent_at } => FindSound::LinkEnded { sent_at },
-            FindSound::Quiet
-            | FindSound::Stopping { .. }
-            | FindSound::StopNotConfirmed { .. }
-            | FindSound::LinkEnded { .. } => sound,
-        });
+        self.show_sound(FindSound::link_ended);
     }
 
     /// Takes a command while the session waits on the device: a stop is sent at once, unless a held
@@ -257,8 +250,39 @@ impl Session {
         }
     }
 
-    /// Sends one stop when an earbud goes into an ear while this session makes them beep.
+    /// Whether both earbuds reported on this link that they are in the case.
+    fn both_in_case(&self) -> bool {
+        self.state.borrow().galaxy.as_ref().is_some_and(|g| {
+            !g.wear.is_empty()
+                && g.wear.iter().all(|part| match &part.reading {
+                    Reading::Value { value, freshness } => {
+                        matches!(value, WearState::Case | WearState::ClosedCase)
+                            && !matches!(freshness, Freshness::Stale { .. })
+                    }
+                    Reading::Unsupported { .. } | Reading::Error(_) => false,
+                })
+        })
+    }
+
+    /// Both earbuds went back in the case: the beeping is over (the coordinator's ruling,
+    /// 2026-12-21), so a stop they never confirmed does not hold up the next start. Earbuds that were
+    /// in the case when it started say nothing by still being there. A stop that waits is still
+    /// answered by the earbuds, or given up.
+    fn quiet_if_back_in_case(&mut self) {
+        let cased = self.both_in_case();
+        let went_in = cased && !self.beeping.cased;
+        self.beeping.cased = cased;
+        if went_in && self.beeping.ring != Ring::Quiet {
+            debug!("both earbuds are back in the case: the beeping is over");
+            self.beeping.ring = Ring::Quiet;
+            self.show_sound(|_| FindSound::Quiet);
+        }
+    }
+
+    /// Sends one stop when an earbud goes into an ear while this session makes them beep; when both
+    /// went back in the case the beeping is over.
     pub(super) async fn stop_ringing_if_worn(&mut self) -> Result<(), Stop> {
+        self.quiet_if_back_in_case();
         if self.beeping.ring != Ring::Started {
             return Ok(());
         }
