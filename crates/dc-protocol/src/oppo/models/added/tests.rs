@@ -160,11 +160,13 @@ fn buds_pro_3_row() {
 fn nord_buds_3_pro_row() {
     let m = model(NORD_BUDS_3_PRO);
     assert_buds4_style_tree(m);
+    // provenance: observed by two owners, who call preset 4 Serenade (GazzasaurusRex/
+    // oneplus-buds-omarchy b85229d) and Clear Vocals (S1M0N38/opnb3p c034d1b): no name here.
     assert_eq!(
         m.eq_presets,
         &[
             (OppoEqPreset::Balanced, 3),
-            (OppoEqPreset::Vocal, 4),
+            (OppoEqPreset::Unknown(4), 4),
             (OppoEqPreset::Bass, 5)
         ]
     );

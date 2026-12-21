@@ -521,6 +521,14 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x0F00, 0x0FFF, "Private channel", "vendor debug commands"),
 ];
 
+/// The models whose preset ids go above 3, with the ids `0406` may carry for them; every other model
+/// takes 0 to 3.
+///
+/// observed: Nord Buds 3 Pro (`064414`), ids 3, 4 and 5 written and read back by two owners:
+/// GazzasaurusRex/oneplus-buds-omarchy `b85229d`, `docs/devices/oneplus-nord-buds-3-pro.md` L118-132,
+/// and S1M0N38/opnb3p `c034d1b`, `docs/wire.md` L74-81 (firmware 155.155).
+pub static PRESETS_BY_MODEL: &[(u32, &[u8])] = &[(0x06_4414, &[3, 4, 5])];
+
 /// What is read but not changed, and why (`docs/oppo-id-audit.md`).
 pub static OFF: &[Off] = &[
     Off {
@@ -539,9 +547,10 @@ pub static OFF: &[Off] = &[
         what: Target::Switch(Feature::DynamicBass),
         reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
     },
-    // derived-private: PN-OPPO-3, PN-OPPO-4: preset ids 3 to 5; the guard sends 0 to 3 only.
+    // derived-private: PN-OPPO-4: preset ids 3 to 5; the guard sends 0 to 3 only (the Nord Buds 3
+    // Pro has its own list, `PRESETS_BY_MODEL`).
     Off {
-        models: &[0x06_4414, 0x06_5014],
+        models: &[0x06_5014],
         what: Target::Equalizer,
         reason: "these earbuds number their presets 3 to 5, and this app does not send preset numbers above 3 yet, so it only reads the preset",
     },
