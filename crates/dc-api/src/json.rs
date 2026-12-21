@@ -15,7 +15,10 @@ use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::edifier::NoiseMode as EdifierNoiseMode;
-use crate::nothing::{EnhancedBass, NothingEq, NothingNoise, NothingReadings};
+use crate::nothing::{
+    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingGesture,
+    NothingHosts, NothingNoise, NothingPress, NothingReadings,
+};
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
 use crate::sennheiser::{AntiWind, SennheiserReadings};
@@ -218,6 +221,25 @@ words! {
         Custom: "custom", Advanced: "advanced", Dirac: "dirac", Pop: "pop", Rock: "rock",
         Electronic: "electronic", EnhanceVocals: "enhance-vocals", Classical: "classical",
     };
+    NothingControl {
+        Left: "left", Right: "right", CaseDial: "case-dial",
+        CaseDialInCall: "case-dial-in-call", Wheel: "wheel", Button: "button",
+    };
+    NothingPress {
+        Single: "single", Double: "double", Triple: "triple", Hold: "hold",
+        DoubleHold: "double-hold", Rotate: "rotate",
+    };
+    NothingAction {
+        None: "none", PlayPause: "play-pause", Previous: "previous-track", Next: "next-track",
+        NoiseCycle: "noise-control-cycle", NoiseAncOff: "noise-cancelling-off",
+        NoiseTransparencyOff: "transparency-off",
+        NoiseAncTransparency: "noise-cancelling-transparency", Assistant: "voice-assistant",
+        LowLatency: "low-latency", VolumeUp: "volume-up", VolumeDown: "volume-down",
+        Volume: "volume", MuteMic: "mute-microphone", HangUp: "hang-up",
+        Spatial: "spatial-audio", MuteMicButton: "mute-microphone", News: "news",
+        ChannelHop: "channel-hop", EssentialSpace: "essential-space",
+        NextEqPreset: "next-equalizer-preset",
+    } Unknown;
     AmbientMode {
         NoiseCancelling: "noise-cancelling", Transparency: "transparency", Normal: "normal",
     } Unknown;
@@ -680,6 +702,51 @@ fn nothing(r: &mut Readings, n: &NothingReadings) {
     r.setting("in_ear_detection", &n.in_ear_detection);
     r.setting("spatial_audio", &n.spatial_audio);
     r.setting("multipoint", &n.multipoint);
+    // Only where they are supported: they are read on a few models so far.
+    if !matches!(n.custom_eq, Reading::Unsupported { .. }) {
+        r.setting("custom_equalizer", &n.custom_eq);
+    }
+    if !matches!(n.gestures, Reading::Unsupported { .. }) {
+        let table = |g: &Vec<NothingGesture>| g.iter().map(Json::json).collect();
+        r.put("gestures", reading(&n.gestures, |w| written(w, table)));
+    }
+    if !matches!(n.paired_devices, Reading::Unsupported { .. }) {
+        r.value("paired_devices", &n.paired_devices);
+    }
+}
+
+impl Json for NothingCurve {
+    fn json(&self) -> Value {
+        json!({ "bass": self.bass, "mid": self.mid, "treble": self.treble })
+    }
+}
+
+impl Json for NothingGesture {
+    fn json(&self) -> Value {
+        json!({
+            "control": self.control.json(),
+            "press": self.press.json(),
+            "action": self.action.json(),
+        })
+    }
+}
+
+impl Json for NothingHosts {
+    fn json(&self) -> Value {
+        let devices: Vec<Value> = self
+            .list
+            .iter()
+            .map(|h| {
+                json!({
+                    "name": h.name,
+                    "this_computer": h.this_computer,
+                    // `null` when the device does not say.
+                    "connected": h.connected,
+                })
+            })
+            .collect();
+        json!({ "devices": devices, "more": self.more })
+    }
 }
 
 fn soundcore(r: &mut Readings, c: &SoundcoreReadings) {
