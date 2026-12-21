@@ -68,6 +68,12 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Option<[u8; N]> {
 }
 
 impl HearingBytes {
+    /// The bytes of earbuds without a hearing test, which are the only ones a write is built on.
+    #[must_use]
+    pub const fn untested() -> Self {
+        UNTESTED
+    }
+
     /// Reads them from the equalizer block of a state, which starts at the preset. `None` if `block` is too short.
     #[must_use]
     pub fn decode(block: &[u8]) -> Option<Self> {

@@ -20,6 +20,9 @@ pub const PHONE_REQUEST: u8 = 0xC4;
 /// The kind of our answer to a request from the earbuds.
 pub const PHONE_RESPONSE: u8 = 0x04;
 
+/// The bit of a request's kind that asks for an answer.
+const ANSWER_WANTED: u8 = 0x40;
+
 /// Target info.
 pub const OP_TARGET_INFO: u8 = 0x02;
 /// Change target info: only the noise control mode.
@@ -179,6 +182,13 @@ pub enum Request {
         /// The number of their request.
         seq: u8,
     },
+    /// The answer to a report the earbuds sent on their own ([`report_answer`]).
+    ReportAnswer {
+        /// The report's opcode.
+        opcode: u8,
+        /// The number of the report.
+        seq: u8,
+    },
     /// Every target info attribute.
     TargetInfo,
     /// Read these settings.
@@ -218,6 +228,7 @@ impl Request {
                 answer(OP_CHALLENGE, *seq, payload)
             }
             Request::VerdictAck { seq } => answer(OP_VERDICT, *seq, vec![0x01]),
+            Request::ReportAnswer { opcode, seq } => answer(*opcode, *seq, Vec::new()),
             Request::TargetInfo => request(OP_TARGET_INFO, vec![0xFF; 4]),
             Request::Get(configs) => {
                 let ids = configs.iter().flat_map(|c| c.id().to_be_bytes());
@@ -428,6 +439,17 @@ fn report(data: &[u8]) -> Message {
         .map_or(Message::Other, |(_, cells)| {
             Message::Battery(cells.to_vec())
         })
+}
+
+/// The answer a frame from the earbuds asks for, when it is one of their reports: without it they send
+/// the report again. `None` for any other frame, and for a report that asks for no answer.
+#[must_use]
+pub fn report_answer(frame: &Frame) -> Option<Request> {
+    let report = matches!(frame.opcode, OP_REPORT | OP_PUSH) && is_request(frame.kind);
+    (report && frame.kind & ANSWER_WANTED != 0).then_some(Request::ReportAnswer {
+        opcode: frame.opcode,
+        seq: frame.seq,
+    })
 }
 
 /// What a frame from the earbuds says.

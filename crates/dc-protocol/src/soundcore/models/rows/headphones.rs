@@ -37,7 +37,7 @@ const HEADBAND: StateLayout = StateLayout {
 };
 
 /// Life Q30 and Q30. The firmware and the serial number come after the equalizer, the hearing test and the noise
-/// control. Firmware 05.19 has three more bytes at the end than 04.33. `OpenSCQ30` also finds a touch control switch
+/// control. Firmware 05.19 has three more bytes at the end than 04.33, and 03.50 ends after the serial number. `OpenSCQ30` also finds a touch control switch
 /// (byte 61) and dual connection (62) there, but does not show them, so they are left out.
 pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::LifeQ30,
@@ -52,7 +52,7 @@ pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
     case_battery_max: 5,
     layout: StateLayout {
         body_len: 67,
-        other_lens: &[70],
+        other_lens: &[60, 70],
         firmware_left: Some((39, 5)),
         serial: Some((44, 16)),
         // the gender, the age, and HearID with two channels of eight bands and its time

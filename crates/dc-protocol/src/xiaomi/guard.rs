@@ -86,10 +86,25 @@ macro_rules! rbl {
     };
 }
 
+macro_rules! watch_control {
+    ($name:literal, $id:literal, $at:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Sam11112222/xiaomi-buds-watch-control/blob/",
+                "c4f9e0fd3de97104ac2b341a3bc208cd4cdfe544/",
+                $at
+            ),
+            date: "2026-12-21",
+        }
+    };
+}
+
 const REQ: u8 = 0xC4;
 const RSP: u8 = 0x04;
 
-/// Every command we send.
+/// Every command we send, except the answers to reports ([`REPORT_ANSWERS`]).
 pub static SENT: &[Sent] = &[
     Sent {
         kind: REQ,
@@ -242,6 +257,39 @@ pub static SENT: &[Sent] = &[
     },
 ];
 
+/// Our answers to the reports the earbuds send on their own (`0E` status, `F4` a changed setting): status `0`,
+/// the report's number and nothing else.
+///
+/// Here `second` is Sam11112222/xiaomi-buds-watch-control. Its frame for `0E` is from the official app's
+/// log with a Redmi Buds 8 Pro (`FEDCBA040E00020003EF`), and its client answers both on a real pair.
+/// `docs/xiaomi-id-audit.md`, "Answering the earbuds' reports", has the sources that send another first byte.
+pub static REPORT_ANSWERS: &[Sent] = &[
+    Sent {
+        kind: RSP,
+        opcode: 0x0E,
+        config: None,
+        budslink: "REPORT_STATUS",
+        second: watch_control!(
+            "ack status push",
+            0x0E,
+            "app/src/test/java/ProtocolSelfTest.java#L57"
+        ),
+        third: None,
+    },
+    Sent {
+        kind: RSP,
+        opcode: 0xF4,
+        config: None,
+        budslink: "NOTIFY_CONFIG",
+        second: watch_control!(
+            "NOTIFY_DEVICE_CONFIG, Packet.response",
+            0xF4,
+            "app/src/main/java/dev/budswatch/transport/Session.java#L254-L259"
+        ),
+        third: None,
+    },
+];
+
 /// Every command we know and must never send.
 pub static NEVER_SENT: &[NeverSent] = &[
     NeverSent {
@@ -306,7 +354,7 @@ pub enum Refusal {
     /// The command is on [`NEVER_SENT`].
     #[error("{0} is never sent")]
     NeverSent(&'static str),
-    /// The command is not on [`SENT`].
+    /// The command is not on [`SENT`] or [`REPORT_ANSWERS`].
     #[error("command {kind:#04x} {opcode:#04x} (setting {config:?}) is not one this app sends")]
     NotListed {
         /// The frame kind.
@@ -364,6 +412,7 @@ fn payload_ok(frame: &Frame) -> bool {
         (REQ, 0x50, None) | (RSP, 0x50, Some(0)) => p.len() == 17 && p.first() == Some(&0x01),
         (REQ, 0x51, None) => p == [0x01, 0x00],
         (RSP, 0x51, Some(0)) => p == [0x01],
+        (RSP, 0x0E | 0xF4, Some(0)) => p.is_empty(),
         (REQ, 0x02, None) => p == [0xFF; 4],
         // The noise control mode (attribute 4) and no other attribute: 2 switches voice detection
         // and 6 wear detection.
@@ -408,6 +457,7 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, Refusal> {
         }
         let listed = SENT
             .iter()
+            .chain(REPORT_ANSWERS)
             .any(|s| s.kind == frame.kind && s.opcode == frame.opcode && s.config == *config);
         if !listed {
             return Err(Refusal::NotListed {
@@ -455,6 +505,48 @@ mod tests {
             status: (kind & 0x80 == 0).then_some(0),
             seq: 1,
             payload,
+        }
+    }
+
+    // Rule H2, for the answers to reports. provenance: derived-doc: the frame is
+    // Sam11112222/xiaomi-buds-watch-control ProtocolSelfTest.java:57, c4f9e0f (from the official app's log
+    // with a Redmi Buds 8 Pro); the second is the same layout for F4 (Session.java:257-259 there, and
+    // BudsLink redmiBudsSocket.js:226, a7fce99). Read 2026-12-21.
+    #[test]
+    fn reports_are_answered_with_their_number_and_nothing_else() {
+        for s in REPORT_ANSWERS {
+            assert!(s.second.agrees_id(s.id()));
+            let Source::Command { url, .. } = s.second else {
+                panic!("{:#x} has no pinned source", s.id());
+            };
+            assert!(url.contains("xiaomi-buds-watch-control/blob/") && url.contains("#L"));
+        }
+        let answer = |opcode, seq, payload: Vec<u8>| {
+            encode(&Frame {
+                seq,
+                ..frame(RSP, opcode, payload)
+            })
+        };
+        assert_eq!(
+            answer(0x0E, 3, vec![]),
+            Ok(vec![0xFE, 0xDC, 0xBA, 0x04, 0x0E, 0, 2, 0, 3, 0xEF])
+        );
+        assert_eq!(
+            answer(0xF4, 9, vec![]),
+            Ok(vec![0xFE, 0xDC, 0xBA, 0x04, 0xF4, 0, 2, 0, 9, 0xEF])
+        );
+        for opcode in [0x0E, 0xF4] {
+            assert!(answer(opcode, 3, vec![0]).is_err());
+            // Never as a request of our own, nor with another status.
+            assert!(encode(&frame(REQ, opcode, vec![])).is_err());
+            let mut refused = frame(RSP, opcode, vec![]);
+            refused.status = Some(1);
+            assert!(encode(&refused).is_err());
+        }
+        // An empty answer to anything else is refused.
+        for opcode in 0..=0xFFu8 {
+            let ok = answer(opcode, 1, vec![]).is_ok();
+            assert_eq!(ok, matches!(opcode, 0x0E | 0xF4), "{opcode:#x}");
         }
     }
 

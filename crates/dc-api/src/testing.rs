@@ -793,11 +793,14 @@ pub use dc_transport::{BtAddr, PairedDevice};
 
 #[cfg(feature = "fake-radio")]
 mod radio;
+mod soundcore;
+
 #[cfg(feature = "fake-radio")]
 pub use radio::{
     AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
     ScanEvent, radio,
 };
+pub use soundcore::soundcore_state;
 
 /// What a [`relay`] does to the pairing's events and to the paired-device list.
 #[cfg(feature = "fake-radio")]

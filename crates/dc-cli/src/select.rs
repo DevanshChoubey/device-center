@@ -2,6 +2,7 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::Switch;
+use dc_api::pixel::PixelSwitch;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
 /// The shortest id prefix `dcx` accepts.
@@ -163,7 +164,11 @@ fn pixel_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&p.volume_eq)
         || waiting(&p.eq)
         || waiting(&p.eq_preset)
-        || waiting(&p.last_saved_eq))
+        || waiting(&p.last_saved_eq)
+        || waiting(&p.hold_modes)
+        || waiting(&p.hold_actions)
+        || waiting(&p.balance)
+        || PixelSwitch::ALL.iter().any(|s| waiting(p.switch(*s))))
 }
 
 /// Whether every Bose reading has this link's answer (a device without them has none to wait
@@ -413,9 +418,15 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || s.xiaomi.as_ref().is_some_and(|x| {
             pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
         })
-        || s.pixel
-            .as_ref()
-            .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))
+        || s.pixel.as_ref().is_some_and(|p| {
+            pending(&p.noise_control)
+                || pending(&p.volume_eq)
+                || pending(&p.eq)
+                || pending(&p.hold_modes)
+                || pending(&p.hold_actions)
+                || pending(&p.balance)
+                || PixelSwitch::ALL.iter().any(|s| pending(p.switch(*s)))
+        })
         || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)

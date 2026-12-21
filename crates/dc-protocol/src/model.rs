@@ -55,7 +55,8 @@ pub const SPP_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x11, 0x01, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
 ]);
 /// Bose BMAP service UUID (`boseBudsDevice.js:20` `BoseBudsUUID`,
-/// `00000000-deca-fade-deca-deafdecacaff`).
+/// `00000000-deca-fade-deca-deafdecacaff`). Other makers list it too (`docs/bose-id-audit.md`), so it never
+/// names a Bose device by itself: `bose::models::match_bose` also needs Bose's vendor id and a known product.
 pub const BOSE_UUID: Uuid128 = Uuid128([
     0x00, 0x00, 0x00, 0x00, 0xde, 0xca, 0xfa, 0xde, 0xde, 0xca, 0xde, 0xaf, 0xde, 0xca, 0xca, 0xff,
 ]);
