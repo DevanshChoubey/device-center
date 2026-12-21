@@ -141,11 +141,12 @@ pub enum Level {
 /// Whether one battery charges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Charging {
-    /// It charges (`01`), or charges slowly to spare the battery (`05`, optimized charging).
+    /// It charges (`01`).
     Yes,
     /// It does not (`02`).
     No,
-    /// The device does not say (`00`, or the part is not connected).
+    /// The device does not say (`00`, or the part is not connected), or the sources disagree on what
+    /// it says (`05`).
     Unknown,
     /// A status we do not know.
     Invalid(u8),
@@ -275,8 +276,9 @@ const fn cell(component: u8, level: u8, status: u8) -> Cell {
             Level::Invalid(level)
         },
         charging: match status {
-            0x00 => Charging::Unknown,
-            0x01 | 0x05 => Charging::Yes,
+            // 05: "optimized charging" in capod, but a recording shows the level falling under it.
+            0x00 | 0x05 => Charging::Unknown,
+            0x01 => Charging::Yes,
             0x02 => Charging::No,
             _ => Charging::Invalid(status),
         },
@@ -417,14 +419,15 @@ mod tests {
         }
     }
 
-    // provenance: derived-upstream, status 05 is optimized charging, which charges: CAPod
-    // AapPodState.kt:74 and :113-117 (seen on AirPods Pro 3 and Pro 2 USB-C, 1c2bb94), librepods
-    // Packets.kt:45 (89356c0).
+    // provenance: observed, AirPods Pro 3, Linux: LinuxPods docs/protocol/aap/battery.md (9b46bf0) saw
+    // the level fall from 99% to 96% under status 05, so it does not show charging. capod
+    // AapPodState.kt:74 and :113-117 (1c2bb94) and librepods Packets.kt:45 (89356c0) name it optimized
+    // charging. The sources disagree: the level is kept and nothing is claimed about charging.
     #[test]
-    fn optimized_charging_is_charging() {
+    fn status_05_keeps_the_level_and_claims_no_charging() {
         let m = decode(&hex("04 00 04 00 04 00 01 08 01 50 05 01"));
         assert!(matches!(m, Message::Battery(Ok(c))
-            if c[0].charging == Charging::Yes && c[0].level == Level::Percent(80)));
+            if c[0].charging == Charging::Unknown && c[0].level == Level::Percent(80)));
     }
 
     #[test]
