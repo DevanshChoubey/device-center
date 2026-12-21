@@ -6,8 +6,8 @@
 //! used has the Fast Pair page, and under it the reason.
 
 use dc_api::jbl::{
-    Equalizer, JblReadings, JblSetting, LEVELS, MODES_NOT_PROVEN, NoiseMode, OFF_NOT_PROVEN,
-    SETTABLE_PRESETS, SPATIAL_SOUNDS, SpatialSound, settable_modes,
+    Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, OFF_NOT_PROVEN, SETTABLE_PRESETS,
+    SPATIAL_SOUNDS, SpatialSound, settable_modes,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
@@ -22,6 +22,11 @@ const NOISE: &str = "Noise control";
 const JBL_CONTROLS: &str = "JBL controls";
 /// The line under the low-volume equalizer.
 const LOW_VOLUME: &str = "Changes the sound at low volume";
+
+/// The footnote of a model on which nothing can be changed. The maker's app is called this in both
+/// app stores (read 2026-12-21).
+const ONLY_SHOWN: &str = "Device Center only shows the settings of this model. \
+                          Change them in the JBL Headphones app.";
 
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
@@ -66,7 +71,7 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, j: &JblReadings) {
     if modes.is_empty() {
         k.value(NOISE, &j.noise_control, |m| words(*m).to_owned());
         if has(&j.noise_control) {
-            k.values_only(MODES_NOT_PROVEN);
+            k.values_only(ONLY_SHOWN);
         }
         return;
     }

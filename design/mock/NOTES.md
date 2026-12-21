@@ -992,10 +992,11 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
 - **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
 - **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
 - **No control link and no Fast Pair:** one row with the reason.
+- Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
 New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
 "Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Switching
-noise control off is not confirmed on this model yet.", "Not confirmed on this model yet, so Device Center only shows it.", "No JBL control link was found; close
+noise control off is not confirmed on this model yet.", "Device Center only shows the settings of this model. Change them in the JBL Headphones app.", "No JBL control link was found; close
 the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
 again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
 know.", "The JBL control link did not say which device it belongs to."

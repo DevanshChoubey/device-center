@@ -43,7 +43,7 @@
         page: page(() => ({ groups: [noise(MODES.slice(0, 3), [{ type: "reason", text: "Switching noise control off is not confirmed on this model yet." }])] })) },
       { id: "jtune", name: "Spare Buds", model: "JBL TUNE BUDS", brand: "JBL", cls: "earbuds", tone: "#93a0b8", about: { firmware: "6.1.0" }, parts: buds(null, 80, 70),
         page: page(() => ({ groups: [{ title: "Noise control", rows: [{ type: "value", key: "noise", title: "Noise control", value: "talk", options: MODES, words: v => WORDS[v] || v }] }],
-          readOnly: "Not confirmed on this model yet, so Device Center only shows it." })) }],
+          readOnly: "Device Center only shows the settings of this model. Change them in the JBL Headphones app." })) }],
     scenes: {
       "jbl": ["Headphones, all read", { dev: "jlive" }],
       "jbl-wait": ["Mode waiting", { dev: "jlive", f: { noise: "nc>talk" } }],

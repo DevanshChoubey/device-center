@@ -144,13 +144,6 @@ pub(super) fn keep_pending<T>(reading: &mut Reading<WriteState<T>>, reported: T,
     }
 }
 
-/// The write is over and the device has the value it last reported.
-pub(super) fn settle<T: Clone>(reading: &mut Reading<WriteState<T>>) {
-    if let Reading::Value { value, .. } = reading {
-        *value = WriteState::Confirmed(value.shown().clone());
-    }
-}
-
 pub(super) fn not_read_yet<T>(reading: &mut Reading<T>) {
     if matches!(reading, Reading::Error(_)) {
         *reading = Reading::Error(ReadError::NotReadYet);
