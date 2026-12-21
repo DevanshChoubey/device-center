@@ -3,11 +3,9 @@
 %global sha256_amd64 664e38d09e6044fe8e0a9d58b1af15618e0c52afada583c6ceeb1048a7f145e7
 %global sha256_arm64 ac81a7244d8527b8cd7465b3857a68109d17a62100cb6d64ed0f7eb1f077f269
 %ifarch x86_64
-%global deb_arch amd64
 %global deb_sha256 %{sha256_amd64}
 %endif
 %ifarch aarch64
-%global deb_arch arm64
 %global deb_sha256 %{sha256_arm64}
 %endif
 # The programs are prebuilt: there are no sources to make a debug package from.
@@ -23,9 +21,15 @@ URL:            https://github.com/DevanshChoubey/device-center
 Source0:        %{url}/releases/download/v%{version}/device-center_%{version}_amd64.deb
 Source1:        %{url}/releases/download/v%{version}/device-center_%{version}_arm64.deb
 ExclusiveArch:  x86_64 aarch64
+%ifarch aarch64
+%global deb %{SOURCE1}
+%else
+%global deb %{SOURCE0}
+%endif
 BuildRequires:  binutils
 BuildRequires:  tar
 BuildRequires:  xz
+Requires:       hicolor-icon-theme
 # Opened by the app at run time, so rpm does not find them in the programs.
 Requires:       libxkbcommon.so.0()(64bit)
 Requires:       libxkbcommon-x11.so.0()(64bit)
@@ -37,6 +41,9 @@ Requires:       libXi.so.6()(64bit)
 Recommends:     bluez
 Recommends:     libEGL.so.1()(64bit)
 Recommends:     libvulkan.so.1()(64bit)
+# Run by the app for the default output, and the headset microphone and codec.
+Recommends:     %{_bindir}/pw-dump
+Recommends:     %{_bindir}/wpctl
 
 %description
 device-center shows the battery, noise control, equalizer and other settings
@@ -47,17 +54,22 @@ confirms it. Local only: no account, no network, no telemetry.
 The device-center program is the desktop app; dcx is the command line.
 
 %prep
-echo "%{deb_sha256}  %{_sourcedir}/device-center_%{version}_%{deb_arch}.deb" | sha256sum --check
+echo "%{deb_sha256}  %{deb}" | sha256sum --check
 
 %build
 
 %install
 mkdir -p %{buildroot}
-ar p %{_sourcedir}/device-center_%{version}_%{deb_arch}.deb data.tar.xz | tar -xJ --no-same-owner -C %{buildroot}
+ar p %{deb} data.tar.xz | tar -xJ --no-same-owner -C %{buildroot}
+# Under %%license, so that an install without documentation still has the licence texts.
+mkdir -p %{buildroot}%{_defaultlicensedir}/device-center
+cd %{buildroot}%{_docdir}/device-center
+mv LICENSE LICENSING.md NOTICE THIRD-PARTY-LICENSES.md licenses %{buildroot}%{_defaultlicensedir}/device-center/
 
 %files
 %{_bindir}/device-center
 %{_bindir}/dcx
 %{_datadir}/applications/device-center.desktop
 %{_datadir}/icons/hicolor/*/apps/device-center.*
+%license %{_defaultlicensedir}/device-center/
 %{_docdir}/device-center/
