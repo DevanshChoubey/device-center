@@ -451,6 +451,7 @@ fn error(e: &ReadError) -> Value {
         ReadError::NoReply => "no-reply",
         ReadError::LinkDropped => "link-dropped",
         ReadError::ControlChannelBusy => "control-channel-busy",
+        ReadError::HeldBySystem => "held-by-system",
         ReadError::NotReported => "not-reported",
         ReadError::InvalidValue { .. } => "invalid-value",
     };

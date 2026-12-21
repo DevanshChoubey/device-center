@@ -626,6 +626,7 @@ fn firmware_text(s: &DeviceSnapshot) -> String {
             | ReadError::FeatureNotOnModel
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
             | ReadError::NoReply
             | ReadError::InvalidValue { .. }),
         ) => format!("Firmware: {}", lower_first(&e.to_string())),

@@ -4,7 +4,7 @@
 //! Open errors (exhaustive, rule A3):
 //! - `ProfileBusy`: another program holds the channel. `link = Connected` (audio is up), every
 //!   reading `Error(ControlChannelBusy)`, writes refused with `ControlChannelBusy`; retried on
-//!   the backoff.
+//!   the backoff. `HeldBySystem`: the same, naming the computer's own Bluetooth service.
 //! - `NotConnected`, `NotPaired`, `AdapterMissing`, `AdapterOff`: the device cannot be reached
 //!   right now. If the OS no longer lists it connected the supervisor ends (the manager starts a
 //!   new one when it is connected again); if the OS still lists it connected (the listing and
@@ -14,7 +14,9 @@
 //!   connected), every reading `Unsupported` with the reason, writes refused with
 //!   `NotSupported`. The manager does not start another supervisor until the device reconnects
 //!   or the Bluetooth listing recovers from an error (see `Entry::refused`).
-//! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged.
+//! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged. A device that
+//!   was never reached (`Connecting`) and still times out at the end of the first round of
+//!   attempts is `Connected` with every reading `Error(NoReply)`, while the retries go on.
 //! - `ServiceNotFound` on a GATT link: the device offers no control channel. `link = Connected`,
 //!   the readings say why ([`SessionKind::no_channel`]), and nothing is opened again until the OS
 //!   reports the device disconnected (the supervisor then ends; the manager starts a new one when
@@ -395,6 +397,7 @@ pub(super) async fn run(
         discovered: false,
         parked: false,
         busy_since: None,
+        silent_since: None,
         last_seen: target.last_seen,
         target,
     };
@@ -429,6 +432,8 @@ struct Supervisor {
     parked: bool,
     /// When the control channel was first found busy, while it stays busy.
     busy_since: Option<Timestamp>,
+    /// When the device was first shown as not answering, while it stays so.
+    silent_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
     last_seen: Option<Timestamp>,
 }
@@ -515,6 +520,7 @@ impl Supervisor {
     /// The control channel opened: run the session, then handle the drop.
     async fn opened(&mut self, link: dc_transport::Link) -> Result<(), Exit> {
         self.busy_since = None;
+        self.answered();
         let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
         if end.initialised && self.short.starts_over(opened.elapsed()) {
@@ -528,7 +534,16 @@ impl Supervisor {
     async fn open_failed(&mut self, error: TransportError) -> Result<(), Exit> {
         match error {
             TransportError::ProfileBusy => {
-                self.busy();
+                self.busy(Control::Busy, &ReadError::ControlChannelBusy);
+                Ok(())
+            }
+            TransportError::HeldBySystem => {
+                self.busy(Control::HeldBySystem, &ReadError::HeldBySystem);
+                Ok(())
+            }
+            TransportError::Timeout => {
+                debug!("open timed out; retrying on the backoff");
+                self.no_answer();
                 Ok(())
             }
             TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
@@ -538,8 +553,12 @@ impl Supervisor {
             | TransportError::NotPaired
             | TransportError::AdapterMissing
             | TransportError::AdapterOff => self.unreachable(&error).await,
-            TransportError::ServiceNotFound => self.not_found().await,
-            TransportError::Timeout | TransportError::NotOnThisPlatform | TransportError::Os(_) => {
+            TransportError::ServiceNotFound => {
+                self.answered();
+                self.not_found().await
+            }
+            TransportError::NotOnThisPlatform | TransportError::Os(_) => {
+                self.answered();
                 debug!(
                     error = error_kind(&error),
                     "open failed; retrying on the backoff"
@@ -656,17 +675,56 @@ impl Supervisor {
     }
 
     /// The channel is busy: the device is connected but cannot be read.
-    fn busy(&mut self) {
+    fn busy(&mut self, control: Control, error: &ReadError) {
+        self.silent_since = None;
         let now = self.now();
         let since = *self.busy_since.get_or_insert(now);
         debug!("control channel busy; retrying on the backoff");
-        self.set_control(Control::Busy);
+        self.set_control(control);
         let kind = self.target.kind;
         self.state.send_if_modified(|s| {
             let before = s.clone();
             s.link = LinkState::Connected { since };
-            kind.unreadable(s, &ReadError::ControlChannelBusy);
+            kind.unreadable(s, error);
             *s != before
+        });
+    }
+
+    /// The device did not answer the open. From the end of the first round of attempts on, that is
+    /// the reason nothing is read, unless the link already says it was lost.
+    fn no_answer(&mut self) {
+        if self.silent_since.is_some()
+            || self.attempt.saturating_add(1) < self.shared.config().round()
+        {
+            return;
+        }
+        let now = self.now();
+        let kind = self.target.kind;
+        let shown = self.state.send_if_modified(|s| {
+            let connecting = s.link == LinkState::Connecting || self.busy_since.is_some();
+            if connecting {
+                s.link = LinkState::Connected { since: now };
+                kind.unreadable(s, &ReadError::NoReply);
+            }
+            connecting
+        });
+        if shown {
+            self.busy_since = None;
+            self.silent_since = Some(now);
+            self.set_control(Control::NoAnswer);
+        }
+    }
+
+    /// The device is not silent any more: back to `Connecting`, with nothing read.
+    fn answered(&mut self) {
+        if self.silent_since.take().is_none() {
+            return;
+        }
+        self.set_control(Control::Idle);
+        let kind = self.target.kind;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connecting;
+            kind.unreadable(s, &ReadError::NotConnected);
         });
     }
 
@@ -696,7 +754,7 @@ impl Supervisor {
         });
         let now = self.now();
         let kind = self.target.kind;
-        let busy = self.busy_since.is_some() || self.parked;
+        let busy = self.busy_since.is_some() || self.silent_since.is_some() || self.parked;
         let last_seen = self.last_seen;
         let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {

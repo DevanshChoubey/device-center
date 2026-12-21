@@ -48,8 +48,8 @@ use dc_protocol::soundcore::scrub::SoundcoreScrubber;
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
 use dc_protocol::xiaomi::scrub::XiaomiScrubber;
 use dc_transport::{
-    BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, PairedDevice, Transport,
-    TransportError, TransportEvent, render,
+    BoxFuture, BtAddr, Dir, Fixture, FixtureLine, Link, LinkProfile, Listing, PairedDevice,
+    Transport, TransportError, TransportEvent, render,
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -357,14 +357,24 @@ pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
 
 impl Transport for Tap {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        Box::pin(async move { self.list().await?.complete() })
+    }
+
+    fn list(&self) -> BoxFuture<'_, Result<Listing, TransportError>> {
         let names = Arc::clone(&self.names);
         let galaxy = Arc::clone(&self.galaxy);
         let bose = Arc::clone(&self.bose);
         let cambridge = Arc::clone(&self.cambridge);
         Box::pin(async move {
-            let devices = self.inner.paired_devices().await?;
+            let listing = self.inner.list().await?;
+            let devices = &listing.devices;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
-            for name in devices.iter().filter_map(|d| d.name.as_deref()) {
+            let unread = listing.unread.iter().filter_map(|d| d.name.as_deref());
+            for name in devices
+                .iter()
+                .filter_map(|d| d.name.as_deref())
+                .chain(unread)
+            {
                 let bytes = name.as_bytes().to_vec();
                 if !known.contains(&bytes) {
                     known.push(bytes);
@@ -372,7 +382,7 @@ impl Transport for Tap {
             }
             drop(known);
             let mut matches = galaxy.lock().unwrap_or_else(PoisonError::into_inner);
-            for device in &devices {
+            for device in devices {
                 // A matched address is never removed: the manager keeps a supervised device's
                 // kind across listings, so it may still open a Galaxy link after a listing
                 // stops matching. A stale entry means a non-Galaxy device that later appears at
@@ -384,7 +394,7 @@ impl Transport for Tap {
             }
             drop(matches);
             let mut bose_addrs = bose.lock().unwrap_or_else(PoisonError::into_inner);
-            for device in &devices {
+            for device in devices {
                 if matches!(bose_of(device), Some(BoseMatch::Model(_))) {
                     bose_addrs.insert(device.addr);
                 }
@@ -397,7 +407,7 @@ impl Transport for Tap {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .extend(a100s.map(|d| d.addr));
-            Ok(devices)
+            Ok(listing)
         })
     }
 

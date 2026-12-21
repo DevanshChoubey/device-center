@@ -14,14 +14,14 @@ use tokio::runtime::Handle;
 use super::cancel::awaited;
 use super::link::container_of;
 use super::{timeout, win_error};
-use crate::addr::addr_from_u64;
+use crate::addr::{addr_from_id, addr_from_u64};
 use crate::error::{WinError, from_bluetooth_error};
 use crate::guid::uuid_from_guid_u128;
 use crate::listing::{
     container_filter, device_removed, identity_read, merge_uuids, needs_node_pnp,
     needs_uncached_requery, pick_pnp, pnp_from_node, rfcomm_status, with_node_pnp,
 };
-use crate::raw::{PnpId, REQUERY_TIMEOUT, RawDevice};
+use crate::raw::{PnpId, REQUERY_TIMEOUT, RawDevice, RawUnread};
 use crate::sdp::{device_id, parse_record, service_class_uuids};
 use crate::stream::E_UNEXPECTED;
 
@@ -48,7 +48,9 @@ struct Gathered {
     not_connected: bool,
 }
 
-pub(super) async fn paired_devices(handle: &Handle) -> Result<Vec<RawDevice>, WinError> {
+pub(super) async fn paired_devices(
+    handle: &Handle,
+) -> Result<(Vec<RawDevice>, Vec<RawUnread>), WinError> {
     checked_adapter().await?;
     let selector =
         BluetoothDevice::GetDeviceSelectorFromPairingState(true).map_err(|e| win_error(&e))?;
@@ -57,20 +59,42 @@ pub(super) async fn paired_devices(handle: &Handle) -> Result<Vec<RawDevice>, Wi
     // Collected first: the collection's iterator is `!Send` and must not live across an await.
     let infos: Vec<DeviceInformation> = infos.into_iter().collect();
     let mut devices = Vec::new();
+    let mut unread = Vec::new();
     for info in &infos {
         let id = info.Id().map_err(|e| win_error(&e))?;
         let device = match awaited!(BluetoothDevice::FromIdAsync(&id)) {
             Ok(d) => d,
-            // Only a device removed mid-listing is skipped, as BlueZ does; any other failure
-            // (a refusal, a timeout) fails the listing so no paired device vanishes silently.
+            // Only a device removed mid-listing is skipped, as BlueZ does; one that fails in any
+            // other way is listed as unread, so no paired device vanishes silently.
             Err(e) if device_removed(e.code().0.cast_unsigned()) => continue,
-            Err(e) => return Err(win_error(&e)),
+            Err(e) => {
+                let error = win_error(&e);
+                let addr = addr_from_id(&id.to_string()).ok_or(error)?;
+                unread.push(RawUnread {
+                    addr,
+                    name: info.Name().ok().map(|n| n.to_string()),
+                    connected: false,
+                    error,
+                });
+                continue;
+            }
         };
-        if let Some(raw) = describe(handle, &device).await? {
-            devices.push(raw);
+        match describe(handle, &device).await {
+            Ok(Some(raw)) => devices.push(raw),
+            Ok(None) => {}
+            Err(error) => {
+                let addr = device.BluetoothAddress().ok().and_then(addr_from_u64);
+                unread.push(RawUnread {
+                    addr: addr.ok_or(error)?,
+                    name: info.Name().ok().map(|n| n.to_string()),
+                    connected: device.ConnectionStatus().ok()
+                        == Some(BluetoothConnectionStatus::Connected),
+                    error,
+                });
+            }
         }
     }
-    Ok(devices)
+    Ok((devices, unread))
 }
 
 /// `Ok(None)` only for an address that is not a Bluetooth address (rule A1: nothing to show).

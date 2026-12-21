@@ -35,7 +35,7 @@ All times are milliseconds since 1970 (UTC).
 | `read` | `value`, `at_ms` | It was asked for and answered at that time |
 | `stale` | `value`, `at_ms` | The last known value. It has not been current since that time |
 | `unsupported` | `reason` | Not available on this device |
-| `error` | `error`, `message` | There is no value. `error` is a fixed word such as `not-connected`, `not-read-yet`, `not-reported` or `control-channel-busy` |
+| `error` | `error`, `message` | There is no value. `error` is a fixed word such as `not-connected`, `not-read-yet`, `not-reported`, `control-channel-busy` or `held-by-system` (the computer's own Bluetooth service holds the channel) |
 
 A setting that is being changed also has `change`, with `requested` and a `state` of `pending` or
 `not-confirmed`. `value` is still the last one the device confirmed.

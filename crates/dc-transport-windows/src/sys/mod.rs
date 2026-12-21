@@ -76,11 +76,13 @@ impl WinBluetooth {
         Ok(Self { handle })
     }
 
-    /// Lists the paired devices. Checks the adapter first.
+    /// Lists the paired devices, and those that could not be read. Checks the adapter first.
     ///
     /// # Errors
     /// The adapter is missing, off or has no classic Bluetooth, or Windows refuses the listing.
-    pub async fn paired_devices(&self) -> Result<Vec<crate::RawDevice>, WinError> {
+    pub async fn paired_devices(
+        &self,
+    ) -> Result<(Vec<crate::RawDevice>, Vec<crate::RawUnread>), WinError> {
         list::paired_devices(&self.handle).await
     }
 

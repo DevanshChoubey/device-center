@@ -782,3 +782,14 @@ option is selected."; "EQ preset: Custom. No option is selected."; "EQ preset: c
 selected."; "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes."; "Adaptive is offered
 once the buds report their noise control modes."; "The buds do not report noise control (status 5)."; "noise control is not
 available right now; the buds may have to be worn".
+
+## Why a connected device cannot be read (2026-12-21, sentences for the coordinator to decide)
+
+- **Held by the computer (in the app, asked for by the coordinator 2026-12-21).** Where the page says "Another app is using the
+  device's control channel.", it says "The computer's own Bluetooth service is using the device's control channel." when BlueZ
+  itself holds it. Same banner, same places.
+- **No answer (in the app, existing copy).** A device whose channel times out through the first five attempts shows as connected
+  with the existing "did not answer" copy instead of "Connecting…". The attempts go on every 30 seconds.
+- **Refused (proposed, NOT in the app).** A device that turns the connection down stays on "Connecting…", as "did not answer" would
+  be untrue. Proposed banner after the same five attempts: "{name} refused the connection. Device Center tries again every 30
+  seconds."
