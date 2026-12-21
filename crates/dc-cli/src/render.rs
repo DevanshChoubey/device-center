@@ -4,7 +4,7 @@
 use dc_api::{
     AutoPowerOff, DeviceSnapshot, EqPreset, Equalizer, ListeningMode, NcAsmSetting, NcCycle,
     PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchFunction, TouchFunctions,
+    TenBandEqualizer, TenBandPreset, TouchFunction, TouchFunctions,
 };
 use dc_core::{
     Battery, Brand, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
@@ -109,8 +109,31 @@ pub(crate) fn listening(s: NcAsmSetting) -> String {
 }
 
 pub(crate) fn equalizer(e: Equalizer) -> String {
-    let bands: Vec<String> = e
-        .bands
+    format!("{}, bands {}", preset(e.preset), signed(&e.bands))
+}
+
+pub(crate) fn ten_band_equalizer(e: TenBandEqualizer) -> String {
+    format!("{}, bands {}", ten_band_preset(e.preset), signed(&e.bands))
+}
+
+fn ten_band_preset(p: TenBandPreset) -> String {
+    match p {
+        TenBandPreset::Off => "Off",
+        TenBandPreset::Heavy => "Heavy",
+        TenBandPreset::Clear => "Clear",
+        TenBandPreset::Hard => "Hard",
+        TenBandPreset::Soft => "Soft",
+        TenBandPreset::Custom => "Custom",
+        TenBandPreset::User1 => "User 1",
+        TenBandPreset::User2 => "User 2",
+        TenBandPreset::Unknown(raw) => return format!("unknown preset 0x{raw:02x}"),
+    }
+    .to_owned()
+}
+
+/// The gains with their sign: "+3 0 -2".
+fn signed(bands: &[i8]) -> String {
+    let bands: Vec<String> = bands
         .iter()
         .map(|b| {
             if *b > 0 {
@@ -120,7 +143,7 @@ pub(crate) fn equalizer(e: Equalizer) -> String {
             }
         })
         .collect();
-    format!("{}, bands {}", preset(e.preset), bands.join(" "))
+    bands.join(" ")
 }
 
 /// A code this version does not know, as an error rather than a guess.
@@ -501,7 +524,10 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         ));
         lines.push((
             "Equalizer".to_owned(),
-            reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
+            match &s.ten_band_equalizer {
+                Some(ten) => reading(ten, |w| write_state(w, |e| ten_band_equalizer(*e))),
+                None => reading(&s.equalizer, |w| write_state(w, |e| equalizer(*e))),
+            },
         ));
     }
     lines.push((
@@ -835,6 +861,20 @@ mod tests {
         assert_eq!(
             equalizer(e),
             "unknown preset 0x33, bands 0 +2 -3 +10 -10 +1"
+        );
+    }
+
+    // provenance: observed, the Soft preset of a LinkBuds Clip (mos9527
+    // tests/WF-LC900-2.0.3-equalizer, 6d6296ad); the wording is ours.
+    #[test]
+    fn ten_band_equalizer_names_its_preset_and_signs_its_bands() {
+        let e = TenBandEqualizer {
+            preset: TenBandPreset::Soft,
+            bands: [-3, -2, -1, 1, 1, 1, 0, 0, -2, -3],
+        };
+        assert_eq!(
+            ten_band_equalizer(e),
+            "Soft, bands -3 -2 -1 +1 +1 +1 0 0 -2 -3"
         );
     }
 

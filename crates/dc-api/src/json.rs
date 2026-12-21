@@ -32,7 +32,7 @@ use crate::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, DeviceSnapshot, EqPreset, Equalizer,
     GalaxyEq, GalaxyReadings, GfpsReadings, ListeningMode, NcAsmSetting, NoiseControl, NoiseCycle,
     PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchAction, TouchHold, WearState,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchHold, WearState,
 };
 
 /// The version of the format, in every object printed.
@@ -140,6 +140,10 @@ words! {
         Off: "off", Bright: "bright", Excited: "excited", Mellow: "mellow", Relaxed: "relaxed",
         Vocal: "vocal", TrebleBoost: "treble-boost", BassBoost: "bass-boost", Speech: "speech",
         Manual: "manual", Custom1: "custom-1", Custom2: "custom-2",
+    } Unknown;
+    TenBandPreset {
+        Off: "off", Heavy: "heavy", Clear: "clear", Hard: "hard", Soft: "soft",
+        Custom: "custom", User1: "user-1", User2: "user-2",
     } Unknown;
     Speak2ChatSensitivity { Auto: "auto", High: "high", Low: "low" } Unknown;
     Speak2ChatTimeout { Short: "short", Standard: "standard", Long: "long", Off: "off" } Unknown;
@@ -291,6 +295,7 @@ values! {
         "focus_on_voice": v.focus_on_voice,
     });
     Equalizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
+    TenBandEqualizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
     SpeakToChatConfig: |v| json!({
         "sensitivity": v.sensitivity.json(), "duration": v.timeout.json(),
     });
@@ -534,6 +539,9 @@ fn battery(r: &mut Readings, s: &DeviceSnapshot) {
 fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.setting("listening", &s.listening);
     r.setting("equalizer", &s.equalizer);
+    if let Some(reading) = &s.ten_band_equalizer {
+        r.setting("ten_band_equalizer", reading);
+    }
     r.setting("speak_to_chat", &s.speak_to_chat);
     r.setting("speak_to_chat_config", &s.speak_to_chat_config);
     r.setting("dsee", &s.dsee);

@@ -28,7 +28,9 @@ pub enum NameMatch {
 /// match time by the UUID the device advertises; before pairing only this list is known.
 // Taken from the "advertises v2 upstream" comments in `sony/models.rs` (themselves derived-upstream
 // from deviceConfigs/<model>.js at c7d169b). The upstream files were not re-read for this list.
-const SONY_V2_NAMES: [&str; 10] = [
+// LinkBuds Clip: observed, its protocol info reply is a v2 one (mos9527 tests/WF-LC900-2.0.3).
+const SONY_V2_NAMES: [&str; 11] = [
+    "LinkBuds Clip",
     "LinkBuds Fit",
     "LinkBuds S",
     "WF-1000XM3",

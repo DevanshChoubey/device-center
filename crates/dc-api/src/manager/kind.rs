@@ -321,6 +321,9 @@ impl Kind {
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
                 s.listening_modes = listening_modes_of(&model.caps);
+                if model.caps.read_only {
+                    s.settings = SettingsSupport::ReadingsOnly;
+                }
                 s
             }
             // The brand and parts only: dc-api reads and writes a v2 device (the CLI confirms it),
@@ -331,7 +334,11 @@ impl Kind {
                     DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
                 s.brand = Some(Brand::Sony);
                 s.parts = model.parts;
-                s.settings = SettingsSupport::CliOnly;
+                s.settings = if model.caps.read_only {
+                    SettingsSupport::ReadingsOnly
+                } else {
+                    SettingsSupport::CliOnly
+                };
                 s
             }
             Self::Nothing { by_name, .. } => {

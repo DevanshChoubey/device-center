@@ -366,6 +366,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)

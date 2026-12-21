@@ -95,6 +95,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
             !(battery_waiting
                 || waiting(&s.listening)
                 || waiting(&s.equalizer)
+                || s.ten_band_equalizer.as_ref().is_some_and(waiting)
                 || waiting(&s.firmware))
                 && galaxy_settled(s)
                 && pixel_settled(s)
@@ -375,6 +376,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
     }
     let sony = pending(&s.listening)
         || pending(&s.equalizer)
+        || s.ten_band_equalizer.as_ref().is_some_and(pending)
         || pending(&s.speak_to_chat)
         || pending(&s.speak_to_chat_config)
         || pending(&s.dsee)

@@ -29,6 +29,20 @@ Provenance (`derived-doc`, read 2026-12-01):
   we have no capture of our own, so no entry has an `Observed` source. (Until 2026-12-05 this page
   said that no capture existed.)
 
+Added 2026-12-21 (`derived-doc`, all three read that day):
+
+- [Sony-Sound-Studio](https://github.com/OP22007/Sony-Sound-Studio) (MIT), commit
+  `c089ec8fa7766f6f0b5f0931c96be37a60739fcd`: `src-tauri/src/discovery.rs`,
+  `docs/research/v2-ncasm-19-schema.md`, `docs/compatibility/evidence.md`. Its author wrote both
+  settings to a WH-1000XM6 on firmware 3.1.5 and read them back, so it counts as a device record,
+  not as another copy of the vendor table.
+- mos9527/SonyHeadphonesClient at a later commit, `6d6296ad48e02d58a9d1eb65a6f546a3a8069824`
+  (2026-12-08): `HeadphonesV2.cpp`, `docs/device-support/`, `tests/WF-LC900-2.0.3*`.
+- `bose-earshot` also has a Sony module; it is untested on Sony hardware and follows mos9527, so it
+  is not used as a source.
+
+Only names, ids, numbers and layouts were taken from them, no code.
+
 **How independent the sources are.** BudsLink's `sonySocketV2.js` credits mos9527 and Gadgetbridge.
 Where BudsLink and mos9527 agree on v2, BudsLink has copied the vendor-derived table correctly; that
 is weaker than two separate implementations agreeing. A capture from a real device is still the
@@ -42,7 +56,7 @@ disabled, then not listed (refused, fail closed).
 
 ## Sent: two sources agree
 
-56 commands. A test fails if a row has no second source that gives the same opcode and sub-id.
+59 commands. A test fails if a row has no second source that gives the same opcode and sub-id.
 
 ### Second source: Gadgetbridge
 
@@ -116,13 +130,44 @@ A second client builds the same request. For the writes, the bytes after the sub
 | v2 | C2 | 0x36 | 0x02 | `PTV2T2.PERI_GET_PARAM / class of device` | [`PeripheralInquiredType::PAIRING_DEVICE_MANAGEMENT_WITH_BLUETOOTH_CLASS_OF_DEVICE = 0x02`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L336) | mos9527 ProtocolV2T2.hpp L336; HeadphonesV2.cpp L136-145 sends it; BudsLink sonySocketV2.js L1010-1016 |
 | v2 | C2 | 0x06 | 0x00 | `PTV2T2.CONNECT_GET_SUPPORT_FUNCTION (Command 2)` | [`ConnectGetSupportFunction on Command 2 (06 00, FIXED_VALUE = 0x00)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L689) | mos9527 ProtocolV2T2.hpp L25, struct L689-696, FIXED_VALUE L104-106; HeadphonesV2.cpp L35-38 sends it when the device has table 2; BudsLink sonySocketV2.js L191 |
 
-### Has a second source, not built
+### Second source: Sony-Sound-Studio (a WH-1000XM6)
 
-v2 C1 `0x68`/`0x19` (noise-control write on models with adaptive ambient sound). mos9527
-`ProtocolV2T1.hpp` L6040-6058 and `HeadphonesV2.cpp` L414-427 match BudsLink's nine bytes
-(`sonySocketV2.js` L431-446). device-center does not build this write yet (it would have to send
-back the adaptive setting and its sensitivity), so it is on no list and is refused. It goes on the
-sent list in the change that builds it.
+| dialect | kind | opcode | sub | BudsLink name | second source | lines read |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| v2 | C1 | 0x56 | 0x04 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | [`equalizer_settings (56 04)`](https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L2892) | Sony-Sound-Studio discovery.rs L2892; mos9527 names the type (ProtocolV2T1.hpp L736-748, `40f6d291`) |
+| v2 | C1 | 0x58 | 0x04 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | [`58 04 A0 0A band*10`, each 0 to 12](https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L1352) | Sony-Sound-Studio discovery.rs L1343-1353, one write with a matching read-back (evidence.md, XM6 EQ); same bytes as BudsLink sonySocketV2.js L585-665 |
+| v2 | C1 | 0x68 | 0x19 | `PTV2T1.NCASM_SET_PARAM / type 0x19 (adaptive ambient)` | [`68 19 01 on mode voice level auto sensitivity`](https://github.com/OP22007/Sony-Sound-Studio/blob/c089ec8fa7766f6f0b5f0931c96be37a60739fcd/src-tauri/src/discovery.rs#L2439) | Sony-Sound-Studio discovery.rs L2439-2453, all three modes confirmed (v2-ncasm-19-schema.md); mos9527 ProtocolV2T1.hpp L6040-6058, HeadphonesV2.cpp L411-428 (`6d6296ad`); BudsLink sonySocketV2.js L413-450 |
+
+The guard passes these ids, but a request is built only for the models named below
+(`SonyCaps::ten_band_writes`, `SonyCaps::adaptive_ambient_writes`; a test pins both sets):
+
+| model | ten-band equalizer | noise control of type 0x19 |
+| :--- | :--- | :--- |
+| WH-1000XM6 | read and written | read and written |
+| WF-1000XM6 | read only: BudsLink alone has the write; mos9527 marks its equalizer unfinished on this model | read and written: BudsLink, and mos9527 reports it working on the device (`docs/device-support`) |
+| LinkBuds Fit | six bands, unchanged | read only: only BudsLink's table has the model |
+| LinkBuds Clip | read only | the device lists no noise control |
+| any other model whose device lists type 0x19 | not applicable | read only |
+
+- Bands go from -6 to 6 and are sent as `gain + 6`, always as the custom preset (`A0`). Type `00`
+  or `04` is chosen by the function the device lists (`50` or `57`). mos9527 writes type `00` on a
+  WH-1000XM6 and Sony-Sound-Studio type `04`; a device that lists another type is refused.
+- The last two bytes of `68 19` (automatic ambient level, sensitivity) are sent back as the device
+  last reported them on this link. Before it has reported them, or if it reports a value no source
+  names, the write is refused and nothing is guessed.
+- A six-band request of type `04` stays turned off: the evidence for the type is ten-band only.
+
+### Not enough evidence, refused
+
+- **Choosing a preset of a ten-band equalizer.** The ids are known (Off `00`, Heavy `30`, Clear
+  `31`, Hard `32`, Soft `33`, Custom `A0`, User 1 `A1`, User 2 `A2`: mos9527 `EqPresetId`, and the
+  LinkBuds Clip capture), and are shown. Only mos9527 selects one: it sends `58 00 id 00`
+  (`HeadphonesV2.cpp` L746-757) and reports that a WH-1000XM6 on firmware 3.0.0 accepts it.
+  BudsLink's table lacks `30` to `33`, and Sony-Sound-Studio deliberately does not send them.
+  Missing: a second client or a capture that selects one, and which type byte (`00` or `04`).
+- **Ten bands on the WF-1000XM6.** Missing: the same on that model.
+- **Every setting of the LinkBuds Clip.** One source. Missing: a second client or a capture of the
+  requests; the published capture holds received frames only.
 
 ## Disabled: no second source, or the sources disagree
 
@@ -135,11 +180,9 @@ guessed: each stays off until a capture from a real device or a second source se
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | v2 | C1 | 0x56 | 0x01 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.EBB` | mos9527 ProtocolV2T1.hpp L4108: the reply is a bass level, not a preset; no second client sends this read (Gadgetbridge and mos9527 ask type 0x00) | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x56 | 0x02 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_NONCUSTOMIZABLE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
-| v2 | C1 | 0x56 | 0x04 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x56 | 0x31 | `PTV2T1.EQEBB_GET_PARAM / EqInquiredType.CUSTOM_EQ` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but asks type 0x00, as Gadgetbridge does; no second client sends this read | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x58 | 0x01 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.EBB` | mos9527 ProtocolV2T1.hpp L4239-4246: `58 01 level`; BudsLink writes `58 01 preset 00` | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x58 | 0x02 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_NONCUSTOMIZABLE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but writes type 0x00, as Gadgetbridge does; no second source has this layout | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
-| v2 | C1 | 0x58 | 0x04 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but writes type 0x00, as Gadgetbridge does; no second source has this layout | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x58 | 0x31 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.CUSTOM_EQ` | mos9527 ProtocolV2T1.hpp L10663-10669: the bands follow the type with no preset byte; BudsLink writes `58 31 preset count bands` | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x66 | 0x21 | `PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L1143 and L5636 name it; no second client sends this read | this kind of noise control is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x68 | 0x21 | `PTV2T1.NCASM_SET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L5977-5990: the last byte is on/off (0 or 1); BudsLink writes a level there | this kind of noise control is turned off until it is verified on hardware: no second source confirms its command |
@@ -148,7 +191,36 @@ guessed: each stays off until a capture from a real device or a second source se
 
 A write whose read-back is disabled cannot be confirmed (rule A5), so the pairs are disabled
 together. Voice notifications on v2 need the sub-id chosen from the device's function list (`0x01`
-or `0x03`); that is an open decision and is not built.
+or `0x03`); that is an open decision and is not built. Since 2026-12-21 the evidence for `0x01` is
+stronger: the captured WF-1000XM5 and LinkBuds Clip both list function `0x42` in their T2 list and
+both answered `47 01 00 01`, and Gadgetbridge and mos9527 both send `46 01`.
+
+## Models
+
+Read 2026-12-21. The table in `crates/dc-protocol/src/sony/models.rs` has the 23 models of BudsLink
+and one more.
+
+**LinkBuds Clip (WF-LC900), added, read only.** Observed: mos9527 `tests/WF-LC900-2.0.3`,
+`-equalizer` and `-listening` (firmware 2.0.3, protocol v2, received frames). The capture shows the
+batteries (left, right, case), firmware, ten-band equalizer, DSEE, paired hosts and touch functions
+in layouts this app already reads. A touch function code `46` is shown as unknown. Voice
+notifications are off as on every v2 model. Its listening modes (background music, voice boost,
+sound leakage reduction) are not read.
+
+**Known, not added.** LinkBuds Open (WF-L910): mos9527 `docs/device-support` reports it working on
+firmware 1.4.1 but publishes no capture, and does not say how many bands its equalizer has. It keeps
+the Fast Pair readings where it offers that service.
+
+**A name to watch.** The LinkBuds S rule is "contains LinkBuds S" (upstream's), which a
+LinkBuds Speaker's name also matches. No source says which services the speaker offers, so the rule
+is left as upstream has it.
+
+**No public protocol source for the model found** (the list of models is Sony-Sound-Studio
+`docs/compatibility/devices.json`): WH-1000XX, WH-1000XM4C, WH-CH520, WH-CH530, WH-CH700N,
+WH-CH730N, WH-H800, WH-H810, WH-H900N, WH-H910N, WH-XB700, WF-1000X, WF-H800, WF-SP700N, WF-SP900,
+WF-L900UC (LinkBuds UC), WI-1000X, WI-1000XM2, WI-C600N, WI-H700, MDR-XB950B1, MDR-XB950N1, WF-G700N
+(INZONE Buds) and WH-G910N (INZONE H9 II). Sony-Sound-Studio describes the listening modes of the
+WH-1000XX and nothing else of it.
 
 ## Never sent
 

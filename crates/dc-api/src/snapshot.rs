@@ -24,6 +24,7 @@ pub use dc_protocol::sony::v1::{
     AutoPowerOff, EqPreset, ListeningMode, NcAsmSetting, PowerOffTime, Speak2ChatSensitivity,
     Speak2ChatTimeout, SpeakToChatConfig,
 };
+pub use dc_protocol::sony::v2::TenBandPreset;
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +33,16 @@ pub struct Equalizer {
     pub preset: EqPreset,
     /// Band gains, -10 to 10.
     pub bands: [i8; 6],
+}
+
+/// The state of a ten-band equalizer (Sony protocol v2): the preset and its ten band gains, each
+/// -6 to 6, at 31, 63, 125, 250 and 500 Hz and 1, 2, 4, 8 and 16 kHz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TenBandEqualizer {
+    /// The selected preset.
+    pub preset: TenBandPreset,
+    /// Band gains, -6 to 6, lowest frequency first.
+    pub bands: [i8; 10],
 }
 
 /// What each earbud's touch sensor does (Sony protocol v2). The device sets both in one message,
@@ -150,6 +161,10 @@ pub struct DeviceSnapshot {
     pub listening: Reading<WriteState<NcAsmSetting>>,
     /// Equalizer.
     pub equalizer: Reading<WriteState<Equalizer>>,
+    /// The ten-band equalizer of the Sony models that have one; `None` on every other device. On
+    /// such a model [`DeviceSnapshot::equalizer`] is `Unsupported`.
+    #[serde(default)]
+    pub ten_band_equalizer: Option<Reading<WriteState<TenBandEqualizer>>>,
     /// Firmware version.
     pub firmware: Reading<String>,
     /// Speak-to-chat on or off.
@@ -252,6 +267,9 @@ impl DeviceSnapshot {
         stale(&mut self.paired_hosts, since);
         stale_write(&mut self.listening, since, end_writes);
         stale_write(&mut self.equalizer, since, end_writes);
+        if let Some(reading) = self.ten_band_equalizer.as_mut() {
+            stale_write(reading, since, end_writes);
+        }
         stale_write(&mut self.speak_to_chat, since, end_writes);
         stale_write(&mut self.speak_to_chat_config, since, end_writes);
         stale_write(&mut self.dsee, since, end_writes);
@@ -341,6 +359,7 @@ impl DeviceSnapshot {
             battery: Vec::new(),
             listening: Reading::Error(ReadError::NotConnected),
             equalizer: Reading::Error(ReadError::NotConnected),
+            ten_band_equalizer: None,
             firmware: Reading::Error(ReadError::NotConnected),
             speak_to_chat: Reading::Error(ReadError::NotConnected),
             speak_to_chat_config: Reading::Error(ReadError::NotConnected),
@@ -409,6 +428,9 @@ pub enum Setting {
     EqPreset(EqPreset),
     /// Set the six band gains of the current preset.
     EqBands([i8; 6]),
+    /// Set the ten band gains (each -6 to 6) of a ten-band equalizer, as the user's own preset
+    /// (Sony protocol v2; written whole).
+    TenBandEqBands([i8; 10]),
     /// Turn speak-to-chat on or off.
     SpeakToChat(bool),
     /// Set the speak-to-chat sensitivity and timeout together (written whole).

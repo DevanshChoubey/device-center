@@ -266,6 +266,14 @@ pub struct SonyCaps {
     /// The noise control steps through a chosen set of modes (`ambientSoundControlButtonMode`).
     /// Protocol v2 only.
     pub nc_cycle: bool,
+    /// Two independent sources agree on the ten-band equalizer write for this model (ours, not an
+    /// upstream flag; `docs/sony-id-audit.md`).
+    pub ten_band_writes: bool,
+    /// Two independent sources agree on the noise-control write of the adaptive-ambient type
+    /// (`0x19`) for this model (ours, not an upstream flag; `docs/sony-id-audit.md`).
+    pub adaptive_ambient_writes: bool,
+    /// The model is only read: nothing is changed on it, because only one source knows it (ours).
+    pub read_only: bool,
 }
 
 impl SonyCaps {
@@ -286,6 +294,9 @@ impl SonyCaps {
         no_noise_cancelling: false,
         touch_functions: &[],
         nc_cycle: false,
+        ten_band_writes: false,
+        adaptive_ambient_writes: false,
+        read_only: false,
     };
 }
 
@@ -501,14 +512,15 @@ mod tests {
         assert_eq!(m.profile_uuid, uuid(V2));
     }
 
-    // derived-upstream: sonyConfig.js SonyConfiguration lists 23 configs with distinct names, c7d169b
+    // derived-upstream: sonyConfig.js SonyConfiguration lists 23 configs with distinct names, c7d169b;
+    // observed: plus LinkBuds Clip, which upstream does not have (mos9527 tests/WF-LC900-2.0.3, 6d6296ad)
     #[test]
-    fn table_has_23_unique_names() {
+    fn table_has_24_unique_names() {
         let mut names: Vec<&str> = SONY_MODELS.iter().map(|m| m.name).collect();
-        assert_eq!(names.len(), 23);
+        assert_eq!(names.len(), 24);
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 23);
+        assert_eq!(names.len(), 24);
     }
 
     // derived-upstream: cfg/LinkBuds.js pattern /^LinkBuds$/, cfg/LinkBudsS.js pattern /.*LinkBuds S.*/, cfg/LinkBudsFit.js pattern /.*LinkBuds Fit.*/, c7d169b
@@ -527,6 +539,8 @@ mod tests {
         assert_eq!(by_name("LinkBuds"), "LinkBuds");
         assert_eq!(by_name("LinkBuds S"), "LinkBuds S");
         assert_eq!(by_name("LinkBuds Fit"), "LinkBuds Fit");
+        // observed: mos9527 docs/device-support/WF-LC900.md L5, 6d6296ad (the name it reports).
+        assert_eq!(by_name("LinkBuds Clip"), "LinkBuds Clip");
         assert_eq!(by_name("Studio LinkBuds S"), "LinkBuds S");
         // /^LinkBuds$/ is anchored, so a longer name without a sibling suffix matches nothing.
         let r = match_device(&DeviceFacts {
@@ -535,6 +549,27 @@ mod tests {
             uuids: &u,
         });
         assert_eq!(r, MatchResult::NotSupported);
+    }
+
+    // Which models may be written on a single-family feature is a safety decision (rule H2): each
+    // needs two sources, listed in docs/sony-id-audit.md. This pins the exact sets.
+    // provenance: derived-doc, Sony-Sound-Studio docs/compatibility/evidence.md (c089ec8f) and
+    // mos9527 docs/device-support (6d6296ad), both read 2026-12-21.
+    #[test]
+    fn only_the_models_with_two_sources_are_written() {
+        let names = |flag: fn(&SonyCaps) -> bool| -> Vec<&str> {
+            SONY_MODELS
+                .iter()
+                .filter(|m| flag(&m.caps))
+                .map(|m| m.name)
+                .collect()
+        };
+        assert_eq!(names(|c| c.ten_band_writes), ["WH-1000XM6"]);
+        assert_eq!(
+            names(|c| c.adaptive_ambient_writes),
+            ["WF-1000XM6", "WH-1000XM6"]
+        );
+        assert_eq!(names(|c| c.read_only), ["LinkBuds Clip"]);
     }
 
     // derived-upstream: cfg/Sony-ULT.js pattern /^(Sony ULT|ULT WEAR)$/, c7d169b
@@ -607,7 +642,7 @@ mod tests {
         const FULL: Dual = Some((true, true, true));
         const IND: Dual = Some((true, false, false));
         // (name, speakToChatConfig, automaticPowerOffByTime, dualConnection)
-        let table: [(&str, bool, bool, Dual); 23] = [
+        let table: [(&str, bool, bool, Dual); 24] = [
             ("LinkBuds", true, false, FULL),     // LinkBuds.js
             ("LinkBuds Fit", true, false, FULL), // LinkBudsFit.js
             ("LinkBuds S", true, false, FULL),   // LinkBudsS.js
@@ -631,6 +666,9 @@ mod tests {
             ("WH-XB910N", false, false, IND),    // WH-XB910N.js
             ("WI-C100", false, false, None),     // WI-C100.js
             ("WI-SP600N", false, false, None),   // WI-SP600N.js
+            // observed: not upstream; mos9527 tests/WF-LC900-2.0.3, 6d6296ad (its support list has
+            // neither setting; it lists the paired hosts and which one plays)
+            ("LinkBuds Clip", false, false, IND),
         ];
         assert_eq!(table.len(), SONY_MODELS.len());
         for (name, cfg, by_time, dual) in table {

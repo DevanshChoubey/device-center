@@ -18,6 +18,11 @@ use super::v1::{
 };
 use crate::model::{NcCycle, SonyCaps, TouchFunction};
 
+mod ten_band;
+
+pub(super) use ten_band::check_bands as check_ten_bands;
+pub use ten_band::{TEN_BANDS_READ_ONLY, TenBandPreset};
+
 // Opcodes (`sonyConfig.js` `PayloadTypeV2T1` :318-357).
 const OP_GET_NC_ASM: u8 = 0x66;
 const OP_RET_NC_ASM: u8 = 0x67;
@@ -168,6 +173,45 @@ pub struct Context {
     pub touch: TouchListing,
     /// The device lists the noise control cycle (`AMBIENT_SOUND_CONTROL_MODE_SELECT`).
     pub nc_cycle: bool,
+    /// The model's equalizer has ten bands: an equalizer reply is read as one. Not from the
+    /// support list, which does not say; the session sets it from the model table.
+    pub ten_bands: bool,
+    /// The adaptive-ambient bytes the device last reported on this link; see [`AdaptiveAmbient`].
+    pub adaptive: Option<AdaptiveAmbient>,
+}
+
+/// The two bytes that end a noise-control message of the adaptive-ambient type (`0x19`): whether
+/// the ambient level follows the surroundings, and how sensitively. This app does not change them;
+/// a write sends back what the device last reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdaptiveAmbient {
+    auto: u8,
+    sensitivity: u8,
+}
+
+impl AdaptiveAmbient {
+    /// Reads them from a `67`/`69` message of type `0x19`; `None` when a byte is not one the
+    /// sources name (auto `00`/`01`; sensitivity `00` standard, `01` high, `02` low), so an unknown
+    /// value is never sent back.
+    fn from_report(payload: &[u8]) -> Option<Self> {
+        match payload {
+            [
+                OP_RET_NC_ASM | OP_NTFY_NC_ASM,
+                ASM_NA,
+                _,
+                _,
+                _,
+                _,
+                _,
+                auto @ 0x00..=0x01,
+                sensitivity @ 0x00..=0x02,
+            ] => Some(Self {
+                auto: *auto,
+                sensitivity: *sensitivity,
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl Default for Context {
@@ -182,6 +226,8 @@ impl Default for Context {
             connection_type: 0x02,
             touch: TouchListing::NotListed,
             nc_cycle: false,
+            ten_bands: false,
+            adaptive: None,
         }
     }
 }
@@ -235,7 +281,27 @@ impl Context {
                 TouchListing::NotListed
             },
             nc_cycle: t1.contains(&FN_NC_MODE_SELECT),
+            ten_bands: false,
+            adaptive: None,
         }
+    }
+
+    /// Keeps the adaptive-ambient bytes of a received noise-control message of type `0x19`. A
+    /// message of that type whose bytes cannot be used forgets the earlier ones. Any other
+    /// payload changes nothing.
+    pub fn note_adaptive(&mut self, kind: MessageType, payload: &[u8]) {
+        if kind == MessageType::Command1
+            && matches!(payload, [OP_RET_NC_ASM | OP_NTFY_NC_ASM, ASM_NA, ..])
+        {
+            self.adaptive = AdaptiveAmbient::from_report(payload);
+        }
+    }
+
+    /// Whether a noise-control write needs the adaptive-ambient bytes and the device has not
+    /// reported them on this link.
+    #[must_use]
+    pub fn awaits_adaptive(&self) -> bool {
+        self.asm_type == Some(ASM_NA) && self.adaptive.is_none()
     }
 
     /// The battery type code to ask for `kind`, if the device listed one.
@@ -256,6 +322,10 @@ pub const LIMITED_TOUCH: &str =
 /// The error for a noise-control-cycle request on a device that did not list it.
 pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
+/// The error for a noise-control write on the adaptive-ambient type, on a model for which only
+/// one source has it.
+pub const ADAPTIVE_READ_ONLY: &str = "changing noise control is turned off on this model: no second source confirms the command for its adaptive ambient sound yet";
+
 /// The error for a noise-control request on a device that listed no ambient-sound type.
 const NO_NC: MessageError = MessageError::NotListed {
     what: "the device lists no noise-control function",
@@ -270,7 +340,8 @@ const NO_NC: MessageError = MessageError::NotListed {
 /// noise cancelling on a type
 /// without it, for wind reduction off the wind type and for an auto-power-off setting the model's
 /// kind cannot express (`WhenTakenOff` on a timed model, `After` on a plain one);
-/// [`MessageError::NotPorted`] for noise control on the adaptive-ambient type.
+/// [`MessageError::NotPorted`] for a write on a model that is only read, and for noise control on
+/// the adaptive-ambient type or a ten-band equalizer where no second source confirms it.
 ///
 /// The ASM type inside [`Request::NcAsm`] is ignored on v2: the GET uses the type the support
 /// list gave ([`Context::asm_type`]).
@@ -295,6 +366,7 @@ pub(super) fn build_unguarded(
     context: &Context,
 ) -> Result<Vec<u8>, MessageError> {
     request.validate()?;
+    request.check_writable(caps)?;
     match request {
         Request::ProtocolInfo => Ok(vec![OP_GET_PROTOCOL_INFO, VALUE_FIXED]),
         Request::Firmware => Ok(vec![OP_GET_DEVICE_INFO, VALUE_FW_VERSION]),
@@ -307,7 +379,19 @@ pub(super) fn build_unguarded(
             })?;
             Ok(vec![OP_GET_BATTERY, code])
         }
+        // This type is known on ten-band models only (Sony-Sound-Studio, WH-1000XM6).
+        Request::Equalizer | Request::SetEqPreset(_) | Request::SetEqBands { .. }
+            if context.eq_inquiry == ten_band::TYPE_ERRORCODE && !context.ten_bands =>
+        {
+            Err(MessageError::Disabled {
+                reason: ten_band::SIX_BANDS_ON_ERRORCODE,
+            })
+        }
         Request::Equalizer => Ok(vec![OP_GET_EQ, context.eq_inquiry]),
+        Request::SetEqPreset(_) | Request::SetEqBands { .. } if context.ten_bands => {
+            not_ported("the presets of a ten-band equalizer cannot be chosen yet")
+        }
+        Request::SetTenBands(bands) => ten_band::set_bands(bands, caps, context),
         Request::SetEqPreset(preset) => {
             Ok(vec![OP_SET_EQ, context.eq_inquiry, preset.code(), 0x00])
         }
@@ -325,7 +409,7 @@ pub(super) fn build_unguarded(
         }
         Request::SetNcAsm(setting) => {
             let asm = context.asm_type.ok_or(NO_NC)?;
-            set_nc_asm(asm, *setting)
+            set_nc_asm(asm, *setting, caps, context.adaptive)
         }
         Request::SpeakToChat => Ok(vec![OP_GET_SYSTEM_PARAM, SUB_SPEAK_TO_CHAT]),
         // `setSpeakToChatEnabled` :475: the second byte is the inverted "disable" flag.
@@ -456,10 +540,16 @@ pub fn as_sent(setting: NcAsmSetting) -> NcAsmSetting {
 }
 
 // `setAmbientSoundControl` :413-450: `[68, type, 01, on, amb?, sub?, voice, max(1, level)]`.
-// `amb` is left out on the no-NC types (:436), `sub` is only on the wind type (:439-440).
-fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
-    if asm == ASM_NA {
-        return not_ported("noise control on models with adaptive ambient sound is not ported yet");
+// `amb` is left out on the no-NC types (:436), `sub` is only on the wind type (:439-440), and the
+// NA type ends with the auto and sensitivity bytes (:445-448), sent back as the device reported them.
+fn set_nc_asm(
+    asm: u8,
+    setting: NcAsmSetting,
+    caps: &SonyCaps,
+    adaptive: Option<AdaptiveAmbient>,
+) -> Result<Vec<u8>, MessageError> {
+    if asm == ASM_NA && !caps.adaptive_ambient_writes {
+        return not_ported(ADAPTIVE_READ_ONLY);
     }
     let no_nc = matches!(asm, ASM_ON_OFF | ASM_SEAMLESS);
     let mode = setting.mode;
@@ -491,6 +581,13 @@ fn set_nc_asm(asm: u8, setting: NcAsmSetting) -> Result<Vec<u8>, MessageError> {
     }
     out.push(u8::from(setting.focus_on_voice));
     out.push(as_sent(setting).ambient_level);
+    if asm == ASM_NA {
+        let adaptive = adaptive.ok_or(MessageError::NotListed {
+            what: "the device has not reported its adaptive ambient setting on this link yet",
+        })?;
+        out.push(adaptive.auto);
+        out.push(adaptive.sensitivity);
+    }
     Ok(out)
 }
 
@@ -565,6 +662,7 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::SetNcAsm(_)
         | Request::SetEqPreset(_)
         | Request::SetEqBands { .. }
+        | Request::SetTenBands(_)
         | Request::SpeakToChat
         | Request::SetSpeakToChat(_)
         | Request::SpeakToChatConfig
@@ -606,6 +704,8 @@ pub fn decode(
             OP_NTFY_BATTERY => decode_battery(payload, true),
             OP_RET_NC_ASM => decode_nc_asm(payload, context, false),
             OP_NTFY_NC_ASM => decode_nc_asm(payload, context, true),
+            OP_RET_EQ if context.ten_bands => ten_band::decode(payload, false),
+            OP_NTFY_EQ if context.ten_bands => ten_band::decode(payload, true),
             OP_RET_EQ => decode_eq(payload, false),
             OP_NTFY_EQ => decode_eq(payload, true),
             OP_RET_SYSTEM_PARAM => decode_system_param(payload, false),
@@ -954,6 +1054,9 @@ fn decode_nc_asm(payload: &[u8], context: &Context, pushed: bool) -> Result<Mess
 
 #[cfg(test)]
 mod touch_tests;
+
+#[cfg(test)]
+mod ten_band_tests;
 
 #[cfg(test)]
 mod tests {
