@@ -50,6 +50,10 @@ const HOLD_SUB: &str = "One setting for both earbuds";
 /// A press the device reports and dc-api offers no action for.
 const PRESS_ONLY_SHOWN: &str = "Device Center only shows this one.";
 
+/// The footnote of a model whose settings are all only shown.
+const ONLY_SHOWN: &str =
+    "Device Center only shows the settings of this model. Change them in the Nothing X app.";
+
 /// The settings of `s`, or `None` for a device this module does not draw: another brand's, or one
 /// whose model is not known yet. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
