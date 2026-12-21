@@ -566,7 +566,7 @@ fn no_reply<T>(reading: &mut Reading<T>) {
 }
 
 /// A value the earbuds reported while no write waits for it.
-fn observed<T>(
+fn observed<T: PartialEq>(
     reading: &mut Reading<WriteState<T>>,
     value: Raw<T>,
     what: &'static str,

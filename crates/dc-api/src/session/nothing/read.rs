@@ -278,7 +278,7 @@ pub(super) fn settle(s: &mut DeviceSnapshot) {
 }
 
 /// Sets a readable value, unless the model lacks the feature (the reading stays `Unsupported`).
-fn put<T>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
+fn put<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness: Freshness) {
     if !matches!(reading, Reading::Unsupported { .. }) {
         observe(reading, value, freshness);
     }
