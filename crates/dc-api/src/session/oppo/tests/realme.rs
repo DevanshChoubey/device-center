@@ -11,10 +11,16 @@
 //! switch read and write). The replies are laid out by hand from those; no byte was copied from our
 //! encoder.
 
-use dc_protocol::oppo::models::{Feature, NoiseMode, OppoEqPreset};
+use dc_core::DeviceClass;
+use dc_protocol::oppo::guard::{
+    CAPS_DISPUTED, CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND, NO_SWITCH_SET,
+};
+use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
 
+use super::nord3::{AIR7_PRO_BITMAP, BUDS4_BITMAP};
 use super::*;
-use crate::oppo::OppoSetting;
+use crate::SettingsSupport;
+use crate::oppo::{FindAction, OppoSetting, SPEAKER_NOT_SUPPORTED};
 
 fn oppo(s: &DeviceSnapshot) -> &crate::oppo::OppoReadings {
     s.oppo.as_ref().unwrap()
@@ -351,4 +357,396 @@ async fn a_product_id_of_a_model_that_echoes_is_not_taken_with_another_number() 
     assert_eq!(s.model, Some(dc_protocol::oppo::models::FAMILY_LABEL));
     h.at(20_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The rest of what the OnePlus and OPPO rows' sessions are checked for, on confirmed realme rows. The
+// bitmaps are captures of other models, used for the bits they carry (see `nord3`); every reply is
+// synthetic, laid out by hand from the notes each test names.
+
+/// `script` with `bitmap` as the handshake answer.
+fn with_bitmap(mut script: Script, bitmap: &[u8]) -> Script {
+    script.reply(0x0100, bitmap);
+    script
+}
+
+/// The write is refused for `why` and nothing goes out for it.
+async fn refused(script: &Script, setting: OppoSetting, why: &str) {
+    let (h, outcome, _) = write(script, setting).await;
+    assert!(
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
+        "{setting:?}: {outcome:?}"
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-private: PN-OPPO-138 (the T300's owner line names low latency), PN-OPPO-18, PN-OPPO-245:
+// game mode `06` is written where the link's bitmap has bit 7 and neither bit 41 nor 49 (the Air7
+// Pro's capture): `0403 [06 01]`, then the switch read gives the new value.
+#[tokio::test(start_paused = true)]
+async fn t300_game_mode_is_written_where_the_bitmap_settles_it() {
+    let script = with_bitmap(Script::t300(), &AIR7_PRO_BITMAP)
+        .push_step(set_at(0x0403, &[0x06, 1], &[0], 1000))
+        .push_step(step(
+            0x010D,
+            &feature_request(&T300_IDS),
+            &feature_reply(&[(0x06, 1), (0x1B, 1)]),
+        ));
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::GameMode, true)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).game_mode, confirmed(true, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The Buds 4's capture has bit 41 set, so the switch is disputed; a bitmap with bit 7 clear lists no
+// switch changes; a handshake refused with a status gives no bitmap. Nothing goes out in any case.
+#[tokio::test(start_paused = true)]
+async fn t300_game_mode_is_refused_where_the_bitmap_does_not_settle_it() {
+    let mut no_bit7 = AIR7_PRO_BITMAP;
+    no_bit7[1] &= !0x80;
+    let cases: [(&[u8], &str); 3] = [
+        (&BUDS4_BITMAP, CAPS_DISPUTED),
+        (&no_bit7, NO_SWITCH_SET),
+        (&[0x01], CAPS_NOT_READ),
+    ];
+    for (bitmap, why) in cases {
+        refused(
+            &with_bitmap(Script::t300(), bitmap),
+            OppoSetting::Switch(Feature::GameMode, true),
+            why,
+        )
+        .await;
+    }
+}
+
+// derived-private: PN-OPPO-103, PN-OPPO-105: on a realme model with `spatialToggle` 3D audio is switch
+// `1B` whatever the bitmap says. The Air7 Pro's capture has bit 47 set, which refuses it on the Nord
+// Buds 3 (`nord3_spatial_audio_follows_the_bitmap`) and must not here.
+#[tokio::test(start_paused = true)]
+async fn t300_spatial_audio_is_written_whatever_the_bitmap_says() {
+    let script = with_bitmap(Script::t300(), &AIR7_PRO_BITMAP)
+        .push_step(set_at(0x0403, &[0x1B, 0], &[0], 1000))
+        .push_step(t300_switches(0));
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::SpatialAudio, false)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).spatial_audio, confirmed(false, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-private: PN-OPPO-138 (the T300's line names find my earbuds), PN-OPPO-420 (`0400 <01|00>`,
+// acknowledged with `00`), PN-OPPO-421 (bit 5). The T200 Lite's line leaves find out (PN-OPPO-137).
+#[tokio::test(start_paused = true)]
+async fn find_is_sent_to_a_named_realme_row_and_to_no_other() {
+    for (action, byte) in [(FindAction::Start, 1), (FindAction::Stop, 0)] {
+        let script = with_bitmap(Script::t300(), &AIR7_PRO_BITMAP).push_step(set_at(
+            0x0400,
+            &[byte],
+            &[0],
+            1000,
+        ));
+        let (h, outcome, _) = write(&script, OppoSetting::Find(action)).await;
+        assert_eq!(outcome, Ok(WriteOutcome::Confirmed), "{action:?}");
+        h.at(9000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+    let mut no_bit5 = AIR7_PRO_BITMAP;
+    no_bit5[1] &= !0x20;
+    let start = OppoSetting::Find(FindAction::Start);
+    refused(&with_bitmap(Script::t300(), &no_bit5), start, NO_FIND).await;
+    refused(&Script::t300(), start, CAPS_NOT_READ).await;
+    refused(
+        &with_bitmap(Script::t200_lite(), &AIR7_PRO_BITMAP),
+        start,
+        FIND_NOT_NAMED,
+    )
+    .await;
+}
+
+/// The T310's switch ids: `statusQuery` "05 06 09 11 1B 1D", then `1A` for `windMode`
+/// (derived-private: PN-OPPO-121, PN-OPPO-143).
+const T310_IDS: [u8; 6] = [0x06, 0x09, 0x11, 0x1B, 0x1D, 0x1A];
+
+/// The T310's switch read: all on but game mode, wind noise reduction at `wind`, dual connection at
+/// `dual`.
+fn t310_switches(wind: u8, dual: u8) -> Step {
+    let pairs = T310_IDS.map(|id| match id {
+        0x06 => (id, 0),
+        0x11 => (id, dual),
+        0x1A => (id, wind),
+        _ => (id, 1),
+    });
+    step(0x010D, &feature_request(&T310_IDS), &feature_reply(&pairs))
+}
+
+impl Script {
+    /// A Buds T310 (`063C12`, reply `00 12 3C 06`; derived-private: PN-OPPO-121): the level tree
+    /// without Smart, noise cancelling Medium (slot 4, `10`), preset id 1 (Deep Bass).
+    fn t310() -> Self {
+        Self::head("Realme Buds T310", [0x12, 0x3C, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x10]))
+            .push_step(t310_switches(1, 1))
+            .push_step(step(0x010F, &[], &[0x00, 0x01]))
+            .with_gestures()
+    }
+
+    /// A Buds T200 Lite (`065052`, reply `00 52 50 06`; derived-private: PN-OPPO-119): no noise
+    /// control, switches `06 11`, preset id 0 (Balanced).
+    fn t200_lite() -> Self {
+        Self::head("Realme Buds T200 Lite", [0x52, 0x50, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .push_step(step(
+                0x010D,
+                &feature_request(&[0x06, 0x11]),
+                &feature_reply(&[(0x06, 0), (0x11, 1)]),
+            ))
+            .push_step(step(0x010F, &[], &[0x00, 0x00]))
+            .with_gestures()
+    }
+
+    /// A Buds Air 3 Neo (`061812`, reply `00 12 18 06`; derived-private: PN-OPPO-106): no noise
+    /// control, preset or switch data, so the session asks for the battery only.
+    fn air3_neo() -> Self {
+        Self::head("Realme Buds Air 3 Neo", [0x12, 0x18, 0x06])
+            .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+            .with_gestures()
+    }
+}
+
+const fn level(level: AncLevel) -> NoiseMode {
+    NoiseMode::NoiseCancelling { level: Some(level) }
+}
+
+// derived-private: PN-OPPO-121, PN-OPPO-13: a report is the level's own bit; slot 4 is Medium.
+#[tokio::test(start_paused = true)]
+async fn t310_reads_its_level_and_every_switch() {
+    let mut h = start(&Script::t310().text(), None).await;
+    let s = h.init_done().await;
+    assert_eq!(s.model, Some("Buds T310"));
+    assert_eq!(s.settings, SettingsSupport::CliOnly);
+    let o = oppo(&s);
+    assert_eq!(
+        o.noise_control,
+        confirmed(level(AncLevel::Mid), snapshot_at(110))
+    );
+    assert_eq!(
+        o.eq_preset,
+        confirmed(OppoEqPreset::DeepBass, snapshot_at(150))
+    );
+    for (feature, on) in [
+        (Feature::GameMode, false),
+        (Feature::VocalEnhancement, true),
+        (Feature::DualConnection, true),
+        (Feature::SpatialAudio, true),
+        (Feature::DynamicBass, true),
+        (Feature::WindNoise, true),
+    ] {
+        assert_eq!(
+            o.switch(feature),
+            &confirmed(on, snapshot_at(130)),
+            "{feature:?}"
+        );
+    }
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-private: PN-OPPO-121 (Deep is slot 3, Light slot 2), PN-OPPO-12, PN-OPPO-13: `0404 [01 01
+// 08]` and `[01 01 04]`, each confirmed by its own bit. The T310 has no Smart: it is refused.
+#[tokio::test(start_paused = true)]
+async fn t310_levels_send_their_bit_and_smart_is_refused() {
+    for (want, bit) in [(AncLevel::High, 0x08), (AncLevel::Low, 0x04)] {
+        let script = Script::t310()
+            .push_step(set_at(0x0404, &[1, 1, bit], &[0], 1000))
+            .push_step(step(0x010C, &[1, 1], &[0, 1, 1, bit]));
+        let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(level(want))).await;
+        assert_eq!(outcome, Ok(WriteOutcome::Confirmed), "{want:?}");
+        assert_eq!(
+            oppo(&s).noise_control,
+            confirmed(level(want), snapshot_at(1030))
+        );
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+    let smart = OppoSetting::NoiseControl(level(AncLevel::Auto));
+    let (h, outcome, _) = write(&Script::t310(), smart).await;
+    assert!(outcome.is_err(), "{outcome:?}");
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-private: PN-OPPO-139 (the T310's line names wind noise reduction), PN-OPPO-143 (`1A`).
+#[tokio::test(start_paused = true)]
+async fn t310_wind_noise_off_is_confirmed_by_the_read_back() {
+    let script = Script::t310()
+        .push_step(set_at(0x0403, &[0x1A, 0], &[0], 1000))
+        .push_step(t310_switches(0, 1));
+    let (h, outcome, s) = write(&script, OppoSetting::Switch(Feature::WindNoise, false)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).wind_noise, confirmed(false, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-private: PN-OPPO-139 (the T310's line names dual connection): `0403 [11 00]` on a link whose
+// bitmap lists switch changes, then the device list again; refused with no bitmap.
+#[tokio::test(start_paused = true)]
+async fn t310_dual_connection_is_switched_where_the_bitmap_lists_switch_changes() {
+    let off = OppoSetting::Switch(Feature::DualConnection, false);
+    let script = with_bitmap(Script::t310(), &AIR7_PRO_BITMAP)
+        .push_step(set_at(0x0403, &[0x11, 0], &[0], 1000))
+        .push_step(t310_switches(1, 0))
+        .push_step(step(0x0112, &[], &HOSTS_LIST));
+    let (h, outcome, s) = write(&script, off).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(
+        oppo(&s).dual_connection,
+        confirmed(false, snapshot_at(1030))
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    refused(&Script::t310(), off, CAPS_NOT_READ).await;
+}
+
+// The `OFF` rows a T310 owner's line leaves out (derived-private: PN-OPPO-139, PN-OPPO-143): voice
+// boost and dynamic sound are read, and a change is refused before any byte.
+#[tokio::test(start_paused = true)]
+async fn t310_voice_boost_and_dynamic_sound_are_not_written() {
+    for feature in [Feature::VocalEnhancement, Feature::DynamicBass] {
+        let (h, outcome, _) = write(&Script::t310(), OppoSetting::Switch(feature, false)).await;
+        assert!(
+            matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+            "{feature:?}: {outcome:?}"
+        );
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// derived-private: PN-OPPO-137 (its line names no feature): the T200 Lite's preset is read and never
+// changed.
+#[tokio::test(start_paused = true)]
+async fn t200_lite_equalizer_is_read_and_not_written() {
+    let preset = OppoSetting::EqPreset(OppoEqPreset::Vocal);
+    let (h, outcome, s) = write(&Script::t200_lite(), preset).await;
+    assert!(
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        oppo(&s).eq_preset.value().map(|v| *v.shown()),
+        Some(OppoEqPreset::Balanced)
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-private: PN-OPPO-106: a confirmed row with nothing to set reads its battery alone, and a
+// change is refused before any byte (the Enco Buds test, on a realme row).
+#[tokio::test(start_paused = true)]
+async fn air3_neo_reads_the_battery_and_writes_nothing() {
+    let transparency = OppoSetting::NoiseControl(NoiseMode::Transparency);
+    let (h, outcome, s) = write(&Script::air3_neo(), transparency).await;
+    assert!(
+        matches!(
+            &outcome,
+            Err(ApiError::NotSupported { .. } | ApiError::FeatureNotOnModel { .. })
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(s.model, Some("Buds Air 3 Neo"));
+    assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
+    assert!(matches!(
+        &oppo(&s).noise_control,
+        Reading::Unsupported { reason } if reason == "not on Buds Air 3 Neo"
+    ));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// The realme speakers: product id reply bytes and name (derived-private: PN-OPPO-153; the id is
+/// little-endian, PN-OPPO-11).
+const SPEAKERS: [([u8; 3], &str); 3] = [
+    ([0x4B, 0x07, 0x49], "Cobble Speaker"),
+    ([0x66, 0xFD, 0xA5], "Brick Speaker"),
+    ([0x75, 0x0A, 0xC7], "Pocket Speaker"),
+];
+
+async fn speaker(pid: [u8; 3]) -> (Harness, DeviceSnapshot) {
+    let mut h = start(&Script::head("Realme speaker", pid).text(), None).await;
+    let s = h
+        .until("the firmware", |s| s.firmware.value().is_some())
+        .await;
+    (h, s)
+}
+
+fn assert_speaker(s: &DeviceSnapshot, name: &str) {
+    assert_eq!((s.model, s.brand), (Some(name), Some(Brand::Realme)));
+    // Never drawn or named as earbuds, and no battery part is promised.
+    assert_eq!(s.class, Some(DeviceClass::Other));
+    assert_eq!(s.settings, SettingsSupport::NotSupported);
+    assert!(s.parts.is_empty() && s.battery.is_empty());
+    assert_eq!(crate::oppo::model(s), None);
+    let why = |r: &Reading<WriteState<bool>>| matches!(r, Reading::Unsupported { reason } if reason == SPEAKER_NOT_SUPPORTED);
+    assert!(Feature::ALL.iter().all(|f| why(oppo(s).switch(*f))));
+}
+
+// A speaker is named by the product id it reports. The script has the head every device of this
+// family gets before its id is known (handshake, subscription, product id, version) and no more, so a
+// battery or settings request would be a mismatch; a battery push is not applied, and a change is
+// refused with why.
+#[tokio::test(start_paused = true)]
+async fn a_speaker_is_named_and_asked_for_nothing_more() {
+    for (pid, name) in SPEAKERS {
+        let mut script = Script::head("Realme speaker", pid);
+        script.pushes.push((900, raw(0x0204, 0, &[1, 1, 1, 0x47])));
+        let mut h = start(&script.text(), None).await;
+        let s = h
+            .until("the firmware", |s| s.firmware.value().is_some())
+            .await;
+        assert_speaker(&s, name);
+        h.at(1000).await;
+        assert_speaker(&h.state.borrow().clone(), name);
+        for setting in [
+            OppoSetting::EqPreset(OppoEqPreset::Balanced),
+            OppoSetting::Switch(Feature::GameMode, true),
+            OppoSetting::Find(FindAction::Start),
+        ] {
+            let outcome = h.set(Setting::Oppo(setting)).await.await.unwrap();
+            assert_eq!(
+                outcome,
+                Err(ApiError::NotSupported {
+                    reason: SPEAKER_NOT_SUPPORTED
+                })
+            );
+        }
+        h.at(120_000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// With no link it is still that speaker, and still not supported rather than "not connected".
+#[tokio::test(start_paused = true)]
+async fn a_speaker_stays_named_when_it_is_not_connected() {
+    let (_h, mut s) = speaker(SPEAKERS[0].0).await;
+    oppo_unreadable(&mut s, &ReadError::NotConnected);
+    assert_speaker(&s, "Cobble Speaker");
+    assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
+}
+
+// What a speaker's snapshot says is not left on a later link that names earbuds, or no model.
+#[tokio::test(start_paused = true)]
+async fn earbuds_named_on_a_later_link_are_earbuds_again() {
+    let (_h, s) = speaker(SPEAKERS[0].0).await;
+    let mut h = start_after(s.clone(), &Script::t300().text(), None).await;
+    let t300 = h.until("the T300", |s| s.model == Some("Buds T300")).await;
+    assert_eq!(t300.class, Some(DeviceClass::Earbuds));
+    assert_eq!(t300.settings, SettingsSupport::CliOnly);
+
+    let mut h = start_after(s, &Script::unlisted().text(), None).await;
+    let unlisted = h.until("no model", |s| s.model == Some(FAMILY_LABEL)).await;
+    assert_eq!(unlisted.class, Some(DeviceClass::Earbuds));
+    assert_eq!(unlisted.settings, SettingsSupport::CliOnly);
 }

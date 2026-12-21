@@ -11,7 +11,8 @@ use dc_protocol::oppo::gestures::{
 };
 use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
 use dc_protocol::oppo::models::{
-    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoEqPreset, OppoModel,
+    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoEqPreset, OppoModel, SPEAKER_NOT_SUPPORTED,
+    Speaker,
 };
 
 use crate::DeviceSnapshot;
@@ -20,6 +21,7 @@ use crate::oppo::{
     HOSTS_NOT_LISTED, OppoReadings, fill_sony_fields, oppo_unreadable, parts, parts_carried,
 };
 use crate::session::reading::{observe, time_out, update};
+use crate::snapshot::SettingsSupport;
 
 /// The readings a request, or a push, is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,6 +192,7 @@ pub(super) fn identify(s: &mut DeviceSnapshot, model: &'static OppoModel) {
     s.model = Some(model.name);
     s.brand = Some(model.brand);
     s.class = Some(DeviceClass::Earbuds);
+    s.settings = SettingsSupport::CliOnly;
     fill_sony_fields(s, Some(model));
     s.parts = parts(Some(model));
     s.battery = s
@@ -210,10 +213,25 @@ pub(super) fn unrecognised(s: &mut DeviceSnapshot, id: u32) {
     // a first link to an unlisted model shows, so no battery or name stays stale.
     s.model = Some(FAMILY_LABEL);
     s.brand = None;
+    s.class = Some(DeviceClass::Earbuds);
+    s.settings = SettingsSupport::CliOnly;
     s.parts = parts(None);
     s.battery = Vec::new();
     fill_sony_fields(s, None);
     s.oppo = Some(OppoReadings::unrecognised(&reason));
+}
+
+/// The product id is a speaker's: it is named, never as earbuds, and has no battery part and no
+/// setting (`docs/oppo-id-audit.md`, "The realme speakers").
+pub(super) fn recognised_speaker(s: &mut DeviceSnapshot, speaker: &'static Speaker) {
+    s.model = Some(speaker.name);
+    s.brand = Some(speaker.brand);
+    s.class = Some(DeviceClass::Other);
+    s.settings = SettingsSupport::NotSupported;
+    s.parts = parts(None);
+    s.battery = Vec::new();
+    s.oppo = Some(OppoReadings::unrecognised(SPEAKER_NOT_SUPPORTED));
+    fill_sony_fields(s, None);
 }
 
 fn put<T>(reading: &mut Reading<T>, error: &ReadError) {

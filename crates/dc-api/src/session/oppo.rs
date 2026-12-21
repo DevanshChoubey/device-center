@@ -57,7 +57,9 @@ use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, decode};
-use dc_protocol::oppo::models::{OppoModel, SessionRules, model_by_product_id};
+use dc_protocol::oppo::models::{
+    OppoModel, SessionRules, model_by_product_id, speaker_by_product_id,
+};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -71,8 +73,8 @@ mod write;
 
 use self::paced::{Outstanding, paced_by_name};
 use self::values::{
-    Target, apply, apply_one_switch, fail, identify, no_reply, read_error, restart, stale,
-    target_of_push, target_of_request, unrecognised,
+    Target, apply, apply_one_switch, fail, identify, no_reply, read_error, recognised_speaker,
+    restart, stale, target_of_push, target_of_request, unrecognised,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -655,7 +657,8 @@ impl Session {
         }
     }
 
-    /// The product id reply: the model, or an id outside the table.
+    /// The product id reply: the model, or an id outside the table (a speaker's is named, and like
+    /// every id outside the table nothing more is asked of it).
     fn product_id(&mut self, id: u32) {
         self.initialised = true;
         if let Some(model) = model_by_product_id(id) {
@@ -665,7 +668,10 @@ impl Session {
         } else {
             self.identity = Identity::NotInTable;
             self.model = None;
-            self.state.send_modify(|s| unrecognised(s, id));
+            self.state.send_modify(|s| match speaker_by_product_id(id) {
+                Some(speaker) => recognised_speaker(s, speaker),
+                None => unrecognised(s, id),
+            });
         }
     }
 

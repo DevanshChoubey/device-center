@@ -2,8 +2,8 @@
 // `derived-private: PN-OPPO-<n>`; no code copied.
 
 //! The unconfirmed realme models (PN-OPPO-151): rows as data (rule A10), read only. The three
-//! realme speakers have no row: no source gives a speaker's battery shape (PN-OPPO-153), and this
-//! family's session names every model earbuds. The neckbands without `oneButton` (Buds Wireless 2S,
+//! realme speakers have no row: no source gives a speaker's battery shape (PN-OPPO-153), and every row
+//! is read as earbuds; they are recognised by name only (`super::super::speakers`). The neckbands without `oneButton` (Buds Wireless 2S,
 //! 2, 2 Neo, Pro; PN-OPPO-217, PN-OPPO-234 to PN-OPPO-236) take their battery parts from their
 //! battery reply (`OppoModel::parts_from_reply`).
 

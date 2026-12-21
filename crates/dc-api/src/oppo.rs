@@ -21,8 +21,8 @@ pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
 pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
 pub use dc_protocol::oppo::hosts::{Host, HostState};
 pub use dc_protocol::oppo::models::{
-    AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, model_by_label,
-    model_by_product_id, unconfirmed_models,
+    AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, SPEAKER_NOT_SUPPORTED,
+    Speaker, model_by_label, model_by_product_id, speaker_by_label, unconfirmed_models,
 };
 
 use crate::DeviceSnapshot;
@@ -415,6 +415,14 @@ pub fn model(s: &DeviceSnapshot) -> Option<&'static OppoModel> {
     model_of(s)
 }
 
+/// The speaker a snapshot names, set once the product id has been read: recognised, and nothing of it
+/// is read or changed ([`SPEAKER_NOT_SUPPORTED`]). `None` for every model of the table.
+#[must_use]
+pub fn speaker_of(s: &DeviceSnapshot) -> Option<&'static Speaker> {
+    s.oppo.as_ref()?;
+    speaker_by_label(s.brand?, s.model?)
+}
+
 /// Whether this app sends `setting` to `model`: the model has it, and it is not on the protocol's
 /// list of changes not made (`docs/oppo-id-audit.md`), whose reason `dcx` shows and a write is
 /// refused with. A front end asks this rather than reading the reason. The value itself is not
@@ -619,8 +627,8 @@ impl OppoReadings {
         }
     }
 
-    /// Every reading `Unsupported` for `reason`: the earbuds named a model that is not in the
-    /// table, so nothing here can be read or written.
+    /// Every reading `Unsupported` for `reason`: the device named a model that is not in the
+    /// table (or a speaker, which has a name and no row), so nothing here can be read or written.
     pub(crate) fn unrecognised(reason: &str) -> Self {
         let no = || reason.to_owned();
         Self {
@@ -701,6 +709,7 @@ impl OppoReadings {
 /// reading carries `why`.
 fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
     let model = model_of(s);
+    let speaker = speaker_of(s).is_some();
     fill_sony_fields(s, model);
     s.parts = parts(model);
     s.battery = s
@@ -712,13 +721,21 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
         })
         .collect();
     s.firmware = error(why);
-    s.oppo = Some(OppoReadings::for_model(model, why));
+    s.oppo = Some(if speaker {
+        // Still true with no link: these are not failed reads.
+        OppoReadings::unrecognised(SPEAKER_NOT_SUPPORTED)
+    } else {
+        OppoReadings::for_model(model, why)
+    });
 }
 
 /// The Sony-only fields of an OPPO-family device: `Unsupported`, naming the model (or the family
 /// while the model is not known).
 pub(crate) fn fill_sony_fields(s: &mut DeviceSnapshot, model: Option<&OppoModel>) {
-    let name = model.map_or_else(|| FAMILY_LABEL.to_owned(), OppoModel::label);
+    let name = model
+        .map(OppoModel::label)
+        .or_else(|| speaker_of(s).map(|speaker| speaker.label.to_owned()))
+        .unwrap_or_else(|| FAMILY_LABEL.to_owned());
     let not_available = || format!("not available on {name}");
     s.listening = Reading::Unsupported {
         reason: not_available(),

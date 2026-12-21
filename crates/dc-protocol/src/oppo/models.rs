@@ -21,6 +21,7 @@ mod not_ported;
 mod oneplus;
 mod realme;
 mod sound;
+mod speakers;
 mod unconfirmed;
 
 pub use added::ADDED_MODELS;
@@ -28,6 +29,9 @@ pub use enco::ENCO_MODELS;
 pub use oneplus::ONEPLUS_MODELS;
 pub use realme::REALME_MODELS;
 pub use sound::{CUSTOM_EQ_MODELS, HEARING_PROFILE_MODELS, HEARING_PROFILE_QUERY};
+pub use speakers::{
+    SPEAKER_NOT_SUPPORTED, SPEAKERS, Speaker, speaker_by_label, speaker_by_product_id,
+};
 pub use unconfirmed::{
     DIZO_UNCONFIRMED, ONEPLUS_UNCONFIRMED, OPPO_UNCONFIRMED, REALME_UNCONFIRMED, unconfirmed_models,
 };
