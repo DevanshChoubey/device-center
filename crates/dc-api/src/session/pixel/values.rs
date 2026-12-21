@@ -104,6 +104,7 @@ pub(super) fn refused(id: SettingId) -> Gap {
         SettingId::VolumeEqEnable => "volume EQ",
         SettingId::CurrentUserEq => "the equalizer",
         SettingId::LastSavedUserEq => "the last saved equalizer",
+        SettingId::HoldActions | SettingId::Balance | SettingId::Switch(_) => setting_name(id),
     };
     Gap::Unsupported(format!("these earbuds do not report {setting}"))
 }
