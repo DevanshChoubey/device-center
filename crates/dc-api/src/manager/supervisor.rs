@@ -677,6 +677,7 @@ impl Supervisor {
             }
             TransportError::Timeout => {
                 debug!("open timed out; retrying on the backoff");
+                self.keep_trying().await?;
                 self.no_answer();
                 Ok(())
             }

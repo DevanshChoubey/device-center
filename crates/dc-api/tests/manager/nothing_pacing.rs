@@ -61,7 +61,11 @@ async fn rig(extra: &[String]) -> Rig {
         connected: true,
         identity_known: true,
     };
-    let text = format!("{INIT}{}\n", extra.join("\n"));
+    let mut text = INIT.to_owned();
+    for line in extra {
+        text.push_str(line);
+        text.push('\n');
+    }
     let transport = RecordedTransport::new(device, parse(&text).unwrap());
     let h = start(Arc::new(transport.clone()));
     h.at(1_000).await;
