@@ -9,10 +9,15 @@ Nothing in this section was checked on a real device.
 
 ### Added
 
-- Galaxy Buds, in `dcx` only (the app has no page for these yet):
-  - Adaptive noise control on the Buds4 and Buds4 Pro (`dcx set <device> noise-control adaptive`), and
-    adaptive among the modes touch and hold goes through (`noise-cycle`) on the same two. The Buds3 Pro
-    now shows its modes and takes no change.
+- Settings pages in the app, for settings that only `dcx` changed before: Sony protocol v2 models (such as the
+  WH-1000XM5), Nothing and CMF, Edifier, the Melomania A100, and Fast Pair devices. The tray and the
+  shortcut that steps through the listening modes work on the Sony v2 models too.
+- OnePlus, OPPO and realme, on the models with a settings page: the hearing profile, the gestures (a Touch
+  Controls page), find my earbuds (it asks first), and the custom presets and connected devices to look at.
+- Galaxy Buds, in `dcx` only (the app has no control for these yet):
+  - Adaptive noise control on the Buds3 Pro, Buds4 and Buds4 Pro (`dcx set <device> noise-control adaptive`),
+    and adaptive among the modes touch and hold goes through (`noise-cycle`) on the Buds4 and Buds4 Pro.
+    The Buds3 Pro shows those modes and takes no change of them.
   - The equalizer preset on the Buds2, Buds2 Pro, Buds3 Pro, Buds4 and Buds4 Pro (`eq-preset`). It stays
     turned off on the other eight models, the Buds Pro among them. The app's Sound page still only
     shows the preset, and now says that `dcx` changes it on these five.
@@ -22,6 +27,16 @@ Nothing in this section was checked on a real device.
   - Find my earbuds on the Buds, Buds Live, Buds Pro, Buds2 and Buds2 Pro (`find start`). `dcx` asks
     first, refuses while an earbud is in an ear or when that is not known, stays open, and stops the
     beeping on Enter or Ctrl-C. The other eight models refuse the start and say why.
+- Galaxy Buds4 Pro: the noise cancelling level can be changed, in the app and `dcx`.
+- Nothing and CMF: gestures on the Headphone (1) and CMF Buds Pro 2, the custom equalizer curve on the Ear (2)
+  and CMF Buds Pro 2, and the names of the paired devices on the Headphone (1) and CMF Buds Pro 2. The
+  equalizer preset of the Headphone (1) and CMF Headphone Pro and the low latency of both can be
+  changed. The CMF Clip Pro and Headphone (1) Pro are recognised, with battery and firmware.
+- Sennheiser, in `dcx` only: many more settings on the Momentum 4, and settings on the Momentum 5, HDB 630,
+  Accentum, Accentum Plus and Momentum True Wireless 4 (`docs/devices.md` says which). The Momentum 5, HDB
+  630 and Momentum Sport are new; the last shows its batteries.
+- AirPods and Beats, in `dcx` only: where the two earbuds are (in the ear, out, in the case), without saying
+  which is which. Beats 360 are recognised, and the Powerbeats Pro 2 have noise control.
 - Soundcore, in `dcx` only:
   - Space A40: the equalizer (every preset but Rock, and custom bands). It is refused on earbuds with a
     HearID hearing test, and with one earbud alone.
@@ -52,6 +67,15 @@ Nothing in this section was checked on a real device.
 
 ### Fixed
 
+- AirPods and Beats: the link could fail, and take the next one down, when it was used before it was up. Models
+  that never answer the first message are now asked for their reports anyway.
+- OnePlus and OPPO: the firmware read "1"; it now shows the versions the earbuds report. The Nord Buds 3 Pro and
+  Buds Pro reported Off and Transparency in a form that was not read, and the capabilities of the Buds Pro
+  were dropped. The realme Buds T01 no longer name a preset the sources disagree on.
+- Nothing ear (1): every reply was dropped, so nothing could be read. On the Headphone (a), a noise mode changed on
+  the headset was not noticed.
+- Galaxy Buds4 Pro: the case level no longer disappears seconds after it was read, and charging is read.
+- Bose: `dcx` said "mode 255" when no saved mode is active, and now says that.
 - Xiaomi and Redmi: real earbuds often leave the first question for their model unanswered, so the model,
   firmware and settings said "no reply" until a refresh. The question is now repeated, up to five
   times within 5 s.
