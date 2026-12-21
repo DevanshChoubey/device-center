@@ -125,13 +125,20 @@ async fn free2_in_ear_detection_off_is_confirmed_by_the_read_back() {
 
 #[tokio::test(start_paused = true)]
 async fn free2_equalizer_and_game_mode_are_not_written() {
-    for setting in [
-        OppoSetting::EqPreset(OppoEqPreset::Vocal),
-        OppoSetting::Switch(Feature::GameMode, false),
+    // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved texts).
+    for (setting, why) in [
+        (
+            OppoSetting::EqPreset(OppoEqPreset::Vocal),
+            "Device Center knows only one of these earbuds' presets, so it only shows the preset",
+        ),
+        (
+            OppoSetting::Switch(Feature::GameMode, false),
+            "the earbuds have not said yet how they switch it, so Device Center only shows it",
+        ),
     ] {
         let (h, outcome, _) = write(&Script::free2(), setting).await;
         assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == why),
             "{outcome:?}"
         );
         h.at(3000).await;

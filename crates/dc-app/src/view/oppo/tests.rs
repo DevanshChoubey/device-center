@@ -741,6 +741,56 @@ fn a_refused_change_is_said_under_its_control() {
     assert_eq!(switch_row(g, "Spatial audio").line, WriteLine::None);
 }
 
+// The rule of `view::kit` (design/mock/NOTES.md, "A refusal is said in every state of its row"): the
+// refusal stands in place of "did not confirm" and its "Try again".
+#[test]
+fn a_refusal_is_said_in_every_state_of_its_row() {
+    let words = "The device is not connected; connect it and try again.".to_owned();
+    let refused = |o| {
+        let mut writes = Writes::new();
+        writes.refuse(trail().id, Setting::Oppo(o), ApiError::NotConnected);
+        writes
+    };
+    for make in [not_confirmed::<bool>, pending::<bool>] {
+        let mut s = trail();
+        readings(&mut s).spatial_audio = make(true, false);
+        let writes = refused(OppoSetting::Switch(Feature::SpatialAudio, true));
+        let p = page(&s, &writes, &now()).unwrap();
+        let row = switch_row(groups(&p), "Spatial audio");
+        assert_eq!(row.line, WriteLine::Refused(words.clone()));
+        assert_eq!(row.retry, None);
+        // the refusal of another row's change is not said here
+        let writes = refused(OppoSetting::Switch(Feature::InEarDetection, true));
+        let p = page(&s, &writes, &now()).unwrap();
+        let row = switch_row(groups(&p), "Spatial audio");
+        assert!(!matches!(row.line, WriteLine::Refused(_)));
+    }
+
+    let mut s = trail();
+    readings(&mut s).eq_preset = not_confirmed(OppoEqPreset::Bass, OppoEqPreset::Balanced);
+    let writes = refused(OppoSetting::EqPreset(OppoEqPreset::Bass));
+    let p = page(&s, &writes, &now()).unwrap();
+    assert_eq!(eq(groups(&p)).line, WriteLine::Refused(words.clone()));
+    assert_eq!(eq(groups(&p)).retry, None);
+
+    let mut s = trail();
+    readings(&mut s).noise_control = not_confirmed(NoiseMode::Off, AUTO);
+    let writes = refused(OppoSetting::NoiseControl(NoiseMode::Off));
+    let p = page(&s, &writes, &now()).unwrap();
+    assert_eq!(
+        strip(groups(&p)).block.status,
+        ModeStatus::Refused(words.clone())
+    );
+    assert_eq!(strip(groups(&p)).retry, None);
+
+    let mut s = of(Brand::OnePlus, "Buds 4");
+    readings(&mut s).bass_level = not_confirmed(4, 2);
+    let writes = refused(OppoSetting::BassLevel(4));
+    let p = page(&s, &writes, &now()).unwrap();
+    assert_eq!(bass(groups(&p)).line, WriteLine::Refused(words));
+    assert_eq!(bass(groups(&p)).retry, None);
+}
+
 // The Buds 4: an Adaptive segment after noise cancelling, with its own face; the bass level after
 // the EQ preset; game mode and high-res audio (read only, with why).
 #[test]

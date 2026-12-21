@@ -155,7 +155,7 @@ async fn t300_game_mode_is_not_written() {
     )
     .await;
     assert!(
-        matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "the earbuds have not said yet how they switch it, so Device Center only shows it"),
         "{outcome:?}"
     );
     h.at(3000).await;
@@ -619,7 +619,7 @@ async fn t310_voice_boost_and_dynamic_sound_are_not_written() {
     for feature in [Feature::VocalEnhancement, Feature::DynamicBass] {
         let (h, outcome, _) = write(&Script::t310(), OppoSetting::Switch(feature, false)).await;
         assert!(
-            matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+            matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
             "{feature:?}: {outcome:?}"
         );
         h.at(3000).await;
@@ -634,7 +634,7 @@ async fn t200_lite_equalizer_is_read_and_not_written() {
     let preset = OppoSetting::EqPreset(OppoEqPreset::Vocal);
     let (h, outcome, s) = write(&Script::t200_lite(), preset).await;
     assert!(
-        matches!(&outcome, Err(ApiError::NotSupported { reason }) if reason.contains("only reads")),
+        matches!(&outcome, Err(ApiError::NotSupported { reason }) if *reason == "not confirmed on this model yet, so Device Center only shows it"),
         "{outcome:?}"
     );
     assert_eq!(

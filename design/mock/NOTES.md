@@ -741,6 +741,7 @@ sent a value Device Center could not read." is for a value that came and could n
 A refusal is said in every state of its row, also over a change that was not confirmed: the newest event wins, and the next change
 that is asked for drops the refusal. On the Fast Pair page (`fastpair-refused`) the device's reason so stands in the strip's line, in
 place of "did not confirm", and no longer in a row of its own (asked by the coordinator, 2026-12-21).
+The OnePlus, OPPO and Realme page, which the kit does not draw, does the same.
 
 ## AirPods and Beats settings (G135; approved 2026-12-21 by the coordinator, under the owner's delegation)
 
