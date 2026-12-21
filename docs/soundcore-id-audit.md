@@ -212,7 +212,7 @@ touch controls and the equalizer have their own sections below. The low battery 
 - **Personal data.** Besides the serial number a state can hold a hearing test with its time, a gender and an age. Each row
   says where (`StateLayout::personal`), from OpenSCQ30's parser of the model, and `dcx record` writes blank values
   there. For the P30i / R50i NC no source says it, so a recording keeps only the bytes this app reads. The equalizer
-  write (`0x0387`) of the Liberty 4 NC carries the same test and is masked too. On the Liberty 4 NC and the Liberty 5 Pro
+  write (`0x0387`) of the Liberty 4 NC carries the same test and is masked too; the Space A40's is kept only without a test, and zeroed otherwise. On the Liberty 4 NC and the Liberty 5 Pro
   no source names byte 59, which the other rows have as the age, so it is masked in case it is
   the age (also in the committed capture), with its copy in the write (body byte 25) and the gender before that copy (24). The app still carries the byte back
   to the earbuds as they reported it.
@@ -351,9 +351,9 @@ state before it and gets the same bytes. Each write is sent once and confirmed b
 | `0x0187` | gaming mode | yes | recorded; this app does not read or change it yet, and says so | none |
 | `0x0286` | surround sound | recorded, and no byte of the state is known; this app does not read or change it yet, and says so | yes | none |
 | `0x0186` | automatic power off | not recorded | yes | none |
-| `0x0283` | equalizer | other command | yes | yes |
+| `0x0283` | equalizer | other command (`0x0387`) | yes | yes |
 | `0x1082` | low battery prompt | none | recorded, and not shown (see above) | none |
-| `0x0387` | equalizer with HearID | recorded, 92 bytes; not built yet | other command | other command |
+| `0x0387` | equalizer with HearID | yes, 92 bytes, on earbuds without HearID data only, see below | other command | other command |
 
 `0x0681` carries the whole noise control block, so the second source is needed for each field of it (`guard/lists.rs`, `MODE_FIELDS`). "Recording" means that the
 recording changes the field. A field with one source is shown, and refused before anything is sent.
@@ -374,6 +374,32 @@ recording changes the field. A field with one source is shown, and refused befor
 - **Space A40.** The recordings of `0x0187` and of five of the seven `0x0681` are of PairFree's own app, with the earbuds' states after them; the other two `0x0681`, `0x0481`
   and `0x0183` are of the vendor's app. Turning a
   touch on or off takes `0x0483`, which is in the range this app never sends, so a touch that is off stays off.
+- **Space A40 equalizer (`0x0387`, 92 bytes).** The recording has seven writes of the vendor's app 6.4.0 to firmware 06.43: six custom curves (flat, +6 dB on
+  the first band, -6 dB on the eighth) and preset 0. The other source is OpenSCQ30 (`a3936.rs:49`, `set_equalizer_and_custom_hear_id.rs:51-113`, `b9d2bab`).
+  All seven are built byte for byte from the state before them (`eq/hearing.rs`, `captures/writes.rs`). The body, and where each byte comes from:
+
+  | Bytes | What | From |
+  | :--- | :--- | :--- |
+  | 0-1 | preset, or `fe fe` | the change |
+  | 2-3 | HearID genre | state, bytes 101-102 |
+  | 4-23 | the curve, once for each earbud: eight bands, then `78 78` for a custom curve and `78 00` for a preset | the change; both sources |
+  | 24 | gender | **no state reports it**; `ff` in all seven, 0 in OpenSCQ30 |
+  | 25 | age | state, byte 54 |
+  | 26 | HearID on (OpenSCQ30: an unknown 0; PairFree from the vendor's app, `PROTOCOL.md` "The write", `0ebba78`: the switch) | state, byte 55 |
+  | 27-46, 47-50, 51, 52-71 | HearID curves, time, type, custom curves | state, bytes 56-100 |
+  | 72-91 | the curve after compression, once for each earbud, each ending in `78 00` | `apply_drc` of OpenSCQ30, in whole numbers (`eq.rs`); +6 and -6 dB are recorded |
+
+  - **Refused with any other HearID data.** The recorded earbuds have no hearing test: age `ff`, the switch, time, type and genre 0, and each curve `ff` nine times and
+    a 0. The write is built only on exactly those 49 bytes. With a hearing test the gender is not known, and the sources do not settle it: OpenSCQ30 sends 0 to
+    everyone, and PairFree (`equalizerWrite`, `A3936State.kt`, `0ebba78`) `ff` to everyone. A wrong one would change someone's hearing profile. The state of
+    firmware 05.33 (`captures/a3936_05.33.txt`) also has age `ff`, but 0 in the curves, and is refused too, as no recording has a write to such earbuds.
+    *Missing:* a recording of the vendor's app changing the equalizer of a Space A40 that holds a HearID profile, and of one with the zero curves.
+  - **Presets.** Only preset 0 is recorded on it. For the rest the sources are OpenSCQ30's table for this model (`a3936.rs:50`, `common_settings_type_2`) and the vendor's app
+    3.3.0, whose table PairFree read for this very model (`A3936CmdService`, `docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md:127-147`): 21 of 22 agree and are set. Rock is refused.
+  - **Confirmation.** By the state, as for every write. No state with a custom curve is recorded; where OpenSCQ30 reads it is where this app does. If the earbuds
+    report it otherwise the change shows as not confirmed.
+  - **One earbud alone.** Refused: the recording has both connected, and OpenSCQ30 changes nothing without both (`setting_handler.rs:168`).
+  - **Recordings by `dcx record`** keep these bytes when they say that there is no hearing test, so that the write can be replayed, and mask them otherwise.
 - **P30i noise control, byte 5.** Both recorded states have `ff` there and every recorded write has `00`, so `ff` goes back as `00`. No recording has another
   value: any other goes back as it was reported. PairFree read in the vendor's app that it is environment detection, written as 1 or 0; OpenSCQ30 calls it an
   adaptive sensitivity. It is not shown.
@@ -391,7 +417,7 @@ recording changes the field. A field with one source is shown, and refused befor
   vendor's app 3.3.0 as PairFree read it, for the table of five other models, which is the same (`docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md`): they agree on 21 of 22 curves, and those are set. Rock is
   the one they differ on, and it is refused.
 - **One earbud alone.** The write sets the action for both earbuds, so it is refused while one is used alone.
-- **The reasons.** A setting whose command has one source says so. The Space A40's equalizer has two, and this app does not build its body, so it has a reason of its own.
+- **The reasons.** A setting whose command has one source says so. The Space A40's equalizer has two, and is refused for the HearID data of the earbuds, so it has a reason of its own.
   The read only models say only that this app cannot change their settings yet: for the Liberty 4, two sources have the noise control write (OpenSCQ30, and PairFree from the
   vendor's app, `docs/soundcore/PROTOCOL_RESEARCH_2026_11_13.md`), so a missing source is not the reason for every one of them.
   "Not available on" is kept for what no source has on the model: a switch that a recording changes there is never answered so

@@ -50,6 +50,13 @@ fn sent(request: &Request) -> String {
     hex(&encode(Direction::HostToDevice, &frame).expect("encode"))
 }
 
+/// The hearing test bytes of a Space A40 without one (observed, second hand: captures/a3936_06.43.txt, from byte 32 of the state).
+fn untested() -> HearingBytes {
+    let capture = include_str!("../captures/a3936_06.43.txt");
+    let line = capture.lines().find_map(|l| l.strip_prefix("< 0101 "));
+    HearingBytes::decode(&bytes(line.unwrap())[32..]).unwrap()
+}
+
 fn button(press: Press, side: Side) -> Button {
     Button { press, side }
 }
@@ -431,10 +438,18 @@ fn no_sensitive_request_exists() {
         },
         Request::SetEqualizer(Box::new(state().equalizer.unwrap().into_block().unwrap())),
         Request::SetEqualizerDrc(EqChange::Custom([0; 8])),
+        Request::SetEqualizerWithHearing {
+            change: EqChange::Custom([0; 8]),
+            hearing: untested(),
+        },
     ];
     let p30i = SOUNDCORE_MODELS
         .iter()
         .find(|m| m.id == SoundcoreModelId::P30i)
+        .unwrap();
+    let a40 = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::SpaceA40)
         .unwrap();
     // An exhaustive match: a new variant must be added here to compile.
     for request in &every {
@@ -448,11 +463,14 @@ fn no_sensitive_request_exists() {
             | Request::SetGesture { .. }
             | Request::SetCycle { .. }
             | Request::SetEqualizer(_)
-            | Request::SetEqualizerDrc(_) => {}
+            | Request::SetEqualizerDrc(_)
+            | Request::SetEqualizerWithHearing { .. } => {}
         }
         // the Liberty 4 NC has another equalizer command
         let frame = if matches!(request, Request::SetEqualizerDrc(_)) {
             request.build(p30i)
+        } else if matches!(request, Request::SetEqualizerWithHearing { .. }) {
+            request.frame(a40)
         } else {
             request.frame(model())
         }

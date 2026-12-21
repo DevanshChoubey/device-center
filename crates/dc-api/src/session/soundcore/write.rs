@@ -35,7 +35,9 @@
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::soundcore::eq::{EqBlock, EqChange, EqError, EqLayout, EqState, apply};
+use dc_protocol::soundcore::eq::{
+    EqBlock, EqChange, EqError, EqLayout, EqState, HearingBytes, apply,
+};
 use dc_protocol::soundcore::guard::{Refusal, mode_field_off, read_only};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, GestureAction, MessageError, ModeField, NcMode, OnByte,
@@ -61,6 +63,14 @@ const LAYOUT_NOT_PORTED: &str =
 /// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
 /// the action for both, so it would not show up.
 const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a touch control";
+
+/// The same for the equalizer of the Space A40: the recording has both earbuds connected, and `OpenSCQ30` offers no change without them.
+const EQUALIZER_ONE_EARBUD: &str =
+    "take both earbuds out of the case to change the equalizer of this model";
+
+/// Why the equalizer of the Space A40 is not changed when its `HearID` bytes are not the recorded ones.
+const HEARING_TEST: &str = "these earbuds report HearID data that no recording shows how to send back, so this app does not \
+                            change their equalizer: that could damage a hearing profile";
 
 /// Why a touch control is not turned on or off on a model with a byte for that: the command for the byte is
 /// one this app never sends.
@@ -106,6 +116,8 @@ pub(super) struct Carry<'a> {
     pub(super) sound_modes: Option<&'a SoundModes>,
     /// The equalizer block as the state reported it.
     pub(super) equalizer: Option<&'a EqBlock>,
+    /// The `HearID` bytes as the state reported them, and whether both earbuds were connected, on a model whose write needs them.
+    pub(super) hearing: Option<(HearingBytes, bool)>,
     /// The noise control cycle byte as the state reported it.
     pub(super) cycle: Option<u8>,
 }
@@ -370,11 +382,24 @@ fn equalizer(
     change: EqChange,
 ) -> Result<(Request, Want), ApiError> {
     usable(&r.equalizer, EQUALIZER)?;
-    if let Some((_, EqLayout::Shown(_))) = model.layout.equalizer {
+    if let Some((_, EqLayout::Shown(_) | EqLayout::ShownWithHearing(_))) = model.layout.equalizer {
         let want = change
             .state()
             .map_err(|e| refusal(&MessageError::Equalizer(e), model.name))?;
-        return Ok((Request::SetEqualizerDrc(change), Want::Equalizer(want)));
+        let request = if let Some((_, EqLayout::ShownWithHearing(_))) = model.layout.equalizer {
+            let (hearing, both) = carry
+                .hearing
+                .ok_or(ApiError::StateUnknown { feature: EQUALIZER })?;
+            if !both {
+                return Err(ApiError::NotSupported {
+                    reason: EQUALIZER_ONE_EARBUD,
+                });
+            }
+            Request::SetEqualizerWithHearing { change, hearing }
+        } else {
+            Request::SetEqualizerDrc(change)
+        };
+        return Ok((request, Want::Equalizer(want)));
     }
     let block = carry
         .equalizer
@@ -408,6 +433,9 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::Equalizer(EqError::HearIdSwitch(_)) => {
             ApiError::InvalidValue { what: "HearID" }
         }
+        MessageError::Equalizer(EqError::HearingTest) => ApiError::NotSupported {
+            reason: HEARING_TEST,
+        },
         MessageError::Equalizer(EqError::Unknown) => ApiError::InvalidValue {
             what: "equalizer preset",
         },
@@ -655,6 +683,7 @@ impl Session {
         let carry = Carry {
             sound_modes: self.sound_modes.as_ref(),
             equalizer: self.equalizer.as_ref(),
+            hearing: self.hearing,
             cycle: self.cycle,
         };
         let mut result = Err(ApiError::StateUnknown {

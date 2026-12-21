@@ -20,7 +20,8 @@
 //!   masking (the device's own address in binary in either byte order, ASCII addresses, known device
 //!   names) covers the rest. A state no layout covers is treated as unknown;
 //! - the set equalizer command (`03 87`): the same hearing test, which it carries back, with the same
-//!   blank values, so a replay that builds the write from the masked state builds these bytes;
+//!   blank values, so a replay that builds the write from the masked state builds these bytes. The Space A40's (92 bytes) is
+//!   kept when it says that there is no hearing test, as is that part of its state, and is zeroed otherwise;
 //! - the hosts page (`0b 01` from the earbuds): each entry's address becomes
 //!   `02 00 00 00 00 0N` (N is the entry's 1-based number in the page) and its name becomes
 //!   `Host N`, padded with zeros or cut to the entry. Entries it cannot walk to the end are
@@ -38,7 +39,7 @@
 
 use std::fmt;
 
-use super::eq::SET_BODY_LENGTH;
+use super::eq::{SET_BODY_LENGTH, untested_write};
 use super::frame::{Direction, Frame, assemble, decode_frame, frame_len};
 use super::models::{SOUNDCORE_MODELS, SoundcoreModel};
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
@@ -254,6 +255,14 @@ impl SoundcoreScrubber {
                 out.unmasked = out.unmasked.saturating_add(mask_hosts(&mut frame.body));
                 self.mask_patterns(&mut frame.body);
             }
+            // the Space A40's write, which this app sends only to earbuds without a hearing test
+            Policy::Unknown
+                if dir == Direction::HostToDevice
+                    && frame.command == SET_EQUALIZER
+                    && untested_write(&frame.body) =>
+            {
+                self.mask_patterns(&mut frame.body);
+            }
             Policy::Unknown => {
                 frame.body.fill(0);
             }
@@ -301,8 +310,11 @@ impl SoundcoreScrubber {
                 Some((offset, *digits))
             });
         for model in &rows {
+            let untested = model.untested(body).unwrap_or_default();
             for (offset, byte) in body.iter_mut().enumerate() {
-                if let Some(blank) = model.blank(offset) {
+                if !untested.contains(&offset)
+                    && let Some(blank) = model.blank(offset)
+                {
                     *byte = blank;
                 }
             }

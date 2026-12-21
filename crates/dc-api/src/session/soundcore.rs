@@ -49,7 +49,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, ReadError};
-use dc_protocol::soundcore::eq::{EqBlock, Equalizer};
+use dc_protocol::soundcore::eq::{EqBlock, Equalizer, HearingBytes};
 use dc_protocol::soundcore::frame::{Decoder, Direction, Frame, encode};
 use dc_protocol::soundcore::messages::{
     Message, Request, SoundModes, SoundcoreHost, State, decode,
@@ -192,6 +192,8 @@ struct Session {
     sound_modes: Option<SoundModes>,
     /// The equalizer block of the last state that decoded, which an equalizer write is built on.
     equalizer: Option<EqBlock>,
+    /// The same for a model whose write carries the hearing test alone, with whether both earbuds were connected.
+    hearing: Option<(HearingBytes, bool)>,
     /// The noise control cycle byte of that state, for the half a write keeps as reported.
     cycle: Option<u8>,
     /// The write in flight, if any.
@@ -238,6 +240,7 @@ impl Session {
             layout_not_ported: false,
             sound_modes: None,
             equalizer: None,
+            hearing: None,
             cycle: None,
             write: None,
             watchdog: Watchdog::new(Instant::now(), now),
@@ -607,6 +610,9 @@ impl Session {
         // an equalizer that does not decode is not a base for a write
         self.cycle = state.cycle;
         self.sound_modes = state.sound_modes;
+        let both = matches!(state.earbud_link, Some((_, 1)));
+        let hearing = state.equalizer.as_ref().and_then(Equalizer::hearing);
+        self.hearing = hearing.map(|bytes| (bytes, both));
         self.equalizer = state
             .equalizer
             .and_then(Equalizer::into_block)
@@ -622,6 +628,7 @@ impl Session {
         self.layout_not_ported = true;
         self.sound_modes = None;
         self.equalizer = None;
+        self.hearing = None;
         self.cycle = None;
     }
 
@@ -704,6 +711,7 @@ impl Session {
                 self.pay_off();
                 self.sound_modes = None;
                 self.equalizer = None;
+                self.hearing = None;
                 self.cycle = None;
             }
             0x017F => self.ldac_due = None,

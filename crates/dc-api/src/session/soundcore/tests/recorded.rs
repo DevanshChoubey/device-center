@@ -129,6 +129,59 @@ async fn a_space_a40_takes_what_its_recording_has() {
     written(a40, A40, gesture, &set, (109, "62")).await;
 }
 
+// observed, second hand: dc-protocol captures/a3936_06.43.txt: the 03 87 with +6 dB on the first band and the one with preset 0, byte for byte,
+// on the state before them. derived-upstream: no state with a custom curve is recorded, so the one that confirms it has the preset and
+// the two curves where OpenSCQ30 reads them (a3936/packets/state_update_packet.rs:97, common/structures/equalizer_configuration.rs, b9d2bab).
+#[tokio::test(start_paused = true)]
+async fn a_space_a40_takes_its_recorded_equalizer_writes() {
+    let a40 = row([0x39, 0x36]);
+    let body = |start: &str| {
+        let sent = |l: &'static str| l.strip_prefix("> 0387 ").filter(|b| b.starts_with(start));
+        to_device("03 87", A40_TAPS_ON.lines().find_map(sent).unwrap())
+    };
+    let bands = [6, 0, 0, 0, 0, 0, 0, 0];
+    let curve = "b4 78 78 78 78 78 78 78 78 78";
+    let s = written(
+        a40,
+        A40_TAPS_ON,
+        SoundcoreSetting::EqCustom(bands),
+        &body("fe fe 00 00 b4"),
+        (32, &format!("fe fe {curve} {curve}")),
+    )
+    .await;
+    let r = s.soundcore.as_ref().unwrap();
+    let expected = EqState::Custom([60, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(r.equalizer, confirmed(expected, snapshot_at(1_300)));
+    let preset = SoundcoreSetting::EqPreset(EqPreset::SoundcoreSignature);
+    let s = written(a40, A40_TAPS_ON, preset, &body("00 00"), (32, "00 00")).await;
+    let r = s.soundcore.as_ref().unwrap();
+    let expected = EqState::Preset(EqPreset::SoundcoreSignature);
+    assert_eq!(r.equalizer, confirmed(expected, snapshot_at(1_300)));
+}
+
+// derived-upstream: OpenSCQ30 changes the equalizer of this model with both earbuds connected only (a3936.rs:49, with_tws in
+// common/modules/equalizer/setting_handler.rs:168, b9d2bab), as in the recording.
+#[tokio::test(start_paused = true)]
+async fn a_space_a40_equalizer_is_not_changed_for_one_earbud_alone() {
+    let mut alone = body_of(A40_TAPS_ON);
+    alone[1] = 0;
+    let text = format!(
+        "# provenance: observed\n100 out {OUT_STATE}\n140 in {}\n",
+        frame_hex(0x0101, alone)
+    );
+    let mut h = start_model(row([0x39, 0x36]), &text, None).await;
+    h.until("the state", |s| s.firmware.value().is_some()).await;
+    let setting = SoundcoreSetting::EqPreset(EqPreset::Pop);
+    let answer = h.set(Setting::Soundcore(setting)).await;
+    assert_eq!(
+        answer.await.unwrap(),
+        Err(ApiError::NotSupported {
+            reason: "take both earbuds out of the case to change the equalizer of this model"
+        })
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // observed, second hand: dc-protocol captures/a3959_01.65.txt (02 83 with Bass Booster, 01 86 with 20 minutes, 02 86) and
 // a3004_05.08_app.txt (06 81 with 02, whose wind noise byte is 01, and 02 83 with Rock), byte for byte.
 #[tokio::test(start_paused = true)]
@@ -315,14 +368,21 @@ async fn what_the_recordings_do_not_have_is_refused() {
         "no source shows this action for a single tap on this model, so this app does not set it";
     let on_or_off =
         "this app cannot turn a touch control of this model on or off, only change what it does";
-    let not_built = "this app cannot write the equalizer of this model yet, only show it";
+    let hearing_test = "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
+                        their equalizer: that could damage a hearing profile";
     let disputed = "sources disagree on this preset's curve, so this app does not set it";
     let never = SoundcoreSetting::AutoPowerOff(SoundcoreAutoPowerOff::Off);
     let no_off = "sources disagree on how automatic power off is turned off on this model, so this \
                   app only sets a time";
     for (code, capture, setting, reason) in [
         ([0x39, 0x36], A40, half_hour, NO_COMMAND),
-        ([0x39, 0x36], A40, pop, not_built),
+        ([0x39, 0x36], A40, pop, hearing_test),
+        (
+            [0x39, 0x36],
+            A40_TAPS_ON,
+            SoundcoreSetting::EqPreset(EqPreset::Rock),
+            disputed,
+        ),
         (
             [0x39, 0x36],
             A40,

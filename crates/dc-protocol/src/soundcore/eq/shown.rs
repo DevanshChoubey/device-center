@@ -8,7 +8,7 @@
 
 use super::{
     Channel, EDITABLE, EQ_ABSENT, EQ_BANDS, EQ_MIN, EqBlock, EqChange, EqError, EqPreset, EqState,
-    HearIdKind, PRESET_CUSTOM, band_byte, drc_channel,
+    HearIdKind, HearingBytes, PRESET_CUSTOM, band_byte, drc_channel,
 };
 
 /// Where the `HearID` bytes are, from the start of the equalizer.
@@ -108,6 +108,12 @@ impl EqFormat {
     /// # Errors
     /// [`EqError::Unknown`] for an unknown preset, [`EqError::OutOfRange`] for a band outside -6..=6 dB.
     pub fn set_body(&self, change: EqChange) -> Result<Vec<u8>, EqError> {
+        let (id, channel) = self.id_and_channel(change)?;
+        Ok(Self::body(id, &channel))
+    }
+
+    /// The preset id and the channel of a change, as in [`Self::set_body`].
+    pub(super) fn id_and_channel(&self, change: EqChange) -> Result<(u16, Channel), EqError> {
         let flat = band_byte(0);
         let mut channel = [flat; EQ_BANDS];
         for (slot, tenths) in channel.iter_mut().zip(change.tenths()?) {
@@ -122,7 +128,7 @@ impl EqFormat {
             }
             EqChange::Custom(_) => PRESET_CUSTOM,
         };
-        Ok(Self::body(id, &channel))
+        Ok((id, channel))
     }
 
     /// The bytes read, as offset and length.
@@ -189,6 +195,8 @@ pub enum EqLayout {
     Block,
     /// Read field by field. A write needs nothing of it.
     Shown(&'static EqFormat),
+    /// Read field by field, with the `HearID` bytes kept because a write carries them back: the Space A40.
+    ShownWithHearing(&'static EqFormat),
 }
 
 /// The equalizer of a state.
@@ -198,6 +206,8 @@ pub enum Equalizer {
     Block(EqBlock),
     /// What it is set to.
     Shown(Result<EqState, EqError>),
+    /// What it is set to, and the `HearID` bytes, which a write is built on.
+    ShownWithHearing(Result<EqState, EqError>, HearingBytes),
 }
 
 impl EqLayout {
@@ -207,6 +217,10 @@ impl EqLayout {
         match self {
             Self::Block => EqBlock::decode(bytes).map(Equalizer::Block),
             Self::Shown(format) => format.decode(bytes).map(Equalizer::Shown),
+            Self::ShownWithHearing(format) => Some(Equalizer::ShownWithHearing(
+                format.decode(bytes)?,
+                HearingBytes::decode(bytes)?,
+            )),
         }
     }
 }
@@ -220,7 +234,7 @@ impl Equalizer {
     pub fn state(&self) -> Result<EqState, EqError> {
         match self {
             Self::Block(block) => block.state(),
-            Self::Shown(state) => *state,
+            Self::Shown(state) | Self::ShownWithHearing(state, _) => *state,
         }
     }
 
@@ -229,7 +243,16 @@ impl Equalizer {
     pub fn into_block(self) -> Option<EqBlock> {
         match self {
             Self::Block(block) => Some(block),
-            Self::Shown(_) => None,
+            Self::Shown(_) | Self::ShownWithHearing(..) => None,
+        }
+    }
+
+    /// The `HearID` bytes a write can be built on, if there are any.
+    #[must_use]
+    pub fn hearing(&self) -> Option<HearingBytes> {
+        match self {
+            Self::ShownWithHearing(_, hearing) => Some(*hearing),
+            Self::Block(_) | Self::Shown(_) => None,
         }
     }
 }

@@ -1,18 +1,22 @@
 //! What the vendor's app sent to three models, and that this app builds the same bytes from what the device
 //! reported before.
 
-use super::super::eq::{Channel, EqChange, EqFormat, EqPreset, PRESETS};
+use super::super::eq::{
+    Channel, EqBlock, EqChange, EqError, EqFormat, EqPreset, HearingBytes, PRESETS,
+};
 use super::super::frame::Frame;
 use super::super::guard::{MODE_FIELDS, Refusal};
 use super::super::messages::{
-    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, MessageError, ModeField, Request,
-    SoundModes, SoundcoreAutoPowerOff,
+    AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, Message, MessageError, ModeField,
+    Request, SoundModes, SoundcoreAutoPowerOff, decode,
 };
 use super::super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
 use super::frames_of;
 use super::states::{model_of, state};
 
 const A3936: &str = include_str!("a3936_06.43.txt");
+/// Another Space A40, with 0 where the recorded one has `ff` for a curve that is not there.
+const A3936_OLDER: &str = include_str!("a3936_05.33.txt");
 const A3959: &str = include_str!("a3959_01.65.txt");
 const A3004: &str = include_str!("a3004_05.08_app.txt");
 
@@ -217,6 +221,117 @@ fn short_equalizer_writes_are_built_the_same() {
     }
     let flat = Request::SetEqualizerDrc(EqChange::Custom([0; 8]));
     assert_eq!(built(row(0x3004), &flat).1, sent(A3004, 0x0283)[0]);
+}
+
+/// The hearing test bytes of the state in a capture.
+fn hearing(capture: &str) -> HearingBytes {
+    let equalizer = state(row(0x3936), capture).equalizer.unwrap();
+    equalizer.hearing().unwrap()
+}
+
+fn a40_equalizer(change: EqChange, hearing: HearingBytes) -> Request {
+    Request::SetEqualizerWithHearing { change, hearing }
+}
+
+// observed, second hand: a3936_06.43.txt, all seven 03 87 of the vendor's app 6.4.0 (Space A40, firmware 06.43), each from the state before it: two
+// of the custom curves have a band at +6 or -6 dB, and the last is preset 0. The same request goes through the guard.
+#[test]
+fn the_space_a40_equalizer_writes_are_built_the_same() {
+    let model = row(0x3936);
+    let mut last = None;
+    let mut changes = Vec::new();
+    for (sent, frame) in in_order(A3936) {
+        match (sent, frame.command) {
+            (false, 0x0101) => {
+                let Message::State(state) = decode(&frame, model).unwrap() else {
+                    panic!("not a state");
+                };
+                last = state.equalizer.unwrap().hearing();
+            }
+            (true, 0x0387) => {
+                let id = u16::from_le_bytes([frame.body[0], frame.body[1]]);
+                let change = if id == 0xFEFE {
+                    let mut bands = [0i8; 8];
+                    for (band, byte) in bands.iter_mut().zip(&frame.body[4..12]) {
+                        let tenths = i16::from(*byte) - 120;
+                        assert_eq!(tenths % 10, 0);
+                        *band = i8::try_from(tenths / 10).unwrap();
+                    }
+                    EqChange::Custom(bands)
+                } else {
+                    EqChange::Preset(EqPreset::from_id(id))
+                };
+                let request = a40_equalizer(change, last.unwrap());
+                assert_eq!(request.frame(model).unwrap(), frame, "{change:?}");
+                changes.push(change);
+            }
+            _ => {}
+        }
+    }
+    let flat = EqChange::Custom([0; 8]);
+    assert_eq!(
+        changes,
+        [
+            flat,
+            flat,
+            EqChange::Custom([6, 0, 0, 0, 0, 0, 0, 0]),
+            flat,
+            EqChange::Custom([0, 0, 0, 0, 0, 0, 0, -6]),
+            flat,
+            EqChange::Preset(EqPreset::SoundcoreSignature),
+        ]
+    );
+}
+
+// our rule H2: the write has the gender, which no state reports, and only earbuds that report the bytes of a3936_06.43.txt have a recorded
+// value for it. So a change of any one of the 49 bytes from the age to the genre refuses the write, and so does the state of
+// a3936_05.33.txt (observed, second hand), whose curves are 0.
+#[test]
+fn a_hearing_test_is_never_written_over() {
+    let model = row(0x3936);
+    let refused = Err(MessageError::Equalizer(EqError::HearingTest));
+    let pop = EqChange::Preset(EqPreset::Pop);
+    let body = super::states::state_frame(A3936).body;
+    let block = &body[32..103];
+    let unchanged = HearingBytes::decode(block).unwrap();
+    assert!(a40_equalizer(pop, unchanged).frame(model).is_ok());
+    for at in 22..71 {
+        let mut other = block.to_vec();
+        other[at] ^= 0x01;
+        let hearing = HearingBytes::decode(&other).unwrap();
+        assert_eq!(a40_equalizer(pop, hearing).frame(model), refused, "{at}");
+    }
+    assert_eq!(HearingBytes::decode(&block[..70]), None);
+    let older = hearing(A3936_OLDER);
+    assert_eq!(a40_equalizer(pop, older).frame(model), refused);
+    // the bytes are a test result, so they are not printed
+    assert_eq!(format!("{older:?}"), "HearingBytes { untested: false, .. }");
+}
+
+// derived-doc: PairFree docs/UPSTREAM.md:30, 0ebba78: the table of the vendor's app 3.3.0 for the A3936 ends Rock in +3 and +3 dB, and
+// OpenSCQ30's for it (a3936.rs:50, common_settings_type_2, b9d2bab) in +4 and +5 dB. The other 21 agree.
+#[test]
+fn the_space_a40_takes_every_preset_but_the_disputed_one() {
+    let hearing = hearing(A3936);
+    for preset in PRESETS {
+        let result = a40_equalizer(EqChange::Preset(preset), hearing).frame(row(0x3936));
+        assert_eq!(result.is_err(), preset == EqPreset::Rock, "{preset:?}");
+    }
+}
+
+// Two arrangements share 03 87 (93 bytes on the Liberty 4 NC, 92 on the Space A40), so neither model takes the other's.
+#[test]
+fn an_equalizer_write_of_another_model_is_refused() {
+    let what = "equalizer";
+    let block = EqBlock::decode(&super::states::state_frame(A3936).body[32..103]).unwrap();
+    assert_eq!(
+        Request::SetEqualizer(Box::new(block)).frame(row(0x3936)),
+        Err(MessageError::NotOnModel { what })
+    );
+    let request = a40_equalizer(EqChange::Custom([0; 8]), hearing(A3936));
+    for model in SOUNDCORE_MODELS.iter().filter(|m| m.name != "Space A40") {
+        assert!(request.frame(model).is_err(), "{}", model.name);
+    }
 }
 
 // observed, second hand: the same captures: touch tone and gaming mode of the Space A40, and the rest of the P30i. Its app sends

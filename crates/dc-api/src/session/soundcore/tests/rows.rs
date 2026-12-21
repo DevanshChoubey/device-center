@@ -186,9 +186,10 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Space A40" | "P30i / R50i NC" | "Q20i", S::Flag(..)) => return lacks("setting"),
         ("Space A40", S::AutoPowerOff(_) | S::NoiseCycle(_)) => NO_COMMAND,
         ("Space A40", S::Transport(_)) => return lacks("transport mode"),
-        // two sources have the command, which this app does not build
+        // the state these tests read, a3936_05.33.txt, has 0 where the recorded earbuds have ff (`recorded.rs` has their writes)
         ("Space A40", S::EqPreset(_) | S::EqCustom(_)) => {
-            "this app cannot write the equalizer of this model yet, only show it"
+            "these earbuds report HearID data that no recording shows how to send back, so this app does not change \
+             their equalizer: that could damage a hearing profile"
         }
         ("Space A40", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
         ("P30i / R50i NC", S::AutoPowerOff(_)) => {
