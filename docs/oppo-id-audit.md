@@ -94,8 +94,10 @@ but the realme Buds Wireless 3 `200005` and the Buds T100, which PairFree lists 
 agree, with these notes:
 
 - **Buds T01, equalizer: disputed name.** Our row calls id 1 Balanced (PN-OPPO-114); PairFree gives 0 Balanced, 1 Bass Boost+,
-  2 Bright (`realme.json`, `PROTOCOL.md` L250). The equalizer of this model is read only and stays so, but the app may name
-  preset 1 wrongly. Needed to settle it: a reading of `010F` next to what realme Link shows.
+  2 Bright (`realme.json`, `PROTOCOL.md` L250). Checked again on 2026-12-21: no public repository or issue shows a reading
+  (PairFree issue 362: its maintainer has not tried a T01). So since then the app names no preset of this model: a reading
+  shows as an unknown preset with its id. The equalizer stays read only. Needed to settle it: a reading of `010F` next to
+  what realme Link shows, for each of the three presets.
 - **Buds Air 3S, Air 3 Neo and T100: another noise form.** realme Link writes their noise mode as `01 02 <mask>`, not `01 01`
   (PairFree `PROTOCOL.md` L248, `noise_write_type` 2). Our rows have no noise control, so nothing is sent; a row that
   gains it must not use `01 01`.
@@ -278,7 +280,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | Equalizer, in-ear detection `04` and 3D audio `1B`, Buds Air 5 Pro | Its owner confirmation names noise control and says the switches are read back (PN-OPPO-127) |
 | Equalizer, Buds Air8 Pro | Its owner confirmation does not name it (PN-OPPO-130) |
 | Equalizer, Buds T200 Lite | Its owner confirmation names no feature by name ("every feature except find my earbuds", PN-OPPO-137) |
-| Equalizer, Buds T01 | Its owner confirmation does not name it, and Balanced is its only preset with a name of ours (PN-OPPO-114, PN-OPPO-132) |
+| Equalizer, Buds T01 | Its owner confirmation does not name it (PN-OPPO-132), and the sources disagree about its preset names (section "Extra sources") |
 | Noise control and 3D audio `1B`, Buds T500 | Its owner confirmation names neither (PN-OPPO-140) |
 
 `Target::Every` (the Buds Wireless 3 `200005` row of `OFF`) covers noise control too: since noise control has its own
@@ -601,9 +603,11 @@ What `dcx` does with them:
 - **Noise reports are compared by value.** The source reads the mode as a little-endian number of one to four bytes
   (PN-OPPO-31). The width these models send is in no source, so `[08]` and `[08 00]` are both
   Off. BudsLink's rows keep comparing bytes.
-- **Only the report children name a mode.** The source also reads a parent's slot as a report (PN-OPPO-32:
-  `0x01` Off, `0x04` Transparency, `0x02` noise cancelling with no level). Those are invalid values here, so if a Nord
-  reports them, its noise reading shows the raw value and a noise write ends "not confirmed". A capture settles it.
+- **Off and Transparency are also read by their own bit.** The source also reads a parent's slot as a report
+  (PN-OPPO-32: `0x01` Off, `0x04` Transparency, `0x02` noise cancelling with no level). Until 2026-12-21 all three were
+  invalid values here. Owners' readings show that the Nord Buds 3 Pro and the Buds Pro do report `01` and `04` (section
+  "Owners' recordings"), so the rows compared by value now read both forms. `02` stays an invalid value: these models have
+  no mode without a level. No recording of a Nord Buds 4 is public, so which form it sends is not known.
 - **One source per value.** Every per-model value (which bit, which preset id) comes from HeyMelody's data, read
   through the private protocol notes and PairFree. The commands are dual-sourced; the per-model values are confirmed only by the owners'
   model tests and, for the Pro, its firmware notes. The writes stay on so an owner can check them.
@@ -628,6 +632,28 @@ Left out on both models, as follow-ups:
 
 Since 2026-12-17 gestures, the hearing profile, the custom equalizer list (read only), the dual connection device list
 and find my earbuds are as on the other rows (their sections).
+
+## Owners' recordings (OnePlus)
+
+Read on 2026-12-21: public repositories whose authors own the earbuds. Facts and frames only. Tests:
+`crates/dc-protocol/src/oppo/owner_frames_tests.rs`.
+
+| Fact | Where it was recorded | What the app does |
+| :--- | :--- | :--- |
+| `8105` is `00 <count>`, then `<component>,<kind>,<version>` records; the phone shows kind 2 of left, right and case joined with dots | Buds 4 `138.138.105`: shashank99928/BudsDesk `995d0bc`, `captures/oneplus-buds-4-2026-10-17/frames.hex`. Buds 3 `127.127.101`: Omraj09/MacMelody `d6d076a`. Nord Buds 3 Pro `155.155.101`: chirag3082/nordbuds `4eba62d`. Buds Pro `541.541.510`, compared with the phone: GazzasaurusRex/oneplus-buds-omarchy `b85229d` | Shows the same text. It showed the first field, `1`, before. A dotted version (realme) still wins |
+| Nord Buds 3 Pro report Off as `01` and Transparency as `04`; with no earbud in an ear they read `01` | S1M0N38/opnb3p `c034d1b`, `docs/wire.md` L54, L72 (firmware 155.155); toreluntang/oneplus-nord-buds-3-pro-protocol `3284e79`, `PROTOCOL.md` L71 to L73 | Reads both forms |
+| Buds Pro report Off as `01` | GazzasaurusRex, `tests/fixtures/opo_sessions.json` | Reads both forms |
+| Buds 4 and Buds Pro 2 report Off as `08 00` and Transparency as `00 01` | GazzasaurusRex, the same file | As before |
+| The Buds Pro's `8100` reply counts one payload byte too few; the frame's own length is right | GazzasaurusRex, `docs/protocols/OPOv1.md` L44 | Takes the frame's length, for `8100` alone |
+| With Auto on, `010C 01 01` on the Nord Buds 3 Pro answers the level Auto chose; only the push `0204 03` says `80` | S1M0N38, `docs/wire.md` L67 | **Open:** the app can show the level until the first push |
+| Nord Buds 3 Pro presets `03` Balanced, `04` Serenade, `05` Bass were set and read back | GazzasaurusRex, `docs/devices/oneplus-nord-buds-3-pro.md`; S1M0N38 (ids 0 to 6) | **Open:** the guard still refuses an id above 3 |
+
+**Nord Buds 4 (`067014`).** No raw recording is public. One client whose author tests on a Nord Buds 4, on Windows
+(akashlr92/NordBudsWidget `a40d341`), uses the channel `0000079A`, the reads `0100`, `0105`, `0106`, `010C 01 01`, `010F`,
+`010D`, `0112`, `0122`, `0124` and the writes `0400`, `0403`, `0404 01 01`, `0406` with presets 0 Balanced, 1 Serenade, 2
+Bass, as our row does. It reads both noise forms. Its notes describe earbuds that connect and send nothing until the link
+is reopened, which the 8 s rule covers. Whether the earbuds need the answers of section "Answers" is not shown there.
+Needed: a recording of the app with a Nord Buds 4, from the open of the link, with a change of each noise mode.
 
 ## Added OnePlus rows (derived-private)
 
@@ -820,7 +846,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
 - **Equalizer.** realme Link's four presets are modes 101 to 104 at ids 0 to 3. On the four realme rows BudsLink also
   has, the private notes list the same ids, which BudsLink names Balanced, Deep Bass, Vocal and Clear Bass
   (PN-OPPO-142); the new rows use that table. This maps by mode number and slot, not by preset name. The T01 has
-  other presets: only Balanced (mode 11, id 1) has a name of ours.
+  other presets (PN-OPPO-114), and the app names none of them: the sources disagree (section "Extra sources").
 - **3D audio `1B`** is changed only where the entry has `spatialToggle` (the source uses `1B` whatever the bitmap,
   PN-OPPO-103) and the owner line names 3D audio.
 - **Wear detection.** The T200's and the Buds Wireless 3's lines name it, but their entries have no `04`.

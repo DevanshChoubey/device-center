@@ -756,7 +756,7 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 // T500, and wear detection on the Air 5 Pro (not named); noise control on the T500 (not named);
 // the equalizer of the Air 5 Pro and Air8 Pro (not named), of the T200 Lite (its line names no
 // feature: "every feature except find my earbuds", PN-OPPO-137) and of the T01 (not named, and
-// Balanced is its only preset of ours); high-res audio and dual connection on every model. The Air 5 Pro's line
+// its presets have no name here); high-res audio and dual connection on every model. The Air 5 Pro's line
 // names noise control and says the switches are read back, so noise control is its only write.
 #[test]
 fn realme_writes_that_are_off() {
