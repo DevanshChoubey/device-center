@@ -74,6 +74,7 @@ use crate::cambridge::cambridge_unreadable;
 use crate::edifier::{edifier_unreadable, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
+use crate::huawei::{HuaweiModel, huawei_unreadable};
 use crate::jabra::jabra_unreadable;
 use crate::jbl::{
     NO_LINK, NOT_OPENED, jbl_unreadable, jbl_unsupported, link_tried_again, read_over_fast_pair,
@@ -89,6 +90,7 @@ use crate::session::cambridge::run_cambridge;
 use crate::session::edifier::run_edifier;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
+use crate::session::huawei::run_huawei;
 use crate::session::jabra::run_jabra;
 use crate::session::jbl::run_jbl;
 use crate::session::nothing::run_nothing;
@@ -203,6 +205,11 @@ pub(crate) enum SessionKind {
         /// The Fast Pair RFCOMM service, if the device lists it.
         fast_pair: Option<Uuid128>,
     },
+    /// A Huawei or Honor model, reached over RFCOMM on the SPP service.
+    Huawei {
+        /// The model's table entry, from the name.
+        model: &'static HuaweiModel,
+    },
     /// A Jabra device, reached over RFCOMM on the SPP service.
     Jabra {
         /// The model, from the Bluetooth name. The session checks its product id.
@@ -235,6 +242,7 @@ impl SessionKind {
             Self::Bose { .. }
             | Self::Cambridge
             | Self::MaybeSoundcore { .. }
+            | Self::Huawei { .. }
             | Self::Jabra { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier => LinkProfile::Gatt {
@@ -299,6 +307,7 @@ impl SessionKind {
             Self::Jbl { model, address, .. } => {
                 run_jbl(link, model, *address, clock, state, commands).await
             }
+            Self::Huawei { model } => run_huawei(link, clock, model, state, commands).await,
             Self::Jabra { model } => run_jabra(link, clock, model, state, commands).await,
         }
     }
@@ -325,6 +334,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier
             | Self::Vivo { .. }
+            | Self::Huawei { .. }
             | Self::Jbl { .. }
             | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
@@ -354,6 +364,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier
             | Self::Vivo { .. }
+            | Self::Huawei { .. }
             | Self::Jbl { .. }
             | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
@@ -388,6 +399,7 @@ impl SessionKind {
             Self::Edifier => edifier_unreadable(s, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
+            Self::Huawei { model } => huawei_unreadable(s, model, error),
             Self::Jabra { model } => jabra_unreadable(s, model, error),
         }
     }
@@ -424,6 +436,7 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Vivo { .. }
+            | Self::Huawei { .. }
             | Self::Jabra { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }

@@ -9,6 +9,7 @@
 
 use crate::galaxy::buds_on;
 use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
+use crate::huawei::models::{self as huawei, HuaweiModel};
 use crate::jabra::{self, models::JabraModel};
 use crate::model::{Family, ModelEntry};
 use crate::nothing::models::{NothingModel, hint_by_name};
@@ -28,6 +29,8 @@ pub enum NameMatch {
     Nothing(&'static NothingModel),
     /// A vivo or iQOO model, by its exact name.
     Vivo(&'static VivoModel),
+    /// A Huawei or Honor model, by its exact name.
+    Huawei(&'static HuaweiModel),
     /// A Jabra model, by its whole name.
     Jabra(&'static JabraModel),
 }
@@ -64,7 +67,8 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 
 /// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
 /// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order,
-/// then the Nothing and CMF table, then the vivo and iQOO table, then the Jabra table.
+/// then the Nothing and CMF table, then the vivo and iQOO table, then the Huawei and Honor one, then
+/// the Jabra one.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
     if buds_on::is_name(name) {
@@ -86,6 +90,7 @@ pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
         .map(NameMatch::Sony)
         .or_else(|| hint_by_name(name).map(NameMatch::Nothing))
         .or_else(|| vivo::models::model_by_name(name).map(NameMatch::Vivo))
+        .or_else(|| huawei::model_by_name(name).map(NameMatch::Huawei))
         .or_else(|| jabra::models::model_by_name(name).map(NameMatch::Jabra))
 }
 
@@ -102,6 +107,7 @@ mod tests {
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
                 | NameMatch::Vivo(_)
+                | NameMatch::Huawei(_)
                 | NameMatch::Jabra(_),
             )
             | None => None,
@@ -192,6 +198,7 @@ mod tests {
                 | NameMatch::GalaxyBudsOn
                 | NameMatch::Sony(_)
                 | NameMatch::Vivo(_)
+                | NameMatch::Huawei(_)
                 | NameMatch::Jabra(_),
             )
             | None => None,
@@ -214,7 +221,8 @@ mod tests {
                 | NameMatch::GalaxyBudsOn
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
-                | NameMatch::Vivo(_),
+                | NameMatch::Vivo(_)
+                | NameMatch::Huawei(_),
             )
             | None => None,
         };
@@ -233,5 +241,27 @@ mod tests {
             likely_model_by_name("WH-1000XM5"),
             Some(NameMatch::Sony(_))
         ));
+    }
+
+    // provenance: derived-doc: the names are those of HuaweiPods bb3ffac DeviceCapabilitiesTest.kt
+    // and MFBuds e5aaee3 docs/protocol.md; that a longer name is no hint is ours.
+    #[test]
+    fn huawei_and_honor_names_hint_their_whole_name_only() {
+        let name = |n: &str| match likely_model_by_name(n) {
+            Some(NameMatch::Huawei(m)) => Some(m.name),
+            Some(
+                NameMatch::Galaxy(_)
+                | NameMatch::GalaxyBudsOn
+                | NameMatch::Sony(_)
+                | NameMatch::Nothing(_)
+                | NameMatch::Vivo(_)
+                | NameMatch::Jabra(_),
+            )
+            | None => None,
+        };
+        for known in ["HUAWEI FreeBuds Pro 2", "HONOR CHOICE Earbuds X5 Pro"] {
+            assert_eq!(name(known), Some(known));
+        }
+        assert_eq!(name("HUAWEI FreeBuds 5 of Demo"), None);
     }
 }

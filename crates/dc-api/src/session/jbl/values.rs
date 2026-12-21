@@ -92,6 +92,7 @@ pub(super) fn own(setting: Setting, model: &'static JblModel) -> Result<JblSetti
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Huawei(_)
         | Setting::Jabra(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {

@@ -676,6 +676,7 @@ impl Session {
             | Setting::Edifier(_)
             | Setting::Vivo(_)
             | Setting::Jbl(_)
+            | Setting::Huawei(_)
             | Setting::Jabra(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,

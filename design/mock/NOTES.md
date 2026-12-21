@@ -773,6 +773,11 @@ approval. Items 3 to 6: done as the coordinator asked on the same day.
 7. "Controls for this model are not supported yet." on the Add screen and in `dcx pair` ("controls not supported yet" in its list), where
    they said "not ported yet": approved 2026-12-21 by the coordinator, under the owner's delegation.
 8. The OnePlus, OPPO and Realme pages and the Galaxy pages show a refused change as a sentence too.
+9. The Sony WH-1000XM4 pages, its Touch Controls page included, show a refused change as a sentence too: approved 2026-12-21 by the
+   coordinator, under the owner's delegation. The mock draws no refusal there, so `index.html` is unchanged.
+10. The Galaxy pages show dc-api's reason for a setting it does not handle as a sentence ("Not available on Galaxy Buds."), without the
+   full stop inside a "More" line and in the device list: approved 2026-12-21 by the coordinator, under the owner's delegation. The
+   mock's own short words ("Not reported by this firmware") stay; it draws no other reason, so `index.html` is unchanged.
 
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 
@@ -994,3 +999,14 @@ noise control off is not verified on this model yet.", "Changing noise control i
 the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
 again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
 know.", "The JBL control link did not say which device it belongs to."
+
+## Huawei and Honor (approved 2026-12-21 by the coordinator, under the owner's delegation, G144)
+
+`brands/huawei.js`: a FreeBuds 6i with every setting a Huawei model can have, and an HONOR CHOICE Earbuds X5s Pro, whose noise
+control mode is all that can be changed. A model without a setting has no row for it. The scenes are `huawei` (and `-off`, `-wait`,
+`-failed`, `-unrec`, `-reading`, `-noanswer`, `-busy`, `-stale`) and `huawei-honor`. Four are in `review/`.
+
+New copy: "Awareness"; the levels "Dynamic", "Cozy", "General", "Ultra"; "Available while noise cancelling is on."; "Wearing
+detection" with "The earbuds pause the music when you take one out"; "Left earbud in your ear" and "Right earbud in your ear",
+which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
+detection, read only). The names of modes, levels and presets are Huawei's own.

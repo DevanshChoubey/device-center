@@ -149,6 +149,8 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Dizo
             | Brand::Vivo
             | Brand::Iqoo
+            | Brand::Huawei
+            | Brand::Honor
             | Brand::Jbl
             | Brand::Jabra,
         ) => DevicesGroup::NotOnModel(format!(

@@ -387,6 +387,14 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(edifier) = &s.edifier {
         return crate::render_edifier::lines(edifier);
     }
+    if let Some(huawei) = &s.huawei {
+        if s.settings == dc_api::SettingsSupport::NotSupported {
+            // Known by name only: one line, not a list of guesses.
+            let why = reading(&huawei.noise_control, |_| String::new());
+            return vec![("Settings".to_owned(), why)];
+        }
+        return crate::render_huawei::lines(huawei);
+    }
     if let Some(jabra) = &s.jabra {
         return crate::render_jabra::lines(jabra);
     }
@@ -530,6 +538,7 @@ fn sony_only(s: &DeviceSnapshot) -> bool {
         && s.airpods.is_none()
         && s.edifier.is_none()
         && s.vivo.is_none()
+        && s.huawei.is_none()
         && s.jbl.is_none()
         && s.jabra.is_none()
 }
@@ -585,6 +594,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Edifier
             | Brand::Vivo
             | Brand::Iqoo
+            | Brand::Huawei
+            | Brand::Honor
             | Brand::Jbl
             | Brand::Jabra,
         )
@@ -627,6 +638,7 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.airpods.as_ref().map(drop))
         .or(s.edifier.as_ref().map(drop))
         .or(s.vivo.as_ref().map(drop))
+        .or(s.huawei.as_ref().map(drop))
         .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop))
         .or(s.jabra.as_ref().map(drop));
     match (earbuds, &s.nothing) {

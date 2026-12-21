@@ -19,6 +19,7 @@ use crate::cambridge::CambridgeReadings;
 use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
+use crate::huawei::HuaweiReadings;
 use crate::jabra::JabraReadings;
 use crate::jbl::JblReadings;
 use crate::nothing::NothingReadings;
@@ -75,6 +76,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         edifier,
         vivo,
         jbl,
+        huawei,
         jabra,
         settings: _,
     } = s;
@@ -132,6 +134,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = jbl {
         jbl_readings(r, reason);
+    }
+    if let Some(r) = huawei {
+        huawei_readings(r, reason);
     }
     if let Some(r) = jabra {
         jabra_readings(r, reason);
@@ -501,6 +506,23 @@ fn jbl_readings(r: &mut JblReadings, reason: &str) {
     one(equalizer, reason);
     one(spatial_sound, reason);
     one(low_volume_equalizer, reason);
+}
+
+fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
+    let HuaweiReadings {
+        noise_control,
+        cancelling_level,
+        in_ear,
+        wear_detection,
+        low_latency,
+        eq_preset,
+    } = r;
+    one(noise_control, reason);
+    one(cancelling_level, reason);
+    parts(in_ear, reason);
+    one(wear_detection, reason);
+    one(low_latency, reason);
+    one(eq_preset, reason);
 }
 
 fn jabra_readings(r: &mut JabraReadings, reason: &str) {

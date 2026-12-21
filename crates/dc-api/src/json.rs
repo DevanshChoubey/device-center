@@ -15,6 +15,7 @@ use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode, Placement};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::edifier::NoiseMode as EdifierNoiseMode;
+use crate::huawei::{self, HuaweiReadings};
 use crate::jabra::{
     EqPreset as JabraEqPreset, Equalizer as JabraEqualizer, HearThroughLevel, JabraReadings,
     NoiseMode as JabraNoiseMode,
@@ -140,6 +141,7 @@ words! {
         CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
         Edifier: "edifier", Oppo: "oppo", Dizo: "dizo",
         Vivo: "vivo", Iqoo: "iqoo", Jbl: "jbl",
+        Huawei: "huawei", Honor: "honor",
         Jabra: "jabra",
     };
     DeviceClass {
@@ -221,6 +223,16 @@ words! {
         ExtremeBass: "extreme-bass", Custom: "custom",
     };
     crate::jbl::SpatialSound { Off: "off", Music: "music", Movie: "movie", Game: "game" };
+    huawei::NoiseMode {
+        Off: "off", NoiseCancelling: "noise-cancelling", Awareness: "awareness",
+    };
+    huawei::CancellingLevel {
+        Dynamic: "dynamic", Cozy: "cozy", General: "general", Ultra: "ultra",
+    } Unknown;
+    huawei::EqPreset {
+        Default: "default", Bass: "bass", Treble: "treble", Voice: "voice", Sport: "sport",
+        Movie: "movie", Game: "game", Podcast: "podcast", Adaptive: "adaptive",
+    } Unknown;
     JabraNoiseMode { Off: "off", HearThrough: "hear-through", Anc: "noise-cancelling" };
     JabraEqPreset {
         Neutral: "neutral", BassBoost: "bass-boost", Smooth: "smooth", Speech: "speech",
@@ -601,6 +613,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         vivo(&mut r, v);
     } else if let Some(j) = &s.jbl {
         jbl(&mut r, j);
+    } else if let Some(h) = &s.huawei {
+        huawei_earbuds(&mut r, h);
     } else if let Some(j) = &s.jabra {
         jabra(&mut r, j);
     } else {
@@ -645,6 +659,17 @@ fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.value("paired_devices", &s.paired_hosts);
     r.setting("touch_functions", &s.touch_functions);
     r.setting("noise_control_cycle", &s.nc_cycle);
+}
+
+fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
+    r.setting("noise_control", &h.noise_control);
+    r.setting("noise_cancelling_level", &h.cancelling_level);
+    for ear in &h.in_ear {
+        r.value(part_key("in_ear", ear.part), &ear.reading);
+    }
+    r.setting("wear_detection", &h.wear_detection);
+    r.setting("low_latency", &h.low_latency);
+    r.setting("equalizer", &h.eq_preset);
 }
 
 fn galaxy(r: &mut Readings, g: &GalaxyReadings) {

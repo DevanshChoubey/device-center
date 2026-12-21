@@ -586,6 +586,7 @@ impl DeviceManager {
                 | Kind::Vivo(..)
                 | Kind::VivoListed(_)
                 | Kind::Jbl { .. }
+                | Kind::Huawei(_)
                 | Kind::Jabra(_)
                 | Kind::NotRecognised
                 | Kind::NotIdentifiedYet
@@ -763,6 +764,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::VivoListed(model) => Err(ApiError::NotSupported {
             reason: crate::vivo::nothing_sent(model),
         }),
+        Kind::Huawei(model) if let Some(reason) = model.nothing_sent() => {
+            Err(ApiError::NotSupported { reason })
+        }
         Kind::Jabra(model) if let Some(reason) = crate::jabra::nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
@@ -782,6 +786,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Edifier
         | Kind::Vivo(..)
         | Kind::Jbl { .. }
+        | Kind::Huawei(_)
         | Kind::Jabra(_)
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
@@ -956,6 +961,8 @@ mod airpods_tests;
 mod cambridge_tests;
 #[cfg(test)]
 mod edifier_tests;
+#[cfg(test)]
+mod huawei_tests;
 #[cfg(test)]
 mod jabra_tests;
 #[cfg(test)]

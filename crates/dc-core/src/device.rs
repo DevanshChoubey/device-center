@@ -64,6 +64,10 @@ pub enum Brand {
     Iqoo,
     /// JBL.
     Jbl,
+    /// Huawei (`FreeBuds`, `FreeClip` and `FreeLace`).
+    Huawei,
+    /// Honor.
+    Honor,
     /// Jabra.
     Jabra,
 }

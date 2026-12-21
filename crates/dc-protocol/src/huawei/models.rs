@@ -1,0 +1,633 @@
+// Names, model numbers and what each model takes are facts from the projects named in
+// `docs/huawei-id-audit.md`, which has the evidence of each row. The table is ours.
+
+//! The Huawei and Honor models this app knows, as data.
+//!
+//! The earbuds list the serial port service, which any maker may use, so the whole Bluetooth name
+//! decides, and nothing is sent to a device whose name is not in [`HUAWEI_MODELS`]. The name can be
+//! changed by the user, so settings are read and changed only after the earbuds report a model
+//! number of the same row.
+
+use dc_core::DeviceClass;
+
+use super::messages::{CancellingLevel, EqPreset};
+use crate::model::{DeviceFacts, SPP_UUID};
+
+/// Who made the earbuds. Each maker has its own list of commands (`guard::sent`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Maker {
+    /// Huawei.
+    Huawei,
+    /// Honor, which left Huawei in 2020 and has changed the protocol since.
+    Honor,
+}
+
+/// What is known about a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Evidence {
+    /// Frames of this model, recorded by its owner, are published or described byte by byte.
+    Recorded,
+    /// A project was used on this model; no frames of it are published.
+    Used,
+    /// Only its name is known. Nothing is sent to it.
+    NameOnly,
+}
+
+/// A feature a model may have beside the batteries and the firmware version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    /// The noise control mode.
+    NoiseControl,
+    /// The noise cancelling level.
+    CancellingLevel,
+    /// Which earbuds are worn.
+    InEar,
+    /// Wearing detection.
+    WearDetection,
+    /// Low latency.
+    LowLatency,
+    /// The equalizer preset.
+    Equalizer,
+}
+
+/// The second byte of a noise control change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Second {
+    /// `FF`: the level that was used last.
+    Resume,
+    /// The level the earbuds last reported, or the first of the row's levels.
+    Level,
+    /// `02`: plain awareness.
+    Normal,
+    /// Honor: the level the earbuds last reported, up to 3.
+    Reported,
+}
+
+/// How a model changes its noise control mode. Off is `00 00` on all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Noise {
+    /// The byte after noise cancelling.
+    pub cancelling: Second,
+    /// The byte after awareness; `None` for a model without awareness.
+    pub awareness: Option<Second>,
+}
+
+/// One model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HuaweiModel {
+    /// The name, which is also its Bluetooth name.
+    pub name: &'static str,
+    /// Its other Bluetooth names.
+    pub other_names: &'static [&'static str],
+    /// The end of the model number it reports, after the last `-`. Empty when no source has it.
+    pub ids: &'static [&'static str],
+    /// Who made it.
+    pub maker: Maker,
+    /// What it is.
+    pub class: DeviceClass,
+    /// Whether it has one battery instead of left, right and case.
+    pub one_battery: bool,
+    /// Whether its charging bytes are known to mean charging.
+    pub charging: bool,
+    /// What is known about it.
+    pub evidence: Evidence,
+    /// How the noise control mode is changed.
+    pub noise: Option<Noise>,
+    /// The noise cancelling levels it takes.
+    pub levels: &'static [CancellingLevel],
+    /// The equalizer presets it takes, with their numbers.
+    pub presets: &'static [(EqPreset, u8)],
+    /// The other features it has: [`Feature::InEar`], [`Feature::WearDetection`] and
+    /// [`Feature::LowLatency`].
+    pub others: &'static [Feature],
+    /// Features that are read and never changed, with the reason.
+    pub read_only: &'static [(Feature, &'static str)],
+    /// Why a feature is left out, where there is more to say than that no source shows it.
+    pub why_not: &'static [(Feature, &'static str)],
+}
+
+/// Why a feature with no evidence is left out.
+pub const UNPROVEN: &str = "no recording of this model shows how it does this";
+/// Why nothing is sent to a model.
+pub const NAME_ONLY: &str =
+    "device-center knows this model by name only; no recording shows what it answers";
+/// Why the settings of earbuds that report another model number are left alone.
+pub const OTHER_MODEL: &str =
+    "the earbuds report a model number that does not belong to their name";
+
+const NO_NOISE_CONTROL: &str = "this model has no noise control";
+const LEVELS_DISAGREE: &str = "the sources disagree on what this model's level numbers mean";
+const LEVELS_FAILED: &str = "changing the level failed on a real FreeBuds 5i";
+const LATENCY_IS_HEAD: &str = "on this model the sources disagree on what this command changes";
+const PRESETS_DISAGREE: &str = "the sources disagree on this model's preset numbers";
+const HONOR_LEVELS: &str = "the sources disagree on what Honor's level numbers mean";
+pub(super) const HONOR_WEAR: &str = "the earbuds answer this change and do not make it";
+const HONOR_SILENT: &str = "these earbuds do not answer this request";
+
+impl HuaweiModel {
+    /// Why nothing is sent to this model, if nothing is.
+    #[must_use]
+    pub const fn nothing_sent(&self) -> Option<&'static str> {
+        match self.evidence {
+            Evidence::NameOnly => Some(NAME_ONLY),
+            Evidence::Recorded | Evidence::Used => None,
+        }
+    }
+
+    /// Why `feature` is not read on this model, or `None` when it is.
+    #[must_use]
+    pub fn lacks(&self, feature: Feature) -> Option<&'static str> {
+        let has = match feature {
+            Feature::NoiseControl => self.noise.is_some(),
+            Feature::CancellingLevel => !self.levels.is_empty(),
+            Feature::Equalizer => !self.presets.is_empty(),
+            Feature::InEar | Feature::WearDetection | Feature::LowLatency => {
+                self.others.contains(&feature)
+            }
+        };
+        if has {
+            return None;
+        }
+        Some(reason(self.why_not, feature).unwrap_or(UNPROVEN))
+    }
+
+    /// Why `feature` is not changed on this model, or `None` when it is.
+    #[must_use]
+    pub fn never_changes(&self, feature: Feature) -> Option<&'static str> {
+        self.lacks(feature)
+            .or_else(|| reason(self.read_only, feature))
+    }
+
+    /// Whether any setting can be changed.
+    #[must_use]
+    pub fn has_settings(&self) -> bool {
+        [
+            Feature::NoiseControl,
+            Feature::CancellingLevel,
+            Feature::WearDetection,
+            Feature::LowLatency,
+            Feature::Equalizer,
+        ]
+        .into_iter()
+        .any(|f| self.never_changes(f).is_none())
+    }
+
+    /// Whether a reported model number (`BTFT0013-000141`) is this row's.
+    #[must_use]
+    pub fn reports(&self, number: &str) -> bool {
+        number
+            .rsplit_once('-')
+            .is_some_and(|(_, id)| self.ids.contains(&id))
+    }
+
+    /// The preset of a number.
+    #[must_use]
+    pub fn preset(&self, number: u8) -> EqPreset {
+        self.presets
+            .iter()
+            .find(|(_, n)| *n == number)
+            .map_or(EqPreset::Unknown(number), |(p, _)| *p)
+    }
+
+    /// The number of a preset; `None` when the model has none.
+    #[must_use]
+    pub fn preset_number(&self, preset: EqPreset) -> Option<u8> {
+        self.presets
+            .iter()
+            .find(|(p, _)| *p == preset)
+            .map(|(_, n)| *n)
+    }
+}
+
+fn reason(list: &[(Feature, &'static str)], feature: Feature) -> Option<&'static str> {
+    list.iter().find(|(f, _)| *f == feature).map(|(_, r)| *r)
+}
+
+/// A row that is only a name; the others change what they know.
+const fn named(name: &'static str, ids: &'static [&'static str]) -> HuaweiModel {
+    HuaweiModel {
+        name,
+        other_names: &[],
+        ids,
+        maker: Maker::Huawei,
+        class: DeviceClass::Earbuds,
+        one_battery: false,
+        charging: true,
+        evidence: Evidence::NameOnly,
+        noise: None,
+        levels: &[],
+        presets: &[],
+        others: &[],
+        read_only: &[],
+        why_not: &[],
+    }
+}
+
+/// A Honor row that is only a name.
+const fn honor(
+    name: &'static str,
+    other_names: &'static [&'static str],
+    ids: &'static [&'static str],
+) -> HuaweiModel {
+    HuaweiModel {
+        maker: Maker::Honor,
+        other_names,
+        charging: false,
+        ..named(name, ids)
+    }
+}
+
+use CancellingLevel::{Cozy, Dynamic, General, Ultra};
+use EqPreset::{Adaptive, Bass, Default, Game, Movie, Podcast, Sport, Treble, Voice};
+use Feature::{
+    CancellingLevel as Level, Equalizer, InEar, LowLatency, NoiseControl, WearDetection,
+};
+
+const RESUME: Noise = Noise {
+    cancelling: Second::Resume,
+    awareness: Some(Second::Resume),
+};
+/// Models whose captures name the level with every change.
+const EXPLICIT: Noise = Noise {
+    cancelling: Second::Level,
+    awareness: Some(Second::Normal),
+};
+const ALL_LEVELS: &[CancellingLevel] = &[Dynamic, Cozy, General, Ultra];
+const THREE_LEVELS: &[CancellingLevel] = &[Dynamic, Cozy, General];
+const FOUR_PRESETS: &[(EqPreset, u8)] = &[(Default, 1), (Bass, 2), (Treble, 3), (Voice, 9)];
+const ALL_OTHERS: &[Feature] = &[InEar, WearDetection, LowLatency];
+const WORN: &[Feature] = &[InEar, WearDetection];
+const OPEN: &[(Feature, &str)] = &[(NoiseControl, NO_NOISE_CONTROL), (Level, NO_NOISE_CONTROL)];
+
+/// The Honor earbuds sold under two names with one model number.
+const X5_PRO: HuaweiModel = HuaweiModel {
+    evidence: Evidence::Recorded,
+    noise: Some(Noise {
+        cancelling: Second::Reported,
+        awareness: Some(Second::Reported),
+    }),
+    others: &[WearDetection],
+    read_only: &[(WearDetection, HONOR_WEAR)],
+    why_not: &[
+        (Level, HONOR_LEVELS),
+        (LowLatency, HONOR_SILENT),
+        (Equalizer, HONOR_SILENT),
+    ],
+    ..honor(
+        "HONOR CHOICE Earbuds X5 Pro",
+        &["荣耀亲选耳机 X5 Pro", "荣耀亲选耳机X5 Pro"],
+        &["00USFY"],
+    )
+};
+
+/// Every model.
+pub static HUAWEI_MODELS: &[HuaweiModel] = &[
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(Noise {
+            cancelling: Second::Resume,
+            awareness: None,
+        }),
+        levels: THREE_LEVELS,
+        presets: FOUR_PRESETS,
+        others: ALL_OTHERS,
+        ..named("HUAWEI FreeBuds 5", &["000141"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(RESUME),
+        others: ALL_OTHERS,
+        why_not: &[(Level, LEVELS_FAILED)],
+        ..named("HUAWEI FreeBuds 5i", &["00013D", "000145"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(Noise {
+            cancelling: Second::Level,
+            awareness: None,
+        }),
+        levels: THREE_LEVELS,
+        presets: &[(Default, 0), (Bass, 2), (Treble, 3), (Voice, 9)],
+        others: ALL_OTHERS,
+        ..named("HUAWEI FreeBuds 6", &["000155", "000161"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(RESUME),
+        levels: ALL_LEVELS,
+        presets: FOUR_PRESETS,
+        others: ALL_OTHERS,
+        ..named("HUAWEI FreeBuds 6i", &["000153"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(EXPLICIT),
+        levels: THREE_LEVELS,
+        presets: &[
+            (Default, 5),
+            (Voice, 9),
+            (Bass, 2),
+            (Movie, 13),
+            (Podcast, 15),
+            (Game, 14),
+            (Sport, 16),
+        ],
+        others: ALL_OTHERS,
+        ..named("HUAWEI FreeBuds 7", &["000174"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(RESUME),
+        levels: ALL_LEVELS,
+        presets: FOUR_PRESETS,
+        others: ALL_OTHERS,
+        ..named("HUAWEI FreeBuds 7i", &["000163"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(Noise {
+            cancelling: Second::Level,
+            awareness: None,
+        }),
+        levels: &[Cozy, General],
+        presets: &[(Default, 1), (Bass, 2), (Treble, 3)],
+        others: &[WearDetection],
+        ..named("HUAWEI FreeBuds 4E", &["000135"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(EXPLICIT),
+        levels: ALL_LEVELS,
+        presets: &[(Default, 5), (Bass, 2), (Treble, 3), (Voice, 9)],
+        others: ALL_OTHERS,
+        ..named("HUAWEI FreeBuds Pro 2", &["000131"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(RESUME),
+        others: ALL_OTHERS,
+        why_not: &[(Level, LEVELS_DISAGREE), (Equalizer, PRESETS_DISAGREE)],
+        ..named("HUAWEI FreeBuds Pro 3", &["000149"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(RESUME),
+        levels: ALL_LEVELS,
+        presets: &[(Default, 5), (Bass, 2), (Treble, 3), (Voice, 9)],
+        others: WORN,
+        why_not: &[(LowLatency, LATENCY_IS_HEAD)],
+        ..named("HUAWEI FreeBuds Pro 4", &["000157"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(RESUME),
+        levels: ALL_LEVELS,
+        presets: &[
+            (Default, 5),
+            (Voice, 9),
+            (Bass, 2),
+            (Movie, 13),
+            (Podcast, 15),
+            (Game, 14),
+            (Sport, 16),
+            (Adaptive, 17),
+        ],
+        others: ALL_OTHERS,
+        ..named("HUAWEI FreeBuds Pro 5", &["00016B", "00016D"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        noise: Some(Noise {
+            cancelling: Second::Level,
+            awareness: Some(Second::Resume),
+        }),
+        levels: &[Cozy, Ultra, Dynamic],
+        presets: FOUR_PRESETS,
+        others: &[LowLatency],
+        ..named("HUAWEI FreeBuds SE 4 ANC", &["000169"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Recorded,
+        presets: &[(Default, 1), (Sport, 10), (Treble, 3), (Voice, 9)],
+        others: &[WearDetection, LowLatency],
+        why_not: OPEN,
+        ..named("HUAWEI FreeClip 2", &["000167", "000173"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        noise: Some(RESUME),
+        others: WORN,
+        ..named("HUAWEI FreeBuds 4i", &["000124"])
+    },
+    // Read only: the batteries and the firmware version.
+    HuaweiModel {
+        evidence: Evidence::Used,
+        why_not: OPEN,
+        ..named("HUAWEI FreeClip", &["00014B"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        ..named("HUAWEI FreeBuds Pro", &["00003C"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        ..named("HUAWEI FreeBuds SE", &["00012B"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        ..named("HUAWEI FreeBuds SE 2", &["000147"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        class: DeviceClass::Headphones,
+        one_battery: true,
+        ..named("HUAWEI FreeBuds Studio", &["00003B"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        one_battery: true,
+        ..named("HUAWEI FreeLace Pro", &["000117"])
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        one_battery: true,
+        ..named("HUAWEI FreeLace Pro 2", &["00014D"])
+    },
+    // Known by name only.
+    HuaweiModel {
+        other_names: &["FreeBuds 3"],
+        ..named("HUAWEI FreeBuds 3", &["000027"])
+    },
+    named("HUAWEI FreeBuds 3i", &["000039"]),
+    named("HUAWEI FreeBuds 4", &["000129"]),
+    HuaweiModel {
+        other_names: &["HUAWEI FreeBuds Pro 2 +"],
+        ..named("HUAWEI FreeBuds Pro 2+", &["00013F"])
+    },
+    named("HUAWEI FreeBuds SE 3", &[]),
+    named("HUAWEI FreeBuds SE 5 MAX", &["00017D"]),
+    named("HUAWEI FreeBuds Neo", &["000175"]),
+    named("HUAWEI FreeBuds Lipstick", &["00012A"]),
+    named("HUAWEI FreeBuds Lipstick 2", &["000151"]),
+    named("HUAWEI FreeArc", &["00015D"]),
+    HuaweiModel {
+        one_battery: true,
+        ..named("HUAWEI FreeLace", &[])
+    },
+    X5_PRO,
+    HuaweiModel {
+        name: "HONOR CHOICE Earbuds X5s Pro",
+        other_names: &["荣耀亲选耳机 X5s Pro", "荣耀亲选耳机X5s Pro"],
+        ..X5_PRO
+    },
+    HuaweiModel {
+        evidence: Evidence::Used,
+        ..honor("HONOR Earbuds 4", &[], &[])
+    },
+    honor("HONOR CHOICE Earbuds X5", &["荣耀亲选耳机 X5"], &[]),
+    honor("HONOR Earbuds 2", &[], &[]),
+    honor("HONOR Earbuds 2 SE", &[], &[]),
+    honor("HONOR Earbuds 2 Lite", &[], &[]),
+    honor("HONOR Earbuds 3 Pro", &[], &[]),
+    honor("HONOR Earbuds S2", &["荣耀Earbuds S2"], &[]),
+    honor("HONOR Earbuds X10 Pro", &["荣耀Earbuds X10 Pro"], &[]),
+    honor("HONOR Earbuds X9", &[], &[]),
+    honor("HONOR FlyPods 3", &[], &[]),
+    honor("HONOR Magic Earbuds", &[], &[]),
+];
+
+/// Recognises a Huawei or Honor device: the serial port service and one of the table's names, whole.
+#[must_use]
+pub fn match_huawei(facts: &DeviceFacts<'_>) -> Option<&'static HuaweiModel> {
+    let name = facts.name?.trim();
+    if !facts.uuids.contains(&SPP_UUID) {
+        return None;
+    }
+    model_by_name(name)
+}
+
+/// The model with this Bluetooth name.
+#[must_use]
+pub fn model_by_name(name: &str) -> Option<&'static HuaweiModel> {
+    HUAWEI_MODELS
+        .iter()
+        .find(|m| m.name == name || m.other_names.contains(&name))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    fn recognise(name: Option<&str>, spp: bool) -> Option<&'static str> {
+        let uuids: &[_] = if spp { &[SPP_UUID] } else { &[] };
+        match_huawei(&DeviceFacts {
+            name,
+            modalias: None,
+            uuids,
+        })
+        .map(|m| m.name)
+    }
+
+    // provenance: derived-doc: melianmiko/OpenFreebuds d2b4905 openfreebuds/driver/constants.py
+    // (DEVICE_TO_DRIVER_MAP) and librebuds c7b0833 profiles/*.json (`btName`)
+    #[test]
+    fn only_a_whole_name_with_the_serial_port_is_recognised() {
+        assert_eq!(
+            recognise(Some("HUAWEI FreeBuds 5"), true),
+            Some("HUAWEI FreeBuds 5")
+        );
+        assert_eq!(
+            recognise(Some("FreeBuds 3"), true),
+            Some("HUAWEI FreeBuds 3")
+        );
+        assert_eq!(
+            recognise(Some("荣耀亲选耳机 X5s Pro"), true),
+            Some("HONOR CHOICE Earbuds X5s Pro")
+        );
+        for (name, spp) in [
+            (None, true),
+            (Some("HUAWEI FreeBuds 5"), false),
+            (Some("HUAWEI FreeBuds 5 Tom"), true),
+            (Some("HUAWEI WATCH GT 5"), true),
+            (Some("HONOR 200"), true),
+            (Some("FreeBuds"), true),
+        ] {
+            assert_eq!(recognise(name, spp), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn names_and_model_numbers_belong_to_one_row() {
+        let mut names = HashSet::new();
+        let mut ids = HashSet::new();
+        for m in HUAWEI_MODELS {
+            assert!(names.insert(m.name), "{}", m.name);
+            for name in m.other_names {
+                assert!(names.insert(name), "{name}");
+            }
+            for id in m.ids {
+                // The X5 Pro and the X5s Pro are the same earbuds.
+                assert!(ids.insert(id) || *id == "00USFY", "{id}");
+            }
+        }
+    }
+
+    // provenance: observed by others: the model numbers in the info replies of librebuds c7b0833
+    // (FreeBuds 5) and MrFrederic/MFBuds e5aaee3 (X5 Pro)
+    #[test]
+    fn a_reported_model_number_must_be_the_rows() {
+        let model = model_by_name("HUAWEI FreeBuds 5").unwrap();
+        assert!(model.reports("BTFT0013-000141"));
+        assert!(!model.reports("BTFT0019-000153"));
+        assert!(!model.reports("000141"));
+        assert!(
+            model_by_name("HONOR CHOICE Earbuds X5 Pro")
+                .unwrap()
+                .reports("BTV-ME10-00USFY")
+        );
+    }
+
+    // Nothing is changed on a model without frames of its own, except the FreeBuds 4i, whose owner
+    // described them (docs/huawei-id-audit.md), or on one whose number cannot be checked.
+    #[test]
+    fn a_model_that_takes_changes_has_evidence_and_a_number() {
+        for m in HUAWEI_MODELS.iter().filter(|m| m.has_settings()) {
+            assert!(!m.ids.is_empty(), "{}", m.name);
+            assert!(
+                m.evidence == Evidence::Recorded || m.name == "HUAWEI FreeBuds 4i",
+                "{}",
+                m.name
+            );
+        }
+        let settable: Vec<&str> = HUAWEI_MODELS
+            .iter()
+            .filter(|m| m.maker == Maker::Honor && m.has_settings())
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(
+            settable,
+            [
+                "HONOR CHOICE Earbuds X5 Pro",
+                "HONOR CHOICE Earbuds X5s Pro"
+            ]
+        );
+    }
+
+    #[test]
+    fn every_feature_left_out_has_a_reason() {
+        let pro3 = model_by_name("HUAWEI FreeBuds Pro 3").unwrap();
+        assert_eq!(pro3.lacks(Feature::NoiseControl), None);
+        assert_eq!(pro3.lacks(Feature::CancellingLevel), Some(LEVELS_DISAGREE));
+        let x5 = model_by_name("HONOR CHOICE Earbuds X5 Pro").unwrap();
+        assert_eq!(x5.lacks(Feature::WearDetection), None);
+        assert_eq!(x5.never_changes(Feature::WearDetection), Some(HONOR_WEAR));
+        let pro = model_by_name("HUAWEI FreeBuds Pro").unwrap();
+        assert_eq!(pro.lacks(Feature::NoiseControl), Some(UNPROVEN));
+        assert!(!pro.has_settings());
+        assert_eq!(pro.nothing_sent(), None);
+        let three = model_by_name("HUAWEI FreeBuds 3").unwrap();
+        assert_eq!(three.nothing_sent(), Some(NAME_ONLY));
+    }
+}
