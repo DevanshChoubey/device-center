@@ -135,14 +135,10 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             // ambient volume not listed, highest step 2, no level adjustment.
             ambient_level: true,
             anc_level: true,
-            // BudsLink: adaptive mode; PairFree PROTOCOL.md:219-220: no model lists it in
-            // GalaxyBudsClient and the state has no bit for it; derived-private: PN-SAM-3
-            // (adaptive mode): GalaxyBudsClient lists it for the Buds4 and Buds4 Pro only, and the
-            // Buds3 family is unverified. Two sources list it only for the Buds4 and Buds4 Pro.
-            // A recorded Buds3 Pro state has adaptive in its noise cycle (PairFree 0ebba78,
-            // SM-R630_R630XXU0AZG2.txt, byte 21 = 0xbb), so the earbuds know the mode, but no
-            // recording shows the mode byte at 3, and only BudsLink writes 3 to this model.
-            adaptive_mode: true,
+            // The adaptive mode has no flag since 2026-12-21: BudsLink and
+            // jcarmog/galaxybook-settings (277defa, `PLAN.md:81`: acknowledged by a real Buds3 Pro)
+            // both write 3, and GalaxyBudsClient, which does not list it, is the source of neither.
+            // See `docs/galaxy-id-audit.md`, "Adaptive, mode 3 of 0x78".
             ..none
         },
         GalaxyModelId::Buds3Fe => Disputes {
@@ -192,8 +188,8 @@ pub(super) fn disputes(id: GalaxyModelId) -> Disputes {
             ..none
         },
         GalaxyModelId::Buds4Pro => Disputes {
-            // BudsLink: levels 0 to 4; GalaxyBudsClient: no level adjustment.
-            anc_level: true,
+            // The noise cancelling level has no flag since 2026-12-21: BudsLink's 0 to 4 is what a
+            // real Buds4 Pro acknowledges (galaxy/captures/buds4_pro_anc_level.txt).
             // BudsLink: double tap volume; GalaxyBudsClient: not listed.
             double_tap: true,
             // PairFree PROTOCOL.md:304-306: six bytes and no tone; BudsLink four with a tone.

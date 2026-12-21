@@ -7,7 +7,7 @@
 // docs/feature-capture-findings.md:83-98 (the official app's reads and changes), read 2026-12-05.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! Writes on the Redmi Buds 6 Play: one at a time, sent once, with 5 s to be confirmed.
+//! Writes, on the models and settings of `Caps::changes`: one at a time, sent once, with 5 s to be confirmed.
 //!
 //! - The acknowledgement only says the earbuds took the frame: they acknowledge a change to a
 //!   setting they do not have too. Any other status is a refusal.
@@ -15,12 +15,15 @@
 //!   the change; another value is asked for again a second later, until the time is up.
 //! - A report of the setting with the wanted value, after the acknowledgement, confirms it too.
 //!
+//! Noise control is changed through the target info, and the earbuds mirror the new mode into the
+//! config that is read back. This app never writes that config, so a new value there is their doing.
+//!
 //! Replies carry the number of our request, so a late answer to an earlier question is never taken
 //! for this one.
 
 use std::time::Duration;
 
-use dc_core::{Reading, WriteState};
+use dc_core::{Freshness, Reading, WriteState};
 use dc_protocol::xiaomi::messages::{Config, ConfigSet, ConfigValue, GestureKind, Request};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -28,19 +31,25 @@ use tracing::debug;
 
 use super::{Parsed, Session, Stop, current, parse};
 use crate::session::reading::{observe, time_out, update};
-use crate::xiaomi::{EqPreset, Gesture, GestureAction, Side, XiaomiReadings, XiaomiSetting};
+use crate::xiaomi::{
+    Changes, EqPreset, Gesture, GestureAction, NoiseControl, Side, XiaomiReadings, XiaomiSetting,
+};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
 /// How long after a read-back with another value the setting is asked for again.
 const ASK_AGAIN: Duration = Duration::from_secs(1);
 
-/// Why a model other than the Redmi Buds 6 Play changes nothing.
-const READ_ONLY: &str = "device-center changes settings only on the Redmi Buds 6 Play, the one \
-                         model both second sources saw on the wire; on this model it only reads them";
+/// Why nothing is changed on a model.
+const READ_ONLY: &str = "device-center only reads the settings of this model: two independent \
+                         sources do not show how to change any of them";
+/// Why one setting is not changed on a model that takes others.
+const NOT_CHANGED: &str = "device-center does not change this setting on this model: two \
+                           independent sources do not agree on how";
 
 /// What the change should end in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wanted {
+    NoiseControl(NoiseControl),
     EqPreset(EqPreset),
     LowLatency(bool),
     Gesture {
@@ -53,6 +62,7 @@ enum Wanted {
 impl Wanted {
     fn config(self) -> Config {
         match self {
+            Wanted::NoiseControl(_) => Config::NoiseControl,
             Wanted::EqPreset(_) => Config::EqPreset,
             Wanted::LowLatency(_) => Config::LowLatency,
             Wanted::Gesture { .. } => Config::Gestures,
@@ -62,13 +72,20 @@ impl Wanted {
     /// Whether the earbuds report the wanted value.
     fn met_by(self, parsed: &Parsed) -> bool {
         match (self, parsed) {
+            (Wanted::NoiseControl(want), Parsed::NoiseControl(got)) => want == *got,
             (Wanted::EqPreset(want), Parsed::EqPreset(got)) => want == *got,
             (Wanted::LowLatency(want), Parsed::LowLatency(got)) => want == *got,
             (Wanted::Gesture { kind, side, action }, Parsed::Gestures(got)) => got
                 .iter()
                 .find(|g| g.kind == kind)
                 .is_some_and(|g| g.on(side) == action),
-            (Wanted::EqPreset(_) | Wanted::LowLatency(_) | Wanted::Gesture { .. }, _) => false,
+            (
+                Wanted::NoiseControl(_)
+                | Wanted::EqPreset(_)
+                | Wanted::LowLatency(_)
+                | Wanted::Gesture { .. },
+                _,
+            ) => false,
         }
     }
 }
@@ -139,14 +156,32 @@ impl Session {
                 feature: "model of the earbuds",
             });
         };
-        if !model.caps.writes {
+        let changes = model.caps.changes;
+        if changes == Changes::NONE {
             return Err(ApiError::NotSupported { reason: READ_ONLY });
         }
+        let taken = match setting {
+            XiaomiSetting::NoiseControl(_) => changes.noise_control,
+            XiaomiSetting::EqPreset(_) => !changes.eq_presets.is_empty(),
+            XiaomiSetting::LowLatency(_) => changes.low_latency,
+            XiaomiSetting::Gesture { kind, .. } => !changes.gestures.of(kind).is_empty(),
+        };
+        if !taken {
+            return Err(ApiError::NotSupported {
+                reason: NOT_CHANGED,
+            });
+        }
         let (wanted, change) = match setting {
+            XiaomiSetting::NoiseControl(mode) => {
+                let wire = mode.wire().ok_or(ApiError::InvalidValue {
+                    what: "noise control mode",
+                })?;
+                (Wanted::NoiseControl(mode), ConfigSet::NoiseControl(wire))
+            }
             XiaomiSetting::EqPreset(preset) => {
                 let wire = preset
                     .wire()
-                    .filter(|w| model.caps.eq_presets.contains(w))
+                    .filter(|w| changes.eq_presets.contains(w))
                     .ok_or(ApiError::InvalidValue {
                         what: "equalizer preset",
                     })?;
@@ -154,9 +189,12 @@ impl Session {
             }
             XiaomiSetting::LowLatency(on) => (Wanted::LowLatency(on), ConfigSet::LowLatency(on)),
             XiaomiSetting::Gesture { kind, side, action } => {
-                let wire = action.wire(kind).ok_or(ApiError::InvalidValue {
-                    what: "gesture action",
-                })?;
+                let wire = action
+                    .wire(kind)
+                    .filter(|w| changes.gestures.of(kind).contains(w))
+                    .ok_or(ApiError::InvalidValue {
+                        what: "gesture action",
+                    })?;
                 let (left, right) = match side {
                     Side::Left => (wire, 0xFF),
                     Side::Right => (0xFF, wire),
@@ -230,7 +268,7 @@ impl Session {
             Some(Ok(parsed)) if status == 0 => parsed,
             Some(Ok(_) | Err(_)) | None => return,
         };
-        let freshness = dc_core::Freshness::Snapshot {
+        let freshness = Freshness::Snapshot {
             read_at: self.clock.now(),
         };
         self.reported(wanted, parsed, freshness, true);
@@ -256,11 +294,7 @@ impl Session {
 
     /// An answer to a settings read sent before the change: a value of the setting being changed
     /// is what the write waits from, never its end. Returns whether the write took it.
-    pub(super) fn read_during_write(
-        &mut self,
-        value: &ConfigValue,
-        freshness: dc_core::Freshness,
-    ) -> bool {
+    pub(super) fn read_during_write(&mut self, value: &ConfigValue, freshness: Freshness) -> bool {
         let Some(write) = self.write.as_ref() else {
             return false;
         };
@@ -280,7 +314,7 @@ impl Session {
         &mut self,
         wanted: Wanted,
         parsed: Parsed,
-        freshness: dc_core::Freshness,
+        freshness: Freshness,
         acknowledged: bool,
     ) {
         if acknowledged && wanted.met_by(&parsed) {
@@ -319,6 +353,7 @@ impl Session {
             Config::EqPreset => update(&mut x.eq_preset, time_out),
             Config::LowLatency => update(&mut x.low_latency, time_out),
             Config::Gestures => update(&mut x.gestures, time_out),
+            // It holds what the earbuds reported, not what was asked for.
             Config::NoiseControl => {}
         });
         self.conclude(WriteOutcome::NotConfirmed);
@@ -375,9 +410,17 @@ fn feature(config: Config) -> &'static str {
     }
 }
 
-/// Marks the reading as waiting for `wanted`, if the earbuds reported it on this link.
+/// Marks the reading as waiting for `wanted`, if the earbuds reported it on this link. The noise
+/// control reading has no such mark and keeps what they reported.
 fn mark_pending(x: &mut XiaomiReadings, wanted: Wanted, now: dc_core::Timestamp) -> bool {
     match wanted {
+        Wanted::NoiseControl(_) => matches!(
+            x.noise_control,
+            Reading::Value {
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                ..
+            }
+        ),
         Wanted::EqPreset(p) => pend(&mut x.eq_preset, |_| Some(p), now),
         Wanted::LowLatency(on) => pend(&mut x.low_latency, |_| Some(on), now),
         Wanted::Gesture { kind, side, action } => pend(
@@ -433,8 +476,8 @@ fn revert(x: &mut XiaomiReadings, config: Config) {
 
 /// What the earbuds reported about the setting being changed: the end of the change when
 /// `confirmed`, otherwise the value it keeps waiting from.
-fn store(x: &mut XiaomiReadings, parsed: Parsed, freshness: dc_core::Freshness, confirmed: bool) {
-    fn keep<T>(reading: &mut Reading<WriteState<T>>, reported: T, now: dc_core::Freshness) {
+fn store(x: &mut XiaomiReadings, parsed: Parsed, freshness: Freshness, confirmed: bool) {
+    fn keep<T>(reading: &mut Reading<WriteState<T>>, reported: T, now: Freshness) {
         match reading {
             Reading::Value {
                 value: WriteState::Pending { last_confirmed, .. },
@@ -453,6 +496,11 @@ fn store(x: &mut XiaomiReadings, parsed: Parsed, freshness: dc_core::Freshness, 
         (Parsed::EqPreset(p), false) => keep(&mut x.eq_preset, p, freshness),
         (Parsed::LowLatency(on), false) => keep(&mut x.low_latency, on, freshness),
         (Parsed::Gestures(g), false) => keep(&mut x.gestures, g, freshness),
-        (Parsed::NoiseControl(_), _) => {}
+        (Parsed::NoiseControl(mode), _) => {
+            x.noise_control = Reading::Value {
+                value: mode,
+                freshness,
+            };
+        }
     }
 }

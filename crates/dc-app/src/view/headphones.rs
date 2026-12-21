@@ -520,20 +520,28 @@ fn powers_off(setting: AutoPowerOff) -> bool {
     }
 }
 
-/// The rows of "More" on a Sony protocol v2 device with touch controls (design/mock/index.html
-/// `pageWalk`, G124, a deliberate partial override of G66): Touch Controls and About. The device's
-/// other settings are in `dcx`.
-pub fn touch_more_rows(snapshot: &DeviceSnapshot, now: &Now) -> Vec<MoreRow> {
-    vec![
-        MoreRow {
-            page: SubPage::SonyTouch,
-            sub: crate::view::sony_touch::row_sub(snapshot, now),
-        },
-        MoreRow {
-            page: SubPage::About,
-            sub: Some(about_sub(snapshot)),
-        },
-    ]
+/// The rows of "More" on a Sony protocol v2 device, whose settings are on its page (G141): Touch
+/// Controls on a model that has them (design/mock/index.html `pageWalk`, G124), the Connection row
+/// of the WH-1000XM4's page, and About.
+pub fn sony_v2_more_rows(snapshot: &DeviceSnapshot, now: &Now) -> Vec<MoreRow> {
+    let touch = crate::view::sony_touch::has_page(snapshot).then(|| MoreRow {
+        page: SubPage::SonyTouch,
+        sub: crate::view::sony_touch::row_sub(snapshot, now),
+    });
+    touch
+        .into_iter()
+        .chain([
+            // Its line is the sound system's, filled in by the screen (`AppCore::codec_row_sub`).
+            MoreRow {
+                page: SubPage::Connection,
+                sub: None,
+            },
+            MoreRow {
+                page: SubPage::About,
+                sub: Some(about_sub(snapshot)),
+            },
+        ])
+        .collect()
 }
 
 /// The rows of "More" on an OPPO-family device's page: About alone (design/mock/index.html

@@ -231,7 +231,8 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
 
 /// A page that does not belong to its device goes to the device's own page. A relist can change
 /// a device's family under an open page (`manager::upsert`): a Galaxy page of a device that is
-/// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `is_galaxy`.
+/// not Galaxy, or a Sony page (Sound, Controls, Battery) of a device `is_galaxy` or one whose
+/// settings are all on its device page (`view::brands`).
 fn redirect_a_mismatched_route(core: &mut AppCore) {
     let (id, page) = match *core.route() {
         Route::Sub(id, page) => (id, page),
@@ -246,7 +247,9 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => !is_galaxy(device),
-        SubPage::Sound | SubPage::Controls | SubPage::Battery => is_galaxy(device),
+        SubPage::Sound | SubPage::Controls | SubPage::Battery => {
+            is_galaxy(device) || crate::view::brands::has_page(device)
+        }
         // Only a device whose page lists it (a Sony protocol v2 model with touch controls).
         SubPage::SonyTouch => !crate::view::sony_touch::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this

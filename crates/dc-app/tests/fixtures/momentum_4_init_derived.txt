@@ -1,5 +1,5 @@
 # provenance: derived-doc
-# source: https://github.com/skurtz97/momentum-anc/blob/cc9d4a1ba42e44fbbb64a761ac93d0b0b819fb8b/docs/protocol.md#L72-L80 (a real Momentum 4: the model id and battery frames verbatim; the noise cancelling and noise control mode answers built from the layouts there, with the mode pairs it shows) and https://github.com/sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol/blob/63021b546e39ae485d123308ca16fb4adcdcf791/README.md#L241-L243 (the subscription and its answer, verbatim), read 2026-12-05
+# source: https://github.com/skurtz97/momentum-anc/blob/cc9d4a1ba42e44fbbb64a761ac93d0b0b819fb8b/docs/protocol.md#L72-L80 (a real Momentum 4: the model id and battery frames verbatim; the noise cancelling and noise control mode answers built from the layouts there, with the mode pairs it shows) and https://github.com/sandrolucy/Sennheiser-MOMENTUM-TW4-widget-gaia-protocol/blob/63021b546e39ae485d123308ca16fb4adcdcf791/README.md#L241-L243 (the subscription and its answer, verbatim); and https://github.com/Ariazonaa/momentum-control/tree/dee4ab1f6240d68b0eda952bbcd46a1e28ae1bef/tests/CapturedPackets (a real Momentum 4: from 60 ms on, the frames of 2026-09-18_fw3.37.3_stage4-state.json, stage5-notifications.json, register-features-2-12.json and 2026-09-19_fw3.38.3_autopause.json, verbatim but for the count of paired devices), read 2026-12-05 and 2026-12-21
 # model: Momentum 4 Wireless
 # address: 02:00:00:00:00:01
 # name: MOMENTUM 4
@@ -16,3 +16,31 @@
 50 in ff 03 00 01 04 95 1b 05 01
 50 out ff 03 00 00 04 95 1a 01
 60 in ff 03 00 06 04 95 1b 01 01 02 02 00 03 01
+60 out ff 03 00 01 04 95 00 07 0c
+62 in ff 04 00 00 04 95 01 07
+62 out ff 03 00 01 04 95 00 07 08
+64 in ff 04 00 00 04 95 01 07
+64 out ff 03 00 00 04 95 1a 03
+66 in ff 03 00 01 04 95 1b 03 64
+66 out ff 03 00 00 04 95 18 05
+68 in ff 03 00 01 04 95 19 05 01
+68 out ff 03 00 00 04 95 18 01
+70 in ff 03 00 01 04 95 19 01 00
+70 out ff 03 00 00 04 95 04 01
+72 in ff 03 00 01 04 95 05 01 01
+72 out ff 03 00 00 04 95 08 0d
+74 in ff 03 00 01 04 95 09 0d 00
+74 out ff 03 00 00 04 95 08 0b
+76 in ff 03 00 01 04 95 09 0b 00
+76 out ff 03 00 00 04 95 08 15
+78 in ff 03 00 01 04 95 09 15 01
+78 out ff 03 00 00 04 95 10 09
+80 in ff 03 00 01 04 95 11 09 01
+80 out ff 03 00 01 04 95 06 01 00
+82 in ff 03 00 03 04 95 07 01 00 03 84
+82 out ff 03 00 01 04 95 10 03 00
+84 in ff 03 00 05 04 95 11 03 3c 3c 16 16 00
+84 out ff 03 00 00 04 95 14 00
+86 in ff 03 00 02 04 95 15 00 00 01
+86 out ff 03 00 01 04 95 14 01 00
+88 in ff 03 00 08 04 95 15 01 00 00 01 50 43 2d 41 00

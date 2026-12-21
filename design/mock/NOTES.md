@@ -643,3 +643,50 @@ read-only state, unchanged, to compare.
 - Find while one earbud is in the case, or both: allowed as drawn; not checked what the earbuds do.
 - "Disconnect" stays available while the sound plays, though Stop cannot be sent afterwards.
 - Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here.
+
+## The page kit for the other brands (2026-12-21, for the coordinator's review)
+
+`pageKit` in `index.html` draws a brand's settings from data in `brands/<brand>.js`: the OnePlus page's rows, states and copy.
+The app's side is `crates/dc-app/src/view/kit`. A brand's device is listed only while its page is open, so every scene above is as
+before. The format is described over `pageKit`.
+
+New against the OnePlus page: while the link is down, values that were read stay on the page, off and dated, as on the Sony and
+Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put together from approved lines: "Values from 14:29. Changes
+are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
+strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
+"the headphones".
+
+## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
+
+`brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer-failed`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit
+page. Where a setting is the WH-1000XM4's, the words are its approved pages'. The order is Listening mode, Equalizer, Enhancements,
+Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its table entry names.
+
+**New against the WH-1000XM4 pages.**
+- "Sensitivity" (Auto, High, Low) and "Duration" (Short, Standard, Long, Off), "How long it waits after you stop talking". One change
+  sets both: while one has an unknown value the other is off, with the approved Touch Controls line reworded ("Device Center sets both
+  in one change, so duration cannot change until sensitivity has a value Device Center knows.").
+- The equalizer bands are the kit's horizontal sliders, titled "400 Hz" to "16 kHz" and "Clear Bass". "DSEE", as the models differ in
+  which DSEE they have.
+- "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
+  earbuds out. No timer.". A model with a timer has the times as chips: Off, 5 minutes, 30 minutes, 1 hour, 3 hours.
+- "Voice notifications", a dash with dc-api's reason: the command is turned off until it is verified.
+- Read only, with dc-api's reason: the noise control of a model with adaptive ambient sound. One row with the reason: its ten-band equalizer.
+- Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
+
+**Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
+Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.
+
+## Edifier and Cambridge Audio settings (G138, G139)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/edifier.js`, `brands/cambridge.js`.
+
+- **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
+  ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
+  not know.") stand in the row, with a dash and no strip.
+- **Melomania A100** (`a100`…): the earbuds never say which noise control mode is on, and a touch on an earbud changes it. No segment
+  is ever selected. The status line has the kit's words for a value that is none of the options: "Noise control: the earbuds do not
+  say which mode is on. No option is selected.", and after a confirmed change "Noise control: the earbuds confirmed Transparency, and
+  a touch on an earbud can change it. No option is selected." A change that was not confirmed says "… did not confirm Transparency.
+  No option is selected.", as there is no mode to be "still on". The line belongs to the link it was made on. The footnote claims
+  only mono: "Mono shows what the earbuds last confirmed."

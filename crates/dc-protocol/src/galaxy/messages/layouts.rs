@@ -15,7 +15,8 @@
 //! named where they are left unread:
 //!
 //! - the advanced touch lock byte (10) is never read, as before;
-//! - the charging byte of the Buds3 and later (BudsLink byte 42, PairFree 43);
+//! - the charging byte of the Buds3 and later (BudsLink byte 42, PairFree 43), except the Buds4
+//!   Pro, whose recordings settle it (43);
 //! - the noise cycle of the models whose bit order the two sources do not both give the same
 //!   way (see [`old_cycle_order_agreed`]);
 //! - the touch bytes of the 2019 Buds when the payload has 11 to 13 bytes (BudsLink reads the
@@ -110,8 +111,19 @@ pub(super) fn extended_status(p: &[u8], model: &GalaxyModel) -> ExtendedStatus {
             modern(p, model, base, &LATER_TAIL, charging, true)
         }
         // The charging byte of the Buds3 and later: BudsLink reads byte 42, PairFree 43 (its
-        // Buds Core and Buds3 FE notes: "the charging byte at 43"). They disagree, so it is not read.
-        Layout::Later => modern(p, model, base, &LATER_TAIL, Field::NotInLayout, true),
+        // Buds Core and Buds3 FE notes: "the charging byte at 43"). They disagree, so it is not read,
+        // except on the Buds4 Pro. observed: hmarquez-solutions/omarchy-buds 74fde21,
+        // tests/fixtures/buds4pro-capture-1.log and -3.log: byte 43 is 0x04 with the right earbud in
+        // the case and the next 0x60 says the same, 0 with both worn. matthewbpt/headphone-bridge
+        // e0af0c8, real-nc-level-set.frames: byte 42 is 1 with both worn, which is not charging.
+        Layout::Later => {
+            let charging = if model.id == GalaxyModelId::Buds4Pro {
+                has(caps.charging_state, charging_at(p, 43))
+            } else {
+                Field::NotInLayout
+            };
+            modern(p, model, base, &LATER_TAIL, charging, true)
+        }
     }
 }
 

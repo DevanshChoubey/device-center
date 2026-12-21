@@ -53,7 +53,7 @@ use dc_protocol::edifier::catalog::MODELS as EDIFIER_MODELS;
 use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::galaxy::models::match_galaxy;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
-use dc_protocol::nothing::models::{NOTHING_MODELS, NOTHING_UUID};
+use dc_protocol::nothing::models::{EXTRA_MODELS, NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::oppo::models::{FAMILY_LABEL, SPEAKERS, all_models};
 use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
@@ -311,7 +311,11 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 (uuids, None)
             } else if model == PIXEL_MODEL {
                 (vec![GOOGLE_MAESTRO_UUID], None)
-            } else if NOTHING_MODELS.iter().any(|m| m.name == model) {
+            } else if NOTHING_MODELS
+                .iter()
+                .chain(&EXTRA_MODELS)
+                .any(|m| m.name == model)
+            {
                 (vec![NOTHING_UUID], None)
             } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
                 (vec![SPP_UUID, m.vendor_uuid()], None)
