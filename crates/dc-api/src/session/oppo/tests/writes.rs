@@ -442,6 +442,23 @@ async fn bass_refused_on_a_model_without_it() {
     );
 }
 
+// provenance: derived-doc, Sony-Sound-Studio docs/research/bass-controls.md L34-36 (c089ec8): the write
+// carries the minimum and maximum, which are what the earbuds reported. Ours are always -5 and 5
+// (opoBudsSocket.js `setBassLevel`), so earbuds with another range get no write.
+#[tokio::test(start_paused = true)]
+async fn bass_refused_where_the_earbuds_report_another_range() {
+    for (min, max) in [(0xfa, 6), (0xfb, 6), (0xfa, 5), (0, 5)] {
+        let mut script = Script::buds4();
+        script.reply(0x0124, &[0, min, max, 2]);
+        assert_eq!(
+            refused(&script, OppoSetting::BassLevel(2)).await,
+            ApiError::NotSupported {
+                reason: "these earbuds report another bass range than -5 to 5, so this app only reads the bass level"
+            }
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn bass_out_of_range_refused() {
     for level in [6, -6, i8::MAX, i8::MIN] {

@@ -28,6 +28,141 @@ fn every_sent_id_has_a_second_source_that_agrees() {
     }
 }
 
+// The extra sources name the ids of the lists, at a pinned line, and never the file the row already
+// has as its second source.
+#[test]
+fn the_extra_sources_agree_and_are_not_the_second_source_again() {
+    let commands = MORE_COMMANDS.iter().map(|m| {
+        let row = SENT.iter().find(|s| s.command == m.id).map(|s| s.second);
+        (m, row)
+    });
+    let switches = MORE_SWITCHES.iter().map(|m| {
+        let row = SWITCHES
+            .iter()
+            .find(|s| u16::from(s.feature.id()) == m.id)
+            .map(|s| s.second);
+        (m, row)
+    });
+    for (more, second) in commands.chain(switches) {
+        assert!(more.source.agrees_id(more.id), "{:#x}", more.id);
+        let (Source::Command { url, date, .. }, Some(Source::Command { url: second, .. })) =
+            (more.source, second)
+        else {
+            panic!("{:#x} has no row or no pinned source", more.id);
+        };
+        assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
+        assert_eq!(date, "2026-12-21");
+        let file = |u: &'static str| {
+            let (path, _) = u.split_once("#L").unwrap();
+            let (repo, path) = path.split_once("/blob/").unwrap();
+            (repo, path.split_once('/').unwrap().1)
+        };
+        assert_ne!(file(url), file(second), "{:#x}", more.id);
+    }
+}
+
+// Typed out: which writes a second origin gives with their payload, besides BudsLink and the row's
+// second source. provenance: derived-doc, the sources of each row (docs/oppo-id-audit.md "Extra
+// sources"). Find my earbuds is not among them: its byte comes from one reading of the maker's app.
+#[test]
+fn five_writes_have_their_payload_from_both_makers_apps() {
+    let with_payload = |id: u16, origin: Origin| {
+        MORE_COMMANDS
+            .iter()
+            .any(|m| m.id == id && m.origin == origin && m.gives == Gives::Payload)
+    };
+    let writes: Vec<u16> = SENT
+        .iter()
+        .map(|s| s.command)
+        .filter(|c| with_payload(*c, Origin::HeyMelody) && with_payload(*c, Origin::RealmeLink))
+        .collect();
+    assert_eq!(writes, [0x0401, 0x0403, 0x0404, 0x0406, 0x041B]);
+    let id_only: Vec<u16> = SENT
+        .iter()
+        .map(|s| s.command)
+        .filter(|c| {
+            !MORE_COMMANDS
+                .iter()
+                .any(|m| m.id == *c && m.gives == Gives::Payload)
+        })
+        .collect();
+    assert_eq!(id_only, [0x0112, 0x0205, 0x0400]);
+    // every command and every switch has at least one
+    assert!(
+        SENT.iter()
+            .all(|s| MORE_COMMANDS.iter().any(|m| m.id == s.command))
+    );
+    assert!(SWITCHES.iter().all(|s| {
+        let id = u16::from(s.feature.id());
+        MORE_SWITCHES.iter().any(|m| m.id == id)
+    }));
+}
+
+// provenance: derived-doc, Omega-Destroyer/PairFree data/oneplus/emulator_vectors.json at 0ebba78
+// (HeyMelody 117.6.6, unmodified, to a made-up Buds Pro 2; not a hardware capture): the frames at
+// L114-125, L135-146, L156-181 and L191-202.
+#[test]
+fn the_frames_of_the_makers_app_are_the_ones_the_guard_builds() {
+    let frames: [(u16, u8, &[u8], &[u8]); 10] = [
+        (
+            0x0401,
+            17,
+            &[1, 1, 1, 2, 6],
+            &[0xaa, 0x0c, 0, 0, 1, 4, 0x11, 5, 0, 1, 1, 1, 2, 6],
+        ),
+        (
+            0x0401,
+            19,
+            &[1, 2, 1, 2, 5],
+            &[0xaa, 0x0c, 0, 0, 1, 4, 0x13, 5, 0, 1, 2, 1, 2, 5],
+        ),
+        (
+            0x0404,
+            21,
+            &[1, 1, 4],
+            &[0xaa, 0x0a, 0, 0, 4, 4, 0x15, 3, 0, 1, 1, 4],
+        ),
+        (
+            0x0404,
+            23,
+            &[1, 1, 2],
+            &[0xaa, 0x0a, 0, 0, 4, 4, 0x17, 3, 0, 1, 1, 2],
+        ),
+        (0x0406, 25, &[3], &[0xaa, 8, 0, 0, 6, 4, 0x19, 1, 0, 3]),
+        (0x0406, 27, &[2], &[0xaa, 8, 0, 0, 6, 4, 0x1b, 1, 0, 2]),
+        (0x0406, 29, &[1], &[0xaa, 8, 0, 0, 6, 4, 0x1d, 1, 0, 1]),
+        (0x0406, 31, &[0], &[0xaa, 8, 0, 0, 6, 4, 0x1f, 1, 0, 0]),
+        (
+            0x0403,
+            33,
+            &[6, 1],
+            &[0xaa, 9, 0, 0, 3, 4, 0x21, 2, 0, 6, 1],
+        ),
+        (
+            0x0403,
+            35,
+            &[6, 0],
+            &[0xaa, 9, 0, 0, 3, 4, 0x23, 2, 0, 6, 0],
+        ),
+    ];
+    for (command, seq, payload, frame) in frames {
+        assert_eq!(encode(command, seq, payload).unwrap(), frame);
+    }
+}
+
+// provenance: derived-doc, realme-buds-control buds/protocol.py L301-303 at e095201: its write has the
+// band as a fourth byte, the three-band form; no model we write has three bands, so it never leaves.
+#[test]
+fn the_three_band_bass_write_is_refused() {
+    assert_eq!(refusal(0x041B, &[0xFB, 5, 3]), None);
+    for band in 1..=3 {
+        assert_eq!(
+            refusal(0x041B, &[0xFB, 5, 3, band]),
+            Some(Refusal::Payload(0x041B))
+        );
+    }
+}
+
 // Typed out, so a change to the lists cannot move with the test. The gesture read and write
 // (`0x0108`, `0x0401`) joined in their own change (rule H4). The custom equalizer list (`0x0122`, read
 // only: `0x0418` stays never sent) joined with the hearing profile switch, whose new `Feature` forces
