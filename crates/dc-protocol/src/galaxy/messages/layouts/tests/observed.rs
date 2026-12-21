@@ -90,3 +90,37 @@ fn the_buds4_pro_noise_cancelling_level_is_acknowledged() {
         assert!(!Request::SetAncLevel(1).acknowledged_by(m, *named, value));
     }
 }
+
+// provenance: observed: galaxy/captures/buds2_ambient_level.txt (the same project, a real Galaxy Buds2,
+// status revision 11, macOS, 2026-10-17). The status carries the level, and each answer confirms the
+// level it names and no other.
+#[test]
+fn the_buds2_ambient_level_is_reported_and_acknowledged() {
+    let m = model(GalaxyModelId::Buds2);
+    let frames: Vec<Vec<u8>> = include_str!("../../../captures/buds2_ambient_level.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| bytes(&line.splitn(3, ' ').nth(2).unwrap().replace(' ', "")))
+        .collect();
+    let (attach, writes) = frames.split_first().unwrap();
+    let attach = decode_frame(Framing::Standard, attach).unwrap();
+    let s = extended(m, &attach.payload);
+    assert_eq!(s.noise_control, Present(NoiseControl::Ambient));
+    assert_eq!(s.ambient_level, Present(1));
+    let levels = [2, 1, 0, 1, 2, 1];
+    assert_eq!(writes.len(), 2 * levels.len());
+    for (level, pair) in levels.into_iter().zip(writes.chunks(2)) {
+        let request = Request::SetAmbientLevel(level);
+        let sent = request.frame(m).unwrap();
+        assert_eq!(encode(Framing::Standard, &sent).unwrap(), pair[0]);
+        let ack = decode_frame(Framing::Standard, &pair[1]).unwrap();
+        assert_eq!(ack.id, 0x42);
+        let (named, value) = ack.payload.split_first().unwrap();
+        for other in 0..=2 {
+            assert_eq!(
+                Request::SetAmbientLevel(other).acknowledged_by(m, *named, value),
+                other == level
+            );
+        }
+    }
+}

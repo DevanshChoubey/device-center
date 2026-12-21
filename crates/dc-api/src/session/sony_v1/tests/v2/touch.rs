@@ -20,7 +20,7 @@ use crate::{NcCycle, TouchFunction, TouchFunctions};
 // The reasons, exact copies.
 const NO_TOUCH: &str = "the device lists no touch sensor function";
 const LIMITED_TOUCH: &str =
-    "the device lists only the limited touch sensor setting, which is not ported";
+    "the device lists only the limited touch sensor setting, which is not supported yet";
 const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 const V2_ONLY: &str = "touch controls are read and set on protocol v2 only";
 

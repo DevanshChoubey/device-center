@@ -384,7 +384,10 @@ async fn unnameable_requests_are_refused_and_send_nothing() {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_can_be_written_before_the_device_has_reported() {
-    let text = format!("# provenance: derived-upstream\n100 out {OUT_STATE}\n");
+    // the two repeats: see `repeats.rs`
+    let text = format!(
+        "# provenance: derived-upstream\n100 out {OUT_STATE}\n1600 out {OUT_STATE}\n3100 out {OUT_STATE}\n"
+    );
     let h = start(&text, None).await;
     h.at(200).await;
     // the state request is unanswered: the write waits for its reply wait, then finds nothing

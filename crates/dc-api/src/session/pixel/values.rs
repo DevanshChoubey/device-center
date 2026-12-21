@@ -29,7 +29,7 @@ use super::write::Expected;
 use crate::DeviceSnapshot;
 use crate::pixel::{PixelEqPreset, PixelReadings, preset_of};
 use crate::pixel_snapshot::{Visit, visit_pixel};
-use crate::session::reading::{time_out, update};
+use crate::session::reading::{asked_again, time_out, update};
 
 /// Why a reading has no value, when it is not one of the link's own errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,19 +80,15 @@ fn switch_name(switch: PixelSwitch) -> &'static str {
 }
 
 /// The buds refused the runtime-info subscription: each battery with no value on this link says
-/// so, with the status.
-pub(super) fn apply_runtime_refused(s: &mut DeviceSnapshot, status: Status) {
-    let reason = format!(
-        "the buds refused battery updates (status {})",
-        status_number(status)
-    );
+/// so.
+pub(super) fn apply_runtime_refused(s: &mut DeviceSnapshot) {
     for part in &mut s.battery {
-        Refused(&reason).reading(&mut part.reading);
+        Refused("the buds refused battery updates").reading(&mut part.reading);
     }
 }
 
-/// The number of a status, as a reason shows it.
-fn status_number(status: Status) -> u64 {
+/// The number of a status, as the log shows it.
+pub(super) fn status_number(status: Status) -> u64 {
     match status {
         Status::Ok => 0,
         Status::FailedPrecondition => 9,
@@ -101,12 +97,16 @@ fn status_number(status: Status) -> u64 {
 }
 
 /// The gap a read reply with a bad status leaves (plan call 7).
-pub(super) fn refused(id: SettingId, status: Status) -> Gap {
-    Gap::Unsupported(format!(
-        "the buds do not report {} (status {})",
-        setting_name(id),
-        status_number(status)
-    ))
+pub(super) fn refused(id: SettingId) -> Gap {
+    let setting = match id {
+        SettingId::AncGestureLoop => "the noise control gesture loop",
+        SettingId::CurrentAncState => "noise control",
+        SettingId::VolumeEqEnable => "volume EQ",
+        SettingId::CurrentUserEq => "the equalizer",
+        SettingId::LastSavedUserEq => "the last saved equalizer",
+        SettingId::HoldActions | SettingId::Balance | SettingId::Switch(_) => setting_name(id),
+    };
+    Gap::Unsupported(format!("these earbuds do not report {setting}"))
 }
 
 /// The gap a reply that does not decode leaves. The raw value is the offending flag, or the
@@ -396,6 +396,7 @@ impl Visit for NewLink {
             Reading::Error(error) => match error {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
+                | ReadError::HeldBySystem
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply
@@ -407,6 +408,15 @@ impl Visit for NewLink {
         if earlier {
             *reading = Reading::Error(ReadError::NotReadYet);
         }
+    }
+}
+
+/// The buds are asked again after they did not reply: those readings are awaited once more.
+pub(super) struct AskedAgain;
+
+impl Visit for AskedAgain {
+    fn reading<T>(&mut self, reading: &mut Reading<T>) {
+        asked_again(reading);
     }
 }
 
@@ -432,6 +442,7 @@ fn unanswered<T>(reading: &Reading<T>) -> bool {
         Reading::Error(error) => match error {
             ReadError::NotConnected
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
             | ReadError::NotReadYet
             | ReadError::LinkDropped
             | ReadError::NoReply => true,

@@ -162,11 +162,7 @@ fn words(mode: &AncState) -> String {
 
 /// dc-api's reason, which is written for the inside of a sentence, as a line of its own.
 fn sentence(error: &ApiError) -> String {
-    let text = error.to_string();
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
+    crate::view::kit::sentence(&error.to_string())
 }
 
 #[cfg(test)]
@@ -178,7 +174,8 @@ mod tests {
     use crate::view::fixtures::{at, live_at, now, studio_cans};
     use crate::view::kit::{ModeStrip, Row};
 
-    const NOT_NOW: &str = "The device does not allow this change right now; it may have to be worn";
+    const NOT_NOW: &str =
+        "The device does not allow this change right now; it may have to be worn.";
     const ALL: [AncState; 4] = [
         AncState::Off,
         AncState::Transparency,
@@ -288,7 +285,7 @@ mod tests {
         assert_eq!(labels(strip(&groups[0])), ["Off", "Transparency"]);
         assert_eq!(
             groups[0][1],
-            Row::Reason("Not accepted right now: Adaptive, Noise cancelling".to_owned())
+            Row::Reason("Not accepted right now: Adaptive, Noise cancelling.".to_owned())
         );
         // the one that is on stays, though the device would not accept it again
         let s = device(
@@ -398,7 +395,7 @@ mod tests {
         assert_eq!(strip(&groups[0]).retry, Some(to(AncState::Transparency)));
         assert_eq!(
             groups[0][1],
-            Row::Reason("The device is busy; try again".to_owned())
+            Row::Reason("The device is busy; try again.".to_owned())
         );
     }
 

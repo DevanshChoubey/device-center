@@ -10,6 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use dc_core::{Brand, DeviceId};
+use dc_protocol::galaxy::buds_on;
 use dc_protocol::hint::{NameMatch, sony_family_by_model};
 use dc_protocol::model::Family;
 use dc_transport::{AdapterState, BtAddr, Nearby, ScanEvent, ScanSession};
@@ -72,6 +73,11 @@ pub fn likely_model_by_name(name: &str) -> Option<Hint> {
             model: model.name,
             brand: Brand::Samsung,
             support: galaxy_support(),
+        }),
+        NameMatch::GalaxyBudsOn => Some(Hint {
+            model: buds_on::NAME,
+            brand: Brand::Samsung,
+            support: Support::NotPorted,
         }),
         NameMatch::Nothing(model) => Some(Hint {
             model: model.name,

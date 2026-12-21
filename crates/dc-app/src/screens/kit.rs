@@ -23,7 +23,7 @@ use crate::widgets::chips::ChipSpec;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{StripOutcome, modes_kit, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
-use crate::widgets::slider::{RangeOutcome, range};
+use crate::widgets::slider::{RangeOutcome, range_in_words};
 use crate::widgets::switch::{SwitchState, switch};
 
 /// The dash of a row with no value (`fdash`).
@@ -75,7 +75,10 @@ impl Draw<'_> {
     fn page(&self, ui: &mut Ui, page: &Page, svgs: &mut Svgs) -> Option<Setting> {
         // A line drawn in an earlier frame is not this frame's (test seam).
         #[cfg(feature = "test-seams")]
-        crate::testing::clear_mode_status(ui.ctx());
+        {
+            crate::testing::clear_mode_status(ui.ctx());
+            crate::testing::clear_drawn_switches(ui.ctx());
+        }
         let pal = self.pal;
         match page {
             Page::Notice(text) => {
@@ -176,6 +179,16 @@ impl Draw<'_> {
     }
 
     fn switch(&self, ui: &mut Ui, s: &Switch, svgs: &mut Svgs) -> Option<Setting> {
+        #[cfg(feature = "test-seams")]
+        crate::testing::record_switch(
+            ui.ctx(),
+            crate::testing::DrawnSwitch {
+                title: s.title.clone(),
+                on: s.on,
+                pending: s.pending,
+                enabled: s.enabled,
+            },
+        );
         let mut clicked = false;
         row_with(
             ui,
@@ -206,7 +219,7 @@ impl Draw<'_> {
         );
         let last = i8::try_from(s.targets.len().saturating_sub(1)).unwrap_or(i8::MAX);
         let at = i8::try_from(s.position()).unwrap_or(0);
-        // The widget says its number aloud, so it gets the real one where that fits.
+        // The number beside the words (`numeric value`) is the real one where that fits.
         let base = match (i8::try_from(s.range.min), i8::try_from(s.range.max)) {
             (Ok(min), Ok(_)) if s.range.step == 1 => min,
             (Ok(_) | Err(_), Ok(_) | Err(_)) => 0,
@@ -214,12 +227,10 @@ impl Draw<'_> {
         let outcome = Frame::new()
             .inner_margin(SLIDER_PAD)
             .show(ui, |ui| {
-                range(
+                range_in_words(
                     ui,
-                    base.saturating_add(at),
-                    base,
-                    base.saturating_add(last),
-                    false,
+                    (base.saturating_add(at), base, base.saturating_add(last)),
+                    &s.words,
                     s.enabled,
                     self.pal,
                 )

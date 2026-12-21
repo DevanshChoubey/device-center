@@ -9,16 +9,20 @@ mod rig;
 
 use std::sync::Arc;
 
-use dc_api::testing::{AdapterState, FakeRadio, PairError, RadioScript, RelayOpts, ScanEvent};
+use dc_api::Support;
+use dc_api::testing::{
+    AdapterState, FakeRadio, PairError, RadioScript, RelayOpts, ReplayOptions, ScanEvent,
+};
 use rig::add::{
     adapter_script, addr_of, asks_for, compares, empty_script, fails, galaxy_pairs, names,
     pairs_after, pairs_not_connected, pairs_to_no_match, pairs_unresolved, script,
     script_gbp_leaves, script_scan_ends, script_tv_only, shows_code, sony_pairs,
 };
-use rig::{Rig, ThemeMode};
+use rig::{Rig, Screen, ThemeMode};
 
 use dc_app::route::Route;
 use dc_app::view::add::AddView;
+use dc_core::Brand;
 use names::{BUDS2, GBP, SPEAKER, TV, XM5};
 
 fn on(script: RadioScript) -> (Rig, Arc<FakeRadio>) {
@@ -332,9 +336,9 @@ fn confirm_buds2_has_controls_like_the_pro() {
     hides(&rig, &["Pair as Audio", "None until it is recognised"]);
 }
 
-// G52, ruling 16.
+// G52 (b), rewritten from `confirm_xm5_names_the_cli`: the app has a page for Sony v2 since G141.
 #[test]
-fn confirm_xm5_names_the_cli() {
+fn confirm_xm5_has_controls() {
     let (mut rig, _) = on(script(false, vec![]));
     rig.add_click("Pair WH-1000XM5");
     shows(
@@ -342,14 +346,11 @@ fn confirm_xm5_names_the_cli() {
         &[
             "Pair WH-1000XM5 with this computer?",
             "Likely Sony WH-1000XM5 (from its name)",
-            "In the dcx command-line tool for now, once it is confirmed as that model. Untested on hardware.",
+            "Only if it is confirmed as that model once paired. Untested on hardware.",
             "Pair",
         ],
     );
-    hides(
-        &rig,
-        &["Pair as Audio", "Only if it is confirmed as that model"],
-    );
+    hides(&rig, &["Pair as Audio", "In the dcx command-line tool"]);
 }
 
 #[test]
@@ -539,24 +540,57 @@ fn success_recognised() {
     assert!(matches!(rig.core().route(), Route::Device(_)));
 }
 
-// G52, ruling 16.
+// G52 (b), rewritten from `success_xm5_names_the_cli`: the app has a page for Sony v2 since G141.
 #[test]
-fn success_xm5_names_the_cli() {
+fn success_xm5_has_controls() {
     let (mut rig, _) = on(script(false, vec![(XM5, sony_pairs(0))]));
     pair(&mut rig, "Pair WH-1000XM5");
     shows(
         &rig,
         &[
             "Recognised as Sony WH-1000XM5",
-            "Matched by the model information it reported. Its settings are in the dcx command-line tool for now.",
+            "Matched by the model information it reported. Controls are untested on hardware.",
+            // The device is in the sidebar and the app reads it.
+            "Connecting to read battery and settings\u{2026}",
         ],
     );
-    // The app has no screens for it, so it does not claim to read it.
-    hides(&rig, &["Connecting to read battery and settings\u{2026}"]);
+    hides(&rig, &["Its settings are in the dcx command-line tool"]);
+}
+
+// `support_here` names the brands whose settings are in the app; the pages are the authority. One session of
+// each brand, replayed: the notice that sends people to `dcx` is on its page exactly when the Add flow says so.
+#[test]
+fn the_add_flow_and_the_device_pages_agree() {
+    use dc_app::view::add::support_here;
+    use dc_app::view::device::NOT_IN_APP_YET;
+    for (fixture, brand) in [
+        ("sony_v2_xm5_init_derived.txt", Brand::Sony),
+        ("nothing_ear_init_derived.txt", Brand::Nothing),
+        ("soundcore_liberty_4_nc_init_derived.txt", Brand::Soundcore),
+        ("pixel_buds_init_derived.txt", Brand::Google),
+        ("edifier_x5_pro_observed.txt", Brand::Edifier),
+        ("cambridge_a100_init_derived.txt", Brand::CambridgeAudio),
+        ("oppo_nord4_init_derived.txt", Brand::OnePlus),
+        ("bose_qc_ultra_earbuds_init_derived.txt", Brand::Bose),
+        ("airpods_pro_2_init_derived.txt", Brand::Apple),
+        ("momentum_4_init_derived.txt", Brand::Sennheiser),
+        ("vivo_tws_4_init_derived.txt", Brand::Vivo),
+        ("redmi_buds_6_play_init_derived.txt", Brand::Xiaomi),
+        ("vivo_tws_4_init_derived.txt", Brand::Vivo),
+    ] {
+        let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+        rig.at("14:28:02");
+        rig.show(Screen::Device);
+        let s = rig.device().clone();
+        assert_eq!(s.settings, dc_api::SettingsSupport::CliOnly, "{fixture}");
+        let model = s.model.unwrap_or_default();
+        let in_app = support_here(brand, model, Support::CliOnly) == Support::InApp;
+        assert_eq!(in_app, !rig.has(NOT_IN_APP_YET), "{fixture}: {model}");
+    }
 }
 
 // G51, rewritten from `success_not_ported_names_it`: a Galaxy model the app had no screens for. Every
-// Galaxy model has them now, so its success is the Buds Pro's, and nothing says "not ported yet".
+// Galaxy model has them now, so its success is the Buds Pro's, and nothing says "not supported yet".
 #[test]
 fn success_of_another_galaxy_model_has_controls() {
     let (mut rig, _) = on(script(false, vec![(BUDS2, galaxy_pairs())]));
@@ -570,7 +604,7 @@ fn success_of_another_galaxy_model_has_controls() {
             "Add another device",
         ],
     );
-    hides(&rig, &["Controls for this model are not ported yet."]);
+    hides(&rig, &["Controls for this model are not supported yet."]);
 }
 
 /// The Galaxy Buds Pro script whose paired list never shows the device: paired, never listed.

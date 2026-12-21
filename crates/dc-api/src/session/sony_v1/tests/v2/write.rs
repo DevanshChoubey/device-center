@@ -341,7 +341,7 @@ async fn v2_listening_refused_on_adaptive_ambient_type() {
     assert_eq!(
         outcome.await.unwrap(),
         Err(ApiError::NotSupported {
-            reason: "noise control on models with adaptive ambient sound is not ported yet",
+            reason: "noise control on models with adaptive ambient sound is not supported yet",
         })
     );
     quiet_after(&h, 1000).await;

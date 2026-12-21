@@ -139,7 +139,7 @@ fn recognised_lines_by_support() {
         model_lines(model(Support::NotPorted), "x"),
         [
             "Recognised as Samsung Galaxy Buds2",
-            "Controls for this model are not ported yet."
+            "Controls for this model are not supported yet."
         ]
     );
     assert_eq!(

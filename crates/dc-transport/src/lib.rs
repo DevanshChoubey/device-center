@@ -21,6 +21,7 @@ mod fake_radio;
 mod fixture;
 pub mod iobluetooth;
 mod link;
+mod listing;
 mod modalias;
 mod radio;
 mod recorded;
@@ -42,6 +43,7 @@ pub use link::{
     BoxFuture, BtAddr, Link, LinkProfile, PERMISSION_DENIED, PairedDevice, Transport,
     TransportError, TransportEvent, claims_address,
 };
+pub use listing::{Listing, Unread};
 pub use radio::{
     ADAPTER_POLL, AdapterState, Answer, BOND_WATCH, CancelReason, CodeKind, Nearby, PAIR_ANSWERS,
     PAIR_EVENTS, PairError, PairEvent, PairSession, Paired, Prompt, SCAN_EVENTS, ScanEvent,

@@ -2,13 +2,13 @@
 //! (design/mock/brands/pixel.js and `pageKit`, approved 2026-12-21 by the coordinator, under the
 //! owner's delegation), unless a test says otherwise. The values are made up.
 
-use dc_api::pixel::PixelReadings;
+use dc_api::pixel::{HoldActions, PixelReadings};
 use dc_core::{Brand, Freshness, LinkState, ReadError, Timestamp};
 
 use super::*;
 use crate::view::fixtures::{at, live_at, now, studio_cans};
 use crate::view::galaxy::WriteLine;
-use crate::view::kit::{Choice, Group, ModeStrip, Row, Skeleton, Slider};
+use crate::view::kit::{Choice, Group, ModeStrip, Row, Skeleton, Slider, Switch};
 use crate::view::labels::ModeStatus;
 
 fn live<T>(value: T) -> Reading<T> {
@@ -41,31 +41,7 @@ fn bands(gains: [i8; 5]) -> EqBands {
     EqBands::new(gains).unwrap()
 }
 
-/// Buds of which every reading is `error`.
-fn unread(error: &ReadError) -> PixelReadings {
-    PixelReadings {
-        noise_control: Reading::Error(error.clone()),
-        noise_modes: Reading::Error(error.clone()),
-        volume_eq: Reading::Error(error.clone()),
-        eq: Reading::Error(error.clone()),
-        eq_preset: Reading::Error(error.clone()),
-        last_saved_eq: Reading::Error(error.clone()),
-        hold_modes: Reading::Error(error.clone()),
-        hold_actions: Reading::Error(error.clone()),
-        balance: Reading::Error(error.clone()),
-        in_ear_detection: Reading::Error(error.clone()),
-        touch_controls: Reading::Error(error.clone()),
-        multipoint: Reading::Error(error.clone()),
-        mono: Reading::Error(error.clone()),
-        volume_notifications: Reading::Error(error.clone()),
-        conversation_detection: Reading::Error(error.clone()),
-        case_alerts: Reading::Error(error.clone()),
-        case_return_sound: Reading::Error(error.clone()),
-        head_gestures: Reading::Error(error.clone()),
-    }
-}
-
-/// Buds with every reading the page shows: noise cancelling, Adaptive offered, Bass boost.
+/// Buds with every reading: noise cancelling, Adaptive offered, Bass boost.
 fn readings() -> PixelReadings {
     PixelReadings {
         noise_control: held(AncState::Known(NoiseMode::NoiseCancelling)),
@@ -79,14 +55,37 @@ fn readings() -> PixelReadings {
         eq: held(bands([5, 3, 0, 0, 0])),
         eq_preset: live(PixelEqPreset::BassBoost),
         last_saved_eq: live(bands([2, 1, 0, 1, 0])),
-        ..unread(&ReadError::NotReadYet)
+        hold_modes: held(GestureLoop {
+            active: true,
+            off: false,
+            aware: true,
+            adaptive: true,
+        }),
+        hold_actions: held(HoldActions {
+            left: HoldAction::NoiseControl,
+            right: HoldAction::VoiceAssistant,
+        }),
+        balance: held(0),
+        in_ear_detection: held(true),
+        touch_controls: held(true),
+        multipoint: held(true),
+        mono: held(false),
+        volume_notifications: held(true),
+        conversation_detection: held(true),
+        case_alerts: held(true),
+        case_return_sound: held(true),
+        head_gestures: held(false),
     }
 }
 
 fn buds(p: PixelReadings) -> DeviceSnapshot {
+    model("Pixel Buds Pro 2", p)
+}
+
+fn model(name: &'static str, p: PixelReadings) -> DeviceSnapshot {
     let mut s = studio_cans(72);
     s.name = Some("Pocket Buds".to_owned());
-    s.model = Some("Pixel Buds");
+    s.model = Some(name);
     s.brand = Some(Brand::Google);
     s.class = Some(dc_core::DeviceClass::Earbuds);
     s.pixel = Some(p);
@@ -110,9 +109,10 @@ fn rows(p: PixelReadings) -> Vec<Row> {
 
 fn strip(rows: &[Row]) -> &ModeStrip {
     rows.iter()
-        .find_map(|r| match r {
-            Row::ModeStrip(m) => Some(m),
-            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+        .find_map(|r| {
+            if let Row::ModeStrip(m) = r {
+                Some(m)
+            } else {
                 None
             }
         })
@@ -121,39 +121,59 @@ fn strip(rows: &[Row]) -> &ModeStrip {
 
 fn presets(rows: &[Row]) -> &Choice {
     rows.iter()
-        .find_map(|r| match r {
-            Row::Choice(c) => Some(c),
-            Row::ModeStrip(_)
-            | Row::Switch(_)
-            | Row::Slider(_)
-            | Row::Value(_)
-            | Row::Reason(_) => None,
+        .find_map(|r| {
+            if let Row::Choice(c) = r
+                && c.title == "EQ preset"
+            {
+                Some(c)
+            } else {
+                None
+            }
         })
         .expect("the presets")
 }
 
+/// The equalizer's sliders.
 fn sliders(rows: &[Row]) -> Vec<&Slider> {
     rows.iter()
-        .filter_map(|r| match r {
-            Row::Slider(s) => Some(s),
-            Row::ModeStrip(_)
-            | Row::Choice(_)
-            | Row::Switch(_)
-            | Row::Value(_)
-            | Row::Reason(_) => None,
+        .filter_map(|r| {
+            if let Row::Slider(s) = r
+                && s.title != "Balance"
+            {
+                Some(s)
+            } else {
+                None
+            }
         })
         .collect()
 }
 
+fn switch<'a>(rows: &'a [Row], title: &str) -> &'a Switch {
+    rows.iter()
+        .find_map(|r| {
+            if let Row::Switch(s) = r
+                && s.title == title
+            {
+                Some(s)
+            } else {
+                None
+            }
+        })
+        .expect("the switch")
+}
+
+fn named<'a>(rows: &'a [Row], title: &str) -> Option<(&'a str, Option<&'a str>, Option<&'a str>)> {
+    values(rows).into_iter().find(|v| v.0 == title)
+}
+
 fn values(rows: &[Row]) -> Vec<(&str, Option<&str>, Option<&str>)> {
     rows.iter()
-        .filter_map(|r| match r {
-            Row::Value(v) => Some((v.title.as_str(), v.sub.as_deref(), v.value.as_deref())),
-            Row::ModeStrip(_)
-            | Row::Choice(_)
-            | Row::Switch(_)
-            | Row::Slider(_)
-            | Row::Reason(_) => None,
+        .filter_map(|r| {
+            if let Row::Value(v) = r {
+                Some((v.title.as_str(), v.sub.as_deref(), v.value.as_deref()))
+            } else {
+                None
+            }
         })
         .collect()
 }
@@ -166,7 +186,16 @@ fn set(setting: PixelSetting) -> Setting {
 fn every_reading_has_its_row() {
     let (groups, footnote) = groups_with(&buds(readings()), &Writes::new());
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
-    assert_eq!(titles, ["Noise control", "Sound", "Equalizer"]);
+    assert_eq!(
+        titles,
+        [
+            "Noise control",
+            "Sound",
+            "Equalizer",
+            "Controls",
+            "Connection"
+        ]
+    );
     assert_eq!(
         footnote.as_deref(),
         Some("Every setting shows what the earbuds last confirmed.")
@@ -219,7 +248,47 @@ fn every_reading_has_its_row() {
     );
     assert_eq!(
         values(&rows),
-        [("Last saved equalizer", None, Some("+2 +1 0 +1 0 dB"))]
+        [
+            (
+                "Volume notifications",
+                Some("This notice protects your hearing, so Device Center only shows it."),
+                Some("On")
+            ),
+            ("Last saved equalizer", None, Some("+2 +1 0 +1 0 dB")),
+            (
+                "Press-and-hold modes",
+                Some("This page only shows the modes. Change them with the dcx command-line tool."),
+                Some("Transparency, Noise cancelling, Adaptive")
+            ),
+        ]
+    );
+    let switches: Vec<&str> = rows
+        .iter()
+        .filter_map(|r| {
+            if let Row::Switch(s) = r {
+                Some(s.title.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        switches,
+        [
+            "Volume EQ",
+            "Mono audio",
+            "Conversation detection",
+            "Case alerts",
+            "Case return sound",
+            "In-ear detection",
+            "Touch controls",
+            "Head gestures",
+            "Multipoint"
+        ]
+    );
+    assert_eq!(
+        switch(&rows, "Head gestures").write(),
+        Some(set(PixelSetting::Switch(PixelSwitch::HeadGestures, true)))
     );
 }
 
@@ -291,7 +360,7 @@ fn a_refused_change_says_the_reason_of_the_buds() {
     let (groups, _) = groups_with(&s, &writes);
     assert_eq!(
         strip(&groups[0].rows).block.status,
-        ModeStatus::Refused(WHY.to_owned())
+        ModeStatus::Refused(sentence(WHY))
     );
     // without the refusal it was left unanswered
     let (groups, _) = groups_with(&s, &Writes::new());
@@ -386,7 +455,10 @@ fn last_saved_has_a_chip_only_when_it_is_its_own_curve() {
     p.last_saved_eq = live(bands([-1, 0, 4, 2, 0]));
     let same = rows(p.clone());
     assert_eq!(presets(&same).options.len(), 6);
-    assert_eq!(values(&same)[0].2, Some("Vocal boost (-1 0 +4 +2 0 dB)"));
+    assert_eq!(
+        named(&same, "Last saved equalizer").and_then(|v| v.2),
+        Some("Vocal boost (-1 0 +4 +2 0 dB)")
+    );
     p.last_saved_eq = Reading::Error(ReadError::NoReply);
     p.eq = held(bands([1, 0, 0, 0, 0]));
     let unread = rows(p);
@@ -397,41 +469,230 @@ fn last_saved_has_a_chip_only_when_it_is_its_own_curve() {
     );
 }
 
+fn no<T>(what: &str) -> Reading<T> {
+    Reading::Unsupported {
+        reason: format!("these earbuds do not report {what}"),
+    }
+}
+
 // dc-api's words for a refused read (session/pixel/values.rs `refused`), as a sentence
 #[test]
 fn buds_that_report_less_say_so_once_per_reading() {
-    fn no<T>(what: &str) -> Reading<T> {
+    let mut p = readings();
+    p.noise_control = no("noise control");
+    p.eq = no("the equalizer");
+    p.last_saved_eq = no("the last saved equalizer");
+    p.hold_actions = no("press and hold");
+    p.head_gestures = no("head gestures");
+    let rows = rows(p);
+    for (title, line) in [
+        (
+            "Noise control",
+            "These earbuds do not report noise control.",
+        ),
+        ("Equalizer", "These earbuds do not report the equalizer."),
+        (
+            "Last saved equalizer",
+            "These earbuds do not report the last saved equalizer.",
+        ),
+        (
+            "Press and hold",
+            "These earbuds do not report press and hold.",
+        ),
+        (
+            "Head gestures",
+            "These earbuds do not report head gestures.",
+        ),
+    ] {
+        assert_eq!(named(&rows, title), Some((title, Some(line), None)));
+    }
+    assert_eq!(sliders(&rows), [] as [&Slider; 0]);
+}
+
+// provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": nothing beyond the first three
+// settings is written on a 2a, and the press-and-hold modes are not written on a Pro
+#[test]
+fn a_setting_never_changed_on_a_model_is_a_value_with_the_reason() {
+    const WHY: &str = "Not confirmed on this model yet, so Device Center only shows it.";
+    let rows_of = |name| -> Vec<Row> {
+        groups_with(&model(name, readings()), &Writes::new())
+            .0
+            .into_iter()
+            .flat_map(|g| g.rows)
+            .collect()
+    };
+    // most settings of a 2a have that reason, so the footnote says it and the rows do not
+    let (_, footnote) = groups_with(&model("Pixel Buds 2a", readings()), &Writes::new());
+    assert_eq!(
+        footnote.as_deref(),
+        Some(
+            "Device Center only shows the settings without a control on this model. Change them in the Pixel Buds app."
+        )
+    );
+    let shown = rows_of("Pixel Buds 2a");
+    for (title, value) in [
+        ("Balance", "Middle"),
+        ("Mono audio", "Off"),
+        ("In-ear detection", "On"),
+        ("Press and hold, left", "Noise control"),
+        ("Press and hold, right", "Voice assistant"),
+        (
+            "Press-and-hold modes",
+            "Transparency, Noise cancelling, Adaptive",
+        ),
+        ("Multipoint", "On"),
+    ] {
+        assert_eq!(named(&shown, title), Some((title, None, Some(value))));
+    }
+    assert_eq!(
+        named(&shown, "Volume notifications").and_then(|v| v.1),
+        Some("This notice protects your hearing, so Device Center only shows it.")
+    );
+    assert!(switch(&shown, "Volume EQ").enabled);
+
+    // off the link the footnote is another one, so the rows keep the reason
+    let mut off = model("Pixel Buds 2a", readings());
+    off.link = LinkState::Lost {
+        at: at("2026-11-25T14:32:00Z"),
+    };
+    let (groups, footnote) = groups_with(&off, &Writes::new());
+    assert!(!footnote.unwrap().contains("Pixel Buds app"));
+    let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
+    assert_eq!(named(&rows, "Mono audio").and_then(|v| v.1), Some(WHY));
+
+    let pro = rows_of("Pixel Buds Pro");
+    assert!(switch(&pro, "Multipoint").enabled);
+    assert_eq!(
+        named(&pro, "Press-and-hold modes").and_then(|v| v.1),
+        Some(WHY)
+    );
+}
+
+// A model that is not known: none of the settings that differ was read, and that is said once.
+#[test]
+fn an_unknown_model_says_once_why_the_rest_is_not_read() {
+    fn unread<T>() -> Reading<T> {
         Reading::Unsupported {
-            reason: format!("the buds do not report {what} (status 5)"),
+            reason: "not read: the model is not known".to_owned(),
         }
     }
     let mut p = readings();
-    p.noise_control = no("noise control");
-    p.eq = no("equalizer");
-    p.last_saved_eq = no("last saved equalizer");
-    let rows = rows(p);
+    p.hold_actions = unread();
+    p.balance = unread();
+    p.in_ear_detection = unread();
+    p.touch_controls = unread();
+    p.multipoint = unread();
+    p.mono = unread();
+    p.volume_notifications = unread();
+    p.conversation_detection = unread();
+    p.case_alerts = unread();
+    p.case_return_sound = unread();
+    p.head_gestures = unread();
+    let (groups, _) = groups_with(&model("Pixel Buds", p), &Writes::new());
+    let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
     assert_eq!(
-        values(&rows),
+        titles,
         [
-            (
-                "Noise control",
-                Some("The buds do not report noise control (status 5)."),
-                None
-            ),
-            (
-                "Equalizer",
-                Some("The buds do not report equalizer (status 5)."),
-                None
-            ),
-            (
-                "Last saved equalizer",
-                Some("The buds do not report last saved equalizer (status 5)."),
-                None
-            ),
+            "Noise control",
+            "Sound",
+            "Equalizer",
+            "Controls",
+            "Other settings"
         ]
     );
-    assert!(rows.iter().any(|r| matches!(r, Row::Switch(_))));
-    assert_eq!(sliders(&rows), [] as [&Slider; 0]);
+    assert_eq!(groups[1].rows.len(), 1, "Volume EQ");
+    assert_eq!(
+        named(&groups[3].rows, "Press-and-hold modes"),
+        Some((
+            "Press-and-hold modes",
+            Some("This app could not tell which Pixel Buds model this is, and models differ here."),
+            Some("Transparency, Noise cancelling, Adaptive")
+        ))
+    );
+    assert_eq!(
+        groups[4].rows,
+        [Row::Reason("Not read: the model is not known.".to_owned())]
+    );
+}
+
+// The words of the Nothing page (view/brands/nothing.rs)
+#[test]
+fn multipoint_says_what_turning_it_off_does() {
+    let mut p = readings();
+    let on = rows(p.clone());
+    let row = switch(&on, "Multipoint");
+    assert_eq!(
+        row.sub.as_deref(),
+        Some("Turning it off disconnects the other device.")
+    );
+    assert_eq!(
+        row.write(),
+        Some(set(PixelSetting::Switch(PixelSwitch::Multipoint, false)))
+    );
+    p.multipoint = held(false);
+    assert_eq!(
+        switch(&rows(p), "Multipoint").sub.as_deref(),
+        Some("The earbuds keep one connection at a time.")
+    );
+}
+
+#[test]
+fn a_press_and_hold_write_speaks_on_its_own_bud() {
+    let now = HoldActions {
+        left: HoldAction::NoiseControl,
+        right: HoldAction::VoiceAssistant,
+    };
+    let mut p = readings();
+    p.hold_actions = pending(
+        HoldActions {
+            left: HoldAction::VoiceAssistant,
+            ..now
+        },
+        now,
+    );
+    let rows = rows(p);
+    let lines: Vec<(&str, bool)> = rows
+        .iter()
+        .filter_map(|r| {
+            if let Row::Choice(c) = r
+                && c.title != "EQ preset"
+            {
+                Some((c.title.as_str(), c.line != WriteLine::None))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("Press and hold, left", true),
+            ("Press and hold, right", false)
+        ]
+    );
+}
+
+#[test]
+fn balance_names_its_side_and_stops_every_five() {
+    let mut p = readings();
+    p.balance = held(-4);
+    let rows = rows(p);
+    let slider = rows
+        .iter()
+        .find_map(|r| {
+            if let Row::Slider(s) = r
+                && s.title == "Balance"
+            {
+                Some(s)
+            } else {
+                None
+            }
+        })
+        .expect("the balance");
+    assert_eq!(slider.words, "4 to the left");
+    assert_eq!(slider.write(0), Some(set(PixelSetting::Balance(-100))));
+    assert_eq!(slider.write(20), Some(set(PixelSetting::Balance(0))));
+    assert_eq!(slider.write(40), Some(set(PixelSetting::Balance(100))));
 }
 
 // dc-api's raw number of a reply that did not decode is its length, never a mode
@@ -454,6 +715,28 @@ fn an_unreadable_reply_is_not_shown_as_a_code() {
 
 #[test]
 fn reading_no_answer_and_an_old_link() {
+    fn unread(error: &ReadError) -> PixelReadings {
+        PixelReadings {
+            noise_control: Reading::Error(error.clone()),
+            noise_modes: Reading::Error(error.clone()),
+            volume_eq: Reading::Error(error.clone()),
+            eq: Reading::Error(error.clone()),
+            eq_preset: Reading::Error(error.clone()),
+            last_saved_eq: Reading::Error(error.clone()),
+            hold_modes: Reading::Error(error.clone()),
+            hold_actions: Reading::Error(error.clone()),
+            balance: Reading::Error(error.clone()),
+            in_ear_detection: Reading::Error(error.clone()),
+            touch_controls: Reading::Error(error.clone()),
+            multipoint: Reading::Error(error.clone()),
+            mono: Reading::Error(error.clone()),
+            volume_notifications: Reading::Error(error.clone()),
+            conversation_detection: Reading::Error(error.clone()),
+            case_alerts: Reading::Error(error.clone()),
+            case_return_sound: Reading::Error(error.clone()),
+            head_gestures: Reading::Error(error.clone()),
+        }
+    }
     let mut s = buds(unread(&ReadError::NotReadYet));
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:32:00Z"),
@@ -471,8 +754,20 @@ fn reading_no_answer_and_an_old_link() {
         [
             "Noise control",
             "Volume EQ",
+            "Balance",
+            "Mono audio",
+            "Conversation detection",
+            "Case alerts",
+            "Case return sound",
+            "Volume notifications",
             "Equalizer",
-            "Last saved equalizer"
+            "Last saved equalizer",
+            "In-ear detection",
+            "Touch controls",
+            "Press and hold",
+            "Head gestures",
+            "Press-and-hold modes",
+            "Multipoint"
         ]
         .map(|title| (title, Some("Pocket Buds did not answer."), None))
     );
@@ -485,6 +780,18 @@ fn reading_no_answer_and_an_old_link() {
     let since = at("2026-11-25T14:29:00Z");
     let p = s.pixel.as_mut().unwrap();
     for freshness in [
+        reading_freshness(&mut p.hold_modes),
+        reading_freshness(&mut p.hold_actions),
+        reading_freshness(&mut p.balance),
+        reading_freshness(&mut p.in_ear_detection),
+        reading_freshness(&mut p.touch_controls),
+        reading_freshness(&mut p.multipoint),
+        reading_freshness(&mut p.mono),
+        reading_freshness(&mut p.volume_notifications),
+        reading_freshness(&mut p.conversation_detection),
+        reading_freshness(&mut p.case_alerts),
+        reading_freshness(&mut p.case_return_sound),
+        reading_freshness(&mut p.head_gestures),
         reading_freshness(&mut p.noise_control),
         reading_freshness(&mut p.volume_eq),
         reading_freshness(&mut p.eq),

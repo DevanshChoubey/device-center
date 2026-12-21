@@ -44,7 +44,7 @@ fn nothing_device_shows_battery_and_link() {
     rig.show(Screen::Home);
     assert!(rig.has("Pocket Buds"), "the device is listed");
     rig.show(Screen::Device);
-    // The init exchange reads 72/65/40; the battery push 0.4 s later (fixture line `400 in`, 0xE001)
+    // The init exchange reads 72/65/40; the battery push 0.7 s later (fixture line `700 in`, 0xE001)
     // says left 71, right 65 and a case at 0, which a case never reports as a level: "not reported",
     // never 0% (rule A1).
     let texts: Vec<String> = rig.painted_texts().into_iter().map(|t| t.0).collect();

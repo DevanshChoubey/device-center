@@ -31,7 +31,7 @@ async fn replies_without_their_crc_are_read() {
     };
     let transport = RecordedTransport::new(device, parse(INIT).unwrap());
     let h = start(Arc::new(transport.clone()));
-    h.at(2_900).await;
+    h.at(3_200).await;
     let s = h.devices().remove(0);
     assert_eq!(transport.mismatches(), Vec::<String>::new());
     assert_eq!(s.model, Some("Nothing ear (1)"));
@@ -52,7 +52,7 @@ async fn replies_without_their_crc_are_read() {
     );
 
     // the push that follows is read too: nothing of the last reply is left in its way
-    h.at(3_100).await;
+    h.at(3_400).await;
     let s = h.devices().remove(0);
     let left = s.battery.iter().find(|p| p.part == Part::Left).unwrap();
     assert!(matches!(

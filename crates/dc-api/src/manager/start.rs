@@ -12,6 +12,9 @@ use crate::{ApiError, DeviceManager, ManagerConfig, Repaint};
 /// How long [`DeviceManager::start_system`] waits for the OS Bluetooth service.
 pub const SYSTEM_START_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long the end of the runtime waits for blocking calls still running.
+const BLOCKING_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The [`ApiError`] for a transport that could not start: `Unsupported` is a refusal, anything
 /// else a transport failure.
 #[expect(
@@ -26,6 +29,7 @@ fn api_error(e: TransportError) -> ApiError {
         | TransportError::NotPaired
         | TransportError::NotConnected
         | TransportError::ProfileBusy
+        | TransportError::HeldBySystem
         | TransportError::Timeout
         | TransportError::ServiceNotFound
         | TransportError::NotOnThisPlatform
@@ -146,8 +150,9 @@ impl DeviceManager {
                         let _ = started_tx.send(Err(error));
                     }
                 }
-                // Dropped here, on a plain thread: pending tickets answer `Shutdown`.
-                drop(runtime);
+                // Ended here, on a plain thread: pending tickets answer `Shutdown`. A blocking call
+                // that never returns (a wedged Bluetooth socket) is left behind after the limit.
+                runtime.shutdown_timeout(BLOCKING_LIMIT);
             })
             .map_err(|e| ApiError::Startup(e.to_string()))?;
         started_rx.recv().unwrap_or_else(|_| {

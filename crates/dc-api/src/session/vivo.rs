@@ -35,6 +35,7 @@ mod write;
 
 use self::write::Write;
 use super::SessionCommand;
+use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::vivo::{VivoReadings, vivo_unreadable, vivo_unsupported};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
@@ -156,6 +157,9 @@ impl Session {
         self.start();
         loop {
             self.pump().await?;
+            if self.asked.is_none() {
+                first_read_over(&self.state);
+            }
             let due = [
                 self.asked.map(|a| a.due),
                 self.write.as_ref().map(Write::next),
@@ -179,6 +183,7 @@ impl Session {
         let (model, tested) = (self.model, self.tested);
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.make_stale(now);
             let (battery, firmware) = (s.battery.clone(), s.firmware.clone());
             let old = s.vivo.take();
@@ -269,6 +274,20 @@ impl Session {
         }
         self.stage = Stage::Checking;
         self.state.send_modify(|s| {
+            // A greeting that came late is still followed by the requests.
+            s.awaiting_first_read = true;
+            for part in &mut s.battery {
+                asked_again(&mut part.reading);
+            }
+            if let Some(v) = s.vivo.as_mut() {
+                asked_again(&mut v.noise_control);
+                asked_again(&mut v.noise_level);
+                asked_again(&mut v.transparency);
+                asked_again(&mut v.equalizer);
+                asked_again(&mut v.game_mode);
+                asked_again(&mut v.wear_detection);
+                asked_again(&mut v.places);
+            }
             if matches!(s.firmware, Reading::Error(_)) {
                 s.firmware = Reading::Error(ReadError::NotReported);
             }
@@ -524,6 +543,7 @@ impl Session {
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = match stop {
                 Stop::LinkLost => LinkState::Lost { at: now },
                 Stop::Closed => LinkState::NotConnected {

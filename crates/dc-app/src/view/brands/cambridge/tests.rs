@@ -161,7 +161,10 @@ fn a_refusal_is_said_on_the_strip() {
     let mut writes = Writes::new();
     writes.refuse(s.id, set(NoiseControl::Off), ApiError::NotConnected);
     let m = strip(&s, &writes);
-    assert_eq!(line(&m), ApiError::NotConnected.to_string());
+    assert_eq!(
+        line(&m),
+        "The device is not connected; connect it and try again."
+    );
 }
 
 #[test]
@@ -207,7 +210,7 @@ fn nothing_read_has_no_strip_and_says_why() {
     let mut away = buds(Reading::Error(ReadError::NotConnected));
     away.link = LinkState::NotConnected { last_seen: None };
     for (s, why) in [
-        (buds(refused), "the system said no".to_owned()),
+        (buds(refused), "The system said no.".to_owned()),
         (away, "Not connected".to_owned()),
     ] {
         let rows: Vec<Row> = groups(&s, &Writes::new())

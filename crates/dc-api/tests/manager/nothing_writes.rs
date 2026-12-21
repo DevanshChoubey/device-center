@@ -77,7 +77,7 @@ struct Rig {
 async fn rig(text: &str) -> (Rig, DeviceSnapshot) {
     let transport = transport(text);
     let mut h = start(Arc::new(transport.clone()));
-    // the init (and its two pushes) is done by 600 ms
+    // the init (and its two pushes) is done by 800 ms
     let s = h
         .first("init", |s| {
             s.nothing.as_ref().is_some_and(|n| {
@@ -179,7 +179,7 @@ async fn the_sets_own_state_reply_never_confirms() {
                     level: 3
                 }
             },
-            freshness: snapshot_at(180)
+            freshness: snapshot_at(480)
         }
     );
     assert_eq!(rig.transport.mismatches(), Vec::<String>::new());
@@ -295,7 +295,7 @@ async fn no_reply_is_not_confirmed_and_not_resent() {
                 requested: NothingNoise::AncHigh,
                 last_confirmed: NothingNoise::AncLow
             },
-            freshness: live_at(500)
+            freshness: live_at(800)
         }
     );
     rig.h.at(6_600).await;
@@ -386,12 +386,12 @@ async fn refusals_send_nothing() {
 #[tokio::test(start_paused = true)]
 async fn waiting_frames_are_handled_before_the_set_is_built() {
     let mut lines: Vec<String> = INIT.lines().map(str::to_owned).collect();
-    let after = lines.iter().position(|l| l.starts_with("200 in ")).unwrap() + 1;
+    let after = lines.iter().position(|l| l.starts_with("500 in ")).unwrap() + 1;
     let write = [
-        "200 in 55 60 01 51 70 02 00 30 01 04 38 f1".to_owned(),
-        "200 out 55 60 01 51 f0 02 00 0c 00 04 e6 ad".to_owned(),
-        format!("200 out {BASS_GET}"),
-        "220 in 55 60 01 51 70 02 00 31 00 04 68 a1".to_owned(),
+        "500 in 55 60 01 51 70 02 00 30 01 04 38 f1".to_owned(),
+        "500 out 55 60 01 51 f0 02 00 0c 00 04 e6 ad".to_owned(),
+        format!("500 out {BASS_GET}"),
+        "520 in 55 60 01 51 70 02 00 31 00 04 68 a1".to_owned(),
     ];
     lines.splice(after..after, write);
     let text = lines.join("\n");

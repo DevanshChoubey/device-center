@@ -51,12 +51,14 @@
           { title: "Settings", rows: [sw("tone", "Touch tone", "on"), sw("game", "Gaming mode", "off"), val("Auto power off", "30 min", NONE)] },
           { title: "Connection", rows: [val("LDAC", "Off", APP), val("Dual connection", "On", APP)] }] }; } },
       { id: "sc-p30i", name: "Pocket Tide", model: "Soundcore P30i / R50i NC", brand: "Soundcore", cls: "earbuds", tone: "#f0a35e", parts: buds(90, 90), about: { firmware: "01.65" },
-        page: () => ({ groups: [
-          { title: "Noise control", rows: [strip("nc"), pick("type", "Noise cancelling type", "Multi scene", ["Manual", "Adaptive", "Multi scene"]), level("4", 5), val("Adaptive level", "1", "Set by the earbuds in the Adaptive type"), pick("transport", "Scene", "Outdoor", ["Public transport", "Outdoor", "Indoor"], { sub: "Used by the Multi scene type" }), sw("wind", "Wind noise reduction", "off")] },
+        page: (d, f) => { const mode = f("mode") || "nc", nc = mode === "nc", type = f("type") || "Multi scene";
+          const only = t => !nc ? `Turn on Noise Cancelling and choose the ${t} type to change this` : type !== t ? `Choose the ${t} type to change this` : "";
+          return { groups: [
+          { title: "Noise control", rows: [strip("nc"), pick("type", "Noise cancelling type", "Multi scene", ["Manual", "Adaptive", "Multi scene"], { locked: nc ? "" : "Turn on Noise Cancelling to change this" }), { ...level("4", 5), locked: only("Manual") }, val("Adaptive level", "1", "Set by the earbuds in the Adaptive type"), pick("transport", "Scene", "Outdoor", ["Public transport", "Outdoor", "Indoor"], { sub: "Used by the Multi scene type", locked: only("Multi scene") }), sw("wind", "Wind noise reduction", "off", { locked: mode === "normal" ? "Turn on Noise Cancelling or Transparency to change this" : "" })] },
           { title: "Equalizer", rows: [eq("Bass Booster")], note: ROCK },
           { title: "Touch controls", rows: [...both("Single", "Play or pause", "Play or pause", [...ACT, "Nothing"]), ...both("Double", "Previous track", "Next track", [...ACT, "Nothing"]), ...both("Triple", "Nothing", "Nothing", [...ACT, "Nothing"]), ...both("Long", "Noise control", "Noise control", [...ACT, "Nothing"]), cycle(CYCLE[1])] },
           { title: "Settings", rows: [sw("tone", "Touch tone", "on"), sw("surround", "Surround sound", "off"), sw("low", "Low battery prompt", "on"), sw("game", "Gaming mode", "off"), pick("off", "Auto power off", "20 min", ["Off", "10 min", "20 min", "30 min"])], note: HOUR },
-          { title: "Connection", rows: [val("Dual connection", "On", APP)] }] }) },
+          { title: "Connection", rows: [val("Dual connection", "On", APP)] }] }; } },
       { id: "sc-q20i", name: "Loft Headphones", model: "Soundcore Q20i", brand: "Soundcore", cls: "headphones", tone: "#b39ddb", parts: [{ key: "s", label: "Battery", pct: 60 }], about: { firmware: "05.08" },
         page: () => ({ groups: [
           { title: "Noise control", rows: [strip("transparency"), val("Wind noise reduction", "On", ONE)], note: "This app cannot read this part of the noise control of this model yet." },
@@ -74,7 +76,9 @@
           { title: "Equalizer", rows: [val("Equalizer", "Custom")] },
           { title: "Custom curve", rows: HZ.map((h, i) => val(h, ["+4 dB", "+2 dB", "0 dB", "-1 dB", "0 dB", "+1 dB", "+3 dB", "+2 dB"][i])) },
           { title: "Touch controls", rows: [...both("Single", "Play or pause", "Play or pause", []), ...both("Long", "Noise control", "Noise control", [])].map(r => val(r.title, r.value)) },
-          { title: "Settings", rows: [val("Touch tone", "On"), val("Auto power off", "30 min")] }] }) }
+          { title: "Settings", rows: [val("Touch tone", "On"), val("Auto power off", "30 min")] }] }) },
+      { id: "sc-check", name: "Soundcore Life Q30", model: "Model not known yet", brand: "", cls: "mic", tone: "#7d8293", parts: [], gs: "connecting", link: "unsupported", freshText: "Connecting…", freshShort: "Connecting…",
+        page: () => ({ notice: "Device Center shows no controls until it knows the model.", groups: [] }) }
     ],
     scenes: {
       "soundcore": ["Liberty 4 NC", { dev: "sc-l4nc" }],
@@ -93,6 +97,10 @@
       "soundcore-hearing": ["Space A40 with a hearing test", { dev: "sc-a40", f: { "kit.model": "hearing" } }],
       "soundcore-alone": ["Space A40, one earbud in the case", { dev: "sc-a40", f: { "kit.model": "alone" } }],
       "soundcore-p30i": ["P30i / R50i NC", { dev: "sc-p30i" }],
+      "soundcore-p30i-manual": ["P30i / R50i NC, Manual type", { dev: "sc-p30i", f: { type: "Manual" } }],
+      "soundcore-p30i-transparency": ["P30i / R50i NC in Transparency", { dev: "sc-p30i", f: { mode: "transparency" } }],
+      "soundcore-p30i-normal": ["P30i / R50i NC in Normal", { dev: "sc-p30i", f: { mode: "normal" } }],
+      "soundcore-checking": ["Model not known yet", { dev: "sc-check" }],
       "soundcore-q20i": ["Q20i", { dev: "sc-q20i" }],
       "soundcore-modeonly": ["Liberty 4: the mode only", { dev: "sc-l4" }],
       "soundcore-readonly": ["P40i: display only", { dev: "sc-p40i" }]

@@ -5,7 +5,7 @@ use dc_api::xiaomi::{
     EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, Side, XiaomiReadings,
     XiaomiSetting,
 };
-use dc_core::{Freshness, Reading};
+use dc_core::Freshness;
 
 use crate::render::{reading, switch, unrecognised, write_state};
 
@@ -14,7 +14,7 @@ pub(crate) fn lines(x: &XiaomiReadings) -> Vec<(String, String)> {
     let mut lines = vec![
         (
             "Noise control".to_owned(),
-            reading(&x.noise_control, |v| noise_control(*v)),
+            reading(&x.noise_control, |w| write_state(w, |v| noise_control(*v))),
         ),
         (
             "EQ preset".to_owned(),
@@ -39,11 +39,7 @@ pub(crate) fn confirmed_value(
 ) -> Result<(String, Freshness), String> {
     use crate::confirmed;
     match setting {
-        XiaomiSetting::NoiseControl(_) => match &x.noise_control {
-            Reading::Value { value, freshness } => Ok((noise_control(*value), *freshness)),
-            Reading::Unsupported { reason } => Err(reason.clone()),
-            Reading::Error(e) => Err(e.to_string()),
-        },
+        XiaomiSetting::NoiseControl(_) => confirmed(&x.noise_control, |v| noise_control(*v)),
         XiaomiSetting::EqPreset(_) => confirmed(&x.eq_preset, |v| eq_preset(*v)),
         XiaomiSetting::LowLatency(_) => confirmed(&x.low_latency, |v| switch(*v)),
         XiaomiSetting::Gesture { kind, side, .. } => confirmed(&x.gestures, |g| {

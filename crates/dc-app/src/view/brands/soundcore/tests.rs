@@ -24,7 +24,7 @@ const A40_HEARING: (&str, &str) = (
     "Space A40",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3936_05.33.txt"),
 );
-const P30I: (&str, &str) = (
+pub(super) const P30I: (&str, &str) = (
     "P30i / R50i NC",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3959_01.65.txt"),
 );
@@ -46,7 +46,7 @@ const P40I: (&str, &str) = (
 );
 
 /// The body of the first state in a capture.
-fn body(capture: &str) -> Vec<u8> {
+pub(super) fn body(capture: &str) -> Vec<u8> {
     let line = capture
         .lines()
         .find_map(|l| l.strip_prefix("< 0101 "))
@@ -62,7 +62,7 @@ fn device((model, capture): (&str, &str)) -> DeviceSnapshot {
     soundcore_state(model, "Harbour Buds", Some(&body(capture)), when).expect("a state")
 }
 
-fn readings(s: &mut DeviceSnapshot) -> &mut SoundcoreReadings {
+pub(super) fn readings(s: &mut DeviceSnapshot) -> &mut SoundcoreReadings {
     s.soundcore.as_mut().expect("Soundcore readings")
 }
 
@@ -79,7 +79,7 @@ fn with_equalizer(state: WriteState<EqState>) -> DeviceSnapshot {
     s
 }
 
-fn drawn(s: &DeviceSnapshot) -> (Vec<Group>, Option<String>) {
+pub(super) fn drawn(s: &DeviceSnapshot) -> (Vec<Group>, Option<String>) {
     match page(s, &Writes::new(), &now()) {
         Some(Page::Groups { groups, footnote }) => (groups, footnote),
         other => panic!("not groups: {other:?}"),
@@ -105,13 +105,18 @@ fn titles(group: &Group) -> Vec<&str> {
     group.rows.iter().map(title).collect()
 }
 
-fn choice<'a>(groups: &'a [Group], name: &str) -> &'a Choice {
+pub(super) fn choice<'a>(groups: &'a [Group], name: &str) -> &'a Choice {
     groups
         .iter()
         .flat_map(|g| &g.rows)
         .find_map(|r| match r {
             Row::Choice(c) if c.title == name => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no choice {name}"))
 }
@@ -130,7 +135,11 @@ fn sliders(group: &Group) -> Vec<&Slider> {
         .iter()
         .filter_map(|r| match r {
             Row::Slider(s) => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .collect()
 }
@@ -142,7 +151,12 @@ fn shown<'a>(groups: &'a [Group], name: &str) -> (Option<&'a str>, Option<&'a st
         .flat_map(|g| &g.rows)
         .find_map(|r| match r {
             Row::Value(v) if v.title == name => Some((v.value.as_deref(), v.sub.as_deref())),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no value {name}"))
 }
@@ -154,8 +168,8 @@ fn targets(groups: &[Group]) -> Vec<Setting> {
         .flat_map(|g| &g.rows)
         .flat_map(|r| match r {
             Row::ModeStrip(m) => m.targets.clone(),
-            Row::Choice(c) => c.options.iter().map(|o| o.target.clone()).collect(),
-            Row::Switch(s) => vec![s.target.clone()],
+            Row::Choice(c) => c.options.iter().map(|o| o.target).collect(),
+            Row::Switch(s) => vec![s.target],
             Row::Slider(s) => s.targets.clone(),
             Row::Value(_) | Row::Reason(_) => Vec::new(),
         })
@@ -338,7 +352,7 @@ fn a_curve_with_parts_of_a_decibel_is_shown_and_not_changed() {
     ])));
     let (groups, _) = drawn(&s);
     let curve = group(&groups, "Custom curve");
-    assert!(sliders(curve).is_empty());
+    assert_eq!(sliders(curve), [] as [&Slider; 0]);
     assert_eq!(shown(&groups, "100 Hz").0, Some("+1.7 dB"));
     assert_eq!(shown(&groups, "1.6 kHz").0, Some("-0.5 dB"));
     assert!(curve.note.as_deref().is_some_and(|n| {
