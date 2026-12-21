@@ -161,7 +161,7 @@ pub(crate) fn touch_lock_ported(caps: &GalaxyCaps) -> bool {
     !(caps.advanced_touch_lock || caps.advanced_touch_is_pinch)
 }
 
-/// The touch lock reading: `Unsupported` as "not ported" when the model has the advanced touch
+/// The touch lock reading: `Unsupported` as "not supported yet" when the model has the advanced touch
 /// lock (the feature exists, only its wire form is missing), else `fill`.
 fn touch_lock<T>(model: &GalaxyModel, why: Why<'_>) -> Reading<T> {
     if touch_lock_ported(&model.caps) {
@@ -169,7 +169,7 @@ fn touch_lock<T>(model: &GalaxyModel, why: Why<'_>) -> Reading<T> {
     } else {
         Reading::Unsupported {
             reason: format!(
-                "the advanced touch lock on {} is not ported yet",
+                "the advanced touch lock on {} is not supported yet",
                 model.name
             ),
         }
@@ -365,10 +365,10 @@ mod tests {
     // derived-upstream: galaxyBudsSocket.js :212 (`advancedTouchLock || advancedTouchIsPinch`
     // takes the advanced path in processData) and :584-602 (the advanced bit layout), c7d169b.
     // The model has the feature; `Request::SetTouchLock` and `decode` of 0x90 answer `MessageError::NotPorted { what: "advanced touch lock" }` (messages.rs), so
-    // the reading says "not ported", not "not available on the model".
+    // the reading says "not supported yet", not "not available on the model".
     #[test]
     fn an_advanced_touch_lock_is_not_ported_rather_than_missing() {
-        let copy = Some("the advanced touch lock on Galaxy Buds Pro is not ported yet");
+        let copy = Some("the advanced touch lock on Galaxy Buds Pro is not supported yet");
         let mut lock = model(GalaxyModelId::BudsPro);
         lock.caps.advanced_touch_lock = true;
         let mut pinch = model(GalaxyModelId::BudsPro);

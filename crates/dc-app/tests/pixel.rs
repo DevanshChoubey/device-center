@@ -74,6 +74,13 @@ fn a_pixel_device_page_has_its_settings() {
         assert!(rig.has(text), "{text}");
     }
     assert_eq!(rig.sliders().len(), 5, "one per band");
+    // Coordinator's ruling 2026-12-21 (design/mock/NOTES.md): a screen reader gets the words the
+    // row shows, not the number of the step.
+    assert_eq!(
+        rig.slider_words(),
+        ["+5 dB", "+3 dB", "0 dB", "0 dB", "0 dB"],
+        "the bands of Bass boost"
+    );
     assert!(rig.has("Last saved equalizer"));
     // the fixture has no modalias, so the model is not known: the rest is not read, and said once
     assert_eq!(
@@ -106,7 +113,7 @@ fn a_pixel_sub_page_leads_to_the_device_page() {
     let mut rig = pixel();
     rig.show(Screen::Sub(SubPage::About));
     assert!(!rig.has(NOTICE));
-    assert!(rig.drawn_switches().is_empty());
+    assert_eq!(rig.drawn_switches(), []);
     assert_eq!(rig.sliders().len(), 0);
     assert!(!rig.has("Equalizer"));
 }

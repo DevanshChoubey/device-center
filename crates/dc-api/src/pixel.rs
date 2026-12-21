@@ -12,6 +12,10 @@ pub use crate::pixel_snapshot::{
 use crate::session::pixel::request_for;
 use crate::{ApiError, DeviceSnapshot};
 
+/// Why a setting is only shown on a model: nobody has shown the change working there. The reason of
+/// [`refusal`] for it, so a page where most settings have it can say it once.
+pub const NOT_CONFIRMED: &str = "not confirmed on this model yet, so Device Center only shows it";
+
 /// Why the session of this device would refuse `setting` now, `None` when it would send it. It is
 /// the session's own check, on the snapshot's model and readings, so a front end offers exactly
 /// what can be sent; nothing is sent here. [`ApiError::NotSupported`] is a refusal that lasts.
@@ -130,6 +134,32 @@ mod tests {
             refusal(&s, PixelSetting::VolumeEq(true)),
             Some(ApiError::StateUnknown { .. })
         ));
+    }
+
+    // provenance: our rule H3 and the table (`PIXEL_MODELS`, docs/pixel-id-audit.md): the balance is
+    // written on a Pro, and on no model that is not known or on which nobody has shown it
+    #[test]
+    fn a_refusal_depends_on_the_model() {
+        let mut p = readings();
+        p.balance = read(WriteState::Confirmed(0));
+        let refused = |model| {
+            let mut s = buds("Pixel Buds", p.clone());
+            s.model = model;
+            refusal(&s, PixelSetting::Balance(10))
+        };
+        assert_eq!(refused(Some("Pixel Buds Pro")), None);
+        for model in [None, Some("Pixel Buds"), Some("Pixel Buds 2a")] {
+            assert!(
+                matches!(refused(model), Some(ApiError::NotSupported { .. })),
+                "{model:?}"
+            );
+        }
+        assert_eq!(
+            refused(Some("Pixel Buds 2a")),
+            Some(ApiError::NotSupported {
+                reason: NOT_CONFIRMED
+            })
+        );
     }
 
     // provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": what is written on which model,

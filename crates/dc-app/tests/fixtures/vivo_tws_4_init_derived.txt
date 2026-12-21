@@ -1,0 +1,33 @@
+# provenance: derived-doc
+# source: https://github.com/ex1side/vivo-tws/blob/1394938514ae2ed951d70a19c25d6af69fa483df/crates/proto/tests/reports.rs (payloads of a real vivo TWS 4, firmware 2.60.1: noise control, battery, wear, model code, preset, game mode, wear detection and the usage report); the requests follow crates/proto/src/commands.rs L125-L180 there; the greeting's answer is the one of a real vivo TWS Air3 Pro, https://github.com/silverpoetry/HyperEars/blob/4b5ab1ae338885933827b7eae2a53928bb3df02e/docs/vivo-tws-air3-pro-protocol.md#L19; read 2026-12-21
+# model: vivo TWS 4
+# address: 02:00:00:00:00:01
+# name: vivo TWS 4
+# note: the times, the frame versions of the answers and the empty answers to the five requests for reports are ours
+0 out ff 04 00 00 00 0a 03 00
+10 in ff 03 00 04 00 0a 83 00 00 03 03 01
+10 out ff 04 00 00 00 1b 02 07
+20 in ff 03 00 05 00 1b 82 07 00 64 5f ff 00
+20 out ff 03 00 00 00 1b 02 1b
+30 in ff 03 00 12 00 1b 82 1b 00 08 44 50 44 32 33 32 37 41 07 51 43 43 33 30 38 31
+30 out ff 03 00 00 00 1b 02 30
+40 in ff 03 00 04 00 1b 82 30 00 01 01 01
+40 out ff 03 00 00 00 1b 02 18
+50 in ff 03 00 02 00 1b 82 18 00 02
+50 out ff 03 00 00 00 1b 02 51
+60 in ff 03 00 02 00 1b 82 51 00 01
+60 out ff 03 00 00 00 1b 02 03
+70 in ff 03 00 02 00 1b 82 03 00 01
+70 out ff 03 00 00 00 1b 02 0d
+80 in ff 03 00 02 00 1b 82 0d 00 08
+80 out ff 04 00 00 00 1b 02 02
+90 in ff 03 00 01 00 1b 82 02 00
+90 out ff 04 00 00 00 1b 02 03
+100 in ff 03 00 01 00 1b 82 03 00
+100 out ff 04 00 00 00 1b 02 04
+110 in ff 03 00 01 00 1b 82 04 00
+110 out ff 04 00 00 00 1b 02 05
+120 in ff 03 00 01 00 1b 82 05 00
+120 out ff 04 00 00 00 1b 02 06
+130 in ff 03 00 01 00 1b 82 06 00
+140 in ff 03 00 3d 00 1b 82 24 00 00 39 7b 22 65 76 65 6e 74 49 64 22 3a 22 41 31 30 32 7c 31 30 32 30 36 22 2c 22 56 22 3a 22 32 2e 36 30 2e 31 5f 32 2e 36 30 2e 31 22 2c 22 43 22 3a 22 31 30 30 5f 39 36 22 7d 00

@@ -1,0 +1,138 @@
+# vivo and iQOO message audit
+
+Every message the vivo port sends or reads, and which public project saw it on which real earbuds. Written 2026-12-21. The
+lists are in `crates/dc-protocol/src/vivo/guard.rs` (`SENT`, `WRITES`, `NEVER_SENT`) and `vivo/models.rs`; those files are the
+authority and their tests check them. This page links the two sources of every command and every change by file and line there.
+
+**Result.** 43 models are known by name. Five were tried on real earbuds by a public project, and those five are read and
+changed. Nothing is sent to the other 38, and no iQOO model is among the five: no source tried one. BudsLink has no vivo
+module. Nobody has tested device-center on vivo earbuds.
+
+## Sources
+
+All were read on 2026-12-21. Only names, numbers, layouts and single frames were taken, as facts. No code was copied or run.
+
+| Source | Commit | Licence | Real earbuds it was tried on |
+| :--- | :--- | :--- | :--- |
+| Zhaoyi-ya/TWS-Pods-PC, `vivo/PROTOCOL.md` | `3350f42` | GPL-3.0 | TWS 3e, firmware 2.5.9, with a Bluetooth log |
+| ex1side/vivo-tws, `docs/superpowers/specs/2026-12-07-vivo-tws-design.md` | `1394938` | MIT | TWS 4, firmware 2.60.1; every change read back |
+| p4radigma/kalm, `src/protocol.hpp`, `tests/test_kalm.cpp` | `394e3e9` | GPL-3.0-or-later | TWS 5 Hi-Fi, firmware 2.10.55 |
+| FxRayHughes/vivopods-mac, `README.md` | `be25133` | GPL-3.0 | TWS 5, firmware 2.11.1, over GATT |
+| silverpoetry/HyperEars, `docs/vivo-tws-air3-pro-protocol.md` | `4b5ab1a` | GPL-3.0 | TWS Air3 Pro, captured frames; firmware not recorded |
+| hdzw1155/vivo-tws-watch-control, `docs/AI_CONTEXT.md` | `28445b7` | MIT | TWS Air3 Pro, the author's own |
+| moculll/ScrewVivoTWS, `VivoController/VivoController.h` | `81beeef` | none (numbers only) | TWS 3e; published 2025-06-02, before the others |
+| Star-ZER0/Pods-Protocol-Reverse-Engineering, `handmade/vivo-Protocol.txt` | `7c5c566` | CC-BY-SA-4.0 | Frames of the version 4 kind; the model is not named |
+| Zhaoyi-ya/OppoPodsManager, `Control/Brands/Vivo/VivoConstants.cs` | `96eddba` | GPL-3.0-or-later | None; notes of a capture of vivo's app |
+| HXHGTS/vivo-buds-web, `README.md` | `f0474bc` | MIT | TWS 5 Hi-Fi, some observations |
+| TIANLI0/EncoDeck, `VivoCatalog.g.cs` | `50f492e` | GPL-3.0 | None; the maker's list of names and model codes |
+
+**Independence.** Several of these projects credit HyperEars or TWS-Pods-PC for the numbers, and TWS-Pods-PC and
+OppoPodsManager have one author. So agreement between two texts alone proves little. What is counted is separate runs on separate
+hardware: each change has one project that saw it work on that model, and a second that reached the number and payload on
+other earbuds or from its own capture. ScrewVivoTWS is older than all of them and stands on its own. A model code or a name
+from EncoDeck enables nothing.
+
+## Models tried on hardware
+
+| Model | Code | Firmware | Generation | What works | Evidence |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| vivo TWS Air3 Pro | `DPD2431` | not recorded | Air3 Pro | battery, noise control, presets Standard, Vocal, Bass | HyperEars (capture), hdzw1155 (own earbuds) |
+| vivo TWS 3e | `DPD2321` | 2.5.9 | 3e | battery, noise control, five presets, wear detection, where the earbuds are | TWS-Pods-PC (Bluetooth log), ScrewVivoTWS |
+| vivo TWS 4 | `DPD2327` | 2.60.1 | 4 | the same, and the noise cancelling level, kind of transparency and game mode | vivo-tws (read back) |
+| vivo TWS 5 | `DPD2523` | 2.11.1 | 5 | battery, noise control | vivopods-mac |
+| vivo TWS 5 Hi-Fi | `DPD2523` | 2.10.55 | 5 | as the TWS 4, and the preset Master Hi-Fi | kalm, vivo-buds-web |
+
+The codes of the Air3 Pro and the 3e come from EncoDeck's list only. The earbuds are asked for their code after the greeting;
+when the answer is another model's, nothing more is sent and the page says so.
+
+The four generations are kept apart in `models.rs` (`Generation`):
+
+| | Air3 Pro | 3e | 4 | 5 |
+| :--- | :--- | :--- | :--- | :--- |
+| Frame version of control requests | 3 | 3 | 3 | 4 |
+| Noise control question | empty | empty | empty | `00` |
+| Noise control change | mode, `04 00` | mode, `03` | mode, level, kind | mode, level, kind |
+
+**The TWS 4 and the frame version.** OppoPodsManager's notes of vivo's app say the TWS 4 family gets version 4 changes.
+vivo-tws sent version 3 to a TWS 4 and read every change back. The hardware run is followed. If a firmware ignores version 3, the
+change is shown as not confirmed; nothing else happens.
+
+## Recognition
+
+A session runs only for a paired device that has the control service (`00000837-d102-11e1-9b23-00025b00a5a5`) and exactly the
+name of one of the five models. A device with the name of another model is named, with the reason nothing is read. One with
+the service and an unknown name is "vivo or iQOO earbuds". Renamed earbuds are therefore not read, on purpose: no question
+that tells the models apart was seen on all of them.
+
+## Frames
+
+`FF`, version, `00`, length, vendor (2 bytes), command (2 bytes), payload. The vendor is `001B`, and `000A` for the
+greeting. An answer has the command plus `8000`, and so has a report. Its first payload byte is a status, `00` for success. The
+greeting, the battery question and the registrations are version 4 on every generation. The earbuds answer nothing before the
+greeting.
+
+## Sent
+
+| Command | Payload | Models |
+| :--- | :--- | :--- |
+| `0300` greeting | none | the five |
+| `0207` batteries | none | the five |
+| `021B` model code | none | the five |
+| `0230` noise control | none, or `00` on generation 5 | the five |
+| `0218` equalizer | none | all but the TWS 5 |
+| `0251` game mode | none | TWS 4, TWS 5 Hi-Fi |
+| `0203` wear detection, `020D` where the earbuds are | none | TWS 3e, TWS 4, TWS 5 Hi-Fi |
+| `0202` to `0206` ask for reports (version 4) | none | TWS 3e, TWS 4, TWS 5 Hi-Fi |
+
+## Changes
+
+| Command | Payload | Models |
+| :--- | :--- | :--- |
+| `0130` noise control | mode (`00` noise cancelling, `01` off, `02` transparency) and the bytes of the generation table. Levels: `00` standard, `01` mild, `02` deep, `03` adaptive, `05` plane, `06` metro, `07` bus. Kinds: `01` standard, `02` voice | the five |
+| `0118` equalizer | `00` standard, `01` vocal, `02` bass, `03` treble, `05` audiobook, `0B` Master Hi-Fi | per model, above |
+| `0151` game mode | `00`, `01` | TWS 4, TWS 5 Hi-Fi |
+| `0103` wear detection | `00`, `01` | TWS 3e, TWS 4, TWS 5 Hi-Fi |
+
+A change is sent once. The acknowledgement confirms nothing (some commands are acknowledged and do nothing): the value is asked
+for again, and only the earbuds' own answer confirms it. A change of the mode carries the level and the kind back as the earbuds
+reported them. If one of them is a value the app does not know, the change is refused. The level is changed only while noise
+cancelling is on and the kind only while transparency is on. That is our choice, to be safe: no source shows what the earbuds do
+with a level that belongs to another mode.
+
+## Read
+
+| Message | Layout |
+| :--- | :--- |
+| `8207` | Left, right, case: percent, bit 7 charging, `FF` none; then one more byte. `00` is taken as "not reported" |
+| `821B` | Length and text of the model code, then of the chip |
+| `8230` | Mode, level, kind. On the Air3 Pro and the 3e the bytes after the mode are not shown: no source says they are levels |
+| `8218`, `8251`, `8203` | One byte |
+| `820D` | One byte, two bits per state and earbud (`messages.rs` has the bits) |
+| `8224` | A usage report the TWS 3e, TWS 4 and TWS 5 Hi-Fi send on their own. Only the firmware version is taken from it; the rest is dropped and never logged. Until one arrives the firmware is "not reported" |
+
+## Not offered, and why
+
+| What | Why |
+| :--- | :--- |
+| Ring the earbuds (`0120`) | A sensitive action. It plays a very loud tone, and vivo-tws marks it "unverified on hardware" on the TWS 4 |
+| Touch controls (`0102`, `0131`, `0150`) | The TWS 4 ignores the double tap; `FF` turns the long press off; what the touch values mean is disputed |
+| Noise cancelling configuration (`010C`) | Acknowledged, with no effect anyone heard |
+| Spatial audio (`0139`, `013E`) | The sources disagree about the values, or the earbuds did not answer |
+| Connections and paired devices (`014A`, `014C`, `014D`, `0249`) | They change the connections, delete data, or carry addresses and names |
+| Hearing protection (`0152`, `0153`) | A safety feature |
+| Audio codec (`0157`) | Drops the audio connection |
+| Serial number (`0215`) | Personal data the app does not need |
+| Firmware question (`021C`) | One sample, and its layout is a guess |
+| `0220`, `0509` | Unknown, or not needed |
+| Game mode on the Air3 Pro | Only an acknowledgement was seen |
+| Presets Treble and Audiobook on the Air3 Pro | Not tried on it |
+| Levels, equalizer, game mode and wear on the TWS 5 | Its project tried the battery and noise control only. The Hi-Fi has the same model code, but whether both take the same values was not seen |
+
+## Open
+
+- **iQOO.** No public project names an iQOO model and a firmware it tried. A capture of any iQOO earbuds would start it.
+- **TWS 5 over RFCOMM.** Its project used GATT. The frames are the same as on the Hi-Fi, which was tried over RFCOMM. If the TWS 5
+  does not have the RFCOMM service, it is named and not read.
+- **"Long battery" and Chinese names.** Some earbuds may advertise a Chinese name. They are not matched by name.
+- **Hardware check.** Mode changes on each of the five models with the firmware noted, and the frame version on a TWS 4 with a
+  firmware other than 2.60.1.

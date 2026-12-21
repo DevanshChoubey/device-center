@@ -58,7 +58,7 @@ const FEATURE_OTHER: &str = "settings of another brand";
 
 /// Why a setting of a state this app cannot read is not changed. Its reading says the length too.
 const LAYOUT_NOT_PORTED: &str =
-    "this firmware's status layout is not ported, so a change could not be confirmed";
+    "this firmware's status layout is not supported yet, so a change could not be confirmed";
 
 /// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
 /// the action for both, so it would not show up.
@@ -671,6 +671,7 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Vivo(_)
             | Setting::Listening(_)
             | Setting::EqPreset(_)
             | Setting::EqBands(_)

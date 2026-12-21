@@ -42,7 +42,7 @@ disabled, then not listed (refused, fail closed).
 
 ## Sent: two sources agree
 
-56 commands. A test fails if a row has no second source that gives the same opcode and sub-id.
+57 commands. A test fails if a row has no second source that gives the same opcode and sub-id.
 
 ### Second source: Gadgetbridge
 
@@ -104,6 +104,7 @@ A second client builds the same request. For the writes, the bytes after the sub
 | v2 | C1 | 0x22 | 0x08 | `PTV2T1.POWER_GET_STATUS / BatteryType.SINGLE_THD` | [`PowerInquiredType::BATTERY_WITH_THRESHOLD = 0x08`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1334) | mos9527 ProtocolV2T1.hpp L1334; HeadphonesV2.cpp L316-319 sends it when the device lists BATTERY_LEVEL_WITH_THRESHOLD; BudsLink sonySocketV2.js L235, L1383-1384 |
 | v2 | C1 | 0x22 | 0x02 | `PTV2T1.POWER_GET_STATUS / BatteryType.CASE` | [`PowerInquiredType::CRADLE_BATTERY = 0x02`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1328) | mos9527 ProtocolV2T1.hpp L1328; HeadphonesV2.cpp L332-335; BudsLink sonySocketV2.js L280, L1395-1396 |
 | v2 | C1 | 0x66 | 0x19 | `PTV2T1.NCASM_GET_PARAM / type 0x19 (adaptive ambient)` | [`NcAsmInquiredType::MODE_NC_ASM_DUAL_NC_MODE_SWITCH_AND_ASM_SEAMLESS_NA = 0x19`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1142) | mos9527 ProtocolV2T1.hpp L1142; HeadphonesV2.cpp L111-118 sends it; BudsLink sonySocketV2.js L1421-1422 |
+| v2 | C1 | 0x66 | 0x16 | `PTV2T1.NCASM_GET_PARAM / type 0x16` (dual/single noise cancelling) | [`NcAsmInquiredType::MODE_NC_ASM_DUAL_SINGLE_NC_MODE_SWITCH_AND_ASM_SEAMLESS = 0x16`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1139) | mos9527 ProtocolV2T1.hpp L1139, reply L5725-5744 (`6d6296a`); duckysilicon/BudsLink `61fb995` sends it to a real WH-1000XM4C. Read 2026-12-21; see "WH-1000XM4C" below |
 | v2 | C1 | 0x66 | 0x22 | `PTV2T1.NCASM_GET_PARAM / type 0x22 (ambient seamless)` | [`NcAsmInquiredType::ASM_SEAMLESS = 0x22`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1144) | mos9527 ProtocolV2T1.hpp L1144; HeadphonesV2.cpp L120-123 sends it; Gadgetbridge SonyProtocolImplV2.java L785 (e5507037, Codeberg) parses a reply of type 0x22; BudsLink sonySocketV2.js L1427-1428 |
 | v2 | C1 | 0x68 | 0x22 | `PTV2T1.NCASM_SET_PARAM / type 0x22 (ambient seamless)` | [`NcAsmSetParamAsmSeamless (68 22 type valueChange totalEffect ambientSoundMode level)`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L5998) | mos9527 ProtocolV2T1.hpp L5998-6010; HeadphonesV2.cpp L430-439; byte layout matches BudsLink setAmbientSoundControl (sonySocketV2.js L431-446) |
 | v2 | C1 | 0xF6 | 0x01 | `PTV2T1.SYSTEM_GET_PARAM / pause when taken off` | [`SystemInquiredType::PLAYBACK_CONTROL_BY_WEARING = 0x01`](https://github.com/mos9527/SonyHeadphonesClient/blob/40f6d291f6c746e25096fd2a8fbd03302966ac1c/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L1589) | mos9527 ProtocolV2T1.hpp L1589; HeadphonesV2.cpp L273-274 sends F6 01; Gadgetbridge SonyProtocolImplV2.java L1192 parses the F7 01 reply; BudsLink sonySocketV2.js L857-860 |
@@ -136,8 +137,37 @@ Open, with new evidence:
 - v2 noise control type `0x19` (WH-1000XM6) has a second source for its write:
   https://github.com/sevsev9/sonyctl at `ebc0832`, `docs/MDR_PROBE_RESULTS.md` section 6, decoded from
   a phone's Bluetooth log. Not built.
-- A WF-C700N on 2.0.5 acknowledges and reports a noise-control change it does not make (mos9527
-  `docs/device-support/WF-C700N.md`; fixed in 2.0.7). Nothing on the wire tells the two apart.
+
+### Firmware that confirms what it does not do (2026-12-21)
+
+**WF-C700N, noise control.** mos9527 `docs/device-support/WF-C700N.md` (`6d6296a`), from a real
+device: on firmware 2.0.5 each `68 17` is acknowledged and notified back exactly as asked, and the
+earbuds stay in the old mode. "Firmware 2.0.7 fixes this". Nothing on the wire tells the two apart,
+so the version decides (`sony/firmware.rs`): on 2.0.5 noise control is read only, with a reason that
+names 2.0.7, and before the version was read on this link no change is offered.
+
+- Known: 2.0.5 is affected, 2.0.7 is not. Not known: 2.0.6 and everything before 2.0.5. No source
+  tested them, so they are not refused; an older version may have the same fault.
+- What is shown on 2.0.5 is the device's own report. If another app asked for a change, that report
+  may be wrong too, and we cannot tell.
+- The noise control cycle (`68 30`) is not mentioned by the source and is unchanged.
+
+### WH-1000XM4C (2026-12-21)
+
+Another model than the WH-1000XM4, whose name rule also matched it. Observed (BudsLink issue 158, a
+real device): name `WH-1000XM4C`, modalias `v054Cp1020`, protocol v2, function `6A` in the T1 list,
+which selects noise control type `16`. The WH-1000XM4 has neither.
+
+- **Read.** `67 16 01 on mode nc voice level`: the owner's fork (duckysilicon/BudsLink `61fb995`) and
+  mos9527's vendor-derived table (`ProtocolV2T1.hpp` L5725-5744) agree on every position. mos9527 names
+  `nc`: 00 off, 01 single, 02 dual, 03 to 05 automatic. The owner takes it for the wind noise
+  reduction switch and did not decode it. So noise cancelling is shown only with `02`; with another
+  value the reading is an error, not a guess. Off and ambient sound do not depend on it.
+- **Not written.** The fork reports that changing the mode works when it sends `nc` back as last
+  reported. mos9527 does not send this type. Missing: what `nc` must be for each mode, from a capture
+  of the vendor app switching noise cancelling, wind noise reduction, ambient sound and off.
+- **Everything else is read only** (`SonyCaps::read_only`): the fork is the only source for the
+  model's settings and calls them preliminary. Missing: a second source or a capture.
 
 ### Has a second source, not built
 
@@ -165,6 +195,7 @@ guessed: each stays off until a capture from a real device or a second source se
 | v2 | C1 | 0x58 | 0x04 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.PRESET_EQ_AND_ERRORCODE` | mos9527 names the type (ProtocolV2T1.hpp L736-748) but writes type 0x00, as Gadgetbridge does; no second source has this layout | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x58 | 0x31 | `PTV2T1.EQEBB_SET_PARAM / EqInquiredType.CUSTOM_EQ` | mos9527 ProtocolV2T1.hpp L10663-10669: the bands follow the type with no preset byte; BudsLink writes `58 31 preset count bands` | this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C1 | 0x66 | 0x21 | `PTV2T1.NCASM_GET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L1143 and L5636 name it; no second client sends this read | this kind of noise control is turned off until it is verified on hardware: no second source confirms its command |
+| v2 | C1 | 0x68 | 0x16 | `PTV2T1.NCASM_SET_PARAM / type 0x16` (duckysilicon/BudsLink `61fb995`) | mos9527 ProtocolV2T1.hpp L6066 (`6d6296a`) has the layout and names the byte's values, but does not send it; the fork sends back the byte last reported, not decoded | changing noise control is turned off on this model until it is verified on hardware: what one byte of the command does is not known |
 | v2 | C1 | 0x68 | 0x21 | `PTV2T1.NCASM_SET_PARAM / type 0x21 (ambient on/off)` | mos9527 ProtocolV2T1.hpp L5977-5990: the last byte is on/off (0 or 1); BudsLink writes a level there | this kind of noise control is turned off until it is verified on hardware: no second source confirms its command |
 | v2 | C2 | 0x46 | 0x03 | `PTV2T2.VOICE_GUIDANCE_GET_PARAM / sub-id 0x03` | Gadgetbridge (SonyProtocolImplV2.java L633-641) and mos9527 (HeadphonesV2.cpp L285-287) send sub-id 0x01; mos9527 ProtocolV2T2.hpp L612 names 0x03 for devices with only an on/off setting | voice notifications are turned off until they are verified on hardware: the sources for the command disagree |
 | v2 | C2 | 0x48 | 0x03 | `PTV2T2.VOICE_GUIDANCE_SET_PARAM / sub-id 0x03` | Gadgetbridge (SonyProtocolImplV2.java L644-654) sends sub-id 0x01; mos9527 ProtocolV2T2.hpp L4650-4657 has `48 03 on/off` for devices with only an on/off setting | voice notifications are turned off until they are verified on hardware: the sources for the command disagree |

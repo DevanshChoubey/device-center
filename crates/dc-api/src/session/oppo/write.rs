@@ -84,8 +84,7 @@ const CUSTOM_EQ: &str = "custom equalizer";
 
 /// Why the hold of a model whose hold cycles noise control is not changed: which modes it cycles is
 /// another command, not sent.
-const HOLD_CYCLES: &str =
-    "this hold cycles noise control; which modes it cycles is not ported yet, so it is only read";
+const HOLD_CYCLES: &str = "this hold cycles noise control; changing which modes it cycles is not supported yet, so it is only read";
 /// Why voice assistant is never written: the sources disagree on its byte (`03` in the capture and
 /// the maker's table, `04` in BudsLink), and a disputed byte is never written.
 const VOICE_ASSISTANT_DISPUTED: &str =
@@ -675,6 +674,7 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Vivo(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,

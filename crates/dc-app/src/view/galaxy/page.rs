@@ -364,6 +364,7 @@ fn refusal_for<'a>(
         | Setting::Sennheiser(_)
         | Setting::Airpods(_)
         | Setting::Edifier(_)
+        | Setting::Vivo(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
@@ -469,6 +470,7 @@ fn mode_block(
         .map(|(mode, (segment, label, face))| ModeButton {
             mode: segment,
             label,
+            short: None,
             face,
             on: shown == Some(mode),
             pending: requested == Some(mode) && shown != Some(mode),

@@ -7,14 +7,14 @@
 //! and one that is never changed is a value with the reason.
 
 use dc_api::pixel::{
-    AncState, EqBands, GestureLoop, HoldAction, NoiseMode, PixelEqPreset, PixelReadings,
-    PixelSetting, PixelSide, PixelSwitch, preset_of, refusal, with_gain,
+    AncState, EqBands, GestureLoop, HoldAction, NOT_CONFIRMED, NoiseMode, PixelEqPreset,
+    PixelReadings, PixelSetting, PixelSide, PixelSwitch, preset_of, refusal, with_gain,
 };
 use dc_api::{ApiError, DeviceSnapshot, Setting};
 use dc_core::{ReadError, Reading, WriteState};
 
 use crate::view::device::link_is_connected;
-use crate::view::kit::{Face, Field, Kit, Page, Range, Segment};
+use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, on_off, sentence};
 use crate::view::skeleton::reading_in_flight;
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -55,16 +55,42 @@ const MULTIPOINT_OFF: &str = "The earbuds keep one connection at a time.";
 const MODES_ONLY_SHOWN: &str =
     "This page only shows the modes. Change them with the dcx command-line tool.";
 
+/// The page's footnote where most settings are only shown for lack of proof, in place of the reason
+/// on every row.
+const ONLY_SHOWN: &str = "Device Center only shows the settings without a control on this model. \
+    Change them in the Pixel Buds app.";
+
 /// The settings of `s`, or `None` for a device that is not a Pixel Buds.
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
-    let p = s.pixel.as_ref()?;
     let buds = Buds {
         s,
-        p,
+        p: s.pixel.as_ref()?,
         now,
         refused: refused(s, writes),
+        said_once: false,
     };
-    let mut k = Kit::new(s, writes, now);
+    if buds.mostly_not_confirmed() {
+        let page = settings(
+            &Buds {
+                said_once: true,
+                ..buds
+            },
+            writes,
+        );
+        // Old values and a lost link have a footnote of their own: the rows keep the reason then.
+        if matches!(&page, Page::Groups { footnote: Some(note), .. } if note == ONLY_SHOWN) {
+            return Some(page);
+        }
+    }
+    Some(settings(&buds, writes))
+}
+
+fn settings(buds: &Buds<'_>, writes: &Writes) -> Page {
+    let p = buds.p;
+    let mut k = Kit::new(buds.s, writes, buds.now);
+    if buds.said_once {
+        k.footnote(ONLY_SHOWN);
+    }
     buds.noise(&mut k);
     k.group("Sound");
     k.switch("Volume EQ", &buds.answered(&p.volume_eq), |on| {
@@ -95,29 +121,29 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     if let Some(why) = rest {
         k.group("Other settings");
-        k.reason(sentence(why));
+        k.reason(why);
     }
-    Some(k.finish())
+    k.finish()
 }
 
 /// What the rows are built from.
+#[derive(Clone, Copy)]
 struct Buds<'a> {
     s: &'a DeviceSnapshot,
     p: &'a PixelReadings,
     now: &'a Now,
     /// The buds answered the last request with a refusal.
     refused: bool,
+    /// The footnote says [`NOT_CONFIRMED`] for the rows.
+    said_once: bool,
 }
 
 /// The reading as a row words it. A reply that did not decode "could not be read": dc-api's raw
-/// number is then the length of the reply, not a code of the buds. A refusal is a sentence.
+/// number is then the length of the reply, not a code of the buds.
 fn readable<T: Clone>(reading: &Reading<T>) -> Reading<T> {
     match reading {
         Reading::Error(ReadError::InvalidValue { .. }) => Reading::Error(ReadError::NotReported),
-        Reading::Unsupported { reason } => Reading::Unsupported {
-            reason: sentence(reason),
-        },
-        Reading::Value { .. } | Reading::Error(_) => reading.clone(),
+        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => reading.clone(),
     }
 }
 
@@ -138,18 +164,47 @@ impl Buds<'_> {
                 value: WriteState::Confirmed(last_confirmed),
                 freshness,
             },
-            reading => reading,
+            reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+                reading
+            }
         }
     }
 
     /// Why `setting` is never changed on these buds, in dc-api's words. What stands in the way
     /// only now (a value not read yet, a write that waits) is the kit's to say.
-    fn never(&self, setting: PixelSetting) -> Option<String> {
+    fn never(&self, setting: PixelSetting) -> Option<&'static str> {
         if let Some(ApiError::NotSupported { reason }) = refusal(self.s, setting) {
-            Some(sentence(reason))
+            Some(reason)
         } else {
             None
         }
+    }
+
+    /// Whether the row of `setting` is a bare value, since the footnote has its reason.
+    fn bare(&self, setting: PixelSetting) -> bool {
+        self.said_once && self.never(setting) == Some(NOT_CONFIRMED)
+    }
+
+    /// Whether [`NOT_CONFIRMED`] is why most of the settings that differ between models are only
+    /// shown.
+    fn mostly_not_confirmed(&self) -> bool {
+        let every_mode = GestureLoop {
+            active: true,
+            off: true,
+            aware: true,
+            adaptive: true,
+        };
+        let (not_confirmed, other): (Vec<_>, Vec<_>) = PixelSwitch::ALL
+            .iter()
+            .map(|switch| PixelSetting::Switch(*switch, true))
+            .chain([
+                PixelSetting::Balance(0),
+                PixelSetting::HoldAction(PixelSide::Left, HoldAction::NoiseControl),
+                PixelSetting::HoldAction(PixelSide::Right, HoldAction::NoiseControl),
+                PixelSetting::HoldModes(every_mode),
+            ])
+            .partition(|setting| self.never(*setting) == Some(NOT_CONFIRMED));
+        not_confirmed.len() > other.len()
     }
 
     /// The one reason none of the settings that differ between models was read, if there is one.
@@ -169,11 +224,14 @@ impl Buds<'_> {
     }
 
     fn switch(&self, k: &mut Kit<'_>, switch: PixelSwitch, sub: Option<&str>) {
-        let row = k.switch(
-            switch_label(switch),
-            &self.answered(self.p.switch(switch)),
-            |on| Setting::Pixel(PixelSetting::Switch(switch, on)),
-        );
+        let (title, reading) = (switch_label(switch), self.answered(self.p.switch(switch)));
+        if self.bare(PixelSetting::Switch(switch, true)) {
+            k.value(title, &reading, |on| on_off(*on));
+            return;
+        }
+        let row = k.switch(title, &reading, |on| {
+            Setting::Pixel(PixelSetting::Switch(switch, on))
+        });
         if let Some(sub) = sub {
             row.sub(sub);
         }
@@ -181,15 +239,20 @@ impl Buds<'_> {
     }
 
     fn sound(&self, k: &mut Kit<'_>) {
-        k.slider(
-            "Balance",
-            &self.answered(&self.p.balance),
-            BALANCE,
-            |side| balance_words(*side),
-            // Every stop is -100 to 100; dc-api refuses anything else.
-            |side| Setting::Pixel(PixelSetting::Balance(i8::try_from(side).unwrap_or(i8::MAX))),
-        )
-        .read_only(self.never(PixelSetting::Balance(0)));
+        let balance = self.answered(&self.p.balance);
+        if self.bare(PixelSetting::Balance(0)) {
+            k.value("Balance", &balance, |side| balance_words(i32::from(*side)));
+        } else {
+            k.slider(
+                "Balance",
+                &balance,
+                BALANCE,
+                |side| balance_words(*side),
+                // Every stop is -100 to 100; dc-api refuses anything else.
+                |side| Setting::Pixel(PixelSetting::Balance(i8::try_from(side).unwrap_or(i8::MAX))),
+            )
+            .read_only(self.never(PixelSetting::Balance(0)));
+        }
         for (switch, sub) in [
             (PixelSwitch::Mono, Some("The same sound in both earbuds")),
             (
@@ -234,12 +297,17 @@ impl Buds<'_> {
             ("Press and hold, right", PixelSide::Right),
         ] {
             let set = |action| PixelSetting::HoldAction(side, action);
+            let bud = Field::from(&both).map(|both| match side {
+                PixelSide::Left => both.left,
+                PixelSide::Right => both.right,
+            });
+            if self.bare(set(HoldAction::NoiseControl)) {
+                k.value(title, bud, |action| action_words(*action));
+                continue;
+            }
             k.choice(
                 title,
-                Field::from(&both).map(|both| match side {
-                    PixelSide::Left => both.left,
-                    PixelSide::Right => both.right,
-                }),
+                bud,
                 &[
                     ("Noise control", HoldAction::NoiseControl),
                     ("Voice assistant", HoldAction::VoiceAssistant),
@@ -254,9 +322,9 @@ impl Buds<'_> {
     /// The modes press and hold goes through. At least two are needed; the row only shows them.
     fn hold_modes(&self, k: &mut Kit<'_>) {
         let modes = self.answered(&self.p.hold_modes);
-        let why = modes.value().map(|state| {
-            self.never(PixelSetting::HoldModes(*state.shown()))
-                .unwrap_or_else(|| MODES_ONLY_SHOWN.to_owned())
+        let why = modes.value().and_then(|state| {
+            let same = PixelSetting::HoldModes(*state.shown());
+            (!self.bare(same)).then(|| self.never(same).unwrap_or(MODES_ONLY_SHOWN))
         });
         k.value("Press-and-hold modes", &modes, |modes| modes_words(*modes))
             .read_only(why);
@@ -390,14 +458,6 @@ fn no_adaptive(s: &DeviceSnapshot, p: &PixelReadings) -> Option<String> {
     })
 }
 
-/// A reason as a sentence of its own.
-fn sentence(reason: &str) -> String {
-    let mut letters = reason.chars();
-    letters.next().map_or_else(String::new, |first| {
-        format!("{}{}.", first.to_uppercase(), letters.as_str())
-    })
-}
-
 fn noise_words(state: AncState) -> String {
     match state {
         AncState::Known(NoiseMode::Off) => "Off".to_owned(),
@@ -494,12 +554,7 @@ fn is_preset(name: Option<PixelEqPreset>) -> bool {
 }
 
 fn tenths(bands: EqBands, index: usize) -> i32 {
-    bands
-        .tenths()
-        .get(index)
-        .copied()
-        .map(i32::from)
-        .unwrap_or_default()
+    bands.tenths().get(index).copied().map_or(0, i32::from)
 }
 
 /// Band `index` at `gain` tenths, which every stop of [`GAINS`] has as whole decibels; the others

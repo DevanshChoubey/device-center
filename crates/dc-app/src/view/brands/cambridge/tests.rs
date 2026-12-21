@@ -56,7 +56,9 @@ fn strip(s: &DeviceSnapshot, writes: &Writes) -> ModeStrip {
     rows.into_iter()
         .find_map(|r| match r {
             Row::ModeStrip(m) => Some(m),
-            _ => None,
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
         })
         .expect("a strip")
 }
@@ -66,7 +68,11 @@ fn switch(s: &DeviceSnapshot, writes: &Writes) -> Switch {
     rows.into_iter()
         .find_map(|r| match r {
             Row::Switch(m) => Some(m),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("a switch")
 }
@@ -155,7 +161,10 @@ fn a_refusal_is_said_on_the_strip() {
     let mut writes = Writes::new();
     writes.refuse(s.id, set(NoiseControl::Off), ApiError::NotConnected);
     let m = strip(&s, &writes);
-    assert_eq!(line(&m), ApiError::NotConnected.to_string());
+    assert_eq!(
+        line(&m),
+        "The device is not connected; connect it and try again."
+    );
 }
 
 #[test]
@@ -201,7 +210,7 @@ fn nothing_read_has_no_strip_and_says_why() {
     let mut away = buds(Reading::Error(ReadError::NotConnected));
     away.link = LinkState::NotConnected { last_seen: None };
     for (s, why) in [
-        (buds(refused), "the system said no".to_owned()),
+        (buds(refused), "The system said no.".to_owned()),
         (away, "Not connected".to_owned()),
     ] {
         let rows: Vec<Row> = groups(&s, &Writes::new())

@@ -13,13 +13,16 @@ use super::bitmap::Capabilities;
 use super::frame::{Decoder, Frame, FrameError, decode_frame};
 use super::guard::{Refusal, set_eq_preset, write_off};
 use super::messages::{Message, Request, decode};
-use super::models::{NoiseMode, OppoModel, all_models, model_by_product_id};
+use super::models::{AncLevel, NoiseMode, OppoModel, all_models, model_by_product_id};
 
 fn bytes(hex: &str) -> Vec<u8> {
     let hex: String = hex.split_whitespace().collect();
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+    assert!(hex.is_ascii() && hex.len().is_multiple_of(2), "{hex}");
+    hex.as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
 
@@ -80,6 +83,20 @@ fn the_nord_buds_3_pro_report_off_and_transparency_by_their_own_bit() {
     );
     // noise cancelling with no level is not a mode of theirs
     assert_eq!(m.mode_of_event(&[0x02]), None);
+}
+
+// The bit that sets a mode is its report in their table too (PN-OPPO-159), as the recording shows for
+// Off. `04` is a level there, not Transparency.
+#[test]
+fn the_buds_pro_report_off_by_its_own_bit() {
+    let m = model(0x06_0C14);
+    assert_eq!(m.mode_of_event(&[0x01]), Some(NoiseMode::Off));
+    assert_eq!(
+        m.mode_of_event(&[0x04]),
+        Some(NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::Low)
+        })
+    );
 }
 
 #[test]

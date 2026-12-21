@@ -153,7 +153,7 @@ fn the_parts_carried_only_grow() {
 }
 
 // derived-private: a setting the source lists for a model and this app leaves out on purpose reads
-// "not ported yet", never "not on" the model: game mode with game sound (Buds Ace 3, PN-OPPO-168,
+// "not supported yet", never "not on" the model: game mode with game sound (Buds Ace 3, PN-OPPO-168,
 // PN-OPPO-18) or the byte-3 push (Enco Air Lite, PN-OPPO-183, PN-OPPO-102), high-res `18` with
 // `hiRes` (Enco X2, PN-OPPO-187, PN-OPPO-101), auto answer with `autoAnswer` (Buds Wireless 6 ANC,
 // PN-OPPO-221, PN-OPPO-145) and the bass level with `bassEngine` (Buds Ace 3, PN-OPPO-244). A
@@ -166,7 +166,7 @@ fn a_setting_left_out_on_purpose_is_not_ported_yet() {
         oppo_unreadable(&mut s, &ReadError::NotConnected);
         s.oppo.unwrap()
     };
-    let not_ported = Some("not ported yet");
+    let not_ported = Some("not supported yet");
     let ace3 = reasons(dc_core::Brand::OnePlus, "Buds Ace 3");
     assert_eq!(reason(&ace3.game_mode), not_ported);
     assert_eq!(reason(&ace3.bass_level), not_ported);

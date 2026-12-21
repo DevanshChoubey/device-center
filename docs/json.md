@@ -18,7 +18,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -132,7 +132,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | --- | --- |
 | `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (Momentum True Wireless 4 and Accentum Wireless only, left out on the others) |
 | `noise_cancelling`, `adaptive` | On or off. Where there is a `noise_mode`, noise cancelling can be on while only transparency is heard |
-| `anti_wind` | `off`, `max`, `auto`. A change waiting to be confirmed is not shown |
+| `anti_wind` | `off`, `max`, `auto` |
 | `transparency`, `pause_in_transparency` | On or off |
 | `transparency_level` | 0 to 100 |
 | `on_head_detection`, `smart_pause`, `auto_answer`, `comfort_call`, `bass_boost` | On or off |
@@ -154,6 +154,17 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | Name | Value |
 | --- | --- |
 | `noise_control` | `noise-cancelling`, `ambient`, `off` (`unsupported` on earbuds whose mode group is not the X5 Pro's) |
+
+### vivo and iQOO
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `noise-cancelling`, `transparency` |
+| `noise_cancelling_level` | `adaptive`, `mild`, `standard`, `deep`, `plane`, `metro`, `bus`, or `{"unknown": n}` |
+| `transparency` | `standard`, `voice`, or `{"unknown": n}` |
+| `equalizer` | `standard`, `vocal`, `bass`, `treble`, `audiobook`, `master-hi-fi`, or `{"unknown": n}` |
+| `game_mode`, `wear_detection` | On or off |
+| `wear` | `left` and `right`: `worn`, `in-case`, `out` |
 
 ### Nothing and CMF
 
