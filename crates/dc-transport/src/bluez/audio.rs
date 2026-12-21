@@ -22,7 +22,8 @@ const CALL_LIMIT: Duration = Duration::from_secs(1);
 /// The Audio Sink service (Bluetooth assigned number 0x110B).
 const AUDIO_SINK: Uuid = Uuid::from_u128(0x0000_110B_0000_1000_8000_0080_5F9B_34FB);
 
-type Objects = HashMap<dbus::Path<'static>, HashMap<String, PropMap>>;
+/// BlueZ's objects, with their interfaces and properties.
+pub(super) type Objects = HashMap<dbus::Path<'static>, HashMap<String, PropMap>>;
 
 /// Returns once `device` has an audio transport, after [`AUDIO_WAIT`], or at once when it is not
 /// an audio device or `BlueZ` cannot be asked.
@@ -31,11 +32,7 @@ pub(super) async fn settled(device: &Device) {
     if !sink.is_some_and(|uuids| uuids.contains(&AUDIO_SINK)) {
         return;
     }
-    let below = format!(
-        "/org/bluez/{}/dev_{}/",
-        device.adapter_name(),
-        device.address().to_string().replace(':', "_")
-    );
+    let below = format!("{}/", path(device));
     wait(|| {
         let below = below.clone();
         async move {
@@ -46,6 +43,15 @@ pub(super) async fn settled(device: &Device) {
         }
     })
     .await;
+}
+
+/// The device's object path.
+pub(super) fn path(device: &Device) -> String {
+    format!(
+        "/org/bluez/{}/dev_{}",
+        device.adapter_name(),
+        device.address().to_string().replace(':', "_")
+    )
 }
 
 /// Asks until the answer is yes, there is no answer (`None`), or [`AUDIO_WAIT`] is over.
@@ -59,8 +65,8 @@ where
     }
 }
 
-/// Whether `BlueZ` lists a media transport below the device's path.
-fn has_transport(below: &str) -> Result<bool, dbus::Error> {
+/// Everything `BlueZ` lists.
+pub(super) fn objects() -> Result<Objects, dbus::Error> {
     let connection = dbus::blocking::Connection::new_system()?;
     let root = connection.with_proxy("org.bluez", "/", CALL_LIMIT);
     let (objects,): (Objects,) = root.method_call(
@@ -68,7 +74,12 @@ fn has_transport(below: &str) -> Result<bool, dbus::Error> {
         "GetManagedObjects",
         (),
     )?;
-    Ok(objects
+    Ok(objects)
+}
+
+/// Whether `BlueZ` lists a media transport below the device's path.
+fn has_transport(below: &str) -> Result<bool, dbus::Error> {
+    Ok(objects()?
         .iter()
         .any(|(path, interfaces)| is_transport(below, path, interfaces.keys().map(String::as_str))))
 }

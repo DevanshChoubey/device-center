@@ -167,9 +167,10 @@ async fn sound_modes_push_is_live() {
 
 #[tokio::test(start_paused = true)]
 async fn no_state_reply_is_no_reply_everywhere() {
+    // the two repeats: see `repeats.rs`
     let mut h = start(
         &format!(
-            "{}100 out {OUT_STATE}\n",
+            "{}100 out {OUT_STATE}\n1600 out {OUT_STATE}\n3100 out {OUT_STATE}\n",
             "# provenance: derived-upstream\n"
         ),
         None,

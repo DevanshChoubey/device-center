@@ -292,12 +292,16 @@ impl Request {
 
     /// Whether the OS lists the device connected now.
     async fn listed(&self) -> Result<bool, ApiError> {
-        match self.shared.transport.paired_devices().await {
-            Ok(list) => list
-                .iter()
-                .find(|d| d.addr == self.addr)
-                .map(|d| d.connected)
-                .ok_or(ApiError::DeviceUnknown),
+        match self.shared.transport.list().await {
+            Ok(list) => {
+                if let Some(device) = list.devices.iter().find(|d| d.addr == self.addr) {
+                    return Ok(device.connected);
+                }
+                match list.unread.into_iter().find(|d| d.addr == self.addr) {
+                    Some(device) => Err(ApiError::Transport(device.error.to_string())),
+                    None => Err(ApiError::DeviceUnknown),
+                }
+            }
             Err(error) => Err(ApiError::Transport(error.to_string())),
         }
     }
@@ -381,6 +385,7 @@ impl Request {
             TransportError::AdapterMissing => ApiError::NoBluetoothAdapter,
             TransportError::NotConnected
             | TransportError::ProfileBusy
+            | TransportError::HeldBySystem
             | TransportError::Timeout
             | TransportError::ServiceNotFound
             | TransportError::Os(_) => {

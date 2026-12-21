@@ -5,7 +5,7 @@
 //! request for, and one that is refused has the session's reason. There is no second list of models
 //! or values. What depends on the moment (a reading that is stale, a write that waits) is not part
 //! of the answer; what the device itself reported ([`ReportedOff`], a touch control that shows the
-//! action for one earbud alone) is.
+//! action for one earbud alone, the noise control mode it is in) is.
 
 use dc_core::{Brand, Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::eq::{EQ_BLOCK_LENGTH, EqBlock, EqState, HearingBytes, PRESETS};
@@ -16,6 +16,7 @@ use dc_protocol::soundcore::messages::{
 };
 use dc_protocol::soundcore::models::{Button, SOUNDCORE_MODELS, SoundcoreModel};
 
+use super::mode_gap::option_off;
 use super::write::{Carry, request_for};
 use crate::soundcore::{EqPreset, ReportedOff, SoundcoreReadings, SoundcoreSetting, not_available};
 use crate::{ApiError, DeviceSnapshot};
@@ -28,6 +29,8 @@ pub struct SoundcoreOffer {
     sound_modes: Option<SoundModes>,
     equalizer: Option<EqBlock>,
     reported_off: ReportedOff,
+    /// What the device last reported, for what its noise control mode decides.
+    now: SoundcoreReadings,
 }
 
 /// A value that stands in for one the device would report.
@@ -116,6 +119,7 @@ impl SoundcoreOffer {
             sound_modes: stand_in_modes(model),
             equalizer: EqBlock::decode(&[0; EQ_BLOCK_LENGTH]),
             reported_off: readings.reported_off.clone(),
+            now: readings.clone(),
         })
     }
 
@@ -165,6 +169,14 @@ impl SoundcoreOffer {
             cycle: Some(0),
         };
         request_for(setting, &self.readings, carry, self.model).map(drop)
+    }
+
+    /// Why the device does not take this setting in the noise control mode it reports, and what to
+    /// turn on for it: the setting is there, and can be changed after that. The session refuses it
+    /// with the same words.
+    #[must_use]
+    pub fn off_in_this_mode(&self, setting: SoundcoreSetting) -> Option<&'static str> {
+        option_off(self.model, &self.now, setting)
     }
 
     /// Why this setting is not changed, as a sentence fragment, if it is not: the model's reason

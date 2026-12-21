@@ -7,11 +7,13 @@
 //! Writes in the Nothing session: refuse, mark pending, send once, confirm by what the device
 //! reports.
 //!
-//! A write sends the SET once and then the matching GET once. It is `Confirmed` by the first
+//! A write sends the SET once and then the matching GET: at once, or after a pause on the models that
+//! need one ([`pace`]). It is `Confirmed` by the first
 //! report of that setting that shows exactly the requested value: the reply that echoes the
 //! GET's sequence number, or a later push of the setting. A report that shows another value ends
 //! it as `NotConfirmed` and the reported value is shown; 5 s without a report ends it the same
-//! way. The SET is never re-sent.
+//! way. The SET is never re-sent. On a model with a pause, a reply that still shows the old value
+//! does not end the write yet: the GET, a read, is sent once more, and its reply decides.
 //!
 //! The reply to the SET itself (`0x7051` bass state, `0x7040` latency state, which echo the SET's
 //! sequence number: `0xF051 & 0x7FFF`) never confirms: it may only repeat the request. Bass and
@@ -51,6 +53,8 @@ use crate::nothing::{
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
 
+mod pace;
+
 /// How long a write waits for the device to report the value.
 const WRITE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -88,6 +92,11 @@ pub(super) struct PendingWrite {
     /// The sequence number of the read-back GET, once sent: only the reply that echoes it decides
     /// the write.
     read_back: Option<u8>,
+    /// How many read-back GETs may still go out. While one may, a report of the old value does not
+    /// decide the write (see [`pace`]).
+    reads_left: u8,
+    /// The reply to the last GET still showed the old value.
+    read_old: bool,
 }
 
 /// A refusal because the model lacks `feature`.
@@ -467,7 +476,7 @@ fn bass_request(
 }
 
 impl Session {
-    /// One write: refuse it, or mark it pending, send the SET once and the GET once, and answer
+    /// One write: refuse it, or mark it pending, send the SET once, read it back, and answer
     /// when the device reports on it or 5 s have passed.
     pub(super) async fn set(
         &mut self,
@@ -494,18 +503,24 @@ impl Session {
             setting,
             reply,
             read_back: None,
+            reads_left: 0,
+            read_old: false,
         });
-        // No frame is handled between these sends (the session awaits nothing else), so the
-        // numbers are in place before anything can arrive.
         self.send(&set).await?;
-        let read_back = self.send(&get).await?;
-        if let Some(write) = self.write.as_mut() {
-            write.read_back = read_back;
-        }
         let deadline = Instant::now()
             .checked_add(WRITE_WAIT)
             .unwrap_or_else(Instant::now);
-        let reported = self.pump_until(deadline, Self::settled).await?;
+        let reported = if let Some(pause) = pace::read_back_pause(self.model) {
+            self.read_back_after(&get, pause, deadline).await?
+        } else {
+            // No frame is handled between these sends (the session awaits nothing else), so the
+            // number is in place before anything can arrive.
+            let read_back = self.send(&get).await?;
+            if let Some(write) = self.write.as_mut() {
+                write.read_back = read_back;
+            }
+            self.pump_until(deadline, Self::settled).await?
+        };
         self.conclude(reported);
         Ok(())
     }

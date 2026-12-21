@@ -62,7 +62,9 @@ impl Tally {
         match r {
             Reading::Value { .. } => self.values = true,
             Reading::Error(ReadError::ControlChannelBusy) => self.busy = true,
-            Reading::Error(ReadError::NoReply) => self.no_reply = true,
+            // Held by the system is not `busy`, whose copy names another app: as with no reply, the
+            // readings say why themselves.
+            Reading::Error(ReadError::NoReply | ReadError::HeldBySystem) => self.no_reply = true,
             // A new `ReadError` must be placed here: it may mean busy or no answer.
             Reading::Unsupported { .. }
             | Reading::Error(
@@ -500,6 +502,7 @@ fn missing<T, U>(r: &Reading<T>) -> Option<Cell<U>> {
             | ReadError::FeatureNotOnModel
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
             | ReadError::NotReported),
         ) => Some(Cell::Error(e.to_string())),
     }

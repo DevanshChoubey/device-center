@@ -1626,7 +1626,7 @@ fn pair_refuses_without_a_terminal() {
 // The fixtures are dc-api's Nothing exchanges (`nothing_ear_init_derived.txt`,
 // `nothing_ear_writes_derived.txt`; derived-upstream, nothingBudsSocket.js at c7d169b, device
 // bytes copied from the host encoder, not observed). The write tests drop the two push frames
-// (`400 in`, `500 in`) of the writes fixture: in real time a push that arrives after the SET was
+// (`700 in`, `800 in`) of the writes fixture: in real time a push that arrives after the SET was
 // built would end the write as not confirmed, which is the right answer but not what these
 // tests are about.
 
@@ -1639,7 +1639,7 @@ const NOTHING_WRITES: &str =
 fn nothing_noise_fixture() -> String {
     let mut text = String::new();
     for line in NOTHING_WRITES.lines() {
-        if line.starts_with("400 in ") || line.starts_with("500 in ") {
+        if line.starts_with("700 in ") || line.starts_with("800 in ") {
             continue;
         }
         if line.starts_with("2000 ") || line.starts_with("2020 ") || line.starts_with("2040 ") {

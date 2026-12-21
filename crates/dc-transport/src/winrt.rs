@@ -4,10 +4,10 @@
 use dc_protocol::model::Uuid128;
 #[cfg(test)]
 use dc_transport_windows::pick_pnp;
-use dc_transport_windows::{PnpId, RawDevice, RawEvent, WinError};
+use dc_transport_windows::{PnpId, RawDevice, RawEvent, RawUnread, WinError};
 
 use crate::modalias::modalias_from_pnp;
-use crate::{BtAddr, LinkProfile, PairedDevice, TransportError, TransportEvent};
+use crate::{BtAddr, LinkProfile, Listing, PairedDevice, TransportError, TransportEvent, Unread};
 
 /// Why Windows cannot connect or disconnect a device that is not an audio device
 /// ([`TransportError::Unsupported`]'s reason; see `dc_transport_windows::audio_link`).
@@ -73,10 +73,14 @@ impl WinRtTransport {
 #[cfg(target_os = "windows")]
 impl Transport for WinRtTransport {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
+        Box::pin(async move { self.list().await?.complete() })
+    }
+
+    fn list(&self) -> BoxFuture<'_, Result<Listing, TransportError>> {
         Box::pin(async move {
-            let raw = self.bt.paired_devices().await.map_err(map_error)?;
-            let devices: Vec<PairedDevice> = raw.into_iter().map(to_paired).collect();
-            for d in &devices {
+            let (raw, unread) = self.bt.paired_devices().await.map_err(map_error)?;
+            let listing = to_listing(raw, unread)?;
+            for d in &listing.devices {
                 // Address masked by BtAddr's Debug; no name.
                 tracing::debug!(
                     addr = ?d.addr,
@@ -86,7 +90,7 @@ impl Transport for WinRtTransport {
                     "listed"
                 );
             }
-            Ok(devices)
+            Ok(listing)
         })
     }
 
@@ -243,6 +247,30 @@ pub(crate) fn to_paired(d: RawDevice) -> PairedDevice {
     }
 }
 
+/// The listing of the devices Windows read and the ones it could not.
+#[cfg_attr(
+    not(any(test, target_os = "windows")),
+    expect(dead_code, reason = "only the WinRT transport calls it")
+)]
+pub(crate) fn to_listing(
+    raw: Vec<RawDevice>,
+    unread: Vec<RawUnread>,
+) -> Result<Listing, TransportError> {
+    let mut listing = Listing {
+        devices: raw.into_iter().map(to_paired).collect(),
+        unread: Vec::new(),
+    };
+    for d in unread {
+        listing.add_unread(Unread {
+            addr: BtAddr(d.addr),
+            name: d.name,
+            connected: d.connected,
+            error: map_error(d.error),
+        })?;
+    }
+    Ok(listing)
+}
+
 /// Maps a WinRT event to a [`TransportEvent`].
 #[cfg_attr(
     not(any(test, target_os = "windows")),
@@ -302,6 +330,34 @@ mod tests {
         assert_eq!(
             map_error(WinError::NoAudioEndpoint),
             TransportError::Os("Windows lists no audio endpoint for this device".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_device_windows_could_not_read_leaves_the_others_listed() {
+        // Behaviour defined here: only an adapter or permission error fails the whole listing.
+        let good = RawDevice {
+            addr: [2, 0, 0, 0, 0, 1],
+            name: Some("Studio Cans".to_owned()),
+            pnp: None,
+            uuids: Vec::new(),
+            connected: true,
+            identity_read: true,
+        };
+        let bad = |error| RawUnread {
+            addr: [2, 0, 0, 0, 0, 2],
+            name: Some("Pocket Buds".to_owned()),
+            connected: true,
+            error,
+        };
+        let listing = to_listing(vec![good.clone()], vec![bad(WinError::Timeout)]).unwrap();
+        assert_eq!(listing.devices.len(), 1);
+        assert_eq!(listing.unread.len(), 1);
+        assert_eq!(listing.unread[0].addr, BtAddr([2, 0, 0, 0, 0, 2]));
+        assert_eq!(listing.unread[0].error, TransportError::Timeout);
+        assert_eq!(
+            to_listing(vec![good], vec![bad(WinError::AdapterOff)]),
+            Err(TransportError::AdapterOff)
         );
     }
 
