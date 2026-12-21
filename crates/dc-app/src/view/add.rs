@@ -131,6 +131,8 @@ impl Target {
                 {
                     ArtKind::Headphones
                 }
+                // JBL's Live 770NC is a headband.
+                Brand::Jbl if h.model.contains("770NC") => ArtKind::Headphones,
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -144,7 +146,8 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ArtKind::Earbuds,
+                | Brand::Dizo
+                | Brand::Jbl => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -174,7 +177,8 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ToneKind::Neutral,
+                | Brand::Dizo
+                | Brand::Jbl => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }

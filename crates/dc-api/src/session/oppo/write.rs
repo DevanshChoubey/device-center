@@ -675,6 +675,7 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Jbl(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,

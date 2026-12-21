@@ -1015,3 +1015,57 @@ async fn edifier_link_uses_its_own_scrubber() {
     assert_eq!(bytes, [&state[..], &masked].concat());
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
+
+// rule D7: a JBL link gets the JBL scrubber: the name and the paired address in the device information
+// are replaced, and a payload the app does not read (a serial number) is zeroed. derived-doc: the
+// layouts of docs/jbl-id-audit.md, with a name, an address and a number of ours.
+#[tokio::test(start_paused = true)]
+async fn jbl_link_uses_its_own_scrubber() {
+    use dc_protocol::jbl::models::{NOTIFY, PEER_NAME_SUFFIX, WRITE};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0f]);
+    let device = PairedDevice {
+        addr,
+        name: Some("JBL Tune Flex 2".to_owned()),
+        modalias: None,
+        uuids: Vec::new(),
+        connected: true,
+        identity_known: true,
+    };
+    let info = |name: &[u8; 16], last: u8| {
+        let mut frame = vec![0xaa, 0x12, 0x1d];
+        frame.extend(name);
+        frame.extend([0x0e, 0x21, 0x00, 0x64, last, 0, 0, 0, 0, 0x02, 3, 5, 0]);
+        frame
+    };
+    let serial = [0xaa, 0x94, 0x04, 0x02, 0x41, 0x42, 0x43];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&info(b"Priya's Buds....", 0x0f)[..], &serial].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let profile = LinkProfile::GattNamed {
+        suffix: PEER_NAME_SUFFIX,
+        notify: NOTIFY,
+        write: WRITE,
+        discover: true,
+    };
+    let mut link = tapped.open(addr, profile).await.unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    // The recording's own address, so that the recording still replays.
+    let zeroed = [0xaa, 0x94, 0x04, 0, 0, 0, 0];
+    assert_eq!(
+        bytes,
+        [&info(b"****************", 0x01)[..], &zeroed].concat()
+    );
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 2);
+}

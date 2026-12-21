@@ -8,6 +8,7 @@ use crate::args_cambridge::CambridgeChange;
 use crate::args_edifier::EdifierChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
+use crate::args_jbl::JblChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
 use crate::args_sennheiser::SennheiserChange;
@@ -300,6 +301,13 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: EdifierChange,
+    },
+    /// Settings of JBL headphones and earbuds.
+    #[command(about = "Settings of JBL headphones and earbuds (noise control, equalizer and more)")]
+    Jbl {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: JblChange,
     },
 }
 

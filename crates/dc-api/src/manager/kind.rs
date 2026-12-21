@@ -8,6 +8,7 @@ use dc_protocol::cambridge::models::CambridgeMatch;
 use dc_protocol::edifier::models::is_edifier;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
+use dc_protocol::jbl::models::{JblModel, match_jbl};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
 };
@@ -29,6 +30,7 @@ use crate::edifier::edifier_unreadable;
 use crate::frames::{bose_of, cambridge_of, galaxy_of};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
+use crate::jbl::jbl_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
@@ -96,6 +98,16 @@ pub(crate) enum Kind {
     /// Edifier earbuds, recognised by Edifier's serial service alone; the families matched before
     /// it in [`Kind::of`] still win. The model is not known.
     Edifier,
+    /// A JBL model, recognised by its exact Bluetooth name and only when no other family claims
+    /// the device. The session goes on only once the device showed that it is this model.
+    Jbl {
+        model: &'static JblModel,
+        /// The paired device's address, which the device must report.
+        address: [u8; 6],
+        /// The Fast Pair service, if the device lists it: it is read when the control link is not
+        /// used.
+        fast_pair: Option<Uuid128>,
+    },
 }
 
 impl Kind {
@@ -169,6 +181,12 @@ impl Kind {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
             MatchResult::NotSupported if is_sennheiser(&device.uuids) => Self::Sennheiser,
+            // A name is the weakest evidence, so it comes after every service.
+            MatchResult::NotSupported if let Some(model) = match_jbl(&facts) => Self::Jbl {
+                model,
+                address: device.addr.0,
+                fast_pair: match_gfps(&facts),
+            },
             MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
@@ -211,6 +229,7 @@ impl Kind {
             Self::Sennheiser => "sennheiser",
             Self::Airpods(_) => "airpods",
             Self::Edifier => "edifier",
+            Self::Jbl { .. } => "jbl",
         }
     }
 
@@ -233,6 +252,7 @@ impl Kind {
             Self::Soundcore(model, _) => Some(model.name),
             Self::Bose(model) => Some(model.name),
             Self::Cambridge => Some(MODEL),
+            Self::Jbl { model, .. } => Some(model.name),
             Self::Airpods(model) => Some(model.name),
         }
     }
@@ -254,6 +274,15 @@ impl Kind {
             Self::Sennheiser => SessionKind::Sennheiser,
             Self::Airpods(model) => SessionKind::Airpods { model },
             Self::Edifier => SessionKind::Edifier,
+            Self::Jbl {
+                model,
+                address,
+                fast_pair,
+            } => SessionKind::Jbl {
+                model,
+                address,
+                fast_pair,
+            },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
@@ -297,6 +326,7 @@ impl Kind {
             Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
             Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
             Self::Edifier => edifier_unreadable(s, &ReadError::NotConnected),
+            Self::Jbl { model, .. } => jbl_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -353,6 +383,7 @@ impl Kind {
             Self::Sennheiser => sennheiser_listed(id, name),
             Self::Airpods(model) => airpods_listed(id, name, model),
             Self::Edifier => edifier_listed(id, name),
+            Self::Jbl { model, .. } => jbl_listed(id, name, model),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -467,6 +498,14 @@ fn edifier_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     s.brand = Some(Brand::Edifier);
     edifier_unreadable(&mut s, &ReadError::NotConnected);
     s.settings = SettingsSupport::CliOnly;
+    s
+}
+
+/// The snapshot of a JBL device when it is first listed.
+fn jbl_listed(id: DeviceId, name: Option<String>, model: &'static JblModel) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+    s.brand = Some(Brand::Jbl);
+    jbl_unreadable(&mut s, model, &ReadError::NotConnected);
     s
 }
 

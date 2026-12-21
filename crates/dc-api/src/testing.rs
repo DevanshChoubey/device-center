@@ -19,7 +19,8 @@
 //!   earbuds then report their own ids). `Pixel Buds`
 //!   presents the device with the Maestro service UUID only, and no modalias. `Edifier earbuds`
 //!   presents the device with Edifier's serial service UUID alone; its link is a GATT one on the
-//!   earbuds' second LE address. Without `model` it advertises no Sony UUID and is listed as not
+//!   earbuds' second LE address. A JBL model name such as `JBL Live 770NC` presents the device with
+//!   that name (unless `name` gives another) and no service; its link is a GATT one as well. Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
 //!   `gfps` advertises the Google Fast Pair message stream UUID and no model (a `model` header
@@ -50,6 +51,7 @@ use dc_protocol::bose::models::BOSE_MODELS;
 use dc_protocol::cambridge::models::{MODEL as CAMBRIDGE_MODEL, QUALCOMM_UUIDS};
 use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::galaxy::models::match_galaxy;
+use dc_protocol::jbl::models::JBL_MODELS;
 use dc_protocol::model::{BOSE_UUID, DeviceFacts, GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::nothing::models::{EXTRA_MODELS, NOTHING_MODELS, NOTHING_UUID};
 use dc_protocol::oppo::models::{FAMILY_LABEL, SPEAKERS, all_models};
@@ -304,7 +306,14 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
         .header_value("address")
         .ok_or(ReplayError::MissingHeader("address"))?;
     let addr = BtAddr::parse(addr).ok_or(ReplayError::BadAddress)?;
-    let name = fixture.header_value("name").map(str::to_owned);
+    let name = fixture
+        .header_value("name")
+        .or_else(|| {
+            // JBL models are recognised by their name.
+            let model = fixture.header_value("model")?;
+            JBL_MODELS.iter().map(|m| m.name).find(|n| *n == model)
+        })
+        .map(str::to_owned);
     let service = match fixture.header_value(PROTOCOL_HEADER) {
         None => SONY_V1_UUID,
         Some(PROTOCOL_V2) => SONY_V2_UUID,
@@ -416,6 +425,7 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(|| xiaomi_uuids(model))
         .or_else(|| sennheiser_uuids(model))
         .or_else(|| (model == crate::edifier::FAMILY_LABEL).then(|| vec![EDIFIER_UUID]))
+        .or_else(|| JBL_MODELS.iter().any(|m| m.name == model).then(Vec::new))
 }
 
 /// Sennheiser devices are recognised by their service alone; the model is read from the model id

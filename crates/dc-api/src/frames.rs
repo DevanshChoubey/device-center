@@ -33,6 +33,7 @@ use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
+use dc_protocol::jbl::scrub::JblScrubber;
 use dc_protocol::model::{
     DeviceFacts, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
 };
@@ -436,9 +437,12 @@ impl Transport for Tap {
                     LinkProfile::L2cap { .. } => {
                         return TapScrubber::Airpods(AirpodsScrubber::new());
                     }
-                    // Only Edifier earbuds are reached over GATT.
+                    // Edifier earbuds; JBL devices have a GATT link of their own kind.
                     LinkProfile::Gatt { .. } => {
                         return TapScrubber::Edifier(EdifierScrubber::new());
+                    }
+                    LinkProfile::GattNamed { .. } => {
+                        return TapScrubber::Jbl(JblScrubber::new(addr.0));
                     }
                 };
                 // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
@@ -543,6 +547,8 @@ enum TapScrubber {
     Airpods(AirpodsScrubber),
     /// Edifier, over GATT.
     Edifier(EdifierScrubber),
+    /// JBL, over GATT, one or more whole frames per chunk.
+    Jbl(JblScrubber),
 }
 
 impl TapScrubber {
@@ -561,6 +567,7 @@ impl TapScrubber {
             TapScrubber::Sennheiser(s) => s.push(bytes),
             TapScrubber::Airpods(s) => s.push(bytes),
             TapScrubber::Edifier(s) => s.push(bytes),
+            TapScrubber::Jbl(s) => s.push(bytes),
         }
     }
 
@@ -579,6 +586,7 @@ impl TapScrubber {
             TapScrubber::Sennheiser(s) => s.finish(),
             TapScrubber::Airpods(s) => s.finish(),
             TapScrubber::Edifier(s) => s.finish(),
+            TapScrubber::Jbl(s) => s.finish(),
         }
     }
 }

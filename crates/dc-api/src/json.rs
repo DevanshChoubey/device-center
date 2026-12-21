@@ -130,7 +130,7 @@ words! {
         Sony: "sony", Samsung: "samsung", Google: "google", Nothing: "nothing",
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
         CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
-        Edifier: "edifier", Oppo: "oppo", Dizo: "dizo",
+        Edifier: "edifier", Oppo: "oppo", Dizo: "dizo", Jbl: "jbl",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -189,6 +189,15 @@ words! {
     EdifierNoiseMode {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
     };
+    crate::jbl::NoiseMode {
+        NoiseCancelling: "noise-cancelling", AmbientAware: "ambient-aware", TalkThru: "talkthru",
+        Off: "off",
+    };
+    crate::jbl::Equalizer {
+        Off: "off", Jazz: "jazz", Vocal: "vocal", Bass: "bass", Club: "club", Studio: "studio",
+        ExtremeBass: "extreme-bass", Custom: "custom",
+    };
+    crate::jbl::SpatialSound { Off: "off", Music: "music", Movie: "movie", Game: "game" };
     AirpodsNoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
         Adaptive: "adaptive",
@@ -517,6 +526,13 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         pixel(&mut r, p);
     } else if let Some(g) = &s.gfps {
         gfps(&mut r, g);
+        // A JBL device read over Fast Pair: why its own control link is not used.
+        if let Some(reason) = s.jbl.as_ref().and_then(|j| j.link_refused.as_ref()) {
+            r.put(
+                "jbl_control_link",
+                json!({ "state": "unsupported", "reason": reason }),
+            );
+        }
     } else if let Some(b) = &s.bose {
         bose(&mut r, b);
     } else if let Some(n) = &s.nothing {
@@ -535,6 +551,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
         r.setting("noise_control", &e.noise_control);
+    } else if let Some(j) = &s.jbl {
+        jbl(&mut r, j);
     } else {
         sony(&mut r, s);
     }
@@ -689,6 +707,14 @@ fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.setting("noise_control", &a.noise_control);
     r.value("conversational_awareness", &a.conversational_awareness);
     r.value("ear_detection", &a.ear_detection);
+}
+
+fn jbl(r: &mut Readings, j: &crate::jbl::JblReadings) {
+    r.setting("noise_control", &j.noise_control);
+    r.setting("noise_cancelling_level", &j.noise_cancelling_level);
+    r.setting("equalizer", &j.equalizer);
+    r.setting("spatial_sound", &j.spatial_sound);
+    r.setting("low_volume_equalizer", &j.low_volume_equalizer);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

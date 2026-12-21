@@ -44,7 +44,9 @@ fn discovery(scripted: &Scripted) -> Vec<bool> {
         .into_iter()
         .map(|p| match p {
             LinkProfile::Gatt { discover, .. } => discover,
-            LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => panic!("{p:?}"),
+            LinkProfile::Rfcomm { .. }
+            | LinkProfile::L2cap { .. }
+            | LinkProfile::GattNamed { .. } => panic!("{p:?}"),
         })
         .collect()
 }

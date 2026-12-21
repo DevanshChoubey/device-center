@@ -242,6 +242,7 @@ impl Session {
                     model: MODEL_LABEL,
                 });
             }
+            Setting::Jbl(_) => return Err(crate::jbl::NOT_ON_FAST_PAIR),
         };
         let last = self.last_anc.ok_or(ApiError::StateUnknown {
             feature: NOISE_CONTROL,

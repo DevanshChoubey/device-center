@@ -345,7 +345,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_pixel::lines(pixel);
     }
     if let Some(gfps) = &s.gfps {
-        return crate::render_gfps::lines(gfps);
+        let mut lines = crate::render_gfps::lines(gfps);
+        lines.extend(crate::render_jbl::over_fast_pair(s));
+        return lines;
     }
     if let Some(bose) = &s.bose {
         return crate::render_bose::lines(bose);
@@ -383,6 +385,9 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     }
     if let Some(edifier) = &s.edifier {
         return crate::render_edifier::lines(edifier);
+    }
+    if let Some(jbl) = &s.jbl {
+        return crate::render_jbl::lines(jbl);
     }
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
@@ -487,6 +492,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         && s.sennheiser.is_none()
         && s.airpods.is_none()
         && s.edifier.is_none()
+        && s.jbl.is_none()
     {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
@@ -560,7 +566,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Xiaomi
             | Brand::Sennheiser
             | Brand::Apple
-            | Brand::Edifier,
+            | Brand::Edifier
+            | Brand::Jbl,
         )
         | None => model.to_owned(),
     }
@@ -599,7 +606,8 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.xiaomi.as_ref().map(drop))
         .or(s.sennheiser.as_ref().map(drop))
         .or(s.airpods.as_ref().map(drop))
-        .or(s.edifier.as_ref().map(drop));
+        .or(s.edifier.as_ref().map(drop))
+        .or(s.jbl.as_ref().filter(|_| s.gfps.is_none()).map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
             let what = match s.class {

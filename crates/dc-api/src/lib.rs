@@ -60,6 +60,7 @@ mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
 mod hosts;
+pub mod jbl;
 pub mod json;
 mod manager;
 pub mod nothing;

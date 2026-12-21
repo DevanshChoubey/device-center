@@ -221,6 +221,11 @@ pub struct DeviceSnapshot {
     /// batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub edifier: Option<crate::edifier::EdifierReadings>,
+    /// The readings only JBL devices have; `None` on every other device. On such a device the
+    /// batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`. A JBL device whose own control link is not used is read over Fast Pair: then
+    /// [`DeviceSnapshot::gfps`] is there too, and `link_refused` in here says why.
+    pub jbl: Option<crate::jbl::JblReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -305,6 +310,9 @@ impl DeviceSnapshot {
         if let Some(e) = self.edifier.as_mut() {
             e.make_stale(since, end_writes);
         }
+        if let Some(j) = self.jbl.as_mut() {
+            j.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -366,6 +374,7 @@ impl DeviceSnapshot {
             sennheiser: None,
             airpods: None,
             edifier: None,
+            jbl: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -458,6 +467,8 @@ pub enum Setting {
     Airpods(crate::airpods::AirpodsSetting),
     /// An Edifier setting; only an Edifier session accepts it.
     Edifier(crate::edifier::EdifierSetting),
+    /// A JBL setting; only a JBL session accepts it.
+    Jbl(crate::jbl::JblSetting),
 }
 
 /// How a write ended.

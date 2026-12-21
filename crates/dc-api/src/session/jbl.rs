@@ -1,0 +1,727 @@
+// The order of the requests at connect, the wait of 2.5 s for the information the device sends by
+// itself and the pause between two writes are facts from Limplom/jblcli
+// `src/jblcli/drivers/hp_bes.py` (0376a54, Unlicense), mauricioprado00/jbl-ctl `jbl.py` (0927c9f,
+// MIT) and AhmadRun/jbl-control `bin/jbl/device.py` (a276b85, MIT), read 2026-12-20; see
+// `docs/jbl-id-audit.md`. The code is ours.
+
+//! The JBL session, over the control link. `docs/jbl-id-audit.md` names the evidence.
+//!
+//! - **Whose link it is comes first.** The link's LE address was found by its name, which proves
+//!   nothing. The device information (`12`) comes by itself when notifications are switched on;
+//!   if it has not within 2.5 s it is asked for, once. Only when it holds the paired device's
+//!   address and the model's product id is anything read, shown or changed. Otherwise the session
+//!   ends with [`JblReadings::link_refused`] set and `initialised` false, and the supervisor goes
+//!   on over Fast Pair.
+//! - One request at a time: the next goes out once the last was answered, refused, or 4 s passed
+//!   (jbl-ctl waits as long), and never within 450 ms of it: frames written back to back are
+//!   dropped by the firmware (jbl-control). A reading without an answer is `NoReply`.
+//! - Every value is a `Snapshot`: that the device reports a change on its own is not shown for
+//!   every model.
+//! - A change is sent once, after the device reported the setting on this link. A report of the
+//!   value asked for confirms it. When the device acknowledges the change, reports another value,
+//!   or says nothing for 1.5 s, the setting is asked for once more. Without a matching report
+//!   within 5 s the change is not confirmed. An acknowledgement confirms nothing (rule H5).
+//! - There is no silence check (rule H6).
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::future::pending;
+use std::time::Duration;
+
+use dc_core::{Clock, Freshness, LinkState, Part, ReadError, Reading};
+use dc_protocol::jbl::frame::{Frame, frames};
+use dc_protocol::jbl::guard::{Refusal, encode};
+use dc_protocol::jbl::messages::{
+    ACK, Batteries, Info, Message, Request, Unit, Unreadable, decode,
+};
+use dc_protocol::jbl::models::JblModel;
+use dc_transport::Link;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::{Instant, sleep_until};
+use tracing::{Instrument as _, debug, info, info_span};
+
+mod values;
+
+use self::values::{
+    command_of, error_of, feature, invalid, keep_pending, level, no_value, not_on_model,
+    not_read_yet, own, raw_level, read_request, set_request, settle, start, unanswered,
+};
+use super::SessionCommand;
+use super::reading::{observe, time_out, update};
+use super::sony_v1::SessionEnd;
+use crate::jbl::{
+    JblReadings, JblSetting, NO_IDENTITY, NOT_OPENED, OTHER_DEVICE, OTHER_PRODUCT, for_setting,
+    jbl_unreadable,
+};
+use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
+
+/// How long the device information may take to come by itself.
+const PUSH_WAIT: Duration = Duration::from_millis(2500);
+/// How long an answer is waited for before the next request.
+const ANSWER_WAIT: Duration = Duration::from_secs(4);
+/// The shortest time between two writes to the device.
+const PACE: Duration = Duration::from_millis(450);
+/// How long after a change the setting is asked for, when the device said nothing.
+const READ_BACK_AFTER: Duration = Duration::from_millis(1500);
+/// Why a reading the device refuses has no value.
+const REFUSED: &str = "the device refuses this request";
+/// What the user is told when the device refuses a change.
+const CHANGE_REFUSED: ApiError = ApiError::Refused {
+    reason: "the device refused the change",
+};
+
+/// Drives one JBL device over `link`, the link of the paired device at `address`, until the link
+/// closes, the link proves not to be this device's, or [`SessionCommand::Close`] arrives (or
+/// every command sender is dropped). On return every value is stale. `initialised` says whether
+/// the link was shown to be this device's.
+pub(crate) async fn run_jbl(
+    link: Link,
+    model: &'static JblModel,
+    address: [u8; 6],
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+) -> SessionEnd {
+    let span = info_span!("session", device = %state.borrow().id.short());
+    let session = Session {
+        rx: link.rx,
+        tx: link.tx,
+        model,
+        address,
+        clock,
+        state,
+        commands,
+        initialised: false,
+        sent_at: None,
+        asked: None,
+        reads: VecDeque::new(),
+        write: None,
+    };
+    session.run().instrument(span).await
+}
+
+/// Why the session ends.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// The link closed.
+    LinkLost,
+    /// The owner asked to close, or dropped every command sender.
+    Closed,
+    /// The link is not shown to be this device's, for this reason.
+    NotThisDevice(&'static str),
+}
+
+/// The change in flight.
+#[derive(Debug)]
+struct Write {
+    setting: JblSetting,
+    /// When it was sent; `None` while it waits for its turn.
+    sent: Option<Instant>,
+    /// When the setting is asked for again; `None` once it was.
+    read_back: Option<Instant>,
+    /// The device reported another value since the change was sent.
+    reported: bool,
+    reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+impl Write {
+    /// When it is given up.
+    fn due(&self) -> Option<Instant> {
+        Some(after(self.sent?, REPLY_WAIT))
+    }
+}
+
+struct Session {
+    rx: mpsc::Receiver<Vec<u8>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    model: &'static JblModel,
+    /// The paired device's address, in the order it is written.
+    address: [u8; 6],
+    clock: Clock,
+    state: watch::Sender<DeviceSnapshot>,
+    commands: mpsc::Receiver<SessionCommand>,
+    /// The link is this device's.
+    initialised: bool,
+    /// When the last frame was written.
+    sent_at: Option<Instant>,
+    /// The request waiting for its answer, and when the wait ends.
+    asked: Option<(Request, Instant)>,
+    /// What is still to be asked.
+    reads: VecDeque<Request>,
+    write: Option<Write>,
+}
+
+impl Session {
+    async fn run(mut self) -> SessionEnd {
+        info!("session started");
+        self.start();
+        let stop = match self.identify().await {
+            Ok(()) => {
+                let Err(stop) = self.serve().await;
+                stop
+            }
+            Err(stop) => stop,
+        };
+        self.finish(stop);
+        info!(?stop, "session ended");
+        SessionEnd {
+            initialised: self.initialised,
+        }
+    }
+
+    /// Link up: values of an earlier link are stale, and what failed then is not read yet.
+    fn start(&mut self) {
+        let now = self.clock.now();
+        let model = self.model;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connected { since: now };
+            s.make_stale(now);
+            if s.gfps.is_some() || s.jbl.as_ref().is_none_or(|j| j.link_refused.is_some()) {
+                jbl_unreadable(s, model, &ReadError::NotReadYet);
+            }
+            for part in &mut s.battery {
+                not_read_yet(&mut part.reading);
+            }
+            not_read_yet(&mut s.firmware);
+            if let Some(j) = s.jbl.as_mut() {
+                not_read_yet(&mut j.noise_control);
+                not_read_yet(&mut j.noise_cancelling_level);
+                not_read_yet(&mut j.equalizer);
+                not_read_yet(&mut j.spatial_sound);
+                not_read_yet(&mut j.low_volume_equalizer);
+            }
+        });
+    }
+
+    /// Waits until the device information shows whose link this is. Nothing else is sent, and no
+    /// other frame is read.
+    async fn identify(&mut self) -> Result<(), Stop> {
+        let mut asked = false;
+        let mut due = after(Instant::now(), PUSH_WAIT);
+        loop {
+            tokio::select! {
+                bytes = self.rx.recv() => {
+                    let bytes = bytes.ok_or(Stop::LinkLost)?;
+                    for frame in frames(&bytes) {
+                        debug!(command = frame.command, "frame");
+                        if let Message::Info(Ok(info)) = decode(&frame) {
+                            return self.identified(info);
+                        }
+                    }
+                }
+                command = self.commands.recv() => match command {
+                    Some(SessionCommand::Set(setting, reply)) => {
+                        let refused = own(setting, self.model).map(feature);
+                        let _ = reply.send(Err(match refused {
+                            Ok(feature) => ApiError::StateUnknown { feature },
+                            Err(error) => error,
+                        }));
+                    }
+                    Some(SessionCommand::Refresh) => {}
+                    Some(SessionCommand::Close) | None => return Err(Stop::Closed),
+                },
+                () = sleep_until(due) => {
+                    if asked {
+                        return Err(Stop::NotThisDevice(NO_IDENTITY));
+                    }
+                    asked = true;
+                    self.send(Request::Info).await?;
+                    due = after(Instant::now(), ANSWER_WAIT);
+                }
+            }
+        }
+    }
+
+    fn identified(&mut self, info: Info) -> Result<(), Stop> {
+        if info.address != self.address {
+            return Err(Stop::NotThisDevice(OTHER_DEVICE));
+        }
+        if info.product_id != self.model.product_id {
+            debug!(product_id = info.product_id, "another product id");
+            return Err(Stop::NotThisDevice(OTHER_PRODUCT));
+        }
+        self.initialised = true;
+        self.firmware(info);
+        self.ask_all();
+        Ok(())
+    }
+
+    fn firmware(&self, info: Info) {
+        let [a, b, c] = info.firmware;
+        let freshness = self.now_read();
+        self.state.send_modify(|s| {
+            s.firmware = Reading::Value {
+                value: format!("{a}.{b}.{c}"),
+                freshness,
+            };
+        });
+    }
+
+    /// Queues every request the model answers, but none that is queued already.
+    fn ask_all(&mut self) {
+        let model = self.model;
+        for (has, request) in [
+            (true, Request::Battery),
+            (true, Request::NoiseMode),
+            (model.anc_level, Request::AncLevel),
+            (model.equalizer, Request::Equalizer),
+            (model.spatial, Request::Spatial),
+            (model.low_volume_eq, Request::LowVolumeEq),
+        ] {
+            if has && !self.reads.contains(&request) {
+                self.reads.push_back(request);
+            }
+        }
+    }
+
+    async fn serve(&mut self) -> Result<Infallible, Stop> {
+        loop {
+            self.advance().await?;
+            let due = self.next_due();
+            tokio::select! {
+                bytes = self.rx.recv() => self.receive(&bytes.ok_or(Stop::LinkLost)?),
+                command = self.commands.recv() => match command {
+                    Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply),
+                    Some(SessionCommand::Refresh) => self.ask_all(),
+                    Some(SessionCommand::Close) | None => return Err(Stop::Closed),
+                },
+                () = wait_for(due) => self.timer(),
+            }
+        }
+    }
+
+    /// When a frame may be written again.
+    fn free_at(&self) -> Option<Instant> {
+        self.sent_at.map(|at| after(at, PACE))
+    }
+
+    /// Whether something waits only for its turn.
+    fn has_next(&self) -> bool {
+        match &self.write {
+            Some(write) => write.sent.is_none(),
+            None => !self.reads.is_empty(),
+        }
+    }
+
+    fn next_due(&self) -> Option<Instant> {
+        let write = self.write.as_ref();
+        let read_back = write
+            .and_then(|w| w.read_back)
+            .map(|at| self.free_at().map_or(at, |free| at.max(free)));
+        let next = (self.asked.is_none() && self.has_next())
+            .then(|| self.free_at())
+            .flatten();
+        [
+            self.asked.map(|(_, due)| due),
+            write.and_then(Write::due),
+            read_back,
+            next,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    /// Sends what may be sent now: one frame at most.
+    async fn advance(&mut self) -> Result<(), Stop> {
+        let now = Instant::now();
+        if self.asked.is_some() || self.free_at().is_some_and(|at| at > now) {
+            return Ok(());
+        }
+        if self.write.as_ref().is_some_and(|w| w.sent.is_none()) {
+            // What already arrived is no answer to this change.
+            while let Ok(bytes) = self.rx.try_recv() {
+                self.receive(&bytes);
+            }
+        }
+        let request = match self.write.as_mut() {
+            Some(write) if write.sent.is_none() => {
+                write.sent = Some(now);
+                write.read_back = Some(after(now, READ_BACK_AFTER));
+                set_request(write.setting)
+            }
+            Some(write) if write.read_back.is_some_and(|at| at <= now) => {
+                write.read_back = None;
+                read_request(write.setting)
+            }
+            Some(_) => return Ok(()),
+            None => {
+                let Some(request) = self.reads.pop_front() else {
+                    return Ok(());
+                };
+                self.asked = Some((request, after(now, ANSWER_WAIT)));
+                request
+            }
+        };
+        self.send(request).await
+    }
+
+    async fn send(&mut self, request: Request) -> Result<(), Stop> {
+        match encode(self.model, request) {
+            Ok(bytes) => {
+                self.sent_at = Some(Instant::now());
+                self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
+            }
+            Err(error) => {
+                debug!(%error, "request not sent");
+                Ok(())
+            }
+        }
+    }
+
+    fn timer(&mut self) {
+        let now = Instant::now();
+        if let Some((request, due)) = self.asked
+            && due <= now
+        {
+            self.asked = None;
+            self.no_answer(request, &Reading::Error(ReadError::NoReply));
+        }
+        if self
+            .write
+            .as_ref()
+            .and_then(Write::due)
+            .is_some_and(|due| due <= now)
+        {
+            self.not_confirmed();
+        }
+    }
+
+    /// What `request` asked for becomes `shown`, unless a value was reported on this link.
+    fn no_answer(&self, request: Request, shown: &Reading<Infallible>) {
+        self.state.send_modify(|s| {
+            if request == Request::Battery {
+                for part in &mut s.battery {
+                    unanswered(&mut part.reading, shown);
+                }
+            }
+            if let Some(j) = s.jbl.as_mut() {
+                match request {
+                    Request::NoiseMode => unanswered(&mut j.noise_control, shown),
+                    Request::AncLevel => unanswered(&mut j.noise_cancelling_level, shown),
+                    Request::Equalizer => unanswered(&mut j.equalizer, shown),
+                    Request::Spatial => unanswered(&mut j.spatial_sound, shown),
+                    Request::LowVolumeEq => unanswered(&mut j.low_volume_equalizer, shown),
+                    Request::Info
+                    | Request::Battery
+                    | Request::SetNoiseMode(_)
+                    | Request::SetAncLevel(_)
+                    | Request::SetEqualizer(_)
+                    | Request::SetSpatial(_)
+                    | Request::SetLowVolumeEq(_) => {}
+                }
+            }
+        });
+    }
+
+    fn receive(&mut self, bytes: &[u8]) {
+        for frame in frames(bytes) {
+            // Only the command is logged: other frames carry the name or the address.
+            debug!(command = frame.command, "frame");
+            self.frame(&frame);
+        }
+    }
+
+    fn frame(&mut self, frame: &Frame) {
+        match decode(frame) {
+            Message::Info(Ok(info)) => self.firmware(info),
+            Message::Battery(batteries) => {
+                self.answered(Request::Battery);
+                self.batteries(batteries);
+            }
+            Message::NoiseMode(v) => {
+                self.report(Request::NoiseMode, v.map(JblSetting::NoiseControl));
+            }
+            Message::AncLevel(v) => {
+                self.report(Request::AncLevel, v.map(JblSetting::NoiseCancellingLevel));
+            }
+            Message::Equalizer(v) => {
+                self.report(Request::Equalizer, v.map(JblSetting::Equalizer));
+            }
+            Message::Spatial(v) => self.report(Request::Spatial, v.map(JblSetting::SpatialSound)),
+            Message::LowVolumeEq(v) => {
+                self.report(Request::LowVolumeEq, v.map(JblSetting::LowVolumeEqualizer))
+            }
+            Message::Refused(command) => self.refused(command),
+            // `00`, the command acknowledged, a status whose values are not known.
+            Message::Other(ACK) => self.acknowledged(frame.payload.first().copied()),
+            Message::Info(Err(_)) | Message::Other(_) => {}
+        }
+    }
+
+    /// The answer to `request` came, if that is what is waited for.
+    fn answered(&mut self, request: Request) {
+        if self.asked.is_some_and(|(asked, _)| asked == request) {
+            self.asked = None;
+        }
+    }
+
+    fn acknowledged(&mut self, command: Option<u8>) {
+        if let Some(write) = self.write.as_mut()
+            && write.sent.is_some()
+            && write.read_back.is_some()
+            && command == Some(command_of(self.model, set_request(write.setting)))
+        {
+            write.read_back = Some(Instant::now());
+        }
+    }
+
+    /// The device refuses `command`: the change just sent, or the request waited for.
+    fn refused(&mut self, command: u8) {
+        if let Some((request, _)) = self.asked
+            && command == command_of(self.model, request)
+        {
+            self.asked = None;
+            self.no_answer(
+                request,
+                &Reading::Unsupported {
+                    reason: REFUSED.to_owned(),
+                },
+            );
+            return;
+        }
+        // Once the setting was asked for again, a refusal may be of that request.
+        if self.write.as_ref().is_some_and(|w| {
+            w.sent.is_some()
+                && w.read_back.is_some()
+                && command == command_of(self.model, set_request(w.setting))
+        }) && let Some(write) = self.write.take()
+        {
+            self.readings(|j| for_setting!(j, write.setting, |r, _v| settle(r)));
+            let _ = write.reply.send(Err(CHANGE_REFUSED));
+        }
+    }
+
+    fn batteries(&self, batteries: Result<Batteries, Unreadable>) {
+        let freshness = self.now_read();
+        self.state.send_modify(|s| {
+            for slot in &mut s.battery {
+                slot.reading = match batteries {
+                    Err(error) => invalid(error),
+                    Ok(b) => match slot.part {
+                        Part::Left => level(b.left, freshness),
+                        Part::Right => level(b.right, freshness),
+                        Part::Case => level(b.case, freshness),
+                        // Headphones report their one battery on both sides.
+                        Part::Single if b.left.level == b.right.level => {
+                            let agreed = b.left.charging.filter(|_| b.left == b.right);
+                            let unit = Unit {
+                                charging: agreed,
+                                ..b.left
+                            };
+                            level(unit, freshness)
+                        }
+                        Part::Single => Reading::Error(ReadError::InvalidValue {
+                            what: "battery level (the two sides differ)",
+                            raw: raw_level(b.right),
+                        }),
+                    },
+                };
+            }
+        });
+    }
+
+    /// The device reported a setting: it confirms the change in flight, or keeps it waiting.
+    fn report(&mut self, request: Request, reported: Result<JblSetting, Unreadable>) {
+        self.answered(request);
+        if !self.model_has(request) {
+            return;
+        }
+        let mut write = self
+            .write
+            .as_mut()
+            .filter(|w| read_request(w.setting) == request);
+        let value = match reported {
+            Ok(value) => value,
+            // What we cannot read neither confirms a change nor ends it.
+            Err(_) if write.is_some() => return,
+            Err(error) => {
+                let shown = Reading::<Infallible>::Error(error_of(error));
+                self.unreadable(request, &shown);
+                return;
+            }
+        };
+        let confirmed = write
+            .as_ref()
+            .is_some_and(|w| w.sent.is_some() && w.setting == value);
+        // A report before the change went out is only the value the device has now.
+        if let Some(write) = write.as_mut()
+            && write.sent.is_some()
+            && !confirmed
+        {
+            write.reported = true;
+            if write.read_back.is_some() {
+                write.read_back = Some(Instant::now());
+            }
+        }
+        let waiting = write.is_some() && !confirmed;
+        let freshness = self.now_read();
+        self.readings(|j| {
+            for_setting!(j, value, |r, v| if waiting {
+                keep_pending(r, v, freshness);
+            } else {
+                observe(r, v, freshness);
+            });
+        });
+        if confirmed {
+            self.conclude(WriteOutcome::Confirmed);
+        }
+    }
+
+    /// Whether the model's table has the setting `request` reads (rule A10): a report of another
+    /// one is not shown.
+    fn model_has(&self, request: Request) -> bool {
+        dc_protocol::jbl::guard::allowed(self.model, request)
+    }
+
+    /// A report we cannot read replaces the value.
+    fn unreadable(&self, request: Request, shown: &Reading<Infallible>) {
+        self.readings(|j| match request {
+            Request::NoiseMode => j.noise_control = no_value(shown),
+            Request::AncLevel => j.noise_cancelling_level = no_value(shown),
+            Request::Equalizer => j.equalizer = no_value(shown),
+            Request::Spatial => j.spatial_sound = no_value(shown),
+            Request::LowVolumeEq => j.low_volume_equalizer = no_value(shown),
+            Request::Info
+            | Request::Battery
+            | Request::SetNoiseMode(_)
+            | Request::SetAncLevel(_)
+            | Request::SetEqualizer(_)
+            | Request::SetSpatial(_)
+            | Request::SetLowVolumeEq(_) => {}
+        });
+    }
+
+    /// Refuses the change, confirms it at once, or leaves it waiting for its turn.
+    fn set(&mut self, setting: Setting, reply: oneshot::Sender<Result<WriteOutcome, ApiError>>) {
+        // What already arrived cannot be about this change.
+        while let Ok(bytes) = self.rx.try_recv() {
+            self.receive(&bytes);
+        }
+        match self.begin(setting) {
+            Ok(Some(setting)) => {
+                self.write = Some(Write {
+                    setting,
+                    sent: None,
+                    read_back: None,
+                    reported: false,
+                    reply,
+                });
+            }
+            Ok(None) => {
+                let _ = reply.send(Ok(WriteOutcome::Confirmed));
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+
+    /// The change to send, or `None` when the device reported this value already.
+    fn begin(&self, setting: Setting) -> Result<Option<JblSetting>, ApiError> {
+        let setting = own(setting, self.model)?;
+        match encode(self.model, set_request(setting)) {
+            Ok(_) => {}
+            Err(Refusal::InvalidValue) => {
+                return Err(ApiError::InvalidValue {
+                    what: feature(setting),
+                });
+            }
+            Err(Refusal::NotOnModel | Refusal::NotListed | Refusal::TooLong) => {
+                return Err(not_on_model(setting, self.model));
+            }
+        }
+        if self.write.is_some() {
+            return Err(ApiError::WritePending);
+        }
+        let now = self.clock.now();
+        let name = feature(setting);
+        let mut begun = Err(ApiError::StateUnknown { feature: name });
+        self.readings(|j| begun = for_setting!(j, setting, |r, v| start(r, v, now, name)));
+        Ok(begun?.then_some(setting))
+    }
+
+    /// No report of the value asked for came in time.
+    fn not_confirmed(&mut self) {
+        let Some(write) = &self.write else {
+            return;
+        };
+        let (setting, reported) = (write.setting, write.reported);
+        self.readings(|j| {
+            for_setting!(j, setting, |r, _v| if reported {
+                // The device reported that it has another value.
+                settle(r);
+            } else {
+                update(r, time_out);
+            });
+        });
+        self.conclude(WriteOutcome::NotConfirmed);
+    }
+
+    fn conclude(&mut self, outcome: WriteOutcome) {
+        if let Some(write) = self.write.take() {
+            debug!(?outcome, "write finished");
+            let _ = write.reply.send(Ok(outcome));
+        }
+    }
+
+    /// Changes the readings.
+    fn readings(&self, change: impl FnOnce(&mut JblReadings)) {
+        self.state.send_modify(|s| {
+            if let Some(j) = s.jbl.as_mut() {
+                change(j);
+            }
+        });
+    }
+
+    fn now_read(&self) -> Freshness {
+        Freshness::Snapshot {
+            read_at: self.clock.now(),
+        }
+    }
+
+    /// The session ends: every value turns stale and no write is left waiting.
+    fn finish(&mut self, stop: Stop) {
+        let now = self.clock.now();
+        let why = match stop {
+            Stop::NotThisDevice(why) => Some(why),
+            Stop::LinkLost if !self.initialised => Some(NOT_OPENED),
+            Stop::LinkLost | Stop::Closed => None,
+        };
+        self.state.send_modify(|s| {
+            s.link = match stop {
+                Stop::LinkLost | Stop::NotThisDevice(_) => LinkState::Lost { at: now },
+                Stop::Closed => LinkState::NotConnected {
+                    last_seen: Some(now),
+                },
+            };
+            s.make_stale(now);
+            if let Some(j) = s.jbl.as_mut() {
+                j.link_refused = why.map(str::to_owned);
+            }
+        });
+        self.not_confirmed();
+        self.commands.close();
+        while let Ok(command) = self.commands.try_recv() {
+            if let SessionCommand::Set(_, reply) = command {
+                let _ = reply.send(Err(ApiError::NotConnected));
+            }
+        }
+    }
+}
+
+/// `wait` after `at`.
+fn after(at: Instant, wait: Duration) -> Instant {
+    at.checked_add(wait).unwrap_or(at)
+}
+
+/// Resolves at `due`, or never when there is none.
+async fn wait_for(due: Option<Instant>) {
+    match due {
+        Some(due) => sleep_until(due).await,
+        None => pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests;

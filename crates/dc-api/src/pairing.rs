@@ -922,6 +922,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Bose(_)
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::Jbl { .. }
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -975,6 +976,16 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             name: EDIFIER_DEVICE,
             brand: Brand::Edifier,
             support: Support::CliOnly,
+        }),
+        // As for Bose: a model that is only read pairs as a plain audio device.
+        Kind::Jbl { model, .. } => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Jbl,
+            support: if model.has_settings() {
+                Support::CliOnly
+            } else {
+                Support::NotPorted
+            },
         }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
