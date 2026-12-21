@@ -961,7 +961,9 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Not confirmed on
   this model yet, so Device Center only shows it." and "Device Center only shows the settings of this model. Change them in the Xiaomi
   Earbuds app."
-- Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
+- Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
+  without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
+  says that, and the reason is under each earbud's card.
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
 
 ## Why a connected device cannot be read (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation)

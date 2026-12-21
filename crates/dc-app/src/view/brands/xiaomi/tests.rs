@@ -18,6 +18,8 @@ const MODELS_WITH_SETTINGS: usize = 24;
 const NOT_CHANGED: &str = "Not confirmed on this model yet, so Device Center only shows it.";
 const READ_ONLY_NOTE: &str =
     "Device Center only shows the settings of this model. Change them in the Xiaomi Earbuds app.";
+/// The footnote where most rows are only shown.
+const ONLY_SHOWN_NOTE: &str = "Device Center only shows the settings without a control on this model. Change them in the Xiaomi Earbuds app.";
 
 fn read<T>(value: T) -> Reading<T> {
     Reading::Value {
@@ -424,10 +426,19 @@ fn the_6_pro_switches_noise_control_and_only_reads_low_latency() {
 
 // provenance: docs/xiaomi-id-audit.md "Changes per model", the Redmi Buds 6 Lite's row
 #[test]
-fn gestures_that_never_change_say_so_once_per_card() {
-    let s = buds("Redmi Buds 6 Lite");
+fn gestures_that_never_change_say_so_once() {
+    let mut s = buds("Redmi Buds 6 Lite");
+    let (cards, note) = groups(&s);
+    assert_eq!(note, ONLY_SHOWN_NOTE);
+    assert!(cards.iter().all(|g| g.note.is_none()));
+    assert!(choice(&s, "EQ preset").enabled);
+
+    // A lost link has a footnote of its own: each earbud's card says why then.
+    s.link = LinkState::Lost {
+        at: at("2026-11-25T14:29:00Z"),
+    };
     let (groups, note) = groups(&s);
-    assert_eq!(note, CONFIRMED_NOTE);
+    assert_ne!(note, ONLY_SHOWN_NOTE);
     for title in ["Left earbud", "Right earbud"] {
         let card = groups.iter().find(|g| g.title == title).unwrap();
         assert_eq!(card.note.as_deref(), Some(NOT_CHANGED));
@@ -446,7 +457,6 @@ fn gestures_that_never_change_say_so_once_per_card() {
             );
         }
     }
-    assert!(choice(&s, "EQ preset").enabled);
 }
 
 #[test]
