@@ -182,6 +182,7 @@ fn set(setting: PixelSetting) -> Setting {
     Setting::Pixel(setting)
 }
 
+#[expect(clippy::too_many_lines, reason = "one expected row per reading")]
 #[test]
 fn every_reading_has_its_row() {
     let (groups, footnote) = groups_with(&buds(readings()), &Writes::new());
@@ -714,7 +715,7 @@ fn an_unreadable_reply_is_not_shown_as_a_code() {
 }
 
 #[test]
-fn reading_no_answer_and_an_old_link() {
+fn reading_and_no_answer() {
     fn unread(error: &ReadError) -> PixelReadings {
         PixelReadings {
             noise_control: Reading::Error(error.clone()),
@@ -771,8 +772,11 @@ fn reading_no_answer_and_an_old_link() {
         ]
         .map(|title| (title, Some("Pocket Buds did not answer."), None))
     );
+}
 
-    // rule A2: values of a lost link stay, dated and off
+// rule A2: values of a lost link stay, dated and off
+#[test]
+fn an_old_link_keeps_its_values_dated_and_off() {
     let mut s = buds(readings());
     s.link = LinkState::Lost {
         at: at("2026-11-25T14:29:00Z"),

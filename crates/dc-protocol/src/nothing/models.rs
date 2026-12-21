@@ -212,7 +212,7 @@ const NC_SINGLE: NoiseTable =
     NoiseTable(&[(0x04, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);
 /// CMF Buds 2a. Not upstream's 04: on real ones the buds' own gesture reports 01, and 02 to 04 are
 /// accepted and sound like no noise cancelling (abhinavbahadursingh/cmfBuds2 `CLAUDE.md` L91-92,
-/// commit 9772e36, firmware 1.0.1.60; goesbyabhi/cmf_buds_control `README.md`, commit a0b81ea, has 01
+/// commit 9772e36, firmware 1.0.1.60; `goesbyabhi/cmf_buds_control` `README.md`, commit a0b81ea, has 01
 /// too). Gadgetbridge and ear-web agree. Read 2026-12-21.
 const NC_BUDS_2A: NoiseTable =
     NoiseTable(&[(0x01, NoiseCancelling), (0x05, Off), (0x07, Transparency)]);

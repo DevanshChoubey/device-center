@@ -390,12 +390,12 @@ impl SessionKind {
     fn no_channel(&self, s: &mut DeviceSnapshot) {
         match self {
             Self::Edifier => edifier_unsupported(s, NO_EDIFIER_CHANNEL),
+            Self::MaybeSoundcore { .. } => {
+                *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
+            }
             Self::Jbl { model, .. } => {
                 let why = s.jbl.as_mut().and_then(|j| j.link_refused.take());
                 jbl_unsupported(s, model, why.as_deref().unwrap_or(NO_LINK));
-            }
-            Self::MaybeSoundcore { .. } => {
-                *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
             }
             Self::SonyV1 { .. }
             | Self::SonyV2 { .. }
@@ -677,6 +677,7 @@ impl Supervisor {
             }
             TransportError::Timeout => {
                 debug!("open timed out; retrying on the backoff");
+                self.keep_trying().await?;
                 self.no_answer();
                 Ok(())
             }

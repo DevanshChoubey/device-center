@@ -407,10 +407,10 @@ fn action_words(action: HoldAction) -> String {
 
 /// "Middle", "30 to the left", "30 to the right", as `dcx` words it.
 fn balance_words(side: i32) -> String {
-    let size = side.unsigned_abs();
+    let amount = side.unsigned_abs();
     match side.signum() {
-        -1 => format!("{size} to the left"),
-        1 => format!("{size} to the right"),
+        -1 => format!("{amount} to the left"),
+        1 => format!("{amount} to the right"),
         _ => "Middle".to_owned(),
     }
 }

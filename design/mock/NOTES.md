@@ -620,6 +620,33 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 
 **Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
 
+## OnePlus, OPPO and Realme: every other confirmed model (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval)
+
+The page was drawn only for a model each of whose settings had an approved row; the other 45 confirmed models (the Nord Buds 3
+Pro among them) had the notice "Settings for this model aren't in the app yet". These scenes add the missing forms. What a
+model has, what this app changes and each reason are `dc-api`'s; the approved scenes are unchanged. A setting the maker's data
+lists and this app has not ported still has no row, as on the Nord Buds 4.
+
+- **A preset without an agreed name** is a chip with its number, "Preset 4" (Nord Buds 3 Pro), like any other chip.
+- **A setting this app only reads** is its value with `dc-api`'s reason and "You can change it in the {brand} app.": noise control
+  (one row in place of the strip), the EQ preset (by its number where it has no name) and any switch. Dynamic bass, High-res
+  audio and Dual connection keep their approved lines.
+- **An equalizer whose presets this app does not know** is not read: a dash, and why.
+- **No noise control, or no equalizer:** no row, and no group without a row.
+- **Noise cancelling without its level:** the Nord Buds 3 Pro report Auto and "on" alike when read. The status line says "Noise
+  cancelling", the level row says why, and no level is marked until the earbuds report one.
+- **A model with gestures only** has More and what is under it; **a model with nothing to set** has a footnote that says so.
+
+States (`#scene=`): `oppo-nord3pro`, `-nord3pro-preset`, `-nord3pro-preset-wait`, `-nord3pro-level`, `-t500` (noise control read
+only), `-air5pro` (equalizer not known), `-t01` (no noise control, equalizer read only), `-t110` (one setting), `-encobuds`
+(gestures only), `-battery` (nothing to set), `-t01-nc`.
+
+**New copy.** "Preset {n}"; "The earbuds have not said which level is on, so none is marked."; "{Reason}. You can change it in the
+{brand} app."; "Device Center does not know this model's presets yet, so it does not read them. You can change them in the
+{brand} app."; "Device Center reads only the battery and the firmware version of these earbuds."
+
+**Built (2026-12-21).** `view::oppo` and `screens::oppo`.
+
 ## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130; G129 NOT approved)
 
 G127 (Adaptive), G128 (low latency) and G130 (equalizer presets enabled): approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval for the session, as drawn, then built the same day.
@@ -746,6 +773,11 @@ approval. Items 3 to 6: done as the coordinator asked on the same day.
 7. "Controls for this model are not supported yet." on the Add screen and in `dcx pair` ("controls not supported yet" in its list), where
    they said "not ported yet": approved 2026-12-21 by the coordinator, under the owner's delegation.
 8. The OnePlus, OPPO and Realme pages and the Galaxy pages show a refused change as a sentence too.
+9. The Sony WH-1000XM4 pages, its Touch Controls page included, show a refused change as a sentence too: approved 2026-12-21 by the
+   coordinator, under the owner's delegation. The mock draws no refusal there, so `index.html` is unchanged.
+10. The Galaxy pages show dc-api's reason for a setting it does not handle as a sentence ("Not available on Galaxy Buds."), without the
+   full stop inside a "More" line and in the device list: approved 2026-12-21 by the coordinator, under the owner's delegation. The
+   mock's own short words ("Not reported by this firmware") stay; it draws no other reason, so `index.html` is unchanged.
 
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 

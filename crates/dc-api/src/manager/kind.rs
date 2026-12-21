@@ -319,8 +319,8 @@ impl Kind {
 
     /// The last fallbacks. A JBL model of our table is recognised by its name alone, the weakest
     /// evidence, so only here. Any other device no brand module claims is Fast Pair if it advertises the
-    /// message stream (and not the Pixel Buds Maestro UUID), else it may be a Soundcore model by its name, else it is not
-    /// recognised. A brand
+    /// message stream (and not the Pixel Buds Maestro UUID), else it may be a Soundcore model by its name,
+    /// else it is not recognised. A brand
     /// module always wins over Fast Pair, so this is asked only after every brand said no.
     fn not_recognised_or_gfps(device: &PairedDevice) -> Self {
         let facts = DeviceFacts {

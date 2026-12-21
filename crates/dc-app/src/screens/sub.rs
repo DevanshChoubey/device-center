@@ -702,7 +702,11 @@ fn refusal(ui: &mut Ui, page: &Page<'_>, mine: impl Fn(&Setting) -> bool) {
     if let Some((setting, error)) = page.core.write_refusal(page.device.id)
         && mine(setting)
     {
-        text_block(ui, &error.to_string(), page.pal.red_text);
+        text_block(
+            ui,
+            &crate::view::kit::sentence(&error.to_string()),
+            page.pal.red_text,
+        );
     }
 }
 
