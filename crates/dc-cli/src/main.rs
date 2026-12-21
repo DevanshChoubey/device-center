@@ -18,6 +18,7 @@ mod args_cambridge;
 mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
+mod args_jabra;
 mod args_nothing;
 mod args_pixel;
 mod args_sennheiser;
@@ -35,6 +36,7 @@ mod render_cambridge;
 mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
+mod render_jabra;
 mod render_nothing;
 mod render_oppo;
 mod render_pixel;
@@ -432,6 +434,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Sennheiser { change } => Ok(change.setting()),
         Change::Airpods { change } => Ok(change.setting()),
         Change::Edifier { change } => Ok(change.setting()),
+        Change::Jabra { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -612,6 +615,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Edifier(edifier) => match &s.edifier {
             Some(readings) => render_edifier::confirmed_value(readings, edifier),
             None => Err("the device has no Edifier readings".to_owned()),
+        },
+        Setting::Jabra(jabra) => match &s.jabra {
+            Some(readings) => render_jabra::confirmed_value(readings, jabra),
+            None => Err("the device has no Jabra readings".to_owned()),
         },
     };
     match shown {

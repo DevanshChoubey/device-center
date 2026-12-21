@@ -1015,3 +1015,46 @@ async fn edifier_link_uses_its_own_scrubber() {
     assert_eq!(bytes, [&state[..], &masked].concat());
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
+
+// rule D7: a Jabra link is a serial port one and gets its own scrubber, by the device's name. The
+// answer with the earbuds' name (`02 00`) has its payload zeroed; the noise mode the app reads
+// passes. derived-doc: Kindleshard/unofficial-jabra-elite-8-active `jabra-protocol-notes.md`
+// L119-L132 (cb19218), with a name of ours.
+#[tokio::test(start_paused = true)]
+async fn jabra_link_uses_its_own_scrubber() {
+    use dc_protocol::model::SPP_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x10]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Jabra Elite 10".to_owned()),
+        modalias: None,
+        uuids: vec![SPP_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let mode = [0x09, 0x04, 0x05, 0xc7, 0x13, 0xbe, 0x04];
+    let name = [0x09, 0x04, 0x06, 0xcb, 0x02];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&mode[..], &name, b"\0Alice"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let service = SPP_UUID;
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&mode[..], &name, &[0; 6]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}

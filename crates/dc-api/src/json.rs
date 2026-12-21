@@ -15,6 +15,10 @@ use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::edifier::NoiseMode as EdifierNoiseMode;
+use crate::jabra::{
+    EqPreset as JabraEqPreset, Equalizer as JabraEqualizer, HearThroughLevel, JabraReadings,
+    NoiseMode as JabraNoiseMode,
+};
 use crate::nothing::{
     EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingGesture,
     NothingHosts, NothingNoise, NothingPress, NothingReadings,
@@ -131,6 +135,7 @@ words! {
         Soundcore: "soundcore", Bose: "bose", OnePlus: "oneplus", Realme: "realme",
         CambridgeAudio: "cambridge-audio", Xiaomi: "xiaomi", Sennheiser: "sennheiser", Apple: "apple",
         Edifier: "edifier", Oppo: "oppo", Dizo: "dizo",
+        Jabra: "jabra",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -185,6 +190,11 @@ words! {
     AntiWind { Off: "off", Max: "max", Auto: "auto" };
     EdifierNoiseMode {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
+    };
+    JabraNoiseMode { Off: "off", HearThrough: "hear-through", Anc: "noise-cancelling" };
+    JabraEqPreset {
+        Neutral: "neutral", BassBoost: "bass-boost", Smooth: "smooth", Speech: "speech",
+        TrebleBoost: "treble-boost", Energize: "energize",
     };
     AirpodsNoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Transparency: "transparency",
@@ -313,6 +323,13 @@ values! {
         "focus_on_voice": v.focus_on_voice,
     });
     Equalizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
+    // 0 lets in the least sound, 4 the most.
+    HearThroughLevel: |v| json!(v.get());
+    // Gains low band to high, in sixtieths of a decibel; the device keeps no preset name.
+    JabraEqualizer: |v| match v {
+        JabraEqualizer::Preset(preset) => json!({ "preset": preset.json() }),
+        JabraEqualizer::Custom(gains) => json!({ "preset": "custom", "gains": gains }),
+    };
     SpeakToChatConfig: |v| json!({
         "sensitivity": v.sensitivity.json(), "duration": v.timeout.json(),
     });
@@ -523,6 +540,8 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
         r.setting("noise_control", &e.noise_control);
+    } else if let Some(j) = &s.jabra {
+        jabra(&mut r, j);
     } else {
         sony(&mut r, s);
     }
@@ -649,6 +668,12 @@ fn sennheiser(r: &mut Readings, h: &SennheiserReadings) {
 fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.setting("noise_control", &a.noise_control);
     r.value("conversational_awareness", &a.conversational_awareness);
+}
+
+fn jabra(r: &mut Readings, j: &JabraReadings) {
+    r.setting("noise_control", &j.noise_mode);
+    r.setting("hear_through_level", &j.hear_through_level);
+    r.setting("equalizer", &j.equalizer);
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {

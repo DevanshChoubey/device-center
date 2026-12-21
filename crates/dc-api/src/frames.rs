@@ -33,6 +33,8 @@ use dc_protocol::galaxy::frame::Framing;
 use dc_protocol::galaxy::models::{GalaxyMatch, match_galaxy};
 use dc_protocol::galaxy::scrub::GalaxyScrubber;
 use dc_protocol::gfps::scrub::GfpsScrubber;
+use dc_protocol::jabra::models::{JabraModel, match_readable};
+use dc_protocol::jabra::scrub::JabraScrubber;
 use dc_protocol::model::{
     DeviceFacts, GFPS_UUID, GOOGLE_MAESTRO_UUID, OPPO_UUID, SONY_V1_UUID, SONY_V2_UUID, SPP_UUID,
 };
@@ -275,6 +277,8 @@ pub(crate) struct Tap {
     bose: Arc<Mutex<HashSet<BtAddr>>>,
     /// The same for every paired Melomania A100, which also connects on the SPP UUID.
     cambridge: Arc<Mutex<HashSet<BtAddr>>>,
+    /// The same for every paired Jabra device a session may talk to, also on the SPP UUID.
+    jabra: Arc<Mutex<HashSet<BtAddr>>>,
 }
 
 impl Tap {
@@ -288,6 +292,7 @@ impl Tap {
             galaxy: Arc::new(Mutex::new(HashMap::new())),
             bose: Arc::new(Mutex::new(HashSet::new())),
             cambridge: Arc::new(Mutex::new(HashSet::new())),
+            jabra: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -332,6 +337,16 @@ pub(crate) fn cambridge_of(device: &PairedDevice) -> Option<CambridgeMatch> {
     })
 }
 
+/// The Jabra model a session may talk to, if a paired device is one; the manager and the tap both
+/// ask here.
+pub(crate) fn jabra_of(device: &PairedDevice) -> Option<&'static JabraModel> {
+    match_readable(&DeviceFacts {
+        name: device.name.as_deref(),
+        modalias: device.modalias.as_deref(),
+        uuids: &device.uuids,
+    })
+}
+
 /// The Galaxy model a paired device matches, if any. The one place the facts of a device are
 /// turned into the "is this a Galaxy device" decision: the device manager (which opens the
 /// link) and the frame tap (which picks the recording scrubber) both call it, so a device that
@@ -361,6 +376,7 @@ impl Transport for Tap {
         let galaxy = Arc::clone(&self.galaxy);
         let bose = Arc::clone(&self.bose);
         let cambridge = Arc::clone(&self.cambridge);
+        let jabra = Arc::clone(&self.jabra);
         Box::pin(async move {
             let devices = self.inner.paired_devices().await?;
             let mut known = names.lock().unwrap_or_else(PoisonError::into_inner);
@@ -397,6 +413,12 @@ impl Transport for Tap {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .extend(a100s.map(|d| d.addr));
+            jabra.lock().unwrap_or_else(PoisonError::into_inner).extend(
+                devices
+                    .iter()
+                    .filter(|d| jabra_of(d).is_some())
+                    .map(|d| d.addr),
+            );
             Ok(devices)
         })
     }
@@ -427,6 +449,11 @@ impl Transport for Tap {
                     .contains(&addr);
                 let is_cambridge = self
                     .cambridge
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains(&addr);
+                let is_jabra = self
+                    .jabra
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .contains(&addr);
@@ -467,6 +494,9 @@ impl Transport for Tap {
                     }
                     None if is_cambridge && service == SPP_UUID => {
                         TapScrubber::Cambridge(CambridgeScrubber::new())
+                    }
+                    None if is_jabra && service == SPP_UUID => {
+                        TapScrubber::Jabra(JabraScrubber::new())
                     }
                     None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
                     None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
@@ -543,6 +573,8 @@ enum TapScrubber {
     Airpods(AirpodsScrubber),
     /// Edifier, over GATT.
     Edifier(EdifierScrubber),
+    /// Jabra frames.
+    Jabra(JabraScrubber),
 }
 
 impl TapScrubber {
@@ -561,6 +593,7 @@ impl TapScrubber {
             TapScrubber::Sennheiser(s) => s.push(bytes),
             TapScrubber::Airpods(s) => s.push(bytes),
             TapScrubber::Edifier(s) => s.push(bytes),
+            TapScrubber::Jabra(s) => s.push(bytes),
         }
     }
 
@@ -579,6 +612,7 @@ impl TapScrubber {
             TapScrubber::Sennheiser(s) => s.finish(),
             TapScrubber::Airpods(s) => s.finish(),
             TapScrubber::Edifier(s) => s.finish(),
+            TapScrubber::Jabra(s) => s.finish(),
         }
     }
 }

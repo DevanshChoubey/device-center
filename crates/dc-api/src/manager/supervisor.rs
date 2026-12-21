@@ -44,6 +44,7 @@ use dc_protocol::edifier::models::{
     MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY, WRITE as EDIFIER_WRITE,
 };
 use dc_protocol::galaxy::models::GalaxyModel;
+use dc_protocol::jabra::models::JabraModel;
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
@@ -65,6 +66,7 @@ use crate::cambridge::cambridge_unreadable;
 use crate::edifier::{edifier_unreadable, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
+use crate::jabra::jabra_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
@@ -76,6 +78,7 @@ use crate::session::cambridge::run_cambridge;
 use crate::session::edifier::run_edifier;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
+use crate::session::jabra::run_jabra;
 use crate::session::nothing::run_nothing;
 use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
@@ -163,6 +166,11 @@ pub(crate) enum SessionKind {
     },
     /// Edifier earbuds, reached over GATT on their second, LE address.
     Edifier,
+    /// A Jabra device, reached over RFCOMM on the SPP service.
+    Jabra {
+        /// The model, from the Bluetooth name. The session checks its product id.
+        model: &'static JabraModel,
+    },
 }
 
 /// Why an Edifier device shows nothing while its control channel cannot be found.
@@ -186,7 +194,9 @@ impl SessionKind {
             Self::Sennheiser => LinkProfile::Rfcomm {
                 service: SENNHEISER_UUID,
             },
-            Self::Bose { .. } | Self::Cambridge => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Bose { .. } | Self::Cambridge | Self::Jabra { .. } => {
+                LinkProfile::Rfcomm { service: SPP_UUID }
+            }
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier => LinkProfile::Gatt {
                 manufacturer: EDIFIER_MANUFACTURER,
@@ -229,6 +239,7 @@ impl SessionKind {
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
             Self::Edifier => run_edifier(link, clock, state, commands).await,
+            Self::Jabra { model } => run_jabra(link, clock, model, state, commands).await,
         }
     }
 
@@ -251,7 +262,8 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier => {
+            | Self::Edifier
+            | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
             }
@@ -276,7 +288,8 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier => {
+            | Self::Edifier
+            | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
             }
@@ -302,6 +315,7 @@ impl SessionKind {
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
             Self::Edifier => edifier_unreadable(s, error),
+            Self::Jabra { model } => jabra_unreadable(s, model, error),
         }
     }
 
@@ -322,7 +336,8 @@ impl SessionKind {
             | Self::Cambridge
             | Self::Xiaomi
             | Self::Sennheiser
-            | Self::Airpods { .. } => self.unreadable(s, &ReadError::NoReply),
+            | Self::Airpods { .. }
+            | Self::Jabra { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }

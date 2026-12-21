@@ -446,7 +446,8 @@ fn own(setting: Setting) -> Result<EdifierSetting, ApiError> {
         | Setting::Cambridge(_)
         | Setting::Xiaomi(_)
         | Setting::Sennheiser(_)
-        | Setting::Airpods(_) => "settings of another brand",
+        | Setting::Airpods(_)
+        | Setting::Jabra(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {
         feature,

@@ -377,6 +377,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         Setting::Galaxy(_) => "Galaxy Buds settings",
         Setting::Airpods(_) => "AirPods and Beats settings",
         Setting::Edifier(_) => "Edifier settings",
+        Setting::Jabra(_) => "Jabra settings",
         Setting::Pixel(_)
         | Setting::Nothing(_)
         | Setting::Soundcore(_)

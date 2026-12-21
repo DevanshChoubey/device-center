@@ -87,6 +87,8 @@ pub struct HearThroughLevel(u8);
 impl HearThroughLevel {
     /// The highest level.
     pub const MAX: u8 = 4;
+    /// The level that lets in the least sound.
+    pub const LEAST: Self = Self(0);
 
     /// The level, if it is one.
     #[must_use]

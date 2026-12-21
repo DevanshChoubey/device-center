@@ -3067,3 +3067,56 @@ fn set_adaptive_on_a_buds_pro_is_refused_and_sends_nothing() {
     );
     assert!(!stdout(&out).contains("Waiting for"), "{}", stdout(&out));
 }
+
+const ELITE_8_ACTIVE: &str =
+    include_str!("../../dc-api/tests/fixtures/elite_8_active_init_derived.txt");
+
+// derived-doc: the values and frames are those of the Elite 8 Active fixture and of
+// Kindleshard/unofficial-jabra-elite-8-active `jabra-protocol-notes.md` L113 and L132 (cb19218):
+// the change to off, its acknowledgement, and the mode read back.
+#[test]
+fn jabra_status_and_noise_control() {
+    let env = Env::new();
+    let fixture = env.fixture("elite8.txt", ELITE_8_ACTIVE);
+    let name = "Jabra Elite 8 Active";
+    let out = env.run(&["--replay", path(&fixture), "status", name]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "80%  read "),
+        ("Battery, right", "85%  read "),
+        ("Battery, case", "90%  read "),
+        ("Firmware", "4.6.0  read "),
+        ("Noise control", "Noise cancelling  read "),
+        ("HearThrough level", "3 of 4  read "),
+        ("Equalizer", "Bass boost  read "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let change = "301 out 04 09 08 88 13 be 01 01\n310 in 09 04 08 ca ff 04 09 08 88 13\n\
+                  310 out 04 09 09 47 13 be 01\n320 in 09 04 09 c7 13 be 01\n";
+    let fixture = env.fixture("set.txt", &format!("{ELITE_8_ACTIVE}{change}"));
+    let set = ["set", name, "jabra", "noise-control", "off"];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), stderr(&out));
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("Confirmed"), "{text}");
+
+    // Not one of the five levels: refused before anything is sent.
+    let fixture = env.fixture("level.txt", ELITE_8_ACTIVE);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        name,
+        "jabra",
+        "hear-through-level",
+        "5",
+    ]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
+}

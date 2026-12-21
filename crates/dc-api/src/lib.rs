@@ -59,6 +59,7 @@ mod galaxy_snapshot;
 mod gfps_snapshot;
 mod headphones;
 mod hosts;
+pub mod jabra;
 pub mod json;
 mod manager;
 pub mod nothing;

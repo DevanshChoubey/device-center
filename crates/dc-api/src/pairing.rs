@@ -25,7 +25,7 @@ use tracing::debug;
 use crate::bose_snapshot::has_settings;
 use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
-use crate::scan::{Support, Target, galaxy_support, sony_support};
+use crate::scan::{Support, Target, galaxy_support, jabra_support, sony_support};
 use crate::{ApiError, DeviceSnapshot};
 use dc_protocol::model::Family;
 use dc_protocol::soundcore::guard::read_only;
@@ -922,6 +922,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Bose(_)
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::Jabra(_)
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -975,6 +976,12 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             name: EDIFIER_DEVICE,
             brand: Brand::Edifier,
             support: Support::CliOnly,
+        }),
+        // As for Bose: a model that is only read, or not at all, pairs as a plain audio device.
+        Kind::Jabra(model) => Some(Recognition::Model {
+            name: model.name,
+            brand: Brand::Jabra,
+            support: jabra_support(model),
         }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,

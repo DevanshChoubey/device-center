@@ -9,6 +9,7 @@ pub mod bose;
 pub mod cambridge;
 pub mod edifier;
 pub mod fastpair;
+pub mod jabra;
 pub mod nothing;
 pub mod pixel;
 pub mod sennheiser;
@@ -28,7 +29,7 @@ use crate::writes::Writes;
 type BrandPage = fn(&DeviceSnapshot, &Writes, &Now) -> Option<Page>;
 
 /// Every brand with a kit page.
-const BRANDS: [BrandPage; 11] = [
+const BRANDS: [BrandPage; 12] = [
     airpods::page,
     bose::page,
     cambridge::page,
@@ -40,6 +41,7 @@ const BRANDS: [BrandPage; 11] = [
     sonyv2::page,
     soundcore::page,
     xiaomi::page,
+    jabra::page,
 ];
 
 /// The settings of `s`, or `None` for a device no brand here draws.

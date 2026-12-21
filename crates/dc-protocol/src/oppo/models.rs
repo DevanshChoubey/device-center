@@ -284,6 +284,7 @@ impl OppoModel {
             Brand::Edifier => "Edifier",
             Brand::Oppo => "OPPO",
             Brand::Dizo => "DIZO",
+            Brand::Jabra => "Jabra",
         };
         format!("{brand} {}", self.name)
     }

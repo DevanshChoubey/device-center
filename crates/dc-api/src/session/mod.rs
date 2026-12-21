@@ -19,6 +19,7 @@ pub(crate) mod cambridge;
 pub(crate) mod edifier;
 pub(crate) mod galaxy;
 pub(crate) mod gfps;
+pub(crate) mod jabra;
 pub(crate) mod nothing;
 pub(crate) mod oppo;
 pub(crate) mod pixel;

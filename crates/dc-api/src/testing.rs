@@ -19,7 +19,9 @@
 //!   earbuds then report their own ids). `Pixel Buds`
 //!   presents the device with the Maestro service UUID only, and no modalias. `Edifier earbuds`
 //!   presents the device with Edifier's serial service UUID alone; its link is a GATT one on the
-//!   earbuds' second LE address. Without `model` it advertises no Sony UUID and is listed as not
+//!   earbuds' second LE address. A Jabra model name such as `Jabra Elite 8 Active` presents the device
+//!   with the serial port UUID alone; it is recognised by `name`, which has to be the same.
+//!   Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
 //!   `gfps` advertises the Google Fast Pair message stream UUID and no model (a `model` header
@@ -391,6 +393,8 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(|| xiaomi_uuids(model))
         .or_else(|| sennheiser_uuids(model))
         .or_else(|| (model == crate::edifier::FAMILY_LABEL).then(|| vec![EDIFIER_UUID]))
+        // The name decides for a Jabra device: a fixture's `name` header has to be the model's.
+        .or_else(|| crate::jabra::model_by_name(model).map(|_| vec![SPP_UUID]))
 }
 
 /// Sennheiser devices are recognised by their service alone; the model is read from the model id

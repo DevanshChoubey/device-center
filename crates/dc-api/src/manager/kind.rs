@@ -8,6 +8,7 @@ use dc_protocol::cambridge::models::CambridgeMatch;
 use dc_protocol::edifier::models::is_edifier;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
+use dc_protocol::jabra::models::JabraModel;
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
 };
@@ -26,9 +27,10 @@ use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::{bose_unreadable, has_settings};
 use crate::cambridge::{MODEL, cambridge_unreadable};
 use crate::edifier::edifier_unreadable;
-use crate::frames::{bose_of, cambridge_of, galaxy_of};
+use crate::frames::{bose_of, cambridge_of, galaxy_of, jabra_of};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
+use crate::jabra::jabra_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
@@ -96,6 +98,9 @@ pub(crate) enum Kind {
     /// Edifier earbuds, recognised by Edifier's serial service alone; the families matched before
     /// it in [`Kind::of`] still win. The model is not known.
     Edifier,
+    /// A Jabra device, recognised by its whole Bluetooth name. A session runs only for a model
+    /// whose answers are known.
+    Jabra(&'static JabraModel),
 }
 
 impl Kind {
@@ -165,6 +170,11 @@ impl Kind {
         if is_edifier(&facts) {
             return Self::Edifier;
         }
+        // A Jabra model with a session: its name and the serial port. It wins over Fast Pair,
+        // which has less to say; the models known by name only do not.
+        if let Some(model) = jabra_of(device) {
+            return Self::Jabra(model);
+        }
         match match_device(&facts) {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
@@ -211,6 +221,7 @@ impl Kind {
             Self::Sennheiser => "sennheiser",
             Self::Airpods(_) => "airpods",
             Self::Edifier => "edifier",
+            Self::Jabra(_) => "jabra",
         }
     }
 
@@ -234,15 +245,17 @@ impl Kind {
             Self::Bose(model) => Some(model.name),
             Self::Cambridge => Some(MODEL),
             Self::Airpods(model) => Some(model.name),
+            Self::Jabra(model) => Some(model.name),
         }
     }
 
     /// The session a supervisor runs for a device of this kind, or `None` when no session can
-    /// run (not recognised, not identified yet, or a Soundcore model that is sent nothing).
+    /// run (not recognised, not identified yet, or a model that is sent nothing).
     pub(super) fn session(self) -> Option<SessionKind> {
         Some(match self {
             Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
+            Self::Jabra(model) if crate::jabra::nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -254,6 +267,7 @@ impl Kind {
             Self::Sennheiser => SessionKind::Sennheiser,
             Self::Airpods(model) => SessionKind::Airpods { model },
             Self::Edifier => SessionKind::Edifier,
+            Self::Jabra(model) => SessionKind::Jabra { model },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
@@ -271,7 +285,13 @@ impl Kind {
         };
         match match_gfps(&facts) {
             Some(service) => Self::Gfps(service),
-            None => Self::NotRecognised,
+            // Known by name only: nothing is sent to it, so Fast Pair, which can read its
+            // batteries, went first.
+            None => device
+                .name
+                .as_deref()
+                .and_then(crate::jabra::model_by_name)
+                .map_or(Self::NotRecognised, Self::Jabra),
         }
     }
 
@@ -297,6 +317,7 @@ impl Kind {
             Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
             Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
             Self::Edifier => edifier_unreadable(s, &ReadError::NotConnected),
+            Self::Jabra(model) => jabra_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -354,6 +375,7 @@ impl Kind {
             Self::Sennheiser => sennheiser_listed(id, name),
             Self::Airpods(model) => airpods_listed(id, name, model),
             Self::Edifier => edifier_listed(id, name),
+            Self::Jabra(model) => jabra_listed(id, name, model, link),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -458,6 +480,23 @@ fn bose_listed(id: DeviceId, name: Option<String>, model: &'static BoseModel) ->
     } else {
         SettingsSupport::ReadingsOnly
     };
+    s
+}
+
+/// The snapshot of a Jabra device when it is first listed.
+fn jabra_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static JabraModel,
+    link: LinkState,
+) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), None);
+    s.brand = Some(Brand::Jabra);
+    jabra_unreadable(&mut s, model, &ReadError::NotConnected);
+    if crate::jabra::nothing_sent(model).is_some() {
+        // Without a session nothing else follows the link.
+        s.link = link;
+    }
     s
 }
 

@@ -19,6 +19,7 @@ use crate::cambridge::CambridgeReadings;
 use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
+use crate::jabra::JabraReadings;
 use crate::nothing::NothingReadings;
 use crate::oppo::OppoReadings;
 use crate::pixel_snapshot::PixelReadings;
@@ -69,6 +70,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         sennheiser,
         airpods,
         edifier,
+        jabra,
         settings: _,
     } = s;
     parts(battery, reason);
@@ -119,6 +121,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = edifier {
         edifier_readings(r, reason);
+    }
+    if let Some(r) = jabra {
+        jabra_readings(r, reason);
     }
 }
 
@@ -395,4 +400,15 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
     let EdifierReadings { noise_control } = r;
     one(noise_control, reason);
+}
+
+fn jabra_readings(r: &mut JabraReadings, reason: &str) {
+    let JabraReadings {
+        noise_mode,
+        hear_through_level,
+        equalizer,
+    } = r;
+    one(noise_mode, reason);
+    one(hear_through_level, reason);
+    one(equalizer, reason);
 }
