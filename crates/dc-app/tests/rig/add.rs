@@ -301,7 +301,12 @@ fn page_spins(view: &AddView) -> bool {
         | AddView::Confirm { .. }
         | AddView::Pairing { .. }
         | AddView::Checking { .. } => true,
-        AddView::Success { support, .. } => *support == dc_api::Support::InApp,
+        AddView::Success {
+            brand,
+            model,
+            support,
+            ..
+        } => dc_app::view::add::support_here(*brand, model, *support) == dc_api::Support::InApp,
         AddView::BtOff
         | AddView::NoAdapter
         | AddView::BtUnavailable { .. }
