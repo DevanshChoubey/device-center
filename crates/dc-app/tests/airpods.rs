@@ -106,7 +106,7 @@ fn did_not_answer_shows_only_once_the_session_stops_waiting() {
     );
     rig.show(Screen::Device);
     rig.advance_ms(6500);
-    assert!(rig.rects_containing("did not answer").is_empty());
+    assert_eq!(rig.rects_containing("did not answer"), []);
     rig.advance_ms(3000);
-    assert!(!rig.rects_containing("did not answer").is_empty());
+    assert_ne!(rig.rects_containing("did not answer"), []);
 }

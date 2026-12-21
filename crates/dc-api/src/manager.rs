@@ -786,6 +786,23 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
 /// The supervisor tasks; each ends with its device's id and snapshot channel.
 type Supervisors = JoinSet<(DeviceId, watch::Sender<DeviceSnapshot>, Option<Refusal>)>;
 
+/// Frees the entry a supervisor served. Only that one: a device removed and listed again is a new
+/// entry with its own supervisor.
+fn supervisor_ended(
+    shared: &Shared,
+    id: DeviceId,
+    state: &watch::Sender<DeviceSnapshot>,
+    refused: Option<Refusal>,
+) {
+    if let Some(entry) = shared.devices().get_mut(&id)
+        && entry.state.same_channel(state)
+    {
+        entry.supervised = false;
+        entry.refused = refused;
+        entry.control = refused.map_or(Control::Idle, Control::Refused);
+    }
+}
+
 /// The manager task: list, react to events and supervisor exits, shut down (also when the
 /// handle is dropped). Every listing races the shutdown, so a listing that never answers cannot
 /// hold it up; once every supervisor has ended, every event stream ends.
@@ -811,15 +828,8 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 biased;
                 () = cancelled(&mut cancel) => return,
                 Some(done) = supervisors.join_next(), if !supervisors.is_empty() => {
-                    // Only the entry this supervisor served: a device removed and listed again
-                    // is a new entry with its own supervisor.
-                    if let Ok((id, state, refused)) = done
-                        && let Some(entry) = shared.devices().get_mut(&id)
-                        && entry.state.same_channel(&state)
-                    {
-                        entry.supervised = false;
-                        entry.refused = refused;
-                        entry.control = refused.map_or(Control::Idle, Control::Refused);
+                    if let Ok((id, state, refused)) = done {
+                        supervisor_ended(&shared, id, &state, refused);
                     }
                 }
                 // The OS unpaired a device on our request: list again without waiting for its

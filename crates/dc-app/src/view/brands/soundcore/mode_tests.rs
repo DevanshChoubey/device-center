@@ -113,7 +113,7 @@ fn a_model_that_is_not_known_yet_has_no_settings() {
         assert!(!settings_in_app(&s));
         assert_eq!(settings_notice(&s), Some(MODEL_NOT_KNOWN));
         assert_eq!(model_label(&s), "Model not known yet");
-        assert!(crate::view::device::batteries(&s).is_empty());
+        assert_eq!(crate::view::device::batteries(&s), []);
         assert_eq!(crate::view::home::mode_line(&s), "");
     }
 }

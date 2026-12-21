@@ -385,6 +385,82 @@ pub(crate) fn galaxy_of(device: &PairedDevice) -> Option<GalaxyMatch> {
     })
 }
 
+impl Tap {
+    /// What masks the frames of a link to `addr` over `profile`.
+    fn scrubber(&self, addr: BtAddr, profile: LinkProfile) -> TapScrubber {
+        let rules = ScrubRules {
+            address: addr.0,
+            names: self
+                .names
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        };
+        let galaxy = self.galaxy_framing(addr);
+        let is_bose = self
+            .bose
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&addr);
+        let is_cambridge = self
+            .cambridge
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&addr);
+        let soundcore = self
+            .soundcore
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&addr)
+            .copied();
+        let service = match profile {
+            LinkProfile::Rfcomm { service } => service,
+            // Only AirPods and Beats are reached over L2CAP.
+            LinkProfile::L2cap { .. } => {
+                return TapScrubber::Airpods(AirpodsScrubber::new());
+            }
+            // Only Edifier earbuds are reached over GATT.
+            LinkProfile::Gatt { .. } => {
+                return TapScrubber::Edifier(EdifierScrubber::new());
+            }
+        };
+        // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
+        // family's or the model's own), so it decides before the Galaxy and Sony checks.
+        match galaxy {
+            _ if service == NOTHING_UUID => TapScrubber::Nothing(NothingScrubber::new(rules)),
+            _ if is_vendor_uuid(&service) => {
+                TapScrubber::Soundcore(match model_of_vendor_uuid(&service) {
+                    Some(model) => SoundcoreScrubber::for_model(rules, model),
+                    None => SoundcoreScrubber::new(rules),
+                })
+            }
+            None if is_bose => TapScrubber::Bose(BoseScrubber::new(rules)),
+            Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
+            // The Maestro UUID belongs to the Pixel family alone, so it decides.
+            None if service == GOOGLE_MAESTRO_UUID => TapScrubber::Pixel(PixelScrubber::new(rules)),
+            None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
+            None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
+            None if service == XIAOMI_UUID => TapScrubber::Xiaomi(XiaomiScrubber::new()),
+            None if service == SENNHEISER_UUID => {
+                TapScrubber::Sennheiser(SennheiserScrubber::new())
+            }
+            None if service == VIVO_UUID => TapScrubber::Vivo(VivoScrubber::new()),
+            None if is_cambridge && service == SPP_UUID => {
+                TapScrubber::Cambridge(CambridgeScrubber::new())
+            }
+            None if service == SPP_UUID && soundcore.is_some() => {
+                TapScrubber::Soundcore(match soundcore {
+                    Some(model) => SoundcoreScrubber::for_model(rules, model),
+                    None => SoundcoreScrubber::new(rules),
+                })
+            }
+            None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
+            None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
+            None => TapScrubber::Sony(Scrubber::unframed(rules)),
+        }
+    }
+}
+
 impl Transport for Tap {
     fn paired_devices(&self) -> BoxFuture<'_, Result<Vec<PairedDevice>, TransportError>> {
         Box::pin(async move { self.list().await?.complete() })
@@ -438,13 +514,13 @@ impl Transport for Tap {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .extend(a100s.map(|d| d.addr));
-            let named = devices
+            let soundcores = devices
                 .iter()
                 .filter_map(|d| maybe_soundcore_of(d).map(|model| (d.addr, model)));
             soundcore
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .extend(named);
+                .extend(soundcores);
             Ok(listing)
         })
     }
@@ -458,82 +534,7 @@ impl Transport for Tap {
             let inner = self.inner.open(addr, profile).await?;
             let device = device_id(&self.id_key, addr);
             let link = self.next_link(device);
-            let scrub = self.sink.masked.then(|| {
-                let rules = ScrubRules {
-                    address: addr.0,
-                    names: self
-                        .names
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clone(),
-                };
-                let galaxy = self.galaxy_framing(addr);
-                let is_bose = self
-                    .bose
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .contains(&addr);
-                let is_cambridge = self
-                    .cambridge
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .contains(&addr);
-                let soundcore = self
-                    .soundcore
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .get(&addr)
-                    .copied();
-                let service = match profile {
-                    LinkProfile::Rfcomm { service } => service,
-                    // Only AirPods and Beats are reached over L2CAP.
-                    LinkProfile::L2cap { .. } => {
-                        return TapScrubber::Airpods(AirpodsScrubber::new());
-                    }
-                    // Only Edifier earbuds are reached over GATT.
-                    LinkProfile::Gatt { .. } => {
-                        return TapScrubber::Edifier(EdifierScrubber::new());
-                    }
-                };
-                // The service UUID identifies a Nothing or Soundcore link (the vendor UUID is the
-                // family's or the model's own), so it decides before the Galaxy and Sony checks.
-                match galaxy {
-                    _ if service == NOTHING_UUID => {
-                        TapScrubber::Nothing(NothingScrubber::new(rules))
-                    }
-                    _ if is_vendor_uuid(&service) => {
-                        TapScrubber::Soundcore(match model_of_vendor_uuid(&service) {
-                            Some(model) => SoundcoreScrubber::for_model(rules, model),
-                            None => SoundcoreScrubber::new(rules),
-                        })
-                    }
-                    None if is_bose => TapScrubber::Bose(BoseScrubber::new(rules)),
-                    Some(framing) => TapScrubber::Galaxy(GalaxyScrubber::new(rules, framing)),
-                    // The Maestro UUID belongs to the Pixel family alone, so it decides.
-                    None if service == GOOGLE_MAESTRO_UUID => {
-                        TapScrubber::Pixel(PixelScrubber::new(rules))
-                    }
-                    None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
-                    None if service == OPPO_UUID => TapScrubber::Oppo(OppoScrubber::new(rules)),
-                    None if service == XIAOMI_UUID => TapScrubber::Xiaomi(XiaomiScrubber::new()),
-                    None if service == SENNHEISER_UUID => {
-                        TapScrubber::Sennheiser(SennheiserScrubber::new())
-                    }
-                    None if service == VIVO_UUID => TapScrubber::Vivo(VivoScrubber::new()),
-                    None if is_cambridge && service == SPP_UUID => {
-                        TapScrubber::Cambridge(CambridgeScrubber::new())
-                    }
-                    None if service == SPP_UUID && soundcore.is_some() => {
-                        TapScrubber::Soundcore(match soundcore {
-                            Some(model) => SoundcoreScrubber::for_model(rules, model),
-                            None => SoundcoreScrubber::new(rules),
-                        })
-                    }
-                    None if service == SONY_V2_UUID => TapScrubber::Sony(Scrubber::v2(rules)),
-                    None if service == SONY_V1_UUID => TapScrubber::Sony(Scrubber::new(rules)),
-                    None => TapScrubber::Sony(Scrubber::unframed(rules)),
-                }
-            });
+            let scrub = self.sink.masked.then(|| self.scrubber(addr, profile));
             let tap = LinkTap {
                 sink: self.sink.clone(),
                 device,
