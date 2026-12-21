@@ -1056,3 +1056,152 @@ async fn edifier_link_uses_its_own_scrubber() {
     assert_eq!(bytes, [&state[..], &masked].concat());
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
+
+// rule D7: a JBL link gets the JBL scrubber: the name and the paired address in the device information
+// are replaced, and a payload the app does not read (a serial number) is zeroed. derived-doc: the
+// layouts of docs/jbl-id-audit.md, with a name, an address and a number of ours.
+#[tokio::test(start_paused = true)]
+async fn jbl_link_uses_its_own_scrubber() {
+    use dc_protocol::jbl::models::{NOTIFY, PEER_NAME_SUFFIX, WRITE};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0f]);
+    let device = PairedDevice {
+        addr,
+        name: Some("JBL Tune Flex 2".to_owned()),
+        modalias: None,
+        uuids: Vec::new(),
+        connected: true,
+        identity_known: true,
+    };
+    let info = |name: &[u8; 16], last: u8| {
+        let mut frame = vec![0xaa, 0x12, 0x1d];
+        frame.extend(name);
+        frame.extend([0x0e, 0x21, 0x00, 0x64, last, 0, 0, 0, 0, 0x02, 3, 5, 0]);
+        frame
+    };
+    let serial = [0xaa, 0x94, 0x04, 0x02, 0x41, 0x42, 0x43];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&info(b"Priya's Buds....", 0x0f)[..], &serial].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let profile = LinkProfile::GattNamed {
+        suffix: PEER_NAME_SUFFIX,
+        notify: NOTIFY,
+        write: WRITE,
+        discover: true,
+    };
+    let mut link = tapped.open(addr, profile).await.unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    // The recording's own address, so that the recording still replays.
+    let zeroed = [0xaa, 0x94, 0x04, 0, 0, 0, 0];
+    assert_eq!(
+        bytes,
+        [&info(b"****************", 0x01)[..], &zeroed].concat()
+    );
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 2);
+}
+
+// rule D7: a Huawei link is on the serial port service, which any maker may use, so the name picks its
+// scrubber. The battery report passes; a frame this app does not read (2B 31, the names of the user's
+// other devices) has its fields zeroed and its CRC made again. provenance: observed by others: the
+// battery frame is librebuds c7b0833 test-vectors/round2/battery.jsonl; the other is built from the
+// frame layout with a name of ours.
+#[tokio::test(start_paused = true)]
+async fn huawei_link_uses_its_own_scrubber() {
+    use dc_protocol::huawei::frame::crc;
+    use dc_protocol::model::SPP_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x10]);
+    let device = PairedDevice {
+        addr,
+        name: Some("HUAWEI FreeBuds 5".to_owned()),
+        modalias: None,
+        uuids: vec![SPP_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let battery = [
+        0x5a, 0x00, 0x14, 0x00, 0x01, 0x08, 0x01, 0x01, 0x64, 0x02, 0x03, 0x64, 0x64, 0x59, 0x03,
+        0x03, 0x00, 0x00, 0x00, 0x04, 0x02, 0x14, 0x0a, 0xa5, 0x88,
+    ];
+    let framed = |name: &[u8; 5]| {
+        let mut raw = vec![0x5a, 0x00, 0x0a, 0x00, 0x2b, 0x31, 0x09, 0x05];
+        raw.extend(name);
+        let sum = crc(&raw).to_be_bytes();
+        raw.extend(sum);
+        raw
+    };
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&battery[..], &framed(b"phone")].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let profile = LinkProfile::Rfcomm { service: SPP_UUID };
+    let mut link = tapped.open(addr, profile).await.unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&battery[..], &framed(&[0; 5])].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+    assert_eq!(seen.iter().map(|r| r.unmasked).sum::<u32>(), 0);
+}
+
+// rule D7: a Jabra link is a serial port one and gets its own scrubber, by the device's name. The
+// answer with the earbuds' name (`02 00`) has its payload zeroed; the noise mode the app reads
+// passes. derived-doc: Kindleshard/unofficial-jabra-elite-8-active `jabra-protocol-notes.md`
+// L119-L132 (cb19218), with a name of ours.
+#[tokio::test(start_paused = true)]
+async fn jabra_link_uses_its_own_scrubber() {
+    use dc_protocol::model::SPP_UUID;
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x10]);
+    let device = PairedDevice {
+        addr,
+        name: Some("Jabra Elite 10".to_owned()),
+        modalias: None,
+        uuids: vec![SPP_UUID],
+        connected: true,
+        identity_known: true,
+    };
+    let mode = [0x09, 0x04, 0x05, 0xc7, 0x13, 0xbe, 0x04];
+    let name = [0x09, 0x04, 0x06, 0xcb, 0x02];
+    let inner: ReplayTransport = Arc::new(OneChunk {
+        device,
+        incoming: [&mode[..], &name, b"\0Alice"].concat(),
+    });
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let sink_records = Arc::clone(&records);
+    let sink =
+        FrameSink::masked(move |r: &FrameRecord| sink_records.lock().unwrap().push(r.clone()));
+    let tapped = testing::tapped(inner, sink, [7; 32]);
+    tapped.paired_devices().await.unwrap();
+    let service = SPP_UUID;
+    let mut link = tapped
+        .open(addr, LinkProfile::Rfcomm { service })
+        .await
+        .unwrap();
+    while link.rx.recv().await.is_some() {}
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let seen = records.lock().unwrap().clone();
+    let bytes: Vec<u8> = seen.iter().flat_map(|r| r.bytes.clone()).collect();
+    assert_eq!(bytes, [&mode[..], &name, &[0; 6]].concat());
+    assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
+}

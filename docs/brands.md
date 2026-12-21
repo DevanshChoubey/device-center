@@ -46,16 +46,17 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | DIZO | Supported (Untested) | private protocol notes (owner-held) | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 3 models, none confirmed: their entries carry no settings, so the app and `dcx` read the battery only. Per model: [devices.md](devices.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 38 models: battery and firmware (two headphones: firmware only); 24 read settings; eight change some of them; in the app and `dcx`, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
 | Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | All 8 models and the Momentum Sport: battery. Six have settings, in the app and `dcx` (Momentum 4, Momentum 5, HDB 630, Accentum, Accentum Plus, Momentum True Wireless 4); what each reads and changes is under "Models" in [sennheiser-id-audit.md](sennheiser-id-audit.md). Not tested on hardware |
-| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
-| Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
+| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group. 13 named models have their own protocol (some over RFCOMM), 28 are named only, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
+| Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono; seven other Melomania models are recognised and not opened, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | vivo and iQOO | Supported (Untested) | public projects, facts only ([vivo-id-audit.md](vivo-id-audit.md)); not in BudsLink | RFCOMM (vendor service UUID) | M6 (rest) | 43 models. **Settings in the app and `dcx`** (5, each tried on real earbuds by a public project): vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi. The other 38, every iQOO model among them, are named and not read: no project tried one. Not tested by us on hardware |
-| Jabra | Research needed | None known | Not known | Later | None |
-| JBL and Harman | Research needed | None known | Not known | Later | None |
+| Jabra | Supported (Untested) | public projects, facts only (see the audit) | RFCOMM (serial UUID) | M6 (rest) | Elite 8 Active and Elite 10: batteries, firmware, noise control and equalizer presets, read and changed in the app and `dcx` (the HearThrough level on the Elite 8 Active only); Elite Active 75t and Elite 7 Active: read only, without the earbuds' batteries; 29 more models by name only, sent nothing, [jabra-id-audit.md](jabra-id-audit.md); not tested on hardware |
+| JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer), Tune Flex 2 (noise control and its level, equalizer presets), Wave Buds 2 (three noise control modes). **Read only:** TUNE BUDS. Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
 | Skullcandy | Research needed | None known | Not known | Later | None |
 | Shokz | Research needed | None known | Not known | Later | None |
-| Huawei FreeBuds | Research needed | None known | Not known | Later | None |
+| Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 14 change settings, 7 battery and firmware only, 11 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
+| Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars and EarLink, facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 4 battery and firmware only, 10 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Audio-Technica | Research needed | None known | Not known | Later | None |
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
@@ -82,6 +83,10 @@ them.
   runs at most once per connection of the device; without a peer the device shows "no Edifier
   control channel found" until it reconnects. Not tried on a real device yet. The NeoBuds Pro 3 answers the same frames over RFCOMM (marcwgls), which
   this app does not open.
+- JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so
+  the session checks the address the device reports before it reads anything. Without that link, on
+  Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
+  a real device yet.
 - Windows (WinRT) and macOS (IOBluetooth) have a Bluetooth transport that opens RFCOMM links
   only. Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
   as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods and Beats
@@ -242,6 +247,15 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 
 - Settings: vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi
 - Named only: the 38 other models of `crates/dc-protocol/src/vivo/models.rs`
+
+</details>
+
+<details>
+<summary>Huawei and Honor (not in BudsLink, 45)</summary>
+
+- Settings: HUAWEI FreeBuds 4i, 4E, 5, 5i, 6, 6i, 7, 7i, SE 4 ANC, Pro 2, Pro 3, Pro 4, Pro 5, FreeClip 2; HONOR CHOICE Earbuds X5 Pro, X5s Pro
+- Batteries and firmware: HUAWEI FreeClip, FreeBuds Pro, SE, SE 2, Studio, FreeLace Pro, FreeLace Pro 2; HONOR Earbuds 4
+- Named only: the 21 other models of `crates/dc-protocol/src/huawei/models.rs`
 
 </details>
 

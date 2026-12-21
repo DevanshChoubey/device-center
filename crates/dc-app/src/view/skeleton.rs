@@ -88,6 +88,7 @@ fn unanswered<T>(link: &LinkState, reading: Option<&Reading<T>>) -> bool {
             // Typed results: the device answered, or cannot, or another app is in the way.
             ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NoReply
             | ReadError::ModelNotRecognised
             | ReadError::FeatureNotOnModel

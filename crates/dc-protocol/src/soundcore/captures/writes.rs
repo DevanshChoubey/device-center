@@ -453,7 +453,7 @@ fn gaming_mode_is_not_set_as_a_touch_action() {
     };
     assert!(request.build(row(0x3936)).is_err());
     // a Space A40 can have it on a touch (its action 9), so the reason is not that the model lacks it
-    let reason = "only one source shows how to set gaming mode as a touch control, so this app does not set it";
+    let reason = "not confirmed on this model yet, so Device Center does not set it";
     assert_eq!(
         request.frame(row(0x3936)),
         Err(MessageError::Refused(Refusal::Disabled { reason }))
@@ -477,7 +477,7 @@ fn gaming_mode_is_not_set_as_a_touch_action() {
 // sources is the Liberty 4 NC's (BudsLink, c7d169b, and a recording, see `guard::SENT_IDS`).
 #[test]
 fn a_host_list_that_is_not_asked_for_is_not_called_a_setting() {
-    let reason = "this app has no request for the paired devices of this model that two independent sources confirm";
+    let reason = "not confirmed on this model yet, so Device Center does not show it";
     assert_eq!(
         Request::GetHosts.frame(row(0x3936)),
         Err(MessageError::Refused(Refusal::NotForModel {

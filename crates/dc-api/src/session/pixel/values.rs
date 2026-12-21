@@ -397,6 +397,7 @@ impl Visit for NewLink {
                 ReadError::NotConnected
                 | ReadError::ControlChannelBusy
                 | ReadError::HeldBySystem
+                | ReadError::ConnectionRefused
                 | ReadError::NotReadYet
                 | ReadError::LinkDropped
                 | ReadError::NoReply
@@ -443,6 +444,7 @@ fn unanswered<T>(reading: &Reading<T>) -> bool {
             ReadError::NotConnected
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NotReadYet
             | ReadError::LinkDropped
             | ReadError::NoReply => true,

@@ -172,9 +172,11 @@ pub(crate) fn rfcomm_service(profile: LinkProfile) -> Result<Uuid128, TransportE
         LinkProfile::L2cap { .. } => Err(TransportError::Unsupported {
             reason: "L2CAP not available on Windows",
         }),
-        LinkProfile::Gatt { .. } => Err(TransportError::Unsupported {
-            reason: "Bluetooth LE (GATT) devices are not supported on Windows yet",
-        }),
+        LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => {
+            Err(TransportError::Unsupported {
+                reason: "Bluetooth LE (GATT) devices are not supported on Windows yet",
+            })
+        }
     }
 }
 
@@ -196,6 +198,7 @@ pub(crate) fn map_error(e: WinError) -> TransportError {
             "the device does not offer the service device-center needs".to_owned(),
         ),
         WinError::ProfileBusy => TransportError::ProfileBusy,
+        WinError::ConnectionRefused => TransportError::ConnectionRefused,
         WinError::Timeout => TransportError::Timeout,
         WinError::PermissionDenied => TransportError::PermissionDenied,
         WinError::RadioUnsupported => TransportError::Unsupported {
@@ -306,6 +309,17 @@ mod tests {
         assert_eq!(
             rfcomm_service(LinkProfile::Gatt {
                 manufacturer: 1,
+                notify: Uuid128([1; 16]),
+                write: Uuid128([2; 16]),
+                discover: true,
+            }),
+            Err(TransportError::Unsupported {
+                reason: "Bluetooth LE (GATT) devices are not supported on Windows yet"
+            })
+        );
+        assert_eq!(
+            rfcomm_service(LinkProfile::GattNamed {
+                suffix: "-LE",
                 notify: Uuid128([1; 16]),
                 write: Uuid128([2; 16]),
                 discover: true,

@@ -17,6 +17,7 @@
 //! - `Timeout`, `Os(_)`: this attempt failed; retried on the backoff, link unchanged. A device that
 //!   was never reached (`Connecting`) and still times out at the end of the first round of
 //!   attempts is `Connected` with every reading `Error(NoReply)`, while the retries go on.
+//! - `ConnectionRefused`: as `Timeout`, with every reading `Error(ConnectionRefused)`.
 //! - `ServiceNotFound` on a GATT link: the device offers no control channel. `link = Connected`,
 //!   the readings say why ([`SessionKind::no_channel`]), and nothing is opened again until the OS
 //!   reports the device disconnected (the supervisor then ends; the manager starts a new one when
@@ -42,10 +43,12 @@ use std::time::Duration;
 use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
 use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
-use dc_protocol::edifier::models::{
-    MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY, WRITE as EDIFIER_WRITE,
-};
+use dc_protocol::edifier::catalog::EdifierModel;
 use dc_protocol::galaxy::models::GalaxyModel;
+use dc_protocol::jabra::models::JabraModel;
+use dc_protocol::jbl::models::{
+    JblModel, NOTIFY as JBL_NOTIFY, PEER_NAME_SUFFIX, WRITE as JBL_WRITE,
+};
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
@@ -67,9 +70,14 @@ use crate::DeviceSnapshot;
 use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
-use crate::edifier::{edifier_unreadable, edifier_unsupported};
+use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
+use crate::huawei::{HuaweiModel, huawei_unreadable};
+use crate::jabra::jabra_unreadable;
+use crate::jbl::{
+    NO_LINK, NOT_OPENED, jbl_unreadable, jbl_unsupported, link_tried_again, read_over_fast_pair,
+};
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
@@ -78,9 +86,12 @@ use crate::sennheiser::sennheiser_unreadable;
 use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
-use crate::session::edifier::run_edifier;
+use crate::session::edifier::run_edifier_model;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
+use crate::session::huawei::run_huawei;
+use crate::session::jabra::run_jabra;
+use crate::session::jbl::run_jbl;
 use crate::session::nothing::run_nothing;
 use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
@@ -129,7 +140,7 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the message stream is on.
         profile: Uuid128,
     },
-    /// A Bose model, reached over RFCOMM on the SPP service.
+    /// A Bose model, reached over RFCOMM on the service its table row names (SPP on all but one).
     Bose {
         /// The model's table entry.
         model: &'static BoseModel,
@@ -174,14 +185,38 @@ pub(crate) enum SessionKind {
         /// The model, from the modalias.
         model: &'static AirpodsModel,
     },
-    /// Edifier earbuds, reached over GATT on their second, LE address.
-    Edifier,
+    /// An Edifier device, reached over GATT on its second, LE address or over Edifier's serial
+    /// service.
+    Edifier {
+        /// The model's table entry, or `UNKNOWN`.
+        model: &'static EdifierModel,
+    },
     /// A vivo model, reached over RFCOMM on vivo's control service.
     Vivo {
         /// The model's table entry.
         model: &'static VivoModel,
         /// What it was seen to do.
         tested: Tested,
+    },
+    /// A JBL model, reached over GATT on its second, LE address. When that link is not there, or
+    /// is not shown to be this device's, the supervisor goes on as [`Self::Gfps`].
+    Jbl {
+        /// The model's table entry.
+        model: &'static JblModel,
+        /// The paired device's address, which the device must report on the link.
+        address: [u8; 6],
+        /// The Fast Pair RFCOMM service, if the device lists it.
+        fast_pair: Option<Uuid128>,
+    },
+    /// A Huawei or Honor model, reached over RFCOMM on the SPP service.
+    Huawei {
+        /// The model's table entry, from the name.
+        model: &'static HuaweiModel,
+    },
+    /// A Jabra device, reached over RFCOMM on the SPP service.
+    Jabra {
+        /// The model, from the Bluetooth name. The session checks its product id.
+        model: &'static JabraModel,
     },
 }
 
@@ -206,15 +241,20 @@ impl SessionKind {
             Self::Sennheiser => LinkProfile::Rfcomm {
                 service: SENNHEISER_UUID,
             },
+            Self::Bose { model } => LinkProfile::Rfcomm {
+                service: model.service(),
+            },
+            Self::Cambridge
+            | Self::MaybeSoundcore { .. }
+            | Self::Huawei { .. }
+            | Self::Jabra { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
-            Self::Bose { .. } | Self::Cambridge | Self::MaybeSoundcore { .. } => {
-                LinkProfile::Rfcomm { service: SPP_UUID }
-            }
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
-            Self::Edifier => LinkProfile::Gatt {
-                manufacturer: EDIFIER_MANUFACTURER,
-                notify: EDIFIER_NOTIFY,
-                write: EDIFIER_WRITE,
+            Self::Edifier { model } => edifier_profile(model),
+            Self::Jbl { .. } => LinkProfile::GattNamed {
+                suffix: PEER_NAME_SUFFIX,
+                notify: JBL_NOTIFY,
+                write: JBL_WRITE,
                 discover: true,
             },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
@@ -260,10 +300,15 @@ impl SessionKind {
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
-            Self::Edifier => run_edifier(link, clock, state, commands).await,
+            Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
             Self::Vivo { model, tested } => {
                 run_vivo(link, model, *tested, clock, state, commands).await
             }
+            Self::Jbl { model, address, .. } => {
+                run_jbl(link, model, *address, clock, state, commands).await
+            }
+            Self::Huawei { model } => run_huawei(link, clock, model, state, commands).await,
+            Self::Jabra { model } => run_jabra(link, clock, model, state, commands).await,
         }
     }
 
@@ -287,8 +332,11 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier
-            | Self::Vivo { .. } => {
+            | Self::Edifier { .. }
+            | Self::Vivo { .. }
+            | Self::Huawei { .. }
+            | Self::Jbl { .. }
+            | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
             }
@@ -314,8 +362,11 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Edifier
-            | Self::Vivo { .. } => {
+            | Self::Edifier { .. }
+            | Self::Vivo { .. }
+            | Self::Huawei { .. }
+            | Self::Jbl { .. }
+            | Self::Jabra { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
             }
@@ -345,8 +396,11 @@ impl SessionKind {
             Self::Xiaomi => xiaomi_unreadable(s, error),
             Self::Sennheiser => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
-            Self::Edifier => edifier_unreadable(s, error),
+            Self::Edifier { model } => edifier_model_unreadable(s, model, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
+            Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
+            Self::Huawei { model } => huawei_unreadable(s, model, error),
+            Self::Jabra { model } => jabra_unreadable(s, model, error),
         }
     }
 
@@ -360,9 +414,13 @@ impl SessionKind {
     /// other kinds never get here, and would show `NoReply`.
     fn no_channel(&self, s: &mut DeviceSnapshot) {
         match self {
-            Self::Edifier => edifier_unsupported(s, NO_EDIFIER_CHANNEL),
+            Self::Edifier { model } => edifier_unsupported(s, model, NO_EDIFIER_CHANNEL),
             Self::MaybeSoundcore { .. } => {
                 *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
+            }
+            Self::Jbl { model, .. } => {
+                let why = s.jbl.as_mut().and_then(|j| j.link_refused.take());
+                jbl_unsupported(s, model, why.as_deref().unwrap_or(NO_LINK));
             }
             Self::SonyV1 { .. }
             | Self::SonyV2 { .. }
@@ -377,7 +435,9 @@ impl SessionKind {
             | Self::Xiaomi
             | Self::Sennheiser
             | Self::Airpods { .. }
-            | Self::Vivo { .. } => self.unreadable(s, &ReadError::NoReply),
+            | Self::Vivo { .. }
+            | Self::Huawei { .. }
+            | Self::Jabra { .. } => self.unreadable(s, &ReadError::NoReply),
         }
     }
 }
@@ -449,10 +509,13 @@ pub(super) async fn run(
         discovered: false,
         parked: false,
         busy_since: None,
-        silent_since: None,
+        unreached_since: None,
         last_seen: target.last_seen,
         target,
     };
+    if let SessionKind::Jbl { model, .. } = supervisor.target.kind {
+        supervisor.state.send_modify(|s| link_tried_again(s, model));
+    }
     async move {
         let exit = supervisor.serve().await;
         supervisor.finish(exit);
@@ -484,8 +547,8 @@ struct Supervisor {
     parked: bool,
     /// When the control channel was first found busy, while it stays busy.
     busy_since: Option<Timestamp>,
-    /// When the device was first shown as not answering, while it stays so.
-    silent_since: Option<Timestamp>,
+    /// When the device was first shown as not answering or refusing, while it stays so.
+    unreached_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
     last_seen: Option<Timestamp>,
 }
@@ -544,7 +607,9 @@ impl Supervisor {
         }
         self.may_open().await?;
         let mut profile = self.target.kind.profile();
-        if let LinkProfile::Gatt { discover, .. } = &mut profile {
+        if let LinkProfile::Gatt { discover, .. } | LinkProfile::GattNamed { discover, .. } =
+            &mut profile
+        {
             *discover = !self.discovered;
             self.discovered = true;
         }
@@ -565,8 +630,39 @@ impl Supervisor {
         }
         match opened {
             Ok(link) => self.opened(link).await,
+            Err(error) if self.jbl_goes_on_over_fast_pair(jbl_not_opened(&error)) => Ok(()),
             Err(error) => self.open_failed(error).await,
         }
+    }
+
+    /// A JBL control link that is not used, for `reason`: when the device lists Fast Pair, the
+    /// supervisor reads it over that until it disconnects, and this is `true`. `None` and every
+    /// other device: `false`, and nothing changes.
+    fn jbl_goes_on_over_fast_pair(&mut self, reason: Option<&str>) -> bool {
+        let (
+            Some(reason),
+            SessionKind::Jbl {
+                fast_pair: Some(profile),
+                ..
+            },
+        ) = (reason, self.target.kind)
+        else {
+            return false;
+        };
+        info!(reason, "JBL control link not used; going on over Fast Pair");
+        self.target.kind = SessionKind::Gfps { profile };
+        self.attempt = 0;
+        self.busy_since = None;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connecting;
+            read_over_fast_pair(s, reason);
+        });
+        true
+    }
+
+    /// Why the JBL link that just ended is not used, if its session found that.
+    fn jbl_refused(&self) -> Option<String> {
+        self.state.borrow().jbl.as_ref()?.link_refused.clone()
     }
 
     /// The control channel opened: run the session, then handle the drop.
@@ -581,6 +677,15 @@ impl Supervisor {
         }
         if end.initialised && self.short.starts_over(opened.elapsed()) {
             self.attempt = 0;
+        } else if matches!(self.target.kind, SessionKind::Jbl { .. }) {
+            let reason = self.jbl_refused();
+            if self.jbl_goes_on_over_fast_pair(reason.as_deref()) {
+                return Ok(());
+            }
+            // Whose link it is does not change by opening it again; a drop may have been chance.
+            if reason.is_some_and(|r| r != NOT_OPENED) {
+                return self.no_channel().await;
+            }
         }
         self.lost().await
     }
@@ -597,9 +702,15 @@ impl Supervisor {
                 self.busy(Control::HeldBySystem, &ReadError::HeldBySystem);
                 Ok(())
             }
+            TransportError::ConnectionRefused => {
+                debug!("the device refused the open; retrying on the backoff");
+                self.unreached(Control::RefusedByDevice, &ReadError::ConnectionRefused);
+                Ok(())
+            }
             TransportError::Timeout => {
                 debug!("open timed out; retrying on the backoff");
-                self.no_answer();
+                self.keep_trying().await?;
+                self.unreached(Control::NoAnswer, &ReadError::NoReply);
                 Ok(())
             }
             TransportError::Unsupported { .. } | TransportError::PermissionDenied => {
@@ -699,7 +810,7 @@ impl Supervisor {
     /// [`Self::no_channel`]); on another link it is a failed attempt.
     async fn not_found(&mut self) -> Result<(), Exit> {
         match self.target.kind.profile() {
-            LinkProfile::Gatt { .. } => self.no_channel().await,
+            LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => self.no_channel().await,
             LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => {
                 debug!("open found no such channel; retrying on the backoff");
                 self.keep_trying().await
@@ -746,7 +857,7 @@ impl Supervisor {
 
     /// The channel is busy: the device is connected but cannot be read.
     fn busy(&mut self, control: Control, error: &ReadError) {
-        self.silent_since = None;
+        self.unreached_since = None;
         let now = self.now();
         let since = *self.busy_since.get_or_insert(now);
         debug!("control channel busy; retrying on the backoff");
@@ -760,34 +871,38 @@ impl Supervisor {
         });
     }
 
-    /// The device did not answer the open. From the end of the first round of attempts on, that is
-    /// the reason nothing is read, unless the link already says it was lost.
-    fn no_answer(&mut self) {
-        if self.silent_since.is_some()
-            || self.attempt.saturating_add(1) < self.shared.config().round()
+    /// The device did not answer the open, or refused it. From the end of the first round of
+    /// attempts on, `error` is the reason nothing is read, unless the link already says it was lost.
+    fn unreached(&mut self, control: Control, error: &ReadError) {
+        if self.unreached_since.is_none()
+            && self.attempt.saturating_add(1) < self.shared.config().round()
         {
             return;
         }
-        let now = self.now();
+        let since = self.unreached_since.unwrap_or_else(|| self.now());
         let kind = self.target.kind;
-        let shown = self.state.send_if_modified(|s| {
-            let connecting = s.link == LinkState::Connecting || self.busy_since.is_some();
-            if connecting {
-                s.link = LinkState::Connected { since: now };
-                kind.unreadable(s, &ReadError::NoReply);
+        let mut shown = false;
+        self.state.send_if_modified(|s| {
+            shown = s.link == LinkState::Connecting
+                || self.busy_since.is_some()
+                || self.unreached_since.is_some();
+            let before = s.clone();
+            if shown {
+                s.link = LinkState::Connected { since };
+                kind.unreadable(s, error);
             }
-            connecting
+            *s != before
         });
         if shown {
             self.busy_since = None;
-            self.silent_since = Some(now);
-            self.set_control(Control::NoAnswer);
+            self.unreached_since = Some(since);
+            self.set_control(control);
         }
     }
 
-    /// The device is not silent any more: back to `Connecting`, with nothing read.
+    /// The device neither stays silent nor refuses any more: back to `Connecting`, with nothing read.
     fn answered(&mut self) {
-        if self.silent_since.take().is_none() {
+        if self.unreached_since.take().is_none() {
             return;
         }
         self.set_control(Control::Idle);
@@ -824,7 +939,7 @@ impl Supervisor {
         });
         let now = self.now();
         let kind = self.target.kind;
-        let busy = self.busy_since.is_some() || self.silent_since.is_some() || self.parked;
+        let busy = self.busy_since.is_some() || self.unreached_since.is_some() || self.parked;
         let last_seen = self.last_seen;
         let asked = self.gate.disconnect_asked();
         self.state.send_if_modified(|s| {
@@ -892,6 +1007,27 @@ fn refused_open(error: &TransportError) -> Result<(), Exit> {
             Err(Exit::Refused(refusal))
         }
         None => Ok(()),
+    }
+}
+
+/// Why a JBL control link that could not be opened is not used, when Fast Pair can take its place:
+/// the system cannot open such a link, none was found, or this one failed. The other errors say
+/// nothing about the control link: Fast Pair would meet them as well.
+fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
+    match error {
+        TransportError::Unsupported { reason } => Some(reason),
+        TransportError::ServiceNotFound => Some(NO_LINK),
+        TransportError::Timeout | TransportError::ConnectionRefused | TransportError::Os(_) => {
+            Some(NOT_OPENED)
+        }
+        TransportError::PermissionDenied
+        | TransportError::ProfileBusy
+        | TransportError::HeldBySystem
+        | TransportError::NotConnected
+        | TransportError::NotPaired
+        | TransportError::AdapterMissing
+        | TransportError::AdapterOff
+        | TransportError::NotOnThisPlatform => None,
     }
 }
 

@@ -1004,7 +1004,7 @@ fn game_mode_follows_the_bitmap_read_on_the_link() {
     assert!(write_off_on_link(nord3pro, &Request::SetEqPreset(3), Some(&caps(&[7, 43]))).is_none());
     assert!(
         CAPS_NOT_READ.contains("capabilities are not read yet")
-            && CAPS_DISPUTED.contains("capability bit is disputed")
+            && CAPS_DISPUTED.contains("not confirmed on this model yet")
             && NO_SWITCH_SET.contains("do not list")
     );
 }

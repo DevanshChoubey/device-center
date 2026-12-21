@@ -10,10 +10,11 @@ use crate::soundcore::SoundcoreSetting;
 
 /// Requests for the state at these times, and nothing else.
 fn asked(at: &[u64]) -> String {
-    let lines: String = at
+    let lines = at
         .iter()
         .map(|ms| format!("{ms} out {OUT_STATE}\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     format!("# provenance: derived-upstream\n{lines}")
 }
 

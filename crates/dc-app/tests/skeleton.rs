@@ -229,6 +229,10 @@ fn the_galaxy_connecting_page_is_a_skeleton_page_only_until_the_deadline() {
     device.link = LinkState::Connected {
         since: Timestamp::from_millis(now.saturating_sub(6_000)),
     };
+    // While the session still waits for a first reading it stays a skeleton (rule A1).
+    device.awaiting_first_read = true;
+    assert!(galaxy_page(&rig, &device).skeletons >= 9);
+    device.awaiting_first_read = false;
     let old = galaxy_page(&rig, &device);
     assert_eq!(old.skeletons, 0, "{:?}", old.texts);
     assert!(!old.repaint_requested);
@@ -268,6 +272,8 @@ fn the_home_card_and_the_sidebar_row_are_blocks_only_while_the_first_read_is_in_
         d.link = LinkState::Connected {
             since: Timestamp::from_millis(now.at.as_millis().saturating_sub(6_000)),
         };
+        // the session has stopped waiting too
+        d.awaiting_first_read = false;
     }
     let home = dc_app::view::home::home(&late, &now);
     assert!(home.connected.iter().all(|c| !c.loading));

@@ -510,6 +510,7 @@ fn own(setting: Setting, model: &'static str) -> Result<AirpodsSetting, ApiError
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -529,7 +530,10 @@ fn own(setting: Setting, model: &'static str) -> Result<AirpodsSetting, ApiError
         | Setting::Xiaomi(_)
         | Setting::Sennheiser(_)
         | Setting::Edifier(_)
-        | Setting::Vivo(_) => "settings of another brand",
+        | Setting::Vivo(_)
+        | Setting::Huawei(_)
+        | Setting::Jbl(_)
+        | Setting::Jabra(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })
 }

@@ -57,6 +57,9 @@ pub(crate) fn start(app: &App, query: &str) -> Result<u8, Failure> {
     if select::busy(&s) {
         return Err(Failure::new(1, render::busy(&s)));
     }
+    if select::refused(&s) {
+        return Err(Failure::new(1, render::refused(&s)));
+    }
     let Some(oppo) = model(&s) else {
         return Err(Failure::new(
             1,

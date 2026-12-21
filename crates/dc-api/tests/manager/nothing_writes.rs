@@ -146,7 +146,7 @@ async fn bass_write_confirmed_by_the_read_back_reply() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 4
+                level: Some(4)
             },
             snapshot_at(1_040)
         )
@@ -172,11 +172,11 @@ async fn the_sets_own_state_reply_never_confirms() {
             value: WriteState::NotConfirmed {
                 requested: EnhancedBass {
                     enabled: true,
-                    level: 4
+                    level: Some(4)
                 },
                 last_confirmed: EnhancedBass {
                     enabled: true,
-                    level: 3
+                    level: Some(3)
                 }
             },
             freshness: snapshot_at(480)
@@ -203,7 +203,7 @@ async fn a_later_state_push_confirms() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 4
+                level: Some(4)
             },
             live_at(1_020)
         )
@@ -212,7 +212,7 @@ async fn a_later_state_push_confirms() {
 
 const BASS_4: NothingSetting = NothingSetting::EnhancedBass(EnhancedBass {
     enabled: true,
-    level: 4,
+    level: Some(4),
 });
 
 // The recorded file holds both exchanges in a row (sequence numbers 12-15).
@@ -224,7 +224,7 @@ async fn recorded_writes_in_sequence() {
     rig.h.at(2_000).await;
     let bass = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: true,
-        level: 4,
+        level: Some(4),
     });
     assert_eq!(rig.set(&s.id, bass).await, Ok(WriteOutcome::Confirmed));
     rig.h.at(2_100).await;
@@ -240,7 +240,7 @@ async fn recorded_writes_in_sequence() {
         ok(
             EnhancedBass {
                 enabled: true,
-                level: 4
+                level: Some(4)
             },
             snapshot_at(2_040)
         )
@@ -401,7 +401,7 @@ async fn waiting_frames_are_handled_before_the_set_is_built() {
     h.at(150).await;
     let off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
     let ticket = h.manager().set(&s.id, Setting::Nothing(off));
     assert_eq!(answer(&ticket).await, Ok(WriteOutcome::Confirmed));

@@ -148,7 +148,11 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Oppo
             | Brand::Dizo
             | Brand::Vivo
-            | Brand::Iqoo,
+            | Brand::Iqoo
+            | Brand::Huawei
+            | Brand::Honor
+            | Brand::Jbl
+            | Brand::Jabra,
         ) => DevicesGroup::NotOnModel(format!(
             "Device Center cannot change this on {}.",
             model_label(device)
@@ -209,6 +213,9 @@ fn hosts(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             }
             ReadError::ControlChannelBusy => DevicesGroup::Dash(BUSY.to_owned()),
             ReadError::HeldBySystem => DevicesGroup::Dash(HELD.to_owned()),
+            ReadError::ConnectionRefused => {
+                DevicesGroup::Dash(format!("{name} refused the connection."))
+            }
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 DevicesGroup::Dash(format!("{name} sent a list Device Center could not read."))
             }

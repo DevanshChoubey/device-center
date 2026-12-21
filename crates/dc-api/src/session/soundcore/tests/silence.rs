@@ -164,7 +164,7 @@ async fn the_disputed_preset_is_refused_before_anything_is_sent() {
     assert_eq!(
         reply,
         Err(ApiError::NotSupported {
-            reason: "sources disagree on this preset's curve, so this app does not set it",
+            reason: "not confirmed on this model yet, so Device Center does not set it",
         })
     );
     assert_eq!(h.silence_at(5_000).await, Silence::Answering);

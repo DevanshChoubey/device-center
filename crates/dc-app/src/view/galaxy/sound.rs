@@ -207,7 +207,8 @@ pub fn equalizer(
         )),
         // mock :1082 `gnote("eq")`
         Cell::Missing(why) => Some(format!("{why}. Equalizer: \u{2014}")),
-        Cell::Unsupported(why) | Cell::Error(why) => Some(format!("{why}. Equalizer: \u{2014}")),
+        Cell::Unsupported(why) => Some(format!("{why} Equalizer: \u{2014}")),
+        Cell::Error(why) => Some(format!("{why}. Equalizer: \u{2014}")),
     };
     let shown = match &cell {
         Cell::Value(e) => Some(*e),

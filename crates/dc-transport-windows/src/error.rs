@@ -24,6 +24,9 @@ pub enum WinError {
     /// Another client holds the profile.
     #[error("the device's profile is in use by another connection")]
     ProfileBusy,
+    /// The device refused the connection.
+    #[error("the device refused the connection")]
+    ConnectionRefused,
     /// The device did not answer in time.
     #[error("the device did not answer in time")]
     Timeout,
@@ -83,7 +86,8 @@ pub fn from_bluetooth_error(code: i32) -> Option<WinError> {
 /// `ERROR_TIMEOUT` 0x5B4, `ERROR_SEM_TIMEOUT` 0x79, `E_ACCESSDENIED` 0x80070005 (Microsoft
 /// Learn winerror and system-error-codes pages, read 2026-11-30). Socket errors are
 /// `HRESULT_FROM_WIN32` of the Winsock codes: `WSAEADDRINUSE` 10048 (0x2740, the channel is held
-/// by another app), `WSAETIMEDOUT` 10060 (0x274C), `WSASERVICE_NOT_FOUND` 10108 (0x277C)
+/// by another app), `WSAETIMEDOUT` 10060 (0x274C), `WSAECONNREFUSED` 10061 (0x274D, "the target
+/// computer actively refused" the connection), `WSASERVICE_NOT_FOUND` 10108 (0x277C)
 /// (Microsoft Learn "Windows Sockets Error Codes", read 2026-12-07).
 #[must_use]
 pub fn from_hresult(hresult: u32) -> WinError {
@@ -91,6 +95,7 @@ pub fn from_hresult(hresult: u32) -> WinError {
         0x8007_048F => WinError::NotConnected,
         0x8007_05B4 | 0x8007_0079 | 0x8007_274C => WinError::Timeout,
         0x8007_2740 => WinError::ProfileBusy,
+        0x8007_274D => WinError::ConnectionRefused,
         0x8007_277C => WinError::ServiceNotFound,
         0x8007_0005 => WinError::PermissionDenied,
         other => WinError::Hresult(other),
@@ -166,6 +171,13 @@ mod tests {
         assert_eq!(from_hresult(0x8007_2740), WinError::ProfileBusy);
         assert_eq!(from_hresult(0x8007_274C), WinError::Timeout);
         assert_eq!(from_hresult(0x8007_277C), WinError::ServiceNotFound);
+    }
+
+    #[test]
+    fn a_refused_connect_is_named() {
+        // derived-doc: https://learn.microsoft.com/en-us/windows/win32/winsock/windows-sockets-error-codes-2:
+        // WSAECONNREFUSED 10061, "Connection refused", wrapped by HRESULT_FROM_WIN32.
+        assert_eq!(from_hresult(0x8007_274D), WinError::ConnectionRefused);
     }
 
     #[test]

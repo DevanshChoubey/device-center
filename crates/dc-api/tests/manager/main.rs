@@ -22,6 +22,7 @@ mod galaxy;
 mod galaxy_find;
 mod gfps;
 mod helpers;
+mod jbl;
 mod json;
 mod lifecycle;
 mod link_change;

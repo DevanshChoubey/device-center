@@ -57,6 +57,8 @@ pub fn after_failure(lookup: Lookup, error: WinError) -> Next {
 fn fresh_may_help(error: WinError) -> bool {
     match error {
         WinError::ServiceNotFound
+        // The channel of an old record may be the one refused.
+        | WinError::ConnectionRefused
         | WinError::Hresult(_)
         | WinError::BluetoothStatus(_)
         | WinError::NotConnected => true,
@@ -118,5 +120,18 @@ mod tests {
         ] {
             assert_eq!(after_failure(Lookup::Cached, error), Next::Fail(error));
         }
+    }
+
+    #[test]
+    fn a_refusal_of_a_cached_channel_asks_the_device_again() {
+        // Behaviour defined here, as before the refusal had a name.
+        assert_eq!(
+            after_failure(Lookup::Cached, WinError::ConnectionRefused),
+            Next::LookUp(Lookup::Fresh)
+        );
+        assert_eq!(
+            after_failure(Lookup::Fresh, WinError::ConnectionRefused),
+            Next::Fail(WinError::ConnectionRefused)
+        );
     }
 }

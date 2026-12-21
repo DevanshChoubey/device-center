@@ -534,18 +534,21 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x20_0005],
         what: Target::Every,
-        reason: "nothing shows how the Buds Wireless 3 confirm a change, so this app only reads their settings",
+        // Nothing shows how the Buds Wireless 3 confirm a change.
+        reason: "Device Center only shows the settings of this model",
     },
     Off {
         models: &[0x06_7014],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists BassWave on the Nord Buds 4, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-6 to PN-OPPO-10 (no owner line names bass boost).
     Off {
         models: &[0x06_2014, 0x06_3C14, 0x06_4014, 0x06_4414, 0x06_5014],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-4: preset ids 3 to 5; the guard sends 0 to 3 only (the Nord Buds 3
     // Pro has its own list, `PRESETS_BY_MODEL`).
@@ -559,12 +562,14 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_2014],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on the Buds Pro 2, so this app only reads it",
+        // Nothing shows the equalizer working on the Buds Pro 2.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_2014],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Buds Pro 2, so this app only reads it",
+        // Nothing shows in-ear detection working on the Buds Pro 2.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_2014],
@@ -577,19 +582,22 @@ pub static OFF: &[Off] = &[
             0x06_2814, 0x06_7814, 0x06_3414, 0x05_0C14, 0x05_1014, 0x06_2414,
         ],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-75: the Buds Pro 2R's owner line names neither noise control nor
     // wear detection, and says low latency does not work yet.
     Off {
         models: &[0x06_3414],
         what: Target::NoiseControl,
-        reason: "nothing shows noise control working on the Buds Pro 2R, so this app only reads it",
+        // Nothing shows noise control working on the Buds Pro 2R.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_3414],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Buds Pro 2R, so this app only reads it",
+        // Nothing shows in-ear detection working on the Buds Pro 2R.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_3414],
@@ -601,14 +609,16 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_2814],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on the Buds Ace, so this app only reads it",
+        // Nothing shows the equalizer working on the Buds Ace.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-51 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
     // on this model, which this app does not send.
     Off {
         models: &[0x06_7814],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
+        // These earbuds may switch 3D audio another way than this app does.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-82, PN-OPPO-89, PN-OPPO-91: the Enco Air2 Pro's and Buds2 Pro's owner
     // lines do not name low latency, and the Enco Free2's owner says the app shows it off. (Game mode
@@ -616,32 +626,37 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_3810, 0x06_8010, 0x06_2010],
         what: Target::Switch(Feature::GameMode),
-        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+        // Which switch turns game mode on these earbuds is not known for sure yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-86, PN-OPPO-93 (no owner line names bass boost).
     Off {
         models: &[0x06_C410, 0x06_EC10],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists bass boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists bass boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-70 (`spatialModes`), PN-OPPO-98: 3D audio may go through `0x0422`
     // on this model, which this app does not send.
     Off {
         models: &[0x06_EC10],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "these earbuds may switch 3D audio another way than this app does, so it only reads it",
+        // These earbuds may switch 3D audio another way than this app does.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-92: the Enco Free3's owner line does not name 3D audio.
     Off {
         models: &[0x06_6010],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "nothing shows 3D audio working on the Enco Free3, so this app only reads it",
+        // Nothing shows 3D audio working on the Enco Free3.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-86: the Enco Air5 Pro's owner line does not name wear detection.
     Off {
         models: &[0x06_C410],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Enco Air5 Pro, so this app only reads it",
+        // Nothing shows in-ear detection working on the Enco Air5 Pro.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-59, PN-OPPO-60, PN-OPPO-65, PN-OPPO-67, PN-OPPO-68, PN-OPPO-95: of
     // these earbuds' presets only Clear Vocals has a name of ours, so a change could not be undone
@@ -657,7 +672,8 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_1012, 0x06_1C12, 0x06_5C12, 0x06_5052],
         what: Target::Switch(Feature::GameMode),
-        reason: "which switch turns game mode on these earbuds is not known for sure yet, so this app only reads it",
+        // Which switch turns game mode on these earbuds is not known for sure yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-124 to PN-OPPO-141: no realme owner line names voice boost (`09`).
     Off {
@@ -665,7 +681,8 @@ pub static OFF: &[Off] = &[
             0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012, 0x06_6C12, 0x06_0020, 0x06_3C12, 0x06_6452,
         ],
         what: Target::Switch(Feature::VocalEnhancement),
-        reason: "only the maker's model data lists voice boost on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists voice boost on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-143 (`1D` is realme's dynamic sound); no owner line names it.
     Off {
@@ -673,45 +690,52 @@ pub static OFF: &[Off] = &[
             0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_3C12, 0x06_7052, 0x06_6452,
         ],
         what: Target::Switch(Feature::DynamicBass),
-        reason: "only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working, so this app only reads it",
+        // Only the maker's model data lists dynamic sound on these earbuds, and nothing shows it working.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-126, PN-OPPO-127, PN-OPPO-130: these lines do not name wind noise
     // reduction.
     Off {
         models: &[0x06_2012, 0x06_1C12, 0x06_6C12],
         what: Target::Switch(Feature::WindNoise),
-        reason: "nothing shows wind noise reduction working on these earbuds, so this app only reads it",
+        // Nothing shows wind noise reduction working on these earbuds.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-127: the Buds Air 5 Pro's owner line names noise control, and says
     // only that the switches are read back.
     Off {
         models: &[0x06_1C12],
         what: Target::Switch(Feature::InEarDetection),
-        reason: "nothing shows in-ear detection working on the Buds Air 5 Pro, so this app only reads it",
+        // Nothing shows in-ear detection working on the Buds Air 5 Pro.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     Off {
         models: &[0x06_1C12, 0x06_6C12],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on these earbuds, so this app only reads it",
+        // Nothing shows the equalizer working on these earbuds.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-127, PN-OPPO-140: these lines do not name 3D audio.
     Off {
         models: &[0x06_1C12, 0x06_7052],
         what: Target::Switch(Feature::SpatialAudio),
-        reason: "nothing shows 3D audio working on these earbuds, so this app only reads it",
+        // Nothing shows 3D audio working on these earbuds.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-140: the Buds T500's owner line does not name noise control.
     Off {
         models: &[0x06_7052],
         what: Target::NoiseControl,
-        reason: "nothing shows noise control working on the Buds T500, so this app only reads it",
+        // Nothing shows noise control working on the Buds T500.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-137: the Buds T200 Lite's owner line names no feature by name ("every
     // feature except find my earbuds"), so it does not name the equalizer.
     Off {
         models: &[0x06_5052],
         what: Target::Equalizer,
-        reason: "nothing shows the equalizer working on the Buds T200 Lite, so this app only reads it",
+        // Nothing shows the equalizer working on the Buds T200 Lite.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-114, PN-OPPO-132: the sources disagree about the Buds T01's preset
     // names, and its line does not name the equalizer.

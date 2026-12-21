@@ -23,11 +23,34 @@ use crate::writes::Writes;
 /// The line under the low latency switch (the approved one of the OPPO page's game mode).
 const LATENCY_LINE: &str = "Less audio delay, for games";
 
+/// The page's footnote where every gesture, most of its rows, is only shown for lack of proof.
+const ONLY_SHOWN: &str = "Device Center only shows the settings without a control on this model. \
+    Change them in the Xiaomi Earbuds app.";
+
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let readings = s.xiaomi.as_ref()?;
     let model = model_of(s).filter(|m| m.caps.reads_settings())?;
-    let mut k = Kit::new(s, writes, now);
+    if has(&readings.gestures) && gestures_fixed(model) && !reads_only(model) {
+        let page = settings(Kit::new(s, writes, now), model, readings, true);
+        // Old values and a lost link have a footnote of their own: the cards keep the reason then.
+        if matches!(&page, Page::Groups { footnote: Some(note), .. } if note == ONLY_SHOWN) {
+            return Some(page);
+        }
+    }
+    Some(settings(Kit::new(s, writes, now), model, readings, false))
+}
+
+/// `said_once`: the footnote, not each earbud's card, says why no gesture is changed.
+fn settings(
+    mut k: Kit<'_>,
+    model: &XiaomiModel,
+    readings: &XiaomiReadings,
+    said_once: bool,
+) -> Page {
+    if said_once {
+        k.footnote(ONLY_SHOWN);
+    }
     // On such a model every setting has the same reason.
     let any = XiaomiFeature::NoiseControl;
     if let Some(reason) = read_only_reason(model, any).filter(|_| reads_only(model)) {
@@ -38,8 +61,15 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     noise(&mut k, model, readings);
     sound(&mut k, model, readings);
-    gestures(&mut k, model, readings);
-    Some(k.finish())
+    gestures(&mut k, model, readings, said_once);
+    k.finish()
+}
+
+/// Whether no gesture of `model` is changed.
+fn gestures_fixed(model: &XiaomiModel) -> bool {
+    GestureKind::ALL
+        .into_iter()
+        .all(|kind| read_only_reason(model, XiaomiFeature::Gesture(kind)).is_some())
 }
 
 /// Why `feature` is only shown, under its own row. On a model that takes no change at all the
@@ -58,7 +88,7 @@ fn noise(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
     k.group("Noise control");
     k.modes(
         "Noise control",
-        &answered(&r.noise_control),
+        answered(&r.noise_control),
         &[
             Segment::new(Face::Off, "Off", NoiseControl::Off),
             Segment::new(
@@ -87,7 +117,7 @@ fn sound(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
             .collect();
         k.choice(
             "EQ preset",
-            &answered(&r.eq_preset),
+            answered(&r.eq_preset),
             &options,
             |p| eq_words(*p),
             |p| Setting::Xiaomi(XiaomiSetting::EqPreset(p)),
@@ -95,7 +125,7 @@ fn sound(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
         .read_only(row_reason(model, XiaomiFeature::EqPreset));
     }
     if has(&r.low_latency) {
-        k.switch("Low latency", &answered(&r.low_latency), |on| {
+        k.switch("Low latency", answered(&r.low_latency), |on| {
             Setting::Xiaomi(XiaomiSetting::LowLatency(on))
         })
         .sub(LATENCY_LINE)
@@ -104,20 +134,17 @@ fn sound(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
 }
 
 /// One row per gesture of each earbud. All of them are parts of one reading.
-fn gestures(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
+fn gestures(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings, said_once: bool) {
     if !has(&r.gestures) {
         return;
     }
-    let reading = answered(&r.gestures);
     let reason = |kind| read_only_reason(model, XiaomiFeature::Gesture(kind)).map(sentence);
-    let fixed = GestureKind::ALL
-        .into_iter()
-        .all(|kind| reason(kind).is_some());
+    let fixed = gestures_fixed(model);
     for side in [Side::Left, Side::Right] {
         k.group(side_title(side));
         for kind in GestureKind::ALL {
             let title = gesture_title(side, kind);
-            let field = Field::from(&reading).map(|g: Vec<Gesture>| action_of(&g, kind, side));
+            let field = answered(&r.gestures).map(|g: Vec<Gesture>| action_of(&g, kind, side));
             if field.shown() == Some(&None) {
                 // The earbuds sent their gestures without this one: nothing to change it from.
                 k.value(title, &not_listed(), |a| action_words(*a));
@@ -146,8 +173,9 @@ fn gestures(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
                 })
             });
         }
-        // On a model that takes no change at all, the page's footnote is the reason.
+        // On a model that takes no change at all, the page's footnote is the reason too.
         if fixed
+            && !said_once
             && !reads_only(model)
             && let Some(why) = reason(GestureKind::Single)
         {
@@ -168,11 +196,8 @@ fn not_listed() -> Reading<WriteState<GestureAction>> {
 /// The reading, with the raw number of an invalid value dropped. These sessions put a reply's
 /// status or a list's length there, not a code of the setting, so the page must not show it as
 /// the setting's value; a code dc-api could not name is a value (`Unknown`).
-fn answered<T: Clone>(reading: &Reading<T>) -> Reading<T> {
-    match reading {
-        Reading::Error(ReadError::InvalidValue { .. }) => Reading::Error(ReadError::NotReported),
-        Reading::Error(_) | Reading::Value { .. } | Reading::Unsupported { .. } => reading.clone(),
-    }
+fn answered<T: Clone>(reading: &Reading<WriteState<T>>) -> Field<T> {
+    Field::from(reading).codeless()
 }
 
 /// dc-api's sentence fragment as a sentence, with the app's name as the app writes it.

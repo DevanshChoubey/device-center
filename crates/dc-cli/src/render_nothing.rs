@@ -36,16 +36,8 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
         ),
         (
             "Enhanced bass",
-            shown(n, NothingFeature::Bass, &n.enhanced_bass, |w| match w {
-                // Not the device's mistake: its levels are not settled on this model.
-                Reading::Error(ReadError::InvalidValue { raw, .. })
-                    if n.read_only_reason(NothingFeature::Bass).is_some() =>
-                {
-                    format!("—  unrecognised value (0x{raw:02X})")
-                }
-                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                    reading(w, |w| write_state(w, |v| bass(*v)))
-                }
+            shown(n, NothingFeature::Bass, &n.enhanced_bass, |w| {
+                reading(w, |w| write_state(w, |v| bass(*v)))
             }),
         ),
         (
@@ -323,10 +315,10 @@ fn hosts(hosts: &NothingHosts) -> String {
 
 /// "Off", or "On, level 3".
 fn bass(b: EnhancedBass) -> String {
-    if b.enabled {
-        format!("On, level {}", b.level)
-    } else {
-        "Off".to_owned()
+    match (b.enabled, b.level) {
+        (true, Some(level)) => format!("On, level {level}"),
+        (true, None) => "On, level not known on this model yet".to_owned(),
+        (false, _) => "Off".to_owned(),
     }
 }
 
@@ -358,18 +350,13 @@ mod tests {
         );
     }
 
-    // The byte 05 is a level in one client and none in two others (docs/nothing-id-audit.md).
+    // The sources disagree on every level of a CMF Buds 2a (docs/nothing-id-audit.md).
     #[test]
-    fn a_bass_level_without_a_settled_meaning_is_unrecognised() {
-        let mut s = dc_api::testing::nothing_snapshot("Pocket Buds", 0xB185).unwrap();
-        let n = s.nothing.as_mut().unwrap();
-        n.enhanced_bass = Reading::Error(ReadError::InvalidValue {
-            what: "enhanced bass",
-            raw: 5,
-        });
-        let lines = lines(n);
-        let bass = lines.iter().find(|(label, _)| label == "Enhanced bass");
-        assert_eq!(bass.unwrap().1, "\u{2014}  unrecognised value (0x05)");
+    fn a_bass_level_that_is_not_known_is_not_a_number() {
+        let read = |enabled, level| bass(EnhancedBass { enabled, level });
+        assert_eq!(read(true, None), "On, level not known on this model yet");
+        assert_eq!(read(false, None), "Off");
+        assert_eq!(read(true, Some(3)), "On, level 3");
     }
 
     #[test]

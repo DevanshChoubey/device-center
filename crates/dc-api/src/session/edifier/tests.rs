@@ -12,12 +12,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dc_core::{DeviceId, Timestamp};
+use dc_protocol::edifier::messages::NoiseMode;
 use dc_protocol::edifier::models::{EDIFIER_UUID, MANUFACTURER, NOTIFY, WRITE};
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use super::*;
+use crate::edifier::edifier_unreadable;
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 
@@ -430,4 +432,38 @@ async fn a_lost_link_leaves_every_value_stale() {
             ..
         }
     ));
+}
+
+// provenance: derived-doc: edifier-atom-max investigacao-edifier-atom-max.md (b8dd216) L54, L116 and
+// edifier-fit900nb docs/fit900nb-protocol.md (259d49b) L197, L280: these models send plain payloads.
+// The sum bytes are computed from the layout; the version `01 00 01` is a value of ours.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_model_that_does_not_scramble_shows_errors_and_is_never_changed() {
+    let e = connect(&[
+        (0, ASK_VERSION),
+        (0, ASK_STATE),
+        (0, ASK_NOISE),
+        (100, "in bb ec c6 00 03 01 00 01 72"),
+        (110, "in bb ec f2 00 06 04 00 00 60 00 00 03"),
+        (120, "in bb ec cc 00 03 10 05 07 92"),
+    ])
+    .await;
+    let plain = |raw| ReadError::InvalidValue {
+        what: "payload encoding",
+        raw,
+    };
+    assert_eq!(e.state.borrow().firmware, Reading::Error(plain(0x01)));
+    assert_eq!(
+        e.batteries(),
+        [Part::Left, Part::Right, Part::Case].map(|part| (part, Err(plain(0x04))))
+    );
+    assert_eq!(e.noise_reading(), Reading::Error(plain(0x10)));
+    assert_eq!(
+        e.set(SET_OFF).await,
+        Err(ApiError::StateUnknown {
+            feature: "noise control"
+        })
+    );
+    sleep(Duration::from_millis(1000)).await;
+    e.check();
 }

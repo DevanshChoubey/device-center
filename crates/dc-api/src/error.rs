@@ -56,6 +56,9 @@ pub enum ApiError {
          BlueZ's experimental features and try again"
     )]
     HeldBySystem,
+    /// The device refused the connection to its control channel; it is tried again.
+    #[error("the device refused the connection")]
+    ConnectionRefused,
     /// The Bluetooth link or stack failed.
     #[error("Bluetooth error: {0}")]
     Transport(String),

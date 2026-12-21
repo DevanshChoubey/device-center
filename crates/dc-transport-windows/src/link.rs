@@ -411,12 +411,12 @@ mod tests {
     struct Wedged(Mutex<std::sync::mpsc::Receiver<()>>);
 
     impl LinkIo for Wedged {
-        async fn read(&self) -> Result<Vec<u8>, u32> {
-            Ok(Vec::new())
+        fn read(&self) -> impl Future<Output = Result<Vec<u8>, u32>> + Send {
+            std::future::ready(Ok(Vec::new()))
         }
 
-        async fn write(&self, _chunk: &[u8]) -> Result<(), EndReason> {
-            Ok(())
+        fn write(&self, _chunk: &[u8]) -> impl Future<Output = Result<(), EndReason>> + Send {
+            std::future::ready(Ok(()))
         }
 
         fn close(&self) -> Result<(), u32> {
