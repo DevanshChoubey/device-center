@@ -32,7 +32,9 @@ the device directly (`LinkProfile::L2cap`), only when BlueZ says it is paired an
 BudsLink tries the accessory service through the BlueZ profile manager first and falls back to the PSM; we connect
 the PSM only, as MagicPodsCore and librepods do, because bluer's profile route (`rfcomm::profile`) hands the
 connection over only as an RFCOMM `Stream`, which keeps no packet boundaries, and AAP packets have no length field.
-Windows and macOS have no transport yet; when they get one, L2CAP needs its own backend there.
+The channel is handed over only once the kernel says it is up, and a connect still pending is never dropped
+(`bluez/l2cap.rs`; see Seen on real devices). Windows and macOS have no transport yet; when they get one, L2CAP
+needs its own backend there.
 
 The family is recognised by the accessory service `74ec2172-0bad-4d01-8f77-997b2be0722a`
 (`airpodsDevice.js:21`) and the model by the product id in the modalias, `v004Cp<product>d` (Apple's vendor id
@@ -47,7 +49,9 @@ with Fast Pair is handled here, before Fast Pair).
 | Ask for every report, `04 00 04 00 0F 00 FF FF FF FF` | `0x040F` | 142 | L41 | `setters/AapEnableNotifications.cpp:16` |
 | Noise control, `04 00 04 00 09 00 0D mode 00 00 00`, mode `01` off, `02` noise cancelling, `03` transparency | `0x0409` | 176 | L196-L204 | `setters/AapSetAnc.cpp:19` |
 
-The request for reports goes out 250 ms after the handshake, as in BudsLink (`airpodsSocket.js:54-73`). librepods'
+The request for reports goes out once the handshake is answered, and no sooner than 250 ms after the handshake.
+BudsLink sends it after the 250 ms alone (`airpodsSocket.js:54-73`), but earbuds that have only just connected take
+longer to answer and drop what comes before (see Seen on real devices). librepods'
 capture has `FE` as the third mask byte (L35) and says `FF FF FF FF` works too (L41). MagicPodsCore sends `EF`, then
 `FF` (`device/AapDevice.cpp:205-206`); its enum says to always use `FF` and records an iPhone sending `FE`, then `FF`
 (`enums/AapNotificationsMode.h:22-39`). Nobody knows what the mask bytes mean; we send `FF`, the one value both
@@ -69,7 +73,7 @@ sources send or say works. Mode `04` (adaptive) is refused by the guard.
 
 | Message | Layout | Evidence |
 | :--- | :--- | :--- |
-| Handshake answer | Starts `01 00 04 00`; nothing waits for it, and a recording keeps it whole only at exactly 4 bytes | BudsLink `airpodsConfig.js:146-147` only |
+| Handshake answer | Starts `01 00 04 00`, 18 bytes on real devices; the request for reports waits for it. A recording keeps it whole only at exactly 4 bytes | BudsLink `airpodsConfig.js:146-147`; captures in capod and LinuxPods (Seen on real devices) |
 | Battery (`04`) | Count (1 to 3), then per part `component 01 level status 01`. Component `01` single, `02` right, `04` left, `08` case. Status `00` unknown, `01` charging, `02` not charging, `04` disconnected | librepods L50-L72; MagicPodsCore `AapBatteryType.h:12-13` |
 | Noise control (`09`, setting `0D`) | `01` off, `02` noise cancelling, `03` transparency, `04` adaptive | librepods L98-L106; MagicPodsCore `AapAncMode.h:14-17` |
 | Conversational awareness (`09`, setting `28`) | `01` on, `02` off; sent once after the request for reports, not on a change. Decoded, and not shown (below) | librepods L138-L156 |
@@ -109,12 +113,31 @@ families.
 
 | Setting | Confirmed by | Limits |
 | :--- | :--- | :--- |
-| Noise control | The device's report of the new mode, within 5 s (librepods L206, MagicPodsCore) | A report of another mode keeps the change waiting; after 5 s it is not confirmed and the reported mode is shown. librepods L208: a model with adaptive answers with another mode when the specific features packet was not sent, which this rule turns into "not confirmed" |
+| Noise control | The device's report of the new mode, within 5 s (librepods L206, MagicPodsCore) | A report of another mode keeps the change waiting; after 5 s it is not confirmed and the reported mode is shown, unless it is the mode the change replaces: that report can be old news, so the change stays "not confirmed" (Seen on real devices). librepods L208: a model with adaptive answers with another mode when the specific features packet was not sent, which this rule turns into "not confirmed" |
 
 A change is sent once and never retried. A change is refused unless the model has noise control and the device
 reported a mode on this link. A change to the mode the device last reported is confirmed without sending anything.
 The tests in `crates/dc-api/src/session/airpods/tests.rs` cover devices that echo, stay silent, report another mode,
 report late and report a change nobody asked for.
+
+## Seen on real devices
+
+Read on 2026-12-21. Everything here was recorded by other people; this app itself is still untried on hardware.
+
+| What happened | Models | Source |
+| :--- | :--- | :--- |
+| bluer reported the L2CAP connect done while the channel was still connecting in 13 of 19 connects; it was up 133 to 567 ms later. A pending socket that was dropped left the earbuds holding a second channel, which took the next link down | Pro 3, Pro 2 USB-C | mstroecker/LinuxPods `9b46bf0`, `docs/protocol/linux/l2cap.md`; [bluer #163](https://github.com/bluez/bluer/issues/163), open |
+| Just after connecting, the handshake was answered after 1.0 to 1.2 s; requests sent 500 ms after it were never answered on that link | Pro 3 | LinuxPods `docs/protocol/aap/session.md`; the same in mhijazi1/librepods `ec93471`, `linux-rust/src/bluetooth/aacp.rs:26` (1 to 2 s, model not named) |
+| The request for reports ending `FF FF FE FF` brought no battery in 70 s, `FF FF FF FF` brought it in under 1 s | Pro 2 (A2698) | [librepods #770](https://github.com/librepods-org/librepods/issues/770) |
+| Three battery cells in each report. A part away has status `04` with level `00` or `FF`. The part in a closed case, and the case, are away too | Pro, Pro 2 USB-C, Pro 3 | d4rken-org/capod `1c2bb94` (`AirPods*AapSessionTest.kt`); LinuxPods `docs/protocol/aap/battery.md` |
+| Battery status `05` for an earbud in the case. capod reads it as optimised charging; LinuxPods saw the level fall from 99% to 96% under it. The sources disagree, so the level is shown and charging is unknown | Pro 3, Pro 2 USB-C | the same |
+| A mode change is echoed about 1 s later, once after a report of the old mode | Pro 3 | LinuxPods `docs/protocol/aap/noise-control.md` |
+| A mode change is heard but often not echoed, and can be followed by a report of the old mode. This app then says "not confirmed" | 4 with ANC | the same; zeffd/airpods `02845aa`, `README.md` |
+| Off is refused with an error chime unless setting `34` allows it | Pro 3, Pro 2 USB-C | LinuxPods, the same |
+| Off is accepted without that setting | 4 with ANC | LinuxPods, the same |
+| One battery, and off, noise cancelling and transparency | Max (`200A`) | [BudsLink #156](https://github.com/maniacx/BudsLink/issues/156) |
+| Left and right batteries, and modes `02` and `03` reported, over PSM `0x1001`. The table gives this model no noise control, as BudsLink does | Beats Studio Buds | [librepods #376](https://github.com/librepods-org/librepods/issues/376) |
+| A direct connect to PSM `0x1001` and the handshake work, the BlueZ profile route does not | Beats Studio Buds Plus | [BudsLink #69](https://github.com/maniacx/BudsLink/issues/69) |
 
 ## Left out
 
@@ -133,7 +156,11 @@ report late and report a change nobody asked for.
 - **Mask bytes.** The request for reports differs between the sources in its third mask byte (above); `FF` is the
   value both have.
 - **Hardware.** Nothing has been tried on a real device. The first test is whether BlueZ lets `dcx` open PSM `0x1001`
-  while the audio profile is connected.
+  while the audio profile is connected; other Linux clients do (above).
+- **Audio after a reconnect.** [librepods #799](https://github.com/librepods-org/librepods/issues/799) (Pro 3) reports
+  that when the accessory channel is up before the earbuds finish connecting, they do not bring up the audio profile.
+  There the accessory connect itself brought the device up, which this app never does, but it opens the channel as soon
+  as BlueZ says connected. usb/aacpd (AirPods 2) and giovannilentini/device-battery wait 2 s first. Check on hardware.
 - **Rulings (2026-12-05).** The specific features packet (`4D`) stays out, as its bytes differ between the sources
   (rule H2), so adaptive is read only. Off stays out on the five models above. Conversational awareness is
   `Unsupported` (Left out).
