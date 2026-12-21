@@ -6,6 +6,7 @@
 //! of the protocol's own payload builder, so a front end never keeps a second list (rule A10).
 
 use dc_core::{Brand, Reading};
+use dc_protocol::sony::firmware::noise_control_fault;
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::sony::v1::Request;
 use dc_protocol::sony::v2;
@@ -69,15 +70,25 @@ pub fn is_v2(s: &DeviceSnapshot) -> bool {
         }
 }
 
-/// Why the noise control of a protocol v2 device is read and cannot be changed: its type is the
-/// adaptive-ambient one, whose write is not ported. `None` when a mode can be set, or when there
+/// Why the noise control of a protocol v2 device is read and cannot be changed: its firmware
+/// confirms changes it does not make (or has not been read, on a model with such a firmware), or
+/// its type is the adaptive-ambient one, whose write is not ported. `None` when a mode can be set, or when there
 /// is no value (the reading says why).
 #[must_use]
 pub fn refuses_listening(s: &DeviceSnapshot) -> Option<&'static str> {
     // A value arrives only after the device's function list, and the session leaves the modes
     // empty only when its own write path refuses every one of them.
     let read = matches!(s.listening, Reading::Value { .. });
-    (is_v2(s) && read && s.listening_modes.is_empty()).then_some(v2::ADAPTIVE_AMBIENT)
+    let firmware = match &s.firmware {
+        Reading::Value { value, .. } => Some(value.as_str()),
+        Reading::Unsupported { .. } | Reading::Error(_) => None,
+    };
+    let fault = s
+        .model
+        .and_then(noise_control_fault)
+        .and_then(|fault| fault.refuses(firmware));
+    (is_v2(s) && read && s.listening_modes.is_empty())
+        .then_some(fault.unwrap_or(v2::ADAPTIVE_AMBIENT))
 }
 
 /// The automatic power off settings protocol v2 accepts on `model`, off first: "when taken off",

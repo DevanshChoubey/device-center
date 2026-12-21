@@ -333,6 +333,7 @@ impl Session {
         if !caps.ambient_sound_control {
             return Err(self.not_on_model(FEATURE_LISTENING));
         }
+        self.check_noise_control_firmware()?;
         if caps.no_noise_cancelling && requested.mode == ListeningMode::NoiseCancelling {
             return Err(self.not_on_model(FEATURE_NOISE_CANCELLING));
         }

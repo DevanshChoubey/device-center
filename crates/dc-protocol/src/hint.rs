@@ -28,7 +28,8 @@ pub enum NameMatch {
 /// match time by the UUID the device advertises; before pairing only this list is known.
 // Taken from the "advertises v2 upstream" comments in `sony/models.rs` (themselves derived-upstream
 // from deviceConfigs/<model>.js at c7d169b). The upstream files were not re-read for this list.
-const SONY_V2_NAMES: [&str; 10] = [
+// WH-1000XM4C: observed, a real one offers the v2 service (duckysilicon/BudsLink 61fb995).
+const SONY_V2_NAMES: [&str; 11] = [
     "LinkBuds Fit",
     "LinkBuds S",
     "WF-1000XM3",
@@ -36,6 +37,7 @@ const SONY_V2_NAMES: [&str; 10] = [
     "WF-1000XM5",
     "WF-1000XM6",
     "WF-C700N",
+    "WH-1000XM4C",
     "WH-1000XM5",
     "WH-1000XM6",
     "WH-CH720N",
@@ -140,6 +142,7 @@ mod tests {
         };
         assert_eq!(family("WH-1000XM5"), Some(Family::SonyV2));
         assert_eq!(family("WH-1000XM4"), Some(Family::SonyV1));
+        assert_eq!(family("WH-1000XM4C"), Some(Family::SonyV2));
         assert_eq!(family("WF-1000XM5"), Some(Family::SonyV2));
         assert_eq!(family("WH-CH710N"), None);
         for name in SONY_V2_NAMES {
