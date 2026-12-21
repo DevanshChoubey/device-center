@@ -16,4 +16,6 @@ pub mod init;
 mod json;
 pub mod messages;
 pub mod models;
+#[cfg(test)]
+mod owner_frames_tests;
 pub mod scrub;
