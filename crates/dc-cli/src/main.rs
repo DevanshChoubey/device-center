@@ -444,6 +444,9 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
+        Change::EqTenBands { bands } => <[i8; 10]>::try_from(bands.as_slice())
+            .map(Setting::TenBandEqBands)
+            .map_err(|_| Failure::new(USAGE, "eq-ten-bands takes exactly ten values")),
     }
 }
 
@@ -562,6 +565,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::EqPreset(_) | Setting::EqBands(_) => {
             confirmed(&s.equalizer, |v| render::equalizer(*v))
         }
+        Setting::TenBandEqBands(_) => match &s.ten_band_equalizer {
+            Some(reading) => confirmed(reading, |v| render::ten_band_equalizer(*v)),
+            None => Err("the device has no ten-band equalizer".to_owned()),
+        },
         Setting::SpeakToChat(_) => confirmed(&s.speak_to_chat, |v| render::switch(*v)),
         Setting::SpeakToChatConfig(_) => confirmed(&s.speak_to_chat_config, |v| {
             render::speak_to_chat_config(*v)

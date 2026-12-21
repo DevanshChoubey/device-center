@@ -432,7 +432,7 @@ impl EqPreset {
 }
 
 /// The error for any change on a model that is only read ([`SonyCaps::read_only`]).
-pub const READ_ONLY_MODEL: &str = "this model is only read: no second source confirms its settings can be changed with these commands yet";
+pub const READ_ONLY_MODEL: &str = "Changing settings is not supported yet on this model, because no second source confirms its commands.";
 
 /// Refuses a touch sensor function this table does not name: it is never sent.
 fn check_touch(left: TouchFunction, right: TouchFunction) -> Result<(), MessageError> {
@@ -479,6 +479,9 @@ pub enum Request {
         /// Band gains.
         bands: [i8; 6],
     },
+    /// Set the ten band gains (each -6 to 6) of a ten-band equalizer, as the user's own preset
+    /// (protocol v2).
+    SetTenBands([i8; 10]),
     /// Ask whether speak-to-chat is on.
     SpeakToChat,
     /// Turn speak-to-chat on or off.
@@ -549,6 +552,7 @@ impl Request {
                 }
                 Ok(())
             }
+            Request::SetTenBands(bands) => super::v2::check_ten_bands(bands),
             Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(raw))) => {
                 Err(MessageError::OutOfRange {
                     what: "power off time",
@@ -622,6 +626,7 @@ impl Request {
             Request::SetNcAsm(_)
             | Request::SetEqPreset(_)
             | Request::SetEqBands { .. }
+            | Request::SetTenBands(_)
             | Request::SetSpeakToChat(_)
             | Request::SetSpeakToChatConfig(_)
             | Request::SetPauseWhenTakenOff(_)
@@ -738,6 +743,11 @@ impl Request {
             Request::PairedHosts => vec![OP_GET_PAIRED_HOSTS, PAIRED_HOSTS_LIST],
             // Upstream reads and sets these on protocol v2 only (`sonySocketV2.js`); its v1
             // socket has neither, although some v1 models carry `touchSensorSingle`.
+            Request::SetTenBands(_) => {
+                return Err(MessageError::NotPorted {
+                    what: "the ten-band equalizer is read and set on protocol v2 only",
+                });
+            }
             Request::TouchFunctions
             | Request::SetTouchFunctions { .. }
             | Request::NcCycle
@@ -766,6 +776,7 @@ impl Request {
             | Request::SetNcAsm(_)
             | Request::SetEqPreset(_)
             | Request::SetEqBands { .. }
+            | Request::SetTenBands(_)
             | Request::SpeakToChat
             | Request::SetSpeakToChat(_)
             | Request::SpeakToChatConfig
@@ -973,6 +984,15 @@ pub enum Message {
         preset: EqPreset,
         /// Band gains, -10 to 10.
         bands: [i8; 6],
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// Ten-band equalizer state (protocol v2).
+    TenBandEqualizer {
+        /// The preset.
+        preset: super::v2::TenBandPreset,
+        /// Band gains, -6 to 6.
+        bands: [i8; 10],
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },

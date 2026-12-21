@@ -794,8 +794,22 @@ Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its
 - "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
   earbuds out. No timer.". A model with a timer has the times as chips: Off, 5 minutes, 30 minutes, 1 hour, 3 hours.
 - "Voice notifications", a dash with dc-api's reason: the command is turned off until it is verified.
-- Read only, with dc-api's reason: the noise control of a model with adaptive ambient sound. One row with the reason: its ten-band equalizer.
-- Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
+
+**WH-1000XM6 and WF-1000XM6** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).
+Scenes `sonyv2-xm6`…`sonyv2-xm6-buds`; they replace `sonyv2-adaptive`, which had both settings read only. Existing kit rows only.
+- WH-1000XM6: the listening mode is the same strip, level and voice switch as on the other models. The equalizer is a "Preset" value
+  with the reason it cannot be chosen, then ten sliders "31 Hz" to "16 kHz" from -6 to +6, and under the card "A change to a band
+  selects the Custom preset."
+- WF-1000XM6: the listening mode, the level and the voice are values, the reason once on the mode. The ten gains are one value,
+  "Bands", with the reason.
+
+**WH-1000XM4C and LinkBuds Clip** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation).
+Scenes `sonyv2-readonly`, `sonyv2-readonly-noanswer`, `sonyv2-readonly-buds`. These models are only read, so every row is a value and
+one footnote says why: "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app." (the app is
+"Sony | Sound Connect" in its stores since October 2024, Headphones Connect before). They had the notice that the settings of the model
+are not supported yet, and no values. The LinkBuds Clip has no Touch Controls row: that page is drawn for models that take a change.
+
+**Also new.** Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
 
 **Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
 Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.

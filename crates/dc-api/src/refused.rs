@@ -51,6 +51,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         battery,
         listening,
         equalizer,
+        ten_band_equalizer,
         firmware,
         speak_to_chat,
         speak_to_chat_config,
@@ -81,6 +82,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     parts(battery, reason);
     one(listening, reason);
     one(equalizer, reason);
+    if let Some(reading) = ten_band_equalizer {
+        one(reading, reason);
+    }
     one(firmware, reason);
     one(speak_to_chat, reason);
     one(speak_to_chat_config, reason);

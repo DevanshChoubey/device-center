@@ -533,6 +533,7 @@ fn own(setting: Setting, model: &'static str) -> Result<AirpodsSetting, ApiError
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)

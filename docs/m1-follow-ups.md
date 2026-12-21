@@ -140,8 +140,10 @@ settled.
 
 Not in that plan, each still to do:
 
-- Ten-band equalizer (WF-1000XM6, WH-1000XM6).
-- Writing noise control on the noise-adaptation ASM type `0x19` (LinkBuds Fit, both XM6).
+- Ten-band equalizer: done for the WH-1000XM6 (2026-12-21). Still to do: writing it on the WF-1000XM6, and choosing a preset
+  (`docs/sony-id-audit.md` says what is missing).
+- Writing noise control on the noise-adaptation ASM type `0x19`: done for the WH-1000XM6 (2026-12-21). Still to do: LinkBuds Fit,
+  WF-1000XM6.
 - Listening mode / BGM.
 - Done 2026-12-06 (touch controls, `dcx` and the app, G124): button modes and the ambient sound button (`68 30`).
 - Voice-notification volume.
