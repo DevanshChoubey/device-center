@@ -21,6 +21,10 @@ use crate::writes::Writes;
 const MAX_STEPS: usize = 128;
 
 /// What the page needs to know of the reading behind a row.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts of one reading"
+)]
 #[derive(Debug, Clone)]
 struct Facts {
     in_flight: bool,

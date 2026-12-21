@@ -266,7 +266,7 @@ const CAPS_6_PLAY: Caps = Caps {
     },
     ..reads(false, SIX_PLAY_PRESETS, true)
 };
-/// Taps only: what the Redmi Buds 8 Lite and the OpenWear Pro may be told.
+/// Taps only: what the Redmi Buds 8 Lite and the `OpenWear` Pro may be told.
 const TAPS_ONLY: Changes = Changes {
     gestures: SlotActions {
         single: TAPS,
@@ -315,7 +315,7 @@ pub static XIAOMI_MODELS: [XiaomiModel; 38] = [
     with(
         "Redmi Buds 4",
         MI,
-        &[0x5037, 0x505D],
+        &[0x5034, 0x5037, 0x505D],
         reads(true, &[], true),
     ),
     with("Redmi Buds 4 Active", MI, &[0x5069, 0x505F], CAPS_4_ACTIVE),

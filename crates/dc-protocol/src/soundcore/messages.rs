@@ -524,26 +524,7 @@ impl Request {
                 Ok(frame(u16::from_be_bytes(slot.command), vec![u8::from(*on)]))
             }
             Request::SetAutoPowerOff(setting) => {
-                let body = match setting {
-                    SoundcoreAutoPowerOff::Off => vec![0, model.power_off_index_of_off()],
-                    SoundcoreAutoPowerOff::Minutes(minutes) => {
-                        let index = model
-                            .auto_power_off_minutes
-                            .iter()
-                            .position(|m| m == minutes)
-                            .and_then(|i| u8::try_from(i).ok())
-                            .ok_or(MessageError::NotOnModel {
-                                what: "this auto power off time",
-                            })?;
-                        vec![1, index]
-                    }
-                    SoundcoreAutoPowerOff::Unknown { enabled, .. } => {
-                        return Err(MessageError::Unknown {
-                            what: "auto power off",
-                            raw: *enabled,
-                        });
-                    }
-                };
+                let body = auto_power_off_body(*setting, model)?;
                 Ok(frame(cmd::SET_AUTO_POWER_OFF, body))
             }
             Request::SetGesture {
@@ -593,6 +574,32 @@ impl Request {
                 Ok(frame(cmd::SET_EQUALIZER_DRC, format.set_body(*change)?))
             }
         }
+    }
+}
+
+/// The body of an auto power off request: on or off, then the index of the time in the model's
+/// list.
+fn auto_power_off_body(
+    setting: SoundcoreAutoPowerOff,
+    model: &SoundcoreModel,
+) -> Result<Vec<u8>, MessageError> {
+    match setting {
+        SoundcoreAutoPowerOff::Off => Ok(vec![0, model.power_off_index_of_off()]),
+        SoundcoreAutoPowerOff::Minutes(minutes) => {
+            let index = model
+                .auto_power_off_minutes
+                .iter()
+                .position(|m| *m == minutes)
+                .and_then(|i| u8::try_from(i).ok())
+                .ok_or(MessageError::NotOnModel {
+                    what: "this auto power off time",
+                })?;
+            Ok(vec![1, index])
+        }
+        SoundcoreAutoPowerOff::Unknown { enabled, .. } => Err(MessageError::Unknown {
+            what: "auto power off",
+            raw: enabled,
+        }),
     }
 }
 

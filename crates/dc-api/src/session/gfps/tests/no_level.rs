@@ -1,6 +1,6 @@
 //! Battery messages that carry no real level: they never become a reading, a part or a class.
 //!
-//! JLab `JBuds` Lux ANC, over-ear headphones: their owner reports that the Fast Pair battery message
+//! `JLab` `JBuds` Lux ANC, over-ear headphones: their owner reports that the Fast Pair battery message
 //! is "three slots at 0%" while the operating system reads 100%. The report gives the values and
 //! not the bytes, so the frame here is laid out from it.
 

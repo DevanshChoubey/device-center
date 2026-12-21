@@ -429,20 +429,23 @@ impl Session {
                     self.config_during_write(seq, status, &values);
                 }
             }
-            Message::Pushed(values) => {
-                let freshness = self.live();
-                for value in &values {
-                    if !self.pushed_during_write(value) {
-                        self.apply(value, freshness);
-                    }
-                }
-            }
+            Message::Pushed(values) => self.pushed(&values),
             Message::SetAck { seq, status } => self.set_ack(seq, status).await?,
             Message::Malformed { opcode } => debug!(opcode, "malformed message"),
             // Never the payload.
             Message::Other => debug!(opcode, "ignored"),
         }
         Ok(())
+    }
+
+    /// Settings the earbuds sent unasked: each is shown unless the write in flight takes it.
+    fn pushed(&mut self, values: &[ConfigValue]) {
+        let freshness = self.live();
+        for value in values {
+            if !self.pushed_during_write(value) {
+                self.apply(value, freshness);
+            }
+        }
     }
 
     /// The earbuds answered our challenge.
