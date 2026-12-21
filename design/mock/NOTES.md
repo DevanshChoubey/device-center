@@ -1058,3 +1058,9 @@ detection, read only). The names of modes, levels and presets are Huawei's own.
 Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line
 tool for now, once it is confirmed as that model. Untested on hardware." and "Its settings are in the dcx command-line tool for now." Every brand has its
 page now, so both are gone and the mock's own lines for a model with controls stand for every model that can be changed.
+
+## Jabra (approved 2026-12-21 by the coordinator, under the owner's delegation, G146)
+
+`brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
+level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
+`review/`.
