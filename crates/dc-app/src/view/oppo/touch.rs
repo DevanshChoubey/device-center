@@ -290,7 +290,7 @@ fn body(
             .into_iter()
             .any(|g| changes_gesture(ctx.model, side, g));
         return Body::Value {
-            value: sentence(&action_words(shown)),
+            value: capital(&action_words(shown)),
             line: others.then(|| {
                 format!(
                     "Read only: Device Center does not change this gesture on these earbuds. Change it in the {} app.",
@@ -303,7 +303,7 @@ fn body(
 }
 
 /// `text` with a capital letter first.
-fn sentence(text: &str) -> String {
+fn capital(text: &str) -> String {
     let mut out = text.to_owned();
     if let Some(first) = out.get_mut(..1) {
         first.make_ascii_uppercase();

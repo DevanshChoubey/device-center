@@ -111,7 +111,12 @@ fn choice<'a>(groups: &'a [Group], name: &str) -> &'a Choice {
         .flat_map(|g| &g.rows)
         .find_map(|r| match r {
             Row::Choice(c) if c.title == name => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no choice {name}"))
 }
@@ -130,7 +135,11 @@ fn sliders(group: &Group) -> Vec<&Slider> {
         .iter()
         .filter_map(|r| match r {
             Row::Slider(s) => Some(s),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .collect()
 }
@@ -142,7 +151,12 @@ fn shown<'a>(groups: &'a [Group], name: &str) -> (Option<&'a str>, Option<&'a st
         .flat_map(|g| &g.rows)
         .find_map(|r| match r {
             Row::Value(v) if v.title == name => Some((v.value.as_deref(), v.sub.as_deref())),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no value {name}"))
 }
@@ -154,8 +168,8 @@ fn targets(groups: &[Group]) -> Vec<Setting> {
         .flat_map(|g| &g.rows)
         .flat_map(|r| match r {
             Row::ModeStrip(m) => m.targets.clone(),
-            Row::Choice(c) => c.options.iter().map(|o| o.target.clone()).collect(),
-            Row::Switch(s) => vec![s.target.clone()],
+            Row::Choice(c) => c.options.iter().map(|o| o.target).collect(),
+            Row::Switch(s) => vec![s.target],
             Row::Slider(s) => s.targets.clone(),
             Row::Value(_) | Row::Reason(_) => Vec::new(),
         })
@@ -338,7 +352,7 @@ fn a_curve_with_parts_of_a_decibel_is_shown_and_not_changed() {
     ])));
     let (groups, _) = drawn(&s);
     let curve = group(&groups, "Custom curve");
-    assert!(sliders(curve).is_empty());
+    assert_eq!(sliders(curve), [] as [&Slider; 0]);
     assert_eq!(shown(&groups, "100 Hz").0, Some("+1.7 dB"));
     assert_eq!(shown(&groups, "1.6 kHz").0, Some("-0.5 dB"));
     assert!(curve.note.as_deref().is_some_and(|n| {

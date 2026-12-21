@@ -78,7 +78,12 @@ fn choice(s: &DeviceSnapshot, title: &str) -> Choice {
         .into_iter()
         .find_map(|r| match r {
             Row::Choice(c) if c.title == title => Some(c),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no choice {title}"))
 }
@@ -88,7 +93,12 @@ fn switch(s: &DeviceSnapshot, title: &str) -> Switch {
         .into_iter()
         .find_map(|r| match r {
             Row::Switch(w) if w.title == title => Some(w),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap_or_else(|| panic!("no switch {title}"))
 }
@@ -270,7 +280,12 @@ fn a_reading_that_failed_says_so_and_the_others_stay() {
         .into_iter()
         .find_map(|r| match r {
             Row::Value(v) if v.title == "EQ preset" => Some(v),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .unwrap();
     assert_eq!(row.value, None);

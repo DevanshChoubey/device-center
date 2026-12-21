@@ -97,7 +97,7 @@ fn session(tail: &[(u64, Dir, &str)]) -> String {
     let mut lines = Vec::new();
     for ((ask, answer), at) in MORE.iter().zip((241_u64..).step_by(10)) {
         lines.push((at, Dir::Out, *ask));
-        lines.push((at + 9, Dir::In, *answer));
+        lines.push((at.saturating_add(9), Dir::In, *answer));
     }
     lines.extend_from_slice(tail);
     init(0, &[], &lines)
@@ -154,7 +154,7 @@ async fn an_identified_model_is_asked_for_more() {
     let Reading::Unsupported { reason } = &p.head_gestures else {
         panic!("{:?}", p.head_gestures);
     };
-    assert_eq!(reason, "the buds do not report head gestures (status 2)");
+    assert_eq!(reason, "these earbuds do not report head gestures");
 
     // a report of a change is taken as it comes
     let s = h

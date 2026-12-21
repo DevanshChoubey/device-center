@@ -135,16 +135,12 @@ pub fn bose_named_modes(s: &DeviceSnapshot) -> Vec<AudioMode> {
     let Some(model) = model_of(s) else {
         return Vec::new();
     };
-    model
-        .caps
-        .audio_modes
-        .map(|m| {
-            m.presets
-                .iter()
-                .map(|p| audio_mode(model, p.index))
-                .collect()
-        })
-        .unwrap_or_default()
+    model.caps.audio_modes.map_or_else(Vec::new, |m| {
+        m.presets
+            .iter()
+            .map(|p| audio_mode(model, p.index))
+            .collect()
+    })
 }
 
 /// The auto-power-off times the model accepts, in minutes (0 is never).

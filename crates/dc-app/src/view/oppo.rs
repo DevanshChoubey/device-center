@@ -22,7 +22,7 @@ use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
-use dc_core::{Freshness, ReadError, Reading, WriteState};
+use dc_core::{Brand, Freshness, ReadError, Reading, WriteState};
 
 use super::device::{brand_label, can_write, display_name, link_is_connected};
 use super::galaxy::WriteLine;
@@ -259,8 +259,17 @@ fn page_covers(model: &OppoModel, brand: &str) -> bool {
 /// its row says, and the footnote (G125).
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
     let model = dc_api::oppo::model(s)?;
-    let brand = brand_label(model.brand);
-    (model.is_unconfirmed() || page_covers(model, brand)).then_some((model, brand))
+    is_drawn(model).then(|| (model, brand_label(model.brand)))
+}
+
+fn is_drawn(model: &OppoModel) -> bool {
+    model.is_unconfirmed() || page_covers(model, brand_label(model.brand))
+}
+
+/// Whether the model with this brand and name has its settings on its page, for a device that has no
+/// snapshot yet. A name two models share is neither.
+pub fn draws(brand: Brand, name: &str) -> bool {
+    dc_api::oppo::model_by_label(brand, name).is_some_and(is_drawn)
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
