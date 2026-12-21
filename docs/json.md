@@ -35,7 +35,7 @@ All times are milliseconds since 1970 (UTC).
 | `read` | `value`, `at_ms` | It was asked for and answered at that time |
 | `stale` | `value`, `at_ms` | The last known value. It has not been current since that time |
 | `unsupported` | `reason` | Not available on this device |
-| `error` | `error`, `message` | There is no value. `error` is a fixed word such as `not-connected`, `not-read-yet`, `not-reported`, `control-channel-busy` or `held-by-system` (the computer's own Bluetooth service holds the channel) |
+| `error` | `error`, `message` | There is no value. `error` is a fixed word such as `not-connected`, `not-read-yet`, `not-reported`, `control-channel-busy`, `held-by-system` (the computer's own Bluetooth service holds the channel) or `connection-refused` (by the device) |
 
 A setting that is being changed also has `change`, with `requested` and a `state` of `pending` or
 `not-confirmed`. `value` is still the last one the device confirmed.
@@ -153,7 +153,10 @@ What a model does not have is `unsupported`. The names of the paired devices are
 
 | Name | Value |
 | --- | --- |
-| `noise_control` | `noise-cancelling`, `ambient`, `off` (`unsupported` on earbuds whose mode group is not the X5 Pro's) |
+| `noise_control` | `noise-cancelling`, `ambient`, `off`, or on named models also `noise-cancelling-` with `deep`, `comfort`, `light` or `broadband`, and `wind` (`unsupported` when the mode group is not the one known for the model, or the X5 Pro's when the model is not known) |
+| `sound_mode` | `music`, `game`, `spatial`. Left out on models not known to have it |
+| `equalizer` | `classic`, `pop`, `classical`, `rock`, `dynamic`, `vocal`, `bass`, `treble`, `custom`. Left out on models not known to have it |
+| `ldac` | `off`, `48-khz`, `96-khz`. Left out on models not known to have it |
 
 ### vivo and iQOO
 
@@ -206,7 +209,7 @@ A reading the model lacks is `unsupported` with the reason.
 | `model_id` | Text |
 | `noise_control` | `off`, `transparency`, `noise-cancelling`, or `noise-cancelling-` with `low`, `mid`, `high` or `adaptive` |
 | `equalizer` | `balanced`, `voice`, `more-treble`, `more-bass`, `custom`, `advanced`, `dirac`, `pop`, `rock`, `electronic`, `enhance-vocals`, `classical` |
-| `enhanced_bass` | `enabled`, `level` |
+| `enhanced_bass` | `enabled`, `level`. `level` is left out on models where its meaning is not known yet |
 | `personalised_noise_cancelling`, `low_latency`, `in_ear_detection`, `spatial_audio`, `multipoint` | On or off |
 | `custom_equalizer` | `bass`, `mid`, `treble`, each -6 to 6 dB. Left out on models where it is not supported yet |
 | `gestures` | List of `control` (`left`, `right`, `case-dial`, `case-dial-in-call`, `wheel`, `button`), `press` (`single`, `double`, `triple`, `hold`, `double-hold`, `rotate`) and `action` (as `dcx set … nothing gesture` spells it, or `news`, `channel-hop`, `essential-space`, or `{"unknown": n}`). Left out on models where it is not supported yet |

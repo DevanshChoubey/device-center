@@ -52,6 +52,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         battery,
         listening,
         equalizer,
+        ten_band_equalizer,
         firmware,
         speak_to_chat,
         speak_to_chat_config,
@@ -83,6 +84,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     parts(battery, reason);
     one(listening, reason);
     one(equalizer, reason);
+    if let Some(reading) = ten_band_equalizer {
+        one(reading, reason);
+    }
     one(firmware, reason);
     one(speak_to_chat, reason);
     one(speak_to_chat_config, reason);
@@ -469,8 +473,19 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
 }
 
 fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
-    let EdifierReadings { noise_control } = r;
+    let EdifierReadings {
+        noise_control,
+        sound_mode,
+        equalizer,
+        ldac,
+        noise_modes: _,
+        sound_modes: _,
+        eq_presets: _,
+    } = r;
     one(noise_control, reason);
+    one(sound_mode, reason);
+    one(equalizer, reason);
+    one(ldac, reason);
 }
 
 fn vivo_readings(r: &mut VivoReadings, reason: &str) {

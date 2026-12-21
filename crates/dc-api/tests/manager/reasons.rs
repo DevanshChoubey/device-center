@@ -71,3 +71,26 @@ async fn a_channel_held_by_the_system_names_the_system() {
     *scripted.open_error.lock().unwrap() = None;
     h.until("the link", |d| d.iter().any(init_done)).await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_refuses_says_so_after_the_first_round() {
+    // Behaviour defined here: as for a silent device, with its own reason, and the newest one.
+    let (scripted, mut h) = failing(TransportError::ConnectionRefused);
+    h.at(17_000).await;
+    assert_eq!(h.devices()[0].link, LinkState::Connecting);
+    h.at(19_000).await;
+    let s = h.devices().remove(0);
+    assert!(
+        matches!(s.link, LinkState::Connected { .. }),
+        "{:?}",
+        s.link
+    );
+    assert_eq!(s.firmware, Reading::Error(ReadError::ConnectionRefused));
+    let ticket = h.manager().refresh(&s.id);
+    assert_eq!(answer(&ticket).await, Err(ApiError::ConnectionRefused));
+    *scripted.open_error.lock().unwrap() = Some(TransportError::Timeout);
+    h.at(50_000).await;
+    assert_eq!(h.devices()[0].firmware, Reading::Error(ReadError::NoReply));
+    *scripted.open_error.lock().unwrap() = None;
+    h.until("the link", |d| d.iter().any(init_done)).await;
+}

@@ -268,7 +268,7 @@ fn refused_line(model: &OppoModel, setting: OppoSetting, brand: &str) -> String 
     let first = letters.next().map(|c| c.to_ascii_uppercase());
     format!(
         "{}{}. You can change it in the {brand} app.",
-        first.map(String::from).unwrap_or_default(),
+        first.map_or_else(String::new, String::from),
         letters.as_str()
     )
 }
@@ -654,6 +654,7 @@ fn no_value_line<T>(s: &DeviceSnapshot, r: &Reading<T>) -> String {
             }
             ReadError::ControlChannelBusy => BUSY.to_owned(),
             ReadError::HeldBySystem => HELD.to_owned(),
+            ReadError::ConnectionRefused => format!("{name} refused the connection."),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 format!("{name} sent a value Device Center could not read.")
             }

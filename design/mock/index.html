@@ -627,7 +627,7 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
   <select id="m-devices"><option value="all">The mock's devices</option><option value="none">None (first run)</option></select>
   <h4>Mock devices</h4>
   <label>Headphones link (WH-1000XM4)</label>
-  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="connecting">Connecting (first read in flight)</option></select>
+  <select id="m-link"><option value="live">Live</option><option value="snapshot">Snapshot (polled)</option><option value="stale">Stale (link dropped)</option><option value="reconnecting">Reconnecting</option><option value="silent">Not responding (no reply after 60 s)</option><option value="connecting">Connecting (first read in flight)</option><option value="refused">Refused by the device</option></select>
   <label>Battery reading</label>
   <select id="m-batt"><option value="known">Known</option><option value="unknown">Not reported yet</option><option value="charging">Charging</option><option value="low">Low (12%)</option></select>
   <label>Device answer to writes</label>
@@ -786,6 +786,10 @@ function view(id) {
     d.link = "unsupported"; d.gs = "connecting"; d.parts.forEach(p => { p.pct = null; p.note = "not read yet"; });
     d.freshText = d.freshShort = d.navNote = "Connecting…"; delete d.mode;
   }
+  if (id === "xm4" && d.link === "refused") {
+    d.link = "unsupported"; d.gs = "refused"; d.parts.forEach(p => { p.pct = null; p.note = "the device refused the connection"; });
+    d.freshText = d.freshShort = d.navNote = "Connected"; delete d.mode;
+  }
   if (id === "buds") d.mode = D.buds.mode;
   if (id === "gbp") viewGalaxy(d);
   if (FX() && KIT.pages[id]) d.link = fv("kit.link", d.link);
@@ -920,6 +924,7 @@ function modesBlock(d, compact) {
   if (compact) return `<div class="modes${d.modes.length > 3 ? " many" : ""}" style="--n:${d.modes.length}">${buttons}</div>`;
   let status = "";
   if (d.modeNote) status = `<div class="mode-status">${d.modeNote}</div>`;
+  else if (d.gs === "refused") status = `<div class="mode-status">the device refused the connection</div>`;
   else if (!can) status = `<div class="mode-status">${{ stale: "Mode from 14:29 · controls are off while disconnected", reconnecting: "Mode from " + (d.at || "14:29") + " · controls come back when it reconnects", silent: "Mode from 14:29 · controls are off while it is not responding" }[d.link] || "Last known mode · controls are off while not connected"}</div>`;
   else if (p && p.state === "pending") status = `<div class="mode-status"><span>Waiting for ${d.name} to confirm ${MODE_LABEL[p.value]}…</span></div>`;
   else if (p && p.state === "failed") status = `<div class="mode-status err">${d.name} did not confirm ${MODE_LABEL[p.value]}. Still on ${MODE_LABEL[d.mode]}. <button class="btn small" data-retry="1">Try again</button></div>`;
@@ -937,6 +942,7 @@ function hero(d) {
 }
 function linkBanner(d) {
   const fb = fBanner(d); if (fb) return fb;
+  if (d.gs === "refused") return `<div class="banner err">${I.warn}<span class="grow"><b>${d.name} refused the connection.</b> Device Center tries again every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect ${d.name} from it.</span></div>`;
   if (d.gs === "connecting") return `<div class="banner info">${I.info}<span class="grow"><b>Connecting…</b> Battery and settings appear when the headphones answer.</span></div>`;
   if (d.link === "stale") return `<div class="banner warn">${I.warn}<span class="grow"><b>Connection lost at 14:29.</b> Values below are from then. Turn ${d.name} on or bring them closer, then connect them in your Bluetooth settings.</span>${btBtn()}</div>`;
   if (d.link === "reconnecting") return `<div class="banner warn">${I.warn}<span class="grow"><b>Reconnecting…</b> Values below are from 14:29. Controls come back when ${d.name} answers.</span></div>`;

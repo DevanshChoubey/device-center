@@ -160,6 +160,7 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::NotConnected => "not connected",
         TransportError::ProfileBusy => "profile busy",
         TransportError::HeldBySystem => "profile held by the system",
+        TransportError::ConnectionRefused => "refused by the device",
         TransportError::Timeout => "timeout",
         TransportError::NotOnThisPlatform => "not on this platform",
         TransportError::ServiceNotFound => "no such control channel",
@@ -197,6 +198,8 @@ pub(crate) enum Control {
     HeldBySystem,
     /// The device has not answered an open for a whole round of attempts; more follow.
     NoAnswer,
+    /// A whole round of attempts failed, and the device refused the last one; more follow.
+    RefusedByDevice,
     /// The OS refused the open; requests are answered `NotSupported` with its reason.
     Refused(Refusal),
     /// A session runs; requests go here.
@@ -583,6 +586,8 @@ impl DeviceManager {
                 | Kind::Sennheiser
                 | Kind::Airpods(_)
                 | Kind::Edifier
+                | Kind::EdifierModel(_)
+                | Kind::CambridgeOther(_)
                 | Kind::Vivo(..)
                 | Kind::VivoListed(_)
                 | Kind::Jbl { .. }
@@ -752,6 +757,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
+        Kind::CambridgeOther(_) => Err(ApiError::NotSupported {
+            reason: crate::cambridge::NOT_SUPPORTED_YET,
+        }),
         Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
             Err(ApiError::NotSupported {
                 reason: if entry.state.borrow().identified {
@@ -784,6 +792,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Sennheiser
         | Kind::Airpods(_)
         | Kind::Edifier
+        | Kind::EdifierModel(_)
         | Kind::Vivo(..)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)
@@ -792,6 +801,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
             Control::HeldBySystem => Err(ApiError::HeldBySystem),
+            Control::RefusedByDevice => Err(ApiError::ConnectionRefused),
             Control::NoAnswer => Err(ApiError::Transport(TransportError::Timeout.to_string())),
             Control::Refused(refusal) => Err(ApiError::NotSupported {
                 reason: refusal.reason(),

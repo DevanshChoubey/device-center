@@ -65,6 +65,7 @@ pub fn about(device: &DeviceSnapshot) -> About {
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::InvalidValue { .. }),
         ) => Firmware::Missing(e.to_string()),
     };

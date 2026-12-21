@@ -297,12 +297,20 @@ all of it ends within the same 5 s.
   buds give three sets of levels: twice the level (`abhinavbahadursingh/cmfBuds2`, `9772e36`,
   firmware 1.0.1.60; BudsLink too), `00`, `05`, `0A` (`goesbyabhi/cmf_buds_control`, `a0b81ea`), and the
   level itself (`howsillyistoosilly/nothingBluetooth`, `6896903`). ear-web issue 124 is an owner whose
-  bass did not change, closed without a cause. An even byte is shown as half of it, an odd one as an
-  unrecognised value. Missing: a capture of the vendor app at each of its levels.
+  bass did not change, closed without a cause. The three
+  agree on the first byte (`01` on, `00` off) and on no level: `02` is level 1 in one and level 2 in
+  another, `0A` is level 5 in one and the second of two stages in another. So on or off is shown, and the level is "not
+  known on this model yet"; its byte is in the debug log only. Missing: a capture of the vendor app at each of its levels.
 - **CMF Buds (B168): noise control and low latency stay off or read only.** `YTArmen/cmf-buds-linux`
   (`1e4dc03`, a real one, firmware 1.0.5.050) uses `01`, `02`, `03` for noise cancelling, `05` for off
   and `07` for transparency, and two bytes for low latency (`01` or `02`, then `00`). That is a
   candidate for a later change; for low latency Gadgetbridge and the vendor app have one byte.
+- **No other row shows a value whose meaning is disputed on that model** (checked 2026-12-21): the noise
+  control of B157, B168 and B193 is not read at all, and a disputed preset number is shown as a number,
+  not a name. Bass levels elsewhere are twice the level in every source run on those models (the vendor config gives the other scheme to
+  B186, B189, B195, B197 and B198 only). On the B168 `YTArmen/cmf-buds-linux` reads the equalizer through
+  another command (`0xC01F`) with other names, marked not verified; we read `0xC050`, where BudsLink and
+  something-x agree on `01` to `06`.
 - ear-web's issue list was read in full (181 issues) on 2026-12-21. Issue 54 says that low latency goes
   back to off at every connection on the Buds Pro 2: the buds do that, and we show what they report.
   None of the others has bytes that change a row here.

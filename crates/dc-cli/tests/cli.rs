@@ -3103,6 +3103,43 @@ fn edifier_status_and_noise_control_report() {
     }
 }
 
+// derived-doc: the frames are those of real W820NB Double Gold headphones, mEDIFIER
+// doc/KnownCommands/W820NB_Double_Gold.txt (10056b5) L102-L103 and L172-L195; the times are ours.
+#[test]
+fn edifier_headphones_with_a_known_name_show_what_they_have() {
+    let env = Env::new();
+    let fixture = env.fixture(
+        "gold.txt",
+        "# provenance: derived-doc\n# model: W820NB Double Gold\n\
+         # address: 02:00:00:00:00:02\n# name: EDIFIER W820NB Double Gold\n\
+         0 out aa 01 c6 21 8a\n20 in bb 04 c6 03 00 02 21 a3\n\
+         350 out aa 01 d0 21 94\n370 in bb 02 d0 4d 21 f3\n\
+         700 out aa 01 cc 21 90\n720 in bb 03 cc 01 06 21 aa\n\
+         1050 out aa 01 08 20 cc\n1070 in bb 02 08 00 20 de\n\
+         1400 out aa 01 d5 21 99\n1420 in bb 02 d5 00 21 ab\n\
+         1750 out aa 01 48 21 0c\n1770 in bb 02 48 01 21 1f\n",
+    );
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "status",
+        "EDIFIER W820NB Double Gold",
+    ]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery", "77%  read "),
+        ("Firmware", "3.0.2  read "),
+        ("Noise control", "Off  live, "),
+        ("Sound mode", "Music  read "),
+        ("Equalizer", "Classic  read "),
+        ("LDAC", "Up to 48 kHz  read "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+}
+
 // provenance: derived-upstream: GalaxyBudsClient (9896f5e), Buds4Pro_rev4.bin, the frame recorded from
 // a Buds4 Pro: left 70, right 89, noise cancelling, cycle left noise cancelling and ambient, right noise
 // cancelling and adaptive (Buds4Pro/ExtendedStatusUpdateTests.cs:160-191).

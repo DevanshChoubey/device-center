@@ -21,8 +21,8 @@ use crate::jabra::{
     NoiseMode as JabraNoiseMode,
 };
 use crate::nothing::{
-    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingFeature,
-    NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings,
+    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingGesture,
+    NothingHosts, NothingNoise, NothingPress, NothingReadings,
 };
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
@@ -44,7 +44,7 @@ use crate::{
     AmbientCustom, AutoPowerOff, ConversationTimeout, DeviceSnapshot, EqPreset, Equalizer,
     GalaxyEq, GalaxyReadings, GfpsReadings, ListeningMode, NcAsmSetting, NoiseControl, NoiseCycle,
     PairedHost, PowerOffTime, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TouchAction, TouchHold, WearState,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchHold, WearState,
 };
 
 /// The version of the format, in every object printed.
@@ -159,6 +159,10 @@ words! {
         Vocal: "vocal", TrebleBoost: "treble-boost", BassBoost: "bass-boost", Speech: "speech",
         Manual: "manual", Custom1: "custom-1", Custom2: "custom-2",
     } Unknown;
+    TenBandPreset {
+        Off: "off", Heavy: "heavy", Clear: "clear", Hard: "hard", Soft: "soft",
+        Custom: "custom", User1: "user-1", User2: "user-2",
+    } Unknown;
     Speak2ChatSensitivity { Auto: "auto", High: "high", Low: "low" } Unknown;
     Speak2ChatTimeout { Short: "short", Standard: "standard", Long: "long", Off: "off" } Unknown;
     crate::TouchFunction {
@@ -213,7 +217,16 @@ words! {
     Place { Worn: "worn", InCase: "in-case", Out: "out" };
     EdifierNoiseMode {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
+        Deep: "noise-cancelling-deep", Comfort: "noise-cancelling-comfort",
+        Light: "noise-cancelling-light", Broadband: "noise-cancelling-broadband",
+        Wind: "wind",
     };
+    crate::edifier::SoundMode { Music: "music", Game: "game", Spatial: "spatial" };
+    crate::edifier::EqPreset {
+        Classic: "classic", Pop: "pop", Classical: "classical", Rock: "rock", Dynamic: "dynamic",
+        Vocal: "vocal", Bass: "bass", Treble: "treble", Custom: "custom",
+    };
+    crate::edifier::Ldac { Off: "off", Khz48: "48-khz", Khz96: "96-khz" };
     crate::jbl::NoiseMode {
         NoiseCancelling: "noise-cancelling", AmbientAware: "ambient-aware", TalkThru: "talkthru",
         Off: "off",
@@ -368,6 +381,7 @@ values! {
         "focus_on_voice": v.focus_on_voice,
     });
     Equalizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
+    TenBandEqualizer: |v| json!({ "preset": v.preset.json(), "bands": v.bands });
     // 0 lets in the least sound, 4 the most.
     HearThroughLevel: |v| json!(v.get());
     // Gains low band to high, in sixtieths of a decibel; the device keeps no preset name.
@@ -441,7 +455,10 @@ values! {
             Some(AncLevel::High) => "noise-cancelling-high",
         }),
     };
-    EnhancedBass: |v| json!({ "enabled": v.enabled, "level": v.level });
+    EnhancedBass: |v| match v.level {
+        Some(level) => json!({ "enabled": v.enabled, "level": level }),
+        None => json!({ "enabled": v.enabled }),
+    };
     EqState: |v| match v {
         EqState::Preset(preset) => json!({ "preset": preset.json() }),
         EqState::Custom(bands) => json!({ "tenths_of_db": bands }),
@@ -518,6 +535,7 @@ fn error(e: &ReadError) -> Value {
         ReadError::LinkDropped => "link-dropped",
         ReadError::ControlChannelBusy => "control-channel-busy",
         ReadError::HeldBySystem => "held-by-system",
+        ReadError::ConnectionRefused => "connection-refused",
         ReadError::NotReported => "not-reported",
         ReadError::InvalidValue { .. } => "invalid-value",
     };
@@ -609,6 +627,16 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
         r.setting("noise_control", &e.noise_control);
+        // Only some models have these; the others do not list them.
+        if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
+            r.setting("sound_mode", &e.sound_mode);
+        }
+        if !matches!(e.equalizer, Reading::Unsupported { .. }) {
+            r.setting("equalizer", &e.equalizer);
+        }
+        if !matches!(e.ldac, Reading::Unsupported { .. }) {
+            r.value("ldac", &e.ldac);
+        }
     } else if let Some(v) = &s.vivo {
         vivo(&mut r, v);
     } else if let Some(j) = &s.jbl {
@@ -650,6 +678,9 @@ fn battery(r: &mut Readings, s: &DeviceSnapshot) {
 fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.setting("listening", &s.listening);
     r.setting("equalizer", &s.equalizer);
+    if let Some(reading) = &s.ten_band_equalizer {
+        r.setting("ten_band_equalizer", reading);
+    }
     r.setting("speak_to_chat", &s.speak_to_chat);
     r.setting("speak_to_chat_config", &s.speak_to_chat_config);
     r.setting("dsee", &s.dsee);
@@ -873,16 +904,6 @@ fn nothing(r: &mut Readings, n: &NothingReadings) {
         );
     }
     r.setting("enhanced_bass", &n.enhanced_bass);
-    if let Reading::Error(ReadError::InvalidValue { raw, .. }) = &n.enhanced_bass
-        && n.read_only_reason(NothingFeature::Bass).is_some()
-    {
-        // As above: the levels are not settled on this model.
-        let reason = format!("value {raw} has no confirmed level on this model yet");
-        r.put(
-            "enhanced_bass",
-            json!({ "state": "unsupported", "reason": reason }),
-        );
-    }
     r.setting("low_latency", &n.low_latency);
     r.setting("in_ear_detection", &n.in_ear_detection);
     r.setting("spatial_audio", &n.spatial_audio);

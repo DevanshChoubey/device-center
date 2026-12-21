@@ -138,11 +138,29 @@ impl Protocol {
         }
     }
 
-    /// Stores what the T1 support list `ids` decides (v2); v1 keeps nothing here.
-    pub(super) fn learn(&mut self, ids: &[u8]) {
+    /// Stores what the T1 support list `ids` decides (v2); v1 keeps nothing here. The list does not
+    /// say how many bands the equalizer has: that is the model table's `ten_bands`.
+    pub(super) fn learn(&mut self, ids: &[u8], ten_bands: bool) {
         match self {
             Self::V1 => {}
-            Self::V2 { context } => *context = Some(v2::Context::from_support(ids)),
+            Self::V2 { context } => {
+                *context = Some(v2::Context {
+                    ten_bands,
+                    ..v2::Context::from_support(ids)
+                });
+            }
+        }
+    }
+
+    /// Keeps what a received payload says that a later write must send back unchanged: the
+    /// adaptive-ambient bytes (v2, once the support list is known). Returns whether it was such a
+    /// payload.
+    pub(super) fn note(&mut self, kind: MessageType, payload: &[u8]) -> bool {
+        match self {
+            Self::V1 | Self::V2 { context: None } => false,
+            Self::V2 {
+                context: Some(context),
+            } => context.note_adaptive(kind, payload),
         }
     }
 

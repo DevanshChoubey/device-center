@@ -373,6 +373,7 @@ fn refusal_for<'a>(
         | Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::TenBandEqBands(_)
         | Setting::SpeakToChat(_)
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
@@ -721,6 +722,7 @@ fn firmware_text(s: &DeviceSnapshot) -> String {
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NoReply
             | ReadError::InvalidValue { .. }),
         ) => format!("Firmware: {}", lower_first(&e.to_string())),

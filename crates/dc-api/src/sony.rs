@@ -5,10 +5,10 @@
 //! reading's own answer (`Unsupported` with the session's reason). What a write accepts is asked
 //! of the protocol's own payload builder, so a front end never keeps a second list (rule A10).
 
-use dc_core::{Brand, Reading};
+use dc_core::{Brand, Freshness, Reading};
 use dc_protocol::sony::firmware::noise_control_fault;
 use dc_protocol::sony::models::SONY_MODELS;
-use dc_protocol::sony::v1::Request;
+use dc_protocol::sony::v1::{MessageError, READ_ONLY_MODEL, Request};
 use dc_protocol::sony::v2;
 
 use crate::{AutoPowerOff, DeviceSnapshot, PowerOffTime, SettingsSupport};
@@ -58,27 +58,49 @@ pub fn settings_of(model: &str) -> Option<SonySettings> {
     })
 }
 
-/// Whether the device is a Sony device the manager runs protocol v2 on.
+/// Whether `model` is a Sony model this app only reads: no second source confirms the commands that
+/// change its settings (`docs/sony-id-audit.md`). `false` for a model not in the Sony table.
+#[must_use]
+pub fn reads_only(model: &str) -> bool {
+    SONY_MODELS
+        .iter()
+        .any(|m| m.name == model && m.caps.read_only)
+}
+
+/// Whether the device is a Sony device the manager runs protocol v2 on. A model that is only read
+/// ([`reads_only`]) is one too: every such model speaks protocol v2.
 #[must_use]
 pub fn is_v2(s: &DeviceSnapshot) -> bool {
     s.brand == Some(Brand::Sony)
         && match s.settings {
             SettingsSupport::CliOnly => true,
-            SettingsSupport::Full
-            | SettingsSupport::ReadingsOnly
-            | SettingsSupport::NotSupported => false,
+            SettingsSupport::ReadingsOnly => s.model.is_some_and(reads_only),
+            SettingsSupport::Full | SettingsSupport::NotSupported => false,
         }
 }
 
-/// Why the noise control of a protocol v2 device is read and cannot be changed: its firmware
-/// confirms changes it does not make (or has not been read, on a model with such a firmware), or
-/// its type is the adaptive-ambient one, whose write is not ported. `None` when a mode can be set, or when there
-/// is no value (the reading says why).
+/// Why a WH-1000XM6 that reported its noise control cannot be changed: the write must send back two
+/// bytes as reported, and one of them held a value no source names.
+const UNKNOWN_ADAPTIVE: &str = "Changing noise control is not supported yet with the adaptive ambient setting the device reported, because Device Center does not know its value.";
+
+/// Why the noise control of a protocol v2 device is read and cannot be changed: the model is only
+/// read, its firmware confirms changes it does not make (or has not been read, on a model with
+/// such a firmware), or its type is the adaptive-ambient one, which is written only on the models
+/// two sources confirm. `None` when a mode can be set, when there is no value (the reading says why), or when the value is from an
+/// earlier link and the device may still take a write once it reports.
 #[must_use]
 pub fn refuses_listening(s: &DeviceSnapshot) -> Option<&'static str> {
     // A value arrives only after the device's function list, and the session leaves the modes
     // empty only when its own write path refuses every one of them.
-    let read = matches!(s.listening, Reading::Value { .. });
+    let Reading::Value { freshness, .. } = &s.listening else {
+        return None;
+    };
+    if !is_v2(s) || !s.listening_modes.is_empty() {
+        return None;
+    }
+    if s.model.is_some_and(reads_only) {
+        return Some(READ_ONLY_MODEL);
+    }
     let firmware = match &s.firmware {
         Reading::Value { value, .. } => Some(value.as_str()),
         Reading::Unsupported { .. } | Reading::Error(_) => None,
@@ -87,8 +109,40 @@ pub fn refuses_listening(s: &DeviceSnapshot) -> Option<&'static str> {
         .model
         .and_then(noise_control_fault)
         .and_then(|fault| fault.refuses(firmware));
-    (is_v2(s) && read && s.listening_modes.is_empty())
-        .then_some(fault.unwrap_or(v2::ADAPTIVE_AMBIENT))
+    if fault.is_some() {
+        return fault;
+    }
+    let written = SONY_MODELS
+        .iter()
+        .any(|m| Some(m.name) == s.model && m.caps.adaptive_ambient_writes);
+    if !written {
+        return Some(v2::ADAPTIVE_AMBIENT);
+    }
+    match freshness {
+        Freshness::Live { .. } | Freshness::Snapshot { .. } => Some(UNKNOWN_ADAPTIVE),
+        Freshness::Stale { .. } => None,
+    }
+}
+
+/// Why the ten bands of `model`'s equalizer are read and cannot be changed, asked of the payload
+/// builder. `None` when they can be set, and for a model without a ten-band equalizer.
+#[must_use]
+pub fn refuses_ten_bands(model: &str) -> Option<&'static str> {
+    let entry = SONY_MODELS
+        .iter()
+        .find(|m| m.name == model && m.caps.equalizer_ten_bands)?;
+    // The type a ten-band device lists is one of two (`docs/sony-id-audit.md`); 00 stands for both.
+    // A device with any other type has no reading, so there is nothing to change.
+    let context = v2::Context {
+        eq_inquiry: 0x00,
+        ten_bands: true,
+        ..v2::Context::default()
+    };
+    match v2::payload(&Request::SetTenBands([0; 10]), &entry.caps, &context) {
+        Ok(_) => None,
+        Err(MessageError::NotPorted { what }) => Some(what),
+        Err(_) => Some(v2::TEN_BANDS_READ_ONLY),
+    }
 }
 
 /// The automatic power off settings protocol v2 accepts on `model`, off first: "when taken off",
@@ -133,6 +187,65 @@ mod tests {
         assert!(!wf4.speak_to_chat && !wf4.speak_to_chat_config && !wf4.voice_notifications);
         assert!(wf4.auto_power_off && wf4.pause_when_taken_off);
         assert_eq!(settings_of("Galaxy Buds Pro"), None);
+    }
+
+    // provenance: ours (rule H2), docs/sony-id-audit.md: the ten-band write has two sources on the
+    // WH-1000XM6 alone.
+    #[test]
+    fn the_ten_bands_are_changed_on_the_xm6_headphones_only() {
+        assert_eq!(refuses_ten_bands("WH-1000XM6"), None);
+        assert_eq!(
+            refuses_ten_bands("WF-1000XM6"),
+            Some(v2::TEN_BANDS_READ_ONLY)
+        );
+        assert!(refuses_ten_bands("LinkBuds Clip").is_some());
+        assert_eq!(refuses_ten_bands("WH-1000XM5"), None, "it has none");
+    }
+
+    // provenance: ours (rule H2), docs/sony-id-audit.md: one source has the settings of these two
+    // models. Both offer protocol v2 (observed, the comments of the model table).
+    #[test]
+    fn a_model_that_is_only_read_is_a_v2_device_and_says_why() {
+        let mut s = DeviceSnapshot::not_connected(
+            dc_core::DeviceId::from_bytes([1; 16]),
+            None,
+            Some("WH-1000XM4C"),
+            None,
+        );
+        s.brand = Some(Brand::Sony);
+        s.settings = SettingsSupport::ReadingsOnly;
+        assert!(is_v2(&s));
+        assert_eq!(
+            refuses_listening(&s),
+            None,
+            "no value: the reading says why"
+        );
+        s.listening = Reading::Value {
+            value: dc_core::WriteState::Confirmed(crate::NcAsmSetting {
+                mode: crate::ListeningMode::Off,
+                focus_on_voice: false,
+                ambient_level: 1,
+            }),
+            freshness: Freshness::Live {
+                received_at: dc_core::Timestamp::from_millis(1),
+            },
+        };
+        assert_eq!(refuses_listening(&s), Some(READ_ONLY_MODEL));
+        assert_eq!(refuses_ten_bands("WH-1000XM4C"), Some(READ_ONLY_MODEL));
+        s.model = Some("LinkBuds Clip");
+        assert!(is_v2(&s));
+        // A model that takes changes is never `ReadingsOnly`; another brand's is not Sony's.
+        s.model = Some("WH-1000XM5");
+        assert!(!is_v2(&s));
+        assert!(!reads_only("WH-1000XM5") && !reads_only("Galaxy Buds Pro"));
+        for m in SONY_MODELS.iter().filter(|m| m.caps.read_only) {
+            assert_eq!(
+                dc_protocol::hint::sony_family_by_model(m),
+                dc_protocol::model::Family::SonyV2,
+                "{}",
+                m.name
+            );
+        }
     }
 
     // derived-upstream: sonySocketV2.js setAutomaticPowerOff :920 (`28 05 state time`): the time

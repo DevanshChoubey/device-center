@@ -39,7 +39,7 @@ fn readings(model: &NothingModel) -> NothingReadings {
     n.eq_preset = confirmed(EqPreset::Balanced);
     n.enhanced_bass = confirmed(EnhancedBass {
         enabled: true,
-        level: 3,
+        level: Some(3),
     });
     n.low_latency = confirmed(false);
     n.in_ear_detection = confirmed(true);
@@ -132,7 +132,7 @@ fn bass_off_carries_the_reported_level() {
     let ear = model_by_id(0xB171).unwrap();
     let off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
     assert_eq!(wire(ear, off).unwrap(), {
         let bytes = encode(0xF051, 13, &[0, 6]).unwrap();
@@ -177,7 +177,7 @@ fn refusals_are_typed_and_build_nothing() {
     let bass = |level| {
         NothingSetting::EnhancedBass(EnhancedBass {
             enabled: true,
-            level,
+            level: Some(level),
         })
     };
     // (enhanced bass is turned off on this model, so its range check is asked directly)
@@ -222,7 +222,7 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     };
     let bass_off = NothingSetting::EnhancedBass(EnhancedBass {
         enabled: false,
-        level: 0,
+        level: None,
     });
     assert!(off(0xB186, bass_off).contains("enhanced bass is turned off for this model"));
     let anc = NothingSetting::NoiseControl(NothingNoise::NoiseCancelling);
@@ -232,7 +232,10 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     let buds_2a = model_by_id(0xB185).unwrap();
     assert!(wire(buds_2a, anc).is_ok());
     for enabled in [true, false] {
-        let bass = NothingSetting::EnhancedBass(EnhancedBass { enabled, level: 1 });
+        let bass = NothingSetting::EnhancedBass(EnhancedBass {
+            enabled,
+            level: Some(1),
+        });
         assert!(off(0xB185, bass).contains("enhanced bass can only be read on this model"));
     }
     let personal = NothingSetting::PersonalizedAnc(true);
@@ -278,7 +281,7 @@ fn what_a_front_end_is_told_is_what_the_session_refuses() {
         let n = readings(model);
         let bass = NothingSetting::EnhancedBass(EnhancedBass {
             enabled: true,
-            level: 1,
+            level: Some(1),
         });
         for (feature, setting) in [
             (F::PersonalizedAnc, NothingSetting::PersonalizedAnc(true)),

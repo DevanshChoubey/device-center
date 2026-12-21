@@ -641,6 +641,7 @@ fn no_reply<T>(reading: &mut Reading<T>) {
             ReadError::NotConnected
             | ReadError::ControlChannelBusy
             | ReadError::HeldBySystem
+            | ReadError::ConnectionRefused
             | ReadError::NotReadYet
             | ReadError::LinkDropped
             | ReadError::NoReply => true,
@@ -767,7 +768,10 @@ impl Visitor for NotBusy {
         if matches!(
             reading,
             Reading::Error(
-                ReadError::ControlChannelBusy | ReadError::HeldBySystem | ReadError::NotConnected
+                ReadError::ControlChannelBusy
+                    | ReadError::HeldBySystem
+                    | ReadError::ConnectionRefused
+                    | ReadError::NotConnected
             )
         ) {
             *reading = Reading::Error(ReadError::NotReadYet);

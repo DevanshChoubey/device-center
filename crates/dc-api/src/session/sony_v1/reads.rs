@@ -35,8 +35,11 @@ pub(crate) const LIMITED_TOUCH: &str = v2::LIMITED_TOUCH;
 /// The v2 list does not name the noise control cycle (0x69). Our deviation: upstream reads it
 /// whenever the model has the speak-to-chat configuration (:1448).
 pub(crate) const NO_NC_CYCLE: &str = v2::NO_NC_CYCLE;
-/// Our deviation: upstream reads the ten-band equalizer (:1414-1415); it is not ported.
-pub(super) const TEN_BANDS: &str = "the ten-band equalizer is not supported yet";
+/// The six-band equalizer of a ten-band model: its presets are another set, and only one source
+/// says how to choose one (`docs/sony-id-audit.md`), so the ten bands have their own reading and
+/// setting.
+pub(super) const TEN_BANDS: &str =
+    "Choosing a preset of this model's ten-band equalizer is not supported yet.";
 
 fn unsupported_because<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {
@@ -76,6 +79,9 @@ pub(super) fn forget_list_reasons(s: &mut DeviceSnapshot) {
     s.battery.retain(|p| !is_list_reason(&p.reading));
     forget(&mut s.listening);
     forget(&mut s.equalizer);
+    if let Some(reading) = s.ten_band_equalizer.as_mut() {
+        forget(reading);
+    }
     forget(&mut s.speak_to_chat);
     forget(&mut s.speak_to_chat_config);
     forget(&mut s.dsee);
@@ -99,6 +105,9 @@ fn nothing_listed(s: &mut DeviceSnapshot, model: &ModelEntry) {
         .collect();
     s.listening = unsupported_because(NOTHING_LISTED);
     s.equalizer = unsupported_because(NOTHING_LISTED);
+    if let Some(reading) = s.ten_band_equalizer.as_mut() {
+        *reading = unsupported_because(NOTHING_LISTED);
+    }
     s.speak_to_chat = unsupported_because(NOTHING_LISTED);
     s.speak_to_chat_config = unsupported_because(NOTHING_LISTED);
     s.dsee = unsupported_because(NOTHING_LISTED);
@@ -153,8 +162,12 @@ impl Session {
         }
     }
 
-    /// Whether the model's equalizer is read: the six-band one (on v2, a ten-band model's
-    /// equalizer is not ported).
+    /// Whether the model's ten-band equalizer is read on this link (protocol v2 only).
+    pub(super) fn ten_bands_on(&self) -> bool {
+        matches!(self.protocol, Protocol::V2 { .. }) && self.model.caps.equalizer_ten_bands
+    }
+
+    /// Whether the model's six-band equalizer is read (on v2, a ten-band model has none).
     pub(super) fn equalizer_on(&self) -> bool {
         let caps = &self.model.caps;
         match self.protocol {
@@ -203,7 +216,8 @@ impl Session {
         match self.protocol {
             Protocol::V1 => self.asm_type = Some(asm_type_for(ids)),
             Protocol::V2 { .. } => {
-                self.protocol.learn(ids);
+                self.protocol
+                    .learn(ids, self.model.caps.equalizer_ten_bands);
                 self.mark_unlisted();
                 self.offer_modes();
             }
@@ -211,11 +225,16 @@ impl Session {
     }
 
     /// Offers the modes a write is accepted for (v2, once the T1 list is known). Asked again when
-    /// the firmware version arrives, which can decide them.
+    /// the firmware version arrives, which can decide them, and after each report of the
+    /// adaptive-ambient type: its SET is refused until the device has reported the bytes it carries.
     pub(super) fn offer_modes(&self) {
         if self.protocol.context().is_some() {
             let modes = keep_modes(self.accepted_modes());
-            self.state.send_modify(|s| s.listening_modes = modes);
+            self.state.send_if_modified(|s| {
+                let changed = s.listening_modes != modes;
+                s.listening_modes = modes;
+                changed
+            });
         }
     }
 
@@ -246,7 +265,7 @@ impl Session {
 
     /// The listening modes a write is accepted for on this link, in the order the front ends list
     /// them. Asked of the write path itself, so what is offered is what would be sent: empty when
-    /// the device listed no noise control, or a type whose write is not ported.
+    /// the device listed no noise control, or a type whose write is refused.
     fn accepted_modes(&self) -> Vec<ListeningMode> {
         use ListeningMode::{Ambient, NoiseCancelling, Off, Wind};
         if !self.listed() || !self.listening_on() {

@@ -43,7 +43,9 @@ fn listed_earbuds_say_what_they_have_and_open_over_gatt() {
     assert_eq!(e.noise_control, Reading::Error(ReadError::NotConnected));
     assert_eq!(s.firmware, Reading::Error(ReadError::NotConnected));
     let session = session_kind(Kind::Edifier).unwrap();
-    assert!(matches!(session, supervisor::SessionKind::Edifier));
+    assert!(
+        matches!(session, supervisor::SessionKind::Edifier { model } if model.name == crate::edifier::FAMILY_LABEL)
+    );
     assert_eq!(
         session.profile(),
         LinkProfile::Gatt {
@@ -53,4 +55,66 @@ fn listed_earbuds_say_what_they_have_and_open_over_gatt() {
             discover: true,
         }
     );
+}
+
+fn named(name: &str) -> Kind {
+    Kind::of(&PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 7]),
+        name: Some(name.to_owned()),
+        modalias: None,
+        uuids: vec![EDIFIER_UUID],
+        connected: false,
+        identity_known: true,
+    })
+}
+
+// provenance: derived-doc: the names and links are those of `dc_protocol::edifier::catalog`, whose
+// entries name their sources.
+#[test]
+fn a_known_name_names_the_model_and_its_link() {
+    let id = dc_core::DeviceId::from_bytes([7; 16]);
+    for (name, model, parts, settings, serial) in [
+        (
+            "EDIFIER W820NB",
+            "W820NB",
+            1,
+            SettingsSupport::CliOnly,
+            true,
+        ),
+        (
+            "EDIFIER Atom Max",
+            "Atom Max",
+            1,
+            SettingsSupport::CliOnly,
+            false,
+        ),
+        (
+            "EDIFIER NeoBuds Pro 3",
+            "NeoBuds Pro 3",
+            3,
+            SettingsSupport::ReadingsOnly,
+            true,
+        ),
+        (
+            "EDIFIER WH950NB",
+            "WH950NB",
+            3,
+            SettingsSupport::CliOnly,
+            false,
+        ),
+    ] {
+        let kind = named(name);
+        let s = kind.snapshot(id, None, None);
+        assert_eq!((s.model, s.brand), (Some(model), Some(Brand::Edifier)));
+        assert_eq!((s.battery.len(), s.settings), (parts, settings), "{name}");
+        let profile = session_kind(kind).unwrap().profile();
+        let service = EDIFIER_UUID;
+        assert_eq!(profile == LinkProfile::Rfcomm { service }, serial, "{name}");
+        assert_eq!(
+            matches!(profile, LinkProfile::Gatt { .. }),
+            !serial,
+            "{name}"
+        );
+    }
+    assert_eq!(named("EDIFIER W820NB Max"), Kind::Edifier);
 }

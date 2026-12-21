@@ -794,8 +794,22 @@ Speak-to-Chat, Wearing, Battery, Voice notifications; a model has the groups its
 - "The earbuds pause the music themselves."; "Powers off when you take the headphones off. No timer." and "Powers off when you take the
   earbuds out. No timer.". A model with a timer has the times as chips: Off, 5 minutes, 30 minutes, 1 hour, 3 hours.
 - "Voice notifications", a dash with dc-api's reason: the command is turned off until it is verified.
-- Read only, with dc-api's reason: the noise control of a model with adaptive ambient sound. One row with the reason: its ten-band equalizer.
-- Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
+
+**WH-1000XM6 and WF-1000XM6** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).
+Scenes `sonyv2-xm6`…`sonyv2-xm6-buds`; they replace `sonyv2-adaptive`, which had both settings read only. Existing kit rows only.
+- WH-1000XM6: the listening mode is the same strip, level and voice switch as on the other models. The equalizer is a "Preset" value
+  with the reason it cannot be chosen, then ten sliders "31 Hz" to "16 kHz" from -6 to +6, and under the card "A change to a band
+  selects the Custom preset."
+- WF-1000XM6: the listening mode, the level and the voice are values, the reason once on the mode. The ten gains are one value,
+  "Bands", with the reason.
+
+**WH-1000XM4C and LinkBuds Clip** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation).
+Scenes `sonyv2-readonly`, `sonyv2-readonly-noanswer`, `sonyv2-readonly-buds`. These models are only read, so every row is a value and
+one footnote says why: "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app." (the app is
+"Sony | Sound Connect" in its stores since October 2024, Headphones Connect before). They had the notice that the settings of the model
+are not supported yet, and no values. The LinkBuds Clip has no Touch Controls row: that page is drawn for models that take a change.
+
+**Also new.** Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
 
 **Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
 Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.
@@ -807,6 +821,11 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
 - **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
   ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
   not know.") stand in the row, with a dash and no strip.
+- **Edifier, named models** (`edifier-hp`…, `edifier-six`; added 2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation): existing kit rows only. The strip has
+  the modes the model takes; six modes are chips. "Sound" has the sound mode, the equalizer and LDAC where the model has them, as a
+  value without a control where it is only read. A model with nothing but batteries has the approved notice "Settings for this model
+  aren't supported yet; what it reports is shown".
+- **Other Melomania models** have no page: the approved notice "This model is recognised, but not supported yet" stands.
 - **Melomania A100** (`a100`…): the earbuds never say which noise control mode is on, and a touch on an earbud changes it. No segment
   is ever selected. The status line has the kit's words for a value that is none of the options: "Noise control: the earbuds do not
   say which mode is on. No option is selected.", and after a confirmed change "Noise control: the earbuds confirmed Transparency, and
@@ -821,8 +840,8 @@ are dc-api's (`crates/dc-api/src/nothing.rs`); a feature a model lacks, or that 
 - **Noise control:** Off, Transparency, Noise Cancelling, Adaptive, as on the OnePlus Buds 4, and under it the level (Low, Mid, High)
   while noise cancelling is on. Noise Cancelling from another mode asks for the highest level the model has. Then Personalised noise
   cancelling. The CMF Buds 2a has no levels, so no level row.
-- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. Where the bass is only read (CMF Buds 2a), both rows
-  are values with the reason; a level with no settled meaning is one row, "unrecognised value (0x05)" (`nothing-bass-unknown`). **Custom EQ:** three sliders from -6 to +6 dB, or one
+- **Sound:** EQ preset, Enhanced bass (a switch and its level) and Spatial audio. On the CMF Buds 2a the bass is
+  only read: on or off with the reason, and a dash for the level, "Not known on this model yet." (`nothing-cmf2a`). **Custom EQ:** three sliders from -6 to +6 dB, or one
   value where it is only read.
 - **Controls:** In-ear detection, Low latency, Multipoint. On a model that restarts when multipoint changes, dc-api refuses the change
   and `dcx` says why; the page shows the value and the same reason, and no switch. Elsewhere the line under the switch is the approved
@@ -977,9 +996,15 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   itself holds it. Same banner, same places.
 - **No answer (in the app, existing copy).** A device whose channel times out through the first five attempts shows as connected
   with the existing "did not answer" copy instead of "Connecting…". The attempts go on every 30 seconds.
-- **Refused (proposed, NOT in the app).** A device that turns the connection down stays on "Connecting…", as "did not answer" would
-  be untrue. Proposed banner after the same five attempts: "{name} refused the connection. Device Center tries again every 30
-  seconds."
+- **Refused (in the app and `dcx`, approved 2026-12-21 by the coordinator, under the owner's delegation).** After the same five
+  attempts, if the device itself refused the last one, the banner is "**{name} refused the connection.** Device Center tries again
+  every 30 seconds. Another phone or computer may be using its controls. If so, close the headphone app there, or disconnect
+  {name} from it." Rows without a value say "{name} refused the connection." `dcx` says the same without the promise to try again,
+  as the command ends. Scene: Headphones link, "Refused by the device".
+  - Counts as a refusal: `ECONNREFUSED` on Linux (BlueZ's "br-connection-refused") and `WSAECONNREFUSED` (0x8007274D) on Windows.
+    macOS documents no code for it, so nothing counts there. Everything else keeps its text.
+  - The hint: Posandu/earbuds-control (`2cf358e`, README, "Connection refused" means another device holds the control connection,
+    most often a phone running the maker's app; Soundcore earbuds). It says "may", as other causes exist.
 
 ## JBL settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval; gap G143)
 

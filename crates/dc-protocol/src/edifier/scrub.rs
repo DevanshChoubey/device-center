@@ -10,21 +10,26 @@
 //! its payload decodes to `00` bytes and its sum byte is set again, which counts once in
 //! [`Scrubbed::masked`]. Bytes outside a frame, and an unfinished frame at the end, become `00` and
 //! count once in [`Scrubbed::unmasked`].
+//!
+//! A serial link may carry version 1 frames too ([`EdifierScrubber::serial`]); their masked data is
+//! `00` bytes as sent. A plain version 2 payload is masked with the same byte as an XOR-ed one.
 
-use super::frame::{Piece, take};
-use super::messages::{DEVICE_STATE, NOISE_QUERY, NOISE_SET, VERSION};
+use super::frame::{Piece, is_v1, payload_range, take, take_any, v1_sum};
+use super::messages::{
+    BATTERY, DEVICE_STATE, EQ_QUERY, EQ_SET, LDAC_QUERY, NOISE_QUERY, NOISE_SET, SOUND_QUERY,
+    SOUND_SET, VERSION,
+};
 use crate::sony::scrub::Scrubbed;
 
 /// The byte a masked payload byte becomes on the wire (it decodes to `00`).
 const MASKED: u8 = 0xA5;
-/// Bytes before the payload.
-const HEAD: usize = 5;
 
 fn passes(command: u8, len: usize) -> bool {
     match command {
         DEVICE_STATE => len == 0 || len == 6,
         NOISE_QUERY | NOISE_SET => len <= 3,
         VERSION => len <= 8,
+        BATTERY | SOUND_QUERY | SOUND_SET | EQ_QUERY | EQ_SET | LDAC_QUERY => len <= 2,
         _ => false,
     }
 }
@@ -33,6 +38,8 @@ fn passes(command: u8, len: usize) -> bool {
 #[derive(Debug, Clone, Default)]
 pub struct EdifierScrubber {
     pending: Vec<u8>,
+    /// Version 1 frames are looked for too.
+    serial: bool,
 }
 
 impl EdifierScrubber {
@@ -42,11 +49,28 @@ impl EdifierScrubber {
         Self::default()
     }
 
+    /// A scrubber for one direction of a serial link, which may carry frames of either version.
+    #[must_use]
+    pub fn serial() -> Self {
+        Self {
+            serial: true,
+            ..Self::default()
+        }
+    }
+
+    fn take(&mut self) -> Option<Piece> {
+        if self.serial {
+            take_any(&mut self.pending)
+        } else {
+            take(&mut self.pending)
+        }
+    }
+
     /// Takes the next chunk.
     pub fn push(&mut self, bytes: &[u8]) -> Scrubbed {
         self.pending.extend_from_slice(bytes);
         let mut out = Scrubbed::default();
-        while let Some(piece) = take(&mut self.pending) {
+        while let Some(piece) = self.take() {
             match piece {
                 Piece::Junk(junk) => {
                     out.bytes
@@ -54,7 +78,7 @@ impl EdifierScrubber {
                     out.unmasked = out.unmasked.saturating_add(1);
                 }
                 Piece::Frame(mut raw) => {
-                    let len = raw.len().saturating_sub(HEAD.saturating_add(1));
+                    let len = payload_range(&raw, is_v1(&raw)).map_or(0, |r| r.len());
                     let command = raw.get(2).copied().unwrap_or_default();
                     if !passes(command, len) && mask(&mut raw) {
                         out.masked = out.masked.saturating_add(1);
@@ -77,25 +101,29 @@ impl EdifierScrubber {
     }
 }
 
-/// Masks the payload of a whole frame and sets its sum byte again; whether anything changed.
+/// Masks the payload of a whole frame and sets its sum again; whether anything changed.
 fn mask(raw: &mut [u8]) -> bool {
-    let Some(end) = raw.len().checked_sub(1) else {
+    let v1 = is_v1(raw);
+    let Some(range) = payload_range(raw, v1) else {
         return false;
     };
-    let Some(payload) = raw.get_mut(HEAD..end) else {
+    let end = range.end;
+    let masked = if v1 { 0 } else { MASKED };
+    let Some(payload) = raw.get_mut(range) else {
         return false;
     };
-    if payload.iter().all(|b| *b == MASKED) {
+    if payload.iter().all(|b| *b == masked) {
         return false;
     }
-    payload.fill(MASKED);
-    let sum = raw
-        .get(..end)
-        .unwrap_or_default()
-        .iter()
-        .fold(0u8, |acc, b| acc.wrapping_add(*b));
-    if let Some(last) = raw.last_mut() {
-        *last = sum;
+    payload.fill(masked);
+    let body = raw.get(..end).unwrap_or_default();
+    let v1_sum = v1_sum(body).to_be_bytes();
+    let v2_sum = [body.iter().fold(0u8, |acc, b| acc.wrapping_add(*b))];
+    let sum: &[u8] = if v1 { &v1_sum } else { &v2_sum };
+    if let Some(tail) = raw.get_mut(end..)
+        && tail.len() == sum.len()
+    {
+        tail.copy_from_slice(sum);
     }
     true
 }
@@ -131,6 +159,22 @@ mod tests {
             (frames[0].command, frames[0].payload.clone()),
             (0x50, vec![0; 3])
         );
+    }
+
+    // rule D7; provenance: derived-doc: the battery answer is in mEDIFIER W820NB_Double_Gold.txt
+    // (10056b5) L173; the name frame is its layout (`C9`, text) with a name of ours
+    #[test]
+    fn a_serial_link_may_carry_version_1_frames() {
+        let mut bytes = hex("bb 02 d0 4d 21 f3");
+        let name = [0xBB, 0x03, 0xC9, b'M', b'e'];
+        bytes.extend(name);
+        bytes.extend(v1_sum(&name).to_be_bytes());
+        bytes.extend(hex("bb ec f2 00 06 a6 c1 c1 a5 a6 b4 c6"));
+        let out = EdifierScrubber::serial().push(&bytes);
+        assert_eq!((out.masked, out.unmasked), (1, 0));
+        let mut want = hex("bb 02 d0 4d 21 f3 bb 03 c9 00 00 21 a0");
+        want.extend(hex("bb ec f2 00 06 a6 c1 c1 a5 a6 b4 c6"));
+        assert_eq!(out.bytes, want);
     }
 
     #[test]

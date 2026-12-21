@@ -8,14 +8,20 @@
 
 //! The Edifier wire guard: which requests this app may send, and which it must never send.
 //!
-//! [`encode`] is the only way a session builds bytes to send. Every command it builds is on
-//! [`SENT`]. A noise control change goes only to group `17` (the X5 Pro's), with one of the three
-//! modes seen set and reported back on a real X5 Pro.
+//! [`encode_for`] (and [`encode`], for a device whose model is not known) is the only way a session
+//! builds bytes to send. Every command it builds is on [`SENT`], and only when the model's
+//! [`Protocol`] says the model has it. A change goes out only with a value on the model's settable
+//! list; for an unknown model that is group `17` (the X5 Pro's) with one of the three modes seen set
+//! and reported back on a real X5 Pro.
 
 use thiserror::Error;
 
-use super::frame::assemble;
-use super::messages::{DEVICE_STATE, GROUP_X5, NOISE_QUERY, NOISE_SET, Request, VERSION};
+use super::catalog::{FAMILY, Protocol};
+use super::frame::assemble_in;
+use super::messages::{
+    BATTERY, DEVICE_STATE, EQ_QUERY, EQ_SET, LDAC_QUERY, NOISE_QUERY, NOISE_SET, Request,
+    SOUND_QUERY, SOUND_SET, VERSION,
+};
 use crate::wire::Source;
 
 /// The committed X5 Pro log every sent command is in.
@@ -30,7 +36,7 @@ pub struct Sent {
     pub what: &'static str,
     /// Where BudsLink has it (first source), as file and line.
     pub upstream: &'static str,
-    /// The X5 Pro log, and a note of other real devices.
+    /// Frames of real devices, from two sources that are not BudsLink.
     pub second: [Source; 2],
 }
 
@@ -57,6 +63,56 @@ macro_rules! hyperears {
                 $line
             ),
             date: "2026-12-05",
+        }
+    };
+}
+
+/// A line of the Fit900NB capture (`OldWooood/edifier-fit900nb`, facts only: its licence is its own).
+macro_rules! fit900 {
+    ($name:literal, $id:literal, $line:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/OldWooood/edifier-fit900nb/blob/",
+                "259d49b6925ed3ef5a544216c73bfb0447d135f2/docs/fit900nb-protocol.md#L",
+                $line
+            ),
+            date: "2026-12-21",
+        }
+    };
+}
+
+/// A line of the W820NB Double Gold capture (`wh201906/mEDIFIER`, MIT).
+macro_rules! double_gold {
+    ($name:literal, $id:literal, $line:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/wh201906/mEDIFIER/blob/",
+                "10056b51ce1b354fdf2b18e35e61f8a0b8520cd5/",
+                "doc/KnownCommands/W820NB_Double_Gold.txt#L",
+                $line
+            ),
+            date: "2026-12-21",
+        }
+    };
+}
+
+/// A line of the W830NB capture (`jeromeof/devicePEQ`, 0BSD).
+macro_rules! w830 {
+    ($name:literal, $id:literal, $line:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/jeromeof/devicePEQ/blob/",
+                "f4630d2ef8a7218e850fb5a404b8c7fb91fbd289/",
+                "bluetooth_tools/cli_tools/EDIFIER_W830NB_FINDINGS.md#L",
+                $line
+            ),
+            date: "2026-12-21",
         }
     };
 }
@@ -90,9 +146,72 @@ pub static SENT: &[Sent] = &[
     },
     Sent {
         command: NOISE_SET,
-        what: "change the noise control mode (group 17: noise cancelling, ambient, off)",
+        what: "change the noise control mode (the modes on the model's settable list)",
         upstream: "edifierBudsConfig.js:70",
         second: [OBSERVED, hyperears!("Set ANC (cmd 0xC1 / 193)", 0xC1, "72")],
+    },
+    Sent {
+        command: BATTERY,
+        what: "ask the battery of headphones",
+        upstream: "edifierBudsConfig.js:67 (a7fce99)",
+        second: [
+            fit900!("AA EC D0 00 00 66", 0xD0, "177"),
+            double_gold!("sendData:AA01D02194", 0xD0, "172"),
+        ],
+    },
+    Sent {
+        command: SOUND_QUERY,
+        what: "ask the sound mode (game mode)",
+        upstream: "edifierBudsConfig.js:85 (a7fce99)",
+        second: [
+            fit900!("AA EC 08 00 00 9E", 0x08, "235"),
+            double_gold!("sendData:AA010820CC", 0x08, "179"),
+        ],
+    },
+    Sent {
+        command: SOUND_SET,
+        what: "change the sound mode (game mode)",
+        upstream: "edifierBudsConfig.js:86 (a7fce99)",
+        second: [
+            fit900!("AA EC 09 00 01 01 A1", 0x09, "239"),
+            double_gold!("sendData:AA02090120CF", 0x09, "102"),
+        ],
+    },
+    Sent {
+        command: EQ_QUERY,
+        what: "ask the equalizer preset",
+        upstream: "edifierBudsConfig.js:72 (a7fce99)",
+        second: [
+            w830!("AA EC D5 00 00 6B", 0xD5, "68"),
+            double_gold!("sendData:AA01D52199", 0xD5, "111"),
+        ],
+    },
+    Sent {
+        command: EQ_SET,
+        what: "change the equalizer preset",
+        upstream: "edifierBudsConfig.js:73 (a7fce99)",
+        second: [
+            w830!("AA EC C4 00 01 A5 00", 0xC4, "51"),
+            double_gold!("sendData:AA02C401218A", 0xC4, "114"),
+        ],
+    },
+    Sent {
+        command: LDAC_QUERY,
+        what: "ask the LDAC setting",
+        upstream: "edifierBudsConfig.js:95 (a7fce99)",
+        second: [
+            double_gold!("sendData:AA0148210C", 0x48, "194"),
+            Source::Command {
+                name: "cmd_read_ldac",
+                id: 0x48,
+                url: concat!(
+                    "https://github.com/Twilight-Xin/SimpleEdifier/blob/",
+                    "475d1022a1da1725c495352b4e0f1ce7055bce83/",
+                    "app/src/main/res/values/commands.xml#L28"
+                ),
+                date: "2026-12-21",
+            },
+        ],
     },
 ];
 
@@ -149,25 +268,57 @@ pub enum Refusal {
     /// The frame could not be built.
     #[error("the request does not fit in a frame")]
     TooLong,
+    /// The model is not known to have the feature, or to take the value.
+    #[error("the model is not known to take this request")]
+    NotOnModel,
 }
 
-/// The bytes of a request.
+/// The bytes of a request to a device whose model is not known.
 ///
 /// # Errors
-/// [`Refusal::TooLong`], which no request this app builds reaches.
+/// [`Refusal::NotOnModel`] for what only some models have.
 pub fn encode(request: Request) -> Result<Vec<u8>, Refusal> {
+    encode_for(&FAMILY, request)
+}
+
+/// The bytes of a request to a model that speaks `protocol`.
+///
+/// # Errors
+/// [`Refusal::NotOnModel`] when the model is not known to have the feature or to take the value.
+/// [`Refusal::TooLong`], which no request this app builds reaches.
+pub fn encode_for(protocol: &Protocol, request: Request) -> Result<Vec<u8>, Refusal> {
+    let ask = |command, has: bool| has.then(|| (command, Vec::new()));
+    let set = |command, byte: Option<u8>| byte.map(|byte| (command, vec![byte]));
     let built = match request {
-        Request::DeviceState => assemble(DEVICE_STATE, &[]),
-        Request::NoiseControl => assemble(NOISE_QUERY, &[]),
-        Request::Version => assemble(VERSION, &[]),
-        Request::SetNoiseControl(mode) => assemble(NOISE_SET, &[GROUP_X5, mode.byte()]),
+        Request::DeviceState | Request::Battery if request != protocol.battery_command() => None,
+        Request::DeviceState => ask(DEVICE_STATE, true),
+        Request::Battery => ask(BATTERY, true),
+        Request::Version => ask(VERSION, protocol.version),
+        Request::NoiseControl => ask(NOISE_QUERY, protocol.noise.is_some()),
+        Request::SetNoiseControl(mode) => protocol
+            .noise
+            .and_then(|n| n.payload(mode))
+            .map(|payload| (NOISE_SET, payload)),
+        Request::SoundMode => ask(SOUND_QUERY, protocol.sound_modes.is_some()),
+        Request::SetSoundMode(mode) => set(
+            SOUND_SET,
+            protocol.sound_modes.and_then(|c| c.settable_byte(mode)),
+        ),
+        Request::Equalizer => ask(EQ_QUERY, protocol.equalizer.is_some()),
+        Request::SetEqualizer(preset) => set(
+            EQ_SET,
+            protocol.equalizer.and_then(|c| c.settable_byte(preset)),
+        ),
+        Request::Ldac => ask(LDAC_QUERY, protocol.ldac),
     };
-    built.ok_or(Refusal::TooLong)
+    let (command, payload) = built.ok_or(Refusal::NotOnModel)?;
+    assemble_in(protocol.dialect, command, &payload).ok_or(Refusal::TooLong)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::messages::NoiseMode;
+    use super::super::catalog::by_name;
+    use super::super::messages::{EqPreset, NoiseMode, SoundMode};
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
@@ -212,6 +363,152 @@ mod tests {
             assert_eq!(built, hex(bytes), "{request:?}");
             assert!(SENT.iter().any(|s| s.command == built[2]), "{request:?}");
             assert!(capture.contains(&format!("out {bytes}")), "{bytes}");
+        }
+    }
+
+    // provenance: derived-doc, frames of real devices: mEDIFIER W820NB_Double_Gold.txt (10056b5)
+    // L7, L13, L19, L102, L105, L110-L124, L172-L194; edifier-fit900nb docs/fit900nb-protocol.md
+    // (259d49b) L133, L219-L253; HyperEars docs/edifier-bes-protocol.md (4b5ab1a) L89, L148, L161;
+    // edifier-atom-max investigacao-edifier-atom-max.md (b8dd216) L83, L90
+    #[test]
+    fn a_model_gets_the_frames_of_its_own_capture() {
+        for (model, request, bytes) in [
+            ("W820NB Double Gold", Request::Battery, "aa 01 d0 21 94"),
+            ("W820NB Double Gold", Request::Version, "aa 01 c6 21 8a"),
+            (
+                "W820NB Double Gold",
+                Request::NoiseControl,
+                "aa 01 cc 21 90",
+            ),
+            ("W820NB Double Gold", Request::SoundMode, "aa 01 08 20 cc"),
+            ("W820NB Double Gold", Request::Equalizer, "aa 01 d5 21 99"),
+            ("W820NB Double Gold", Request::Ldac, "aa 01 48 21 0c"),
+            (
+                "W820NB Double Gold",
+                Request::SetNoiseControl(NoiseMode::Off),
+                "aa 02 c1 01 21 87",
+            ),
+            (
+                "W820NB Double Gold",
+                Request::SetNoiseControl(NoiseMode::NoiseCancelling),
+                "aa 02 c1 02 21 88",
+            ),
+            (
+                "W820NB Double Gold",
+                Request::SetNoiseControl(NoiseMode::Ambient),
+                "aa 02 c1 03 21 89",
+            ),
+            (
+                "W820NB Double Gold",
+                Request::SetSoundMode(SoundMode::Game),
+                "aa 02 09 01 20 cf",
+            ),
+            (
+                "W820NB Double Gold",
+                Request::SetSoundMode(SoundMode::Music),
+                "aa 02 09 00 20 ce",
+            ),
+            (
+                "W820NB Double Gold",
+                Request::SetEqualizer(EqPreset::Classic),
+                "aa 02 c4 00 21 89",
+            ),
+            (
+                "W820NB Double Gold",
+                Request::SetEqualizer(EqPreset::Rock),
+                "aa 02 c4 03 21 8c",
+            ),
+            ("Fit900NB", Request::Battery, "aa ec d0 00 00 66"),
+            ("Fit900NB", Request::SoundMode, "aa ec 08 00 00 9e"),
+            (
+                "Fit900NB",
+                Request::SetNoiseControl(NoiseMode::Wind),
+                "aa ec c1 00 02 10 03 6c",
+            ),
+            (
+                "Fit900NB",
+                Request::SetSoundMode(SoundMode::Spatial),
+                "aa ec 09 00 01 02 a2",
+            ),
+            (
+                "W860NB PRO",
+                Request::SetNoiseControl(NoiseMode::Wind),
+                "aa ec c1 00 02 b5 a6 b4",
+            ),
+            (
+                "花再 Evo Pro",
+                Request::SetNoiseControl(NoiseMode::Wind),
+                "aa ec c1 00 02 be a1 b8",
+            ),
+            (
+                "FitBuds Turbo",
+                Request::SetNoiseControl(NoiseMode::Deep),
+                "aa ec c1 00 02 1b 01 75",
+            ),
+            (
+                "Atom Max",
+                Request::SetNoiseControl(NoiseMode::Off),
+                "aa ec c1 00 02 10 05 6e",
+            ),
+            (
+                "Atom Max",
+                Request::SetNoiseControl(NoiseMode::Deep),
+                "aa ec c1 00 02 10 01 6a",
+            ),
+        ] {
+            let protocol = by_name(Some(model)).unwrap().protocol;
+            let built = encode_for(protocol, request).unwrap();
+            assert_eq!(built, hex(bytes), "{model} {request:?}");
+            assert!(SENT.iter().any(|s| s.command == bytes_command(&built)));
+        }
+    }
+
+    /// The command of a frame of either version: both have it third.
+    fn bytes_command(frame: &[u8]) -> u8 {
+        frame[2]
+    }
+
+    // What a model is not known to take is never built. FitClip Ultra drops the link on `CC`
+    // (EncoDeck EdifierProfiles.cs, 50f492e).
+    #[test]
+    fn what_a_model_is_not_known_to_take_is_refused() {
+        for (model, request) in [
+            ("FitClip Ultra", Request::NoiseControl),
+            (
+                "FitClip Ultra",
+                Request::SetNoiseControl(NoiseMode::NoiseCancelling),
+            ),
+            ("FitClip Ultra", Request::SetSoundMode(SoundMode::Game)),
+            ("W820NB", Request::Equalizer),
+            ("W820NB", Request::SetEqualizer(EqPreset::Rock)),
+            ("W820NB", Request::DeviceState),
+            ("W820NB", Request::SetNoiseControl(NoiseMode::Deep)),
+            ("W820NB", Request::SetSoundMode(SoundMode::Spatial)),
+            ("W820NB Plus", Request::SetNoiseControl(NoiseMode::Wind)),
+            ("W820NB Plus", Request::SetEqualizer(EqPreset::Bass)),
+            ("W830NB", Request::SetNoiseControl(NoiseMode::Ambient)),
+            ("Atom Max", Request::SetNoiseControl(NoiseMode::Comfort)),
+            ("NeoBuds Pro 3", Request::NoiseControl),
+            ("NeoBuds Evo", Request::SetEqualizer(EqPreset::Dynamic)),
+            ("WH950NB", Request::Battery),
+            ("WH950NB", Request::SetNoiseControl(NoiseMode::Deep)),
+        ] {
+            let protocol = by_name(Some(model)).unwrap().protocol;
+            assert_eq!(
+                encode_for(protocol, request),
+                Err(Refusal::NotOnModel),
+                "{model} {request:?}"
+            );
+        }
+        for request in [
+            Request::Battery,
+            Request::SoundMode,
+            Request::Equalizer,
+            Request::Ldac,
+            Request::SetSoundMode(SoundMode::Game),
+            Request::SetEqualizer(EqPreset::Classic),
+        ] {
+            assert_eq!(encode(request), Err(Refusal::NotOnModel), "{request:?}");
         }
     }
 }
