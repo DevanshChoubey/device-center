@@ -82,8 +82,13 @@ pub(crate) fn confirmed_value(
         GalaxySetting::OneEarbud(_) => confirmed(&g.one_earbud, |v| switch(*v)),
         GalaxySetting::OutsideDoubleTap(_) => confirmed(&g.outside_double_tap, |v| switch(*v)),
         GalaxySetting::AmbientCustom(_) => confirmed(&g.ambient_custom, |v| ambient_custom(*v)),
+        GalaxySetting::Find(_) => Err(FIND_NO_READING.to_owned()),
     }
 }
+
+/// Why `dcx set` cannot show a value of find my earbuds after a stop that was not confirmed.
+const FIND_NO_READING: &str =
+    "the earbuds did not say that they stopped; if they still beep, run the stop again";
 
 fn noise_control(m: NoiseControl) -> String {
     match m {

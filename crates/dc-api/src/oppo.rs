@@ -112,7 +112,8 @@ pub enum OppoSetting {
 }
 
 /// What find my earbuds does. The command has no side byte, so both buds always ring together
-/// (derived-private: PN-OPPO-420).
+/// (derived-private: PN-OPPO-420). Also the action of
+/// [`GalaxySetting::Find`](crate::GalaxySetting::Find), which rings both earbuds too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FindAction {
     /// Both buds start playing a tone.

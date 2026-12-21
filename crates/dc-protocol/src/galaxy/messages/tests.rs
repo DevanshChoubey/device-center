@@ -597,10 +597,11 @@ fn newer_touch_and_hold_models_do_not_get_the_legacy_cycle() {
     }
 }
 
-// Rule A4: ring and find-my-buds are sensitive and have no request. The match below is
+// Rule A4: ringing is sensitive. `Request::Find` is the only request that does it (the front ends
+// confirm a start), and none sends 0xA6, which also rings worn earbuds. The match below is
 // exhaustive, so a new variant fails to compile until it is listed here.
 #[test]
-fn no_ring_request_exists() {
+fn no_ring_request_but_find_exists() {
     let samples = [
         Request::ExtendedStatus,
         Request::ManagerInfo,
@@ -654,13 +655,139 @@ fn no_ring_request_exists() {
         | Request::SetSidetone(_)
         | Request::SetOneEarbud(_)
         | Request::SetOutsideDoubleTap(_)
-        | Request::SetAmbientCustom(_) => true,
+        | Request::SetAmbientCustom(_)
+        | Request::Find(_) => true,
     };
     for r in &samples {
         assert!(listed(r));
         let id = r.frame(pro()).unwrap().id;
         assert!(![0xA0, 0xA1, 0xA6].contains(&id), "{r:?}");
     }
+    for start in [true, false] {
+        assert_ne!(Request::Find(start).frame(pro()).unwrap().id, 0xA6);
+    }
+}
+
+// provenance: derived-upstream, BudsLink a7fce99 galaxyBudsConfig.js:108-109 (0xA0, 0xA1),
+// galaxyBudsSocket.js:889-899 (no payload); derived-doc, GalaxyBudsClient 9896f5e
+// SppMessageEnums.cs:190-191 (160, 161), FindMyBudsPageViewModel.cs:39-53, and Gadgetbridge a0948ee
+// GalaxyBudsProtocol.java:68-69, :321-324. The models: `messages/find.rs`. CRCs (CRC-16/XMODEM of the
+// id) by an independent script.
+#[test]
+fn find_starts_and_stops_with_an_empty_payload() {
+    let standard: [(bool, &[u8]); 2] = [
+        (true, &[0xfd, 0x03, 0x00, 0xa0, 0xea, 0xb5, 0xdd]),
+        (false, &[0xfd, 0x03, 0x00, 0xa1, 0xcb, 0xa5, 0xdd]),
+    ];
+    let legacy: [(bool, &[u8]); 2] = [
+        (true, &[0xfe, 0x00, 0x03, 0xa0, 0xea, 0xb5, 0xee]),
+        (false, &[0xfe, 0x00, 0x03, 0xa1, 0xcb, 0xa5, 0xee]),
+    ];
+    for id in [
+        GalaxyModelId::Buds,
+        GalaxyModelId::BudsPlus,
+        GalaxyModelId::BudsLive,
+        GalaxyModelId::BudsPro,
+        GalaxyModelId::Buds2,
+        GalaxyModelId::Buds2Pro,
+    ] {
+        let m = model(id);
+        let framing = Framing::of(&m.caps);
+        let expected = match framing {
+            Framing::Standard => standard,
+            Framing::Legacy => legacy,
+        };
+        for (start, bytes) in expected {
+            let frame = Request::Find(start).frame(m).unwrap();
+            assert_eq!(
+                encode(framing, &frame).unwrap(),
+                bytes,
+                "{} {start}",
+                m.name
+            );
+        }
+    }
+}
+
+// provenance: the same sources. For these models BudsLink and GalaxyBudsClient start with 0xA6
+// only, and one client (Budsy) with 0xA0: a start is refused with that reason. A stop is 0xA1 on
+// every model in both.
+#[test]
+fn find_is_not_started_where_only_the_worn_start_is_known() {
+    for id in [
+        GalaxyModelId::BudsFe,
+        GalaxyModelId::BudsCore,
+        GalaxyModelId::Buds3,
+        GalaxyModelId::Buds3Pro,
+        GalaxyModelId::Buds3Fe,
+        GalaxyModelId::Buds4,
+        GalaxyModelId::Buds4Pro,
+    ] {
+        let m = model(id);
+        assert_eq!(
+            Request::Find(true).frame(m),
+            Err(MessageError::Unproven {
+                what: "find my earbuds",
+                reason: FIND_ONLY_WHILE_WORN,
+            }),
+            "{}",
+            m.name
+        );
+        assert_eq!(Request::Find(false).frame(m).unwrap().id, 0xA1);
+    }
+}
+
+// provenance: derived-doc, GalaxyBudsClient 9896f5e SppMessageReceiver.cs:79-80 (an incoming 161
+// ends the search). No source shows an acknowledgement of either, so none confirms them.
+#[test]
+fn the_earbuds_say_they_stopped_with_the_stop_id() {
+    let frame = Frame {
+        id: 0xA1,
+        payload: Vec::new(),
+    };
+    assert_eq!(decode(&frame, pro()), Ok(Message::FindStopped));
+    for start in [true, false] {
+        for id in [0xA0, 0xA1] {
+            assert!(!Request::Find(start).acknowledged_by(pro(), id, &[]));
+        }
+    }
+}
+
+// Rule A4: the start that also rings worn earbuds can never be framed, on any model, by any
+// request or by hand. provenance: derived-doc, GalaxyBudsClient 9896f5e SppMessageEnums.cs:196.
+#[test]
+fn the_start_that_rings_worn_earbuds_is_never_sent() {
+    assert!(NEVER_SENT_IDS.contains(&(166, "FIND_MY_EARBUDS_ON_WEARING_START")));
+    assert_eq!(check_sent(166), Err(MessageError::NotSent { id: 166 }));
+    let frame = Frame {
+        id: 166,
+        payload: Vec::new(),
+    };
+    for framing in [Framing::Standard, Framing::Legacy] {
+        assert!(matches!(
+            encode(framing, &frame),
+            Err(FrameError::NeverSent { id: 166, .. })
+        ));
+    }
+}
+
+// provenance: derived-upstream, BudsLink a7fce99 galaxyBudsConfig.js GalaxyBudsEarDetectionState
+// (0 disconnected, 1 wearing, 2 idle, 3 case, 4 closed case) and the legacy byte (0 is worn by
+// neither), galaxyBudsSocket.js _processEar. Not known is never "no" (rule A1).
+#[test]
+fn only_a_known_place_says_an_earbud_is_not_worn() {
+    for (raw, worn) in [
+        (0, None),
+        (1, Some(true)),
+        (2, Some(false)),
+        (3, Some(false)),
+        (4, Some(false)),
+        (5, None),
+        (255, None),
+    ] {
+        assert_eq!(WearState::from_code(raw).worn(), worn, "{raw}");
+    }
+    assert_eq!(super::layouts::NOT_WORN.worn(), Some(false));
 }
 
 // our rule L1 (no payload bytes in logs): the session logs a request error with `%`, so its text
@@ -704,6 +831,13 @@ fn message_errors_display_no_payload() {
             "firmware version is not printable ASCII",
         ),
         (MessageError::Frame(FrameError::TooShort), "frame too short"),
+        (
+            MessageError::Unproven {
+                what: "find my earbuds",
+                reason: "why",
+            },
+            "find my earbuds is not sent to this model: why",
+        ),
     ];
     for (error, text) in cases {
         assert_eq!(error.to_string(), text);
@@ -747,6 +881,7 @@ kinds!(
     OneEarbud,
     OutsideDoubleTap,
     AmbientCustom,
+    Find,
 );
 
 fn kind_of(r: &Request) -> Kind {
@@ -768,6 +903,7 @@ fn kind_of(r: &Request) -> Kind {
         Request::SetOneEarbud(_) => Kind::OneEarbud,
         Request::SetOutsideDoubleTap(_) => Kind::OutsideDoubleTap,
         Request::SetAmbientCustom(_) => Kind::AmbientCustom,
+        Request::Find(_) => Kind::Find,
     }
 }
 
@@ -878,6 +1014,7 @@ fn values_of(kind: Kind) -> Vec<Request> {
         Kind::OneEarbud => bools(Request::SetOneEarbud),
         Kind::OutsideDoubleTap => bools(Request::SetOutsideDoubleTap),
         Kind::AmbientCustom => ambient_custom_values(),
+        Kind::Find => bools(Request::Find),
     }
 }
 

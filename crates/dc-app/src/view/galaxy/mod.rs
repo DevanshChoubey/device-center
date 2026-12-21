@@ -12,7 +12,7 @@
 use dc_api::{
     AmbientCustom, ApiError, ConversationTimeout, DeviceSnapshot, GalaxyEq, GalaxyFeature,
     GalaxyReadings, GalaxySetting, NoiseControl, NoiseCycle, TouchAction, WearState,
-    galaxy_can_set, galaxy_can_set_feature,
+    galaxy_can_set, galaxy_can_set_feature, oppo::FindAction,
 };
 use dc_core::{LinkState, ReadError, Reading, WriteState};
 
@@ -218,6 +218,8 @@ pub enum Field {
     Cycle,
     /// Custom ambient sound.
     Custom,
+    /// Find my earbuds. No page has a control for it (no mock shows one); it has no reading.
+    Find,
 }
 
 /// The setting's name inside a sentence (the mock's `GN`, :943-945).
@@ -237,6 +239,7 @@ pub fn field_name(f: Field) -> &'static str {
         Field::Touch => "touch and hold",
         Field::Cycle => "noise control cycle",
         Field::Custom => "custom ambient sound",
+        Field::Find => "find my earbuds",
     }
 }
 
@@ -257,6 +260,7 @@ pub fn field_of(setting: &GalaxySetting) -> Field {
         GalaxySetting::OneEarbud(_) => Field::OneBud,
         GalaxySetting::OutsideDoubleTap(_) => Field::Dtap,
         GalaxySetting::AmbientCustom(_) => Field::Custom,
+        GalaxySetting::Find(_) => Field::Find,
     }
 }
 
@@ -364,6 +368,8 @@ pub fn value_label(setting: &GalaxySetting) -> String {
         | GalaxySetting::Sidetone(on)
         | GalaxySetting::OneEarbud(on)
         | GalaxySetting::OutsideDoubleTap(on) => on_off(*on),
+        GalaxySetting::Find(FindAction::Start) => "start".to_owned(),
+        GalaxySetting::Find(FindAction::Stop) => "stop".to_owned(),
     }
 }
 
@@ -408,10 +414,11 @@ fn phase(g: &GalaxyReadings, f: Field) -> Option<(Phase, GalaxySetting)> {
         }),
         Field::Cycle => phase_of(&g.noise_cycle, GalaxySetting::NoiseCycle),
         Field::Custom => phase_of(&g.ambient_custom, GalaxySetting::AmbientCustom),
+        Field::Find => None,
     }
 }
 
-/// Every field, in the order of the mock's `GN`.
+/// Every field with a reading, in the order of the mock's `GN`.
 pub const FIELDS: [Field; 14] = [
     Field::Mode,
     Field::Anc,
@@ -684,6 +691,7 @@ pub fn feature_of(f: Field) -> GalaxyFeature {
         Field::Touch => GalaxyFeature::TouchAndHold,
         Field::Cycle => GalaxyFeature::NoiseCycle,
         Field::Custom => GalaxyFeature::AmbientCustom,
+        Field::Find => GalaxyFeature::Find,
     }
 }
 
@@ -706,7 +714,8 @@ pub fn refused_text(s: &DeviceSnapshot, f: Field) -> Option<String> {
         | Field::Bal
         | Field::Touch
         | Field::Cycle
-        | Field::Custom => galaxy_can_set_feature(s, feature_of(f)),
+        | Field::Custom
+        | Field::Find => galaxy_can_set_feature(s, feature_of(f)),
     };
     answer.err().map(|refusal| refusal.reason())
 }

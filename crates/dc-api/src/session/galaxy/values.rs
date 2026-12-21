@@ -525,6 +525,7 @@ pub(super) fn pushed_mode(model: &GalaxyModel, message: &Message) -> Option<Nois
         | Message::Touch(_)
         | Message::Firmware(_)
         | Message::FirmwareRead(_)
+        | Message::FindStopped
         | Message::Ack { .. }
         | Message::Unknown { .. } => None,
     }

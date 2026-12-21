@@ -1,0 +1,234 @@
+//! Find my earbuds in the Galaxy session: a start only with both earbuds known to be out of the
+//! ears, sent once and never called confirmed; a stop confirmed by the earbuds' own 0xA1; and one
+//! stop by the session itself when an earbud goes into an ear and before it closes the link.
+//!
+//! The fixtures are lockstep as in `writes.rs`: an unscripted write is a mismatch, and a scripted
+//! `out` line that is never written holds back the `in` line after it.
+
+use super::*;
+use crate::galaxy_snapshot::WearState;
+use crate::oppo::FindAction;
+use crate::session::galaxy::find::{WEAR_NOT_KNOWN, WORN, not_worn};
+
+// provenance: derived-upstream, BudsLink a7fce99 galaxyBudsConfig.js:108-109 and
+// galaxyBudsSocket.js:889-899 (0xA0 start, 0xA1 stop, no payload); derived-doc, GalaxyBudsClient
+// 9896f5e SppMessageEnums.cs:190-191 and Gadgetbridge a0948ee GalaxyBudsProtocol.java:321-324. CRCs
+// by an independent script.
+const OUT_START: &str = "fd 03 00 a0 ea b5 dd";
+const OUT_STOP: &str = "fd 03 00 a1 cb a5 dd";
+// provenance: derived-doc, GalaxyBudsClient 9896f5e SppMessageReceiver.cs:79-80: the earbuds send
+// the stop id when they stop. The empty payload is assumed; the decoder does not look at it.
+const IN_STOPPED: &str = "fd 03 00 a1 cb a5 dd";
+// provenance: the 0x60 push of the init fixture (derived-upstream, `_parseStatusUpdate` :507-524,
+// c7d169b) with its wear byte 0x11: both earbuds worn.
+const PUSH_WORN: &str = "fd 0b 00 60 00 47 41 00 00 11 28 00 21 e8 dd";
+
+// provenance: the same push with the wear byte 0x22, both idle; CRC by the same script.
+const PUSH_IDLE: &str = "fd 0b 00 60 00 47 41 00 00 22 28 00 d4 74 dd";
+
+// provenance: derived-upstream, GalaxyBudsEarDetectionState (galaxyBudsConfig.js:134-140, c7d169b):
+// left in the high half, right in the low half; 0 disconnected, 1 wearing, 2 idle, 3 case.
+const IDLE: u8 = 0x22;
+const LEFT_WORN: u8 = 0x12;
+const LEFT_DISCONNECTED: u8 = 0x02;
+const RIGHT_UNKNOWN: u8 = 0x37;
+
+/// The init exchange whose status has the wear byte `wear`, then `tail`, settled at 1 s.
+async fn session(wear: u8, tail: &str) -> Harness {
+    let mut payload = status_payload();
+    payload[6] = wear;
+    let mut h = start(&init_with(&payload, tail), None).await;
+    h.init_done().await;
+    h.at(1_000).await;
+    h
+}
+
+fn find(action: FindAction) -> Setting {
+    Setting::Galaxy(GalaxySetting::Find(action))
+}
+
+/// Waits for the battery level of a scripted push, delivered only once the `out` lines before it
+/// were written.
+async fn push_seen(h: &mut Harness) {
+    h.until("the push", |s| {
+        part_battery(s, Part::Left).and_then(Reading::value) == Some(&battery(71))
+    })
+    .await;
+}
+
+async fn no_mismatch(h: &Harness, at: u64) {
+    h.at(at).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_is_sent_once_and_never_confirmed() {
+    let tail = format!("1000 out {OUT_START}\n1500 in {PUSH_IDLE}\n");
+    let mut h = session(IDLE, &tail).await;
+    let answer = h.set(find(FindAction::Start)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    push_seen(&mut h).await;
+    no_mismatch(&h, 30_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_start_is_refused_unless_both_earbuds_are_known_to_be_out() {
+    for (wear, reason) in [
+        (LEFT_WORN, WORN),
+        (LEFT_DISCONNECTED, WEAR_NOT_KNOWN),
+        (RIGHT_UNKNOWN, WEAR_NOT_KNOWN),
+    ] {
+        let h = session(wear, "").await;
+        let answer = h.set(find(FindAction::Start)).await.await.unwrap();
+        assert_eq!(
+            answer,
+            Err(ApiError::NotSupported { reason }),
+            "{wear:#04x}"
+        );
+        no_mismatch(&h, 10_000).await;
+    }
+}
+
+// The readings that say nothing about now: none at all, an unread one and one of an earlier link.
+#[test]
+fn a_wear_reading_that_is_not_current_is_not_known() {
+    let part = |part, reading| PartReading { part, reading };
+    let idle = |freshness| Reading::Value {
+        value: WearState::Idle,
+        freshness,
+    };
+    let unknown = Err(ApiError::NotSupported {
+        reason: WEAR_NOT_KNOWN,
+    });
+    assert_eq!(not_worn(&[]), unknown);
+    let right = part(Part::Right, idle(live_at(1)));
+    let unread = part(Part::Left, Reading::Error(ReadError::NoReply));
+    assert_eq!(not_worn(&[unread, right.clone()]), unknown);
+    let old = part(Part::Left, idle(Freshness::Stale { since: ms(1) }));
+    assert_eq!(not_worn(&[old, right.clone()]), unknown);
+    let now = part(Part::Left, idle(snapshot_at(1)));
+    assert_eq!(not_worn(&[now, right]), Ok(()));
+}
+
+// provenance: which models start with 0xA6 only, `dc-protocol` `galaxy/messages/find.rs`.
+#[test]
+fn a_model_with_only_the_worn_start_is_refused_with_that_reason() {
+    use dc_protocol::galaxy::messages::{FIND_ONLY_WHILE_WORN, Request};
+
+    use crate::session::galaxy::write::request_for;
+
+    let model = GALAXY_MODELS
+        .iter()
+        .find(|m| m.id == GalaxyModelId::Buds3Pro)
+        .unwrap();
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(model.name),
+        Some(dc_core::DeviceClass::Earbuds),
+    );
+    galaxy_unreadable(&mut s, model, &ReadError::NotConnected);
+    let readings = s.galaxy.unwrap();
+    assert_eq!(
+        request_for(&GalaxySetting::Find(FindAction::Start), &readings, model),
+        Err(ApiError::NotSupported {
+            reason: FIND_ONLY_WHILE_WORN
+        })
+    );
+    // a stop goes to every model, whatever is known about wear
+    assert_eq!(
+        request_for(&GalaxySetting::Find(FindAction::Stop), &readings, model),
+        Ok(Request::Find(false))
+    );
+}
+
+// A stop needs no start of ours and no wear reading.
+#[tokio::test(start_paused = true)]
+async fn a_stop_is_confirmed_by_the_earbuds_own_stop() {
+    let tail = format!("1000 out {OUT_STOP}\n1100 in {IN_STOPPED}\n");
+    let h = session(LEFT_WORN, &tail).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    no_mismatch(&h, 30_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_the_earbuds_do_not_answer_is_not_confirmed_and_not_sent_again() {
+    let tail = format!("1000 out {OUT_STOP}\n1500 in {PUSH_IDLE}\n");
+    let mut h = session(IDLE, &tail).await;
+    let answer = h.set(find(FindAction::Stop)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    push_seen(&mut h).await;
+    no_mismatch(&h, 30_000).await;
+}
+
+// Worn while they beep: one stop, however often they say so.
+#[tokio::test(start_paused = true)]
+async fn an_earbud_put_in_while_beeping_sends_one_stop() {
+    let tail = format!(
+        "1000 out {OUT_START}\n2000 in {PUSH_WORN}\n2000 out {OUT_STOP}\n2500 in {PUSH_WORN}\n\
+         2600 in {IN_STOPPED}\n3000 in {PUSH_WORN}\n"
+    );
+    let h = session(IDLE, &tail).await;
+    let answer = h.set(find(FindAction::Start)).await.await.unwrap();
+    assert_eq!(answer, Ok(WriteOutcome::NotConfirmed));
+    // the push of 2500 ms is delivered only once the stop was written
+    h.at(2_550).await;
+    let wear = h.state.borrow().galaxy.clone().unwrap().wear;
+    for part in wear {
+        assert_eq!(
+            part.reading,
+            Reading::Value {
+                value: WearState::Wearing,
+                freshness: live_at(2500),
+            }
+        );
+    }
+    no_mismatch(&h, 30_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_earbud_put_in_with_nothing_beeping_sends_nothing() {
+    let h = session(IDLE, &format!("2000 in {PUSH_WORN}\n")).await;
+    no_mismatch(&h, 30_000).await;
+}
+
+// It ends with the earbuds' answer, which is delivered only once the stop was written.
+#[tokio::test(start_paused = true)]
+async fn closing_stops_the_beeping_first() {
+    let tail = format!("1000 out {OUT_START}\n1500 out {OUT_STOP}\n1600 in {IN_STOPPED}\n");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(1_500).await;
+    let asked = Instant::now();
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    let (_, transport, end) = h.ended().await;
+    assert!(end.initialised);
+    // over at 1600 ms, not after the one second it waits at most
+    let took = asked.elapsed();
+    assert!(took >= Duration::from_millis(100), "{took:?}");
+    assert!(took < Duration::from_secs(1), "{took:?}");
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_does_not_wait_longer_than_a_second_for_the_answer() {
+    let tail = format!("1000 out {OUT_START}\n1500 out {OUT_STOP}\n");
+    let h = session(IDLE, &tail).await;
+    h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
+    h.at(1_500).await;
+    let asked = Instant::now();
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    let (_, transport, _) = h.ended().await;
+    assert!(asked.elapsed() <= Duration::from_millis(1_100));
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}
+
+// Nothing beeps: the link closes with no frame.
+#[tokio::test(start_paused = true)]
+async fn closing_with_nothing_beeping_sends_nothing() {
+    let h = session(IDLE, "").await;
+    h.commands.send(SessionCommand::Close).await.unwrap();
+    let (_, transport, _) = h.ended().await;
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
+}

@@ -43,6 +43,8 @@ the same function in all three. Names are copied exactly; a dash means that sour
 | `OUTSIDE_DOUBLE_TAP` | 0x95 | `OUTSIDE_DOUBLE_TAP` / 0x95 | `OUTSIDE_DOUBLE_TAP` / 149 | send | yes |
 | `SET_NOISE_REDUCTION` | 0x98 | `SET_NOISE_REDUCTION` / 0x98 | `SET_NOISE_REDUCTION` / 152 (PairFree's `set_noise_reduction`, see "0x80 and 0x98") | send (Buds Live only) | yes (id and name) |
 | `NOISE_REDUCTION` | 0x9B | `NOISE_REDUCTION_MODE_UPDATE` / 0x9B | `NOISE_REDUCTION_MODE_UPDATE` / 155 | parse | yes |
+| `FIND_START` | 0xA0 | `FIND_MY_EARBUDS_START` / 0xA0 | `FIND_MY_EARBUDS_START` / 160 | send (six models, after a confirmation) | yes; see "Find my earbuds" |
+| `FIND_STOP` | 0xA1 | `FIND_MY_EARBUDS_STOP` / 0xA1 | `FIND_MY_EARBUDS_STOP` / 161 | send, parse | yes; see "Find my earbuds" |
 | `ALL_DATA` | 0x26 | (none) | `DEBUG_GET_ALL_DATA` / 38; Budsy `debugGetAllData = 38` | send (empty request, Buds+ to Buds Core only), parse (firmware version only), mask | yes (two non-BudsLink sources); see Notes |
 | `DEBUG_SERIAL` (scrub) | 0x29 | `DEBUG_SERIAL` / 0x29 | `DEBUG_SERIAL_NUMBER` / 41 | mask (never requested) | yes |
 | `CRADLE_SERIAL` (scrub) | 0xCD | `CRADLE_SERIAL` / 0xCD | `CRADLE_SERIAL_NUMBER` / 205 | mask | yes |
@@ -70,9 +72,10 @@ also in `KNOWN_IDS`; it is removed (an unknown id is zeroed in a recording).
   claim alone. Left enabled: the ids agree and the setting is reversible and confirmed by the
   device (rules A4, A5). Worth a hardware check next to the equalizer one.
 - The wire guard test (`every_encoded_request_uses_an_allowed_id`, `galaxy/messages/tests.rs`)
-  fails if a `Request` ever encodes an id outside the 17 allowed ones, or any id in its denylist
-  of test, power, reset, factory, debug, log, firmware-update and find-my-earbuds ids from
-  GalaxyBudsClient's `SppMessageEnums.cs` and `HiddenCmds.cs`.
+  fails if a `Request` ever encodes an id outside the 19 allowed ones, or any id in its denylist
+  of test, power, reset, factory, debug, log and firmware-update ids, and the find-my-earbuds
+  start that also rings worn earbuds (0xA6), from GalaxyBudsClient's `SppMessageEnums.cs` and
+  `HiddenCmds.cs`. Until 2026-12-21 0xA0 and 0xA1 were on that denylist too.
 
 ## Ids reused across generations
 
@@ -169,3 +172,66 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 
 The Buds Pro is unchanged except for the option-code check. It has the same noise cycle byte
 order doubt; that is not changed here.
+
+## Find my earbuds (added 2026-12-21)
+
+Both earbuds beep until they are stopped. The tone is loud, so this is a sensitive action (rule A4).
+0xA0 (start) and 0xA1 (stop) moved from `NEVER_SENT_IDS` to `SENT_IDS`. **0xA6
+(`FIND_MY_EARBUDS_ON_WEARING_START`, 166) stays on the never-sent list for good**: it beeps in the ear
+of someone who wears the earbuds. No request frames it and `frame::encode` refuses it.
+
+**Sources** (facts only):
+
+- GalaxyBudsClient, commit 9896f5e: `SppMessageEnums.cs:190-191`, `:196`; sent without a payload
+  (`FindMyBudsPageViewModel.cs:39-53`): 0xA6 when the model has the `FmgRingWhileWearing` feature, else
+  0xA0. `GalaxyBudsRFCommProtocol.md:192-193` lists both without parameters.
+- BudsLink, commit a7fce99: `galaxyBudsConfig.js:108-110`, `setRingMyBuds`
+  (`galaxyBudsSocket.js:889-899`): the same choice by `fmgRingWhileWearing`, no payload, 0xA1 for every
+  model.
+- Gadgetbridge, commit a0948ee1cbc2a870f91d313f8e37df5f524465f7: `GalaxyBudsProtocol.java:68-69`,
+  `:321-324`: 0xA0 and 0xA1 without a payload, never 0xA6, for the Buds, Buds Live, Buds Pro, Buds2 and
+  Buds2 Pro (`DeviceType.java:505-509`).
+- Budsy (vedatkilic/galaxy-buds-mac), commit c2b4ebb: `MessageId.swift:35-38`,
+  `BluetoothManager.swift:849-860`: on every model 0xA0 while no earbud is worn and 0xA6 while one is.
+
+**Independence.** Gadgetbridge cites no other client in the files read, so with GalaxyBudsClient it is
+the independent pair for five models. BudsLink says one of its Galaxy values is "from GBC"
+(`GalaxyBudsPro.js:14`), so it may not be independent of GalaxyBudsClient; whether Budsy is, is not
+known. PairFree (0ebba78, `data/samsung/messages.json:61-65`) has the same ids but takes them from
+GalaxyBudsClient and is not counted. The Buds+ therefore rests on GalaxyBudsClient, BudsLink and Budsy,
+none of them shown to be independent; it is the weakest of the six.
+
+| Model | Start | Why |
+| :--- | :--- | :--- |
+| Buds, Buds Live, Buds Pro | 0xA0 | GalaxyBudsClient, BudsLink, Gadgetbridge |
+| Buds+ | 0xA0 | GalaxyBudsClient, BudsLink, Budsy (see above) |
+| Buds2, Buds2 Pro | 0xA0 | Gadgetbridge, Budsy; GalaxyBudsClient below revision 9 (Buds2, `Buds2DeviceSpec.cs:31`) and 4 (Buds2 Pro, `Buds2ProDeviceSpec.cs:37`). On newer firmware GalaxyBudsClient and BudsLink send 0xA6, and Budsy says newer models ignore 0xA0 while worn, which is what we want |
+| Buds FE, Core, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro | refused | The start GalaxyBudsClient and BudsLink agree on is 0xA6; only Budsy sends 0xA0. Missing: a second independent source, or a capture, of 0xA0 on one of them |
+
+A stop (0xA1) is sent to every model: all sources agree on it and it can only make them quiet.
+
+**What the app does.**
+
+- `DeviceManager::set`, and so the control channel, refuses a start; only
+  `DeviceManager::find_earbuds` with a `Confirmation` naming the device and `FIND_EFFECT` sends it, once.
+  `dcx set <device> find start` names Device, Model, Part and Effect and asks; without a terminal it
+  refuses before the device manager starts. A stop asks nothing.
+- A start is refused while an earbud is worn, and also when that is not known: no status on this link,
+  a stale value, an unknown wear code, or an earbud that is not connected (so one lost earbud with the
+  other switched off cannot be rung). GalaxyBudsClient only warns (`FindMyBudsPageViewModel.cs:79-91`).
+- Nothing is known to confirm a start: GalaxyBudsClient's acknowledgement decoder has no layout for it.
+  It always answers "not confirmed" and `dcx` says it cannot show whether they beep.
+- The earbuds send 0xA1 themselves when they stop (`SppMessageReceiver.cs:79-80`). That confirms a stop;
+  5 s without it is "not confirmed".
+- The session sends one stop when an earbud is reported worn while it makes them beep, and one before it
+  closes the link (GalaxyBudsClient does the latter, `MainWindow.axaml.cs:101-102`), waiting up to a
+  second for the answer. `dcx` therefore stays open after a start and stops them on Enter, the end of
+  input or Ctrl-C. If the link drops or the process is killed nothing can send the stop; `dcx set <device>
+  find stop` does it on the next link.
+
+**Muting one earbud** (0xA2 `MUTE_EARBUD`, two bytes, left and right, 1 muted; reply 0xA3 with the same
+bytes: GalaxyBudsClient `FmgMuteEarbudEncoder.cs:14`, `MuteUpdateDecoder.cs`; Gadgetbridge
+`GalaxyBudsProtocol.java:153-154`) is not sent and not decoded: both earbuds beep together and one stop
+ends it.
+
+None of this was checked on hardware.

@@ -511,7 +511,8 @@ fn level_retry(g: &GalaxyReadings, field: Option<Field>) -> Option<GalaxySetting
         | Field::Bal
         | Field::Touch
         | Field::Cycle
-        | Field::Custom => None,
+        | Field::Custom
+        | Field::Find => None,
     }
 }
 
@@ -546,7 +547,8 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> ModeGr
             | Field::Bal
             | Field::Touch
             | Field::Cycle
-            | Field::Custom,
+            | Field::Custom
+            | Field::Find,
         )
         | None => false,
     };
