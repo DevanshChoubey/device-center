@@ -19,8 +19,8 @@
   const noise = { title: "Noise control", rows: [{ type: "modes", key: "noise", title: "Noise control", value: "nc", options: STRIP, words: v => NOISE[v] || v }] };
   const eq = (options, value) => ({ type: "choice", key: "eq", title: "EQ preset", value, options, words: EQ_WORDS });
   const latency = why => ({ type: "switch", key: "latency", title: "Low latency", sub: "Less audio delay, for games", value: "off", readOnly: why });
-  const WHY = "Device Center does not change this setting on this model: two independent sources do not agree on how.";
-  const READ_ONLY = "Device Center only reads the settings of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app.";
+  const WHY = "Not confirmed on this model yet, so Device Center only shows it.";
+  const READ_ONLY = "Device Center only shows the settings of this model. Change them in the Xiaomi Earbuds app.";
   const parts = (l, r, c) => [{ key: "l", label: "Left", pct: l }, { key: "r", label: "Right", pct: r }, { key: "c", label: "Case", pct: c }];
   const P = "xiplay", R = "xipro", L = "xilite", V = "xifive";
   const PRO = { none: "Single Triple", hold: false };

@@ -889,8 +889,8 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
 - **New copy:** the gesture rows "Left single tap", "Left double tap", "Left triple tap", "Left touch and hold" and the same for the
   right (they name the earbud because the one-group page and the chips' spoken names have no group title); the actions "Play or
   pause", "Previous track", "Next track", "Volume up", "Volume down", "Nothing"; the presets "Standard", "Treble", "Voice", "Boost
-  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Device Center
-  does not change this setting on this model: two independent sources do not agree on how." and "Device Center only reads the settings
-  of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app."
+  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Not confirmed on
+  this model yet, so Device Center only shows it." and "Device Center only shows the settings of this model. Change them in the Xiaomi
+  Earbuds app."
 - Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.

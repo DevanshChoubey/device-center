@@ -15,8 +15,9 @@ const NAME: &str = "Metro Buds";
 /// provenance: derived-doc docs/xiaomi-id-audit.md "Result" ("24 also read some settings").
 const MODELS_WITH_SETTINGS: usize = 24;
 /// The two reasons, as dc-api gives them (`dc_api::xiaomi::read_only_reason`).
-const NOT_CHANGED: &str = "Device Center does not change this setting on this model: two independent sources do not agree on how.";
-const READ_ONLY_NOTE: &str = "Device Center only reads the settings of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app.";
+const NOT_CHANGED: &str = "Not confirmed on this model yet, so Device Center only shows it.";
+const READ_ONLY_NOTE: &str =
+    "Device Center only shows the settings of this model. Change them in the Xiaomi Earbuds app.";
 
 fn read<T>(value: T) -> Reading<T> {
     Reading::Value {
