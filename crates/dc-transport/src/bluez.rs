@@ -142,7 +142,7 @@ fn is_busy(kind: &ErrorKind, message: &str, stage: Stage) -> bool {
 /// `btd_error_bredr_str`) or, in older versions, `strerror` (bluez 5.55 src/device.c
 /// `device_profile_connected`). Linux gives that code when the device answers an RFCOMM connect
 /// with DM or DISC (net/bluetooth/rfcomm/core.c `rfcomm_recv_dm`, `rfcomm_recv_disc`) or an L2CAP
-/// connect with a result other than success or pending (l2cap_core.c `l2cap_connect_create_rsp`).
+/// connect with a result other than success or pending (`l2cap_core.c` `l2cap_connect_create_rsp`).
 /// It gives the same code when authentication with the device fails, which nothing here can tell
 /// apart.
 fn is_refused(kind: &ErrorKind, message: &str) -> bool {

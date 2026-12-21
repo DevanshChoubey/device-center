@@ -3,7 +3,7 @@
 # model: WF-1000XM6
 # protocol: v2
 # address: 02:00:00:00:00:01
-# name: Coast Buds
+# name: WF-1000XM6
 # derived-from: crates/dc-api/tests/fixtures/wf_xm5_init_derived.txt, by gen_sony_xm6.py
 # note: T1 list 29 22 57 6D; Custom, bands 4 3 1 0 0 -1 0 2 3 1; Ambient, voice on, level 12, auto 00, sensitivity 00; values are synthetic inputs, not observed
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c

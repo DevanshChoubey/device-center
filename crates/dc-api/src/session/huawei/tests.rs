@@ -72,7 +72,7 @@ const NOT_CONFIRMED: Outcome = Ok(WriteOutcome::NotConfirmed);
 /// An info reply with only a model number, in the layout of the captured ones.
 fn info(number: &str) -> String {
     let len = u8::try_from(number.len()).unwrap();
-    let mut raw = vec![0x5a, 0, len + 5, 0, 1, 7, 10, len];
+    let mut raw = vec![0x5a, 0, len.checked_add(5).unwrap(), 0, 1, 7, 10, len];
     raw.extend(number.as_bytes());
     let sum = crc(&raw).to_be_bytes();
     raw.extend(sum);

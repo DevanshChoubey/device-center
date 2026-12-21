@@ -621,7 +621,7 @@ fn a_model_that_is_only_read_says_so_once() {
         )
     );
     let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
-    assert!(!rows.is_empty());
+    assert_ne!(rows, []);
     for row in rows {
         assert!(matches!(&row, Row::Value(v) if v.sub.is_none()), "{row:?}");
     }

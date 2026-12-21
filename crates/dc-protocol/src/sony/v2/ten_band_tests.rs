@@ -1,6 +1,6 @@
 //! The ten-band equalizer, and the noise-control write of the adaptive-ambient type (`0x19`).
 //!
-//! Sources: LinkBuds Clip frames are observed, mos9527/SonyHeadphonesClient
+//! Sources: `LinkBuds` Clip frames are observed, mos9527/SonyHeadphonesClient
 //! `tests/WF-LC900-2.0.3*` (commit 6d6296ad48e02d58a9d1eb65a6f546a3a8069824, firmware 2.0.3).
 //! WH-1000XM6 facts are derived-doc, Sony-Sound-Studio (commit
 //! c089ec8fa7766f6f0b5f0931c96be37a60739fcd, firmware 3.1.5). Both read 2026-12-21.

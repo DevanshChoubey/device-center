@@ -75,7 +75,7 @@ fn listed_earbuds_say_what_can_be_done_with_them() {
             // Nothing is sent to a model known by name only.
             None => assert_eq!(settings, SettingsSupport::NotSupported),
             Some(session) => {
-                assert_eq!(session.profile(), LinkProfile::Rfcomm { service: SPP_UUID })
+                assert_eq!(session.profile(), LinkProfile::Rfcomm { service: SPP_UUID });
             }
         }
     }

@@ -208,8 +208,8 @@ const V1_NOISE: NoiseControl = NoiseControl {
 };
 
 /// Noise control group `10`.
-const fn group_10(settable: &'static [NoiseMode]) -> Option<NoiseControl> {
-    Some(NoiseControl {
+const fn group_10(settable: &'static [NoiseMode]) -> NoiseControl {
+    NoiseControl {
         group: 0x10,
         modes: Choices {
             known: &[
@@ -221,12 +221,12 @@ const fn group_10(settable: &'static [NoiseMode]) -> Option<NoiseControl> {
             ],
             settable,
         },
-    })
+    }
 }
 
 /// Noise control group `1B`.
-const fn group_1b(settable: &'static [NoiseMode]) -> Option<NoiseControl> {
-    Some(NoiseControl {
+const fn group_1b(settable: &'static [NoiseMode]) -> NoiseControl {
+    NoiseControl {
         group: 0x1B,
         modes: Choices {
             known: &[
@@ -239,7 +239,7 @@ const fn group_1b(settable: &'static [NoiseMode]) -> Option<NoiseControl> {
             ],
             settable,
         },
-    })
+    }
 }
 
 /// Every mode of group `10`.
@@ -262,28 +262,28 @@ const ALL_1B: &[NoiseMode] = &[
 ];
 
 /// Game mode, on or off.
-const fn game(settable: &'static [SoundMode]) -> Option<Choices<SoundMode>> {
-    Some(Choices {
+const fn game(settable: &'static [SoundMode]) -> Choices<SoundMode> {
+    Choices {
         known: &[(0x00, SoundMode::Music), (0x01, SoundMode::Game)],
         settable,
-    })
+    }
 }
 
 /// Music, game and spatial sound.
-const fn scenes(settable: &'static [SoundMode]) -> Option<Choices<SoundMode>> {
-    Some(Choices {
+const fn scenes(settable: &'static [SoundMode]) -> Choices<SoundMode> {
+    Choices {
         known: &[
             (0x00, SoundMode::Music),
             (0x01, SoundMode::Game),
             (0x02, SoundMode::Spatial),
         ],
         settable,
-    })
+    }
 }
 
 /// The equalizer of version 1 models.
-const fn v1_equalizer(settable: &'static [EqPreset]) -> Option<Choices<EqPreset>> {
-    Some(Choices {
+const fn v1_equalizer(settable: &'static [EqPreset]) -> Choices<EqPreset> {
+    Choices {
         known: &[
             (0x00, EqPreset::Classic),
             (0x01, EqPreset::Pop),
@@ -291,7 +291,7 @@ const fn v1_equalizer(settable: &'static [EqPreset]) -> Option<Choices<EqPreset>
             (0x03, EqPreset::Rock),
         ],
         settable,
-    })
+    }
 }
 
 /// The W820NB: edifier-proto `models/w820nb.md` L10-L38 and earlink `docs/protocol.md` L57-L84, two
@@ -302,7 +302,7 @@ const V1_HEADPHONES: Protocol = Protocol {
     battery: BatterySource::Percent,
     version: true,
     noise: Some(V1_NOISE),
-    sound_modes: game(&[SoundMode::Music, SoundMode::Game]),
+    sound_modes: Some(game(&[SoundMode::Music, SoundMode::Game])),
     equalizer: None,
     ldac: false,
 };
@@ -311,12 +311,12 @@ const V1_HEADPHONES: Protocol = Protocol {
 /// `doc/KnownCommands/W820NB_Double_Gold.txt` (every byte below), and `SimpleEdifier`
 /// `commands.xml` L4-L30 (475d102). LDAC is read only: a change would interrupt the audio.
 const DOUBLE_GOLD: Protocol = Protocol {
-    equalizer: v1_equalizer(&[
+    equalizer: Some(v1_equalizer(&[
         EqPreset::Classic,
         EqPreset::Pop,
         EqPreset::Classical,
         EqPreset::Rock,
-    ]),
+    ])),
     ldac: true,
     ..V1_HEADPHONES
 };
@@ -326,7 +326,7 @@ const DOUBLE_GOLD: Protocol = Protocol {
 const W200BT_PLUS: Protocol = Protocol {
     noise: None,
     sound_modes: None,
-    equalizer: v1_equalizer(&[]),
+    equalizer: Some(v1_equalizer(&[])),
     ..V1_HEADPHONES
 };
 
@@ -337,7 +337,7 @@ const W860NB_PRO: Protocol = Protocol {
     link: ControlLink::Serial,
     battery: BatterySource::Percent,
     version: true,
-    noise: group_10(ALL_10),
+    noise: Some(group_10(ALL_10)),
     sound_modes: None,
     equalizer: None,
     ldac: false,
@@ -364,7 +364,7 @@ const W820NB_PLUS: Protocol = Protocol {
             ],
         },
     }),
-    sound_modes: scenes(&[]),
+    sound_modes: Some(scenes(&[])),
     equalizer: Some(Choices {
         known: &[
             (0x00, EqPreset::Classic),
@@ -384,22 +384,26 @@ const W820NB_PLUS: Protocol = Protocol {
 /// two sources disagree about the ambient payload (with or without a level), so ambient is only read.
 const W830NB: Protocol = Protocol {
     version: false,
-    noise: group_1b(&[
+    noise: Some(group_1b(&[
         NoiseMode::Deep,
         NoiseMode::Comfort,
         NoiseMode::Broadband,
         NoiseMode::Wind,
         NoiseMode::Off,
-    ]),
-    sound_modes: scenes(&[]),
+    ])),
+    sound_modes: Some(scenes(&[])),
     ..W860NB_PRO
 };
 
-/// The Fit900NB: edifier-fit900nb `docs/fit900nb-protocol.md` L115-L260 (a capture of 2026-11-08;
+/// The `Fit900NB`: edifier-fit900nb `docs/fit900nb-protocol.md` L115-L260 (a capture of 2026-11-08;
 /// each scene set and read back). Its mode table is the one `HyperEars` saw live for group `10`.
 const FIT900NB: Protocol = Protocol {
     dialect: Dialect::V2Plain,
-    sound_modes: scenes(&[SoundMode::Music, SoundMode::Game, SoundMode::Spatial]),
+    sound_modes: Some(scenes(&[
+        SoundMode::Music,
+        SoundMode::Game,
+        SoundMode::Spatial,
+    ])),
     ..W860NB_PRO
 };
 
@@ -408,7 +412,7 @@ const FIT900NB: Protocol = Protocol {
 const ATOM_MAX: Protocol = Protocol {
     dialect: Dialect::V2Plain,
     link: ControlLink::LowEnergy,
-    noise: group_10(&[NoiseMode::Deep, NoiseMode::Off]),
+    noise: Some(group_10(&[NoiseMode::Deep, NoiseMode::Off])),
     ..W860NB_PRO
 };
 
@@ -419,7 +423,7 @@ const EVO_PRO: Protocol = Protocol {
     link: ControlLink::Serial,
     battery: BatterySource::DeviceState,
     version: true,
-    noise: group_1b(ALL_1B),
+    noise: Some(group_1b(ALL_1B)),
     sound_modes: None,
     equalizer: None,
     ldac: false,
@@ -430,7 +434,7 @@ const EVO_PRO: Protocol = Protocol {
 const FITBUDS_TURBO: Protocol = Protocol {
     dialect: Dialect::V2Plain,
     version: false,
-    sound_modes: game(&[]),
+    sound_modes: Some(game(&[])),
     ..EVO_PRO
 };
 
@@ -440,7 +444,7 @@ const FITBUDS_TURBO: Protocol = Protocol {
 const FITCLIP_ULTRA: Protocol = Protocol {
     version: false,
     noise: None,
-    sound_modes: game(&[]),
+    sound_modes: Some(game(&[])),
     ..EVO_PRO
 };
 
@@ -477,7 +481,7 @@ const NEOBUDS_EVO: Protocol = Protocol {
             ],
         },
     }),
-    sound_modes: game(&[]),
+    sound_modes: Some(game(&[])),
     equalizer: Some(Choices {
         known: &[
             (0x00, EqPreset::Classic),

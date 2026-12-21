@@ -2,7 +2,7 @@
 // commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
-//! The ten-band equalizer (WF-1000XM6, WH-1000XM6, LinkBuds Clip).
+//! The ten-band equalizer (WF-1000XM6, WH-1000XM6, `LinkBuds` Clip).
 //!
 //! It shares the opcodes and the inquiry type byte of the six-band one; the count byte is `0A`,
 //! the gains go from -6 to 6 and travel as `gain + 6`. Its presets are another set, so it has its
