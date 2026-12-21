@@ -321,6 +321,8 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         .transpose()?;
     let auto_power_off = l
         .auto_power_off
+        // a shorter state of older firmware (`StateLayout::other_lens`) ends before it
+        .filter(|_| body.len() >= l.body_len)
         .map(|offset| {
             Ok::<_, MessageError>(auto_power_off(
                 model,
