@@ -16,8 +16,8 @@ use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, Spati
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
 use crate::edifier::NoiseMode as EdifierNoiseMode;
 use crate::nothing::{
-    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingGesture,
-    NothingHosts, NothingNoise, NothingPress, NothingReadings,
+    EnhancedBass, NothingAction, NothingControl, NothingCurve, NothingEq, NothingFeature,
+    NothingGesture, NothingHosts, NothingNoise, NothingPress, NothingReadings,
 };
 use crate::oppo::{AncLevel, OppoEqPreset, OppoReadings};
 use crate::pixel::{EqBands, NoiseMode, PixelEqPreset, PixelReadings};
@@ -479,6 +479,7 @@ fn error(e: &ReadError) -> Value {
         ReadError::NoReply => "no-reply",
         ReadError::LinkDropped => "link-dropped",
         ReadError::ControlChannelBusy => "control-channel-busy",
+        ReadError::HeldBySystem => "held-by-system",
         ReadError::NotReported => "not-reported",
         ReadError::InvalidValue { .. } => "invalid-value",
     };
@@ -796,6 +797,16 @@ fn nothing(r: &mut Readings, n: &NothingReadings) {
         );
     }
     r.setting("enhanced_bass", &n.enhanced_bass);
+    if let Reading::Error(ReadError::InvalidValue { raw, .. }) = &n.enhanced_bass
+        && n.read_only_reason(NothingFeature::Bass).is_some()
+    {
+        // As above: the levels are not settled on this model.
+        let reason = format!("value {raw} has no confirmed level on this model yet");
+        r.put(
+            "enhanced_bass",
+            json!({ "state": "unsupported", "reason": reason }),
+        );
+    }
     r.setting("low_latency", &n.low_latency);
     r.setting("in_ear_detection", &n.in_ear_detection);
     r.setting("spatial_audio", &n.spatial_audio);

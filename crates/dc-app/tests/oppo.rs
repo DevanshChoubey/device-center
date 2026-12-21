@@ -301,6 +301,7 @@ fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
         shown.iter().any(|t| t == "Custom presets"),
         "a list that was not read: {shown:?}"
     );
+    to_the_end(&mut rig);
     rig.click("Touch Controls");
     let id = rig.device().id;
     assert_eq!(rig.route(), Route::Sub(id, SubPage::OppoTouch));
@@ -321,6 +322,12 @@ fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
     assert_eq!(rig.written_chunks().len(), before, "it is on already");
 }
 
+/// Scrolls to the end of the page: More and the rows under it are below the window's first 780
+/// points, where a click does not reach them.
+fn to_the_end(rig: &mut Rig) {
+    rig.scroll(3_000.0);
+}
+
 const FIND: &str = "Find My Buds\u{2026}";
 const FIND_TITLE: &str = "Play a sound on Trail Buds?";
 
@@ -329,6 +336,7 @@ const FIND_TITLE: &str = "Play a sound on Trail Buds?";
 fn find_my_buds_asks_first() {
     let mut rig = nord("oppo_nord4_init_derived.txt");
     let before = rig.written_chunks().len();
+    to_the_end(&mut rig);
     for how in ["button", "escape"] {
         rig.click(FIND);
         assert!(rig.has(FIND_TITLE), "{how}: the dialog opened");
@@ -358,6 +366,7 @@ fn find_my_buds_asks_first() {
 fn a_start_the_session_refuses_says_nothing_was_played() {
     let mut rig = nord("oppo_nord4_init_derived.txt");
     let before = rig.written_chunks().len();
+    to_the_end(&mut rig);
     rig.click(FIND);
     rig.click("Play Sound");
     rig.advance_ms(1_000);
@@ -386,6 +395,7 @@ fn sent(rig: &Rig, frame: [u8; 10]) -> usize {
 /// The Nord Buds 4 after a start it accepted.
 fn ringing() -> Rig {
     let mut rig = nord("oppo_nord4_find_derived.txt");
+    to_the_end(&mut rig);
     rig.click(FIND);
     rig.click("Play Sound");
     rig.at("14:28:02");
@@ -401,6 +411,8 @@ fn a_ringing_device_has_a_stop_that_names_it() {
     assert!(rig.has("The earbuds should be ringing."));
     assert_eq!(rig.count(STOP), 2, "on the banner and on the row");
     assert_eq!(rig.count("Stop"), 0, "its name says what it stops");
+    // the banner is at the top, the row at the end
+    rig.scroll(-3_000.0);
     rig.click_first(STOP);
     rig.advance_ms(1_000);
     assert_eq!(sent(&rig, STOP_FRAME), 1);

@@ -44,6 +44,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         listening_modes: _,
         link: _,
         silence: _,
+        awaiting_first_read: _,
         parts: _,
         battery,
         listening,

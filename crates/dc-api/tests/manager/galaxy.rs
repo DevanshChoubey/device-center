@@ -385,3 +385,21 @@ async fn galaxy_brand_is_samsung() {
     assert_eq!(s.model, Some("Galaxy Buds Live"));
     assert_eq!(s.brand, Some(dc_core::Brand::Samsung));
 }
+
+// derived-doc: GalaxyBudsClient GalaxyBudsRFCommProtocol.md:302-306, 9896f5e (the id 0x016B). Our rule H2: no
+// status layout of the Galaxy Buds On is proven, so it is named and sent nothing.
+#[tokio::test(start_paused = true)]
+async fn the_buds_on_is_named_and_sent_nothing() {
+    let transport = galaxy_transport(galaxy_device(0x016B, "Pocket Buds"));
+    let mut h = start(transport.clone());
+    let s = h.first("listing", |_| true).await;
+    h.at(70_000).await;
+    assert_eq!(s.model, Some("Galaxy Buds On"));
+    assert_eq!(s.brand, Some(dc_core::Brand::Samsung));
+    assert_eq!(s.settings, SettingsSupport::NotSupported);
+    assert!(matches!(s.link, LinkState::Connected { .. }));
+    assert_eq!(s.battery, Vec::new());
+    assert!(why(&s.firmware).is_some_and(|r| r.contains("not confirmed")));
+    // no link was ever opened
+    assert_eq!(*transport.opens.lock().unwrap(), Vec::<u128>::new());
+}

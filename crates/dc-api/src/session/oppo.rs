@@ -78,6 +78,7 @@ use self::values::{
     recognised_speaker, restart, stale, target_of_push, target_of_request, unrecognised,
 };
 use self::write::PendingWrite;
+use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -291,6 +292,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.init().await?;
+        first_read_over(&self.state);
         self.idle().await
     }
 
@@ -302,6 +304,7 @@ impl Session {
         self.bass_range = None;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
+            s.awaiting_first_read = true;
             s.silence = Silence::Answering;
             restart(s, now);
         });
@@ -750,6 +753,7 @@ impl Session {
             },
         };
         self.state.send_modify(|s| {
+            s.awaiting_first_read = false;
             s.link = link;
             s.silence = Silence::Answering;
             stale(s, now);

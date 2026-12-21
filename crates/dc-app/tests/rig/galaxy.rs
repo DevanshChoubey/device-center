@@ -422,6 +422,8 @@ fn find_plan(plan: &mut Plan, variant: &str) -> Option<()> {
             &[
                 Step::Click(label::FIND),
                 Step::Click(label::PLAY),
+                // Back to the banner, at the top.
+                Step::Scroll(-3_000.0),
                 Step::At("14:28:02"),
             ],
         ),
@@ -430,6 +432,8 @@ fn find_plan(plan: &mut Plan, variant: &str) -> Option<()> {
             &[
                 Step::Click(label::FIND),
                 Step::Click(label::PLAY),
+                // Back to the banner, at the top.
+                Step::Scroll(-3_000.0),
                 Step::At("14:28:02"),
                 Step::ClickFirst(label::STOP),
                 Step::At("14:28:03"),
@@ -451,7 +455,8 @@ fn find_plan(plan: &mut Plan, variant: &str) -> Option<()> {
     plan.steps = vec![
         Step::At("14:28:01"),
         Step::Show(Screen::Device),
-        Step::Scroll(500.0),
+        // To the end of the page, where the row is: below the fold at the window's size.
+        Step::Scroll(3_000.0),
     ];
     plan.steps.extend_from_slice(steps);
     if variant == "find-unconfirmed" {

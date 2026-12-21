@@ -1607,6 +1607,11 @@ impl Rig {
             core.write_pending(d.id)
                 // The Disconnect row's "Disconnecting…" turns while the OS has not answered.
                 || core.link_request(d.id) == Some(dc_app::link_requests::LinkRequest::Disconnecting)
+                // The find row's "Starting…" and "Stopping…" turn while the earbuds have not answered.
+                || matches!(
+                    core.find_ring(d.id),
+                    Some(dc_app::finds::Ring::Starting | dc_app::finds::Ring::Stopping(_))
+                )
                 || matches!(
                     &d.listening,
                     Reading::Value {

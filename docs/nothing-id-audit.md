@@ -4,11 +4,11 @@ Every command the Nothing and CMF port sends, checked against a second source, l
 `docs/galaxy-id-audit.md` and `docs/sony-id-audit.md`. Written 2026-12-05, extended
 2026-12-21. The lists are in
 `crates/dc-protocol/src/nothing/guard/lists.rs` (`SENT_IDS`, `OFF_ON_MODEL`, `OFF_PRESETS`,
-`READS_BY_MODEL`, `WRITES_BY_MODEL`, `ONE_BYTE`, `NEVER_SENT`); that file is the authority and `nothing/guard/tests.rs` checks it.
+`READS_BY_MODEL`, `WRITES_BY_MODEL`, `WRITES_OFF`, `ONE_BYTE`, `NEVER_SENT`); that file is the authority and `nothing/guard/tests.rs` checks it.
 
 **Result.** 28 command ids are sent, all with a second source. No id is off everywhere.
-19 feature and model pairs are off, because the bytes or the presence of the feature are disputed for
-that model. Four writes go only to the models where our bytes are checked, three readings only to
+18 feature and model pairs are off, because the bytes or the presence of the feature are disputed for
+that model. Four writes go only to the models where our bytes are checked, one is off on one model, three readings only to
 the models where a reply was seen, and some equalizer presets are off where their number is disputed. 17 ids and two ranges of 256 are never sent. No
 device of ours has answered any of this: the owner has no Nothing hardware.
 
@@ -88,8 +88,8 @@ The table above is about the id. The payload was compared separately.
 | :--- | :--- | :--- | :--- |
 | `0xC01E` | nothing | Gadgetbridge (`Ear1Support.java` L378): nothing. nothing-toolbox, arslanovngc/nada, the vendor app: `03` | Kept: a read, and one independent source sends the same |
 | `0xF010` | `preset 00` | noctalia-plugins (a real B155, L168), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), the vendor app: one byte | Two bytes on B155 and B171, one on B170 (`ONE_BYTE`); read elsewhere |
-| `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte. An owner of a B175 reports that noctalia-plugins' two bytes work (L377) | Two bytes on B155, B171 and B175, one on B170; read elsewhere |
-| `0xF00F` | `01 mode 00` | the same everywhere | Sent |
+| `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte. ncr/omarchy-headphones `docs/captures` (`a342576`): one byte set and read back on a real B173, B175 and B179. lucaciuc/NothingX `PROTOCOL.md` L106-108 (`95fddec`): the same on a B184. An owner of a B175 reports that two bytes work too (noctalia-plugins L377); the capture wins | Two bytes on B155 and B171; one on B170, B173, B175, B179 and B184; read elsewhere |
+| `0xF00F` | `01 mode 00` | the same everywhere | Sent; a mode the model's table does not have is refused |
 | `0xF01D` | `preset 00` | arslanovngc/nada (captured), Gadgetbridge: the same | Sent |
 | `0xF051` | `on`, twice the level | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
 | `0xF004` | `01 01 on` | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
@@ -192,8 +192,7 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | :--- | :--- | :--- | :--- |
 | Ear (Stick) | `B157` | noise control | BudsLink: off 01, noise cancelling 04. ear-web: off 05, noise cancelling 01 |
 | CMF Buds | `B168` | noise control | BudsLink: noise cancelling 04. ear-web and the vendor mask (49): 01 |
-| CMF Buds 2a | `B185` | noise control | BudsLink: noise cancelling 04. Gadgetbridge, ear-web and the vendor mask (49): 01 |
-| CMF Buds Neo | `B193` | noise control | No second source for this model; its BudsLink table has the 04 disputed on B168 and B185 |
+| CMF Buds Neo | `B193` | noise control | No second source for this model; its BudsLink table has the 04 disputed on B168 and wrong on B185 |
 | Nothing Ear | `B171` | personalised noise cancelling | BudsLink lists it. The vendor config does not, and a real one does not answer C020 (SebastienDuruz/nothing-ear-linux) |
 | Nothing Ear (3) | `B173` | personalised noise cancelling | BudsLink lists it. The vendor config does not |
 | CMF Buds Neo | `B193` | equalizer | No second source for this model |
@@ -212,6 +211,12 @@ The id is fine; the model is the problem. These are neither read nor written. `d
 | CMF Buds 2, CMF Buds Pro 2 | `B179`, `B187` | the Dirac preset | BudsLink and ear-web: 00. Gadgetbridge: 07. A capture settles 00 for B172 only |
 | CMF Buds | `B168` | the Dirac preset | BudsLink: 00 is Dirac. something-x: 00 is Balanced |
 | All models on `0xC01F` except B155, B170 and B175 | 12 ids | the Voice and More bass presets | BudsLink: 01 voice, 03 more bass. something-x (and nothing-ear-linux for B171): the other way round. Real devices settle BudsLink's order for B155 and B170 only |
+
+The CMF Buds 2a (B185) was here for noise control until 2026-12-21. BudsLink has 04 for noise
+cancelling; on real ones the buds' own gesture reports 01 and 04 does not cancel noise
+(`abhinavbahadursingh/cmfBuds2` `CLAUDE.md` L91-92, `9772e36`, firmware 1.0.1.60), and
+`goesbyabhi/cmf_buds_control` (`a0b81ea`), Gadgetbridge, ear-web and the vendor mask have 01 too. We
+send 01, 05 (off) and 07 (transparency).
 
 Two of these are known to be real mistakes in BudsLink, not just disagreements: an owner of a CMF
 Headphone Pro reported that the equalizer and bass commands BudsLink lists do nothing on it
@@ -268,14 +273,36 @@ The last two were added on 2026-12-21, with tests written from the captures.
   ignored it and kept showing the old mode. `bestK1ngArthur/swift-nothing-ear` (`24f3891`, three
   captured frames).
 
+## Pauses between requests
+
+Some models drop a request that arrives right after another, or still report the old value just after
+a change, so a change that worked ended as "not confirmed". Read 2026-12-21; each client was run on
+real devices.
+
+| Where | Pause | Evidence |
+| :--- | :--- | :--- |
+| After each of the first two requests of a link, every model (the model is not known yet) | 150 ms | `faustyu1/nothinx` `BudsConnection.swift` L64-66 (`fd7b9c3`, B172, firmware 1.0.1.74); `romangobb/nothing-buds-windows` (`c75ef96`, B172) and `yaay/open-headphones-connect` `nothing_link.rs` L14 (`d0694a8`, Buds Pro 2) wait the same |
+| Between a change and its read-back, CMF Buds Pro 2 (B172, B187) | 300 ms | `Daaarlis/MuggleBuds` `CmfBudsHeadset.cs` L27-28 (`54a8b5e`); nothinx `BudsController.swift` L105-108: a read right after a change can return the old mode |
+| The same, CMF Headphone Pro (B175) | 500 ms | `SoftARV/cmfctl` `cli.py` (`4476a04`: requests back to back are ignored); `Garlics07/Nothing-Headphones` `session.py` L180-201 (`afe76a4`: reads back until the value settles) |
+| The same, other models | none | No source shows the problem. On a Headphone (1) (B170) a read right after a change returns the new value (ear-web issue 172) |
+
+A push in the pause that shows the new value confirms the change, and nothing is read. On the models
+with a pause, a read-back that still shows the old value is followed by one more `GET`. **That is a
+read, not a write:** the `SET` is sent once and never again, one change is in flight at a time, and
+all of it ends within the same 5 s.
+
 ## Known and not changed
 
-- We send a SET and its read-back GET with no gap, and the first three requests of a link too. The
-  CMF Buds Pro 2 (B172) drops requests that arrive back to back, and a GET right after a SET can
-  still return the old value: `faustyu1/nothinx` (`fd7b9c3`, waits 150 ms) and `Daaarlis/MuggleBuds`
-  (waits 300 ms), both run on real buds. A change that worked can then end as "not confirmed".
-  Pacing the requests changes the write ordering rule in `session/nothing/write.rs`, so it needs a
-  decision first.
-- The CMF Buds 2a (B185) bass level is `level x 2` in one client and one of `00`, `05`, `0a` in
-  another (`goesbyabhi/cmf_buds_control`), each checked on real buds. A reply of `05` is shown as an
-  invalid value here. Missing: a capture of the vendor app at its middle level.
+- **Bass on the CMF Buds 2a (B185) is read and not written** (`WRITES_OFF`). Three clients run on real
+  buds give three sets of levels: twice the level (`abhinavbahadursingh/cmfBuds2`, `9772e36`,
+  firmware 1.0.1.60; BudsLink too), `00`, `05`, `0A` (`goesbyabhi/cmf_buds_control`, `a0b81ea`), and the
+  level itself (`howsillyistoosilly/nothingBluetooth`, `6896903`). ear-web issue 124 is an owner whose
+  bass did not change, closed without a cause. An even byte is shown as half of it, an odd one as an
+  unrecognised value. Missing: a capture of the vendor app at each of its levels.
+- **CMF Buds (B168): noise control and low latency stay off or read only.** `YTArmen/cmf-buds-linux`
+  (`1e4dc03`, a real one, firmware 1.0.5.050) uses `01`, `02`, `03` for noise cancelling, `05` for off
+  and `07` for transparency, and two bytes for low latency (`01` or `02`, then `00`). That is a
+  candidate for a later change; for low latency Gadgetbridge and the vendor app have one byte.
+- ear-web's issue list was read in full (181 issues) on 2026-12-21. Issue 54 says that low latency goes
+  back to off at every connection on the Buds Pro 2: the buds do that, and we show what they report.
+  None of the others has bytes that change a row here.

@@ -41,6 +41,7 @@ fn waiting<T>(r: &Reading<T>) -> bool {
             | ReadError::NoReply
             | ReadError::LinkDropped
             | ReadError::ControlChannelBusy
+            | ReadError::HeldBySystem
             | ReadError::NotReported
             | ReadError::InvalidValue { .. } => false,
         },
@@ -824,6 +825,16 @@ mod tests {
         s.firmware = Reading::Error(ReadError::NotReadYet);
         assert!(settled(&s));
         assert!(settings_settled(&s));
+    }
+
+    // docs/soundcore-id-audit.md, "Models tried by their name": the answer is on its way, so `status` waits for it.
+    #[test]
+    fn a_device_that_is_being_asked_for_its_model_is_not_settled() {
+        let mut s = connected(device(3, "c"));
+        s.model = None;
+        s.identified = false;
+        s.link = LinkState::Connecting;
+        assert!(!settled(&s));
     }
 
     #[test]

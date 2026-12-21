@@ -1,12 +1,13 @@
 //! Tests of the Nothing session's write checks and the bytes each setting builds.
 
-use dc_core::Timestamp;
+use dc_core::{ReadError, Timestamp};
 use dc_protocol::nothing::frame::encode;
 use dc_protocol::nothing::models::{NothingModel, model_by_id, model_by_name};
 
 use super::*;
 use crate::nothing::{
-    NothingAction, NothingControl, NothingCurve, NothingGesture, NothingNoise, NothingPress,
+    NothingAction, NothingControl, NothingCurve, NothingFeature, NothingGesture, NothingNoise,
+    NothingPress,
 };
 
 fn live() -> Freshness {
@@ -225,7 +226,15 @@ fn a_turned_off_feature_is_refused_with_its_reason() {
     });
     assert!(off(0xB186, bass_off).contains("enhanced bass is turned off for this model"));
     let anc = NothingSetting::NoiseControl(NothingNoise::NoiseCancelling);
-    assert!(off(0xB185, anc).contains("noise control is turned off for this model"));
+    // A CMF Buds. (A CMF Buds 2a stood here until real ones settled its byte: abhinavbahadursingh/
+    // cmfBuds2 `CLAUDE.md` L91-92, commit 9772e36.)
+    assert!(off(0xB168, anc).contains("noise control is turned off for this model"));
+    let buds_2a = model_by_id(0xB185).unwrap();
+    assert!(wire(buds_2a, anc).is_ok());
+    for enabled in [true, false] {
+        let bass = NothingSetting::EnhancedBass(EnhancedBass { enabled, level: 1 });
+        assert!(off(0xB185, bass).contains("enhanced bass can only be read on this model"));
+    }
     let personal = NothingSetting::PersonalizedAnc(true);
     assert!(off(0xB171, personal).contains("personalised noise cancelling is turned off"));
     let dirac = NothingSetting::EqPreset(EqPreset::Dirac);
@@ -462,4 +471,25 @@ fn a_gesture_is_confirmed_by_the_table_that_shows_it() {
     let after = dc_protocol::nothing::gesture::changed(&before, change);
     crate::session::reading::observe(&mut n.gestures, after, live());
     assert!(on_slot(&mut n, setting, Op::Confirmed));
+}
+
+// Rows: `guard::WRITES_OFF` and `models::NC_BUDS_2A`.
+#[test]
+fn a_buds_2a_offers_noise_control_and_only_shows_its_bass() {
+    let n = NothingReadings::for_model(model_by_id(0xB185), &ReadError::NotReadYet);
+    assert_eq!(n.change_refusal(NothingFeature::Noise), None);
+    let mut noise = n.choices.noise.clone();
+    noise.sort_by_key(|mode| format!("{mode:?}"));
+    assert_eq!(
+        noise,
+        [
+            NothingNoise::NoiseCancelling,
+            NothingNoise::Off,
+            NothingNoise::Transparency
+        ]
+    );
+    // It is read.
+    assert_eq!(n.enhanced_bass, Reading::Error(ReadError::NotReadYet));
+    assert_eq!(n.choices.bass_max, None);
+    assert!(n.read_only_reason(NothingFeature::Bass).is_some());
 }

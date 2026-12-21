@@ -84,7 +84,7 @@ fn part(s: &DeviceSnapshot, which: Part) -> &Reading<Battery> {
 // The replay is in lockstep: any other `out` is a mismatch.
 #[tokio::test(start_paused = true)]
 async fn init_sends_upstream_order_without_private_requests() {
-    let (_h, transport, s) = run(INIT, "Pocket Buds", 300).await;
+    let (_h, transport, s) = run(INIT, "Pocket Buds", 600).await;
     assert_eq!(transport.mismatches(), Vec::<String>::new());
     let kinds: Vec<String> = lines()
         .iter()
@@ -109,17 +109,17 @@ async fn init_sends_upstream_order_without_private_requests() {
 
 #[tokio::test(start_paused = true)]
 async fn init_reads() {
-    let (_h, _t, s) = run(INIT, "Pocket Buds", 300).await;
+    let (_h, _t, s) = run(INIT, "Pocket Buds", 600).await;
     assert_eq!(s.model, Some("Nothing Ear"));
     assert_eq!(s.parts, &[Part::Left, Part::Right, Part::Case]);
-    assert_eq!(*part(&s, Part::Left), level(72, false, snapshot_at(40)));
-    assert_eq!(*part(&s, Part::Right), level(65, false, snapshot_at(40)));
-    assert_eq!(*part(&s, Part::Case), level(40, true, snapshot_at(40)));
+    assert_eq!(*part(&s, Part::Left), level(72, false, snapshot_at(340)));
+    assert_eq!(*part(&s, Part::Right), level(65, false, snapshot_at(340)));
+    assert_eq!(*part(&s, Part::Case), level(40, true, snapshot_at(340)));
     assert_eq!(
         s.firmware,
         Reading::Value {
             value: "2.0.9.98".to_owned(),
-            freshness: snapshot_at(80)
+            freshness: snapshot_at(380)
         }
     );
     let n = s.nothing.unwrap();
@@ -127,7 +127,7 @@ async fn init_reads() {
         n.model_id,
         Reading::Value {
             value: "B171".to_owned(),
-            freshness: snapshot_at(20)
+            freshness: snapshot_at(320)
         }
     );
     // The device reports preset 03. The sources disagree on what that is on this model
@@ -140,8 +140,8 @@ async fn init_reads() {
         "{:?}",
         n.eq_preset
     );
-    assert_eq!(n.in_ear_detection, ok(true, snapshot_at(100)));
-    assert_eq!(n.low_latency, ok(false, snapshot_at(120)));
+    assert_eq!(n.in_ear_detection, ok(true, snapshot_at(400)));
+    assert_eq!(n.low_latency, ok(false, snapshot_at(420)));
     // Turned off on this model (`guard::OFF_ON_MODEL`): never asked for, and it says why.
     assert_eq!(
         n.personalized_anc,
@@ -154,7 +154,7 @@ async fn init_reads() {
     );
     assert_eq!(
         n.noise_control,
-        ok(NothingNoise::Transparency, snapshot_at(160))
+        ok(NothingNoise::Transparency, snapshot_at(460))
     );
     assert_eq!(
         n.enhanced_bass,
@@ -163,18 +163,18 @@ async fn init_reads() {
                 enabled: true,
                 level: 3
             },
-            snapshot_at(180)
+            snapshot_at(480)
         )
     );
-    assert_eq!(n.multipoint, ok(true, snapshot_at(200)));
+    assert_eq!(n.multipoint, ok(true, snapshot_at(500)));
     assert!(matches!(n.spatial_audio, Reading::Unsupported { .. }));
 }
 
 #[tokio::test(start_paused = true)]
 async fn battery_push_is_live_and_case_not_reported() {
-    let (_h, _t, s) = run(INIT, "Pocket Buds", 450).await;
-    assert_eq!(*part(&s, Part::Left), level(71, false, live_at(400)));
-    assert_eq!(*part(&s, Part::Right), level(65, false, live_at(400)));
+    let (_h, _t, s) = run(INIT, "Pocket Buds", 750).await;
+    assert_eq!(*part(&s, Part::Left), level(71, false, live_at(700)));
+    assert_eq!(*part(&s, Part::Right), level(65, false, live_at(700)));
     assert_eq!(
         *part(&s, Part::Case),
         Reading::Error(ReadError::NotReported)
@@ -183,10 +183,10 @@ async fn battery_push_is_live_and_case_not_reported() {
 
 #[tokio::test(start_paused = true)]
 async fn anc_push_is_live() {
-    let (_h, _t, s) = run(INIT, "Pocket Buds", 600).await;
+    let (_h, _t, s) = run(INIT, "Pocket Buds", 900).await;
     assert_eq!(
         s.nothing.unwrap().noise_control,
-        ok(NothingNoise::AncLow, live_at(500))
+        ok(NothingNoise::AncLow, live_at(800))
     );
 }
 
@@ -194,15 +194,15 @@ async fn anc_push_is_live() {
 // (nothingBudsSocket.js:288-296, :335-356), c7d169b.
 #[tokio::test(start_paused = true)]
 async fn reported_id_beats_name() {
-    let (_h, _t, s) = run(INIT, "CMF Buds 2", 300).await;
+    let (_h, _t, s) = run(INIT, "CMF Buds 2", 600).await;
     assert_eq!(s.model, Some("Nothing Ear"));
     assert!(s.nothing.unwrap().noise_control.value().is_some());
 }
 
 const UNKNOWN_ID_HEAD: &str = "0 out 55 60 01 01 c0 00 00 01 24 df\n\
-0 out 55 60 01 01 f0 00 00 02 6b de\n\
-0 out 55 60 01 1c c0 00 00 03 49 1c\n\
-20 in 55 60 01 1c 40 02 00 03 99 b9 fb bb\n";
+150 out 55 60 01 01 f0 00 00 02 6b de\n\
+300 out 55 60 01 1c c0 00 00 03 49 1c\n\
+320 in 55 60 01 1c 40 02 00 03 99 b9 fb bb\n";
 
 fn why<T>() -> Reading<T> {
     Reading::Error(ReadError::ModelNotRecognised)
@@ -217,7 +217,7 @@ fn with_header(body: &str, name: &str) -> String {
 #[tokio::test(start_paused = true)]
 async fn unknown_id_falls_back_to_name() {
     let text = with_header(UNKNOWN_ID_HEAD, "Nothing Ear (a)");
-    let (_h, _t, s) = run(&text, "Nothing Ear (a)", 100).await;
+    let (_h, _t, s) = run(&text, "Nothing Ear (a)", 400).await;
     assert_eq!(s.model, Some("Nothing Ear (a)"));
     // the link ends at once (the replay has no more lines), so only the value is checked
     assert_eq!(
@@ -252,7 +252,7 @@ async fn no_id_no_name_is_not_recognised() {
 async fn no_reply_is_no_reply() {
     let text = INIT
         .lines()
-        .filter(|l| !l.starts_with("120 in "))
+        .filter(|l| !l.starts_with("420 in "))
         .collect::<Vec<_>>()
         .join("\n");
     let (_h, transport, s) = run(&text, "Pocket Buds", 3_000).await;
@@ -265,8 +265,8 @@ async fn no_reply_is_no_reply() {
 
 #[tokio::test(start_paused = true)]
 async fn link_drop_makes_nothing_stale() {
-    let text = format!("# disconnect-at-ms: 300\n{INIT}");
-    let mut h = start(Arc::new(transport(&text, "Pocket Buds").disconnect_at(300)));
+    let text = format!("# disconnect-at-ms: 600\n{INIT}");
+    let mut h = start(Arc::new(transport(&text, "Pocket Buds").disconnect_at(600)));
     let s = h
         .first("stale", |s| {
             matches!(
@@ -278,7 +278,7 @@ async fn link_drop_makes_nothing_stale() {
             )
         })
         .await;
-    let stale = Freshness::Stale { since: ms(300) };
+    let stale = Freshness::Stale { since: ms(600) };
     let n = s.nothing.clone().unwrap();
     assert_eq!(n.noise_control, ok(NothingNoise::Transparency, stale));
     assert_eq!(*part(&s, Part::Left), level(72, false, stale));
@@ -296,25 +296,25 @@ async fn link_drop_makes_nothing_stale() {
 const PROBE: &str = "55 60 01 07 c0 00 00 0c 6d 1a";
 
 // The 60 s and 5 s are the owner's approved behaviour on every brand (`session/watchdog.rs`). The
-// fixture's last frame is the push at 500 ms, so the probe is due at 60 500 ms.
+// fixture's last frame is the push at 800 ms, so the probe is due at 60 800 ms.
 #[tokio::test(start_paused = true)]
 async fn a_silent_device_is_asked_once_and_then_shown_as_not_answering() {
-    let text = format!("{INIT}60500 out {PROBE}\n");
+    let text = format!("{INIT}60800 out {PROBE}\n");
     let (h, transport, s) = run(&text, "Pocket Buds", 65_400).await;
     assert_eq!(s.silence, Silence::Answering);
-    h.at(65_700).await;
+    h.at(66_000).await;
     let s = h.devices().remove(0);
     assert!(matches!(s.link, dc_core::LinkState::Connected { .. }));
     assert_eq!(
         s.silence,
         Silence::Silent {
-            last_frame: ms(500)
+            last_frame: ms(800)
         }
     );
     // Drawn as old, never as live (rule A2).
     assert_eq!(
         s.shown().nothing.unwrap().noise_control,
-        ok(NothingNoise::AncLow, Freshness::Stale { since: ms(500) })
+        ok(NothingNoise::AncLow, Freshness::Stale { since: ms(800) })
     );
     h.at(300_000).await;
     assert_eq!(transport.mismatches(), Vec::<String>::new());
@@ -323,7 +323,7 @@ async fn a_silent_device_is_asked_once_and_then_shown_as_not_answering() {
 #[tokio::test(start_paused = true)]
 async fn any_frame_lifts_the_silence() {
     let push = "55 60 01 03 e0 03 00 22 01 03 00 e2 a7";
-    let text = format!("{INIT}60500 out {PROBE}\n70000 in {push}\n");
+    let text = format!("{INIT}60800 out {PROBE}\n70000 in {push}\n");
     let (h, _t, s) = run(&text, "Pocket Buds", 66_000).await;
     assert!(matches!(s.silence, Silence::Silent { .. }));
     h.at(70_100).await;
@@ -333,4 +333,29 @@ async fn any_frame_lifts_the_silence() {
         s.nothing.unwrap().noise_control,
         ok(NothingNoise::AncLow, live_at(70_000))
     );
+}
+
+// Ten reads at 2 s each: the last one ends when the link is 20 s old, and is awaited until then.
+#[tokio::test(start_paused = true)]
+async fn the_last_reading_is_awaited_while_the_reads_before_it_run_out() {
+    // Only the model is answered.
+    let text = INIT
+        .lines()
+        .filter(|l| !l.contains(" in ") || l.starts_with("20 in "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (h, transport, s) = run(&text, "Pocket Buds", 19_000).await;
+    assert!(s.awaiting_first_read);
+    assert_eq!(
+        s.nothing.unwrap().multipoint,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    h.at(21_000).await;
+    let s = h.devices().remove(0);
+    assert!(!s.awaiting_first_read);
+    assert_eq!(
+        s.nothing.unwrap().multipoint,
+        Reading::Error(ReadError::NoReply)
+    );
+    assert_eq!(transport.mismatches(), Vec::<String>::new());
 }

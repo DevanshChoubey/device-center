@@ -27,6 +27,7 @@ mod lists;
 
 pub use lists::{
     NEVER_SENT, OFF_ON_MODEL, OFF_PRESETS, ONE_BYTE, READS_BY_MODEL, SENT_IDS, WRITES_BY_MODEL,
+    WRITES_OFF,
 };
 
 /// One command id we deliberately send.
@@ -118,6 +119,19 @@ pub struct WriteByModel {
     /// What the sources say, for the audit.
     pub others: &'static str,
     /// The reason shown to the user on every other model.
+    pub reason: &'static str,
+}
+
+/// A write that is off on one model. The setting is still read there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteOff {
+    /// The model id.
+    pub model: u16,
+    /// The command id.
+    pub id: u16,
+    /// What the sources say, for the audit.
+    pub others: &'static str,
+    /// The reason shown to the user.
     pub reason: &'static str,
 }
 
@@ -218,6 +232,7 @@ fn value_off(model: &NothingModel, request: Request) -> Option<&'static str> {
             curve.in_range() && Bands::of(model.id) == Some(bands)
         }
         Request::SetGesture(write) => write.fits(model.id),
+        Request::SetAnc(raw) => model.noise.mode(raw).is_some(),
         Request::Protocol
         | Request::ProtocolSet
         | Request::Model
@@ -234,7 +249,6 @@ fn value_off(model: &NothingModel, request: Request) -> Option<&'static str> {
         | Request::CustomEq
         | Request::Gestures
         | Request::PairedDevices
-        | Request::SetAnc(_)
         | Request::SetPersonalizedAnc(_)
         | Request::SetEq { .. }
         | Request::SetBass { .. }
@@ -261,6 +275,12 @@ fn write_off(model: &NothingModel, id: u16) -> Option<&'static str> {
         .iter()
         .find(|w| w.id == id && !w.models.contains(&model.id))
         .map(|w| w.reason)
+        .or_else(|| {
+            WRITES_OFF
+                .iter()
+                .find(|w| w.id == id && w.model == model.id)
+                .map(|w| w.reason)
+        })
 }
 
 /// Why `feature` can be read but not changed on `model`, if its write is not checked there.
@@ -270,11 +290,11 @@ pub fn read_only(model: &NothingModel, feature: Feature) -> Option<&'static str>
         Feature::Eq if model.caps.eq_listening_mode_type => kind::LISTENING_MODE_SET,
         Feature::Eq => kind::EQ_SET,
         Feature::Latency => kind::LATENCY_SET,
+        Feature::Bass => kind::BASS_SET,
         Feature::CustomEq => kind::CUSTOM_EQ_SET,
         Feature::Gestures => kind::GESTURES_SET,
         Feature::Noise
         | Feature::PersonalizedAnc
-        | Feature::Bass
         | Feature::InEar
         | Feature::Spatial
         | Feature::Multipoint

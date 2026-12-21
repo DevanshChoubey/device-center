@@ -1,6 +1,6 @@
 //! What of a device page is a skeleton, for a Sony device page and for the parts every page
 //! shares: the batteries, the listening mode strip and the "More" rows. Pure functions of the
-//! snapshot the screen draws and [`Now`]; the rule is [`super::skeleton::in_flight`].
+//! snapshot the screen draws and [`Now`]; the rule is [`super::skeleton::part_in_flight`].
 //!
 //! Copy and placement follow design/mock/index.html `pageHeadphones` (:772-781, commit c447411).
 
@@ -9,7 +9,7 @@ use dc_core::{LinkState, Reading};
 
 use super::device::{LinkView, link_view};
 use super::headphones::{BannerTone, LinkBanner};
-use super::skeleton::{in_flight, reading_in_flight};
+use super::skeleton::{part_in_flight, reading_in_flight};
 use super::time::Now;
 use crate::route::SubPage;
 
@@ -25,7 +25,7 @@ pub fn battery_loading(snapshot: &DeviceSnapshot, now: &Now) -> Vec<bool> {
                 .iter()
                 .find(|r| r.part == *part)
                 .map(|r| &r.reading);
-            in_flight(&snapshot.link, reading, now)
+            part_in_flight(snapshot, reading, now)
         })
         .collect()
 }

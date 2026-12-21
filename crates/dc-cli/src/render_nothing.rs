@@ -36,8 +36,16 @@ pub(crate) fn lines(n: &NothingReadings) -> Vec<(String, String)> {
         ),
         (
             "Enhanced bass",
-            shown(n, NothingFeature::Bass, &n.enhanced_bass, |w| {
-                reading(w, |w| write_state(w, |v| bass(*v)))
+            shown(n, NothingFeature::Bass, &n.enhanced_bass, |w| match w {
+                // Not the device's mistake: its levels are not settled on this model.
+                Reading::Error(ReadError::InvalidValue { raw, .. })
+                    if n.read_only_reason(NothingFeature::Bass).is_some() =>
+                {
+                    format!("—  unrecognised value (0x{raw:02X})")
+                }
+                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
+                    reading(w, |w| write_state(w, |v| bass(*v)))
+                }
             }),
         ),
         (
@@ -348,6 +356,20 @@ mod tests {
             hosts(&list),
             "Desk\u{fffd}[2J (this computer), Phone, more not listed"
         );
+    }
+
+    // The byte 05 is a level in one client and none in two others (docs/nothing-id-audit.md).
+    #[test]
+    fn a_bass_level_without_a_settled_meaning_is_unrecognised() {
+        let mut s = dc_api::testing::nothing_snapshot("Pocket Buds", 0xB185).unwrap();
+        let n = s.nothing.as_mut().unwrap();
+        n.enhanced_bass = Reading::Error(ReadError::InvalidValue {
+            what: "enhanced bass",
+            raw: 5,
+        });
+        let lines = lines(n);
+        let bass = lines.iter().find(|(label, _)| label == "Enhanced bass");
+        assert_eq!(bass.unwrap().1, "\u{2014}  unrecognised value (0x05)");
     }
 
     #[test]

@@ -125,7 +125,10 @@ fn a_start_is_sent_once_and_stop_is_on_every_page() {
     let mut rig = state("find-sent");
     assert_eq!(sent(&rig, START_FRAME), 1);
     assert!(rig.has(RINGING));
-    assert_eq!(rig.sub_of(ROW).as_deref(), Some("Sound sent at 14:28"));
+    assert_eq!(
+        rig.description_of(ROW).as_deref(),
+        Some("Sound sent at 14:28")
+    );
     let id = rig.device().id;
     for page in [
         SubPage::GalaxyNoise,
@@ -174,7 +177,7 @@ fn an_earbud_put_in_under_the_dialog_plays_nothing() {
     assert_eq!(sent(&rig, START_FRAME), 0);
     assert!(rig.has("No sound was played. An earbud was put in your ear before it started."));
     assert_eq!(
-        rig.sub_of(ROW).as_deref(),
+        rig.description_of(ROW).as_deref(),
         Some("The left earbud is in your ear. Take both earbuds out first.")
     );
 }
@@ -185,7 +188,7 @@ fn a_lost_link_says_they_may_still_ring() {
     assert!(rig.has(MAY_RING));
     assert!(!rig.has(STOP), "a stop cannot reach them");
     assert_eq!(
-        rig.sub_of(ROW).as_deref(),
+        rig.description_of(ROW).as_deref(),
         Some("Connect first to play a sound")
     );
 }
@@ -195,6 +198,7 @@ fn a_lost_link_says_they_may_still_ring() {
 fn disconnect_stops_the_sound_first() {
     let mut rig = state("find-sent");
     assert_eq!(sent(&rig, STOP_FRAME), 0);
+    rig.scroll(3_000.0);
     rig.click("Disconnect Galaxy Buds Pro from this computer");
     rig.advance_ms(3_000);
     assert_eq!(sent(&rig, STOP_FRAME), 1);
@@ -212,7 +216,7 @@ fn worn_earbuds_do_not_open_the_dialog() {
     rig.at("14:28:02");
     rig.show(Screen::Device);
     assert_eq!(
-        rig.sub_of(ROW).as_deref(),
+        rig.description_of(ROW).as_deref(),
         Some("Both earbuds are in your ears. Take them out first.")
     );
     rig.click(ROW);

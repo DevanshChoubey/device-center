@@ -61,6 +61,9 @@ pub use start::SYSTEM_START_TIMEOUT;
 /// The default reconnect backoff, in milliseconds; the last delay repeats.
 pub const DEFAULT_BACKOFF_MS: [u64; 5] = [1000, 2000, 5000, 10_000, 30_000];
 
+/// How long until the devices are listed again after one could not be read.
+const UNREAD_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// The shortest reconnect delay, in milliseconds: a shorter configured delay is raised to this,
 /// so a reopen never runs in a busy loop (rule D9).
 const MIN_BACKOFF_MS: u64 = 100;
@@ -110,6 +113,14 @@ impl ManagerConfig {
         }
     }
 
+    /// How many attempts make one round: one per delay of the schedule.
+    pub(crate) fn round(&self) -> usize {
+        match self.reconnect_backoff_ms.len() {
+            0 => DEFAULT_BACKOFF_MS.len(),
+            delays => delays,
+        }
+    }
+
     /// The delay before reopen attempt `attempt` (0-based), at least `MIN_BACKOFF_MS`.
     pub(crate) fn backoff_ms(&self, attempt: usize) -> u64 {
         let schedule = if self.reconnect_backoff_ms.is_empty() {
@@ -149,6 +160,7 @@ pub(crate) fn error_kind(error: &TransportError) -> &'static str {
         TransportError::NotPaired => "not paired",
         TransportError::NotConnected => "not connected",
         TransportError::ProfileBusy => "profile busy",
+        TransportError::HeldBySystem => "profile held by the system",
         TransportError::Timeout => "timeout",
         TransportError::NotOnThisPlatform => "not on this platform",
         TransportError::ServiceNotFound => "no such control channel",
@@ -182,6 +194,10 @@ pub(crate) enum Control {
     Idle,
     /// Another program holds the channel.
     Busy,
+    /// The computer's own Bluetooth service holds it.
+    HeldBySystem,
+    /// The device has not answered an open for a whole round of attempts; more follow.
+    NoAnswer,
     /// The OS refused the open; requests are answered `NotSupported` with its reason.
     Refused(Refusal),
     /// A session runs; requests go here.
@@ -196,6 +212,8 @@ struct Entry {
     /// Whether the OS reported the device connected at the last listing.
     os_connected: watch::Sender<bool>,
     supervised: bool,
+    /// Whether it was listed without its facts, because the OS failed to read them.
+    unread: bool,
     /// Why the OS refused to open the control channel, while that refusal stands. While it is
     /// `Some`, no supervisor is spawned. It is cleared by a `Connected` event for this device,
     /// by a listing that reports the device disconnected, and by a listing that succeeds after
@@ -257,8 +275,11 @@ impl Shared {
     /// Whether the OS reports `addr` connected right now (asked directly; a failed listing
     /// counts as not connected).
     pub(crate) async fn os_connected(&self, addr: BtAddr) -> bool {
-        match self.transport.paired_devices().await {
-            Ok(list) => list.iter().any(|d| d.addr == addr && d.connected),
+        match self.transport.list().await {
+            Ok(list) => {
+                list.devices.iter().any(|d| d.addr == addr && d.connected)
+                    || list.unread.iter().any(|d| d.addr == addr && d.connected)
+            }
             Err(error) => {
                 debug!(error = error_kind(&error), "listing paired devices failed");
                 false
@@ -545,9 +566,11 @@ impl DeviceManager {
             Some(
                 Kind::SonyV1 { .. }
                 | Kind::Galaxy(..)
+                | Kind::GalaxyBudsOn
                 | Kind::Pixel(_)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
+                | Kind::MaybeSoundcore(_)
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
@@ -721,8 +744,20 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::NotIdentifiedYet => Err(ApiError::NotSupported {
             reason: NOT_IDENTIFIED,
         }),
+        Kind::GalaxyBudsOn => Err(ApiError::NotSupported {
+            reason: kind::BUDS_ON_UNPROVEN,
+        }),
         Kind::Soundcore(model, _) if let Some(reason) = nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
+        }
+        Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
+            Err(ApiError::NotSupported {
+                reason: if entry.state.borrow().identified {
+                    NOT_RECOGNISED
+                } else {
+                    NOT_IDENTIFIED
+                },
+            })
         }
         Kind::VivoListed(model) => Err(ApiError::NotSupported {
             reason: crate::vivo::nothing_sent(model),
@@ -732,6 +767,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Galaxy(..)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
+        | Kind::MaybeSoundcore(_)
         | Kind::Bose(_)
         | Kind::Pixel(_)
         | Kind::Oppo { .. }
@@ -744,6 +780,8 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
+            Control::HeldBySystem => Err(ApiError::HeldBySystem),
+            Control::NoAnswer => Err(ApiError::Transport(TransportError::Timeout.to_string())),
             Control::Refused(refusal) => Err(ApiError::NotSupported {
                 reason: refusal.reason(),
             }),
@@ -794,6 +832,8 @@ async fn run(shared: Arc<Shared>, mut shutdown: oneshot::Receiver<Completer<()>>
                 // The OS unpaired a device on our request: list again without waiting for its
                 // own event, which a lost one would never deliver.
                 () = shared.relist.notified() => {}
+                // A device the OS failed to read may send no event when it can be read again.
+                () = tokio::time::sleep(UNREAD_RETRY), if table::any_unread(&shared) => {}
                 event = events.recv(), if events_open => {
                     let Some(event) = event else {
                         warn!("the Bluetooth event stream ended; devices are listed again only when a supervisor ends");
@@ -888,6 +928,8 @@ mod nothing_tests;
 
 #[cfg(test)]
 mod gfps_tests;
+#[cfg(test)]
+mod soundcore_named_tests;
 
 #[cfg(test)]
 mod pixel_tests;
