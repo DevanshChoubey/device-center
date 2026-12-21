@@ -171,6 +171,8 @@ fn eq_band_release_sends_six_bands_from_confirmed() {
     assert!(matches!(equalizer(&rig), WriteState::Confirmed(_)));
     assert_eq!(slider_values(&rig), [10.0, 3.0, 0.0, -1.0, 1.0, 2.0]);
     assert!(rig.sliders().iter().all(|(_, disabled, _)| !disabled));
+    // The control has no segment for Manual, so none is lit and the row names it (G3, G40).
+    assert_eq!(rig.count("Currently Manual"), 1);
 }
 
 // derived-upstream: as above, `xm4_mock_write_eq_bass_derived.txt`: Clear Bass is band index 0.

@@ -58,7 +58,11 @@ fn every_sent_command_has_a_second_source_that_agrees() {
                 url.starts_with("https://") && url.contains("/blob/") && url.contains("#L"),
                 "{label}: derived-doc url {url} is not a pinned file with a line anchor"
             );
-            assert_eq!(date, "2026-12-01", "{label}");
+            // 2026-12-21: the noise-control read of type 0x16.
+            assert!(
+                matches!(date, "2026-12-01" | "2026-12-21"),
+                "{label}: {date}"
+            );
             assert_eq!(sub, c.sub, "{label}");
         }
         if let Source::Observed { capture } = c.second {

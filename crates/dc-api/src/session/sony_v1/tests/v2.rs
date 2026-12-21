@@ -18,6 +18,7 @@ use crate::{
     AutoPowerOff, PairedHost, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 
+mod firmware;
 mod hosts;
 mod modes;
 mod silence;
