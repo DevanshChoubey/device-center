@@ -590,6 +590,37 @@ State (`#scene=`): `oppo-unconf` (OPPO Enco Air3).
   built.
 - Not checked on real earbuds: the Nord Buds 4 rows come from private protocol notes, owner-held (`docs/devices.md`).
 
+## OnePlus, OPPO, Realme and DIZO: settings the page left out (approved 2026-12-21 by the coordinator, under the owner's delegation, G142)
+
+What `dc-api` reads or changes and the page did not show. The approved scenes are unchanged; each new scene is the approved
+page with the additions. Which model has what, and what may be changed, is `dc-api`'s.
+
+- **Under the approved groups:** "Hearing" (the hearing profile switch; a value with the reason where no owner line names it),
+  "Custom EQ" (each custom preset with its bands in the earbuds' own steps; read only) and "Connected devices" (the earbuds'
+  dual connection list; read only). The Dual connection row keeps its approved read-only line (`docs/oppo-id-audit.md`).
+- **Touch Controls**, a row of More and a page: a chip picker per gesture of each earbud, as on the Sony touch page, or
+  values only.
+- **Find My Buds…**, above Disconnect, on a model an owner line names: the Galaxy proposal's row, states and copy (G129). The
+  dialog says that Device Center cannot tell whether the earbuds are worn, because it does not read that. While they may ring
+  a banner with Stop is on each page of the device (the mock draws it on the device page and Touch Controls). Nothing is
+  sent twice by itself.
+
+**States (`#scene=`).** `oppo-extra`, `-wait`, `-failed`, `-readonly`, `-empty`, `-reading`, `-noanswer`, `-nc`; `oppo-touch`,
+`-wait`, `-failed`, `-unrec`, `-readonly`, `-reading`, `-noanswer`, `-earlier`, `-nc`; `oppo-find`, `-confirm`, `-wait`,
+`-ringing`, `-stop-wait`, `-stop-failed`, `-failed`, `-refused`, `-lost`, `-back`.
+
+**New copy.** Lines not listed reuse approved wording or G129's.
+
+| Where | Copy |
+| --- | --- |
+| Hearing profile | "Uses the hearing record saved on the earbuds"; "Read only: no owner has confirmed that changing it works on this model. Change it in the {brand} app." |
+| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
+| Connected devices | "This computer"; "The earbuds list no device."; "The list comes from the earbuds. Device Center only reads it. Change it in the {brand} app." |
+| Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only reads the gestures of the {model}: no owner has confirmed that changing them works. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
+| Find My Buds… | "Device Center cannot tell whether they are in your ears."; "{name} accepted the sound at 14:32. Press Stop when you have found them."; "No sound was played: {reason}." |
+
+**Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
+
 ## Galaxy settings not in the app yet (proposed 2026-12-21, G127 to G130, NOT approved)
 
 Four Galaxy Buds settings the app cannot show, drawn for the owner to approve. No screen may be built from them before that
