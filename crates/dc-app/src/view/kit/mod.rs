@@ -1,6 +1,6 @@
 //! The page kit: a brand's settings on its device page, as plain data. No egui.
 //!
-//! A brand module turns a [`DeviceSnapshot`] into a [`Page`] with a [`Kit`]; `screens::kit` draws
+//! A brand module turns a [`DeviceSnapshot`](dc_api::DeviceSnapshot) into a [`Page`] with a [`Kit`]; `screens::kit` draws
 //! any page. Every state is worked out here, once, with the approved copy of the OPPO, Sony touch
 //! and Galaxy pages: a read in flight, no answer, a busy channel, not connected, a value from
 //! earlier, a value this app does not know, a write that waits or was not confirmed (with "Try
@@ -49,7 +49,7 @@
 //! ```
 //!
 //! - `page` returns `Some` or `None` by what the model is, never by the link, a reading or the
-//!   time: `view::brands::has_page` asks it with an empty [`Writes`] and any [`Now`].
+//!   time: `view::brands::has_page` asks it with an empty [`Writes`](crate::writes::Writes) and any [`Now`](crate::view::time::Now).
 //! - `words` name a value inside a sentence and as a read-only value. For a code this app does not
 //!   know they are [`unrecognised`]`(code)`; no option is selected then.
 //! - One reading behind several rows (a mode and its level, equalizer bands): [`Field::map`].
