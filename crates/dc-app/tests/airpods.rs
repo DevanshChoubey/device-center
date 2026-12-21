@@ -104,9 +104,16 @@ fn did_not_answer_shows_only_once_the_session_stops_waiting() {
         ReplayOptions::default(),
         ThemeMode::Dark,
     );
+    rig.at("14:28:01");
     rig.show(Screen::Device);
-    rig.advance_ms(6500);
-    assert_eq!(rig.rects_containing("did not answer"), []);
+    rig.advance_ms(5500);
+    // painted: the line is a row's description, not a label
+    let says_so = |rig: &Rig| {
+        rig.painted_texts()
+            .iter()
+            .any(|(text, _, _)| text.contains("did not answer"))
+    };
+    assert!(!says_so(&rig));
     rig.advance_ms(3000);
-    assert_ne!(rig.rects_containing("did not answer"), []);
+    assert!(says_so(&rig));
 }
