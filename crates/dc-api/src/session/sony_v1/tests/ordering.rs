@@ -6,7 +6,7 @@
 //! escaping) with a scratch script written from it, and checked against the frames of
 //! [`SET_AMBIENT_12`] and [`RET_AMBIENT_12`]. Payloads: `sonySocketV1.js:setAmbientSoundControl`
 //! (68 02 11 02 00 01 00 <level>), `_parseAmbientSoundControl` (67 reply, 69 notification),
-//! `setEqualizer` (58 01 <preset> 06 <bands>), `_parseEqualizer` (57 reply, 59 notification);
+//! `setEqualizer` (58 01 ff 06 <bands>, see `SET_BANDS_ALL_1`), `_parseEqualizer` (57 reply, 59 notification);
 //! commit c7d169b. Our seq after the init is 1, and the device's next is 1; the ACKs carry
 //! 1 - seq. The read-back after the ACK window is our deviation (rule A5), not upstream.
 
@@ -164,32 +164,43 @@ async fn a_report_before_the_ack_does_not_replace_the_read_back() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// R of the write-ordering audit. EqBands carries the preset the device reports now. The write is
-// held while the init runs; the last init reply is followed, in the same instant, by a
-// notification that the preset is now Custom 2 (a2) which waits unread in the channel when the
-// write is taken. The SET carries a2, not the a1 of the init.
+// R of the write-ordering audit. The write is held while the init runs; the last init reply is
+// followed, in the same instant, by a notification that the preset is now Custom 2 (a2) which
+// waits unread in the channel when the write is taken. The write starts from a2, not the a1 of the
+// init. The v1 SET names no preset (ff) and the device selects Manual (a0): provenance on
+// `SET_BANDS_ALL_1`.
 #[tokio::test(start_paused = true)]
 async fn a_notification_unread_in_the_channel_is_applied_before_the_set_is_built() {
     const NTFY_EQ_A2: &str = "3e 0c 01 00 00 00 0a 59 01 a2 06 0a 0c 0d 0a 09 0b 5a 3c";
-    const SET_EQ_A2: &str = "3e 0c 01 00 00 00 0a 58 01 a2 06 0b 0b 0b 0b 0b 0b 5a 3c";
+    const SET_EQ: &str = "3e 0c 01 00 00 00 0a 58 01 ff 06 0b 0b 0b 0b 0b 0b b7 3c";
     const GET_EQ: &str = "3e 0c 00 00 00 00 02 56 01 65 3c";
-    const RET_EQ_A2: &str = "3e 0c 00 00 00 00 0a 57 01 a2 06 0b 0b 0b 0b 0b 0b 58 3c";
+    const RET_EQ_A0: &str = "3e 0c 00 00 00 00 0a 57 01 a0 06 0b 0b 0b 0b 0b 0b 56 3c";
     // INIT ends with the ACK of its last reply; the notification is delivered with that reply.
     let (body, last) = INIT.trim_end().rsplit_once('\n').unwrap();
     assert!(last.starts_with("260 out"));
     let text = format!(
         "{body}\n260 in {NTFY_EQ_A2}\n{last}\n260 out {ACK_OUT_0}\n\
-         400 out {SET_EQ_A2}\n410 in {ACK_IN_0}\n410 out {GET_EQ}\n420 in {ACK_IN_1}\n\
-         430 in {RET_EQ_A2}\n430 out {ACK_OUT_1}\n"
+         400 out {SET_EQ}\n410 in {ACK_IN_0}\n410 out {GET_EQ}\n420 in {ACK_IN_1}\n\
+         430 in {RET_EQ_A0}\n430 out {ACK_OUT_1}\n"
     );
     let h = start(&text, xm4(), None).await;
     let outcome = h.set(Setting::EqBands([1; 6])).await;
+    h.at(405).await;
+    match h.state.borrow().equalizer {
+        Reading::Value {
+            value: WriteState::Pending { last_confirmed, .. },
+            ..
+        } => assert_eq!(last_confirmed.preset, EqPreset::Custom2),
+        ref other @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
+            panic!("{other:?}")
+        }
+    }
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
     assert_eq!(
         h.state.borrow().equalizer,
         Reading::Value {
             value: WriteState::Confirmed(Equalizer {
-                preset: EqPreset::Custom2,
+                preset: EqPreset::Manual,
                 bands: [1; 6],
             }),
             freshness: snapshot_at(430),

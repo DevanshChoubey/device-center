@@ -28,6 +28,7 @@ const V1_RET_SYSTEM_PARAM: u8 = 0xF7;
 const V1_NTFY_SYSTEM_PARAM: u8 = 0xF9;
 const V1_RET_SYSTEM_EXT: u8 = 0xFB;
 const V1_NTFY_SYSTEM_EXT: u8 = 0xFD;
+const V1_PARAM_DSEE: u8 = 0x02;
 const V1_RET_AUDIO_PARAM: u8 = 0xE7;
 const V1_NTFY_AUDIO_PARAM: u8 = 0xE9;
 // Parameter ids inside the v1 system families (`sonySocketV1.js` `handleMessageType1` :850-864).
@@ -278,13 +279,13 @@ impl Protocol {
         let opcode = payload.first().copied()?;
         let param = payload.get(1).copied();
         match self {
-            Self::V1 => failed_v1(kind, opcode, param),
+            Self::V1 => failed_v1(kind, payload, opcode, param),
             Self::V2 { .. } => failed_v2(kind, opcode, param),
         }
     }
 }
 
-fn failed_v1(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed> {
+fn failed_v1(kind: MessageType, payload: &[u8], opcode: u8, param: Option<u8>) -> Option<Failed> {
     match kind {
         MessageType::Command1 => match (opcode, param) {
             (V1_RET_DEVICE_INFO, _) => Some(Failed::Firmware),
@@ -305,13 +306,16 @@ fn failed_v1(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed>
             (V1_RET_SYSTEM_EXT | V1_NTFY_SYSTEM_EXT, Some(V1_PARAM_SPEAK_TO_CHAT)) => {
                 Some(Failed::Setting(Want::SpeakToChatConfig))
             }
-            // Upstream accepts only parameter type 01 for DSEE; accepting 02 too is a recorded
-            // local ruling, pending a hardware capture.
-            (V1_RET_AUDIO_PARAM | V1_NTFY_AUDIO_PARAM, _) => Some(Failed::Setting(Want::Dsee)),
+            // 01 is the connection mode (`v1.rs`, `decode_audio`).
+            (V1_RET_AUDIO_PARAM | V1_NTFY_AUDIO_PARAM, Some(V1_PARAM_DSEE)) => {
+                Some(Failed::Setting(Want::Dsee))
+            }
             _ => None,
         },
         MessageType::Command2 => match opcode {
-            V1_RET_VOICE | V1_NTFY_VOICE => Some(Failed::Setting(Want::VoiceNotifications)),
+            V1_RET_VOICE | V1_NTFY_VOICE => {
+                v1::is_voice_switch(payload).then_some(Failed::Setting(Want::VoiceNotifications))
+            }
             V1_RET_PAIRED_HOSTS | V1_NTFY_PAIRED_HOSTS => Some(Failed::Setting(Want::PairedHosts)),
             _ => None,
         },
