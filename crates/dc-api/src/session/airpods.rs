@@ -16,9 +16,8 @@
 //!   when nothing comes.
 //! - Only noise control is changed. The device answers a change with a report of the mode it
 //!   took (librepods and `MagicPodsCore`), so that report is what confirms it. Another mode keeps
-//!   the change waiting, until 5 s pass: then it is not confirmed, and the reported mode is shown
-//!   as confirmed, unless it is the mode the change replaces: AirPods 4 with ANC report that after
-//!   a change they made. A change to the mode the device last reported on this link is confirmed
+//!   the change waiting (AirPods 4 with ANC report the mode before after a change they made), until
+//!   5 s pass: then it is not confirmed, beside the mode last reported. A change to the mode the device last reported on this link is confirmed
 //!   without sending anything.
 //! - Ear detection is reported when an earbud moves. No source shows a report right after the
 //!   request, so none is owed: without one the reading stays `NotReadYet`.
@@ -123,10 +122,6 @@ struct Write {
     mode: NoiseMode,
     /// When it is given up.
     due: Instant,
-    /// The mode the device was in before.
-    before: NoiseMode,
-    /// The device last reported a third mode since it was sent.
-    reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -364,15 +359,12 @@ impl Session {
                 return;
             }
         };
-        match self.write.as_mut() {
+        match &self.write {
             Some(write) if write.mode == mode => {
                 self.readings(|a| observe(&mut a.noise_control, mode, freshness));
                 self.conclude(WriteOutcome::Confirmed);
             }
-            Some(write) => {
-                write.reported = mode != write.before;
-                self.readings(|a| keep_pending(&mut a.noise_control, mode, freshness));
-            }
+            Some(_) => self.readings(|a| keep_pending(&mut a.noise_control, mode, freshness)),
             None => self.readings(|a| observe(&mut a.noise_control, mode, freshness)),
         }
     }
@@ -387,8 +379,8 @@ impl Session {
         while let Ok(packet) = self.rx.try_recv() {
             self.receive(&packet);
         }
-        let (mode, before) = match self.begin(setting) {
-            Ok(Begin::Send { mode, before }) => (mode, before),
+        let mode = match self.begin(setting) {
+            Ok(Begin::Send(mode)) => mode,
             Ok(Begin::AlreadySo) => {
                 let _ = reply.send(Ok(WriteOutcome::Confirmed));
                 return Ok(());
@@ -402,8 +394,6 @@ impl Session {
         self.write = Some(Write {
             mode,
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
-            before,
-            reported: false,
             reply,
         });
         self.send(Request::SetNoiseControl(mode)).await
@@ -441,23 +431,10 @@ impl Session {
 
     /// No report of the mode asked for came in time.
     fn not_confirmed(&mut self) {
-        let Some(write) = &self.write else {
+        if self.write.is_none() {
             return;
-        };
-        let reported = write.reported;
-        self.readings(|a| {
-            update(&mut a.noise_control, |old| match old {
-                // The device reported that it is in a third mode. A report of the mode before can
-                // be old news, so it does not say the change was refused.
-                Reading::Value { value, freshness } if reported => Reading::Value {
-                    value: WriteState::Confirmed(*value.shown()),
-                    freshness,
-                },
-                Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                    time_out(old)
-                }
-            });
-        });
+        }
+        self.readings(|a| update(&mut a.noise_control, time_out));
         self.conclude(WriteOutcome::NotConfirmed);
     }
 
@@ -501,8 +478,8 @@ impl Session {
 
 /// What a change asks of the device.
 enum Begin {
-    /// Send it; the device was in mode `before`.
-    Send { mode: NoiseMode, before: NoiseMode },
+    /// Send it.
+    Send(NoiseMode),
     /// The device reported this mode on this link already.
     AlreadySo,
 }
@@ -556,11 +533,10 @@ fn start(
             if *value == WriteState::Confirmed(mode) {
                 return Ok(Begin::AlreadySo);
             }
-            let before = *value.shown();
             match value.clone().request(mode, now) {
                 Ok(pending) => {
                     *value = pending;
-                    Ok(Begin::Send { mode, before })
+                    Ok(Begin::Send(mode))
                 }
                 Err(_) => Err(ApiError::WritePending),
             }
