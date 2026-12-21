@@ -130,7 +130,7 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, p: &PixelReadings, refused: bool) 
     );
     if link_is_connected(s)
         && p.noise_control.value().is_some()
-        && let Some(note) = no_adaptive(p)
+        && let Some(note) = no_adaptive(s, p)
     {
         k.group_note(note);
     }
@@ -146,12 +146,12 @@ fn asked_mode(state: AncState) -> NoiseMode {
 }
 
 /// Why there is no Adaptive segment: dc-api's reason where the buds reported their modes.
-fn no_adaptive(p: &PixelReadings) -> Option<String> {
+fn no_adaptive(s: &DeviceSnapshot, p: &PixelReadings) -> Option<String> {
     let modes = p.noise_modes.value();
     if modes.is_some_and(|modes| modes.contains(&NoiseMode::Adaptive)) {
         return None;
     }
-    let refusal = refusal(p, PixelSetting::NoiseControl(NoiseMode::Adaptive))?;
+    let refusal = refusal(s, p, PixelSetting::NoiseControl(NoiseMode::Adaptive))?;
     Some(match (modes, refusal) {
         (Some(_), ApiError::NotSupported { reason }) => sentence(reason),
         (Some(_) | None, _) => {

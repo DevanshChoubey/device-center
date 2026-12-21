@@ -3,19 +3,30 @@
 
 use dc_core::{ReadError, Reading};
 use dc_protocol::pixel::messages::EqPreset;
+use dc_protocol::pixel::models::{PIXEL_BUDS, PIXEL_MODELS};
 
-use crate::ApiError;
+use crate::{ApiError, DeviceSnapshot};
 pub use crate::pixel_snapshot::{
     AncState, EqBands, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelEqPreset,
     PixelReadings, PixelSetting, PixelSide, PixelSwitch,
 };
 use crate::session::pixel::request_for;
 
-/// Why the session would refuse `setting` on these readings, `None` when it would send it. It is
-/// the session's own check, so a front end offers exactly what can be sent; nothing is sent here.
+/// Why the session would refuse `setting` on the model of `s` with `readings`, `None` when it would
+/// send it. It is the session's own check, so a front end offers exactly what can be sent; nothing is
+/// sent here. A name of no known model is asked as the generic Pixel Buds, which take the fewest
+/// settings.
 #[must_use]
-pub fn refusal(readings: &PixelReadings, setting: PixelSetting) -> Option<ApiError> {
-    request_for(setting, readings).err()
+pub fn refusal(
+    s: &DeviceSnapshot,
+    readings: &PixelReadings,
+    setting: PixelSetting,
+) -> Option<ApiError> {
+    let model = PIXEL_MODELS
+        .iter()
+        .find(|m| Some(m.name) == s.model)
+        .unwrap_or(&PIXEL_BUDS);
+    request_for(model, setting, readings).err()
 }
 
 fn static_preset(preset: EqPreset) -> PixelEqPreset {
@@ -90,22 +101,28 @@ mod tests {
     // buds have shown it, and nothing is built on a reading they have not reported
     #[test]
     fn a_refusal_is_the_sessions_own() {
+        let s = DeviceSnapshot::not_connected(
+            dc_core::DeviceId::from_bytes([1; 16]),
+            None,
+            Some("Pixel Buds"),
+            None,
+        );
         let mut p = readings();
         assert_eq!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Transparency)),
+            refusal(&s, &p, PixelSetting::NoiseControl(NoiseMode::Transparency)),
             None
         );
         assert!(matches!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
+            refusal(&s, &p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
             Some(ApiError::NotSupported { .. })
         ));
         p.noise_modes = read(vec![NoiseMode::Adaptive]);
         assert_eq!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
+            refusal(&s, &p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
             None
         );
         assert!(matches!(
-            refusal(&p, PixelSetting::VolumeEq(true)),
+            refusal(&s, &p, PixelSetting::VolumeEq(true)),
             Some(ApiError::StateUnknown { .. })
         ));
     }
