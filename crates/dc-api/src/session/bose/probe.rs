@@ -2,13 +2,15 @@
 
 //! The silence probe of the Bose session: after 60 s with no frame from the device, one battery
 //! request (`02 02`). Every model answers it and no write uses the function, so its reply can never
-//! be taken for the read-back of a write. The timing and precedence are in
+//! be taken for the read-back of a write. A model that does not push its equalizer is asked for that
+//! too, so a change made in another app is seen (`docs/bose-id-audit.md`). The timing and precedence are in
 //! [`crate::session::watchdog`].
 
 use dc_protocol::bose::messages::Request;
 use tokio::time::Instant;
 use tracing::debug;
 
+use super::values::eq_not_pushed;
 use super::{Session, Stop};
 use crate::Silence;
 use crate::session::watchdog::Due;
@@ -44,6 +46,9 @@ impl Session {
                 debug!("no frame for 60 s; asking the device for its battery once");
                 self.watchdog.probe_sent(Instant::now());
                 self.queue.push(Request::GetBattery);
+                if eq_not_pushed(self.model) {
+                    self.queue.push(Request::GetEq);
+                }
             }
             Some(Due::Unanswered) => {
                 debug!("no reply within 5 s; showing the device as not answering");
