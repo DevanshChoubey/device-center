@@ -5,12 +5,12 @@ use dc_core::{ReadError, Reading};
 use dc_protocol::pixel::messages::EqPreset;
 use dc_protocol::pixel::models::{PIXEL_BUDS, PIXEL_MODELS};
 
-use crate::{ApiError, DeviceSnapshot};
 pub use crate::pixel_snapshot::{
     AncState, EqBands, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelEqPreset,
     PixelReadings, PixelSetting, PixelSide, PixelSwitch,
 };
 use crate::session::pixel::request_for;
+use crate::{ApiError, DeviceSnapshot};
 
 /// Why the session would refuse `setting` on the model of `s` with `readings`, `None` when it would
 /// send it. It is the session's own check, so a front end offers exactly what can be sent; nothing is

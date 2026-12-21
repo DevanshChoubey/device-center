@@ -41,7 +41,31 @@ fn bands(gains: [i8; 5]) -> EqBands {
     EqBands::new(gains).unwrap()
 }
 
-/// Buds with every reading: noise cancelling, Adaptive offered, Bass boost.
+/// Every reading is `error`.
+fn unread(error: &ReadError) -> PixelReadings {
+    PixelReadings {
+        noise_control: Reading::Error(error.clone()),
+        noise_modes: Reading::Error(error.clone()),
+        volume_eq: Reading::Error(error.clone()),
+        eq: Reading::Error(error.clone()),
+        eq_preset: Reading::Error(error.clone()),
+        last_saved_eq: Reading::Error(error.clone()),
+        hold_modes: Reading::Error(error.clone()),
+        hold_actions: Reading::Error(error.clone()),
+        balance: Reading::Error(error.clone()),
+        in_ear_detection: Reading::Error(error.clone()),
+        touch_controls: Reading::Error(error.clone()),
+        multipoint: Reading::Error(error.clone()),
+        mono: Reading::Error(error.clone()),
+        volume_notifications: Reading::Error(error.clone()),
+        conversation_detection: Reading::Error(error.clone()),
+        case_alerts: Reading::Error(error.clone()),
+        case_return_sound: Reading::Error(error.clone()),
+        head_gestures: Reading::Error(error.clone()),
+    }
+}
+
+/// Buds with every reading the page draws: noise cancelling, Adaptive offered, Bass boost.
 fn readings() -> PixelReadings {
     PixelReadings {
         noise_control: held(AncState::Known(NoiseMode::NoiseCancelling)),
@@ -55,6 +79,7 @@ fn readings() -> PixelReadings {
         eq: held(bands([5, 3, 0, 0, 0])),
         eq_preset: live(PixelEqPreset::BassBoost),
         last_saved_eq: live(bands([2, 1, 0, 1, 0])),
+        ..unread(&ReadError::NotReported)
     }
 }
 
@@ -412,16 +437,6 @@ fn an_unreadable_reply_is_not_shown_as_a_code() {
 
 #[test]
 fn reading_no_answer_and_an_old_link() {
-    fn unread(error: &ReadError) -> PixelReadings {
-        PixelReadings {
-            noise_control: Reading::Error(error.clone()),
-            noise_modes: Reading::Error(error.clone()),
-            volume_eq: Reading::Error(error.clone()),
-            eq: Reading::Error(error.clone()),
-            eq_preset: Reading::Error(error.clone()),
-            last_saved_eq: Reading::Error(error.clone()),
-        }
-    }
     let mut s = buds(unread(&ReadError::NotReadYet));
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:32:00Z"),
