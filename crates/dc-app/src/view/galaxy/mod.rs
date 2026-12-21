@@ -472,8 +472,9 @@ pub enum Cell<T> {
     OutOfRange(u32),
     /// No value, and this is why, in the mock's words (:1005-1011).
     Missing(&'static str),
-    /// No value, because dc-api says the app does not handle it: its `Unsupported { reason }`
-    /// sentence, verbatim (rule A1; "not supported yet" is not "not on this model").
+    /// No value, because dc-api says the app does not handle it: its `Unsupported { reason }`,
+    /// the same words as a sentence (rule A1; "not supported yet" is not "not on this model").
+    /// Inside a line that goes on, it is drawn without its full stop.
     Unsupported(String),
     /// No value, because the read failed: the error's own message, as the device page shows it
     /// (G8, `view/device.rs` `read_error_note`).
@@ -489,7 +490,7 @@ fn missing<T, U>(r: &Reading<T>) -> Option<Cell<U>> {
         Reading::Unsupported { reason } if reason == "not reported by this firmware" => {
             Some(Cell::Missing("Not reported by this firmware"))
         }
-        Reading::Unsupported { reason } => Some(Cell::Unsupported(reason.clone())),
+        Reading::Unsupported { reason } => Some(Cell::Unsupported(sentence(reason))),
         Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(Cell::OutOfRange(*raw)),
         // design/mock/index.html:1009, :1008
         Reading::Error(ReadError::NoReply) => Some(Cell::Missing("The earbuds did not answer")),
