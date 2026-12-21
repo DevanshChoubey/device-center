@@ -4,7 +4,7 @@
    control link is not used; "nolink" is one without Fast Pair as well. */
 (() => {
   const WORDS = { nc: "Noise cancelling", ambient: "Ambient Aware", talk: "TalkThru", off: "Off" };
-  const MODES = [["nc", "nc", "Noise Cancelling"], ["ambient", "transparency", "Ambient Aware"], ["talk", "transparency", "TalkThru"], ["off", "off", "Off"]];
+  const MODES = [["nc", "nc", "Noise Cancelling"], ["ambient", "transparency", "Ambient Aware", "Ambient"], ["talk", "transparency", "TalkThru"], ["off", "off", "Off"]];
   const PRESETS = ["Jazz", "Vocal", "Bass", "Club", "Studio", "Extreme bass"].map(p => [p, p]);
   const SPATIAL = ["Off", "Music", "Movie", "Game"].map(p => [p, p]);
   const NO_LINK = "No JBL control link was found; close the JBL app on your phone, then reconnect the device to try again.";
@@ -40,10 +40,10 @@
       { id: "jflex", name: "Park Buds", model: "JBL Tune Flex 2", brand: "JBL", cls: "earbuds", tone: "#7aa56b", about: { firmware: "3.5.0" }, parts: buds(100, 100, 40),
         page: page(() => ({ groups: [noise(MODES, [level]), sound([])] })) },
       { id: "jwave", name: "Beach Buds", model: "JBL Wave Buds 2", brand: "JBL", cls: "earbuds", tone: "#b67cff", about: { firmware: "2.7.0" }, parts: buds(100, 98, 61),
-        page: page(() => ({ groups: [noise(MODES.slice(0, 3), [{ type: "reason", text: "Switching noise control off is not verified on this model yet." }])] })) },
+        page: page(() => ({ groups: [noise(MODES.slice(0, 3), [{ type: "reason", text: "Switching noise control off is not confirmed on this model yet." }])] })) },
       { id: "jtune", name: "Spare Buds", model: "JBL TUNE BUDS", brand: "JBL", cls: "earbuds", tone: "#93a0b8", about: { firmware: "6.1.0" }, parts: buds(null, 80, 70),
         page: page(() => ({ groups: [{ title: "Noise control", rows: [{ type: "value", key: "noise", title: "Noise control", value: "talk", options: MODES, words: v => WORDS[v] || v }] }],
-          readOnly: "Changing noise control is not verified on this model yet." })) }],
+          readOnly: "Not confirmed on this model yet, so Device Center only shows it." })) }],
     scenes: {
       "jbl": ["Headphones, all read", { dev: "jlive" }],
       "jbl-wait": ["Mode waiting", { dev: "jlive", f: { noise: "nc>talk" } }],

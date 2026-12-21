@@ -29,7 +29,7 @@ use super::galaxy::WriteLine;
 use super::kit::sentence;
 use super::labels::{Face, ModeBlock, ModeButton, ModeStatus};
 use super::skeleton::reading_in_flight;
-use super::sony_touch::{BUSY, Chip, NOT_CONNECTED, OFF_NOTE};
+use super::sony_touch::{BUSY, Chip, HELD, NOT_CONNECTED, OFF_NOTE};
 use super::time::Now;
 use crate::writes::Writes;
 
@@ -606,6 +606,7 @@ fn no_value_line<T>(s: &DeviceSnapshot, r: &Reading<T>) -> String {
                 format!("{name} did not answer.")
             }
             ReadError::ControlChannelBusy => BUSY.to_owned(),
+            ReadError::HeldBySystem => HELD.to_owned(),
             ReadError::InvalidValue { .. } | ReadError::NotReported => {
                 format!("{name} sent a value Device Center could not read.")
             }

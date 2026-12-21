@@ -4,6 +4,7 @@
 
 //! Samsung Galaxy Buds protocol (ported from BudsLink).
 
+pub mod buds_on;
 pub mod frame;
 pub mod guard;
 pub mod messages;

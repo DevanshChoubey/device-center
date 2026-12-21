@@ -7,6 +7,7 @@
 //! This is a hint, never a recognition: the name can be anything, so the app words it as "likely"
 //! and confirms the model from the UUIDs and modalias once the device is paired.
 
+use crate::galaxy::buds_on;
 use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
 use crate::model::{Family, ModelEntry};
 use crate::nothing::models::{NothingModel, hint_by_name};
@@ -20,6 +21,8 @@ pub enum NameMatch {
     Sony(&'static ModelEntry),
     /// A Galaxy Buds model, by the detector's name rules.
     Galaxy(&'static GalaxyModel),
+    /// The Galaxy Buds On, which has no table entry (`galaxy::buds_on`).
+    GalaxyBudsOn,
     /// A Nothing or CMF model, by the end of its name, when the name also says "Nothing" or "CMF".
     Nothing(&'static NothingModel),
     /// A vivo or iQOO model, by its exact name.
@@ -61,6 +64,9 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 /// then the Nothing and CMF table, then the vivo and iQOO table.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
+    if buds_on::is_name(name) {
+        return Some(NameMatch::GalaxyBudsOn);
+    }
     // A Galaxy name whose model has no table row is no hint at all (never a panic, and never a
     // Sony match for a Galaxy name).
     if name.to_lowercase().contains("galaxy")
@@ -87,7 +93,13 @@ mod tests {
     fn galaxy_id(name: &str) -> Option<GalaxyModelId> {
         match likely_model_by_name(name) {
             Some(NameMatch::Galaxy(m)) => Some(m.id),
-            Some(NameMatch::Sony(_) | NameMatch::Nothing(_) | NameMatch::Vivo(_)) | None => None,
+            Some(
+                NameMatch::GalaxyBudsOn
+                | NameMatch::Sony(_)
+                | NameMatch::Nothing(_)
+                | NameMatch::Vivo(_),
+            )
+            | None => None,
         }
     }
 
@@ -108,6 +120,16 @@ mod tests {
             Some(GalaxyModelId::Buds2Pro)
         );
         assert_eq!(galaxy_id("Galaxy Buds2 (C3D4)"), Some(GalaxyModelId::Buds2));
+    }
+
+    // derived-doc: GalaxyBudsClient DeviceSpecHelper.cs:49-53 and BudsOnDeviceSpec.cs, 9896f5e.
+    #[test]
+    fn the_buds_on_is_hinted_by_its_name() {
+        assert_eq!(
+            likely_model_by_name("Galaxy Buds On (9A2F)"),
+            Some(NameMatch::GalaxyBudsOn)
+        );
+        assert_eq!(likely_model_by_name("Galaxy Buds One"), None);
     }
 
     // Review Focus 4: the Galaxy rules need "galaxy" in the name.
@@ -160,7 +182,13 @@ mod tests {
     fn nothing_and_cmf_names_hint_nothing() {
         let name = |n: &str| match likely_model_by_name(n) {
             Some(NameMatch::Nothing(m)) => Some(m.name),
-            Some(NameMatch::Galaxy(_) | NameMatch::Sony(_) | NameMatch::Vivo(_)) | None => None,
+            Some(
+                NameMatch::Galaxy(_)
+                | NameMatch::GalaxyBudsOn
+                | NameMatch::Sony(_)
+                | NameMatch::Vivo(_),
+            )
+            | None => None,
         };
         assert_eq!(name("Nothing Ear (a)"), Some("Nothing Ear (a)"));
         assert_eq!(name("CMF Buds 2"), Some("CMF Buds 2"));
