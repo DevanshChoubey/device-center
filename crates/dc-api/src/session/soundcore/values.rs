@@ -16,16 +16,20 @@
 //! - A state of another length than the ported layout is `Unsupported` with the length.
 
 use dc_core::{Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, WriteState};
-use dc_protocol::soundcore::eq::EqError;
+use dc_protocol::soundcore::eq::{EqError, Equalizer};
+use dc_protocol::soundcore::guard::carried_off;
 use dc_protocol::soundcore::messages::{
     CycleSet, EarbudPresence, FieldError, ModesFormat, RefreshRate, SoundModes, SoundcoreHost,
     State, VolumeLimit,
 };
 use dc_protocol::soundcore::models::{Body, Feature, FirmwareRange, Flag, SoundcoreModel};
 
+use super::write::{EQUALIZER_ONE_EARBUD, HEARING_TEST, NO_CHANNEL};
 use crate::DeviceSnapshot;
 use crate::session::reading::observe;
-use crate::soundcore::{FlagReading, GestureReading, SoundcoreReadings, battery_gap, gap_of};
+use crate::soundcore::{
+    FlagReading, GestureReading, ReportedOff, SoundcoreReadings, battery_gap, gap_of,
+};
 
 /// A reading with this reason.
 fn invalid<T>(what: &'static str, raw: u8) -> Reading<T> {
@@ -235,6 +239,32 @@ pub(super) fn apply_sound_modes(s: &mut DeviceSnapshot, modes: &SoundModes, fres
     }
 }
 
+/// Why a write built on this state would be refused whatever its value is. The session refuses it for the
+/// same facts (`write.rs`: the guard's `carried_off`, `equalizer`); this says so before anyone asks.
+fn reported_off(model: &SoundcoreModel, state: &State) -> ReportedOff {
+    let both = matches!(state.earbud_link, Some((_, 1)));
+    let equalizer = match &state.equalizer {
+        Some(Equalizer::ShownWithHearing(..)) if !both => Some(EQUALIZER_ONE_EARBUD),
+        Some(Equalizer::ShownWithHearing(_, hearing)) => {
+            (!hearing.is_untested()).then_some(HEARING_TEST)
+        }
+        Some(Equalizer::Block(block)) => block.eq.iter().all(Option::is_none).then_some(NO_CHANNEL),
+        Some(Equalizer::Shown(_)) | None => None,
+    };
+    ReportedOff {
+        noise_control: state
+            .sound_modes
+            .as_ref()
+            .and_then(|modes| modes_off(model, modes)),
+        equalizer: equalizer.map(str::to_owned),
+    }
+}
+
+/// Why no part of the noise control block that was reported is changed, if none is.
+pub(super) fn modes_off(model: &SoundcoreModel, modes: &SoundModes) -> Option<String> {
+    carried_off(model, &modes.raw).map(str::to_owned)
+}
+
 /// Applies the one-byte settings of a state.
 fn apply_flags(
     readings: &mut SoundcoreReadings,
@@ -331,7 +361,7 @@ fn cycle_half(raw: u8, model: &SoundcoreModel, state: &State) -> Result<u8, Read
 
 /// Applies a decoded state. A value the model's layout does not have keeps the reading the
 /// model's table gave it (`Unsupported`).
-pub(super) fn apply_state(
+pub(crate) fn apply_state(
     s: &mut DeviceSnapshot,
     model: &SoundcoreModel,
     state: &State,
@@ -347,6 +377,7 @@ pub(super) fn apply_state(
     let Some(readings) = s.soundcore.as_mut() else {
         return;
     };
+    readings.reported_off = reported_off(model, state);
     if let Some(block) = &state.equalizer {
         match block.state() {
             Ok(eq) => observe(&mut readings.equalizer, eq, freshness),
@@ -661,6 +692,7 @@ fn visit_soundcore(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
         ldac,
         multipoint,
         hosts,
+        reported_off: _,
     } = r;
     v.reading(ambient);
     v.reading(nc_mode);

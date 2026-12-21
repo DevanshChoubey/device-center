@@ -240,6 +240,7 @@ fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {
         ldac,
         multipoint,
         hosts,
+        reported_off: _,
     } = r;
     one(ambient, reason);
     one(nc_mode, reason);
