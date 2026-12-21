@@ -479,7 +479,8 @@ fn a_refusal_shows_only_under_the_group_of_its_setting() {
     let mut rig = Rig::state("sound.dark");
     let pal = palette(Mode::Dark, Material::Solid);
     let busy = ApiError::ControlChannelBusy;
-    let text = busy.to_string();
+    // design/mock/NOTES.md "Strips and reasons" item 9: the text as a sentence.
+    let text = "Another app is using the device's control channel; close it and try again.";
     rig.refuse_write(Setting::Dsee(false), busy.clone());
     let lines: Vec<_> = rig
         .painted_texts()
