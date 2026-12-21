@@ -13,7 +13,7 @@
 
 use dc_core::DeviceClass;
 use dc_protocol::oppo::guard::{
-    CAPS_DISPUTED, CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND, NO_SWITCH_SET,
+    CAPS_DISPUTED, CAPS_NOT_READ, FIND_CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND, NO_SWITCH_SET,
 };
 use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
 
@@ -457,7 +457,7 @@ async fn find_is_sent_to_a_named_realme_row_and_to_no_other() {
     no_bit5[1] &= !0x20;
     let start = OppoSetting::Find(FindAction::Start);
     refused(&with_bitmap(Script::t300(), &no_bit5), start, NO_FIND).await;
-    refused(&Script::t300(), start, CAPS_NOT_READ).await;
+    refused(&Script::t300(), start, FIND_CAPS_NOT_READ).await;
     refused(
         &with_bitmap(Script::t200_lite(), &AIR7_PRO_BITMAP),
         start,

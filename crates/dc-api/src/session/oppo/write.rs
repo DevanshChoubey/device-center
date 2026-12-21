@@ -99,7 +99,7 @@ const BASS_RANGE: std::ops::RangeInclusive<i8> = -5..=5;
 /// range, and the makers' apps send the one the earbuds reported (Sony-Sound-Studio
 /// `docs/research/bass-controls.md` L34-36, c089ec8).
 const OTHER_BASS_RANGE: &str =
-    "these earbuds report another bass range than -5 to 5, so this app only reads the bass level";
+    "these earbuds report another bass range, so Device Center only shows the bass level";
 
 /// The write in flight.
 #[derive(Debug)]

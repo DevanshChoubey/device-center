@@ -153,6 +153,8 @@ pub(super) fn restart(s: &mut DeviceSnapshot, now: Timestamp) {
     }
     restart_plain(&mut s.firmware, now);
     if let Some(o) = s.oppo.as_mut() {
+        // An earlier link's capabilities say nothing about this one's.
+        o.link_switches.clear();
         restart_write(&mut o.noise_control, now);
         restart_write(&mut o.eq_preset, now);
         restart_write(&mut o.bass_level, now);

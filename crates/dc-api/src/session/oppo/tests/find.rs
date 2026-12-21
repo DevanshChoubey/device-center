@@ -8,7 +8,7 @@
 //! (realme-buds-control protocol.py L108). The bitmaps are captures used for the bits they carry
 //! (see `nord3`); the scripts are synthetic.
 
-use dc_protocol::oppo::guard::{CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND};
+use dc_protocol::oppo::guard::{FIND_CAPS_NOT_READ, FIND_NOT_NAMED, NO_FIND};
 
 use super::nord3::{AIR7_PRO_BITMAP, BUDS4_BITMAP, nord3_with};
 use super::*;
@@ -100,7 +100,7 @@ async fn find_is_refused_before_any_byte_where_it_may_not_be_sent() {
     for action in [FindAction::Start, FindAction::Stop] {
         for (script, reason) in [
             (buds4.clone(), FIND_NOT_NAMED),
-            (Script::nord3(), CAPS_NOT_READ),
+            (Script::nord3(), FIND_CAPS_NOT_READ),
             (nord3_with(&no_bit5), NO_FIND),
         ] {
             let (h, outcome) = find(&script, action).await;

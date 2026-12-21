@@ -7,7 +7,7 @@
 //! owner's request on 2026-12-16) are checked against dc-protocol's `oppo::models` the same way.
 
 use dc_api::oppo::{
-    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
+    AncLevel, Feature, LinkSwitch, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
     model_by_label, model_by_product_id,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting, SettingsSupport};
@@ -109,6 +109,7 @@ pub(super) fn trail() -> DeviceSnapshot {
         gestures: dc_api::oppo::OppoGestures::default(),
         // found by its name, as a snapshot saved before the product id was kept
         product_id: None,
+        link_switches: Vec::new(),
     });
     s
 }
@@ -190,6 +191,7 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         // gestures have a page of their own, tested in `touch`
         gestures: dc_api::oppo::OppoGestures::default(),
         product_id: Some(model.product_id),
+        link_switches: Vec::new(),
     });
     s
 }
@@ -1126,7 +1128,7 @@ fn a_setting_that_is_not_changed_is_its_value_and_why() {
         read_only(groups(&p), "Game mode"),
         (
             "Off",
-            "Game mode is changed only from dcx, once the earbuds' capabilities read on the connection settle which switch turns it; without them this app only reads it. You can change it in the OnePlus app."
+            "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app."
         )
     );
     let p = page_of(&by_id(0x06_7052));
@@ -1134,14 +1136,14 @@ fn a_setting_that_is_not_changed_is_its_value_and_why() {
         groups(&p).noise,
         Some(Noise::ReadOnly {
             value: "Off".to_owned(),
-            line: "Nothing shows noise control working on the Buds T500, so this app only reads it. You can change it in the Realme app.".to_owned(),
+            line: "Not confirmed on this model yet, so Device Center only shows it. You can change it in the Realme app.".to_owned(),
         })
     );
     let mut t01 = by_id(0x06_4412);
     readings(&mut t01).eq_preset = live(OppoEqPreset::Unknown(1));
     let p = page_of(&t01);
     assert_eq!(groups(&p).noise, None);
-    let why = "This app cannot name these earbuds' presets, so it only reads the preset. You can change it in the Realme app.";
+    let why = "Device Center does not know the names of these earbuds' presets yet, so it only shows the preset. You can change it in the Realme app.";
     assert_eq!(read_only(groups(&p), EQ_ROW), ("Preset 1", why));
     // a number that is not in the list is still what they reported
     readings(&mut t01).eq_preset = Reading::Error(ReadError::InvalidValue {
@@ -1150,6 +1152,63 @@ fn a_setting_that_is_not_changed_is_its_value_and_why() {
     });
     let p = page_of(&t01);
     assert_eq!(read_only(groups(&p), EQ_ROW), ("Preset 7", why));
+}
+
+/// Game mode and 3D audio as the capabilities read on the link leave them.
+fn on_link(game: Option<&str>, spatial: Option<&str>) -> Vec<LinkSwitch> {
+    [(Feature::GameMode, game), (Feature::SpatialAudio, spatial)]
+        .map(|(feature, refused)| LinkSwitch {
+            feature,
+            refused: refused.map(str::to_owned),
+        })
+        .to_vec()
+}
+
+// `oppo-nord3pro-link`, `-link-wait`, `-link-phone`: a switch once the link's capabilities accept the
+// change, the reason where they do not, and no switch without a link.
+#[test]
+fn game_mode_and_3d_audio_are_switches_once_the_link_accepts_them() {
+    let mut s = by_id(NORD_BUDS_3_PRO);
+    let before = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
+    for title in ["Game mode", "Spatial audio"] {
+        assert_eq!(read_only(groups(&page_of(&s)), title), ("Off", before));
+    }
+    readings(&mut s).link_switches = on_link(None, None);
+    let p = page_of(&s);
+    let game = switch_row(groups(&p), "Game mode");
+    assert_eq!(game.sub, Some("Less audio delay, for games"));
+    assert!(game.enabled && !game.on);
+    assert_eq!(
+        game.write(),
+        oppo(OppoSetting::Switch(Feature::GameMode, true))
+    );
+    assert_eq!(
+        switch_row(groups(&p), "Spatial audio").write(),
+        oppo(OppoSetting::Switch(Feature::SpatialAudio, true))
+    );
+    // dual connection keeps its approved line
+    assert_eq!(read_only(groups(&p), "Dual connection").1, DUAL_LINE);
+    readings(&mut s).game_mode = pending(true, false);
+    let p = page_of(&s);
+    let game = switch_row(groups(&p), "Game mode");
+    assert!(
+        game.pending && !game.on,
+        "nothing is shown before it is confirmed"
+    );
+    nothing_can_change(groups(&p));
+
+    let phone = "these earbuds leave 3D audio to the phone, so Device Center only shows it";
+    let mut s = by_id(NORD_BUDS_3_PRO);
+    readings(&mut s).link_switches = on_link(None, Some(phone));
+    let p = page_of(&s);
+    assert_eq!(
+        read_only(groups(&p), "Spatial audio"),
+        (
+            "Off",
+            "These earbuds leave 3D audio to the phone, so Device Center only shows it. You can change it in the OnePlus app."
+        )
+    );
+    assert!(switch_row(groups(&p), "Game mode").enabled);
 }
 
 // `oppo-air5pro`: the presets are not known, so nothing was read, and the row does not blame the

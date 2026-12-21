@@ -387,7 +387,9 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         hosts,
         gestures,
         product_id: _,
+        link_switches,
     } = r;
+    link_switches.clear();
     one(hearing_profile, reason);
     one(custom_eq, reason);
     one(hosts, reason);

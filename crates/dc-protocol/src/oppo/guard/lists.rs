@@ -555,7 +555,8 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_5014],
         what: Target::Equalizer,
-        reason: "these earbuds number their presets 3 to 5, and this app does not send preset numbers above 3 yet, so it only reads the preset",
+        // The guard does not send preset numbers above 3 to the Nord Buds 3 yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // PN-OPPO-10: the Buds Pro 2's owner line names noise control alone among its settings, and
     // says low latency does not work yet.
@@ -574,7 +575,8 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_2014],
         what: Target::Switch(Feature::GameMode),
-        reason: "game mode is reported not to work on the Buds Pro 2 yet, so this app only reads it",
+        // Game mode is reported not to work on the Buds Pro 2 yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-72 to PN-OPPO-81 (no owner line names bass boost).
     Off {
@@ -602,7 +604,8 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_3414],
         what: Target::Switch(Feature::GameMode),
-        reason: "game mode is reported not to work on the Buds Pro 2R yet, so this app only reads it",
+        // Game mode is reported not to work on the Buds Pro 2R yet.
+        reason: "not confirmed on this model yet, so Device Center only shows it",
     },
     // derived-private: PN-OPPO-72: the Buds Ace's owner line names noise control and low latency
     // only.
@@ -664,7 +667,7 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_3810, 0x06_7010, 0x06_4810, 0x06_A850, 0x06_2010],
         what: Target::Equalizer,
-        reason: "this app knows only one of these earbuds' presets, so it only reads the preset",
+        reason: "Device Center knows only one of these earbuds' presets, so it only shows the preset",
     },
     // derived-private: PN-OPPO-125, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137: the owner lines of the
     // Buds Air 3S, Air 5 Pro, Clip and T200 Lite do not name low latency. (Game mode of the other
@@ -742,7 +745,7 @@ pub static OFF: &[Off] = &[
     Off {
         models: &[0x06_4412],
         what: Target::Equalizer,
-        reason: "this app cannot name these earbuds' presets, so it only reads the preset",
+        reason: "Device Center does not know the names of these earbuds' presets yet, so it only shows the preset",
     },
     Off {
         models: &[],
@@ -752,7 +755,8 @@ pub static OFF: &[Off] = &[
 ];
 
 /// The switches that are read only unless the command bitmap read on the link settles them
-/// ([`super::write_off_on_link`]); `reason` is shown where no link is at hand (the app's page).
+/// ([`super::write_off_on_link`]); `reason` is given where no link is at
+/// hand; the app shows the answer of the link the session is on (`dc_api::oppo::switch_refusal`).
 pub static BY_LINK: &[ByLink] = &[
     // Game mode `06` on the confirmed rows whose owner line names low latency (derived-private:
     // PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84,
@@ -768,7 +772,7 @@ pub static BY_LINK: &[ByLink] = &[
             0x05_0812,
         ],
         feature: Feature::GameMode,
-        reason: "game mode is changed only from dcx, once the earbuds' capabilities read on the connection settle which switch turns it; without them this app only reads it",
+        reason: super::CAPS_NOT_READ,
     },
     // Dual connection `11` on the rows of `DUAL_WRITES`: changed by `dcx` on a link whose
     // bitmap lists switch changes (bit 7), the early branch of `write_off_on_link`. With no link at
@@ -790,7 +794,7 @@ pub static BY_LINK: &[ByLink] = &[
             0x06_D810, 0x06_C410,
         ],
         feature: Feature::SpatialAudio,
-        reason: "3D audio is changed only from dcx, once the earbuds' capabilities read on the connection settle which way they switch it; without them this app only reads it",
+        reason: super::CAPS_NOT_READ,
     },
 ];
 

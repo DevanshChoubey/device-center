@@ -263,7 +263,13 @@ fn preset_label(preset: OppoEqPreset) -> Option<&'static str> {
 /// The line of a setting this app only reads, where the mock has no words of its own for it: dc-api's
 /// reason, and where to change it.
 fn refused_line(model: &OppoModel, setting: OppoSetting, brand: &str) -> String {
-    let reason = dc_api::oppo::change_refusal(model, setting).unwrap_or("this app only reads it");
+    let reason = dc_api::oppo::change_refusal(model, setting)
+        .unwrap_or("not confirmed on this model yet, so Device Center only shows it");
+    reason_line(reason, brand)
+}
+
+/// A reason of dc-api as a line, and where to change the setting.
+fn reason_line(reason: &str, brand: &str) -> String {
     let mut letters = reason.chars();
     let first = letters.next().map(|c| c.to_ascii_uppercase());
     format!(
@@ -1268,10 +1274,9 @@ fn switch_control(
         };
     };
     let on = *value.shown();
-    if !dc_api::oppo::changes_switch(ctx.model, feature) {
-        let line = read_only_line(feature, ctx.brand).unwrap_or_else(|| {
-            refused_line(ctx.model, OppoSetting::Switch(feature, true), ctx.brand)
-        });
+    if let Some(reason) = dc_api::oppo::switch_refusal(s, ctx.model, feature) {
+        let line =
+            read_only_line(feature, ctx.brand).unwrap_or_else(|| reason_line(&reason, ctx.brand));
         return Control::ReadOnly {
             title,
             line: Some(line),

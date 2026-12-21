@@ -361,7 +361,7 @@ fn find_my_buds_asks_first() {
 }
 
 // The fixture's earbuds never reported their capabilities, so dc-api refuses the start before any
-// byte (`guard::CAPS_NOT_READ`), and the row says that nothing was played.
+// byte (`guard::FIND_CAPS_NOT_READ`), and the row says that nothing was played.
 #[test]
 fn a_start_the_session_refuses_says_nothing_was_played() {
     let mut rig = nord("oppo_nord4_init_derived.txt");
@@ -426,4 +426,32 @@ fn nord_buds_3_pro_has_its_page() {
         rig.snapshot(&format!("oppo_nord3pro_end_{theme}"));
         assert!(rig.has(FIND), "{theme}: an owner line names it");
     }
+}
+
+// `oppo-nord3pro-link`: the capabilities read on the link list switch changes, so game mode is a switch;
+// it changes only when the earbuds report the new value.
+#[test]
+fn game_mode_is_changed_where_the_link_lists_it() {
+    let mut rig = Rig::new(
+        "oppo_nord3pro_link_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:01");
+    rig.show(Screen::Device);
+    to_the_end(&mut rig);
+    let before = rig.written_chunks().len();
+    assert!(!rig.switch_on("Game mode"));
+    #[cfg(feature = "snapshots")]
+    rig.snapshot("oppo_nord3pro_link_dark");
+    rig.click("Game mode");
+    assert!(!rig.switch_on("Game mode"), "not before it is confirmed");
+    rig.advance_ms(3_000);
+    // derived-private: PN-OPPO-18: SET `0403`, switch `06` on.
+    let sent = rig.written_chunks()[before..].concat();
+    assert!(
+        sent.windows(4).any(|w| w == [0x02, 0x00, 0x06, 0x01]),
+        "{sent:02x?}"
+    );
+    assert!(rig.switch_on("Game mode"));
 }

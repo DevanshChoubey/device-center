@@ -4,7 +4,7 @@
 //!
 //! The device is the Air 7 of `fixtures/oppo_air7_init_derived.txt`; its owner line names find
 //! my earbuds (derived-private: PN-OPPO-252). Its handshake answer has no bitmap, so a start that
-//! reaches the session is refused there with `CAPS_NOT_READ` before any byte: which refusal comes
+//! reaches the session is refused there with `FIND_CAPS_NOT_READ` before any byte: which refusal comes
 //! back says how far the start got. Every frame is counted by a frame sink.
 
 #![allow(
@@ -20,7 +20,7 @@ use dc_api::oppo::{FIND_NEEDS_CONFIRMATION, FindAction, OppoSetting};
 use dc_api::testing::{self, ReplayOptions};
 use dc_api::{ApiError, Confirmation, DeviceSnapshot, FIND_EFFECT, FORGET_EFFECT, Setting};
 use dc_core::DeviceId;
-use dc_protocol::oppo::guard::CAPS_NOT_READ;
+use dc_protocol::oppo::guard::FIND_CAPS_NOT_READ;
 
 use super::helpers::*;
 
@@ -83,7 +83,7 @@ async fn set_never_starts_find() {
     assert_eq!(
         answer(&stop).await,
         Err(ApiError::NotSupported {
-            reason: CAPS_NOT_READ
+            reason: FIND_CAPS_NOT_READ
         })
     );
     h.at(3000).await;
@@ -112,7 +112,7 @@ async fn find_earbuds_needs_a_confirmation_for_this_device_and_find() {
     assert_eq!(
         answer(&h.manager().find_earbuds(&s.id, confirmed)).await,
         Err(ApiError::NotSupported {
-            reason: CAPS_NOT_READ
+            reason: FIND_CAPS_NOT_READ
         })
     );
     h.at(3000).await;

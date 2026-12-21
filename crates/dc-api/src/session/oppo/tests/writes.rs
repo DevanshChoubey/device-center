@@ -453,7 +453,7 @@ async fn bass_refused_where_the_earbuds_report_another_range() {
         assert_eq!(
             refused(&script, OppoSetting::BassLevel(2)).await,
             ApiError::NotSupported {
-                reason: "these earbuds report another bass range than -5 to 5, so this app only reads the bass level"
+                reason: "these earbuds report another bass range, so Device Center only shows the bass level"
             }
         );
     }

@@ -811,8 +811,7 @@ mod tests {
             setting(&s, &Change::Oppo { change }).ok(),
             Some(Setting::Oppo(off))
         );
-        let reason =
-            "changes are not confirmed on this model yet, so this app only reads its settings";
+        let reason = "not confirmed on this model yet, so Device Center only shows its settings";
         let text = api_error(&s, &ApiError::NotSupported { reason });
         assert_eq!(
             text,
