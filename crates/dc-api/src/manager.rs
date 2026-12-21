@@ -559,7 +559,13 @@ impl DeviceManager {
     /// for a Sony device on the v2 profile, `None` for every other device (a Sony v1 device
     /// included, since an absent header means v1) and for an unknown one.
     pub fn protocol_header(&self, id: &DeviceId) -> Option<&'static str> {
-        match self.shared.devices().get(id).map(|e| e.kind) {
+        let devices = self.shared.devices();
+        let entry = devices.get(id);
+        match entry.map(|e| e.kind) {
+            // Its frames are Fast Pair frames while its own control link is not used.
+            Some(Kind::Jbl { .. }) if entry.is_some_and(|e| e.state.borrow().gfps.is_some()) => {
+                Some(PROTOCOL_GFPS)
+            }
             Some(Kind::SonyV2 { .. }) => Some(PROTOCOL_V2),
             Some(Kind::Gfps(_)) => Some(PROTOCOL_GFPS),
             Some(
@@ -581,6 +587,7 @@ impl DeviceManager {
                 | Kind::CambridgeOther(_)
                 | Kind::Vivo(..)
                 | Kind::VivoListed(_)
+                | Kind::Jbl { .. }
                 | Kind::NotRecognised
                 | Kind::NotIdentifiedYet
                 | Kind::NeedsModalias,
@@ -776,6 +783,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Edifier
         | Kind::EdifierModel(_)
         | Kind::Vivo(..)
+        | Kind::Jbl { .. }
         | Kind::Gfps(_) => match &entry.control {
             Control::Session(sender) => Ok(sender),
             Control::Busy => Err(ApiError::ControlChannelBusy),
@@ -939,6 +947,8 @@ mod airpods_tests;
 mod cambridge_tests;
 #[cfg(test)]
 mod edifier_tests;
+#[cfg(test)]
+mod jbl_tests;
 #[cfg(test)]
 mod oppo_tests;
 #[cfg(test)]

@@ -66,6 +66,7 @@ const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
 const FEATURE_VIVO: &str = "vivo and iQOO settings";
+const FEATURE_JBL: &str = "JBL settings";
 
 /// Why a reading of the model that the firmware does not send cannot be written.
 const NOT_REPORTED: &str =
@@ -505,6 +506,7 @@ impl Session {
             Setting::Airpods(_) => Err(FEATURE_AIRPODS),
             Setting::Edifier(_) => Err(FEATURE_EDIFIER),
             Setting::Vivo(_) => Err(FEATURE_VIVO),
+            Setting::Jbl(_) => Err(FEATURE_JBL),
             // A Galaxy session has no Sony settings.
             Setting::Listening(_)
             | Setting::EqPreset(_)

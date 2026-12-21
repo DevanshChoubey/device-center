@@ -105,6 +105,28 @@ pub enum LinkProfile {
         /// once per connection of the paired device.
         discover: bool,
     },
+    /// As [`LinkProfile::Gatt`], for a device whose second address does not advertise the paired
+    /// device's address but is named after it: the LE address whose name is the paired device's
+    /// name followed by `suffix` (see [`named_after`]). A name does not prove whose address it
+    /// is, so the caller must check, before it reads or changes anything, that the device on the
+    /// link reports the paired device's address. Writes wait for the device's response.
+    GattNamed {
+        /// What the second address adds to the paired device's name.
+        suffix: &'static str,
+        /// The characteristic the device notifies on.
+        notify: Uuid128,
+        /// The characteristic written to.
+        write: Uuid128,
+        /// As in [`LinkProfile::Gatt`].
+        discover: bool,
+    },
+}
+
+/// Whether `name` is the name of the paired device called `classic` followed by `suffix`. An
+/// unnamed device has no such address.
+#[must_use]
+pub fn named_after(name: &str, classic: &str, suffix: &str) -> bool {
+    !classic.is_empty() && name.strip_prefix(classic) == Some(suffix)
 }
 
 /// Whether manufacturer data names `classic` as the address of the device it belongs to: its first
@@ -343,5 +365,21 @@ mod tests {
             classic
         ));
         assert!(!claims_address(&[0x02, 0, 0, 0, 0], classic));
+    }
+
+    // provenance: derived-doc, AhmadRun/jbl-control `bin/jbl/fastpair.py:48` (a276b85) and
+    // duskyme/jbl-tune-flex-ctrl README.md:95 (b8bb0ed), read 2026-12-20: "JBL Tune Flex 2-LE"
+    #[test]
+    fn a_second_address_is_named_after_the_paired_device() {
+        assert!(named_after("JBL Tune Flex 2-LE", "JBL Tune Flex 2", "-LE"));
+        for (name, classic) in [
+            ("JBL Tune Flex 2", "JBL Tune Flex 2"),
+            ("JBL Tune Flex 2-LE", "JBL Tune Flex"),
+            ("JBL Wave Buds 2-LE", "JBL Tune Flex 2"),
+            ("My JBL Tune Flex 2-LE", "JBL Tune Flex 2"),
+            ("-LE", ""),
+        ] {
+            assert!(!named_after(name, classic, "-LE"), "{name}");
+        }
     }
 }

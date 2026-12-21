@@ -10,6 +10,7 @@ use dc_protocol::edifier::models::is_edifier;
 use dc_protocol::galaxy::buds_on;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
+use dc_protocol::jbl::models::{JblModel, match_jbl};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
 };
@@ -32,6 +33,7 @@ use crate::edifier::{edifier_model_unreadable, edifier_unreadable};
 use crate::frames::{bose_of, cambridge_of, galaxy_of, maybe_soundcore_of};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
+use crate::jbl::jbl_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
@@ -116,6 +118,16 @@ pub(crate) enum Kind {
     /// Another vivo or iQOO device, sent nothing: the model its name says, if any. Asked for only
     /// after Fast Pair (`not_recognised_or_gfps`).
     VivoListed(Option<&'static VivoModel>),
+    /// A JBL model, recognised by its exact Bluetooth name and only when no other family claims
+    /// the device. The session goes on only once the device showed that it is this model.
+    Jbl {
+        model: &'static JblModel,
+        /// The paired device's address, which the device must report.
+        address: [u8; 6],
+        /// The Fast Pair service, if the device lists it: it is read when the control link is not
+        /// used.
+        fast_pair: Option<Uuid128>,
+    },
 }
 
 impl Kind {
@@ -242,6 +254,7 @@ impl Kind {
             Self::Edifier | Self::EdifierModel(_) => "edifier",
             Self::Vivo(..) => "vivo",
             Self::VivoListed(_) => "vivo, by name only",
+            Self::Jbl { .. } => "jbl",
         }
     }
 
@@ -266,6 +279,7 @@ impl Kind {
             Self::Soundcore(model, _) => Some(model.name),
             Self::Bose(model) => Some(model.name),
             Self::Cambridge => Some(MODEL),
+            Self::Jbl { model, .. } => Some(model.name),
             Self::Airpods(model) => Some(model.name),
             Self::CambridgeOther(model) => Some(model.name),
             Self::EdifierModel(model) => Some(model.name),
@@ -299,15 +313,25 @@ impl Kind {
             Self::Edifier => SessionKind::Edifier { model: &UNKNOWN },
             Self::EdifierModel(model) => SessionKind::Edifier { model },
             Self::Vivo(model, tested) => SessionKind::Vivo { model, tested },
+            Self::Jbl {
+                model,
+                address,
+                fast_pair,
+            } => SessionKind::Jbl {
+                model,
+                address,
+                fast_pair,
+            },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
         })
     }
 
-    /// The last fallback: a device no brand module claims is Fast Pair if it advertises the
-    /// message stream (and not the Pixel Buds Maestro UUID), else it may be a Soundcore model by its name, else it is not
-    /// recognised. A brand
+    /// The last fallbacks. A JBL model of our table is recognised by its name alone, the weakest
+    /// evidence, so only here. Any other device no brand module claims is Fast Pair if it advertises the
+    /// message stream (and not the Pixel Buds Maestro UUID), else it may be a Soundcore model by its name,
+    /// else it is not recognised. A brand
     /// module always wins over Fast Pair, so this is asked only after every brand said no.
     fn not_recognised_or_gfps(device: &PairedDevice) -> Self {
         let facts = DeviceFacts {
@@ -315,7 +339,15 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
-        match match_gfps(&facts) {
+        let fast_pair = match_gfps(&facts);
+        if let Some(model) = match_jbl(&facts) {
+            return Self::Jbl {
+                model,
+                address: device.addr.0,
+                fast_pair,
+            };
+        }
+        match fast_pair {
             Some(service) => Self::Gfps(service),
             None if buds_on::is_buds_on(&facts) => Self::GalaxyBudsOn,
             None => match match_vivo(&facts) {
@@ -371,6 +403,7 @@ impl Kind {
             Self::Vivo(model, tested) => {
                 vivo_unreadable(s, model, &tested, &ReadError::NotConnected);
             }
+            Self::Jbl { model, .. } => jbl_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -447,6 +480,7 @@ impl Kind {
                 s.link = link;
                 s
             }
+            Self::Jbl { model, .. } => jbl_listed(id, name, model),
             Self::Galaxy(model, _) => {
                 let mut s = DeviceSnapshot::not_connected(
                     id,
@@ -589,6 +623,14 @@ fn cambridge_other_listed(
     other_unsupported(&mut s, model);
     s.link = link;
     s.settings = SettingsSupport::NotSupported;
+    s
+}
+
+/// The snapshot of a JBL device when it is first listed.
+fn jbl_listed(id: DeviceId, name: Option<String>, model: &'static JblModel) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), Some(model.class));
+    s.brand = Some(Brand::Jbl);
+    jbl_unreadable(&mut s, model, &ReadError::NotConnected);
     s
 }
 

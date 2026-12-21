@@ -116,6 +116,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                         || waiting(&e.ldac)
                 })
                 && vivo_settled(s)
+                && jbl_settled(s)
         }
     }
 }
@@ -131,6 +132,18 @@ fn gfps_settled(s: &DeviceSnapshot) -> bool {
     !(s.battery.iter().any(|p| waiting(&p.reading))
         || waiting(&g.noise_control)
         || waiting(&g.noise_modes))
+}
+
+/// Whether every JBL reading has this link's answer.
+fn jbl_settled(s: &DeviceSnapshot) -> bool {
+    let Some(j) = &s.jbl else {
+        return true;
+    };
+    !(waiting(&j.noise_control)
+        || waiting(&j.noise_cancelling_level)
+        || waiting(&j.equalizer)
+        || waiting(&j.spatial_sound)
+        || waiting(&j.low_volume_equalizer))
 }
 
 /// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
@@ -404,6 +417,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || s.edifier.as_ref().is_some_and(|e| {
             pending(&e.noise_control) || pending(&e.sound_mode) || pending(&e.equalizer)
         })
+        || jbl_pending(s)
         || vivo_pending(s)
         || xiaomi_pending(s)
         || pixel_pending(s)
@@ -422,6 +436,17 @@ fn sennheiser_pending(s: &DeviceSnapshot) -> bool {
             || pending(&h.transparency_level)
             || pending(&h.auto_power_off)
             || pending(&h.equalizer)
+    })
+}
+
+/// Whether a write to a JBL setting waits for the device.
+fn jbl_pending(s: &DeviceSnapshot) -> bool {
+    s.jbl.as_ref().is_some_and(|j| {
+        pending(&j.noise_control)
+            || pending(&j.noise_cancelling_level)
+            || pending(&j.equalizer)
+            || pending(&j.spatial_sound)
+            || pending(&j.low_volume_equalizer)
     })
 }
 

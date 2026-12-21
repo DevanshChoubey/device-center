@@ -18,7 +18,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, `jbl`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -168,6 +168,19 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `equalizer` | `standard`, `vocal`, `bass`, `treble`, `audiobook`, `master-hi-fi`, or `{"unknown": n}` |
 | `game_mode`, `wear_detection` | On or off |
 | `wear` | `left` and `right`: `worn`, `in-case`, `out` |
+
+### JBL
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `noise-cancelling`, `ambient-aware`, `talkthru`, `off` |
+| `noise_cancelling_level` | 1 to 7 (Tune Flex 2 only) |
+| `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` (Live 770NC and Tune Flex 2 only) |
+| `spatial_sound` | `off`, `music`, `movie`, `game` (Live 770NC only) |
+| `low_volume_equalizer` | On or off (Live 770NC only) |
+
+What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
+instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.
 
 ### Nothing and CMF
 
