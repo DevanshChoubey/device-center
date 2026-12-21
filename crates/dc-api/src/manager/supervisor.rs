@@ -1007,6 +1007,7 @@ fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
         TransportError::PermissionDenied
         | TransportError::ProfileBusy
         | TransportError::HeldBySystem
+        | TransportError::ConnectionRefused
         | TransportError::NotConnected
         | TransportError::NotPaired
         | TransportError::AdapterMissing
