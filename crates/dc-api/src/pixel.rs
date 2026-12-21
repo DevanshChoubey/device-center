@@ -3,6 +3,7 @@
 
 use dc_core::{ReadError, Reading};
 use dc_protocol::pixel::messages::EqPreset;
+use dc_protocol::pixel::models::{PIXEL_BUDS, PIXEL_MODELS};
 
 use crate::ApiError;
 pub use crate::pixel_snapshot::{
@@ -13,9 +14,20 @@ use crate::session::pixel::request_for;
 
 /// Why the session would refuse `setting` on these readings, `None` when it would send it. It is
 /// the session's own check, so a front end offers exactly what can be sent; nothing is sent here.
+///
+/// `model` is the snapshot's model name. A name not in the table counts as Pixel Buds of a model
+/// that is not known, which take the fewest settings.
 #[must_use]
-pub fn refusal(readings: &PixelReadings, setting: PixelSetting) -> Option<ApiError> {
-    request_for(setting, readings).err()
+pub fn refusal(
+    model: Option<&str>,
+    readings: &PixelReadings,
+    setting: PixelSetting,
+) -> Option<ApiError> {
+    let model = PIXEL_MODELS
+        .iter()
+        .find(|m| Some(m.name) == model)
+        .unwrap_or(&PIXEL_BUDS);
+    request_for(model, setting, readings).err()
 }
 
 fn static_preset(preset: EqPreset) -> PixelEqPreset {
@@ -92,22 +104,42 @@ mod tests {
     fn a_refusal_is_the_sessions_own() {
         let mut p = readings();
         assert_eq!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Transparency)),
+            refusal(
+                None,
+                &p,
+                PixelSetting::NoiseControl(NoiseMode::Transparency)
+            ),
             None
         );
         assert!(matches!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
+            refusal(None, &p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
             Some(ApiError::NotSupported { .. })
         ));
         p.noise_modes = read(vec![NoiseMode::Adaptive]);
         assert_eq!(
-            refusal(&p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
+            refusal(None, &p, PixelSetting::NoiseControl(NoiseMode::Adaptive)),
             None
         );
         assert!(matches!(
-            refusal(&p, PixelSetting::VolumeEq(true)),
+            refusal(None, &p, PixelSetting::VolumeEq(true)),
             Some(ApiError::StateUnknown { .. })
         ));
+    }
+
+    // provenance: our rule H3 and the table (`PIXEL_MODELS`, docs/pixel-id-audit.md): the balance is
+    // written on a Pro, and on no model that is not known or on which nobody has shown it
+    #[test]
+    fn a_refusal_depends_on_the_model() {
+        let mut p = readings();
+        p.balance = read(WriteState::Confirmed(0));
+        let refused = |model| refusal(model, &p, PixelSetting::Balance(10));
+        assert_eq!(refused(Some("Pixel Buds Pro")), None);
+        for model in [None, Some("Pixel Buds"), Some("Pixel Buds 2a")] {
+            assert!(
+                matches!(refused(model), Some(ApiError::NotSupported { .. })),
+                "{model:?}"
+            );
+        }
     }
 
     // provenance: derived-upstream, googleBudsConfig.js:62-71 (the preset bands) and
