@@ -292,3 +292,30 @@ fn layouts_that_do_not_hold_together_are_malformed() {
     // A report without a battery.
     assert_eq!(decode(&frame(0xC7, 0x0E, "03040102")), Message::Other);
 }
+
+// provenance: derived-doc: Sam11112222/xiaomi-buds-watch-control
+// app/src/test/java/ProtocolSelfTest.java:56 (the official app switching a Redmi Buds 8 Pro to
+// transparency) and :46 (its bass preset), c4f9e0f; the answers are those a Redmi Buds 3 Pro gave
+// janKonicek/RedmiBuds3Pro_controller, src/frame.rs:252 and :256, b6497dc; read 2026-12-21
+#[test]
+fn noise_control_is_switched_as_the_official_app_does() {
+    let sent = |set, seq| Request::Set(set).encode(seq).unwrap();
+    assert_eq!(
+        sent(ConfigSet::NoiseControl(2), 1),
+        hex("fedcbac408000401020402ef")
+    );
+    assert_eq!(
+        sent(ConfigSet::EqPreset(5), 0x2C),
+        hex("fedcbac4f200052c03000705ef")
+    );
+    assert!(Request::Set(ConfigSet::NoiseControl(3)).encode(1).is_err());
+    assert_eq!(ConfigSet::NoiseControl(1).config(), Config::NoiseControl);
+    assert_eq!(
+        decoded("fedcba040800020009ef"),
+        Message::SetAck { seq: 9, status: 0 }
+    );
+    assert_eq!(
+        decoded("fedcba040800020905ef"),
+        Message::SetAck { seq: 5, status: 9 }
+    );
+}

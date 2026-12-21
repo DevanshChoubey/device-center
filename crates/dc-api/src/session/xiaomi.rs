@@ -47,7 +47,8 @@ use super::SessionCommand;
 use super::reading::observe;
 use super::sony_v1::SessionEnd;
 use crate::xiaomi::{
-    XiaomiReadings, batteries, fill_sony_fields, parts, settings_support, xiaomi_unreadable,
+    XiaomiReadings, batteries, fill_sony_fields, model_batteries, parts, settings_support,
+    xiaomi_unreadable,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
 
@@ -361,6 +362,7 @@ impl Session {
                     self.ask_settings().await?;
                 }
             }
+            Message::Battery(_) if self.model.is_some_and(|m| m.battery_unread.is_some()) => {}
             Message::Battery(cells) => {
                 let freshness = self.live();
                 self.battery(&cells, freshness);
@@ -450,7 +452,7 @@ impl Session {
         self.read = None;
         self.state.send_modify(|s| {
             for part in &mut s.battery {
-                part.reading = Reading::Error(why.clone());
+                error_unless_unsupported(&mut part.reading, why);
             }
             s.firmware = Reading::Error(why.clone());
             if let Some(x) = s.xiaomi.as_mut() {
@@ -470,7 +472,7 @@ impl Session {
             };
             self.state.send_modify(|s| {
                 for part in &mut s.battery {
-                    part.reading = Reading::Error(why.clone());
+                    error_unless_unsupported(&mut part.reading, &why);
                 }
                 s.firmware = Reading::Error(why.clone());
                 if let Some(x) = s.xiaomi.as_mut() {
@@ -501,6 +503,9 @@ impl Session {
                 None => Reading::Error(ReadError::NotReported),
             };
         });
+        if self.model.is_some_and(|m| m.battery_unread.is_some()) {
+            return;
+        }
         match &info.battery {
             Some(cells) => self.battery(cells, read_at),
             None => self.state.send_modify(|s| {
@@ -524,7 +529,7 @@ impl Session {
             s.model = Some(model.name);
             fill_sony_fields(s);
             s.parts = parts(Some(model));
-            s.battery = batteries(s.parts, &ReadError::NotReadYet);
+            s.battery = model_batteries(model, &ReadError::NotReadYet);
             s.xiaomi = Some(XiaomiReadings::for_model(
                 Some(model),
                 &ReadError::NotReadYet,
