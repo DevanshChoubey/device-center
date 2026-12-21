@@ -831,3 +831,35 @@ Drawn by the page kit from `brands/soundcore.js`. Which rows and options a model
 | Options left out | "Not offered: {names}. {reason}" |
 | Custom curve | "A band is sent when you let go of it, with the other seven."; "This curve has gains between whole decibels, which this app cannot send. Choose a preset, then Custom, to make a new one." |
 | Values | "HearID (set in the Soundcore app)"; "None ({n} remembered)" |
+
+### Bose settings (G132, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+`brands/bose.js`, scenes `bose`…`bose-reads-headphones`. Pictures: `review/bose.*`, `review/bose-qc35ii.dark.png`,
+`review/bose-reads.light.png`. Approved lines are reused for "Connect to two devices", "Sidetone", "On calls", "EQ preset",
+"Spatial audio" and the pause line. New copy: the row titles "Mode", "Bass", "Mid", "Treble", "Auto pause", "Auto transparency",
+"Prompt language", "Announce battery level" and "Left earbud" / "Right earbud" with "In ear" / "Not in ear"; the group titles "Voice
+prompts", "Power" and "Readings"; "Answers calls while you wear the earbuds"; "The earbuds switch to transparency when one comes
+out"; and the noise cancelling level's reason, which is dc-api's.
+
+## Sennheiser settings (2026-12-21, gap G137)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/sennheiser.js`, scenes `senn`…`senn-model-off`,
+drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, "Models". Review pictures: `review/senn*.png`.
+
+| Where | Copy that is new |
+| :--- | :--- |
+| Noise control | "Noise mode" (Noise cancelling, Transparency, Off; only where the two are separate switches); "Not heard: Transparency is on"; "Turn off Transparency to change this"; "Outside sound comes through"; "Outside sound comes through. While on, it wins over noise cancelling"; "0% is full noise cancelling, 100% is full transparency"; "Turn off Adaptive noise cancelling to change this"; "Playback pauses while transparency is on"; "Anti-wind" (Off, Max, Auto) |
+| Sound | "Bass boost"; "Equalizer band 1 (lowest)" to "Equalizer band 5 (highest)" (no source names their frequencies in dc-api); "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer." |
+| Controls | "Without it, smart pause, auto answer and auto power off may stop working"; "Playback pauses when you take the headphones off"; "Calls are answered when you put the headphones on"; "Some outside sound comes through during calls"; "Turns off after this long without use" (Never, 15 minutes, 30 minutes, 1 hour) |
+| A setting that is only read | "Not confirmed on this model yet, so Device Center only shows it" |
+| A model without settings | "Settings are not confirmed on the {model} yet, so Device Center only shows its battery."; "Change them in the Sennheiser app." |
+| Model not read yet | the row "Model"; "The settings depend on the model, which the device names after it connects."; "Nothing is read or changed on a model Device Center does not know." |
+
+The list of phones and computers uses the words of the approved Connection page. No control for "sound mode": dc-api does not read it.
+
+## vivo settings (2026-12-21, approved by the coordinator, under the owner's delegation; gap G145)
+
+`brands/vivo.js`, drawn with the page kit, no new component. Three demo devices: a TWS 4 with every setting, a TWS Air3 Pro with noise
+control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelling level is off unless noise cancelling is on, and
+"Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
+mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.

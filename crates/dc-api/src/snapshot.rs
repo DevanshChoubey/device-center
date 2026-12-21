@@ -222,6 +222,10 @@ pub struct DeviceSnapshot {
     /// batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub edifier: Option<crate::edifier::EdifierReadings>,
+    /// The readings only vivo and iQOO earbuds have; `None` on every other device. On such a device
+    /// the batteries and firmware are in the generic fields above, and every Sony-only field is
+    /// `Unsupported`.
+    pub vivo: Option<crate::vivo::VivoReadings>,
     /// What a front end can do with the device's settings; see [`SettingsSupport`].
     pub settings: SettingsSupport,
 }
@@ -306,6 +310,9 @@ impl DeviceSnapshot {
         if let Some(e) = self.edifier.as_mut() {
             e.make_stale(since, end_writes);
         }
+        if let Some(v) = self.vivo.as_mut() {
+            v.make_stale(since, end_writes);
+        }
     }
 
     /// The snapshot as a front end must draw it: while the link is [`Silence::Silent`] every
@@ -367,6 +374,7 @@ impl DeviceSnapshot {
             sennheiser: None,
             airpods: None,
             edifier: None,
+            vivo: None,
             settings: SettingsSupport::Full,
         }
     }
@@ -459,6 +467,8 @@ pub enum Setting {
     Airpods(crate::airpods::AirpodsSetting),
     /// An Edifier setting; only an Edifier session accepts it.
     Edifier(crate::edifier::EdifierSetting),
+    /// A vivo or iQOO setting; only a vivo session accepts it.
+    Vivo(crate::vivo::VivoSetting),
 }
 
 /// How a write ended.

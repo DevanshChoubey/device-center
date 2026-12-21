@@ -1,7 +1,86 @@
-/* Sennheiser: demo devices and scenes of the settings page. The format is described over pageKit in ../index.html.
-   Names, firmware and values are fictional. */
+/* Sennheiser: demo devices and scenes of the settings page (gap G137). The format is described over pageKit in ../index.html.
+   Names, firmware and values are fictional. What each model has is dc-api's (docs/sennheiser-id-audit.md, "Models"). */
+const SENN = {
+  onOff: (key, title, value, sub, more) => ({ type: "switch", key, title, sub, value, ...more }),
+  /* The level is one dial on the headphones; they ignore it while adaptive is on (dc-api `transparency_level_ignored`). */
+  level: (f, dial) => ({ type: "slider", key: "level", title: "Transparency level", value: 30, min: 0, max: 100, words: v => `${v}%`,
+    sub: dial ? "0% is full noise cancelling, 100% is full transparency" : "",
+    locked: dial && f("adaptive") === "on" ? "Turn off Adaptive noise cancelling to change this" : "" }),
+  wind: auto => ({ type: "choice", key: "wind", title: "Anti-wind", value: "max", options: [["off", "Off"], ["max", "Max"], ...(auto ? [["auto", "Auto"]] : [])] }),
+  power: () => ({ type: "choice", key: "power", title: "Auto power off", sub: "Turns off after this long without use", value: "15",
+    options: [["never", "Never"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"]] }),
+  gain: v => `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.floor(Math.abs(v) / 10)}.${Math.abs(v) % 10} dB`,
+  band: (n, value) => ({ type: "slider", key: `band${n}`, title: `Equalizer band ${n}${n === 1 ? " (lowest)" : n === 5 ? " (highest)" : ""}`, value, min: -60, max: 60, words: v => SENN.gain(+v) }),
+  /* Nothing read: one row names the equalizer, and one the list of devices. */
+  unread: () => fv("kit.link") === "off" || !["ok", "", "earlier"].includes(fv("kit.state")),
+  bands: () => SENN.unread() || fv("kit.model") === "noeq" ? [{ type: "value", key: "eq", title: "Equalizer", value: "" }]
+    : [20, 0, -5, 0, 15].map((v, i) => SENN.band(i + 1, v)),
+  /* The Connection page's approved words for a list of hosts. */
+  hosts: () => { const st = fv("kit.model"); return { title: "Connected devices", note: "The list comes from the headphones. Device Center only reads it. Connect or disconnect the others from those devices.",
+    rows: SENN.unread() ? [{ type: "value", key: "hosts", title: "Connected devices", value: "" }] : st === "nohosts" ? [{ type: "value", title: "Connected devices", value: "None" }]
+      : [{ type: "value", key: "host0", title: "Work laptop", value: "Connected" }, { type: "value", key: "host1", title: "Unnamed device", value: "Not connected" }] }; },
+  READ_ONLY: "Not confirmed on this model yet, so Device Center only shows it"
+};
 KIT.brand({
   group: "Sennheiser settings",
-  devices: [],
-  scenes: {}
+  devices: [
+    { id: "senn", name: "Studio Over-Ears", model: "Momentum 4 Wireless", brand: "Sennheiser", cls: "headphones", tone: "#8e8e93",
+      parts: [{ key: "one", label: "Headphones", pct: 90 }],
+      page: (d, f) => ({ groups: [
+        { title: "Noise control", rows: [
+          SENN.onOff("nc", "Noise cancelling", "on"), SENN.onOff("adaptive", "Adaptive noise cancelling", "off"),
+          SENN.onOff("tr", "Transparency", "off", "Outside sound comes through"), SENN.level(f, true),
+          SENN.onOff("trpause", "Pause in transparency", "off", "Playback pauses while transparency is on"), SENN.wind(true)] },
+        { title: "Sound", rows: [SENN.onOff("bass", "Bass boost", "off"), ...SENN.bands()],
+          note: "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer." },
+        { title: "Controls", rows: [
+          SENN.onOff("worn", "On-head detection", "on", "Without it, smart pause, auto answer and auto power off may stop working"),
+          SENN.onOff("smart", "Smart pause", "on", "Playback pauses when you take the headphones off"),
+          SENN.onOff("answer", "Auto answer", "off", "Calls are answered when you put the headphones on"),
+          SENN.onOff("comfort", "Comfort call", "off", "Some outside sound comes through during calls"), SENN.power()] },
+        SENN.hosts()] }) },
+    { id: "sennbuds", name: "Park Buds", model: "Momentum True Wireless 4", brand: "Sennheiser", tone: "#8e8e93",
+      parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 75 }, { key: "case", label: "Case", pct: 60 }],
+      page: (d, f) => ({ groups: [
+        { title: "Noise control", rows: [
+          { type: "value", title: "Noise mode", value: f("tr") === "on" ? "Transparency" : f("nc") === "on" ? "Noise cancelling" : "Off" },
+          SENN.onOff("nc", "Noise cancelling", "on", f("tr") === "on" && f("nc") === "on" ? "Not heard: Transparency is on" : "", { locked: f("tr") === "on" && f("nc") === "off" ? "Turn off Transparency to change this" : "" }),
+          SENN.onOff("tr", "Transparency", "off", "Outside sound comes through. While on, it wins over noise cancelling"), SENN.level(f, false), SENN.wind(false)] },
+        { title: "Sound", rows: [SENN.onOff("bass", "Bass boost", "off")] },
+        { title: "Controls", rows: [
+          SENN.onOff("worn", "In-ear detection", "on", "", { readOnly: SENN.READ_ONLY }),
+          SENN.onOff("smart", "Smart pause", "on", "", { readOnly: SENN.READ_ONLY }),
+          SENN.onOff("answer", "Auto answer", "off", "", { readOnly: SENN.READ_ONLY }), SENN.power()] }] }) },
+    { id: "sennold", name: "Court Buds", model: "Momentum True Wireless 3", brand: "Sennheiser", tone: "#8e8e93",
+      parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 75 }, { key: "case", label: "Case", pct: 60 }],
+      page: () => ({ readOnly: "Change them in the Sennheiser app.", groups: [{ title: "Settings", rows: [
+        { type: "reason", text: "Settings are not confirmed on the Momentum True Wireless 3 yet, so Device Center only shows its battery." }] }] }) },
+    /* Listed before it said which model it is (kit.model: "reading", or "unknown" for an id no table has). */
+    { id: "sennfam", name: "Desk Phones", model: "Sennheiser headphones or earbuds", brand: "Sennheiser", tone: "#8e8e93",
+      parts: [{ key: "one", label: "Headphones", pct: null }],
+      page: () => ({ readOnly: fv("kit.model") === "unknown" ? "Nothing is read or changed on a model Device Center does not know." : "The settings depend on the model, which the device names after it connects.",
+        groups: [{ title: "Settings", rows: [fv("kit.model") === "reading" ? { type: "value", title: "Model", value: typeof sk === "undefined" ? "" : sk(120, 12, 6) } : { type: "value", key: "model", title: "Model", value: "" }] }] }) }
+  ],
+  scenes: {
+    "senn": ["Momentum 4", { dev: "senn" }],
+    "senn-adaptive": ["Adaptive on: level off", { dev: "senn", f: { adaptive: "on" } }],
+    "senn-wait": ["Change waiting", { dev: "senn", f: { nc: "on>off" } }],
+    "senn-wind-wait": ["Anti-wind waiting", { dev: "senn", f: { wind: "max>auto" } }],
+    "senn-failed": ["Change not confirmed", { dev: "senn", f: { nc: "on!off" } }],
+    "senn-reading": ["First read in flight", { dev: "senn", f: { "kit.state": "reading" } }],
+    "senn-noanswer": ["No answer", { dev: "senn", f: { "kit.state": "noanswer" } }],
+    "senn-busy": ["Another app holds the channel", { dev: "senn", f: { "kit.state": "busy" } }],
+    "senn-earlier": ["Values from earlier", { dev: "senn", f: { "kit.state": "earlier" } }],
+    "senn-lost": ["Connection lost", { dev: "senn", f: { "kit.link": "stale" } }],
+    "senn-eq-refused": ["Equalizer not read (old firmware)", { dev: "senn", f: { "kit.model": "noeq", "eq.read": "noanswer" } }],
+    "senn-nohosts": ["Empty list of devices", { dev: "senn", f: { "kit.model": "nohosts" } }],
+    "senn-buds": ["Momentum True Wireless 4", { dev: "sennbuds" }],
+    "senn-buds-covered": ["Transparency over noise cancelling", { dev: "sennbuds", f: { tr: "on" } }],
+    "senn-buds-lock": ["Transparency on, noise cancelling off", { dev: "sennbuds", f: { tr: "on", nc: "off" } }],
+    "senn-none": ["Model without settings", { dev: "sennold" }],
+    "senn-model-reading": ["Model being read", { dev: "sennfam", f: { "kit.model": "reading" } }],
+    "senn-model-noanswer": ["Model not answered", { dev: "sennfam", f: { "model.read": "noanswer" } }],
+    "senn-model-unknown": ["Model not known", { dev: "sennfam", f: { "kit.model": "unknown", "model.read": "none:device-center does not know the model id XYZ1, so nothing is read" } }],
+    "senn-model-off": ["Not connected, model not known", { dev: "sennfam", f: { "kit.link": "off", "kit.state": "noanswer" } }]
+  }
 });

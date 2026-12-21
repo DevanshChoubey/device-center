@@ -100,7 +100,7 @@ fn a_pixel_sub_page_leads_to_the_device_page() {
     let mut rig = pixel();
     rig.show(Screen::Sub(SubPage::About));
     assert!(!rig.has(NOTICE));
-    assert!(rig.drawn_switches().is_empty());
+    assert_eq!(rig.drawn_switches(), []);
     assert_eq!(rig.sliders().len(), 0);
     assert!(!rig.has("Equalizer"));
 }

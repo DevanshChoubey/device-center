@@ -7,6 +7,7 @@
 
 use std::fmt;
 
+use dc_api::sennheiser::{Body, SENNHEISER_MODELS};
 use dc_api::{
     AdapterView, CancelReason, Hint, NearbyRow, PairDone, PairFailure, PairView, Prompt,
     Recognition, ScanView, Support,
@@ -122,8 +123,15 @@ impl Target {
                 // earbuds are drawn as earbuds.
                 Brand::Nothing if h.model.contains("Headphone") => ArtKind::Headphones,
                 Brand::Bose if !h.model.contains("Earbuds") => ArtKind::Headphones,
-                // Sennheiser's earbuds are the True Wireless models.
-                Brand::Sennheiser if !h.model.contains("True Wireless") => ArtKind::Headphones,
+                // The model table says which Sennheiser models are earbuds (the Momentum Sport's
+                // name does not).
+                Brand::Sennheiser
+                    if !SENNHEISER_MODELS
+                        .iter()
+                        .any(|m| m.body == Body::Earbuds && h.model.ends_with(m.name)) =>
+                {
+                    ArtKind::Headphones
+                }
                 // Apple's headbands are the AirPods Max and the Beats Solo and Studio headphones.
                 Brand::Apple
                     if h.model.contains("Max")
@@ -131,6 +139,8 @@ impl Target {
                 {
                     ArtKind::Headphones
                 }
+                // vivo's and iQOO's headbands are the two models called "Headphones".
+                Brand::Vivo | Brand::Iqoo if h.model.ends_with("Headphones") => ArtKind::Headphones,
                 Brand::Google
                 | Brand::Bose
                 | Brand::Samsung
@@ -144,7 +154,9 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ArtKind::Earbuds,
+                | Brand::Dizo
+                | Brand::Vivo
+                | Brand::Iqoo => ArtKind::Earbuds,
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -174,7 +186,9 @@ impl Target {
                 | Brand::Apple
                 | Brand::Edifier
                 | Brand::Oppo
-                | Brand::Dizo => ToneKind::Neutral,
+                | Brand::Dizo
+                | Brand::Vivo
+                | Brand::Iqoo => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }
@@ -217,11 +231,15 @@ pub fn support_here(brand: Brand, model: &str, support: Support) -> Support {
         | Brand::Soundcore
         | Brand::CambridgeAudio
         | Brand::Apple
-        | Brand::Edifier => true,
+        | Brand::Edifier
+        | Brand::Bose
+        | Brand::Sennheiser
+        | Brand::Vivo
+        | Brand::Iqoo => true,
         Brand::OnePlus | Brand::Oppo | Brand::Realme | Brand::Dizo => {
             crate::view::oppo::draws(brand, model)
         }
-        Brand::Bose | Brand::Xiaomi | Brand::Sennheiser => false,
+        Brand::Xiaomi => false,
     };
     if has_page {
         Support::InApp
@@ -1371,6 +1389,26 @@ mod tests {
         }
     }
 
+    // derived-doc: docs/sennheiser-id-audit.md, "Models": the Momentum Sport has a left and a right
+    // earbud and a case, and its name does not say so.
+    #[test]
+    fn sennheiser_art_follows_the_model_table() {
+        for (model, art) in [
+            ("Momentum Sport", ArtKind::Earbuds),
+            ("Momentum True Wireless 4", ArtKind::Earbuds),
+            ("Momentum 4 Wireless", ArtKind::Headphones),
+            ("HDB 630", ArtKind::Headphones),
+        ] {
+            let mut t = nothing_target(model);
+            t.hint = Some(Hint {
+                model,
+                brand: Brand::Sennheiser,
+                support: Support::CliOnly,
+            });
+            assert_eq!(t.art(), art, "{model}");
+        }
+    }
+
     // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 (the over-ear models
     // say "Headphone" in their upstream names; the mock has no Nothing art or tone), 2026-11-30.
     #[test]
@@ -1421,8 +1459,8 @@ mod tests {
             id: dc_core::DeviceId::from_bytes([7; 16]),
             name: "Travel Buds".to_owned(),
             hint: Some(Hint {
-                model: "QuietComfort Ultra Earbuds",
-                brand: Brand::Bose,
+                model: "Redmi Buds 6 Play",
+                brand: Brand::Xiaomi,
                 support: Support::CliOnly,
             }),
             audio_looking: true,
@@ -1430,8 +1468,8 @@ mod tests {
         assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_CLI);
         let page = flow_page(&AddView::Success {
             target,
-            model: "QuietComfort Ultra Earbuds",
-            brand: Brand::Bose,
+            model: "Redmi Buds 6 Play",
+            brand: Brand::Xiaomi,
             support: Support::CliOnly,
             listed: true,
         });
@@ -1455,10 +1493,7 @@ mod tests {
         assert_eq!(here(Brand::OnePlus, "Nord Buds 4"), Support::InApp);
         assert_eq!(here(Brand::OnePlus, "Buds Pro 2"), Support::CliOnly);
         assert_eq!(here(Brand::Nothing, "Nothing Ear (a)"), Support::InApp);
-        assert_eq!(
-            here(Brand::Sennheiser, "Momentum 4 Wireless"),
-            Support::CliOnly
-        );
+        assert_eq!(here(Brand::Xiaomi, "Redmi Buds 6 Play"), Support::CliOnly);
         assert_eq!(
             support_here(Brand::Soundcore, "P40i", Support::NotPorted),
             Support::NotPorted

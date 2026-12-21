@@ -141,6 +141,6 @@ mod tests {
                 After(PowerOffTime::Hour3),
             ]
         );
-        assert!(auto_power_off_choices("WF-C510").is_empty());
+        assert_eq!(auto_power_off_choices("WF-C510"), []);
     }
 }
