@@ -116,3 +116,91 @@ fn readings_and_settings_survive_json() {
         );
     }
 }
+
+fn model(name: &str) -> &'static XiaomiModel {
+    XIAOMI_MODELS.iter().find(|m| m.name == name).unwrap()
+}
+
+// provenance: derived-doc docs/xiaomi-id-audit.md "Changes per model" (2026-12-21), which names
+// the two sources of each: the eight models, and what each takes
+#[test]
+fn a_front_end_is_told_what_each_model_takes() {
+    use GestureKind::{Double, Hold, Single, Triple};
+    let taps = &[Single, Double, Triple][..];
+    let mut changed = Vec::new();
+    for (name, noise, eq, latency, gestures) in [
+        ("Redmi Buds 3 Pro", true, false, false, &[][..]),
+        ("Redmi Buds 5 Pro", true, true, false, taps),
+        ("Redmi Buds 6 Lite", true, true, false, &[]),
+        (
+            "Redmi Buds 6 Play",
+            false,
+            true,
+            true,
+            &[Single, Double, Triple, Hold],
+        ),
+        ("Redmi Buds 6 Pro", true, true, false, taps),
+        ("Redmi Buds 8 Lite", false, false, false, taps),
+        ("Redmi Buds 8 Pro", true, true, false, taps),
+        ("Xiaomi OpenWear Pro", false, false, false, taps),
+    ] {
+        let m = model(name);
+        let takes = |f| read_only_reason(m, f).is_none();
+        assert_eq!(takes(XiaomiFeature::NoiseControl), noise, "{name}");
+        assert_eq!(takes(XiaomiFeature::EqPreset), eq, "{name}");
+        assert_eq!(!presets(m).is_empty(), eq, "{name}");
+        assert_eq!(takes(XiaomiFeature::LowLatency), latency, "{name}");
+        for kind in GestureKind::ALL {
+            let taken = gestures.contains(&kind);
+            assert_eq!(takes(XiaomiFeature::Gesture(kind)), taken, "{name}");
+            assert_eq!(!gesture_actions(m, kind).is_empty(), taken, "{name}");
+        }
+        changed.push(name);
+    }
+    for m in &XIAOMI_MODELS {
+        assert_eq!(reads_only(m), !changed.contains(&m.name), "{}", m.name);
+        if reads_only(m) {
+            assert!(read_only_reason(m, XiaomiFeature::EqPreset).is_some());
+            assert!(read_only_reason(m, XiaomiFeature::Gesture(Single)).is_some());
+        }
+    }
+}
+
+// provenance: derived-doc docs/xiaomi-id-audit.md "Changes per model": the 6 Play's presets `00 01
+// 05 06 07`; the 5 Pro's double tap without `08`
+#[test]
+fn the_choices_are_those_the_session_accepts() {
+    assert_eq!(
+        presets(model("Redmi Buds 6 Play")),
+        [
+            EqPreset::Standard,
+            EqPreset::Treble,
+            EqPreset::Bass,
+            EqPreset::Voice,
+            EqPreset::BoostVolume,
+        ]
+    );
+    let double = gesture_actions(model("Redmi Buds 5 Pro"), GestureKind::Double);
+    assert_eq!(
+        double,
+        [
+            GestureAction::PlayPause,
+            GestureAction::Previous,
+            GestureAction::Next,
+            GestureAction::VolumeUp,
+            GestureAction::VolumeDown,
+        ]
+    );
+    // No option is a number this app has no name for: a front end never offers one.
+    for m in &XIAOMI_MODELS {
+        assert!(
+            presets(m)
+                .iter()
+                .all(|p| !matches!(p, EqPreset::Unknown(_)))
+        );
+        for kind in GestureKind::ALL {
+            let actions = gesture_actions(m, kind);
+            assert!(actions.iter().all(|a| a.wire(kind).is_some()), "{}", m.name);
+        }
+    }
+}

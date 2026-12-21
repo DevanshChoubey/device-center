@@ -879,3 +879,18 @@ The list of phones and computers uses the words of the approved Connection page.
 control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelling level is off unless noise cancelling is on, and
 "Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
 mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.
+
+## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
+
+Data: `brands/xiaomi.js`, drawn by the page kit. Four demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
+**Loft Buds** (6 Pro, noise control and most gestures, low latency and touch and hold only shown), **Quay Buds** (6 Lite, every gesture
+only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes what is `docs/xiaomi-id-audit.md`, "Changes per model".
+- **Groups:** Noise control, Sound (EQ preset, Low latency), Left earbud, Right earbud. A setting the model does not list has no row.
+- **New copy:** the gesture rows "Left single tap", "Left double tap", "Left triple tap", "Left touch and hold" and the same for the
+  right (they name the earbud because the one-group page and the chips' spoken names have no group title); the actions "Play or
+  pause", "Previous track", "Next track", "Volume up", "Volume down", "Nothing"; the presets "Standard", "Treble", "Voice", "Boost
+  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Device Center
+  does not change this setting on this model: two independent sources do not agree on how." and "Device Center only reads the settings
+  of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app."
+- Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
+- Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
