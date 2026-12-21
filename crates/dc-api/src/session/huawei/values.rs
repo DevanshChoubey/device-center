@@ -152,15 +152,9 @@ pub(super) fn report<T: Clone + PartialEq>(
     heard
 }
 
-/// The change was given up. A value the device reported since is where it is now.
-pub(super) fn expire<T: Clone>(reading: &mut Reading<WriteState<T>>, reported: bool) {
-    update(reading, |old| match old {
-        Reading::Value { value, freshness } if reported => Reading::Value {
-            value: WriteState::Confirmed(value.shown().clone()),
-            freshness,
-        },
-        Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => time_out(old),
-    });
+/// The change was given up: not confirmed, with the value the device reported last.
+pub(super) fn expire<T>(reading: &mut Reading<WriteState<T>>) {
+    update(reading, time_out);
 }
 
 /// The earbuds are not the model their name says: what the model has cannot be read.

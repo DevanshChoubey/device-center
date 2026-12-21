@@ -534,7 +534,13 @@ async fn a_device_that_keeps_the_old_value_says_so() {
     }
     let e = connect(ELITE_8, script).await;
     assert_eq!(e.set(SET_ANC).await, NOT_CONFIRMED);
-    assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Off)));
+    assert_eq!(
+        e.mode(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseMode::Anc,
+            last_confirmed: NoiseMode::Off
+        })
+    );
     e.check();
 }
 
