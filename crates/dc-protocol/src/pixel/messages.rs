@@ -342,7 +342,7 @@ fn setting_in(setting: &[Field<'_>], id: SettingId) -> Result<Option<SettingValu
             .transpose()?
             .map(SettingValue::Balance),
         SettingId::Switch(switch) => find_varint(setting, switch.id())
-            .map(|value| switch.from_wire(value))
+            .map(|value| switch.read_wire(value))
             .transpose()?
             .map(|on| SettingValue::Switch(switch, on)),
     })

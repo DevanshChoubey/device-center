@@ -1,8 +1,8 @@
 //! Picking the device a command names, and knowing when a device's readings have settled.
 
 use dc_api::DeviceSnapshot;
-use dc_api::sennheiser::Switch;
 use dc_api::pixel::PixelSwitch;
+use dc_api::sennheiser::Switch;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
 /// The shortest id prefix `dcx` accepts.

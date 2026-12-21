@@ -97,7 +97,7 @@ fn session(tail: &[(u64, Dir, &str)]) -> String {
     let mut lines = Vec::new();
     for ((ask, answer), at) in MORE.iter().zip((241_u64..).step_by(10)) {
         lines.push((at, Dir::Out, *ask));
-        lines.push((at + 9, Dir::In, *answer));
+        lines.push((at.saturating_add(9), Dir::In, *answer));
     }
     lines.extend_from_slice(tail);
     init(0, &[], &lines)
