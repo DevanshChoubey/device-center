@@ -1,6 +1,8 @@
 //! Picking the device a command names, and knowing when a device's readings have settled.
 
 use dc_api::DeviceSnapshot;
+use dc_api::pixel::PixelSwitch;
+use dc_api::sennheiser::Switch;
 use dc_core::{Freshness, LinkState, ReadError, Reading, WriteState};
 
 /// The shortest id prefix `dcx` accepts.
@@ -110,6 +112,7 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                     .edifier
                     .as_ref()
                     .is_some_and(|e| waiting(&e.noise_control))
+                && vivo_settled(s)
                 && jabra_settled(s)
         }
     }
@@ -163,7 +166,11 @@ fn pixel_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&p.volume_eq)
         || waiting(&p.eq)
         || waiting(&p.eq_preset)
-        || waiting(&p.last_saved_eq))
+        || waiting(&p.last_saved_eq)
+        || waiting(&p.hold_modes)
+        || waiting(&p.hold_actions)
+        || waiting(&p.balance)
+        || PixelSwitch::ALL.iter().any(|s| waiting(p.switch(*s))))
 }
 
 /// Whether every Bose reading has this link's answer (a device without them has none to wait
@@ -300,7 +307,14 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
     let Some(h) = &s.sennheiser else {
         return true;
     };
-    !(waiting(&h.noise_cancelling) || waiting(&h.adaptive) || waiting(&h.anti_wind))
+    !(waiting(&h.noise_cancelling)
+        || waiting(&h.adaptive)
+        || waiting(&h.anti_wind)
+        || Switch::ALL.iter().any(|s| waiting(h.switch(*s)))
+        || waiting(&h.transparency_level)
+        || waiting(&h.auto_power_off)
+        || waiting(&h.equalizer)
+        || waiting(&h.paired_devices))
 }
 
 /// Whether a connected Jabra device has reported every setting its model has on this link (a
@@ -313,12 +327,27 @@ fn jabra_settled(s: &DeviceSnapshot) -> bool {
 }
 
 /// Whether a connected AirPods or Beats device has reported every setting its model has on this
-/// link (a value, or no reply within the session's 5 s).
+/// link (a value, or no reply within the session's 5 s). Ear detection is not waited for: it is
+/// reported when an earbud moves, and that may be never.
 fn airpods_settled(s: &DeviceSnapshot) -> bool {
     let Some(a) = &s.airpods else {
         return true;
     };
     !(waiting(&a.noise_control) || waiting(&a.conversational_awareness))
+}
+
+/// Whether connected vivo earbuds have answered everything their model reads on this link.
+fn vivo_settled(s: &DeviceSnapshot) -> bool {
+    let Some(v) = &s.vivo else {
+        return true;
+    };
+    !(waiting(&v.noise_control)
+        || waiting(&v.noise_level)
+        || waiting(&v.transparency)
+        || waiting(&v.equalizer)
+        || waiting(&v.game_mode)
+        || waiting(&v.wear_detection)
+        || waiting(&v.places))
 }
 
 fn oppo_settled(s: &DeviceSnapshot) -> bool {
@@ -397,24 +426,43 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || bose_pending(s)
         || oppo_pending(s)
         || s.cambridge.as_ref().is_some_and(|c| pending(&c.mono))
-        || s.sennheiser
-            .as_ref()
-            .is_some_and(|h| pending(&h.noise_cancelling) || pending(&h.adaptive))
+        || s.sennheiser.as_ref().is_some_and(|h| {
+            pending(&h.noise_cancelling)
+                || pending(&h.adaptive)
+                || Switch::ALL.iter().any(|s| pending(h.switch(*s)))
+                || pending(&h.transparency_level)
+                || pending(&h.auto_power_off)
+                || pending(&h.equalizer)
+        })
         || s.airpods
             .as_ref()
             .is_some_and(|a| pending(&a.noise_control))
         || s.edifier
             .as_ref()
             .is_some_and(|e| pending(&e.noise_control))
+        || s.vivo.as_ref().is_some_and(|v| {
+            pending(&v.noise_control)
+                || pending(&v.noise_level)
+                || pending(&v.transparency)
+                || pending(&v.equalizer)
+                || pending(&v.game_mode)
+                || pending(&v.wear_detection)
+        })
         || s.jabra.as_ref().is_some_and(|j| {
             pending(&j.noise_mode) || pending(&j.hear_through_level) || pending(&j.equalizer)
         })
         || s.xiaomi.as_ref().is_some_and(|x| {
             pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures)
         })
-        || s.pixel
-            .as_ref()
-            .is_some_and(|p| pending(&p.noise_control) || pending(&p.volume_eq) || pending(&p.eq))
+        || s.pixel.as_ref().is_some_and(|p| {
+            pending(&p.noise_control)
+                || pending(&p.volume_eq)
+                || pending(&p.eq)
+                || pending(&p.hold_modes)
+                || pending(&p.hold_actions)
+                || pending(&p.balance)
+                || PixelSwitch::ALL.iter().any(|s| pending(p.switch(*s)))
+        })
         || s.gfps.as_ref().is_some_and(|g| pending(&g.noise_control));
     sony || s.galaxy.as_ref().is_some_and(|g| {
         pending(&g.noise_control)

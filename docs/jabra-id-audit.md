@@ -92,11 +92,13 @@ The first level is that of the earbud that holds the phone link, not of a side (
 which of the ids `04` and `05` is left, so the id is not used. The link event `0D 4C 07 OO PP` (K L231-L244) says it: `PP`
 1 the right one, 0 the left; `OO` 0 the earbuds are apart, and the other one's level is an old one. So:
 
-- No level is put on a side until both a battery report and a link event came on this link.
-- While apart, the other earbud has no level. When the event changes, held levels are dropped and asked for again.
+- A battery report can come just before the link event of the same change. So its levels get sides only when the link
+  events before and after it agree. Every new report writes the subscription again, which the earbuds answer with a
+  link event (K L244); until that event both sides are not reported. If it differs, the levels are dropped and asked
+  for again. The same report sent again changes and asks nothing.
+- While apart, the other earbud has no level.
 - The Elite Active 75t and Elite 7 Active were never seen to take the subscription, so both sides are `Unsupported`.
-- Known limitation: a battery report that arrives just before the link event of the same change is put on the old sides
-  until the event comes. The link event was not seen on an Elite 10; without it its sides stay "not reported".
+- The link event was not seen on an Elite 10; without it its sides stay "not reported".
 
 Charging is not read: no source shows its flag set on real earbuds.
 

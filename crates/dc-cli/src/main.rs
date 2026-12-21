@@ -23,6 +23,7 @@ mod args_nothing;
 mod args_pixel;
 mod args_sennheiser;
 mod args_soundcore;
+mod args_vivo;
 mod args_xiaomi;
 mod connect;
 mod find;
@@ -42,6 +43,7 @@ mod render_oppo;
 mod render_pixel;
 mod render_sennheiser;
 mod render_soundcore;
+mod render_vivo;
 mod render_xiaomi;
 mod select;
 mod shortcut;
@@ -434,6 +436,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Sennheiser { change } => Ok(change.setting()),
         Change::Airpods { change } => Ok(change.setting()),
         Change::Edifier { change } => Ok(change.setting()),
+        Change::Vivo { change } => Ok(change.setting()),
         Change::Jabra { change } => Ok(change.setting()),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
@@ -615,6 +618,10 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Edifier(edifier) => match &s.edifier {
             Some(readings) => render_edifier::confirmed_value(readings, edifier),
             None => Err("the device has no Edifier readings".to_owned()),
+        },
+        Setting::Vivo(vivo) => match &s.vivo {
+            Some(readings) => render_vivo::confirmed_value(readings, vivo),
+            None => Err("the device has no vivo readings".to_owned()),
         },
         Setting::Jabra(jabra) => match &s.jabra {
             Some(readings) => render_jabra::confirmed_value(readings, jabra),

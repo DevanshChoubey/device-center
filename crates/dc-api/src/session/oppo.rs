@@ -58,7 +58,7 @@ use dc_protocol::oppo::frame::{Decoder, Frame};
 use dc_protocol::oppo::gestures::GestureEntry;
 use dc_protocol::oppo::messages::{Message, Request, decode};
 use dc_protocol::oppo::models::{
-    OppoModel, SessionRules, model_by_product_id, speaker_by_product_id,
+    AncLevel, NoiseMode, OppoModel, SessionRules, model_by_product_id, speaker_by_product_id,
 };
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -71,10 +71,10 @@ mod reads;
 mod values;
 mod write;
 
-use self::paced::{Outstanding, paced_by_name};
+use self::paced::{Outstanding, paced_by_name, quirky_by_name};
 use self::values::{
-    Target, apply, apply_one_switch, fail, identify, no_reply, read_error, recognised_speaker,
-    restart, stale, target_of_push, target_of_request, unrecognised,
+    Target, apply, apply_one_switch, fail, identify, no_reply, noise_seen, read_error,
+    recognised_speaker, restart, stale, target_of_push, target_of_request, unrecognised,
 };
 use self::write::PendingWrite;
 use super::sony_v1::SessionEnd;
@@ -88,6 +88,10 @@ use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Silence};
 const REGISTER_WAIT: Duration = Duration::from_millis(500);
 /// How long after the first product id request a second one is sent while the model is unknown.
 const PRODUCT_ID_REASK: Duration = Duration::from_secs(2);
+/// How long the first request waits before it is sent once more, on a model that sometimes leaves it
+/// unanswered ([`OppoModel::repeats_first_read`]). An owner's client calls a link silent after 3 s
+/// without this answer (S1M0N38/opnb3p `c034d1b`, `BluetoothLinkDelegate.swift` L96).
+const FIRST_READ_WAIT: Duration = Duration::from_secs(3);
 /// How long a setting may wait for the session to be free before it is refused (cross-brand
 /// ruling: a hold is at most 5 s and ends in a typed result).
 const HOLD_LIMIT: Duration = Duration::from_secs(5);
@@ -124,7 +128,8 @@ enum Stop {
     LinkLost,
     /// The owner asked to close, or dropped every command sender.
     Closed,
-    /// No byte came from the earbuds in the 8 s after the link opened (paced session only).
+    /// No byte came from the earbuds in the 8 s after the link opened
+    /// ([`OppoModel::ends_silent_link`]).
     Silent,
 }
 
@@ -200,12 +205,16 @@ struct Session {
     /// The model the session reads for: the remembered one, or the Nord row the name is.
     /// Nothing shows it; only the product id reply sets the model.
     expected: Option<&'static OppoModel>,
+    /// The noise mode the earbuds last pushed on this link; `None` before a push named one.
+    noise_pushed: Option<NoiseMode>,
+    /// The first request is sent once more if it gets no answer.
+    repeat_first: bool,
     /// The event codes the earbuds offer; `None` before their reply.
     offered: Option<Vec<u8>>,
     /// The reads of the paced init that wait for their reply.
     reads: Vec<Outstanding>,
-    /// When the link ends as silent if no byte has come by then (paced session only; `None` once
-    /// a byte came).
+    /// When the link ends as silent if no byte has come by then ([`OppoModel::ends_silent_link`];
+    /// `None` once a byte came).
     silent_at: Option<Instant>,
     /// When the battery is read again (paced session, after the init).
     battery_due: Option<Instant>,
@@ -222,6 +231,8 @@ impl Session {
         let expected = model.or_else(|| paced_by_name(state.borrow().name.as_deref()));
         let rules = expected.map_or(SessionRules::Lockstep, |m| m.session);
         let watchdog = Watchdog::new(Instant::now(), clock.now());
+        // Before the product id reply only an earlier link or the name says which model it is.
+        let likely = expected.or_else(|| quirky_by_name(state.borrow().name.as_deref()));
         Self {
             rx: link.rx,
             tx: link.tx,
@@ -247,9 +258,12 @@ impl Session {
             refresh_due: false,
             rules,
             expected,
+            noise_pushed: None,
+            repeat_first: likely.is_some_and(OppoModel::repeats_first_read),
             offered: None,
             reads: Vec::new(),
-            silent_at: (rules == SessionRules::Paced)
+            silent_at: likely
+                .is_some_and(OppoModel::ends_silent_link)
                 .then(|| Instant::now().checked_add(paced::SILENT_AFTER))
                 .flatten(),
             battery_due: None,
@@ -291,7 +305,10 @@ impl Session {
         if self.rules == SessionRules::Paced {
             return self.init_paced().await;
         }
-        self.ask(Request::Handshake, REPLY_WAIT).await?;
+        // A read, so it may be sent again; once, and only on the model known to need it.
+        if !self.repeat_first || !self.ask(Request::Handshake, FIRST_READ_WAIT).await? {
+            self.ask(Request::Handshake, REPLY_WAIT).await?;
+        }
         self.ask(Request::RegisterNotification, REGISTER_WAIT)
             .await?;
         let asked_at = Instant::now();
@@ -590,6 +607,10 @@ impl Session {
                 }
                 self.note_bass_range(&message);
                 let freshness = Freshness::Snapshot { read_at: now };
+                if let Some(mode) = self.level_auto_may_hide(&message) {
+                    self.state.send_modify(|s| noise_seen(s, mode, freshness));
+                    return;
+                }
                 // The read of one switch alone: the row's other switches are not in it.
                 if let Some(Target::Feature(feature)) = target {
                     self.state.send_modify(|s| {
@@ -646,6 +667,31 @@ impl Session {
         seconds
     }
 
+    /// What a noise mode read says where the earbuds answer the level Auto chose, not Auto
+    /// ([`OppoModel::read_hides_auto`]): the last pushed mode where the answer agrees with it, else
+    /// noise cancelling with no level, which is all that is known. `None` for any other message.
+    fn level_auto_may_hide(&self, message: &Message) -> Option<NoiseMode> {
+        let Message::NoiseControl { event } = message else {
+            return None;
+        };
+        let read = self
+            .model
+            .filter(|m| m.read_hides_auto())?
+            .mode_of_event(event)?;
+        let NoiseMode::NoiseCancelling { level: Some(_) } = read else {
+            return None;
+        };
+        let auto = NoiseMode::NoiseCancelling {
+            level: Some(AncLevel::Auto),
+        };
+        let known = self.noise_pushed.filter(|m| *m == auto || *m == read);
+        Some(known.unwrap_or(if read == auto {
+            auto
+        } else {
+            NoiseMode::NoiseCancelling { level: None }
+        }))
+    }
+
     /// Keeps the bass range a reply or push reports, for the next bass write.
     fn note_bass_range(&mut self, message: &Message) {
         if let Message::BassLevel { min, max, .. } = message {
@@ -660,6 +706,9 @@ impl Session {
         match decode(frame) {
             Ok(message) => {
                 self.note_bass_range(&message);
+                if let (Message::NoiseControl { event }, Some(model)) = (&message, model) {
+                    self.noise_pushed = model.mode_of_event(event);
+                }
                 let freshness = Freshness::Live { received_at: now };
                 self.state
                     .send_modify(|s| apply(s, model, &message, freshness, false));

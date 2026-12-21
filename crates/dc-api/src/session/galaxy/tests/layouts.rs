@@ -575,7 +575,7 @@ async fn a_write_the_protocol_refuses_is_not_supported() {
     assert_eq!(
         lock.await.unwrap(),
         Err(ApiError::NotSupported {
-            reason: "this model's form of this setting is not ported yet"
+            reason: "this model's form of this setting is not supported yet"
         })
     );
     quiet(&h, 5_000).await;
@@ -727,14 +727,11 @@ async fn the_buds4_pro_reads_and_writes_adaptive() {
     quiet(&h, 16_000).await;
 }
 
-// send_gate.rs: adaptive on the Buds3 family is refused with nothing sent.
+// send_gate.rs: adaptive on the Buds3 and Buds3 FE is refused with nothing sent (the Buds3 Pro takes
+// it, see mode_tests.rs).
 #[tokio::test(start_paused = true)]
-async fn the_buds3_family_refuses_adaptive() {
-    for id in [
-        GalaxyModelId::Buds3,
-        GalaxyModelId::Buds3Pro,
-        GalaxyModelId::Buds3Fe,
-    ] {
+async fn the_buds3_and_buds3_fe_refuse_adaptive() {
+    for id in [GalaxyModelId::Buds3, GalaxyModelId::Buds3Fe] {
         let mut h = session(id, FE, "").await;
         h.until("the first status", has_left_battery).await;
         let answer = h.set(nc(NoiseControl::Adaptive)).await;
@@ -807,7 +804,7 @@ async fn a_single_source_low_latency_write_is_refused_and_still_read() {
         assert_eq!(
             answer.await.unwrap(),
             Err(ApiError::NotSupported {
-                reason: "this model's form of this setting is not ported yet"
+                reason: "this model's form of this setting is not supported yet"
             })
         );
         quiet(&h, 5_000).await;

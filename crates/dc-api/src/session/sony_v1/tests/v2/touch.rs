@@ -20,7 +20,7 @@ use crate::{NcCycle, TouchFunction, TouchFunctions};
 // The reasons, exact copies.
 const NO_TOUCH: &str = "the device lists no touch sensor function";
 const LIMITED_TOUCH: &str =
-    "the device lists only the limited touch sensor setting, which is not ported";
+    "the device lists only the limited touch sensor setting, which is not supported yet";
 const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 const V2_ONLY: &str = "touch controls are read and set on protocol v2 only";
 
@@ -44,7 +44,7 @@ const WF_TOUCH: &str = "# provenance: derived-upstream\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
-80 in 3e 0e 01 00 00 00 05 07 00 01 30 00 4c 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
 80 out 3e 01 00 00 00 00 00 01 3c\n\
 80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
 90 in 3e 01 01 00 00 00 00 02 3c\n\
@@ -105,7 +105,7 @@ const WF_TOUCH_WRITE: &str = "# provenance: derived-upstream\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
-80 in 3e 0e 01 00 00 00 05 07 00 01 30 00 4c 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
 80 out 3e 01 00 00 00 00 00 01 3c\n\
 80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
 90 in 3e 01 01 00 00 00 00 02 3c\n\
@@ -171,7 +171,7 @@ const WF_TOUCH_WRITE_UNCHANGED: &str = "# provenance: derived-upstream\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
-80 in 3e 0e 01 00 00 00 05 07 00 01 30 00 4c 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
 80 out 3e 01 00 00 00 00 00 01 3c\n\
 80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
 90 in 3e 01 01 00 00 00 00 02 3c\n\
@@ -238,7 +238,7 @@ const WF_LIMITED: &str = "# provenance: derived-upstream\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
-80 in 3e 0e 01 00 00 00 05 07 00 01 30 00 4c 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
 80 out 3e 01 00 00 00 00 00 01 3c\n\
 80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
 90 in 3e 01 01 00 00 00 00 02 3c\n\

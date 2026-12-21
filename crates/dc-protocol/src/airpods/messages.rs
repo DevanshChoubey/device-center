@@ -4,7 +4,9 @@
 // which are the second sources: steam3d/MagicPodsCore (GPL-3.0) at commit
 // 31714b419cd9b93368105d0dfb27f4b321a25818 and librepods-org/librepods (GPL-3.0) `docs/AAP
 // Definitions.md` at commit 89356c08cea3db0b6b54792d9329d09a87cc85fa, read 2026-12-05; see
-// `docs/airpods-id-audit.md`. Only numbers and layouts are taken; the code is ours.
+// `docs/airpods-id-audit.md`. The ear detection report is from those two and from captures of real
+// earbuds in andrewkomkov/GreenPods (MIT) `docs/protocol-research.md` and d4rken-org/capod (GPL-3.0),
+// commits in the audit, read 2026-12-21. Only numbers and layouts are taken; the code is ours.
 // Copyright (C) maniacx and BudsLink contributors. GPL-3.0-or-later.
 
 //! The packets of the Apple accessory protocol this app sends and reads. One L2CAP packet is one
@@ -16,6 +18,8 @@ use super::guard::{Refusal, encode};
 pub(super) const HEADER: [u8; 4] = [0x04, 0x00, 0x04, 0x00];
 /// The opcode of a battery report.
 const BATTERY: u8 = 0x04;
+/// The opcode of an ear detection report.
+const EAR_DETECTION: u8 = 0x06;
 /// The opcode of a setting, sent or reported.
 pub(super) const SETTING: u8 = 0x09;
 /// The setting number of noise control.
@@ -83,6 +87,33 @@ impl NoiseMode {
 /// A value that may not be one we know.
 pub type Raw<T> = Result<T, u8>;
 
+/// Where one earbud is.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub enum Placement {
+    /// In the ear.
+    InEar,
+    /// Out of the ear and out of the case.
+    OutOfEar,
+    /// In the case.
+    InCase,
+    /// Not connected, as in a closed case.
+    NotConnected,
+}
+
+impl Placement {
+    const fn of(raw: u8) -> Raw<Self> {
+        match raw {
+            0x00 => Ok(Self::InEar),
+            0x01 => Ok(Self::OutOfEar),
+            0x02 => Ok(Self::InCase),
+            0x03 => Ok(Self::NotConnected),
+            _ => Err(raw),
+        }
+    }
+}
+
 /// Which part a battery belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Component {
@@ -110,7 +141,7 @@ pub enum Level {
 /// Whether one battery charges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Charging {
-    /// It charges (`01`).
+    /// It charges (`01`), or charges slowly to spare the battery (`05`, optimized charging).
     Yes,
     /// It does not (`02`).
     No,
@@ -142,6 +173,9 @@ pub enum Message {
     NoiseControl(Raw<NoiseMode>),
     /// Whether conversational awareness is on. It is sent once, when reports are asked for.
     ConversationalAwareness(Raw<bool>),
+    /// Where the two earbuds are, sent on every change. The first is the one in the primary role, not
+    /// the left or the right one: the role moves between the earbuds.
+    EarDetection([Raw<Placement>; 2]),
     /// Anything else. The packet is never kept: some (`1D`) carry serial numbers.
     Other,
 }
@@ -154,6 +188,16 @@ pub fn decode(packet: &[u8]) -> Message {
         [0x04, 0x00, 0x04, 0x00, BATTERY, 0x00, count, cells @ ..] => {
             Message::Battery(battery(*count, cells).ok_or(packet.len()))
         }
+        [
+            0x04,
+            0x00,
+            0x04,
+            0x00,
+            EAR_DETECTION,
+            0x00,
+            primary,
+            secondary,
+        ] => Message::EarDetection([Placement::of(*primary), Placement::of(*secondary)]),
         [
             0x04,
             0x00,
@@ -232,7 +276,7 @@ const fn cell(component: u8, level: u8, status: u8) -> Cell {
         },
         charging: match status {
             0x00 => Charging::Unknown,
-            0x01 => Charging::Yes,
+            0x01 | 0x05 => Charging::Yes,
             0x02 => Charging::No,
             _ => Charging::Invalid(status),
         },
@@ -348,8 +392,39 @@ mod tests {
     fn the_handshake_answer_and_everything_else() {
         assert_eq!(decode(&hex("01 00 04 00")), Message::HandshakeAck);
         assert_eq!(decode(&hex("04 00 04 00 1d 00 41 00")), Message::Other);
-        assert_eq!(decode(&hex("04 00 04 00 06 00 00 01")), Message::Other);
+        // An ear detection report of another length is not one.
+        assert_eq!(decode(&hex("04 00 04 00 06 00 00")), Message::Other);
+        assert_eq!(decode(&hex("04 00 04 00 06 00 00 01 00")), Message::Other);
         assert_eq!(decode(&[]), Message::Other);
+    }
+
+    // provenance: observed (upstream captures of real earbuds): 00 01, 01 00 and 00 00 from AirPods
+    // Pro 3 in GreenPods docs/protocol-research.md:1030-1063 at cd171e5; 01 02 from AirPods Pro 2
+    // USB-C and 02 03 from AirPods Pro in CAPod AirPodsPro2UsbcAapSessionTest.kt:216 and
+    // AirPodsProAapSessionTest.kt:205 at 1c2bb94. 04 is in no source.
+    #[test]
+    fn ear_detection_is_two_placements_in_role_order() {
+        use Placement::{InCase, InEar, NotConnected, OutOfEar};
+        for (packet, placements) in [
+            ("04 00 04 00 06 00 00 00", [Ok(InEar), Ok(InEar)]),
+            ("04 00 04 00 06 00 00 01", [Ok(InEar), Ok(OutOfEar)]),
+            ("04 00 04 00 06 00 01 00", [Ok(OutOfEar), Ok(InEar)]),
+            ("04 00 04 00 06 00 01 02", [Ok(OutOfEar), Ok(InCase)]),
+            ("04 00 04 00 06 00 02 03", [Ok(InCase), Ok(NotConnected)]),
+            ("04 00 04 00 06 00 00 04", [Ok(InEar), Err(4)]),
+        ] {
+            assert_eq!(decode(&hex(packet)), Message::EarDetection(placements));
+        }
+    }
+
+    // provenance: derived-upstream, status 05 is optimized charging, which charges: CAPod
+    // AapPodState.kt:74 and :113-117 (seen on AirPods Pro 3 and Pro 2 USB-C, 1c2bb94), librepods
+    // Packets.kt:45 (89356c0).
+    #[test]
+    fn optimized_charging_is_charging() {
+        let m = decode(&hex("04 00 04 00 04 00 01 08 01 50 05 01"));
+        assert!(matches!(m, Message::Battery(Ok(c))
+            if c[0].charging == Charging::Yes && c[0].level == Level::Percent(80)));
     }
 
     #[test]

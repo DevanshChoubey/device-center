@@ -341,3 +341,19 @@ async fn removed_device_stream_is_dropped() {
     }
     assert_eq!(seen, 1);
 }
+
+#[test]
+fn a_service_the_device_does_not_have_is_not_an_unknown_error() {
+    // provenance: observed, Oppzippy/OpenSCQ30 issue 370 (R50i A3949, BlueZ 5.87, read
+    // 2026-12-21): the name and message `ConnectProfile` answered with.
+    let e = err(
+        ErrorKind::Internal(InternalErrorKind::DBus(
+            "org.bluez.Error.BREDR.ProfileUnavailable".to_owned(),
+        )),
+        "No more profiles to connect to",
+    );
+    assert_eq!(
+        map_bluer_error(&e, Stage::Connect),
+        TransportError::ServiceNotFound
+    );
+}

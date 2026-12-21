@@ -8,12 +8,13 @@
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::bose::guard::{Refusal, write_off};
 use dc_protocol::bose::messages::{
-    AnrMode, Cnc, EqBand, Language, MessageError, Request, Sidetone, SpatialMode, VoicePrompts,
-    encode_request, function as f,
+    AnrMode, Cnc, EqBand, MessageError, Request, Sidetone, SpatialMode, VoicePrompts,
+    encode_request,
 };
 use dc_protocol::bose::models::BoseModel;
 
 use crate::ApiError;
+use crate::bose_offer::language_listed;
 use crate::bose_snapshot::{AudioMode, BoseReadings, BoseSetting, Has, audio_mode};
 use crate::session::reading::{time_out, update};
 
@@ -138,7 +139,7 @@ pub(super) fn plan_write(
     current: &BoseReadings,
     model: &'static BoseModel,
 ) -> Result<Plan, ApiError> {
-    if let Some(reason) = write_off(model, function_of(setting)) {
+    if let Some(reason) = write_off(model, setting.feature().function()) {
         return Err(ApiError::NotSupported { reason });
     }
     let has = Has::of(model);
@@ -283,31 +284,6 @@ pub(super) fn plan_write(
         encode_request(request, model).map_err(|error| refusal(&error, model.name))?;
     }
     Ok(Plan { requests, target })
-}
-
-/// The function that changes a setting.
-fn function_of(setting: BoseSetting) -> u16 {
-    match setting {
-        BoseSetting::Anr(_) => f::ANR,
-        BoseSetting::NoiseCancelling { .. } => f::CNC,
-        BoseSetting::AudioMode(_) => f::AUDIO_MODE_CURRENT,
-        BoseSetting::Eq(_) => f::EQ,
-        BoseSetting::Spatial(_) => f::SPATIAL,
-        BoseSetting::Multipoint(_) => f::DUAL_CONNECTION,
-        BoseSetting::Sidetone(_) => f::SIDETONE,
-        BoseSetting::AutoAnswer(_) => f::AUTO_ANSWER,
-        BoseSetting::AutoPause(_) => f::AUTO_PAUSE,
-        BoseSetting::AutoTransparency(_) => f::AUTO_TRANSPARENCY,
-        BoseSetting::VoicePrompts { .. } => f::VOICE_PROMPTS,
-        BoseSetting::AutoPowerOff(_) => f::AUTO_POWER_OFF,
-    }
-}
-
-/// Whether the device's list of languages (bit n for language code n) has `language`.
-fn language_listed(language: Language, supported: u32) -> bool {
-    1_u32
-        .checked_shl(u32::from(language.code()))
-        .is_some_and(|bit| supported & bit != 0)
 }
 
 /// The reading a target writes, with the value a report must show to confirm it.

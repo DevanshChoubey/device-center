@@ -135,7 +135,10 @@ every setting before anything is sent. The same goes for the host list (`0x0B01`
   slip. Nobody here has read the issue itself.
 - **Space A40 case battery.** OpenSCQ30 reads the byte as 0 to 10. The captured state has `0x55` (85) there.
   PairFree saw 15 while Google Fast Pair showed the case at 15 % (`docs/soundcore/PROTOCOL.md`, `46e760b`), and its recording has that 15. So
-  it is a percentage, and is shown as one. `0xff` is "not reported".
+  it is a percentage, and is shown as one. `0xff` is "not reported". Older firmware counts to 10: a user's Space A40 on firmware 04.19 sent 9
+  ([issue 152](https://github.com/Oppzippy/OpenSCQ30/issues/152), shown there as 180 % of 5), the same earbuds' other state has 8
+  (`captures/a3936_04.19.txt`), and the user says that the vendor's app shows ten steps. So a level up to 10 is a step up to firmware 04.19, a
+  percentage from 05.33 on, and not shown between them. *Missing:* a state of firmware 04.20 to 05.32.
 - **Space A40 vendor UUID.** This app uses the prefix and the model code, `…d6832e7b3936` (PN-SC-1). The same
   source has a second constant for this model, `…d6832e7e6b2c`, which does not follow that scheme (PN-SC-2).
   It is not used. Settled on 2026-12-18: a recording of the vendor's app with a Space A40 opens `…d6832e7b3936`
@@ -244,14 +247,15 @@ equalizer have their own sections below.
 
 | Model | State | Capture | Battery | Read besides the firmware |
 | :--- | :--- | :--- | :--- | :--- |
-| Life Q30 / Q30 (A3028) | 67 or 70 bytes | [firmware 04.33, issue 141](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L354-L374) and [firmware 05.19, issue 34 of its Flathub package](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L378-L386) | 0 to 5 | auto power off |
+| Life Q30 / Q30 (A3028) | 60, 67 or 70 bytes | [firmware 03.50, issue 123](https://github.com/Oppzippy/OpenSCQ30/issues/123), [firmware 04.33, issue 141](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L354-L374) and [firmware 05.19, issue 34 of its Flathub package](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3028/packets/state_update_packet.rs#L378-L386) | 0 to 5 | auto power off |
 | Life Tune (A3029) | 60 bytes | [firmware 03.50, a user's report in PairFree](https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/data/soundcore/reports/A3029_03.50.txt) | 0 to 5 | nothing |
 | Q20i (A3004) | 61 bytes | [firmware 05.08, a user's report in PairFree](https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/data/soundcore/reports/A3004_05.08.txt) | 0 to 5 | nothing |
 | Space One Pro (A3062) | 95 bytes | [firmware 03.37, issue 194](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3062.rs#L89-L103) | 0 to 9 for 10 to 100 % | LDAC, dual connection, auto power off, volume limit, noise control cycle |
 | Space 2 (D1402) | 103 bytes | [firmware 02.59](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1402.rs#L91-L98) and [01.59](https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1402.rs#L100-L108), both issue 313 | 0 to 9 for 10 to 100 % | surround sound, play and pause when worn, LDAC, dual connection, auto power off, volume limit, noise control cycle |
 
 - **Battery scales.** Those of the Q20i, the Space One Pro and the Space 2 rest on OpenSCQ30 alone.
-- **Life Q30.** Only these two lengths are read. What the three more bytes of firmware 05.19 mean is not known. OpenSCQ30
+- **Life Q30.** Only these three lengths are read. The state of firmware 03.50 ends after the serial number, so it does not give the automatic power
+  off, and its kind of place, transparency kind and level are all `ff`: they are not shown, and the noise control mode is not changed there. What the three more bytes of firmware 05.19 mean is not known. OpenSCQ30
   also parses a touch control switch and dual connection, and shows neither; nor do we.
 - **Life Tune.** OpenSCQ30 reads it with the Life Q30's code (`device_model.rs:98`). Its state ends after the serial number, where the Life Q30's has the
   automatic power off, so the app says that the status does not give it. The report has the serial number masked, so the code in it is not seen. PairFree's app
@@ -466,7 +470,12 @@ one setting all the same: the noise control mode, `0x0681`. That is a lower bar,
   from the vendor's app itself (`VIRTUAL_TESTING.md`). The headphones there were simulated, so the frames show what the app sends and not what
   the headphones do. For the Liberty 4: two readers of the vendor's app, in two releases of it. Neither cites the other. They share the
   vendor as their origin, so an error in the app itself would be in both; the three states of a real device stand apart from it and agree on the mode.
-- **What nobody has shown:** a real device taking this write. OpenSCQ30 says so of the Liberty 4's touch controls only (`a3953.rs:33-38`).
+- **A second real state of the Liberty 4,** firmware 04.23 ([issue 231](https://github.com/Oppzippy/OpenSCQ30/issues/231), read 2026-12-21): 158 bytes, 18 at byte 103,
+  and `02 11 00 00 01 01` at 121, which this app would carry back.
+- **What nobody has shown:** a real device taking this write. OpenSCQ30 says so of the Liberty 4's touch controls only
+  (`a3953.rs:33-38`). A look at OpenSCQ30's issues and pull requests on 2026-12-21 found no report of one refusing it either. The Life Q30's
+  4 bytes are what OpenSCQ30 was first written with, by an owner of these headphones, and a user with firmware 04.33 says that it works
+  ([issue 141](https://github.com/Oppzippy/OpenSCQ30/issues/141)); neither shows the frame.
 - **Wind noise on the Liberty 4** goes back as the setting alone, 0 or 1, as both sources have it, and not as reported.
 - **A transparency kind of 2 on the Life Q30** is allowed by the vendor's app and becomes 0 in OpenSCQ30. They differ, so such a block is not sent.
 - **Not done, with two sources:** on the Life Q30 the kind of place (0 to 2; the vendor's app hides 3 on this model) and the 22 presets, which it takes

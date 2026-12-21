@@ -1,5 +1,5 @@
 //! A Galaxy device's Sound page (mock `pageGSub` case `g-sound`, design/mock/index.html:1082-1083,
-//! commit ad7aa27): the equalizer presets and the stereo balance.
+//! commit ad7aa27): the equalizer presets, the stereo balance and low latency.
 //!
 //! Every value comes from the snapshot ([`crate::view::galaxy::sound`]). A click on a preset, a
 //! slider let go, or "Try again" is an [`Intent::Write`]; nothing is shown as applied until the
@@ -19,23 +19,27 @@ use crate::core::AppCore;
 use crate::paint::shadow::css_shadow_shapes;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
+use crate::screens::headphones::footnote_of;
 use crate::theme::color::{Mix, mix};
 use crate::theme::effect::{MODE_DISABLED_OPACITY, MODE_ON_HIGHLIGHT_ALPHA, MODE_ON_SHADOW};
 use crate::theme::size::{
-    MODE_OUTLINE, MODE_OUTLINE_DASH, MODE_OUTLINE_DASH_GAP, MODE_OUTLINE_INSET,
-    MODE_STATUS_MIN_HEIGHT, MODE_STATUS_PAD_BOTTOM, MODE_STATUS_PAD_X, MODES_GAP, MODES_MARGIN,
-    MODES_PAD, RANGE_MARGIN, RANGE_THUMB, SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP,
+    MODE_OUTLINE, MODE_OUTLINE_DASH, MODE_OUTLINE_DASH_GAP, MODE_OUTLINE_INSET, MODES_GAP,
+    MODES_MARGIN, MODES_PAD, RANGE_MARGIN, RANGE_THUMB, SLIDER_LABEL_WIDTH, SLIDER_ROW_GAP,
     SLIDER_ROW_PAD_BOTTOM, SLIDER_ROW_PAD_TOP, SLIDER_ROW_PAD_X,
 };
-use crate::theme::text::{self, MODE_STATUS, ROW_VALUE, SLIDER_LABEL, TextSpec};
+use crate::theme::text::{self, ROW_VALUE, SLIDER_LABEL, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::sound::{
-    BALANCE_MAX, Balance, Equalizer, balance, eq_note, equalizer, retry_balance,
+    BALANCE_MAX, Balance, Equalizer, GAMES_GROUP, LOW_LATENCY_NOTE, LowLatency, balance, eq_note,
+    eq_read_only_line, equalizer, low_latency, retry_balance,
 };
-use crate::view::galaxy::{Field, can_change_field, field_of, write_line};
+use crate::view::galaxy::{Field, WriteLine, can_change_field, field_of, write_line};
 use crate::view::time::{Now, clock_time};
+use crate::widgets::group::{group, group_title};
+use crate::widgets::modes::{ModeStatusLine, mode_status_line};
 use crate::widgets::row::{RowSpec, row};
 use crate::widgets::slider::{RangeOutcome, range};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 use crate::widgets::{count, faded, galley, radius};
 
 /// The preset's height (`.modes.six .mode { height: 38px }`, mock :382).
@@ -127,16 +131,19 @@ pub fn show(
     let tone = super::page_tone(core, device);
     // "Try again" follows every other control: off while the link is not live or any write
     // waits (plan :727).
-    // This page only shows the equalizer (`eq_read_only_line`): no preset click, no "Try again".
-    let eq_can = false;
     let bal_can = can_change_field(device, Field::Bal, &g.stereo_balance, &core.writes);
     let (at, tz) = core.now();
     let now = Now { at, tz };
-    let eq = equalizer(device, g);
+    let eq = equalizer(device, g, &core.writes, &now);
     let bal = balance(device, g, &core.writes);
 
     let mut picked: Option<GalaxySetting> = None;
-    let eq_line = write_line(device, g, refusal(Field::Eq), &[Field::Eq]);
+    // Presets that can be set have their own status line inside the card (`gxEq`).
+    let eq_line = if eq_read_only_line(device).is_none() {
+        WriteLine::None
+    } else {
+        write_line(device, g, refusal(Field::Eq), &[Field::Eq])
+    };
     grp_gated(
         ui,
         "Equalizer",
@@ -146,10 +153,17 @@ pub fn show(
             // The line under the presets: why there is no preset, and when a stale value is from.
             let line = joined(eq.status.as_deref(), as_of(eq.stale, &now));
             if let Some(text) = &line {
-                mode_status(ui, text, pal);
+                let line = ModeStatusLine {
+                    text,
+                    error: eq.error,
+                    retry: eq.retry.as_ref().map(|_| eq.usable),
+                };
+                if status(ui, &line, pal) && eq.usable {
+                    picked = eq.retry.clone();
+                }
             }
         },
-        (&eq_line, eq_can),
+        (&eq_line, false),
         Some(&eq_note(device)),
     );
 
@@ -171,6 +185,10 @@ pub fn show(
                 None
             }
         });
+    }
+    if let Some(m) = low_latency(device, g, &core.writes) {
+        let asked = games(ui, svgs, &m, &now, pal);
+        picked = picked.or(asked);
     }
     picked.map(|s| Intent::Write(device.id, Setting::Galaxy(s)))
 }
@@ -380,24 +398,74 @@ fn outline_points(rect: Rect, r: f32) -> Vec<Pos2> {
     points
 }
 
-/// The line under the presets (`.mode-status`, mock :271): 12 px, `text-2`, padding 0 20px 14px.
+/// The line under the presets (`.mode-status`, mock :271).
 fn mode_status(ui: &mut Ui, text: &str, pal: &Palette) {
-    let width = ui.available_width();
-    let laid = galley(
-        ui,
+    let line = ModeStatusLine {
         text,
-        MODE_STATUS,
-        pal.text_2a,
-        width - 2.0 * MODE_STATUS_PAD_X,
-    );
-    let total = (laid.size().y + MODE_STATUS_PAD_BOTTOM).max(MODE_STATUS_MIN_HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, total), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, text));
-    ui.painter().galley(
-        pos2(rect.left() + MODE_STATUS_PAD_X, rect.top()),
-        laid,
-        pal.text_2a,
-    );
+        error: false,
+        retry: None,
+    };
+    status(ui, &line, pal);
+}
+
+/// [`mode_status_line`] with its words for a screen reader. Returns whether "Try again" was
+/// clicked.
+fn status(ui: &mut Ui, line: &ModeStatusLine<'_>, pal: &Palette) -> bool {
+    let (response, retry) = mode_status_line(ui, line, pal);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, line.text));
+    retry
+}
+
+/// The low latency group (`gxLatency`, G128): a switch, or the value and why it cannot be changed.
+/// The lines sit inside the card. Returns the setting a click asks for.
+fn games(
+    ui: &mut Ui,
+    svgs: &mut Svgs,
+    m: &LowLatency,
+    now: &Now,
+    pal: &Palette,
+) -> Option<GalaxySetting> {
+    let mut picked = None;
+    group_title(ui, GAMES_GROUP, pal);
+    group(ui, pal, |ui| {
+        match (&m.read_only, m.row.state) {
+            (Some(why), Some(on)) => {
+                let sub = joined(m.row.sub.as_deref(), as_of(m.row.stale, now));
+                let spec = RowSpec {
+                    icon: None,
+                    title: m.row.title,
+                    sub: sub.as_deref(),
+                    value: Some(if on { "On" } else { "Off" }),
+                    chevron: false,
+                    danger: false,
+                };
+                row(ui, svgs, &spec, pal);
+                let line = StatusLine {
+                    text: why,
+                    error: false,
+                    spinning: false,
+                    retry: Retry::None,
+                };
+                status_line_in_card(ui, &line, pal);
+            }
+            (None, Some(on)) => {
+                if super::noise::switch_row(ui, svgs, &m.row, now, pal) {
+                    picked = Some(GalaxySetting::LowLatency(!on));
+                }
+            }
+            (Some(_) | None, None) => {
+                super::noise::switch_row(ui, svgs, &m.row, now, pal);
+            }
+        }
+        if let Some(line) = super::status_of(&m.line.line, m.line.retry_enabled)
+            && status_line_in_card(ui, &line, pal)
+            && m.line.retry_enabled
+        {
+            picked = m.line.retry.clone();
+        }
+    });
+    footnote_of(ui, LOW_LATENCY_NOTE, pal);
+    picked
 }
 
 /// The columns of the balance row: label, track and value, as the browser's flex layout sets

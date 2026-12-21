@@ -68,18 +68,20 @@ fn a_mode_the_sources_disagree_on_is_not_offered() {
 
 // provenance: derived-upstream: GalaxyBudsClient Buds4DeviceSpec.cs:19 and Buds4ProDeviceSpec.cs:19
 // (`NoiseControlAdaptive`), 9896f5e; BudsLink GalaxyBuds4.js:9 and GalaxyBuds4Pro.js:9
-// (`adaptiveNoiseControl`), a7fce99. Only BudsLink lists it for the Buds3 Pro and Buds3 FE.
+// (`adaptiveNoiseControl`), a7fce99. derived-doc: the Buds3 Pro is BudsLink's and
+// jcarmog/galaxybook-settings' (277defa, `PLAN.md:81`, a real one acknowledged it). Only BudsLink
+// lists it for the Buds3 FE.
 #[test]
-fn adaptive_is_offered_on_the_buds4_family_only() {
+fn adaptive_is_offered_on_the_buds4_family_and_the_buds3_pro_only() {
     for model in &GALAXY_MODELS {
         let takes = matches!(model.name, "Galaxy Buds4" | "Galaxy Buds4 Pro");
         assert_eq!(
             modes(model.name).contains(&NoiseControl::Adaptive),
-            takes,
+            takes || model.name == "Galaxy Buds3 Pro",
             "{}",
             model.name
         );
-        // A cycle with Adaptive is taken on the same models (send_gate.rs `writes_new_cycle`).
+        // A cycle with Adaptive is taken on the Buds4 family (send_gate.rs `writes_new_cycle`).
         let side = CycleSet {
             off: false,
             ambient: false,
@@ -232,6 +234,36 @@ fn low_latency_is_taken_only_where_both_sources_have_it() {
             feature: "low latency"
         })
     );
+}
+
+// The three answers the app tells apart for Adaptive. Taken: two sources each (send_gate.rs; the
+// Buds3 Pro's are in docs/galaxy-id-audit.md). Refused though a source lists it: `NotSupportedYet`, not
+// "not on this model" (`Disputes::adaptive_mode`). No source lists it for the others.
+#[test]
+fn adaptive_is_taken_not_checked_or_not_on_the_model() {
+    let ask = |name| {
+        galaxy_can_set(
+            &snapshot_of(Some(name)),
+            &GalaxySetting::NoiseControl(NoiseControl::Adaptive),
+        )
+    };
+    for model in ["Galaxy Buds3 Pro", "Galaxy Buds4", "Galaxy Buds4 Pro"] {
+        assert_eq!(ask(model), Ok(()), "{model}");
+    }
+    for model in ["Galaxy Buds3", "Galaxy Buds3 FE"] {
+        assert_eq!(
+            ask(model),
+            Err(GalaxyRefusal::NotSupportedYet { model }),
+            "{model}"
+        );
+    }
+    for model in ["Galaxy Buds", "Galaxy Buds Pro", "Galaxy Buds2 Pro"] {
+        assert!(
+            matches!(ask(model), Err(GalaxyRefusal::NotOnModel { .. })),
+            "{model}: {:?}",
+            ask(model)
+        );
+    }
 }
 
 #[test]

@@ -88,6 +88,11 @@ pub fn likely_model_by_name(name: &str) -> Option<Hint> {
             brand: Brand::Nothing,
             support: Support::CliOnly,
         }),
+        NameMatch::Vivo(model) => Some(Hint {
+            model: model.name,
+            brand: crate::vivo::brand_of(Some(model)),
+            support: crate::vivo::support(model),
+        }),
         NameMatch::Sony(model) => Some(Hint {
             model: model.name,
             brand: Brand::Sony,

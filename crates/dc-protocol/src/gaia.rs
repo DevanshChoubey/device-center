@@ -32,8 +32,18 @@ pub struct Frame {
 /// The bytes of a request to `vendor`; `None` when the payload does not fit. Only a brand's wire
 /// guard reaches it, through its own `frame` module.
 pub(crate) fn assemble(vendor: u16, command: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    assemble_version(VERSION, vendor, command, payload)
+}
+
+/// [`assemble`] with the frame version given: vivo's earbuds ignore a request with the wrong one.
+pub(crate) fn assemble_version(
+    version: u8,
+    vendor: u16,
+    command: u16,
+    payload: &[u8],
+) -> Option<Vec<u8>> {
     let len = u8::try_from(payload.len()).ok()?;
-    let mut out = vec![START, VERSION, 0, len];
+    let mut out = vec![START, version, 0, len];
     out.extend(vendor.to_be_bytes());
     out.extend(command.to_be_bytes());
     out.extend(payload);

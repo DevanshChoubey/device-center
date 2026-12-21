@@ -12,20 +12,20 @@ use dc_api::{
 use dc_core::{Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::{
-    AMBIENT_TOP, Cell, Field, GalaxyStatus, WriteLine, can_change_field, cell, cell_enum, field_of,
-    noise::stale_of, offered_modes, out_of_range, status, status_copy, touch_label, unrecognised,
-    value_label, wear_cell, write_line,
+    Adaptive, Cell, Field, GalaxyStatus, WriteLine, adaptive, can_change_field, cell, cell_enum,
+    field_of, mode_label as mode_word, noise::stale_of, offered_modes, out_of_range, status,
+    status_copy, top_level, touch_label, unrecognised, value_label, wear_cell, write_line,
 };
 use crate::link_requests::LinkRequest;
 use crate::route::SubPage;
 use crate::view::device::{
-    BatteryView, FreshKind, FreshLine, Level, LinkView, Scope, batteries, can_write, fresh_line,
-    link_view,
+    BatteryView, FreshKind, FreshLine, Level, LinkView, Scope, batteries, can_write, display_name,
+    fresh_line, link_view,
 };
 use crate::view::headphones::{
     BannerAction, BannerTone, LinkBanner, link_banner, request_link_banner,
 };
-use crate::view::labels::{Face, ModeBlock, ModeButton, ModeStatus, mode_label};
+use crate::view::labels::{Face, ModeBlock, ModeButton, ModeStatus, earlier_status, mode_label};
 use crate::view::loading::battery_loading;
 use crate::view::skeleton::link_in_flight;
 use crate::view::time::{Now, clock_time};
@@ -64,8 +64,10 @@ pub struct EarbudRow {
 /// The noise cancelling level, drawn only while Noise Cancelling is the confirmed mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AncView {
-    /// The two-segment control (mock :1050).
+    /// The segmented control, "Level 0" and up (mock :1050).
     Segments {
+        /// The highest level, the last segment: the model's own, from dc-api ([`top_level`]).
+        top: u8,
         /// The segment the device confirmed: 0 for "Level 0", 1 for "Level 1".
         on: Option<usize>,
         /// The segment whose write waits for the device.
@@ -80,8 +82,10 @@ pub enum AncView {
 /// The ambient level, drawn only while Ambient Sound is the confirmed mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AmbView {
-    /// The slider, 0 to 3 (mock :1035).
+    /// The slider, 0 to 3 (mock :1035) or to the model's own highest, if that is lower.
     Slider {
+        /// The highest level ([`top_level`]).
+        top: u8,
         /// The confirmed level.
         value: u8,
         /// Whether the slider can be used.
@@ -96,6 +100,9 @@ pub enum AmbView {
 pub struct ModeGroup {
     /// The segments and the status line under them.
     pub block: ModeBlock,
+    /// Why there is no Adaptive segment, on a model where a source lists it and dc-api refuses it
+    /// (the mock's `gxModeNote`, G127).
+    pub adaptive_note: Option<String>,
     /// The mode a "Try again" of the status line writes: `None` while the mode cannot be
     /// changed (the link is not live or a write waits, plan :727).
     pub mode_retry: Option<NoiseControl>,
@@ -273,7 +280,7 @@ fn earbuds(s: &DeviceSnapshot, g: &GalaxyReadings, now: &Now) -> Vec<EarbudRow> 
         .collect()
 }
 
-/// The list mode a Galaxy mode is drawn as, for the three the Buds Pro has.
+/// The list mode a Galaxy mode is drawn as; Adaptive is none of them.
 fn listening_of(m: NoiseControl) -> Option<ListeningMode> {
     match m {
         NoiseControl::NoiseReduction => Some(ListeningMode::NoiseCancelling),
@@ -283,14 +290,33 @@ fn listening_of(m: NoiseControl) -> Option<ListeningMode> {
     }
 }
 
-/// The three buttons of the Listening mode, in the mock's order (:515).
-const MODES: [(NoiseControl, ListeningMode); 3] = [
-    (NoiseControl::NoiseReduction, ListeningMode::NoiseCancelling),
-    (NoiseControl::Ambient, ListeningMode::Ambient),
-    (NoiseControl::Off, ListeningMode::Off),
-];
+/// The segment that sets Adaptive. It is none of the listening modes, so Wind, which no Galaxy
+/// model has, only names the segment for the click (as an OPPO-family Adaptive segment), and
+/// [`Face::Adaptive`] draws it.
+pub const ADAPTIVE_SEGMENT: ListeningMode = ListeningMode::Wind;
 
-/// The note under the mode buttons when the mode is not one of the three (mock :974-975, :681).
+/// The segment of a mode: its name for the click, its label and its face.
+fn segment_of(mode: NoiseControl) -> Option<(ListeningMode, &'static str, Face)> {
+    match mode {
+        NoiseControl::Adaptive => Some((ADAPTIVE_SEGMENT, "Adaptive", Face::Adaptive)),
+        NoiseControl::NoiseReduction
+        | NoiseControl::Ambient
+        | NoiseControl::Off
+        | NoiseControl::Unknown(_) => listening_of(mode).map(|m| (m, mode_label(m), Face::Mode)),
+    }
+}
+
+/// Why the strip has no Adaptive segment, where the model may have it (the mock's `gxModeNote`).
+fn adaptive_note(s: &DeviceSnapshot) -> Option<String> {
+    match adaptive(s) {
+        Adaptive::NotChecked { model } => Some(format!(
+            "Device Center cannot set Adaptive on the {model} yet, because it has not been checked on this model. Use the Galaxy Wearable app."
+        )),
+        Adaptive::Offered | Adaptive::NotOnModel => None,
+    }
+}
+
+/// The note under the mode buttons when the mode is not one the model has (mock :974-975, :681).
 fn mode_note(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<String> {
     let unknown = |m: &NoiseControl| match m {
         NoiseControl::Unknown(n) => Some(*n),
@@ -300,17 +326,14 @@ fn mode_note(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<String> {
         | NoiseControl::Adaptive => None,
     };
     match cell_enum(&g.noise_control, unknown) {
-        Cell::Value(NoiseControl::Adaptive) => Some(
-            if dc_api::galaxy_noise_modes(s).contains(&NoiseControl::Adaptive) {
-                // The model takes it; the strip has no button for it (that needs an approved mock),
-                // so it is read and told by name.
-                "Noise control: Adaptive. Device Center shows it but does not offer it yet."
-                    .to_owned()
-            } else {
+        Cell::Value(NoiseControl::Adaptive) => match adaptive(s) {
+            // The status line tells it by name, whether or not the strip has a segment for it.
+            Adaptive::Offered | Adaptive::NotChecked { .. } => None,
+            Adaptive::NotOnModel => Some(
                 "Noise control: Adaptive, which this model does not offer. Device Center does not know this mode."
-                .to_owned()
-            },
-        ),
+                    .to_owned(),
+            ),
+        },
         Cell::Value(NoiseControl::Off | NoiseControl::NoiseReduction | NoiseControl::Ambient) => {
             None
         }
@@ -341,6 +364,7 @@ fn refusal_for<'a>(
         | Setting::Sennheiser(_)
         | Setting::Airpods(_)
         | Setting::Edifier(_)
+        | Setting::Vivo(_)
         | Setting::Jabra(_)
         | Setting::Listening(_)
         | Setting::EqPreset(_)
@@ -363,32 +387,94 @@ fn refusal_for<'a>(
 /// The mode line while the link is connected but the mode is not yet read again (gap G84).
 const MODE_CONNECTED_STALE: &str = "Last known mode. Waiting for the earbuds to report it.";
 
+/// The line of a mode that cannot be changed: when it is from and why the controls are off
+/// (design/mock/index.html `modesBlock`), as every other brand's.
+fn dated_mode(
+    s: &DeviceSnapshot,
+    mode: &Reading<WriteState<NoiseControl>>,
+    now: &Now,
+) -> ModeStatus {
+    match mode {
+        Reading::Value { freshness, .. } => earlier_status(s, freshness, now),
+        Reading::Unsupported { .. } | Reading::Error(_) => ModeStatus::LastKnown,
+    }
+}
+
+/// The line of a mode that can be changed, in the mock's order: waiting, not confirmed, refused,
+/// confirmed (`modesBlock`). A line that names Adaptive, which is none of the listening modes, has
+/// the same words (G127).
+fn live_mode_status(
+    s: &DeviceSnapshot,
+    state: Option<&WriteState<NoiseControl>>,
+    refusal: Option<&ApiError>,
+) -> ModeStatus {
+    let line = |text: String, failed| ModeStatus::Line { text, failed };
+    match state {
+        Some(WriteState::Pending { requested, .. }) => match listening_of(*requested) {
+            Some(mode) => ModeStatus::Waiting { mode },
+            None => line(
+                format!(
+                    "Waiting for {} to confirm {}\u{2026}",
+                    display_name(s),
+                    mode_word(*requested)
+                ),
+                false,
+            ),
+        },
+        Some(WriteState::NotConfirmed {
+            requested,
+            last_confirmed,
+        }) => match (listening_of(*requested), listening_of(*last_confirmed)) {
+            (Some(requested), Some(still)) => ModeStatus::Failed { requested, still },
+            (None, _) | (_, None) => line(
+                format!(
+                    "{} did not confirm {}. Still on {}.",
+                    display_name(s),
+                    mode_word(*requested),
+                    mode_word(*last_confirmed)
+                ),
+                true,
+            ),
+        },
+        Some(WriteState::Confirmed(mode)) => match (refusal, listening_of(*mode)) {
+            (Some(error), _) => ModeStatus::Refused(error.to_string()),
+            (None, Some(mode)) => ModeStatus::Confirmed { mode },
+            (None, None) => line(
+                format!("{} \u{b7} confirmed by the device", mode_word(*mode)),
+                false,
+            ),
+        },
+        None => ModeStatus::LastKnown,
+    }
+}
+
 /// The mode block: the buttons and the status line under them (mock :671-685), and the mode a
 /// "Try again" writes.
 fn mode_block(
     s: &DeviceSnapshot,
     g: &GalaxyReadings,
     writes: &Writes,
+    now: &Now,
 ) -> (ModeBlock, Option<NoiseControl>) {
     let can = can_change_field(s, Field::Mode, &g.noise_control, writes);
     let live = can_write(s, &g.noise_control);
     let state = g.noise_control.value();
-    let shown = state.and_then(|w| listening_of(*w.shown()));
+    let shown = state.map(|w| *w.shown());
     let requested = match state {
         Some(WriteState::Pending { requested, .. }) => Some(*requested),
         Some(WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) | None => None,
     };
     // Only the modes the model takes (dc-api: the protocol's own gate) get a button.
-    let offered = offered_modes(s);
-    let buttons = MODES
-        .iter()
-        .filter(|(mode, _)| offered.contains(mode))
-        .map(|&(mode, listening)| ModeButton {
-            mode: listening,
-            label: mode_label(listening),
-            face: Face::Mode,
-            on: shown == Some(listening),
-            pending: requested == Some(mode) && shown != Some(listening),
+    let buttons = offered_modes(s)
+        .into_iter()
+        .filter_map(|mode| segment_of(mode).map(|segment| (mode, segment)))
+        .map(|(mode, (segment, label, face))| ModeButton {
+            mode: segment,
+            label,
+            short: None,
+            face,
+            on: shown == Some(mode),
+            pending: requested == Some(mode) && shown != Some(mode),
             enabled: can,
         })
         .collect();
@@ -400,31 +486,9 @@ fn mode_block(
         // "Connected"), so "Connect the device" would be wrong. No mock copy: gap G84.
         ModeStatus::Note(MODE_CONNECTED_STALE.to_owned())
     } else if !live {
-        ModeStatus::LastKnown
+        dated_mode(s, &g.noise_control, now)
     } else {
-        match (state, shown) {
-            (Some(WriteState::Pending { requested, .. }), _) => match listening_of(*requested) {
-                Some(mode) => ModeStatus::Waiting { mode },
-                None => ModeStatus::Note(
-                    "Waiting for the earbuds to confirm noise control\u{2026}".to_owned(),
-                ),
-            },
-            (Some(WriteState::NotConfirmed { requested, .. }), Some(still)) => {
-                match listening_of(*requested) {
-                    Some(requested) => ModeStatus::Failed { requested, still },
-                    None => {
-                        ModeStatus::Note("The earbuds did not confirm noise control.".to_owned())
-                    }
-                }
-            }
-            (Some(WriteState::Confirmed(_)), Some(mode)) => match refusal {
-                Some(error) => ModeStatus::Refused(error.to_string()),
-                None => ModeStatus::Confirmed { mode },
-            },
-            (Some(WriteState::NotConfirmed { .. } | WriteState::Confirmed(_)) | None, _) => {
-                ModeStatus::LastKnown
-            }
-        }
+        live_mode_status(s, state, refusal)
     };
     let retry = match state {
         Some(WriteState::NotConfirmed { requested, .. }) => Some(*requested),
@@ -442,14 +506,14 @@ fn mode_block(
 }
 
 /// The noise cancelling level (mock :1049-1050).
-fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView {
+fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) -> AncView {
     let enabled = can_change_field(s, Field::Anc, &g.anc_level, writes);
     match cell(&g.anc_level) {
-        Cell::Value(level) if level >= 2 => AncView::Missing(out_of_range(u32::from(level))),
+        Cell::Value(level) if level > top => AncView::Missing(out_of_range(u32::from(level))),
         Cell::Value(level) => {
             let pending = match g.anc_level.value() {
                 Some(WriteState::Pending { requested, .. }) if *requested != level => {
-                    Some(usize::from(*requested)).filter(|p| *p < 2)
+                    Some(usize::from(*requested)).filter(|p| *p <= usize::from(top))
                 }
                 Some(
                     WriteState::Pending { .. }
@@ -459,6 +523,7 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView 
                 | None => None,
             };
             AncView::Segments {
+                top,
                 on: Some(usize::from(level)),
                 pending,
                 enabled,
@@ -472,10 +537,14 @@ fn anc_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AncView 
 }
 
 /// The ambient level (mock :1034-1035).
-fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> AmbView {
+fn amb_view(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, top: u8) -> AmbView {
     let enabled = can_change_field(s, Field::Amb, &g.ambient_level, writes);
     match cell(&g.ambient_level) {
-        Cell::Value(value) if value <= AMBIENT_TOP => AmbView::Slider { value, enabled },
+        Cell::Value(value) if value <= top => AmbView::Slider {
+            top,
+            value,
+            enabled,
+        },
         // A level above the slider's top is a real one: dc-protocol reads a level above the model's
         // own highest as out of range. The slider cannot show it, so the row says it.
         Cell::Value(value) => AmbView::Missing(format!("Level {value}")),
@@ -519,14 +588,22 @@ fn level_retry(g: &GalaxyReadings, field: Option<Field>) -> Option<GalaxySetting
 }
 
 /// The "Listening mode" group.
-fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> ModeGroup {
-    let (block, mode_retry) = mode_block(s, g, writes);
+fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes, now: &Now) -> ModeGroup {
+    let (block, mode_retry) = mode_block(s, g, writes, now);
     let confirmed = g.noise_control.value().map(|w| *w.shown());
+    // A model whose level dc-api refuses has no level row: the sources disagree on its levels or it
+    // has none (design/mock/NOTES.md "Galaxy settings not in the app yet", 1, G127).
     let (anc, amb, field) = match confirmed {
         Some(NoiseControl::NoiseReduction) => {
-            (Some(anc_view(s, g, writes)), None, Some(Field::Anc))
+            let anc = top_level(s, Field::Anc).map(|top| anc_view(s, g, writes, top));
+            let field = anc.as_ref().map(|_| Field::Anc);
+            (anc, None, field)
         }
-        Some(NoiseControl::Ambient) => (None, Some(amb_view(s, g, writes)), Some(Field::Amb)),
+        Some(NoiseControl::Ambient) => {
+            let amb = top_level(s, Field::Amb).map(|top| amb_view(s, g, writes, top));
+            let field = amb.as_ref().map(|_| Field::Amb);
+            (None, amb, field)
+        }
         Some(NoiseControl::Off | NoiseControl::Adaptive | NoiseControl::Unknown(_)) | None => {
             (None, None, None)
         }
@@ -557,6 +634,7 @@ fn mode_group(s: &DeviceSnapshot, g: &GalaxyReadings, writes: &Writes) -> ModeGr
     };
     ModeGroup {
         block,
+        adaptive_note: adaptive_note(s),
         mode_retry: mode_retry.filter(|_| mode_can),
         anc,
         amb,
@@ -857,6 +935,7 @@ fn oldest_poll(s: &DeviceSnapshot, g: &GalaxyReadings) -> Option<Timestamp> {
             read_at(&g.one_earbud),
             read_at(&g.outside_double_tap),
             read_at(&g.ambient_custom),
+            read_at(&g.low_latency),
         ])
         .flatten()
         .min()
@@ -936,7 +1015,7 @@ pub fn page(
         hero,
         banner,
         earbuds: earbuds(s, g, now),
-        mode: Some(mode_group(s, g, writes)),
+        mode: Some(mode_group(s, g, writes, now)),
         more: more_rows(s, g, now),
         footnote: Some(footnote),
     })

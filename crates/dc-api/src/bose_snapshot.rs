@@ -23,12 +23,18 @@ use crate::session::reading::{time_out, update};
 /// The audio mode in use: its index, and its name when the model's presets name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AudioMode {
-    /// The mode index (0 is the first preset).
+    /// The mode index (0 is the first preset; [`AudioMode::NONE_ACTIVE`] is no mode).
     pub index: u8,
     /// The preset's name (Quiet, Aware, Immersion on the `QuietComfort` Ultra Earbuds); `None` for
     /// a mode the model's table does not name (a user mode: its name is not read).
     #[serde(deserialize_with = "dc_core::constants::optional_text")]
     pub name: Option<dc_core::constants::Text>,
+}
+
+impl AudioMode {
+    /// The index a device reports when none of its modes is active, for example after a setting of
+    /// the active mode was changed (docs/bose-id-audit.md).
+    pub const NONE_ACTIVE: u8 = 0xFF;
 }
 
 /// The readings only Bose devices have. Battery, parts and firmware are in the generic

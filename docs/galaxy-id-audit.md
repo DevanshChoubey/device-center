@@ -213,8 +213,11 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 
 - ambient level: Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4 (different maximums or
   only one source has it; the Buds2 Pro's maximum is a known doubt);
-- noise cancelling level: Buds FE, Buds Core, Buds3 Pro, Buds3 FE, Buds4 Pro (BudsLink 0 to 4 or
-  none, PairFree two levels or none);
+- noise cancelling level: Buds FE, Buds Core, Buds3 Pro, Buds3 FE (BudsLink 0 to 4 or none, PairFree
+  two levels or none). The Buds4 Pro takes 0 to 4 since 2026-12-21: a real one acknowledged them
+  (`crates/dc-protocol/src/galaxy/captures/buds4_pro_anc_level.txt`). The Buds3 Pro is close: an owner
+  reports that BudsLink's level slider works on it (BudsLink issue 15, 2026-02-27), but one project's
+  payload is one source; missing is a capture of `83 <level>` and `42 83 <level>`;
 - voice detection: Buds3 FE; one-earbud control: Buds2, Buds3; sidetone: Buds3; double tap for
   volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro;
 - touch and hold options: Buds3, Buds3 FE, Buds4, Buds4 Pro (four bytes or other codes); the
@@ -222,11 +225,24 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
 - noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds2, Buds2 Pro and Buds Core accept only
   a cycle whose off and noise-cancelling bits agree on each side, because BudsLink writes
   `[off, ambient, anc]` and PairFree `[anc, ambient, off]`;
-- mode byte (0x78): ambient on the Buds3, adaptive on the Buds3, Buds3 Pro and Buds3 FE;
+- mode byte (0x78): ambient on the Buds3 (an owner reports that Samsung's app offers only Off and
+  Noise Cancelling there, and that BudsLink's Transparency "does nothing": BudsLink issue 15,
+  2026-03-20), adaptive on the Buds3 and Buds3 FE;
 - low latency (0x85): Buds Pro, Buds FE, Buds Core, Buds4, Buds4 Pro (added 2026-12-21, see "0x85").
 
 The Buds Pro is unchanged except for the option-code check and low latency. It has the same noise cycle byte
 order doubt; that is not changed here.
+
+## Batteries, checked against recordings (added 2026-12-21)
+
+Sources: hmarquez-solutions/omarchy-buds 74fde21 and matthewbpt/headphone-bridge e0af0c8, frame logs of
+real Buds4 Pro (R640XXU0AZD2, status revision 4) and Buds2 (revision 11).
+
+- The charging byte of a Buds4 Pro 0x61 is 43 (PairFree, GalaxyBudsClient), not 42 (BudsLink): it is
+  0x04 with the right earbud in the case, as the next 0x60 says too. Byte 42 is 1 with both worn. The
+  other models of the later layout stay unread: no recording of them has an earbud charging.
+- The case byte of a 0x61 can be 0 seconds after a 0x60 gave 100 (Buds4 Pro; a Buds3 Pro owner reports
+  the same). So a 0 there does not erase a level read on this link; it keeps its own time.
 
 ## Adaptive and the noise cycle (added 2026-12-21)
 
@@ -247,14 +263,18 @@ with the mode byte.
 | Model | BudsLink | GalaxyBudsClient | Settable here |
 |---|---|---|---|
 | Buds3 | no | no | no |
-| Buds3 Pro | yes (`GalaxyBuds3Pro.js:9`) | no (`Buds3ProDeviceSpec.cs`) | no |
+| Buds3 Pro | yes (`GalaxyBuds3Pro.js:9`) | no (`Buds3ProDeviceSpec.cs`) | yes, see below |
 | Buds3 FE | yes (`GalaxyBuds3Fe.js:9`) | no (`Buds3FeDeviceSpec.cs`) | no |
 | Buds4 | yes (`GalaxyBuds4.js:9`) | yes (`Buds4DeviceSpec.cs:19`) | yes |
 | Buds4 Pro | yes (`GalaxyBuds4Pro.js:9`) | yes (`Buds4ProDeviceSpec.cs:19`) | yes |
 
-The Buds3 Pro is close: an owner's state (PairFree `data/samsung/reports/SM-R630_R630XXU0AZG2.txt`)
+The Buds3 Pro: an owner's state (PairFree `data/samsung/reports/SM-R630_R630XXU0AZG2.txt`)
 has adaptive in the touch-and-hold cycle on both sides (byte 21 = 0xbb), so the earbuds know the
-mode. What is missing is the mode byte itself. A capture must show, on a Buds3 Pro with Adaptive
+mode. Settable since 2026-12-21: jcarmog/galaxybook-settings (277defa) writes `78 03` to this model
+(`daemon/galaxybudsd.py:46`, `:69`, `:368`) and its author reports that a real one (R630XXU0AZG2)
+acknowledges it (`PLAN.md:74-81`); BudsLink writes the same. GalaxyBudsClient has no adaptive for this
+model, so neither took it from there. This is an owner's report, as for the equalizer on this model,
+not a recording. A recording would still be better: on a Buds3 Pro with Adaptive
 chosen in Samsung's app, byte 12 of a 0x61 state = 3 or a 0x77 update with 3; best, Samsung's app
 sending `78 03` and the earbuds' `42 78 03`. The Buds3 FE needs the same. PairFree offers adaptive on no model.
 
@@ -402,6 +422,10 @@ none of them shown to be independent of the others, so rule H2 is not met and it
 | Buds+ | refused | GalaxyBudsClient, BudsLink and Budsy send 0xA0 (see "Independence"). Missing: a source shown to be independent of them, or a capture |
 | Buds2, Buds2 Pro | 0xA0 | Gadgetbridge, Budsy; GalaxyBudsClient below revision 9 (Buds2, `Buds2DeviceSpec.cs:31`) and 4 (Buds2 Pro, `Buds2ProDeviceSpec.cs:37`). On newer firmware GalaxyBudsClient and BudsLink send 0xA6, and Budsy says newer models ignore 0xA0 while worn. **Newer firmware may therefore ignore our start altogether**; `dcx` says the start is not confirmed and that it cannot show whether they beep |
 | Buds FE, Core, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro | refused | The start GalaxyBudsClient and BudsLink agree on is 0xA6; only Budsy sends 0xA0. Missing: a second independent source, or a capture, of 0xA0 on one of them |
+
+Buds3 Pro, found 2026-12-21: akafrmn/omarchy-galaxy-buds-pro (16c86a0, `CONTRIBUTING.md`, "Open problem")
+measured 0xA0 and 0xA1 on a real one: quiet chirps at once and the loud melody after about 3 s. With
+Budsy that makes two sources. Still refused here until that is reviewed: the start rings loudly.
 
 A stop (0xA1) is sent to every model: all sources agree on it and it can only make them quiet.
 

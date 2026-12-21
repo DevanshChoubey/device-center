@@ -68,6 +68,9 @@ pub enum Request {
     SetFeatureSwitch(Feature, bool),
     /// `0x0406 [id]`.
     SetEqPreset(u8),
+    /// `0x0406 [id]` for the model with this product id, whose preset ids go above 3
+    /// ([`guard::PRESETS_BY_MODEL`]).
+    SetModelEqPreset(u32, u8),
     /// `0x041B [fb 05 level]`.
     SetBassLevel(i8),
     /// `0x0401 [count, (dev, button, act, function)…]`: `side`'s `gesture` does `function`, one
@@ -105,7 +108,7 @@ impl Request {
             Request::SetGesture { .. } => 0x0401,
             Request::SetFeatureSwitch(..) => 0x0403,
             Request::SetNoiseControl(_) => 0x0404,
-            Request::SetEqPreset(_) => 0x0406,
+            Request::SetEqPreset(_) | Request::SetModelEqPreset(..) => 0x0406,
             Request::SetBassLevel(_) => 0x041B,
         }
     }
@@ -146,7 +149,7 @@ impl Request {
                 p
             }
             Request::SetFeatureSwitch(feature, on) => vec![feature.id(), u8::from(*on)],
-            Request::SetEqPreset(id) => vec![*id],
+            Request::SetEqPreset(id) | Request::SetModelEqPreset(_, id) => vec![*id],
             Request::Find(on) => vec![u8::from(*on)],
             Request::SetBassLevel(level) => vec![BASS_MIN_BYTE, BASS_MAX_BYTE, level_byte(*level)],
             Request::SetGesture {
@@ -171,6 +174,9 @@ impl Request {
     /// # Errors
     /// [`Refusal`] when the wire guard does not let it out.
     pub fn encode(&self, seq: u8) -> Result<Vec<u8>, Refusal> {
+        if let Request::SetModelEqPreset(model, id) = self {
+            return guard::encode_model_preset(*model, seq, *id);
+        }
         guard::encode(self.command(), seq, &self.payload())
     }
 }
@@ -207,7 +213,8 @@ pub enum Message {
         /// The 3-byte id.
         id: u32,
     },
-    /// The firmware version (`0x8105`): the dotted part of the version string, else its first.
+    /// The firmware version (`0x8105`): the dotted part of the version string, else the versions of
+    /// left, right and case joined with a dot, else its first part.
     Version {
         /// The text.
         text: String,
@@ -382,8 +389,30 @@ fn is_dotted_version(part: &str) -> bool {
             .all(|g| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The version of a text made of `<component>,<kind>,<version>` records, as the maker's app shows it:
+/// the kind 2 versions of left (1), right (2) and case (3), in that order, joined with a dot. `None`
+/// when `parts` are not such records, or none of them is of kind 2.
+fn record_version(parts: &[&str]) -> Option<String> {
+    let (records, []) = parts.as_chunks::<3>() else {
+        return None;
+    };
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !records.iter().flatten().all(|field| number(field)) {
+        return None;
+    }
+    let of = |side: &str| {
+        records
+            .iter()
+            .find(|[component, kind, _]| *component == side && *kind == "2")
+            .map(|[_, _, version]| *version)
+    };
+    let shown: Vec<&str> = ["1", "2", "3"].into_iter().filter_map(of).collect();
+    (!shown.is_empty()).then(|| shown.join("."))
+}
+
 /// The version text of a `0x8105` payload after its status byte: the bytes after one more byte,
-/// trailing NULs removed, split on `,`, the first dotted part, else the first part.
+/// trailing NULs removed, split on `,`, the first dotted part, else the version its records give
+/// ([`record_version`]), else the first part.
 pub(crate) fn version_text(after_status: &[u8]) -> Option<String> {
     let [_, text @ ..] = after_status else {
         return None;
@@ -391,13 +420,13 @@ pub(crate) fn version_text(after_status: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(text);
     let text = text.trim_end_matches('\0');
     let parts: Vec<&str> = text.split(',').collect();
-    let chosen = parts
-        .iter()
-        .find(|p| is_dotted_version(p))
-        .or_else(|| parts.first())
-        .copied()
-        .unwrap_or("");
-    (!chosen.is_empty()).then(|| chosen.to_owned())
+    let chosen = match parts.iter().find(|p| is_dotted_version(p)) {
+        Some(dotted) => (*dotted).to_owned(),
+        None => record_version(&parts)
+            .or_else(|| parts.first().map(|p| (*p).to_owned()))
+            .unwrap_or_default(),
+    };
+    (!chosen.is_empty()).then_some(chosen)
 }
 
 fn version(command: u16, payload: &[u8]) -> Result<Message, MessageError> {

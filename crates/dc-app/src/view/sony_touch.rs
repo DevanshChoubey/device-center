@@ -51,15 +51,12 @@ pub const BUSY: &str = "Another app is using the device's control channel.";
 pub const NOT_ON_MODEL: &str = "Device Center does not read touch controls on this model.";
 /// The More row's line while a read is in flight (`stSub`).
 pub const READING: &str = "Reading\u{2026}";
-/// The device page's footnote (`pageWalk`).
-pub const PAGE_NOTE: &str =
-    "The other settings of this model have no screen yet. They are in the dcx command.";
 /// The width of each row's value skeleton (`skValueRow`): left, right and the cycle.
 pub const READING_WIDTHS: (f32, f32, f32) = (110.0, 90.0, 200.0);
 
 /// The touch controls of a device whose page has the Touch Controls row: a Sony protocol v2
-/// device (its other settings are in `dcx`, G66) whose model has a function per earbud or a
-/// noise control cycle. `None` for every other device.
+/// device (its other settings are on the device page, `view::brands::sonyv2`) whose model has a
+/// function per earbud or a noise control cycle. `None` for every other device.
 pub fn controls_of(s: &DeviceSnapshot) -> Option<TouchControls> {
     match s.settings {
         SettingsSupport::CliOnly => {}

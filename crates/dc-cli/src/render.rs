@@ -376,7 +376,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return crate::render_xiaomi::lines(xiaomi);
     }
     if let Some(sennheiser) = &s.sennheiser {
-        return crate::render_sennheiser::lines(sennheiser);
+        return crate::render_sennheiser::lines(s, sennheiser);
     }
     if let Some(airpods) = &s.airpods {
         return crate::render_airpods::lines(airpods);
@@ -387,6 +387,13 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(jabra) = &s.jabra {
         return crate::render_jabra::lines(jabra);
     }
+    if let Some(vivo) = &s.vivo {
+        return crate::render_vivo::lines(s, vivo);
+    }
+    sony_lines(s)
+}
+
+fn sony_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));
@@ -490,6 +497,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         && s.sennheiser.is_none()
         && s.airpods.is_none()
         && s.edifier.is_none()
+        && s.vivo.is_none()
         && s.jabra.is_none()
     {
         let nc =
@@ -565,6 +573,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Sennheiser
             | Brand::Apple
             | Brand::Edifier
+            | Brand::Vivo
+            | Brand::Iqoo
             | Brand::Jabra,
         )
         | None => model.to_owned(),
@@ -605,6 +615,7 @@ pub(crate) fn busy(s: &DeviceSnapshot) -> String {
         .or(s.sennheiser.as_ref().map(drop))
         .or(s.airpods.as_ref().map(drop))
         .or(s.edifier.as_ref().map(drop))
+        .or(s.vivo.as_ref().map(drop))
         .or(s.jabra.as_ref().map(drop));
     match (earbuds, &s.nothing) {
         (Some(()), _) => {
@@ -669,6 +680,7 @@ mod tests {
             ldac: unread(),
             multipoint: unread(),
             hosts: unread(),
+            reported_off: dc_api::soundcore::ReportedOff::default(),
         }
     }
 

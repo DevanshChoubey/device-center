@@ -9,8 +9,11 @@
 //! - The product id is asked first. Only when it is the model's own is anything else sent: the
 //!   event subscription (on models whose settings can be changed), then the questions.
 //! - A battery report gives the level of the earbud that holds the link, and a link event says
-//!   which one that is; until both came, no level is put on a side. While the earbuds do not reach
-//!   each other, the other one's level is an old one and is not shown.
+//!   which one that is. A report can come just before the event of a change, so its levels get
+//!   sides only when the link events before and after it agree: every report asks for events
+//!   again, which the earbuds answer with a link event. Until then both sides are not reported.
+//!   While the earbuds do not reach each other, the other one's level is an old one and is not
+//!   shown.
 //! - The earbuds announce a changed noise mode with an event that can still carry the old mode, so
 //!   the settings are asked for a moment later instead of taken from the event.
 //! - There is no silence check (rule H6): nothing shows that an idle device answers a request.
@@ -102,6 +105,17 @@ struct Asked {
     due: Instant,
 }
 
+/// A battery report.
+#[derive(Debug, Clone, Copy)]
+struct Levels {
+    battery: Battery,
+    freshness: Freshness,
+    /// The link between the earbuds as last reported before it.
+    under: Option<EarbudLink>,
+    /// A link event after it said the same, so the levels have sides.
+    certain: bool,
+}
+
 /// Why a question has no value.
 #[derive(Debug, Clone, Copy)]
 enum Failure {
@@ -127,8 +141,8 @@ struct Session {
     asked: Option<Asked>,
     /// The sequence number of the last request.
     sequence: u8,
-    /// The last battery levels, if they belong to the current link between the earbuds.
-    levels: Option<(Battery, Freshness)>,
+    /// The last battery report, unless the link between the earbuds changed since.
+    levels: Option<Levels>,
     /// The link between the earbuds, as last reported.
     earbuds: Option<EarbudLink>,
     /// When to ask for the settings an event said have changed.
@@ -359,8 +373,10 @@ impl Session {
                 let live = Freshness::Live {
                     received_at: self.clock.now(),
                 };
-                self.levels = Some((levels, live));
-                self.show_battery();
+                // The same report again: what is shown stays, with its time.
+                if self.levels.is_none_or(|held| held.battery != levels) {
+                    self.report(levels, live);
+                }
             }
             Event::Link(link) => self.earbud_link(link),
             Event::ModeChanged => self.changed(),
@@ -371,26 +387,35 @@ impl Session {
         }
     }
 
-    /// The link between the earbuds. When it changed, the levels held belong to the old one: no
-    /// earbud shows a level until the batteries are reported again.
-    fn earbud_link(&mut self, link: EarbudLink) {
-        if self.earbuds == Some(link) {
-            return;
+    /// A battery report. Its levels have no side until a link event follows, which is asked for.
+    fn report(&mut self, battery: Battery, freshness: Freshness) {
+        self.levels = Some(Levels {
+            battery,
+            freshness,
+            under: self.earbuds,
+            certain: false,
+        });
+        self.show_battery();
+        if self.model.has_settings() && !self.queue.contains(&Request::Subscribe) {
+            self.queue.push_front(Request::Subscribe);
         }
-        let first = self.earbuds.is_none();
+    }
+
+    /// The link between the earbuds. When it is not the one before the battery report held, that
+    /// report may be from either side of the change: no earbud shows a level, and the batteries
+    /// are asked for again.
+    fn earbud_link(&mut self, link: EarbudLink) {
         self.earbuds = Some(link);
-        if !first {
+        let Some(levels) = self.levels.as_mut() else {
+            return;
+        };
+        levels.certain = levels.under == Some(link);
+        let certain = levels.certain;
+        self.show_battery();
+        if !certain {
             self.levels = None;
-            self.state.send_modify(|s| {
-                for part in &mut s.battery {
-                    if part.part != Part::Case {
-                        part.reading = Reading::Error(ReadError::NotReadYet);
-                    }
-                }
-            });
             self.ask(Request::Battery);
         }
-        self.show_battery();
     }
 
     /// The value the device answered to `request`.
@@ -407,8 +432,7 @@ impl Session {
                 };
             }),
             Value::Battery(levels) => {
-                self.levels = Some((levels, freshness));
-                self.show_battery();
+                self.report(levels, freshness);
             }
             Value::Mode(mode) => self.mode(mode, freshness),
             Value::Level(level) => self.level(level, freshness),
@@ -463,15 +487,22 @@ impl Session {
 
     /// Puts the levels on the parts they belong to.
     fn show_battery(&self) {
-        let Some((levels, freshness)) = self.levels else {
+        let Some(Levels {
+            battery: levels,
+            freshness,
+            certain,
+            ..
+        }) = self.levels
+        else {
             return;
         };
+        let link = self.earbuds.filter(|_| certain);
         self.state.send_modify(|s| {
             for part in &mut s.battery {
                 let level = match part.part {
                     Part::Case => levels.case,
-                    Part::Left => earbud(levels, self.earbuds, Side::Left),
-                    Part::Right => earbud(levels, self.earbuds, Side::Right),
+                    Part::Left => earbud(levels, link, Side::Left),
+                    Part::Right => earbud(levels, link, Side::Right),
                     Part::Single => None,
                 };
                 if self.tells(part.part) {

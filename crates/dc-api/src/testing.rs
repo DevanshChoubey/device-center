@@ -58,6 +58,7 @@ use dc_protocol::oppo::models::{FAMILY_LABEL, SPEAKERS, all_models};
 use dc_protocol::sennheiser::models::{SENNHEISER_MODELS, SENNHEISER_UUID};
 use dc_protocol::sony::models::SONY_MODELS;
 use dc_protocol::soundcore::models::SOUNDCORE_MODELS;
+use dc_protocol::vivo::models::{VIVO_MODELS, VIVO_UUID};
 use dc_protocol::xiaomi::frame::decode_frame;
 use dc_protocol::xiaomi::messages::{OP_CHALLENGE, PHONE_REQUEST};
 use dc_protocol::xiaomi::models::{XIAOMI_MODELS, XIAOMI_UUID};
@@ -122,6 +123,25 @@ pub enum ReplayError {
         /// What it said.
         value: String,
     },
+}
+
+/// A Nothing or CMF device that was never read, of the model with the id it reports (`0xB171`):
+/// the features and choices of that model, and no value. `None` for an id no model has. For tests
+/// of a front end over every model.
+#[must_use]
+pub fn nothing_snapshot(name: &str, model_id: u16) -> Option<crate::DeviceSnapshot> {
+    let model = dc_protocol::nothing::models::model_by_id(model_id)?;
+    let mut s = crate::DeviceSnapshot::not_connected(
+        dc_core::DeviceId::from_bytes([7; 16]),
+        Some(name.to_owned()),
+        None,
+        None,
+    );
+    s.brand = Some(dc_core::Brand::Nothing);
+    s.settings = crate::SettingsSupport::CliOnly;
+    crate::nothing::apply(&mut s, Some(model), &dc_core::ReadError::NotConnected);
+    crate::nothing::set_identity(&mut s, model);
+    Some(s)
 }
 
 /// A transport replaying one fixture as one paired device.
@@ -306,30 +326,7 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
                 "protocol gfps takes no model header".to_owned(),
             ));
         }
-        Some(model) => {
-            if let Some(uuids) = uuids_alone(model) {
-                (uuids, None)
-            } else if model == PIXEL_MODEL {
-                (vec![GOOGLE_MAESTRO_UUID], None)
-            } else if NOTHING_MODELS
-                .iter()
-                .chain(&EXTRA_MODELS)
-                .any(|m| m.name == model)
-            {
-                (vec![NOTHING_UUID], None)
-            } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
-                (vec![SPP_UUID, m.vendor_uuid()], None)
-            } else if let Some((uuids, modalias)) = by_product_id(model) {
-                (uuids, Some(modalias))
-            } else {
-                let prefix = SONY_MODELS
-                    .iter()
-                    .find(|m| m.name == model)
-                    .and_then(|m| m.modalias_prefix)
-                    .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
-                (vec![service], Some(format!("bluetooth:{prefix}")))
-            }
-        }
+        Some(model) => services_of(model, service)?,
         None => (Vec::new(), None),
     };
     if let Some(m) = fixture.header_value("modalias") {
@@ -367,6 +364,35 @@ fn replayed_device(text: &str, options: ReplayOptions) -> Result<Replayed, Repla
     })
 }
 
+/// The services and modalias a fixture's model is recognised by; `service` is the one of a Sony.
+fn services_of(
+    model: &str,
+    service: Uuid128,
+) -> Result<(Vec<Uuid128>, Option<String>), ReplayError> {
+    if let Some(uuids) = uuids_alone(model) {
+        Ok((uuids, None))
+    } else if model == PIXEL_MODEL {
+        Ok((vec![GOOGLE_MAESTRO_UUID], None))
+    } else if NOTHING_MODELS
+        .iter()
+        .chain(&EXTRA_MODELS)
+        .any(|m| m.name == model)
+    {
+        Ok((vec![NOTHING_UUID], None))
+    } else if let Some(m) = SOUNDCORE_MODELS.iter().find(|m| m.name == model) {
+        Ok((vec![SPP_UUID, m.vendor_uuid()], None))
+    } else if let Some((uuids, modalias)) = by_product_id(model) {
+        Ok((uuids, Some(modalias)))
+    } else {
+        let prefix = SONY_MODELS
+            .iter()
+            .find(|m| m.name == model)
+            .and_then(|m| m.modalias_prefix)
+            .ok_or_else(|| ReplayError::UnknownModel(model.to_owned()))?;
+        Ok((vec![service], Some(format!("bluetooth:{prefix}"))))
+    }
+}
+
 /// The services and modalias of a model recognised by the product id in its modalias.
 fn by_product_id(model: &str) -> Option<(Vec<Uuid128>, String)> {
     if let Some(m) = AIRPODS_MODELS.iter().find(|m| m.name == model) {
@@ -392,6 +418,7 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(cambridge)
         .or_else(|| xiaomi_uuids(model))
         .or_else(|| sennheiser_uuids(model))
+        .or_else(|| vivo_uuids(model))
         .or_else(|| (model == crate::edifier::FAMILY_LABEL).then(|| vec![EDIFIER_UUID]))
         // The name decides for a Jabra device: a fixture's `name` header has to be the model's.
         .or_else(|| crate::jabra::model_by_name(model).map(|_| vec![SPP_UUID]))
@@ -402,6 +429,15 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
 fn sennheiser_uuids(model: &str) -> Option<Vec<Uuid128>> {
     let known = SENNHEISER_MODELS.iter().any(|m| m.name == model);
     (model == crate::sennheiser::FAMILY_LABEL || known).then(|| vec![SENNHEISER_UUID])
+}
+
+/// vivo and iQOO earbuds are recognised by their service and name, so a fixture's `name` header must
+/// be the model name.
+fn vivo_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    VIVO_MODELS
+        .iter()
+        .any(|m| m.name == model)
+        .then(|| vec![VIVO_UUID])
 }
 
 /// Xiaomi and Redmi earbuds are recognised by their service alone; the model is read from the ids
@@ -772,11 +808,14 @@ pub use dc_transport::{BtAddr, PairedDevice};
 
 #[cfg(feature = "fake-radio")]
 mod radio;
+mod soundcore;
+
 #[cfg(feature = "fake-radio")]
 pub use radio::{
     AdapterState, Expect, FakeRadio, Nearby, PairError, PairScript, PairStep, RadioScript,
     ScanEvent, radio,
 };
+pub use soundcore::soundcore_state;
 
 /// What a [`relay`] does to the pairing's events and to the paired-device list.
 #[cfg(feature = "fake-radio")]

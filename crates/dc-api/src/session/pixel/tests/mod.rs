@@ -32,6 +32,7 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod confirm;
+mod more;
 mod reads;
 mod writes;
 
@@ -293,7 +294,16 @@ pub(super) async fn start_seeded(
     disconnect_ms: Option<u64>,
     seed_with: impl FnOnce(&mut DeviceSnapshot),
 ) -> Harness {
-    let model: &'static PixelModel = &PIXEL_BUDS;
+    start_on(&PIXEL_BUDS, text, disconnect_ms, seed_with).await
+}
+
+/// Like [`start_seeded`], on a given model.
+pub(super) async fn start_on(
+    model: &'static PixelModel,
+    text: &str,
+    disconnect_ms: Option<u64>,
+    seed_with: impl FnOnce(&mut DeviceSnapshot),
+) -> Harness {
     let device = PairedDevice {
         addr: ADDR,
         name: Some("Pocket Buds".to_owned()),

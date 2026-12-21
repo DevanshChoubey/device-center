@@ -29,7 +29,7 @@ use std::time::Duration;
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::oppo::bitmap::{Capabilities, DUAL_HOSTS};
 use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
-use dc_protocol::oppo::guard::{NOT_CONFIRMED, write_off_on_link};
+use dc_protocol::oppo::guard::{NOT_CONFIRMED, set_eq_preset, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
 use dc_protocol::oppo::models::{
     FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel, SPEAKER_NOT_SUPPORTED,
@@ -84,8 +84,7 @@ const CUSTOM_EQ: &str = "custom equalizer";
 
 /// Why the hold of a model whose hold cycles noise control is not changed: which modes it cycles is
 /// another command, not sent.
-const HOLD_CYCLES: &str =
-    "this hold cycles noise control; which modes it cycles is not ported yet, so it is only read";
+const HOLD_CYCLES: &str = "this hold cycles noise control; changing which modes it cycles is not supported yet, so it is only read";
 /// Why voice assistant is never written: the sources disagree on its byte (`03` in the capture and
 /// the maker's table, `04` in BudsLink), and a disputed byte is never written.
 const VOICE_ASSISTANT_DISPUTED: &str =
@@ -221,7 +220,7 @@ pub(crate) fn request_for(
             let id = model.preset_id(preset).ok_or(ApiError::InvalidValue {
                 what: "equalizer preset",
             })?;
-            let request = Request::SetEqPreset(id);
+            let request = set_eq_preset(model, id);
             allowed(model, &request, link)?;
             usable(&current.eq_preset, EQUALIZER)?;
             Ok(request)
@@ -675,6 +674,7 @@ impl Session {
             | Setting::Sennheiser(_)
             | Setting::Airpods(_)
             | Setting::Edifier(_)
+            | Setting::Vivo(_)
             | Setting::Jabra(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,

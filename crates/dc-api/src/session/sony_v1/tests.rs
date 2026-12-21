@@ -71,13 +71,14 @@ const SET_AMBIENT_12: &str = "1000 out 3e 0c 01 00 00 00 08 68 02 11 02 00 01 00
 const RET_AMBIENT_12: &str = "1030 in 3e 0c 01 00 00 00 08 67 02 01 02 00 01 00 0c 8e 3c\n\
 1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
-// derived-upstream: sonySocketV1.js:setEqualizer (58 01 <preset a1> 06 <band+10>), read-back
-// _getEqualizer, reply _parseEqualizer; c7d169b, computed by hand from the algorithm.
-const SET_BANDS_ALL_1: &str = "1000 out 3e 0c 01 00 00 00 0a 58 01 a1 06 0b 0b 0b 0b 0b 0b 59 3c\n\
+// provenance: derived-upstream, mos9527 commit d9f7a61, which records the exchange with a real
+// WH-1000XM4: `58 01 ff 06 <band+10>`, after which it reports `59 01 a0 06 ...` (Manual).
+// Read-back _getEqualizer (sonySocketV1.js, c7d169b); framing computed by hand.
+const SET_BANDS_ALL_1: &str = "1000 out 3e 0c 01 00 00 00 0a 58 01 ff 06 0b 0b 0b 0b 0b 0b b7 3c\n\
 1010 in 3e 01 00 00 00 00 00 01 3c\n\
 1010 out 3e 0c 00 00 00 00 02 56 01 65 3c\n\
 1020 in 3e 01 01 00 00 00 00 02 3c\n\
-1030 in 3e 0c 01 00 00 00 0a 57 01 a1 06 0b 0b 0b 0b 0b 0b 58 3c\n\
+1030 in 3e 0c 01 00 00 00 0a 57 01 a0 06 0b 0b 0b 0b 0b 0b 57 3c\n\
 1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: sonySocketV1.js:_getCurrentState read order (battery, equalizer, noise
@@ -103,7 +104,7 @@ const REFRESH: &str = "3000 out 3e 0c 01 00 00 00 02 10 00 1f 3c\n\
 3080 out 3e 01 01 00 00 00 00 02 3c\n\
 3090 in 3e 01 00 00 00 00 00 01 3c\n\
 3090 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
-3100 in 3e 0c 01 00 00 00 04 e7 01 00 00 f9 3c\n\
+3100 in 3e 0c 01 00 00 00 04 e7 02 00 00 fa 3c\n\
 3100 out 3e 01 00 00 00 00 00 01 3c\n\
 3110 in 3e 01 01 00 00 00 00 02 3c\n\
 3110 out 3e 0c 01 00 00 00 02 f6 04 09 3c\n\
@@ -622,18 +623,45 @@ async fn eq_bands_write_confirmed() {
     let outcome = h.set(Setting::EqBands([1; 6])).await;
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
     let s = h.state.borrow().clone();
-    // derived-upstream: sonySocketV1.js:_parseEqualizer of the read-back at 1030 (0b - 10 = 1)
+    // provenance: as SET_BANDS_ALL_1 (a0 = Manual, 0b - 10 = 1), read back at 1030
     assert_eq!(
         s.equalizer,
         Reading::Value {
             value: WriteState::Confirmed(Equalizer {
-                preset: EqPreset::Custom1,
+                preset: EqPreset::Manual,
                 bands: [1; 6],
             }),
             freshness: snapshot_at(1030),
         }
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Only the bands were asked for, so a device that reports them under another preset has applied
+// them; one that kept its old bands (what a WH-1000XM4 does with a frame it drops: mos9527 commit
+// d9f7a61) has not. The replies are synthetic, laid out as RET in SET_BANDS_ALL_1.
+#[tokio::test(start_paused = true)]
+async fn eq_bands_are_decided_by_the_bands_reported() {
+    const RET: &str = "3e 0c 01 00 00 00 0a 57 01 a0 06 0b 0b 0b 0b 0b 0b 57 3c";
+    for (reply, want) in [
+        (
+            "3e 0c 01 00 00 00 0a 57 01 a1 06 0b 0b 0b 0b 0b 0b 58 3c",
+            WriteOutcome::Confirmed,
+        ),
+        (
+            "3e 0c 01 00 00 00 0a 57 01 a1 06 0a 0c 0d 0a 09 0b 57 3c",
+            WriteOutcome::NotConfirmed,
+        ),
+    ] {
+        assert_eq!(SET_BANDS_ALL_1.matches(RET).count(), 1);
+        let text = format!("{INIT}{}", SET_BANDS_ALL_1.replace(RET, reply));
+        let mut h = start(&text, xm4(), None).await;
+        h.init_done().await;
+        h.at(1000).await;
+        let outcome = h.set(Setting::EqBands([1; 6])).await;
+        assert_eq!(outcome.await.unwrap(), Ok(want));
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
 }
 
 #[tokio::test(start_paused = true)]

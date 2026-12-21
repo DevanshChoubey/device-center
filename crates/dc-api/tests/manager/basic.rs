@@ -190,8 +190,8 @@ async fn sony_v2_device_runs_a_v2_session() {
             },
         }]
     );
-    let not_ported = "Sony protocol v2 is not ported yet";
-    // No reading anywhere in the snapshot is "not ported yet".
+    let not_ported = "Sony protocol v2 is not supported yet";
+    // No reading anywhere in the snapshot is "not supported yet".
     assert!(!is_not_ported(&s.listening, not_ported));
     assert!(!is_not_ported(&s.equalizer, not_ported));
     assert!(!is_not_ported(&s.firmware, not_ported));

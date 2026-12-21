@@ -1,6 +1,6 @@
 //! The page kit: a brand's settings on its device page, as plain data. No egui.
 //!
-//! A brand module turns a [`DeviceSnapshot`] into a [`Page`] with a [`Kit`]; `screens::kit` draws
+//! A brand module turns a [`DeviceSnapshot`](dc_api::DeviceSnapshot) into a [`Page`] with a [`Kit`]; `screens::kit` draws
 //! any page. Every state is worked out here, once, with the approved copy of the OPPO, Sony touch
 //! and Galaxy pages: a read in flight, no answer, a busy channel, not connected, a value from
 //! earlier, a value this app does not know, a write that waits or was not confirmed (with "Try
@@ -49,9 +49,11 @@
 //! ```
 //!
 //! - `page` returns `Some` or `None` by what the model is, never by the link, a reading or the
-//!   time: `view::brands::has_page` asks it with an empty [`Writes`] and any [`Now`].
+//!   time: `view::brands::has_page` asks it with an empty [`Writes`](crate::writes::Writes) and any [`Now`](crate::view::time::Now).
 //! - `words` name a value inside a sentence and as a read-only value. For a code this app does not
 //!   know they are [`unrecognised`]`(code)`; no option is selected then.
+//! - A label too long for a strip of four or five: [`Segment::short`].
+//! - A reason (from dc-api, or yours) may be a fragment: the kit shows it as a [`sentence`].
 //! - One reading behind several rows (a mode and its level, equalizer bands): [`Field::map`].
 //! - A model with nothing to change: [`Kit::values_only`] with the honest reason.
 
@@ -172,6 +174,8 @@ pub struct Segment<T> {
     pub face: Face,
     /// Its label.
     pub label: &'static str,
+    /// The label drawn from four segments on, if `label` is too long for one.
+    pub short: Option<&'static str>,
     /// The value it stands for and sets.
     pub value: T,
 }
@@ -179,8 +183,43 @@ pub struct Segment<T> {
 impl<T> Segment<T> {
     /// A segment.
     pub const fn new(face: Face, label: &'static str, value: T) -> Self {
-        Self { face, label, value }
+        Self {
+            face,
+            label,
+            short: None,
+            value,
+        }
     }
+
+    /// The same segment with a shorter label for a strip of four or more. The tooltip, the
+    /// accessible name and the status line keep the full name.
+    #[must_use]
+    pub const fn short(mut self, short: &'static str) -> Self {
+        self.short = Some(short);
+        self
+    }
+}
+
+/// `reason` as a sentence: the first letter upper-case, unless the first word is a name with its
+/// own spelling ("dcx", "aptX"), and a full stop. dc-api's reasons are fragments, as `dcx` prints
+/// them after a dash, and write the app's name as the command line does.
+pub fn sentence(reason: &str) -> String {
+    let reason = reason.trim().replace("device-center", "Device Center");
+    let first = reason.split_whitespace().next().unwrap_or_default();
+    let own_spelling = first == "dcx"
+        || first
+            .chars()
+            .skip(1)
+            .any(|c| c.is_uppercase() || c.is_ascii_digit());
+    let mut letters = reason.chars();
+    let mut text: String = match letters.next() {
+        Some(letter) if !own_spelling => letter.to_uppercase().chain(letters).collect(),
+        Some(_) | None => reason.clone(),
+    };
+    if !text.is_empty() && !text.ends_with(['.', '!', '?', '\u{2026}']) {
+        text.push('.');
+    }
+    text
 }
 
 /// A slider's lowest and highest value and its step.

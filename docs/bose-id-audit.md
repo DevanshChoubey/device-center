@@ -127,6 +127,26 @@ The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`
   earbuds together. It is not shown, and the case says "not reported".
 - They refuse the in-ear request with error 4, so in-ear shows as not supported.
 
+From notes other projects' authors made on their own devices (read 2026-12-21), not from frames kept here:
+
+- The current mode `0x1F03` reads `ff` when no saved mode is active. Seen on the QuietComfort Ultra Earbuds (2nd
+  Gen) with the buds in the case (depau/bosectl-android `1ece0cd`, `docs/PROTOCOL.md`), and on the QuietComfort
+  Ultra Headphones after a spatial audio write (narendran-kannan/quietcontrol `0030dd9`, `docs/hardware-notes.md`).
+  `dcx` says "no saved mode active".
+
+## Which devices are taken as Bose
+
+The service id `00000000-deca-fade-deca-deafdecacaff` is not Bose's alone. A Sony WF-1000XM5, a Jabra Elite 8 Active
+Gen 2 and a Skullcandy Crusher Evo list it too (PairFree `docs/skullcandy/PROTOCOL.md` L656, `0ebba78`, read 2026-12-21).
+So a device is Bose only with that id, the serial port, and a modalias with Bose's vendor id `009E` and a product id of
+the seven models (`match_bose`). Without a modalias it is listed as not recognised, no link is opened and nothing is
+sent; the match is made again when the system reports one. With another vendor's modalias it is not Bose, and the other
+brands are tried. Checked on 2026-12-21 (`manager/bose_tests.rs`,
+`another_makers_device_with_the_same_service_is_sent_nothing`).
+
+One gap, on the safe side: a device of another maker with this id and a serial port, whose modalias the system never
+reports, stays not recognised even when another service of it names its brand. No report of such a device is known.
+
 ## Not settled
 
 - No capture shows a write on the QC Ultra Earbuds. Their owner reports that modes, spatial audio, equalizer presets,
@@ -137,3 +157,11 @@ The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`
   checklist). A silent channel reads as "no reply".
 - BudsLink has since added the QuietComfort Headphones (4075) and changed how it edits modes (`95b88ee`, `25f9013`).
   Neither is ported.
+- A battery level of `ff` is said to mean an absent part (depau/bosectl-android, `docs/PROTOCOL.md`), without a
+  frame. It shows as an invalid value, not as a percentage.
+- A multipoint write of a bare `00` or `01` did nothing on one QuietComfort Ultra Earbuds (2nd Gen): the value had to
+  keep bits 1 and 2 (`06`, `07`; same file). Ours sends the bare value, only on the QC Ultra Earbuds, where no capture
+  shows it. If they ignore it too, the write ends as not confirmed.
+- On macOS one author did not find the `deca-fade` service among the records the system keeps for a QuietComfort Ultra
+  Headphones (2nd Gen) (NightMachinery/bosectl `f6d9966`, `docs/protocol.org`). We need it to recognise a Bose, so
+  such a device may not be recognised there.

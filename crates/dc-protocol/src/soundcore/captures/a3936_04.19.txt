@@ -1,0 +1,10 @@
+# provenance: observed, second hand (from a user's log, as OpenSCQ30's simulator keeps it)
+# model: Soundcore Space A40 (A3936)
+# firmware: 04.19
+# os: not stated
+# date: 2024-12-02 (the log in OpenSCQ30 issue 101)
+# source: https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/tools/soundcore-device-faker/devices/a3936.toml, read 2026-12-21
+# What this is: one state reply: direction (< from the earbuds), command, body. The case level (byte 124) is 8. The
+#   same user reports in issue 152 that OpenSCQ30 showed 180 % while it took 5 as full, and that the vendor's app shows ten steps.
+# Changed: the serial number is fictional.
+< 0101 01 01 05 03 01 01 30 34 2e 31 39 30 34 2e 31 39 33 39 33 36 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 78 00 78 78 78 78 78 78 78 78 78 00 ff 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 00 00 00 ff ff ff ff ff ff ff ff ff 00 ff ff ff ff ff ff ff ff ff 00 00 00 0e 00 11 00 00 11 63 11 66 11 44 11 49 07 02 30 00 01 00 00 00 08 31 00 01 01 00 00 ff ff ff ff ff ff ff ff ff ff ff ff

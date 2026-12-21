@@ -17,6 +17,7 @@
 mod rig;
 
 use dc_api::testing::ReplayOptions;
+use dc_app::route::{Route, SubPage};
 use dc_app::view::labels::ModeStatus;
 use dc_core::LinkState;
 use egui::accesskit::Role;
@@ -188,6 +189,25 @@ fn nord_buds_4_transparency_waits_for_the_earbuds() {
     assert!(!rig.disabled("Vocal"));
 }
 
+// The settings are on the device page, so About must not send the user to `dcx`: it draws the model and the
+// firmware (design/mock/index.html `pageOppo`, the About row, G105 and G125).
+#[test]
+fn about_shows_the_firmware_and_not_the_dcx_notice() {
+    for (fixture, model) in [
+        ("oppo_nord4_init_derived.txt", "OnePlus Nord Buds 4"),
+        ("oppo_free4_unconfirmed_derived.txt", "OPPO Enco Free4"),
+    ] {
+        let mut rig = Rig::new(fixture, ReplayOptions::default(), ThemeMode::Dark);
+        rig.at("14:28:02");
+        rig.show(Screen::Sub(SubPage::About));
+        assert!(!rig.has(NOTICE), "{model}");
+        for text in ["Page title: About", "Model", "Firmware"] {
+            assert!(rig.has(text), "{model}: {text}");
+        }
+        assert!(painted(&rig).iter().any(|t| t == model), "{model}");
+    }
+}
+
 /// The footnote of a model no owner has confirmed (design/mock/index.html `pageOppoMore`,
 /// readOnly "unconfirmed", scene `oppo-unconf`; approved by the owner on 2026-12-17, G125).
 fn unconfirmed_note(model: &str, brand: &str) -> String {
@@ -263,4 +283,98 @@ fn an_unconfirmed_model_with_no_data_shows_its_battery_and_the_footnote() {
         assert!(!shown.iter().any(|t| t == text), "{text} is on the page");
     }
     assert!(rig.has("About"));
+}
+
+// G142 (design/mock/index.html `oppo-extra`, `oppo-touch`): the Nord Buds 4's hearing profile is
+// off in the fixture, and its capability list was not read, so its two lists say they were not
+// reported. The gestures are the fixture's table reply (`8108`), the same on both earbuds: single
+// play or pause, double next, triple previous, hold noise control.
+#[test]
+fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
+    let mut rig = nord("oppo_nord4_init_derived.txt");
+    for title in ["Hearing", "Custom EQ", "Connected devices"] {
+        assert!(rig.has(title), "{title}");
+    }
+    assert!(!rig.switch_on("Hearing profile"));
+    let shown = painted(&rig);
+    assert!(
+        shown.iter().any(|t| t == "Custom presets"),
+        "a list that was not read: {shown:?}"
+    );
+    rig.click("Touch Controls");
+    let id = rig.device().id;
+    assert_eq!(rig.route(), Route::Sub(id, SubPage::OppoTouch));
+    assert!(!rig.has(NOTICE), "the page in place of the notice");
+    for side in ["Left earbud", "Right earbud"] {
+        for (gesture, action) in [
+            ("single tap", "Play or pause"),
+            ("double tap", "Next track"),
+            ("triple tap", "Previous track"),
+            ("touch and hold", "Noise control"),
+        ] {
+            let chip = format!("{side}, {gesture}: {action}");
+            assert_eq!(rig.selected(&chip), Some(true), "{chip}");
+        }
+    }
+    let before = rig.written_chunks().len();
+    rig.click("Left earbud, double tap: Next track");
+    assert_eq!(rig.written_chunks().len(), before, "it is on already");
+}
+
+const FIND: &str = "Find My Buds\u{2026}";
+const FIND_TITLE: &str = "Play a sound on Trail Buds?";
+
+// Rule A4: the row sends nothing, and neither does Cancel or Escape.
+#[test]
+fn find_my_buds_asks_first() {
+    let mut rig = nord("oppo_nord4_init_derived.txt");
+    let before = rig.written_chunks().len();
+    for how in ["button", "escape"] {
+        rig.click(FIND);
+        assert!(rig.has(FIND_TITLE), "{how}: the dialog opened");
+        for fact in [
+            "Device Trail Buds",
+            "Model OnePlus Nord Buds 4",
+            "Plays on Left and right bud",
+        ] {
+            assert!(rig.has(fact), "{how}: {fact}");
+        }
+        assert!(rig.has(&format!("Effect {}", dc_api::FIND_EFFECT)), "{how}");
+        if how == "button" {
+            rig.click("Cancel");
+        } else {
+            rig.press_escape();
+        }
+        assert!(!rig.has(FIND_TITLE), "{how}: the dialog closed");
+    }
+    rig.advance_ms(5_000);
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+    assert_eq!(rig.core().find_ring(rig.device().id), None);
+}
+
+// The fixture's earbuds never reported their capabilities, so dc-api refuses the start before any
+// byte (`guard::CAPS_NOT_READ`), and the row says that nothing was played.
+#[test]
+fn a_start_the_session_refuses_says_nothing_was_played() {
+    let mut rig = nord("oppo_nord4_init_derived.txt");
+    let before = rig.written_chunks().len();
+    rig.click(FIND);
+    rig.click("Play Sound");
+    rig.advance_ms(1_000);
+    let id = rig.device().id;
+    assert_eq!(rig.core().find_ring(id), None);
+    assert!(rig.core().find_refusal(id).is_some());
+    let shown = painted(&rig);
+    assert!(
+        shown.iter().any(|t| t.starts_with("No sound was played: ")),
+        "{shown:?}"
+    );
+    assert_eq!(rig.written_chunks().len(), before, "nothing was sent");
+}
+
+// The Enco Free4 is not one an owner line names: its page has no way to ring it.
+#[test]
+fn an_unconfirmed_model_has_no_find_row() {
+    let rig = unconfirmed("oppo_free4_unconfirmed_derived.txt");
+    assert!(!rig.has(FIND));
 }

@@ -128,7 +128,7 @@ impl Script {
         self
     }
 
-    /// The first 80 ms of an Elite 8 Active link: 7 requests, the noise mode off, the level 3 and
+    /// The first 90 ms of an Elite 8 Active link: 8 requests, the noise mode off, the level 3 and
     /// no equalizer gains.
     fn elite_8() -> Self {
         Self::default()
@@ -139,14 +139,17 @@ impl Script {
             .event(22, TOGETHER_LEFT)
             .ask(20, BATTERY)
             .answer(30, LEVELS)
-            .ask(30, FIRMWARE)
-            .answer(40, VERSION)
-            .ask(40, MODE)
-            .answer(50, MODE_OFF)
-            .ask(50, LEVEL)
-            .answer(60, LEVEL_3)
-            .ask(60, CURVE)
-            .answer(70, NEUTRAL)
+            .change(30, SUBSCRIBE)
+            .taken(40)
+            .event(42, TOGETHER_LEFT)
+            .ask(40, FIRMWARE)
+            .answer(50, VERSION)
+            .ask(50, MODE)
+            .answer(60, MODE_OFF)
+            .ask(60, LEVEL)
+            .answer(70, LEVEL_3)
+            .ask(70, CURVE)
+            .answer(80, NEUTRAL)
     }
 }
 
@@ -238,7 +241,7 @@ async fn an_elite_8_active_is_read() {
         Reading::Value {
             value: WriteState::Confirmed(NoiseMode::Off),
             freshness: Freshness::Snapshot {
-                read_at: Timestamp::from_millis(50)
+                read_at: Timestamp::from_millis(60)
             },
         }
     );
@@ -294,12 +297,14 @@ async fn an_elite_10_level_is_neither_read_nor_changed() {
         .taken(20)
         .ask(20, BATTERY)
         .answer(30, LEVELS)
-        .ask(30, FIRMWARE)
-        .answer(40, VERSION)
-        .ask(40, MODE)
-        .answer(50, MODE_OFF)
-        .ask(50, CURVE)
-        .answer(60, NEUTRAL);
+        .change(30, SUBSCRIBE)
+        .taken(40)
+        .ask(40, FIRMWARE)
+        .answer(50, VERSION)
+        .ask(50, MODE)
+        .answer(60, MODE_OFF)
+        .ask(60, CURVE)
+        .answer(70, NEUTRAL);
     let e = connect(ELITE_10, script).await;
     // No link event came: the levels have no side.
     assert_eq!(e.levels(), [None, None, Some(90)]);
@@ -441,12 +446,12 @@ async fn an_acknowledgement_confirms_nothing() {
 // rule H5: a device that answers late, and one that resends an old message
 #[tokio::test(start_paused = true)]
 async fn an_answer_to_an_earlier_question_confirms_nothing() {
-    // The noise mode question of the start had number 5.
+    // The noise mode question of the start had number 6.
     let script = Script::elite_8()
         .change(100, TO_ANC)
         .taken(110)
         .ask(110, MODE)
-        .answer_to(115, 5, MODE_ANC)
+        .answer_to(115, 6, MODE_ANC)
         .answer(400, MODE_ANC);
     let e = connect(ELITE_8, script).await;
     let (outcome, ()) = tokio::join!(e.set(SET_ANC), async {
@@ -557,9 +562,19 @@ async fn a_mode_changed_on_the_earbuds_is_read_a_moment_later() {
 
 #[tokio::test(start_paused = true)]
 async fn a_battery_event_is_live() {
-    let script = Script::elite_8().event(200, "12 02 80 4b 00 00 02 15 00 5a 05 00 64");
+    let report = "12 02 80 4b 00 00 02 15 00 5a 05 00 64";
+    let script = Script::elite_8()
+        .event(200, report)
+        .change(200, SUBSCRIBE)
+        .taken(210)
+        .event(220, TOGETHER_LEFT)
+        // The same report again asks nothing.
+        .event(230, report);
     let e = connect(ELITE_8, script).await;
-    sleep(Duration::from_millis(200)).await;
+    // No link event followed yet.
+    sleep(Duration::from_millis(115)).await;
+    assert_eq!(e.levels(), [None, None, Some(90)]);
+    sleep(Duration::from_millis(85)).await;
     assert_eq!(e.levels(), [Some(75), Some(100), Some(90)]);
     assert!(matches!(
         e.state.borrow().battery[0].reading,
@@ -578,9 +593,15 @@ async fn the_levels_follow_the_earbud_that_holds_the_link() {
         .event(200, TOGETHER_RIGHT)
         .ask(200, BATTERY)
         .answer(300, LEVELS)
+        .change(300, SUBSCRIBE)
+        .taken(310)
+        .event(312, TOGETHER_RIGHT)
         .event(400, RIGHT_ALONE)
         .ask(400, BATTERY)
-        .answer(410, LEVELS);
+        .answer(410, LEVELS)
+        .change(410, SUBSCRIBE)
+        .taken(420)
+        .event(422, RIGHT_ALONE);
     let e = connect(ELITE_8, script).await;
     sleep(Duration::from_millis(150)).await;
     // The levels held belong to the old link; the case keeps its own.
@@ -590,6 +611,43 @@ async fn the_levels_follow_the_earbud_that_holds_the_link() {
     // The left earbud is away: its level is an old one.
     sleep(Duration::from_millis(100)).await;
     assert_eq!(e.levels(), [None, Some(80), Some(90)]);
+    e.check();
+}
+
+/// Kindleshard `jabra-protocol-notes.md` L227: the report swaps when the other earbud takes the
+/// link, so it can come before the event that says so.
+#[tokio::test(start_paused = true)]
+async fn a_report_before_its_link_event_is_never_on_the_wrong_side() {
+    let swapped = "12 02 80 55 00 00 02 15 00 5a 05 00 50";
+    let script = Script::elite_8()
+        .event(200, swapped)
+        .change(200, SUBSCRIBE)
+        .taken(210)
+        .event(220, TOGETHER_RIGHT)
+        .ask(220, BATTERY)
+        .answer(230, swapped)
+        .change(230, SUBSCRIBE)
+        .taken(240)
+        .event(250, TOGETHER_RIGHT);
+    let mut e = connect(ELITE_8, script).await;
+    let right = [Some(80), Some(85), Some(90)];
+    assert_eq!(e.levels(), right);
+    e.state.mark_unchanged();
+    let mut unknown = false;
+    // Every state on the way has the right sides or none.
+    while tokio::time::timeout(Duration::from_secs(1), e.state.changed())
+        .await
+        .is_ok()
+    {
+        let levels = e.levels();
+        unknown |= levels == [None, None, Some(90)];
+        assert!(
+            levels == right || levels == [None, None, Some(90)],
+            "{levels:?}"
+        );
+    }
+    assert!(unknown);
+    assert_eq!(e.levels(), right);
     e.check();
 }
 

@@ -11,8 +11,8 @@ use dc_protocol::oppo::gestures::{
 };
 use dc_protocol::oppo::messages::{BatteryEntry, Message, MessageError, Request};
 use dc_protocol::oppo::models::{
-    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoEqPreset, OppoModel, SPEAKER_NOT_SUPPORTED,
-    Speaker,
+    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, NoiseMode, OppoEqPreset, OppoModel,
+    SPEAKER_NOT_SUPPORTED, Speaker,
 };
 
 use crate::DeviceSnapshot;
@@ -71,6 +71,7 @@ pub(super) fn target_of_request(request: &Request) -> Option<Target> {
         | Request::SetNoiseControl(_)
         | Request::SetFeatureSwitch(..)
         | Request::SetEqPreset(_)
+        | Request::SetModelEqPreset(..)
         | Request::SetBassLevel(_)
         | Request::SetGesture { .. }
         | Request::Find(_) => None,
@@ -397,6 +398,13 @@ fn seen<T: PartialEq>(reading: &mut Reading<WriteState<T>>, value: T, freshness:
     }
 }
 
+/// The earbuds reported this noise mode.
+pub(super) fn noise_seen(s: &mut DeviceSnapshot, mode: NoiseMode, freshness: Freshness) {
+    if let Some(o) = s.oppo.as_mut() {
+        seen(&mut o.noise_control, mode, freshness);
+    }
+}
+
 fn invalid<T>(reading: &mut Reading<T>, what: &'static str, raw: u32) {
     put(reading, &ReadError::InvalidValue { what, raw });
 }
@@ -447,6 +455,10 @@ pub(super) fn apply(
         Message::EqPreset(id) => {
             if let Some(o) = s.oppo.as_mut() {
                 match model.preset_of(*id) {
+                    // An id the table lists without a name is a value; any other is not.
+                    listed @ OppoEqPreset::Unknown(_) if model.preset_id(listed).is_some() => {
+                        seen(&mut o.eq_preset, listed, freshness);
+                    }
                     OppoEqPreset::Unknown(raw) => {
                         invalid(&mut o.eq_preset, "equalizer preset", u32::from(raw));
                     }

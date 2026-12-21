@@ -14,6 +14,11 @@
 //! Not from upstream, which never checks a received CRC: real devices use two forms. The Ear (2)
 //! and Headphone (1) cover the whole frame, as we do; the CMF Buds Pro 2 covers the payload alone
 //! (captures named in the tests). A received frame may use either; we always send the first.
+//!
+//! Also not from upstream: the ear (1) sets the CRC bit on its replies and then sends no CRC at
+//! all (capture in `tests/no_crc.rs`). Such a frame is taken when the next frame starts where its
+//! CRC should be, or, when nothing follows, once the caller has waited for the CRC
+//! ([`Decoder::lacks_only_crc`], [`Decoder::take_without_crc`]).
 
 use thiserror::Error;
 
@@ -25,6 +30,8 @@ const MAGIC: u8 = 0x55;
 const CONTROL_OUT: u16 = 0x0160;
 /// The control bit that says the frame ends with a CRC (`nothingBudsSocket.js:148`).
 const CONTROL_HAS_CRC: u16 = 0x20;
+/// The bits seen set in the low control byte of real frames (`00`, `20`, `40` and `60`).
+const CONTROL_LOW_SEEN: u8 = 0x60;
 /// Header length in bytes (`HEADER_LEN`).
 const HEADER_LEN: usize = 8;
 /// CRC length in bytes (`CRC_LEN`).
@@ -252,10 +259,26 @@ pub(super) fn scan(buf: &[u8]) -> Scan {
             None => Scan::Incomplete,
             Some(raw) => match parse(raw, has_crc) {
                 Ok(frame) => Scan::Frame { frame, used: total },
-                Err(error) => Scan::Bad(error),
+                Err(error) => scan_without_crc(raw).unwrap_or(Scan::Bad(error)),
             },
         },
     }
+}
+
+/// `raw` announces a CRC and does not end with a valid one. If the next frame starts where the CRC
+/// should be, the CRC was left out: the frame ends before it.
+fn scan_without_crc(raw: &[u8]) -> Option<Scan> {
+    let (body, [MAGIC, control]) = raw.split_last_chunk::<CRC_LEN>()? else {
+        return None;
+    };
+    if control & !CONTROL_LOW_SEEN != 0 {
+        return None;
+    }
+    let frame = parse(body, false).ok()?;
+    Some(Scan::Frame {
+        frame,
+        used: body.len(),
+    })
 }
 
 /// Streaming decoder: feed received bytes, get frames and frame errors back.
@@ -273,6 +296,27 @@ impl Decoder {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether all that is held is one frame that announces a CRC, whole but for that CRC. The
+    /// CRC is on its way, or the device leaves it out (see the module documentation): wait a
+    /// moment for more bytes, then call [`Self::take_without_crc`].
+    #[must_use]
+    pub fn lacks_only_crc(&self) -> bool {
+        matches!(
+            header(&self.pending),
+            Ok(Header::Frame { total, has_crc: true })
+                if self.pending.len().saturating_add(CRC_LEN) == total
+        )
+    }
+
+    /// Takes the frame [`Self::lacks_only_crc`] tells of, as one sent without its CRC; `None` when
+    /// that is not what is held.
+    pub fn take_without_crc(&mut self) -> Option<Frame> {
+        if !self.lacks_only_crc() {
+            return None;
+        }
+        parse(&std::mem::take(&mut self.pending), false).ok()
     }
 
     /// Feeds received bytes and returns every frame (or frame error) they complete.

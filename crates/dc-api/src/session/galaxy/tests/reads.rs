@@ -444,7 +444,8 @@ async fn disconnect_makes_values_stale() {
     assert_eq!(s.link, LinkState::Lost { at: ms(2000) });
     let stale = Freshness::Stale { since: ms(2000) };
     let all = freshnesses(&s);
-    assert_eq!(all.len(), 20);
+    // the readings `freshnesses` lists, low latency (6d1986a) among them
+    assert_eq!(all.len(), 21);
     for (name, freshness) in all {
         assert_eq!(freshness, Some(stale), "{name}");
     }
@@ -822,7 +823,7 @@ async fn an_advanced_touch_lock_is_never_read_from_the_status() {
     assert_eq!(
         g.touch_lock,
         Reading::Unsupported {
-            reason: "the advanced touch lock on Galaxy Buds Pro is not ported yet".to_owned()
+            reason: "the advanced touch lock on Galaxy Buds Pro is not supported yet".to_owned()
         }
     );
     assert_eq!(g.eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));

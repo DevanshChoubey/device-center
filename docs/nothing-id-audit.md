@@ -255,8 +255,27 @@ no list and is refused too.
 ## Found on the way: replies BudsLink misreads
 
 Each was fixed here with a failing test first (`nothing/frame/tests.rs`, `nothing/message/tests.rs`).
+The last two were added on 2026-12-21, with tests written from the captures.
 
 - The CMF Buds Pro 2 sends a CRC over the payload alone. We dropped every such reply.
 - The noise mode is the reply group of type 1. BudsLink reads a fixed byte, which is the last level
   on a device that sends that group first.
 - In-ear detection is the pair with id 1, not the first pair.
+- The ear (1) (B181) sets the CRC bit on its replies and sends no CRC. We dropped every reply, so
+  nothing could be read. Two clients run on an ear (1) say so: `Shaykhy/NothingBar` (`3dada21`,
+  capture, firmware 0.6700.1.88) and `iamsaqibs/EarPanel` (`5577f55`).
+- The Headphone (a) (B186) pushes a noise mode changed on the headset as `0x6003`, not `0xE003`. We
+  ignored it and kept showing the old mode. `bestK1ngArthur/swift-nothing-ear` (`24f3891`, three
+  captured frames).
+
+## Known and not changed
+
+- We send a SET and its read-back GET with no gap, and the first three requests of a link too. The
+  CMF Buds Pro 2 (B172) drops requests that arrive back to back, and a GET right after a SET can
+  still return the old value: `faustyu1/nothinx` (`fd7b9c3`, waits 150 ms) and `Daaarlis/MuggleBuds`
+  (waits 300 ms), both run on real buds. A change that worked can then end as "not confirmed".
+  Pacing the requests changes the write ordering rule in `session/nothing/write.rs`, so it needs a
+  decision first.
+- The CMF Buds 2a (B185) bass level is `level x 2` in one client and one of `00`, `05`, `0a` in
+  another (`goesbyabhi/cmf_buds_control`), each checked on real buds. A reply of `05` is shown as an
+  invalid value here. Missing: a capture of the vendor app at its middle level.

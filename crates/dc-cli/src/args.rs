@@ -13,6 +13,7 @@ use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
 use crate::args_sennheiser::SennheiserChange;
 use crate::args_soundcore::SoundcoreChange;
+use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
 use crate::oppo::OppoChange;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -279,8 +280,10 @@ pub(crate) enum Change {
         #[command(subcommand)]
         change: XiaomiChange,
     },
-    /// Settings of Sennheiser headphones.
-    #[command(about = "Settings of Sennheiser headphones (Momentum 4 Wireless)")]
+    /// Settings of Sennheiser headphones and earbuds.
+    #[command(
+        about = "Settings of Sennheiser headphones and earbuds (Momentum 4 and 5, True Wireless 4, Accentum, HDB 630)"
+    )]
     Sennheiser {
         /// The setting to change.
         #[command(subcommand)]
@@ -299,6 +302,15 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: EdifierChange,
+    },
+    /// Settings of vivo earbuds.
+    #[command(
+        about = "Settings of vivo earbuds (TWS Air3 Pro, 3e, 4, 5 and 5 Hi-Fi; each takes some of them)"
+    )]
+    Vivo {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: VivoChange,
     },
     /// Settings of Jabra earbuds.
     #[command(about = "Settings of Jabra earbuds (Elite 8 Active and Elite 10)")]

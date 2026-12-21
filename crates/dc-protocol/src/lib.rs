@@ -19,5 +19,6 @@ pub mod pixel;
 pub mod sennheiser;
 pub mod sony;
 pub mod soundcore;
+pub mod vivo;
 pub mod wire;
 pub mod xiaomi;

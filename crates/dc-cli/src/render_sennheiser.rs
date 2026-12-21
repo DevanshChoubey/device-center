@@ -1,21 +1,132 @@
 //! What `dcx` prints for the readings of Sennheiser headphones and earbuds.
 
-use dc_api::sennheiser::{AntiWind, SennheiserReadings, SennheiserSetting};
-use dc_core::Freshness;
+use dc_api::DeviceSnapshot;
+use dc_api::sennheiser::{
+    AntiWind, Gains, NoiseMode, PowerOff, SennheiserHost, SennheiserReadings, SennheiserSetting,
+    Switch, model_of,
+};
+use dc_core::{Freshness, Reading};
 
 use crate::render::{reading, switch, write_state};
 
 /// The lines of a status block, as (label, text).
-pub(crate) fn lines(h: &SennheiserReadings) -> Vec<(String, String)> {
+pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, String)> {
     let setting = |r| reading(r, |w| write_state(w, |v| switch(*v)));
-    vec![
-        ("Noise cancelling".to_owned(), setting(&h.noise_cancelling)),
+    // Where transparency wins over noise cancelling, the mode comes first and the line of the
+    // noise cancelling switch does not read as if it were heard.
+    let mode = model_of(s).and_then(|m| h.noise_mode(m));
+    let covered = mode.as_ref().and_then(Reading::value) == Some(&NoiseMode::Transparency);
+    let mut noise = setting(&h.noise_cancelling);
+    if covered && h.noise_cancelling.value().is_some_and(|w| *w.shown()) {
+        noise.push_str("  not heard: transparency is on");
+    }
+    let mut out: Vec<(String, String)> = mode
+        .iter()
+        .map(|m| {
+            (
+                "Noise mode".to_owned(),
+                reading(m, |v| noise_mode(*v).to_owned()),
+            )
+        })
+        .collect();
+    out.extend([
+        ("Noise cancelling".to_owned(), noise),
         ("Adaptive".to_owned(), setting(&h.adaptive)),
         (
             "Anti-wind".to_owned(),
-            reading(&h.anti_wind, |v| anti_wind(*v).to_owned()),
+            reading(&h.anti_wind, |w| {
+                write_state(w, |v| anti_wind(*v).to_owned())
+            }),
         ),
-    ]
+        (
+            "Transparency level".to_owned(),
+            reading(&h.transparency_level, |w| write_state(w, |v| level(*v))),
+        ),
+    ]);
+    out.extend(Switch::ALL.map(|s| (label(s).to_owned(), setting(h.switch(s)))));
+    out.extend([
+        (
+            "Auto power off".to_owned(),
+            reading(&h.auto_power_off, |w| write_state(w, |v| power_off(*v))),
+        ),
+        (
+            "Equalizer".to_owned(),
+            reading(&h.equalizer, |w| write_state(w, |v| gains(*v))),
+        ),
+        (
+            "Paired devices".to_owned(),
+            reading(&h.paired_devices, |v| paired(v)),
+        ),
+    ]);
+    out
+}
+
+const fn noise_mode(v: NoiseMode) -> &'static str {
+    match v {
+        NoiseMode::NoiseCancelling => "Noise cancelling",
+        NoiseMode::Transparency => "Transparency",
+        NoiseMode::Off => "Off",
+    }
+}
+
+const fn label(s: Switch) -> &'static str {
+    match s {
+        Switch::Transparency => "Transparency",
+        Switch::PauseInTransparency => "Pause in transparency",
+        Switch::OnHead => "On-head detection",
+        Switch::SmartPause => "Smart pause",
+        Switch::AutoAnswer => "Auto answer",
+        Switch::ComfortCall => "Comfort call",
+        Switch::BassBoost => "Bass boost",
+    }
+}
+
+fn level(v: u8) -> String {
+    format!("{v}%")
+}
+
+fn power_off(v: PowerOff) -> String {
+    match v {
+        PowerOff::Never => "Never".to_owned(),
+        PowerOff::Minutes15 | PowerOff::Minutes30 => format!("After {} minutes", v.minutes()),
+        PowerOff::Minutes60 => "After 1 hour".to_owned(),
+    }
+}
+
+/// The gains in decibels, lowest band first.
+fn gains(v: Gains) -> String {
+    let bands = v.map(|g| {
+        let sign = match g {
+            ..0 => "-",
+            0 => "",
+            1.. => "+",
+        };
+        let tenths = g.unsigned_abs();
+        format!("{sign}{}.{}", tenths / 10, tenths % 10)
+    });
+    format!("{} dB", bands.join(", "))
+}
+
+fn paired(hosts: &[SennheiserHost]) -> String {
+    if hosts.is_empty() {
+        return "None".to_owned();
+    }
+    let names: Vec<String> = hosts
+        .iter()
+        .map(|h| {
+            let name = if h.name.is_empty() {
+                "no name"
+            } else {
+                &h.name
+            };
+            if h.connected {
+                format!("{name} (connected)")
+            } else {
+                name.to_owned()
+            }
+        })
+        .collect();
+    names.join(", ")
 }
 
 /// The last value the device reported for the setting asked for, or why there is none.
@@ -28,6 +139,17 @@ pub(crate) fn confirmed_value(
             crate::confirmed(&h.noise_cancelling, |v| switch(*v))
         }
         SennheiserSetting::Adaptive(_) => crate::confirmed(&h.adaptive, |v| switch(*v)),
+        SennheiserSetting::AntiWind(_) => {
+            crate::confirmed(&h.anti_wind, |v| anti_wind(*v).to_owned())
+        }
+        SennheiserSetting::Switch(s, _) => crate::confirmed(h.switch(s), |v| switch(*v)),
+        SennheiserSetting::TransparencyLevel(_) => {
+            crate::confirmed(&h.transparency_level, |v| level(*v))
+        }
+        SennheiserSetting::AutoPowerOff(_) => {
+            crate::confirmed(&h.auto_power_off, |v| power_off(*v))
+        }
+        SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(*v)),
     }
 }
 

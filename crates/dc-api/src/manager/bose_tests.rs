@@ -48,6 +48,30 @@ fn bose_waits_for_modalias() {
     assert!(matches!(Kind::of(&device), Kind::NeedsModalias));
 }
 
+// The service id is not Bose's alone: a Sony WF-1000XM5, a Jabra Elite 8 Active Gen 2 and a Skullcandy
+// Crusher Evo list it too. provenance: derived-doc: Omega-Destroyer/PairFree
+// docs/skullcandy/PROTOCOL.md:656, 0ebba78, read 2026-12-21. The product ids are made up but the vendors are
+// not Bose's 009E. Such a device with a serial port gets no session, so nothing is sent to it, and it is not
+// called Bose, with or without its modalias.
+#[test]
+fn another_makers_device_with_the_same_service_is_sent_nothing() {
+    for modalias in [
+        None,
+        Some(""),
+        Some("bluetooth:v0067p0000d0100"),
+        Some("bluetooth:v054Cp0000d0100"),
+        Some("usb:v05A7p4072d0100"),
+    ] {
+        let device = bose_device(modalias);
+        let kind = Kind::of(&device);
+        assert!(!matches!(kind, Kind::Bose(_)), "{modalias:?}");
+        assert!(kind.session().is_none(), "{modalias:?}");
+        let s = kind.snapshot(DeviceId::from_bytes([1; 16]), device.name.clone(), None);
+        assert_eq!((s.brand, s.model), (None, None), "{modalias:?}");
+        assert!(s.bose.is_none(), "{modalias:?}");
+    }
+}
+
 #[test]
 fn bose_device_opens_on_spp() {
     let device = bose_device(Some("bluetooth:v009Ep4072d0100"));

@@ -18,6 +18,9 @@ use crate::{
     AutoPowerOff, PairedHost, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
 };
 
+mod firmware;
+mod hosts;
+mod modes;
 mod silence;
 mod streams;
 mod touch;
@@ -30,7 +33,7 @@ const WF_INIT: &str = include_str!("../../../../tests/fixtures/wf_xm5_init_deriv
 const NOTHING_LISTED: &str = "the device reported no supported functions";
 const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this part";
 const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
-const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
+const TEN_BANDS: &str = "the ten-band equalizer is not supported yet";
 
 /// The last line of `xm5_init_derived.txt`'s host reply: `37 02 00 00`, device seq 0.
 const XM5_HOSTS_NONE: &str = "280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n";
@@ -344,8 +347,8 @@ async fn wf_xm5_init_reads_every_value() {
             280
         )
     );
-    // derived-upstream: _parseDeviceList (:1019, 37 02 00 00); the GET was 36 02, since upstream
-    // tests 0x30 against the T1 list (_getCurrentState :1461), and this device lists it in T2
+    // derived-upstream: _parseDeviceList (:1019, 37 02 00 00); the GET was 36 02, since
+    // the device lists 0x32 in T2
     assert_eq!(
         s.paired_hosts,
         Reading::Value {
