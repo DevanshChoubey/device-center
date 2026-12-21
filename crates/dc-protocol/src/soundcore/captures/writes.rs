@@ -1,10 +1,10 @@
 //! What the vendor's app sent to three models, and that this app builds the same bytes from what the device
-//! reported before.
+//! reported before. Two more models have the noise control write in two sources and no recording of it.
 
 use super::super::eq::{
     Channel, EqBlock, EqChange, EqError, EqFormat, EqPreset, HearingBytes, PRESETS,
 };
-use super::super::frame::Frame;
+use super::super::frame::{Direction, Frame, encode};
 use super::super::guard::{MODE_FIELDS, Refusal};
 use super::super::messages::{
     AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, Message, MessageError, ModeField,
@@ -128,6 +128,69 @@ fn the_guard_lists_only_noise_control_fields_a_recording_changes() {
             listed.fields.iter().all(|f| differ.contains(&f.field)),
             "{}",
             model.name
+        );
+    }
+}
+
+/// The noise control write of each mode, from a state with this block.
+fn mode_writes(model: &SoundcoreModel, block: &[u8]) -> [Vec<u8>; 3] {
+    let (_, format) = model.layout.sound_modes.unwrap();
+    let reported = SoundModes::decode(block, format).unwrap();
+    [
+        AmbientMode::NoiseCancelling,
+        AmbientMode::Transparency,
+        AmbientMode::Normal,
+    ]
+    .map(|ambient| {
+        let next = SoundModes {
+            ambient,
+            ..reported
+        };
+        let frame = Request::SetSoundModes(next).frame(model).unwrap();
+        assert_eq!(frame.command, 0x0681);
+        frame.body
+    })
+}
+
+// derived-doc: what the vendor's app 2.9.9 sent over Bluetooth to a simulated Life Q30, PairFree data/soundcore/emulator_vectors.json:285-324
+// (0ebba78, read 2026-12-21): 00000000, 01000000 and 02000000, with `00 00 00` after the mode in the state. The last is the whole frame. The
+// same bytes: OpenSCQ30 common/structures/sound_modes.rs:51-58, b9d2bab.
+#[test]
+fn the_life_q30_writes_are_those_of_the_vendors_app() {
+    let q30 = row(0x3028);
+    let expected = [[0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0]].map(|b| b.to_vec());
+    assert_eq!(mode_writes(q30, &[0, 0, 0, 0]), expected);
+    let normal = Frame {
+        command: 0x0681,
+        body: expected[2].clone(),
+    };
+    assert_eq!(
+        encode(Direction::HostToDevice, &normal).unwrap(),
+        [
+            0x08, 0xee, 0, 0, 0, 0x06, 0x81, 0x0e, 0, 0x02, 0, 0, 0, 0x8d
+        ]
+    );
+    // the kind of place and the rest of a real state (captures/a3028_05.19.txt: 01 01 00 00) go back as reported
+    let expected = [[0, 1, 0, 0], [1, 1, 0, 0], [2, 1, 0, 0]].map(|b| b.to_vec());
+    assert_eq!(mode_writes(q30, &[1, 1, 0, 0]), expected);
+}
+
+// derived-upstream: OpenSCQ30 a3953/structures.rs:36-46, b9d2bab: the mode, the level and option byte, the transparency option, the automation,
+// the wind noise setting alone, the sensitivity. derived-doc: the same six bytes in PairFree PROTOCOL_RESEARCH_2026_11_13.md:103-111, 0ebba78,
+// read 2026-12-21. The block is that of captures/a3953_03.23.txt; `03` is wind noise reduction on with wind heard (a3953/structures.rs:19).
+#[test]
+fn the_liberty_4_writes_are_those_of_two_sources() {
+    let liberty = row(0x3953);
+    let recorded = state(liberty, include_str!("a3953_03.23.txt"))
+        .sound_modes
+        .unwrap();
+    assert_eq!(recorded.raw[..6], [2, 0x30, 0, 0, 1, 1]);
+    for wind in [1, 3] {
+        let expected = [0, 1, 2].map(|mode| vec![mode, 0x30, 0, 0, 1, 1]);
+        assert_eq!(
+            mode_writes(liberty, &[2, 0x30, 0, 0, wind, 1]),
+            expected,
+            "{wind}"
         );
     }
 }

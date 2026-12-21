@@ -1,0 +1,10 @@
+# provenance: observed, second hand (a user's device report in PairFree, posted as its GitHub issue 219)
+# model: Soundcore Life Tune (A3029)
+# firmware: 03.50
+# os: Android 14 (PairFree 0.24.0)
+# date: 2026-12-05
+# source: https://github.com/Omega-Destroyer/PairFree/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/data/soundcore/reports/A3029_03.50.txt#L16, read 2026-12-21
+# What this is: the state reply of that report: direction (< from the headphones), command, body. The report says that
+#   PairFree reached them on the serial port. No write to this model has been published.
+# Changed: the serial number (bytes 44 to 59) is fictional; the source has it masked. Nothing else.
+< 0101 05 00 00 00 78 78 78 78 78 78 78 78 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 30 33 2e 35 30 33 30 32 39 46 49 43 54 49 4f 4e 30 30 30 30 31

@@ -346,8 +346,8 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
         let s = h.first("listing", |_| true).await;
         assert_eq!(s.model, Some(model));
         assert_eq!(s.brand, Some(Brand::Soundcore));
-        // a recording of the vendor's app changes settings of these two (guard::MODEL_SENDS)
-        let settings = if ["Space A40", "P30i / R50i NC"].contains(&model) {
+        // these three have settings with two sources (guard::MODEL_SENDS)
+        let settings = if ["Space A40", "P30i / R50i NC", "Liberty 4"].contains(&model) {
             SettingsSupport::CliOnly
         } else {
             SettingsSupport::ReadingsOnly
@@ -359,10 +359,16 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
 }
 
 // our rule A1: headphones are listed as headphones with one battery, and have no case or second earbud. Those with a capture are
-// read only but for the Q20i, the others have no settings at all.
+// read only but for the Q20i and the Life Q30, the others have no settings at all.
 #[tokio::test(start_paused = true)]
 async fn headphones_are_listed_as_headphones() {
-    let read = ["Life Q30 / Q30", "Q20i", "Space One Pro", "Space 2"];
+    let read = [
+        "Life Q30 / Q30",
+        "Life Tune",
+        "Q20i",
+        "Space One Pro",
+        "Space 2",
+    ];
     let all: Vec<_> = SOUNDCORE_MODELS
         .iter()
         .filter(|m| m.body == Body::Headband)
@@ -379,7 +385,7 @@ async fn headphones_are_listed_as_headphones() {
         assert_eq!(s.parts, [Part::Single], "{}", model.name);
         let shown: Vec<_> = s.battery.iter().map(|b| b.part).collect();
         assert_eq!(shown, [Part::Single], "{}", model.name);
-        let settings = if model.name == "Q20i" {
+        let settings = if ["Q20i", "Life Q30 / Q30"].contains(&model.name) {
             SettingsSupport::CliOnly
         } else if read.contains(&model.name) {
             SettingsSupport::ReadingsOnly

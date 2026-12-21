@@ -315,10 +315,148 @@ fn every_noise_control_field_entry_is_complete() {
         for (i, f) in m.fields.iter().enumerate() {
             assert!(format.has(f.field) && !f.first.is_empty());
             assert!(m.fields.iter().skip(i + 1).all(|o| o.field != f.field));
-            let Source::Observed { capture } = f.second else {
-                panic!("{} {:?}", model.name, f.field);
+            let written = "crates/dc-protocol/src/soundcore/captures/";
+            match f.second {
+                Source::Observed { capture } => assert!(capture.starts_with(written)),
+                // no recording of the write: a pinned line of a source that is not OpenSCQ30, and the values a write carries back
+                Source::Command {
+                    name, url, date, ..
+                } => {
+                    assert!(
+                        f.second.agrees_id(0x0681) && !name.is_empty(),
+                        "{}",
+                        model.name
+                    );
+                    assert!(url.contains("/blob/0ebba7871fb916dfbd3cf61c94c54fe7cfde4951/"));
+                    assert!(url.contains("#L") && !url.contains("OpenSCQ30"));
+                    assert_eq!(date, "2026-12-21", "{}", model.name);
+                    assert!(!m.carried.is_empty(), "{}", model.name);
+                }
+                Source::GalaxyBudsClient { .. }
+                | Source::Gadgetbridge { .. }
+                | Source::DerivedDoc { .. } => panic!("{} {:?}", model.name, f.field),
+            }
+        }
+        assert!(m.carried.iter().all(|c| (1..format.len).contains(&c.at)));
+    }
+}
+
+/// The Liberty 4 and the Life Q30, with the noise control block of a recorded state (captures/a3953_03.23.txt, a3028_04.33.txt).
+fn without_a_recording() -> [(&'static SoundcoreModel, Vec<u8>); 2] {
+    let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+    [
+        (row(SoundcoreModelId::Liberty4), vec![2, 0x30, 0, 0, 1, 1]),
+        (row(SoundcoreModelId::LifeQ30), vec![0, 0, 0, 0]),
+    ]
+}
+
+// Rules H2 and H3: these two have no recording of a write, so the mode is all they take, and every other command says so.
+#[test]
+fn a_model_without_a_recording_of_a_write_takes_the_mode_alone() {
+    let reason =
+        "the noise control mode is the only setting of this model that this app changes yet";
+    let refused = Err(MessageError::Refused(Refusal::Disabled { reason }));
+    for (model, block) in without_a_recording() {
+        assert_eq!(mode_only(model), Some(reason), "{}", model.name);
+        assert_eq!(read_only(model), None, "{}", model.name);
+        let (_, format) = model.layout.sound_modes.unwrap();
+        let reported = SoundModes::decode(&block, format).unwrap();
+        for ambient in [
+            AmbientMode::NoiseCancelling,
+            AmbientMode::Transparency,
+            AmbientMode::Normal,
+        ] {
+            let set = Request::SetSoundModes(SoundModes {
+                ambient,
+                ..reported
+            });
+            assert!(set.frame(model).is_ok(), "{} {ambient:?}", model.name);
+        }
+        for s in every_sent_id().filter(|s| s.id & 0x80 != 0 && s.id != 0x0681) {
+            let id = s.id;
+            let refused = Err(Refusal::NotForModel { id, reason });
+            assert_eq!(check_model(model, id), refused, "{} {id:#06x}", model.name);
+        }
+    }
+    let [(liberty, block), (q30, still)] = without_a_recording();
+    let wind = SoundModes {
+        wind_noise: Some(false),
+        ..SoundModes::decode(&block, &ModesFormat::LIBERTY_4).unwrap()
+    };
+    assert_eq!(Request::SetSoundModes(wind).frame(liberty), refused);
+    let still = SoundModes::decode(&still, &ModesFormat::LIFE_Q30).unwrap();
+    for next in [
+        SoundModes {
+            nc_mode: Some(NcMode::Indoor),
+            ..still
+        },
+        SoundModes {
+            manual_level: Some(3),
+            ..still
+        },
+        SoundModes {
+            transparency: Some(TransparencyMode::Vocal),
+            ..still
+        },
+    ] {
+        assert_eq!(Request::SetSoundModes(next).frame(q30), refused);
+    }
+    for id in [
+        SoundcoreModelId::Liberty4Nc,
+        SoundcoreModelId::SpaceA40,
+        SoundcoreModelId::P30i,
+        SoundcoreModelId::Q20i,
+        SoundcoreModelId::Space2,
+        SoundcoreModelId::LifeTune,
+        SoundcoreModelId::Liberty5Pro,
+    ] {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        assert_eq!(mode_only(model), None, "{}", model.name);
+    }
+}
+
+// derived-upstream: the values OpenSCQ30 sends in the bytes a write carries back (a3953/structures.rs:36-46, the level 1 to 6 and the
+// transparency option 0 to 2; common/structures/sound_modes.rs:67-98, the kind 0 to 3, the transparency 0 and 1, the level 0 to 10 or 255),
+// b9d2bab. derived-doc: PairFree has the same limits, but for a transparency kind of 2 on the Life Q30
+// (PROTOCOL_RESEARCH_2026_11_13.md:103-114 and PROTOCOL.md:402-409, 0ebba78, read 2026-12-21). Another value is one no source would send back.
+#[test]
+fn a_block_with_a_value_no_source_sends_is_not_written() {
+    let reason = "this device reports a noise control value that the sources of this app do not have, so this app does not change \
+                  its noise control";
+    let [(liberty, first), (q30, second)] = without_a_recording();
+    for (model, block, at, known, unknown) in [
+        (
+            liberty,
+            &first,
+            1,
+            vec![0x10, 0x30, 0x6f],
+            vec![0, 0x0f, 0x70, 0xff],
+        ),
+        (liberty, &first, 2, vec![0, 2], vec![3, 0xff]),
+        (q30, &second, 1, vec![0, 3], vec![4, 0xff]),
+        (q30, &second, 2, vec![0, 1], vec![2, 0xff]),
+        (q30, &second, 3, vec![0, 10, 0xff], vec![11, 0xfe]),
+    ] {
+        let (_, format) = model.layout.sound_modes.unwrap();
+        let write = |value: u8| {
+            let mut block = block.clone();
+            block[at] = value;
+            let next = SoundModes {
+                ambient: AmbientMode::Transparency,
+                ..SoundModes::decode(&block, format).unwrap()
             };
-            assert!(capture.starts_with("crates/dc-protocol/src/soundcore/captures/"));
+            Request::SetSoundModes(next).frame(model)
+        };
+        for value in known {
+            assert_eq!(write(value).unwrap().body[at], value, "{}", model.name);
+        }
+        for value in unknown {
+            assert_eq!(
+                write(value),
+                Err(MessageError::Refused(Refusal::Disabled { reason })),
+                "{} byte {at}: {value:#04x}",
+                model.name
+            );
         }
     }
 }

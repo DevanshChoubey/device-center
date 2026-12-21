@@ -2,11 +2,11 @@
 
 //! The headphones. Each has one battery and one firmware version, and no case or link bytes.
 
-use super::{Body, HEAD, Personal, SOUND_MODES, blank, flag, recognised, shown};
+use super::{Body, HEAD, Personal, SOUND_MODES, Unported, blank, flag, recognised, shown};
 use crate::soundcore::eq::EqFormat;
 use crate::soundcore::messages::ModesFormat;
 use crate::soundcore::models::{
-    Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
+    Feature, Flag, Series, SoundcoreModel, SoundcoreModelId, StateLayout, TIMING,
 };
 
 /// Headphones that are only [`recognised`].
@@ -74,14 +74,26 @@ pub(in super::super) const LIFE_Q30: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// Life Tune.
-pub(in super::super) const LIFE_TUNE: SoundcoreModel = headphones(
-    SoundcoreModelId::LifeTune,
-    "Life Tune",
-    "Soundcore Life Tune",
-    Series::A,
-    [0x30, 0x29],
-);
+/// Life Tune. `OpenSCQ30` reads it as the Life Q30 (`device_model.rs:98`, b9d2bab). The one recorded state ends after the serial number,
+/// where the Life Q30's has the automatic power off, so nothing there says what that is set to.
+pub(in super::super) const LIFE_TUNE: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::LifeTune,
+    name: "Life Tune",
+    upstream_name: "Soundcore Life Tune",
+    code: [0x30, 0x29],
+    layout: StateLayout {
+        body_len: 60,
+        other_lens: &[],
+        auto_power_off: None,
+        ..LIFE_Q30.layout
+    },
+    auto_power_off_minutes: &[],
+    unported: &[Unported {
+        feature: Feature::AutoPowerOff,
+        reason: "the status of this model does not say what its automatic power off is set to",
+    }],
+    ..LIFE_Q30
+};
 
 /// Life Q35.
 pub(in super::super) const LIFE_Q35: SoundcoreModel = headphones(

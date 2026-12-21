@@ -55,6 +55,8 @@ async fn headphones_are_read() {
         include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_04.33.txt");
     const Q30_LONGER: &str =
         include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_05.19.txt");
+    const TUNE: &str =
+        include_str!("../../../../../dc-protocol/src/soundcore/captures/a3029_03.50.txt");
     const Q20I: &str =
         include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
     const ONE_PRO: &str =
@@ -72,6 +74,14 @@ async fn headphones_are_read() {
             100,
             still,
             "05.19",
+            EqPreset::SoundcoreSignature,
+        ),
+        (
+            [0x30, 0x29],
+            TUNE,
+            100,
+            still,
+            "03.50",
             EqPreset::SoundcoreSignature,
         ),
         ([0x30, 0x04], Q20I, 40, still, "05.08", EqPreset::Rock),
@@ -143,6 +153,13 @@ async fn headphones_show_what_their_row_reads() {
     assert_eq!(
         unsupported(&r.multipoint),
         Some("not available on Life Q30 / Q30")
+    );
+    let tune = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3029_03.50.txt");
+    let s = read_session(row([0x30, 0x29]), tune).await;
+    let r = s.soundcore.as_ref().unwrap();
+    assert_eq!(
+        unsupported(&r.auto_power_off),
+        Some("the status of this model does not say what its automatic power off is set to")
     );
     let q20i = include_str!("../../../../../dc-protocol/src/soundcore/captures/a3004_05.08.txt");
     let s = read_session(row([0x30, 0x04]), q20i).await;

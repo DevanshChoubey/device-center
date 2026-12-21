@@ -91,6 +91,12 @@ const PERSONAL: &[Personal] = &[
         capture: include_str!("../../captures/a3028_05.19.txt"),
         at: &[(12, 2), (15, 20)],
     },
+    // the Life Q30's places (OpenSCQ30 a3028/packets/state_update_packet.rs:56-67, which it uses for this model too)
+    Personal {
+        model: SoundcoreModelId::LifeTune,
+        capture: include_str!("../../captures/a3029_03.50.txt"),
+        at: &[(12, 2), (15, 20)],
+    },
     // no source says what the last bytes hold, so nothing unread is kept
     Personal {
         model: SoundcoreModelId::Q20i,

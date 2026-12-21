@@ -38,7 +38,7 @@ use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::eq::{
     EqBlock, EqChange, EqError, EqLayout, EqState, HearingBytes, apply,
 };
-use dc_protocol::soundcore::guard::{Refusal, mode_field_off, read_only};
+use dc_protocol::soundcore::guard::{Refusal, mode_field_off, mode_only, read_only};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, Gesture, GestureAction, MessageError, ModeField, NcMode, OnByte,
     Request, SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
@@ -140,6 +140,12 @@ pub(super) fn request_for(
     model: &SoundcoreModel,
 ) -> Result<(Request, Want), ApiError> {
     if let Some(reason) = read_only(model) {
+        return Err(ApiError::NotSupported { reason });
+    }
+    // such a model answers every other setting alike, whether it has it or not: its row does not say what this app leaves out
+    if !matches!(setting, SoundcoreSetting::Ambient(_))
+        && let Some(reason) = mode_only(model)
+    {
         return Err(ApiError::NotSupported { reason });
     }
     if let Some(reason) = mode_field(setting).and_then(|field| mode_field_off(model, field)) {

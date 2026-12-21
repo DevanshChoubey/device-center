@@ -12,7 +12,7 @@ use super::super::models::{Button, Feature, SOUNDCORE_MODELS, SoundcoreModel};
 use super::states::{model_of, state};
 
 /// A capture, with the last five hex digits of the vendor UUID of its model.
-const CAPTURES: [(u128, &str); 18] = [
+const CAPTURES: [(u128, &str); 19] = [
     (0xb_3936, include_str!("a3936_05.33.txt")),
     (0xb_3952, include_str!("a3952_04.96.txt")),
     (0xb_3953, include_str!("a3953_03.23.txt")),
@@ -31,6 +31,7 @@ const CAPTURES: [(u128, &str); 18] = [
     (0xb_3388, include_str!("a3388_01.49_out_of_case.txt")),
     (0xb_3909, include_str!("a3909_01.28.txt")),
     (0xb_3947, super::CAPTURE),
+    (0xb_3029, include_str!("a3029_03.50.txt")),
 ];
 
 fn row(suffix: u128) -> &'static SoundcoreModel {
@@ -142,7 +143,7 @@ fn a_state_that_names_another_model_is_not_read() {
 // The codes are those of the captures above (docs/soundcore-id-audit.md, "Not settled"): each row has a place for the serial number, or
 // its state could never be read.
 #[test]
-fn twelve_models_must_be_named_by_their_state() {
+fn thirteen_models_must_be_named_by_their_state() {
     let mut checked: Vec<_> = SOUNDCORE_MODELS
         .iter()
         .filter(|m| m.layout.body_len > 0 && m.layout.code_in_serial)
@@ -153,6 +154,7 @@ fn twelve_models_must_be_named_by_their_state() {
         [0x14, 0x02],
         [0x30, 0x04],
         [0x30, 0x28],
+        [0x30, 0x29],
         [0x30, 0x62],
         [0x33, 0x88],
         [0x39, 0x36],
@@ -164,6 +166,23 @@ fn twelve_models_must_be_named_by_their_state() {
         [0x39, 0x68],
     ];
     assert_eq!(checked, codes.map(|code| (code, true)));
+}
+
+// observed, second hand: captures/a3029_03.50.txt, bytes 35 to 38: 00 00 01 00. PairFree reads the same in them (PROTOCOL.md:417, 0ebba78):
+// noise cancelling, transport. The equalizer is the user's bytes 2 to 11: preset 0, flat.
+#[test]
+fn the_noise_control_and_the_equalizer_of_the_life_tune() {
+    let (model, state) = captured(18);
+    assert_eq!(model.name, "Life Tune");
+    let block = state.sound_modes.expect("sound modes");
+    assert_eq!(
+        said(&block),
+        "NoiseCancelling Transportation 0 - Vocal - - -"
+    );
+    assert_eq!(
+        state.equalizer.unwrap().state(),
+        Ok(EqState::Preset(EqPreset::SoundcoreSignature))
+    );
 }
 
 // our rule A1: a byte this app does not change goes back as the device reported it. derived-upstream: bit 0 is the setting and bit 1 says
