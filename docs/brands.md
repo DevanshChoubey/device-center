@@ -49,7 +49,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | Jabra | Research needed | None known | Not known | Later | None |
-| JBL and Harman | Research needed | None known | Not known | Later | None |
+| JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer), Tune Flex 2 (noise control and its level, equalizer presets), Wave Buds 2 (three noise control modes). **Read only:** TUNE BUDS. Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
 | Skullcandy | Research needed | None known | Not known | Later | None |
@@ -81,6 +81,10 @@ them.
   runs at most once per connection of the device; without a peer the device shows "no Edifier
   control channel found" until it reconnects. Not tried on a real device yet. The NeoBuds Pro 3 answers the same frames over RFCOMM (marcwgls), which
   this app does not open.
+- JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so
+  the session checks the address the device reports before it reads anything. Without that link, on
+  Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
+  a real device yet.
 - Windows (WinRT) and macOS (IOBluetooth) have a Bluetooth transport that opens RFCOMM links
   only. Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
   as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods and Beats
