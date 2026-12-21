@@ -717,6 +717,22 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
+**Strips and reasons (2026-12-21).** Items 1 and 2: approved 2026-12-21 by the coordinator, under the owner's delegation of mock
+approval. Items 3 to 6: done as the coordinator asked on the same day.
+1. The segment that is on is drawn at full strength while the strip can be used, on the kit's pages and on the OnePlus, OPPO and Realme
+   page (it was at 45%, as if unavailable). It has no hover and no pointer, and a click on it sends nothing. The whole strip is still
+   dimmed while it is locked, not connected, or a change waits. The Sony WH-1000XM4 and Galaxy strips already drew it so; the
+   pointer over the segment that is on is gone there too.
+2. A segment may have a short label, drawn from four segments on ("Wind", "Ambient"), as on the WH-1000XM4 strip. The full name stays
+   in the tooltip, the accessible name and the status line. Used by Sony (protocol v2).
+3. The kit shows a reason as a sentence: first letter upper-case, unless the first word is a name with its own spelling (dcx, aptX), and a
+   full stop. dc-api says "not supported yet" where it said "not ported yet"; what the model itself lacks keeps its own words.
+4. A slider's accessible value is the text its row shows ("+5 dB"), not the number of its step.
+5. A mode this app does not know does not lock the strip: the user can choose one. The line stays "Noise control: unrecognised value
+   (0x04). No option is selected." until the device confirms a choice. `*.unrec: "… locked"` is the other case, a value that dc-api
+   could not take as one (`edifier-unrec`, `nothing-eq-unknown`): it refuses a change from it, so the control is off, as in `oppo-unrec`.
+6. "These earbuds do not report the equalizer.", without the status number, which is in the log.
+
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 
 `brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer-failed`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit
@@ -810,7 +826,7 @@ New copy: "Volume EQ"; "Last saved equalizer"; the preset names "Default", "Bass
 "Last saved"; the bands "Low bass", "Bass", "Mid", "Treble", "Upper treble"; "+3 dB"; "Noise control: not available right now. No
 option is selected."; "EQ preset: Custom. No option is selected."; "EQ preset: custom or last saved bands. No option is
 selected."; "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes."; "Adaptive is offered
-once the buds report their noise control modes."; "The buds do not report noise control (status 5)."; "noise control is not
+once the buds report their noise control modes."; "These earbuds do not report noise control."; "noise control is not
 available right now; the buds may have to be worn".
 
 ## Soundcore settings (2026-12-21, G131, approved 2026-12-21 by the coordinator, under the owner's delegation)

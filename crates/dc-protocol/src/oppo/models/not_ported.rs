@@ -2,7 +2,7 @@
 // no code copied.
 
 //! The confirmed rows' settings the source lists and this app leaves out on purpose: they read
-//! "not ported yet", never "not on" the model: the model has them (since 2026-12-17). The
+//! "not supported yet", never "not on" the model: the model has them (since 2026-12-17). The
 //! unconfirmed rows' lists are in [`super::unconfirmed`].
 
 use super::{Feature, OppoModel, unconfirmed};
@@ -63,7 +63,7 @@ const BASS_LEVEL: [u32; 22] = [
 
 impl OppoModel {
     /// Whether the source lists `feature` for this model but this app leaves it out on purpose, so
-    /// it reads "not ported yet" rather than "not on" the model.
+    /// it reads "not supported yet" rather than "not on" the model.
     #[must_use]
     pub fn switch_not_ported(&self, feature: Feature) -> bool {
         !self.has(feature)
@@ -72,7 +72,7 @@ impl OppoModel {
     }
 
     /// Whether the source lists the bass level for this model but this app leaves it out on
-    /// purpose, so it reads "not ported yet" rather than "not on" the model.
+    /// purpose, so it reads "not supported yet" rather than "not on" the model.
     #[must_use]
     pub fn bass_level_not_ported(&self) -> bool {
         !self.bass_level

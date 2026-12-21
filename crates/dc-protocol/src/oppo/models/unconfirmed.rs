@@ -212,7 +212,7 @@ const SWITCHES_NOT_PORTED: [(u32, Feature); 19] = [
 ];
 
 /// The unconfirmed rows whose entry has `bassEngine`, the bass level's only source (`0x041B`,
-/// PN-OPPO-244), which no row reads: it reads "not ported yet". `OnePlus` Buds Pro 2（轻享版）, Buds
+/// PN-OPPO-244), which no row reads: it reads "not supported yet". `OnePlus` Buds Pro 2（轻享版）, Buds
 /// Ace 2, Buds Ace 3, Flow Buds; OPPO Enco M33, X3i, Air5s, Air5s（星光版）; realme Buds Wireless 3
 /// Neo, N1 Pro (PN-OPPO-163, PN-OPPO-165, PN-OPPO-168, PN-OPPO-169, PN-OPPO-175, PN-OPPO-193,
 /// PN-OPPO-212, PN-OPPO-214, PN-OPPO-218, PN-OPPO-224).

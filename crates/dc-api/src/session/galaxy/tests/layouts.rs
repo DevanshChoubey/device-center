@@ -575,7 +575,7 @@ async fn a_write_the_protocol_refuses_is_not_supported() {
     assert_eq!(
         lock.await.unwrap(),
         Err(ApiError::NotSupported {
-            reason: "this model's form of this setting is not ported yet"
+            reason: "this model's form of this setting is not supported yet"
         })
     );
     quiet(&h, 5_000).await;
@@ -804,7 +804,7 @@ async fn a_single_source_low_latency_write_is_refused_and_still_read() {
         assert_eq!(
             answer.await.unwrap(),
             Err(ApiError::NotSupported {
-                reason: "this model's form of this setting is not ported yet"
+                reason: "this model's form of this setting is not supported yet"
             })
         );
         quiet(&h, 5_000).await;

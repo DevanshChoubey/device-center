@@ -113,9 +113,9 @@ async fn nord4_reads() {
     // (derived-private: PN-OPPO-27, PN-OPPO-39, PN-OPPO-244) and left out on purpose, so they are not
     // ported yet, not missing (since 2026-12-17; it read "not on Nord Buds 4" before). High-res `18` is not in
     // the entry's `statusQuery`: it stays "not on".
-    assert!(unsupported(&o.game_mode, "not ported yet"));
+    assert!(unsupported(&o.game_mode, "not supported yet"));
     assert!(unsupported(&o.high_res, "not on Nord Buds 4"));
-    assert!(unsupported(&o.bass_level, "not ported yet"));
+    assert!(unsupported(&o.bass_level, "not supported yet"));
     // the push at 900: Smart (bit 7) in two bytes
     let s = h
         .until("the noise push", |s| {
@@ -157,7 +157,7 @@ async fn nord4_pro_reads() {
     assert_eq!(o.high_res, confirmed(false, snapshot_at(130)));
     // `06` with game sound is in the entry (derived-private: PN-OPPO-26, PN-OPPO-39), left out on
     // purpose: not ported yet (since 2026-12-17; it read "not on Nord Buds 4 Pro" before).
-    assert!(unsupported(&o.game_mode, "not ported yet"));
+    assert!(unsupported(&o.game_mode, "not supported yet"));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -224,7 +224,7 @@ async fn nord4_game_mode_and_bass_switch_are_not_written() {
     assert_eq!(
         outcome,
         Err(ApiError::NotSupported {
-            reason: "not ported yet"
+            reason: "not supported yet"
         })
     );
     h.at(3000).await;
