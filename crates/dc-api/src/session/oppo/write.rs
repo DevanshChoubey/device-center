@@ -419,9 +419,8 @@ trait Slot {
     fn is_pending(&self) -> bool;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
-    /// The write ends without its value: what the device reported since is shown as such, or with no
-    /// report the write is not confirmed.
-    fn end(&mut self, reported: bool);
+    /// The write ends without its value: not confirmed, beside what the device last reported.
+    fn time_out(&mut self);
 }
 
 struct Target<'a, T> {
@@ -465,16 +464,8 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
         )
     }
 
-    fn end(&mut self, reported: bool) {
-        match &mut *self.reading {
-            Reading::Value {
-                value: value @ WriteState::Pending { .. },
-                ..
-            } if reported => *value = WriteState::Confirmed(value.shown().clone()),
-            Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_) => {
-                update(self.reading, time_out);
-            }
-        }
+    fn time_out(&mut self) {
+        update(self.reading, time_out);
     }
 }
 
@@ -498,7 +489,7 @@ impl Slot for NeverWritten {
         false
     }
 
-    fn end(&mut self, _reported: bool) {}
+    fn time_out(&mut self) {}
 }
 
 /// The reading `setting` writes.
@@ -568,25 +559,21 @@ impl Session {
         self.refused = None;
         self.exchange(request, ACK_WAIT).await?;
         if let Some(status) = self.refused.take() {
-            self.conclude(
-                false,
-                Some(ApiError::Refused {
-                    reason: refusal(setting, status),
-                }),
-            );
+            self.conclude(Some(ApiError::Refused {
+                reason: refusal(setting, status),
+            }));
             return Ok(());
         }
-        let mut reported = false;
         while let Some(back) = read_back(setting, model)
             && !self.settled()
             && Instant::now() < due
         {
             let left = due.saturating_duration_since(Instant::now());
-            reported |= self.ask(back, left).await?;
+            self.ask(back, left).await?;
             let again = Instant::now().checked_add(ASK_AGAIN).unwrap_or(due);
             self.pump_until(again.min(due), Self::settled).await?;
         }
-        self.conclude(reported, None);
+        self.conclude(None);
         // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
         // read again where this link reads it (bit 29), after the write is answered.
         if let OppoSetting::Switch(Feature::DualConnection, _) = setting
@@ -756,9 +743,8 @@ impl Session {
         settled
     }
 
-    /// Answers the write in flight. `reported` says whether the device answered the read-back; `refused`
-    /// is its refusal.
-    fn conclude(&mut self, reported: bool, refused: Option<ApiError>) {
+    /// Answers the write in flight. `refused` is the device's refusal.
+    fn conclude(&mut self, refused: Option<ApiError>) {
         let Some(write) = self.write.take() else {
             return;
         };
@@ -767,7 +753,7 @@ impl Session {
             if let Some(o) = s.oppo.as_mut() {
                 let mut slot = slot(o, write.setting);
                 confirmed = slot.is_confirmed();
-                slot.end(reported);
+                slot.time_out();
             }
         });
         let outcome = match refused {

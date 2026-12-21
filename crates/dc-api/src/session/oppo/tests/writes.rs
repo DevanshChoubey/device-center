@@ -152,7 +152,16 @@ async fn a_read_back_of_another_value_is_not_confirmed_and_shown() {
     let script = asked_again(script, 0x010C, &[1, 1], &[0, 1, 1, 8], 2030);
     let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
     assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
-    assert_eq!(oppo(&s).noise_control, confirmed(high(), snapshot_at(5070)));
+    assert_eq!(
+        oppo(&s).noise_control,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: transparency(),
+                last_confirmed: high(),
+            },
+            freshness: snapshot_at(5070),
+        }
+    );
     h.at(9000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -633,7 +642,13 @@ async fn late_reply_does_not_confirm_a_later_write() {
     let s = h.state.borrow().clone();
     assert_eq!(
         oppo(&s).eq_preset,
-        confirmed(OppoEqPreset::DeepBass, snapshot_at(10_340))
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: OppoEqPreset::Vocal,
+                last_confirmed: OppoEqPreset::DeepBass,
+            },
+            freshness: snapshot_at(10_340),
+        }
     );
     h.at(13_000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
