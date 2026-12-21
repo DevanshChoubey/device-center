@@ -9,9 +9,11 @@
 //! - The model is known from the modalias before the link opens.
 //! - After connecting, the handshake goes out, then, once the device answered it and 250 ms have
 //!   passed, the request for every report. A device that has only just connected can take over a
-//!   second to answer, and drops what it is sent before that. It asks nothing: every value is a
-//!   report, so every value is `Live`. A value with no report within 5 s of the request, or of an
-//!   unanswered handshake, is `NoReply`.
+//!   second to answer, and drops what it is sent before that. With no answer for 3 s the request
+//!   goes out anyway, once, and again if the answer comes after all: not every model was seen
+//!   answering. The device asks nothing: every value is a report, so every value is `Live`. A
+//!   value with no report within 5 s of the last request is `NoReply`: 8 s after the handshake
+//!   when nothing comes.
 //! - Only noise control is changed. The device answers a change with a report of the mode it
 //!   took (librepods and `MagicPodsCore`), so that report is what confirms it. Another mode keeps
 //!   the change waiting, until 5 s pass: then it is not confirmed, and the reported mode is shown
@@ -47,6 +49,9 @@ use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
 /// How long after the handshake the request for reports goes out at the earliest.
 const AFTER_HANDSHAKE: Duration = Duration::from_millis(250);
+/// How long the handshake may go unanswered before the request for reports goes out anyway: real
+/// devices took up to 2 s (`docs/airpods-id-audit.md`).
+const UNANSWERED: Duration = Duration::from_secs(3);
 /// What an invalid noise control mode is called.
 const NOISE: &str = "noise control mode";
 /// What an invalid ear detection byte is called.
@@ -93,8 +98,13 @@ enum Stage {
     Handshake,
     /// The handshake is not answered yet.
     Unanswered {
-        /// The request for reports goes out no earlier than this.
+        /// Once it is answered, the request for reports goes out no earlier than this.
         ask: Instant,
+        /// Without an answer, the request goes out anyway at this time.
+        anyway: Instant,
+    },
+    /// The reports were asked for though the handshake is not answered.
+    AskedAnyway {
         /// What has not come by this time had no reply; `None` once that is said.
         due: Option<Instant>,
     },
@@ -151,7 +161,8 @@ impl Session {
             let due = [
                 match self.stage {
                     Stage::AskAt(at) | Stage::WaitUntil(at) => Some(at),
-                    Stage::Unanswered { due, .. } => due,
+                    Stage::Unanswered { anyway, .. } => Some(anyway),
+                    Stage::AskedAnyway { due } => due,
                     Stage::Handshake | Stage::Running => None,
                 },
                 self.write.as_ref().map(|w| w.due),
@@ -197,6 +208,13 @@ impl Session {
                 self.send(Request::Handshake).await?;
                 self.stage = Stage::Unanswered {
                     ask: now.checked_add(AFTER_HANDSHAKE).unwrap_or(now),
+                    anyway: now.checked_add(UNANSWERED).unwrap_or(now),
+                };
+            }
+            Stage::Unanswered { anyway, .. } if anyway <= now => {
+                debug!("handshake not answered; asking for reports anyway");
+                self.send(Request::Notifications).await?;
+                self.stage = Stage::AskedAnyway {
                     due: Some(now.checked_add(REPLY_WAIT).unwrap_or(now)),
                 };
             }
@@ -204,7 +222,11 @@ impl Session {
                 self.send(Request::Notifications).await?;
                 self.stage = Stage::WaitUntil(now.checked_add(REPLY_WAIT).unwrap_or(now));
             }
-            Stage::Unanswered { .. } | Stage::AskAt(_) | Stage::WaitUntil(_) | Stage::Running => {}
+            Stage::Unanswered { .. }
+            | Stage::AskedAnyway { .. }
+            | Stage::AskAt(_)
+            | Stage::WaitUntil(_)
+            | Stage::Running => {}
         }
         Ok(())
     }
@@ -224,11 +246,12 @@ impl Session {
         let silent = match self.stage {
             Stage::WaitUntil(at) if at <= now => Some(Stage::Running),
             // An answer that comes later is still followed by the request.
-            Stage::Unanswered { ask, due: Some(at) } if at <= now => {
-                Some(Stage::Unanswered { ask, due: None })
+            Stage::AskedAnyway { due: Some(at) } if at <= now => {
+                Some(Stage::AskedAnyway { due: None })
             }
             Stage::Handshake
             | Stage::Unanswered { .. }
+            | Stage::AskedAnyway { .. }
             | Stage::AskAt(_)
             | Stage::WaitUntil(_)
             | Stage::Running => None,
@@ -257,11 +280,12 @@ impl Session {
             received_at: self.clock.now(),
         };
         match message {
-            Message::HandshakeAck => {
-                if let Stage::Unanswered { ask, .. } = self.stage {
-                    self.stage = Stage::AskAt(ask);
-                }
-            }
+            Message::HandshakeAck => match self.stage {
+                Stage::Unanswered { ask, .. } => self.stage = Stage::AskAt(ask),
+                // What was asked before the answer may have been dropped.
+                Stage::AskedAnyway { .. } => self.stage = Stage::AskAt(Instant::now()),
+                Stage::Handshake | Stage::AskAt(_) | Stage::WaitUntil(_) | Stage::Running => {}
+            },
             Message::Other => {}
             Message::Battery(cells) => {
                 self.initialised = true;
