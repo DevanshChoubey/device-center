@@ -124,7 +124,9 @@ fn what_is_off_is_off_on_exactly_those_models() {
         );
         let no_in_ear = matches!(
             m.id,
-            M::QcEarbuds
+            M::QcEarbudsIi
+                | M::QcUltraEarbuds2
+                | M::QcEarbuds
                 | M::SportEarbuds
                 | M::UltraOpen
                 | M::SportOpen
@@ -153,7 +155,21 @@ fn what_is_off_is_off_on_exactly_those_models() {
     };
     assert!(refused(level, M::QcUltraEarbuds));
     assert!(refused(Request::SetMultipoint(true), M::Qc35Ii));
-    assert!(!refused(Request::SetMultipoint(true), M::QcUltraEarbuds));
+    // observed: a bare 0 or 1 did nothing on a 4062 (depau/bosectl-android 1ece0cd docs/PROTOCOL.md
+    // section 4) and works on a 4075 (libreqc captures, df25b2d); no source has the 4072.
+    assert!(refused(Request::SetMultipoint(true), M::QcUltraEarbuds));
+    assert!(!refused(Request::SetMultipoint(true), M::QcHeadphones));
+    // observed: switching is seen on an NC 700 only (bosectl NOTES.md :79-86, 67386bf).
+    let switch_off = Request::SetCnc {
+        level: 5,
+        enabled: false,
+    };
+    assert!(refused(switch_off, M::QcEarbuds));
+    assert!(!refused(level, M::QcEarbuds));
+    assert!(!refused(switch_off, M::Nc700));
+    for m in &BOSE_MODELS {
+        assert_eq!(cnc_switch_off(m).is_none(), m.id == M::Nc700, "{}", m.name);
+    }
     for o in OFF {
         assert!(!o.models.is_empty() && !o.others.is_empty() && !o.reason.is_empty());
     }
@@ -216,7 +232,6 @@ fn each_model_accepts_exactly_the_listed_changes() {
                 "eq",
                 "mode",
                 "spatial",
-                "multipoint",
                 "sidetone",
                 "answer",
                 "pause",
@@ -236,9 +251,9 @@ fn each_model_accepts_exactly_the_listed_changes() {
             M::QcUltraHeadphones2 => &["eq", "mode", "multipoint", "sidetone", "answer", "pause"],
             M::QcUltraEarbuds2 => &["mode"],
             M::Nc700 => &["cnc", "eq", "sidetone"],
-            M::Qc45 => &["mode", "sidetone", "voice"],
-            M::QcHeadphones => &["eq", "mode", "multipoint", "sidetone", "voice", "auto off"],
-            M::QcEarbuds => &["cnc", "eq", "mode"],
+            M::Qc45 => &["mode", "sidetone"],
+            M::QcHeadphones => &["eq", "mode", "multipoint", "sidetone"],
+            M::QcEarbuds => &["cnc", "mode"],
             M::UltraOpen => &["eq", "mode"],
             M::QcEarbudsIi
             | M::QcHeadphones2

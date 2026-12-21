@@ -179,3 +179,56 @@ async fn a_pending_write_stays_pending_while_silent() {
         }
     );
 }
+
+// observed: every reply payload but the noise cancelling one is a QuietComfort Headphones' (4075),
+// firmware 1.0.6, Linux, 2026-11-23 (captures/qc_headphones_1.0.6.txt). The noise cancelling reply and
+// the times are synthetic. That a change made in the vendor's app is not pushed: BudsLink issue 163.
+const QCH: &str = "# provenance: derived-doc\n\
+# model: QuietComfort Headphones\n\
+# address: 02:00:00:00:00:01\n\
+0 out 09 02 02 05 01 80 00 02 27\n\
+20 in 09 02 03 05 00 80 00 02 27\n\
+21 out 00 05 01 00\n\
+41 in 00 05 03 10 31 2e 30 2e 36 2d 38 30 2b 66 35 66 32 31 39 62\n\
+42 out 02 02 01 00\n\
+62 in 02 02 03 04 64 ff ff 00\n\
+63 out 02 05 01 00\n\
+83 in 02 05 03 01 00\n\
+84 out 01 07 01 00\n\
+104 in 01 07 03 0c f6 0a 00 00 f6 0a 00 01 f6 0a 00 02\n\
+105 out 1f 03 01 00\n\
+125 in 1f 03 03 01 01\n\
+126 out 01 05 01 00\n\
+146 in 01 05 03 03 0b 0a 03\n\
+147 out 01 0a 01 00\n\
+167 in 01 0a 03 01 07\n\
+168 out 01 0b 01 00\n\
+188 in 01 0b 03 03 01 01 0f\n\
+189 out 01 03 01 00\n\
+209 in 01 03 03 07 e1 00 01 81 5e 00 00\n\
+210 out 01 04 01 00\n\
+230 in 01 04 03 01 3c\n";
+
+fn bass(s: &DeviceSnapshot) -> (i8, Freshness) {
+    let Reading::Value { value, freshness } = &s.bose.as_ref().unwrap().eq else {
+        panic!("no equalizer");
+    };
+    (value.shown().first().unwrap().gain, *freshness)
+}
+
+// The probe reads the equalizer again, and a report nobody asked for is dated, never "live".
+#[tokio::test(start_paused = true)]
+async fn an_equalizer_that_is_not_pushed_is_read_again_and_never_live() {
+    let text = format!(
+        "{QCH}1000 in 01 07 03 0c f6 0a 01 00 f6 0a 00 01 f6 0a 00 02\n\
+61000 out 02 02 01 00\n61020 in 02 02 03 04 64 ff ff 00\n61021 out 01 07 01 00\n\
+61041 in 01 07 03 0c f6 0a 03 00 f6 0a 00 01 f6 0a 00 02\n"
+    );
+    let h = start(&text, BoseModelId::QcHeadphones, None).await;
+    assert_eq!(h.silence_at(500).await, Silence::Answering);
+    assert_eq!(bass(&h.state.borrow()), (0, snapshot_at(104)));
+    assert_eq!(h.silence_at(1500).await, Silence::Answering);
+    assert_eq!(bass(&h.state.borrow()), (1, snapshot_at(1000)));
+    assert_eq!(h.silence_at(62_000).await, Silence::Answering);
+    assert_eq!(bass(&h.state.borrow()), (3, snapshot_at(61_041)));
+}

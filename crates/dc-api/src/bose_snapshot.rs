@@ -7,7 +7,7 @@
 //! ([`DeviceSnapshot::bose`] is `None`).
 
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::bose::guard::{nothing_sent, read_off, write_off};
+use dc_protocol::bose::guard::{cnc_switch_off, nothing_sent, read_off, write_off};
 use dc_protocol::bose::messages::function as f;
 use dc_protocol::bose::models::{BOSE_MODELS, BoseModel, BoseModelId, model_by_id};
 
@@ -142,14 +142,44 @@ impl BoseSetting {
 }
 
 /// Why this app only shows a setting, and does not change it, on the Bose model with this name
-/// ([`DeviceSnapshot::model`]). `None` when nothing turns the change off there; the value of
-/// `setting` does not matter. A front end uses it to draw a reading instead of a control.
+/// ([`DeviceSnapshot::model`]). `None` when nothing turns the change off there. A front end uses it
+/// to draw a reading instead of a control.
+///
+/// The value of `setting` does not matter, but which parts of [`BoseSetting::NoiseCancelling`] are
+/// given does: a model can take a level and not the switch (`enabled`).
 #[must_use]
 pub fn bose_change_off(model: &str, setting: BoseSetting) -> Option<&'static str> {
+    BOSE_MODELS.iter().find(|m| m.name == model).and_then(|m| {
+        write_off(m, setting.function()).or_else(|| match setting {
+            BoseSetting::NoiseCancelling {
+                enabled: Some(_), ..
+            } => cnc_switch_off(m),
+            BoseSetting::NoiseCancelling { enabled: None, .. }
+            | BoseSetting::Anr(_)
+            | BoseSetting::AudioMode(_)
+            | BoseSetting::Eq(_)
+            | BoseSetting::Spatial(_)
+            | BoseSetting::Multipoint(_)
+            | BoseSetting::Sidetone(_)
+            | BoseSetting::AutoAnswer(_)
+            | BoseSetting::AutoPause(_)
+            | BoseSetting::AutoTransparency(_)
+            | BoseSetting::VoicePrompts { .. }
+            | BoseSetting::AutoPowerOff(_) => None,
+        })
+    })
+}
+
+/// The highest audio mode number any Bose model has. A model may have fewer: a number it lacks is
+/// refused with [`crate::ApiError::InvalidValue`] before anything is sent.
+#[must_use]
+pub fn bose_highest_mode() -> u8 {
     BOSE_MODELS
         .iter()
-        .find(|m| m.name == model)
-        .and_then(|m| write_off(m, setting.function()))
+        .filter_map(|m| m.caps.audio_modes)
+        .map(|m| m.total_modes.saturating_sub(1))
+        .max()
+        .unwrap_or(0)
 }
 
 /// The band gains (bass, mid, treble) of a named equalizer preset. Presets are client-side band
@@ -527,6 +557,14 @@ mod tests {
             None
         );
         assert_eq!(bose_change_off("another device", level), None);
+        // The switch is seen on the NC 700 only; the 2020 earbuds take a level.
+        let switch = BoseSetting::NoiseCancelling {
+            level: None,
+            enabled: Some(true),
+        };
+        assert_eq!(off(BoseModelId::Nc700, switch), None);
+        assert_eq!(off(BoseModelId::QcEarbuds, level), None);
+        assert!(off(BoseModelId::QcEarbuds, switch).is_some());
     }
 
     // derived-doc: plan call 10: names come from the model's presets only.

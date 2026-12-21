@@ -12,7 +12,7 @@
 use thiserror::Error;
 
 use super::frame::{Frame, FrameError, Operator, encode};
-use super::guard::{Refusal, check_model, read_off};
+use super::guard::{Refusal, check_model, cnc_switch_off, read_off};
 use super::models::{AnrValues, BoseCaps, BoseModel, SidetoneValues};
 
 /// Function ids (`CommandType`, `boseBudsConfig.js:38-77`).
@@ -601,6 +601,11 @@ fn out_of_range(what: &'static str, raw: impl Into<i32>) -> MessageError {
 pub fn encode_request(request: &Request, model: &BoseModel) -> Result<Vec<u8>, MessageError> {
     let (function, operator, payload) = parts(*request, &model.caps)?;
     check_model(function, operator, model)?;
+    if let Request::SetCnc { enabled: false, .. } = request
+        && let Some(reason) = cnc_switch_off(model)
+    {
+        return Err(Refusal::Disabled { reason }.into());
+    }
     Ok(encode(function, operator, &payload)?)
 }
 
@@ -1264,7 +1269,8 @@ mod tests {
             b(Request::SetAutoTransparency(false), qcue()),
             [1, 0x1d, 2, 1, 0]
         );
-        assert_eq!(b(Request::SetMultipoint(true), qcue()), [1, 0x0a, 2, 1, 1]);
+        // Not written on these earbuds either (guard `OFF`); the bytes are upstream's.
+        assert_eq!(unsent(Request::SetMultipoint(true)), [1, 0x0a, 2, 1, 1]);
     }
 
     // derived-doc: plan Task 4 refusals (the model tables and the value sets of the plan).

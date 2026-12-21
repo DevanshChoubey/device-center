@@ -282,6 +282,8 @@ fn status(id: BoseModelId, function: u16, payload: &str) -> Message {
 // :3089-3104, its own mode changes (bb97860).
 // 4024: bosectl NOTES.md :79-86 and :117-119 (67386bf, firmware 1.8.2, Linux). The level byte counts
 // down from the most cancelling, so step 4 is our level 6.
+// 4039: xinutec/volume docs/bose-read-surface.md, "Three of the four QC45 settings, driven and
+// restored" (db0bd5a, 2026-08-26, Android).
 #[test]
 fn our_writes_are_the_ones_newer_models_accepted() {
     use BoseModelId as M;
@@ -300,6 +302,11 @@ fn our_writes_are_the_ones_newer_models_accepted() {
             M::QcHeadphones,
             Request::SetMultipoint(true),
             "01 0a 02 01 01",
+        ),
+        (
+            M::Qc45,
+            Request::SetSidetone(Sidetone::Low),
+            "01 0b 02 02 01 03",
         ),
         (
             M::QcUltraHeadphones,
@@ -428,6 +435,11 @@ fn replies_of_the_newer_models_are_read() {
     assert_eq!(
         status(M::Qc45, f::SIDETONE, "01 02 0f"),
         Message::Sidetone(Sidetone::Medium)
+    );
+    // The answer to the change in `our_writes_are_the_ones_newer_models_accepted`, same source.
+    assert_eq!(
+        status(M::Qc45, f::SIDETONE, "01 03 0f"),
+        Message::Sidetone(Sidetone::Low)
     );
     let Message::Battery(records) = status(
         M::QcUltraEarbuds2,

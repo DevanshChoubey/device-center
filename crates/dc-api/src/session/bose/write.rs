@@ -14,8 +14,10 @@
 //! The equalizer goes band by band, as upstream: only the bands that differ, in band order, each
 //! waiting for its STATUS; the first STATUS that differs stops the sequence.
 //!
-//! Switching noise cancelling on takes two requests on the models that take it at all: the first
-//! switches it on at a level the device chooses, the second sets the level (see [`super::plan`]).
+//! Switching noise cancelling on is one change of two requests, on the Noise Cancelling Headphones
+//! 700 only: the first switches it on at a level the device chooses, the second sets the level (see
+//! [`super::plan`]). The second is sent once the first is answered with "on". It is no retry: with no
+//! answer the change ends as not confirmed and nothing more is sent.
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on this
 //! link.
@@ -313,7 +315,6 @@ impl Session {
         if let Request::SetCnc { enabled: true, .. } = &write.current
             && let Message::Cnc(reported) = message
             && reported.enabled
-            && write.target != Target::Cnc(*reported)
             && !write.rest.is_empty()
         {
             return Report::Step;
@@ -348,6 +349,11 @@ impl Session {
             }
             Report::Step => {
                 self.settled_by(message);
+                // Switching on may already have brought back the level asked for. The second request
+                // then has the same answer, so that answer is not taken for a repeat.
+                if let Message::Cnc(reported) = message {
+                    self.expect_answer_to(&Target::Cnc(*reported));
+                }
                 self.next_request(message, freshness);
             }
         }

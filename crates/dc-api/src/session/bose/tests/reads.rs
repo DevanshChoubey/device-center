@@ -630,3 +630,41 @@ async fn no_active_mode_is_read_and_has_no_name() {
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
+
+// observed, value only: a level of ff is a part that is absent (depau/bosectl-android 1ece0cd
+// docs/PROTOCOL.md section 2, on a QuietComfort Ultra Earbuds (2nd Gen), firmware 8.4.8; bosectl
+// 67386bf NOTES.md :48-50 says the same of its combined record). The frame around it is the fixture's.
+#[tokio::test(start_paused = true)]
+async fn an_absent_part_has_no_battery_level() {
+    let text = QCUE.replace("32 00 00 03", "ff ff ff 03");
+    assert_ne!(text, QCUE);
+    let (h, s) = qcue_init(&text).await;
+    assert_eq!(
+        part_battery(&s, Part::Case),
+        Some(&Reading::Error(ReadError::NotReported))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// observed: on Sport Earbuds the left bit never changed, whichever earbud was moved, and only the
+// right one did (bose-rfcomm docs/PROTOCOL.md :697-721, bb97860). So a clear left bit says nothing.
+#[tokio::test(start_paused = true)]
+async fn a_clear_left_bit_does_not_say_the_left_earbud_is_out() {
+    let text = QCUE.replace("104 in 02 09 03 01 03", "104 in 02 09 03 01 02");
+    assert_ne!(text, QCUE);
+    let (h, s) = qcue_init(&text).await;
+    assert_eq!(
+        in_ear(&s),
+        vec![
+            (Part::Left, Reading::Error(ReadError::NotReported)),
+            (
+                Part::Right,
+                Reading::Value {
+                    value: true,
+                    freshness: snapshot_at(104)
+                }
+            ),
+        ]
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

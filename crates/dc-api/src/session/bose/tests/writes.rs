@@ -354,7 +354,7 @@ async fn auto_off_write_confirmed() {
 // ours (plan call 6, rule A5): the link dropping with a write in flight leaves it not confirmed.
 #[tokio::test(start_paused = true)]
 async fn link_drop_leaves_the_write_not_confirmed() {
-    let text = with(QCUE, "1000 out 01 0a 02 01 00\n");
+    let text = with(QCUE, "1000 out 01 1b 02 01 01\n");
     let mut h = start(&text, BoseModelId::QcUltraEarbuds, Some(2000)).await;
     h.until("the voice prompts", |s| {
         s.bose
@@ -363,12 +363,12 @@ async fn link_drop_leaves_the_write_not_confirmed() {
     })
     .await;
     h.at(1000).await;
-    let rx = h.set(bose(BoseSetting::Multipoint(false))).await;
+    let rx = h.set(bose(BoseSetting::AutoAnswer(true))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
     let (s, transport, _) = h.ended().await;
     let stale = Freshness::Stale { since: ms(2000) };
     assert!(matches!(
-        s.bose.unwrap().multipoint,
+        s.bose.unwrap().auto_answer,
         Reading::Value {
             value: WriteState::NotConfirmed { .. },
             freshness
@@ -400,6 +400,19 @@ async fn refusals_send_nothing() {
             what: "equalizer gain"
         })
     );
+    // a mode the model lacks: these earbuds have modes 0 to 9 (QCUltraEarbuds.js
+    // `totalModes`, c7d169b)
+    let rx = h.set(bose(BoseSetting::AudioMode(10))).await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::InvalidValue { what: "audio mode" })
+    );
+    // observed: no source shows a multipoint change these earbuds accept (docs/bose-id-audit.md)
+    let rx = h.set(bose(BoseSetting::Multipoint(false))).await;
+    assert!(matches!(
+        outcome(rx).await,
+        Err(ApiError::NotSupported { .. })
+    ));
     // a language the device does not list (mask 0x3: UK and US English)
     let rx = h
         .set(bose(BoseSetting::VoicePrompts {

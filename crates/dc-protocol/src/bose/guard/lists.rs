@@ -241,6 +241,10 @@ pub static NEVER_SENT: &[NeverSentRange] = &[
 /// model.
 const NOT_SHOWN: &str = "this app only shows this setting on this model: no reliable source shows the model accepting a change";
 
+/// Why the voice prompts are not changed on models that apply the change without answering it.
+const NOT_ANSWERED: &str =
+    "this app only shows this setting on this model: the headphones do not confirm a change to it";
+
 /// Why an earbud's in-ear state is not read.
 const IN_EAR_UNKNOWN: &str =
     "no source shows how this model reports whether an earbud is in the ear";
@@ -291,14 +295,23 @@ pub static OFF: &[Off] = &[
     },
     Off {
         function: 0x010A,
+        models: &[BoseModelId::QcUltraEarbuds, BoseModelId::QcUltraEarbuds2],
+        read_only: true,
+        others: "The vendor's app sends 0 or 1. An owner of the second generation reports that this does \
+                 nothing and that the byte must keep its bits 1 and 2 (depau/bosectl-android). No \
+                 source shows either form accepted on the first generation.",
+        reason: NOT_SHOWN,
+    },
+    Off {
+        function: 0x010A,
         models: &[
-            BoseModelId::QcUltraEarbuds2,
             BoseModelId::Qc45,
             BoseModelId::QcEarbuds,
             BoseModelId::UltraOpen,
         ],
         read_only: true,
-        others: "Read on real devices (bosectl). No source changed it on these models.",
+        others: "Read on real devices (bosectl). One project changed it on a QC45 (xinutec/volume); \
+                 nothing shows it on the other two.",
         reason: NOT_SHOWN,
     },
     Off {
@@ -307,6 +320,7 @@ pub static OFF: &[Off] = &[
             BoseModelId::QcEarbudsIi,
             BoseModelId::QcUltraEarbuds2,
             BoseModelId::Qc45,
+            BoseModelId::QcEarbuds,
             BoseModelId::SportEarbuds,
         ],
         read_only: true,
@@ -369,10 +383,20 @@ pub static OFF: &[Off] = &[
         reason: NOT_SHOWN,
     },
     Off {
-        function: 0x0104,
-        models: &[BoseModelId::Nc700],
+        function: 0x0103,
+        models: &[BoseModelId::Qc45, BoseModelId::QcHeadphones],
         read_only: true,
-        others: "bosectl read b4 (180 minutes). No source changed it on this model.",
+        others: "A change is applied and never answered, and only a later read shows it (xinutec/volume on \
+                 a QC45, mzbali/quietcontrol on a 4075). On the QC45 the first one also cleared bit 6 \
+                 for good.",
+        reason: NOT_ANSWERED,
+    },
+    Off {
+        function: 0x0104,
+        models: &[BoseModelId::Nc700, BoseModelId::QcHeadphones],
+        read_only: true,
+        others: "bosectl read b4 (180 minutes) on the 4024, and a capture reads 3c on the 4075. No source \
+                 changed it on these models.",
         reason: NOT_SHOWN,
     },
     Off {
@@ -421,6 +445,8 @@ pub static OFF: &[Off] = &[
     Off {
         function: 0x0209,
         models: &[
+            BoseModelId::QcEarbudsIi,
+            BoseModelId::QcUltraEarbuds2,
             BoseModelId::QcEarbuds,
             BoseModelId::UltraOpen,
             BoseModelId::SportOpen,
@@ -440,6 +466,13 @@ pub static OFF: &[Off] = &[
         reason: "this model reports its changes without being asked",
     },
 ];
+
+/// Models whose noise cancelling (`0x0105`) is switched on and off. Switching on takes the same
+/// request twice, seen only on a Noise Cancelling Headphones 700 (bosectl `NOTES.md`, 67386bf).
+pub static CNC_SWITCHED: &[BoseModelId] = &[BoseModelId::Nc700];
+
+/// Why noise cancelling is not switched on or off on the other models that take a level.
+pub(super) const CNC_SWITCH_REASON: &str = "this app does not switch noise cancelling on or off on this model: no reliable source shows how it is done";
 
 /// Models that are recognised and sent nothing at all, reads included.
 pub static NOT_READ: &[NotRead] = &[NotRead {

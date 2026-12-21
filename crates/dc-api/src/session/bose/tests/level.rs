@@ -1,7 +1,11 @@
-//! Noise cancelling on a model that sets it directly, the Noise Cancelling Headphones 700.
+//! Noise cancelling on the models that set it directly: the Noise Cancelling Headphones 700, and the
+//! `QuietComfort` Earbuds of 2020, which are not switched.
+
+use dc_protocol::bose::messages::Request;
 
 use super::*;
 use crate::bose_snapshot::{BoseSetting, Cnc};
+use crate::session::bose::plan::plan_write;
 
 // observed: every reply payload but the battery, charging and firmware ones is bosectl's
 // `NOTES.md` :53-125 (67386bf; firmware 1.8.2, Linux; read 2026-12-21), here with noise cancelling
@@ -114,4 +118,64 @@ async fn a_level_while_off_is_refused() {
     }
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours: the second request is a part of the change, not a retry: with no answer to the first, nothing
+// more is sent and the change is not confirmed.
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_switch_on_is_not_asked_twice() {
+    let h = started("1000 out 01 05 02 02 04 01\n").await;
+    assert_eq!(
+        write(&h, 1000, None, Some(true)).await,
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    h.at(20_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours: the same two requests when the first already brings back the level. The bytes are those of
+// `switching_on_keeps_the_level_with_a_second_request`; the first answer is made up.
+#[tokio::test(start_paused = true)]
+async fn switching_on_is_two_requests_even_at_the_wanted_level() {
+    let h = started(
+        "1000 out 01 05 02 02 04 01\n1020 in 01 05 03 03 0b 04 01\n\
+1021 out 01 05 02 02 04 01\n1041 in 01 05 03 03 0b 04 01\n",
+    )
+    .await;
+    assert_eq!(
+        write(&h, 1000, None, Some(true)).await,
+        Ok(WriteOutcome::Confirmed)
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-doc: docs/bose-id-audit.md, "Off": no source switches noise cancelling on the 2020 earbuds,
+// and bosectl's qc_earbuds.py (67386bf) sets their level with `[step, 1]`.
+#[test]
+fn the_2020_earbuds_take_a_level_and_no_switch() {
+    let model = model(BoseModelId::QcEarbuds);
+    let mut s = DeviceSnapshot::not_connected(
+        DeviceId::from_bytes(ID),
+        None,
+        Some(model.name),
+        Some(model.class),
+    );
+    bose_unreadable(&mut s, model, &ReadError::NotReadYet);
+    let mut b = s.bose.unwrap();
+    let plan = |b: &_, level, enabled| {
+        plan_write(BoseSetting::NoiseCancelling { level, enabled }, b, model).map(|p| p.requests)
+    };
+    b.noise_cancelling = confirmed(cnc(6, true), snapshot_at(1));
+    assert_eq!(
+        plan(&b, Some(3), None),
+        Ok(vec![Request::SetCnc {
+            level: 3,
+            enabled: true
+        }])
+    );
+    let refused = |r| matches!(r, Err(ApiError::NotSupported { .. }));
+    assert!(refused(plan(&b, None, Some(false))));
+    b.noise_cancelling = confirmed(cnc(6, false), snapshot_at(1));
+    assert!(refused(plan(&b, None, Some(true))));
 }

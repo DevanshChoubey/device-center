@@ -6,7 +6,7 @@
 //! Nothing here talks to the device; [`super::write`] sends the plan and judges the reports.
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::bose::guard::{Refusal, write_off};
+use dc_protocol::bose::guard::{Refusal, cnc_switch_off, write_off};
 use dc_protocol::bose::messages::{
     AnrMode, Cnc, EqBand, Language, MessageError, Request, Sidetone, SpatialMode, VoicePrompts,
     encode_request,
@@ -127,7 +127,8 @@ fn lacks(model: &BoseModel, has: bool, feature: &'static str) -> Result<(), ApiE
 ///
 /// # Errors
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
-/// - [`ApiError::NotSupported`] when the wire guard turns the change off on this model.
+/// - [`ApiError::NotSupported`] when the wire guard turns the change off on this model, or
+///   switching noise cancelling on or off there.
 /// - [`ApiError::NotSupported`] when the device errored its GET for this setting.
 /// - [`ApiError::StateUnknown`] when the reading is stale or has no value.
 /// - [`ApiError::InvalidValue`] for a value outside its range, a language the device does not
@@ -161,6 +162,11 @@ pub(super) fn plan_write(
                 level: level.unwrap_or(kept.level),
                 enabled: enabled.unwrap_or(kept.enabled),
             };
+            if next.enabled != kept.enabled
+                && let Some(reason) = cnc_switch_off(model)
+            {
+                return Err(ApiError::NotSupported { reason });
+            }
             // While it is off the device keeps its level, whatever is asked (see below).
             if !next.enabled && next.level != kept.level {
                 return Err(ApiError::InvalidValue {
@@ -173,8 +179,8 @@ pub(super) fn plan_write(
             };
             // Observed on a Noise Cancelling Headphones 700 (bosectl NOTES.md :79-86, 67386bf):
             // switching on ignores the level and recalls a stored one; the same request again,
-            // now that it is on, sets the level. The second goes out only after the first is
-            // answered with "on".
+            // now that it is on, sets the level. Both are always part of this one change: the
+            // second goes out once the first is answered with "on", never because no answer came.
             let requests = if next.enabled && !kept.enabled {
                 vec![request, request]
             } else {

@@ -21,7 +21,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{NEVER_SENT, NOT_READ, OFF, SENT};
+pub use lists::{CNC_SWITCHED, NEVER_SENT, NOT_READ, OFF, SENT};
 
 /// One function we deliberately send, with the operators we use on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,6 +158,13 @@ pub fn read_off(model: &BoseModel, function: u16) -> Option<&'static str> {
 #[must_use]
 pub fn write_off(model: &BoseModel, function: u16) -> Option<&'static str> {
     nothing_sent(model).or_else(|| off(model, function).map(|o| o.reason))
+}
+
+/// Why noise cancelling is not switched on or off on `model`, if it is not. Its level can still be
+/// changed there while it is on, unless [`write_off`] says otherwise.
+#[must_use]
+pub fn cnc_switch_off(model: &BoseModel) -> Option<&'static str> {
+    (!CNC_SWITCHED.contains(&model.id)).then_some(lists::CNC_SWITCH_REASON)
 }
 
 /// Checks a function and operator for the connected model: that it is not turned off there. The
