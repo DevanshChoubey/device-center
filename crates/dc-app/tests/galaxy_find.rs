@@ -366,7 +366,7 @@ fn each_state_that_may_ring_has_its_banner_and_note() {
         s.link = LinkState::Lost { at: at() };
         let banner = find_banner(&s, &none).expect("a banner");
         assert_eq!(banner.bold, MAY_RING);
-        assert!(banner.actions.is_empty());
+        assert_eq!(banner.actions, []);
         assert_eq!(find_note(&s), None);
     }
     assert_eq!(find_banner(&device(), &none), None);
@@ -377,7 +377,7 @@ fn what_was_not_sent_is_told_apart() {
     let start = refused(FindAction::Start, ApiError::NotConnected);
     let banner = find_banner(&device(), &start).expect("a banner");
     assert_eq!(banner.bold, "The sound could not be sent.");
-    assert!(banner.actions.is_empty());
+    assert_eq!(banner.actions, []);
 
     let ringing = with_sound(FindSound::Sent { at: at() });
     let stop = refused(FindAction::Stop, ApiError::TooManyRequests);

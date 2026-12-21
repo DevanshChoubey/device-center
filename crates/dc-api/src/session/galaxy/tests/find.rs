@@ -5,6 +5,8 @@
 //! The fixtures are lockstep as in `writes.rs`: an unscripted write is a mismatch, and a scripted
 //! `out` line that is never written holds back the `in` line after it.
 
+use std::fmt::Write as _;
+
 use super::*;
 use crate::find_sound::FindSound;
 use crate::galaxy_snapshot::{
@@ -587,7 +589,7 @@ async fn closing_sends_one_more_stop_after_one_that_was_not_confirmed() {
     for answered in [true, false] {
         let mut tail = format!("1000 out {OUT_START}\n2000 out {OUT_STOP}\n10000 out {OUT_STOP}\n");
         if answered {
-            tail.push_str(&format!("10100 in {IN_STOPPED}\n"));
+            writeln!(tail, "10100 in {IN_STOPPED}").unwrap();
         }
         let h = session(IDLE, &tail).await;
         h.set(find(FindAction::Start)).await.await.unwrap().unwrap();
