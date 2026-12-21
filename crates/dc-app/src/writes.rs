@@ -3,14 +3,16 @@
 //! A change is a request to the manager ([`DeviceManager::set`]); the answer arrives later on a
 //! ticket, which [`Writes::poll`] reads without blocking. The snapshot, not this type, says what
 //! a setting shows: a write is pending or not confirmed only as its `WriteState` says (rule A5),
-//! and a value is applied only when the device has confirmed it. This type keeps two things the
+//! and a value is applied only when the device has confirmed it. This type keeps three things the
 //! snapshot has no place for:
 //!
 //! - that a request is outstanding, so a second one for the same device is refused here and
 //!   nothing is sent (the session would refuse it with [`ApiError::WritePending`] too; this gate
 //!   means one click is exactly one request);
 //! - a request the manager refused before it reached the device (G8), with the setting it was
-//!   for, so a screen shows the refusal only where it belongs.
+//!   for, so a screen shows the refusal only where it belongs;
+//! - how the device's last request ended, for a setting the device confirms but never reports
+//!   (Melomania A100 noise control), whose reading has no `WriteState` to say it.
 //!
 //! Nothing is ever retried: a new request is the user's own click ("Try again" included).
 
@@ -31,11 +33,18 @@ struct Refusal {
     error: ApiError,
 }
 
+/// How a request the device was sent ended, and what it was for.
+struct Answer {
+    setting: Setting,
+    outcome: WriteOutcome,
+}
+
 /// The writes of every device.
 #[derive(Default)]
 pub struct Writes {
     outstanding: BTreeMap<DeviceId, Outstanding>,
     refusals: BTreeMap<DeviceId, Refusal>,
+    answers: BTreeMap<DeviceId, Answer>,
 }
 
 impl Writes {
@@ -48,13 +57,14 @@ impl Writes {
     ///
     /// Refused here, with nothing sent, while the device has a ticket outstanding: the answer is
     /// `false` and no refusal is recorded (the screen already shows the write pending, and a
-    /// stored "already waiting" would outlive it). Otherwise the earlier refusal of this device
-    /// is forgotten, the request is sent and the answer is `true`.
+    /// stored "already waiting" would outlive it). Otherwise the earlier refusal and answer of
+    /// this device are forgotten, the request is sent and the answer is `true`.
     pub fn request(&mut self, manager: &DeviceManager, id: DeviceId, setting: Setting) -> bool {
         if self.outstanding.contains_key(&id) {
             return false;
         }
         self.refusals.remove(&id);
+        self.answers.remove(&id);
         let ticket = manager.set(&id, setting);
         self.outstanding.insert(id, Outstanding { ticket, setting });
         true
@@ -81,29 +91,52 @@ impl Writes {
             let Some(done) = self.outstanding.remove(id) else {
                 continue;
             };
-            if let Err(error) = answer {
-                self.refusals.insert(
-                    *id,
-                    Refusal {
-                        setting: done.setting,
-                        error: error.clone(),
-                    },
-                );
+            let setting = done.setting;
+            match answer {
+                Ok(outcome) => {
+                    let outcome = *outcome;
+                    self.answers.insert(*id, Answer { setting, outcome });
+                }
+                Err(error) => {
+                    let error = error.clone();
+                    self.refusals.insert(*id, Refusal { setting, error });
+                }
             }
         }
         answered
     }
 
-    /// Drops the device's stored refusal. The app calls it when the device's link changes: a
-    /// refusal belongs to the link it was made on, and a new one never starts with the old
-    /// error on the mode line.
+    /// Drops the device's stored refusal and answer. The app calls it when the device's link
+    /// changes: both belong to the link they were made on, and a new one never starts with the
+    /// old error, or an old confirmation, on the mode line.
     pub fn forget_refusal(&mut self, id: DeviceId) {
         self.refusals.remove(&id);
+        self.answers.remove(&id);
     }
 
     /// Whether a request of this device has not been answered.
     pub fn pending(&self, id: DeviceId) -> bool {
         self.outstanding.contains_key(&id)
+    }
+
+    /// What the device's unanswered request asks for.
+    pub fn outstanding(&self, id: DeviceId) -> Option<&Setting> {
+        self.outstanding.get(&id).map(|o| &o.setting)
+    }
+
+    /// How the device's last request ended on this link, with its setting; `None` before one, and
+    /// while a newer one waits. Only for a setting whose reading never says it: any other shows
+    /// its snapshot's `WriteState`.
+    pub fn answer_of(&self, id: DeviceId) -> Option<(&Setting, WriteOutcome)> {
+        self.answers.get(&id).map(|a| (&a.setting, a.outcome))
+    }
+
+    /// Writes whose last request, `setting` of device `id`, ended as `outcome`.
+    #[cfg(test)]
+    pub(crate) fn answered(id: DeviceId, setting: Setting, outcome: WriteOutcome) -> Self {
+        let mut writes = Self::new();
+        writes.answers.insert(id, Answer { setting, outcome });
+        writes
     }
 
     /// The error of the device's last request, if the manager refused it before it reached the
@@ -190,6 +223,8 @@ mod tests {
         let mut writes = Writes::new();
         assert!(writes.request(&m, id, ambient()), "the first is sent");
         assert!(writes.pending(id));
+        assert_eq!(writes.outstanding(id), Some(&ambient()));
+        assert_eq!(writes.answer_of(id), None, "nothing answered yet");
         // The same instant, before the runtime ran: refused here, and not recorded as a refusal.
         assert!(!writes.request(&m, id, ambient()), "the second is not");
         assert_eq!(writes.refusal(id), None);
@@ -201,11 +236,19 @@ mod tests {
         assert!(!writes.pending(id));
         assert_eq!(writes.refusal(id), None);
         assert!(writes.poll().is_empty(), "an answer is given once");
+        assert_eq!(writes.outstanding(id), None);
+        assert_eq!(
+            writes.answer_of(id),
+            Some((&ambient(), WriteOutcome::Confirmed))
+        );
         drive(&rt, 1000);
         assert!(matches!(
             m.devices().first().map(|d| d.link),
             Some(dc_core::LinkState::Connected { .. })
         ));
+        // The answer belongs to this link.
+        writes.forget_refusal(id);
+        assert_eq!(writes.answer_of(id), None);
     }
 
     #[test]
