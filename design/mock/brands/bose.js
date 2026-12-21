@@ -2,7 +2,7 @@
    Names, firmware and values are fictional. Each model's rows are what dc-api offers for it (crates/dc-api/src/bose_offer.rs).
    An EQ preset is three band gains, not a value of its own: a write of one is told on the preset row, any other on its band.
    "Announce battery level" is drawn only once the device has reported that it has it. A setting that is not changed on a model
-   shows its value and dc-api's reason, said once per reading. */
+   shows its value and dc-api's reason, said once per reading, or once in the footnote where most rows have it. */
 (() => {
   const signed = v => Number(v) > 0 ? `+${v}` : `${v}`, inEar = v => v === "in" ? "In ear" : "Not in ear";
   const PRESET = { flat: [0, 0, 0], bass: [8, 0, 0], "bass-less": [-8, -2, 0], treble: [0, 0, 6], "treble-less": [0, -2, -6] };
@@ -10,12 +10,15 @@
   const LANG = ["English (UK)", "English (US)", "French", "Italian", "German", "Spanish (Spain)", "Spanish (Mexico)"].map(l => [l]);
   const band = (key, title, value) => ({ type: "slider", key, title, value, min: -8, max: 8, words: signed });
   const sidetone = value => ({ type: "choice", key: "side", title: "Sidetone", sub: "Hear yourself on calls", value, options: LEVELS });
+  /* Not known to be on the device before it answered. */
+  const answered = () => !["reading", "noanswer", "busy", "bad"].includes(fv("kit.state", ""));
   const prompts = (languages, announce) => ({ title: "Voice prompts", rows: [
     { type: "switch", key: "prompts", title: "Voice prompts", value: "on" },
     { type: "choice", key: "lang", title: "Prompt language", value: "English (US)", options: languages },
-    announce && !["reading", "noanswer", "busy", "bad"].includes(fv("kit.state", "")) && { type: "switch", key: "battery", title: "Announce battery level", value: "off" }] });
+    announce && answered() && { type: "switch", key: "battery", title: "Announce battery level", value: "off" }] });
   const worn = [{ type: "value", key: "left", title: "Left earbud", value: "in", words: inEar }, { type: "value", key: "right", title: "Right earbud", value: "out", words: inEar }];
-  const SHOWN = "This app only shows this setting on this model: no reliable source shows the model accepting a change.";
+  const SHOWN = "Not confirmed on this model yet, so Device Center only shows it.";
+  const ONLY = "Device Center only shows the settings without a control on this model. Change them in the Bose app.";
   const MODE_SETS = "The mode sets the noise cancelling level on this model; choose a mode instead.";
   const only = (key, title, value, sub, words) => ({ type: "value", key, title, value, sub, words });
   const EQS = [["flat", "Flat"], ["bass", "Bass boost"], ["bass-less", "Bass reducer"], ["treble", "Treble boost"], ["treble-less", "Treble reducer"]];
@@ -48,11 +51,12 @@
         words: v => ({ flat: "Flat", bass: "Bass boost", "bass-less": "Bass reducer", treble: "Treble boost", "treble-less": "Treble reducer" })[v] || "Custom" },
       band("low", "Bass", g[0]), band("mid", "Mid", g[1]), band("high", "Treble", g[2]),
       { type: "choice", key: "spatial", title: "Spatial audio", value: "Off", options: [["Off"], ["Still"], ["Motion"]] }] },
-    { title: "On calls", rows: [sidetone("medium"), { type: "switch", key: "answer", title: "Auto answer", sub: "Answers calls while you wear the earbuds", value: "off" }] },
+    { title: "On calls", rows: [only("side", "Sidetone", "Medium", SHOWN), { type: "switch", key: "answer", title: "Auto answer", sub: "Answers calls while you wear the earbuds", value: "off" }] },
     { title: "Wearing", rows: [...worn,
       { type: "switch", key: "pause", title: "Auto pause", sub: "The earbuds pause music when one comes out", value: "on" },
       { type: "switch", key: "transp", title: "Auto transparency", sub: "The earbuds switch to transparency when one comes out", value: "on" }] },
-    prompts(LANG, true),
+    { title: "Voice prompts", rows: [only("prompts", "Voice prompts", "On", SHOWN), only("lang", "Prompt language", "English (US)"),
+      answered() && only("battery", "Announce battery level", "Off")] },
     { title: "Connected devices", rows: [only("two", "Connect to two devices", "On", SHOWN)] }] }; };
   const qc35 = hasSidetone => () => ({ groups: [
     { title: "Noise control", rows: [{ type: "choice", key: "anr", title: "Noise cancelling", value: "high", options: [["off", "Off"], ["low", "Low"], ["high", "High"]] }] },
@@ -61,12 +65,13 @@
     { title: "Power", rows: [{ type: "choice", key: "sleep", title: "Auto power off", value: "20", options: [["0", "Never"], ["5", "5 min"], ["20", "20 min"], ["40", "40 min"], ["60", "1 hour"], ["180", "3 hours"]] }] }] });
   const NOTHING = "Settings for this model aren't supported yet; what it reports is shown.";
   const reads = d => ({ readOnly: NOTHING, groups: [{ title: "Readings", rows: [{ type: "value", key: "fw", title: "Firmware", value: d.about.firmware }] }] });
-  const shows = () => ({ readOnly: NOTHING, groups: [
-    { title: "Noise control", rows: [only("mode", "Mode", "Quiet", SHOWN), only("nc", "Noise cancelling level", "10", "The mode sets the noise cancelling level on this model.")] },
-    { title: "Sound", rows: [only("eq", "EQ preset", "Flat", SHOWN), only("low", "Bass", "0"), only("mid", "Mid", "0"), only("high", "Treble", "0")] },
-    { title: "On calls", rows: [only("side", "Sidetone", "Medium", SHOWN), only("answer", "Auto answer", "Off", SHOWN)] },
-    { title: "Wearing", rows: [only("pause", "Auto pause", "On", SHOWN), only("transp", "Auto transparency", "On", SHOWN)] },
-    { title: "Voice prompts", rows: [only("prompts", "Voice prompts", "On", SHOWN), only("lang", "Prompt language", "English (US)")] }] });
+  /* Most rows are only shown for the same reason, so the footnote says it and the rows are bare values. */
+  const shows = () => ({ readOnly: ONLY, groups: [
+    { title: "Noise control", rows: [only("mode", "Mode", "Quiet"), only("nc", "Noise cancelling level", "10", "The mode sets the noise cancelling level on this model.")] },
+    { title: "Sound", rows: [only("eq", "EQ preset", "Flat"), only("low", "Bass", "0"), only("mid", "Mid", "0"), only("high", "Treble", "0")] },
+    { title: "On calls", rows: [only("side", "Sidetone", "Medium"), only("answer", "Auto answer", "Off")] },
+    { title: "Wearing", rows: [only("pause", "Auto pause", "On"), only("transp", "Auto transparency", "On")] },
+    { title: "Voice prompts", rows: [only("prompts", "Voice prompts", "On"), only("lang", "Prompt language", "English (US)")] }] });
   const buds = [{ key: "l", label: "Left", pct: 70 }, { key: "r", label: "Right", pct: 65 }, { key: "c", label: "Case", pct: 50 }], one = [{ key: "h", label: "Battery", pct: 80 }];
   const B = { brand: "Bose", tone: "#4fb0e8" };
   KIT.brand({
@@ -88,7 +93,7 @@
       "bose-eq-custom": ["A band set by hand", { dev: "bose", f: { eq: "custom", low: "3", high: "-2" } }],
       "bose-band-failed": ["A band not confirmed", { dev: "bose", f: { low: "0!4" } }],
       "bose-refused": ["Refused before it was sent", { dev: "bose", f: { "spatial.refused": "too many requests are waiting for the device; wait for them to finish" } }],
-      "bose-unrec": ["Unrecognised sidetone", { dev: "bose", f: { "side.unrec": "0x05" } }],
+      "bose-unrec": ["Unrecognised sidetone", { dev: "bosehead", f: { "side.unrec": "0x05" } }],
       "bose-error": ["One setting not reported", { dev: "bose", f: { "two.read": "none:the device reported an error for this request" } }],
       "bose-reading": ["Reading", { dev: "bose", f: { "kit.state": "reading" } }],
       "bose-noanswer": ["No answer", { dev: "bose", f: { "kit.state": "noanswer" } }],

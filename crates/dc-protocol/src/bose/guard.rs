@@ -21,7 +21,7 @@ use crate::wire::Source;
 
 mod lists;
 
-pub use lists::{CNC_SWITCHED, NEVER_SENT, NOT_READ, OFF, SENT};
+pub use lists::{CNC_SWITCHED, NEVER_SENT, NOT_CONFIRMED, NOT_READ, OFF, SENT};
 
 /// One function we deliberately send, with the operators we use on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,7 +164,7 @@ pub fn write_off(model: &BoseModel, function: u16) -> Option<&'static str> {
 /// changed there while it is on, unless [`write_off`] says otherwise.
 #[must_use]
 pub fn cnc_switch_off(model: &BoseModel) -> Option<&'static str> {
-    (!CNC_SWITCHED.contains(&model.id)).then_some(lists::CNC_SWITCH_REASON)
+    (!CNC_SWITCHED.contains(&model.id)).then_some(NOT_CONFIRMED)
 }
 
 /// Checks a function and operator for the connected model: that it is not turned off there. The

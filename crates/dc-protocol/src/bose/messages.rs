@@ -1199,7 +1199,8 @@ mod tests {
     #[test]
     fn set_requests_match_upstream() {
         let b = |r, m| req(r, m).unwrap();
-        // The level is not written (guard `OFF`), so only its layout is checked here.
+        // The level, sidetone and voice prompts are not written on these earbuds (guard `OFF`), so
+        // only their layouts are checked here.
         let unsent = |r: Request| {
             let (function, operator, payload) = parts(r, &qcue().caps).unwrap();
             layout(function, operator, &payload).unwrap()
@@ -1234,29 +1235,23 @@ mod tests {
             [5, 0x0f, 2, 1, 2]
         );
         assert_eq!(
-            b(Request::SetSidetone(Sidetone::Low), qcue()),
+            unsent(Request::SetSidetone(Sidetone::Low)),
             [1, 0x0b, 2, 2, 1, 3]
         );
         assert_eq!(
-            b(
-                Request::SetVoicePrompts {
-                    enabled: true,
-                    language: Language::EnglishUs,
-                    battery_announce: None
-                },
-                qcue()
-            ),
+            unsent(Request::SetVoicePrompts {
+                enabled: true,
+                language: Language::EnglishUs,
+                battery_announce: None
+            }),
             [1, 3, 2, 1, 0x21]
         );
         assert_eq!(
-            b(
-                Request::SetVoicePrompts {
-                    enabled: true,
-                    language: Language::EnglishUs,
-                    battery_announce: Some(false)
-                },
-                qcue()
-            ),
+            unsent(Request::SetVoicePrompts {
+                enabled: true,
+                language: Language::EnglishUs,
+                battery_announce: Some(false)
+            }),
             [1, 3, 2, 2, 0x21, 0]
         );
         assert_eq!(

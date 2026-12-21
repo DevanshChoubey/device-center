@@ -71,6 +71,10 @@ This exact set of blocks is in no capture.
 
 ## Models
 
+A setting is changed on a model only where two independent sources show it, one of them from a real device of that
+model. Checked for every row on 2026-12-21; the two that missed it are off (sidetone and voice prompts on the QC Ultra
+Earbuds).
+
 "Read" and "changed" beyond the battery and firmware. The product ids and names are the vendor's (bose-rfcomm
 `docs/BMAP.md` lines 82 to 174, and PairFree `devices.json`). "Vendor" is the layout in earshot section 3, which is the
 second source of every payload. The QC35 family and the QC Ultra Earbuds are covered by the sections around this one.
@@ -78,7 +82,7 @@ second source of every payload. The QC35 family and the QC Ultra Earbuds are cov
 | Model | Read, and by whom | Changed, and who showed it on this model |
 | :--- | :--- | :--- |
 | QC Ultra Headphones (4066) | bose-rfcomm `PROTOCOL.md` lines 427 to 447 and 1422 to 1445 | Equalizer, voice prompts, sidetone, multipoint, auto pause, auto answer, auto power off: the vendor's app, captured by bose-rfcomm (lines 1229 to 1322). Mode: its own four switches (lines 3089 to 3104) |
-| QC Ultra Headphones 2 (4082) | PairFree's report; bosectl `NOTES.md` lines 515 to 540 | Equalizer, sidetone, multipoint, auto pause, auto answer, mode: bosectl, which reports that these work without authentication, and vendor |
+| QC Ultra Headphones 2 (4082) | PairFree's report; bosectl `NOTES.md` lines 515 to 540 | Equalizer, sidetone, multipoint, mode: bosectl, which reports that these work without authentication, and vendor. Auto pause, auto answer: earshot, tested on its own pair (`docs/supported-headsets.md` lines 32 to 40), and bosectl |
 | QC Ultra Earbuds 2 (4062) | Battery, mode, level: bosectl `NOTES.md` lines 24 to 52. The rest: the layout bosectl shares with the 4082; a refusal shows as not supported | Mode: bosectl, and vendor |
 | QC Earbuds II (4064) | bose-rfcomm `PROTOCOL.md` lines 222 to 299 | Nothing |
 | QC Headphones (4075) | Our capture, PairFree's report | Mode: our capture. Equalizer, multipoint: libreqc `captures/`. Sidetone: mzbali/quietcontrol changed it, read it back and restored it, and vendor |
@@ -116,9 +120,9 @@ vendor's app expects the same ("SET_GET replies with the same STATUS", earshot, 
 | Settings | Models | Evidence that the answer is really sent |
 | :--- | :--- | :--- |
 | Noise control, sidetone, voice prompts, auto power off | QC35 II | Captures: answered 10 to 60 ms after each write, with no subscription |
-| The same | QC35 | based-connect (`based.c`, `ef66145`) waits for that STATUS after noise control, language and auto power off. No capture of a write |
+| The same | QC35 | based-connect (`based.c`, `ef66145`) waits for that STATUS after noise control, language and auto power off. bose-rfcomm captured the noise control writes and their answers on its own QC35 (`PROTOCOL.md` lines 71 to 80), and read back the voice prompts and the auto power off time it had changed (lines 125 to 128 and 439) |
 | Mode | QC Ultra Earbuds | Capture of a 4075: PROCESSING, then a RESULT with the new mode. None on these earbuds |
-| Equalizer, spatial audio, sidetone, voice prompts, multipoint, auto answer, pause and transparency | QC Ultra Earbuds | bose-rfcomm, from captures of a QC Ultra Headphones: every accepted write is echoed back with a STATUS. **No capture on these earbuds, and not checked on a real device** |
+| Equalizer, spatial audio, auto answer, pause and transparency | QC Ultra Earbuds | bose-rfcomm, from captures of a QC Ultra Headphones: every accepted write is echoed back with a STATUS. **No capture on these earbuds, and not checked on a real device** |
 
 The new models: bose-rfcomm (4066), bosectl (4024, 4082) and libreqc (4075) each saw the STATUS that follows a write.
 For the 402F and 4068 only the working write is reported, not its answer. The 4039 answers a sidetone change
@@ -147,6 +151,7 @@ corrects the value shown.
 | Changing multipoint; it is still shown | NC 700 | It reports `03`: the bit for "can be turned off" is clear (bosectl) |
 | Changing voice prompts; they are still shown | QC Ultra Headphones 2 | It reports `41`: the bit for "the user may switch them" is clear (PairFree's report, bosectl) |
 | Changing multipoint; it is still shown | QC Ultra Earbuds, both generations | No source shows a form of the write that the first generation accepts, and the sources disagree on the second (see "Not settled") |
+| Changing sidetone and voice prompts; they are still shown | QC Ultra Earbuds | BudsLink and the vendor's app agree on the bytes, and no source shows a pair accepting them: their owner's report (issue 36) names other settings |
 | Changing voice prompts; they are still shown | QC45, QC Headphones | The change is applied and never answered, so it cannot be confirmed (xinutec/volume, mzbali/quietcontrol). On the QC45 the first one also cleared bit 6 for good |
 | Changing auto power off; it is still shown | QC Headphones | No source changed it on this model |
 | Changing the equalizer; it is still shown | QC Earbuds of 2020 | bosectl's file says that settings writes work in general and names no equalizer change |
@@ -231,9 +236,6 @@ reports, stays not recognised even when another service of it names its brand. N
 - What each new model still lacks is a capture of the change: any owner's log settles a row of "Off".
 - Whether the serial port of the QC Earbuds of 2020 opens by Bose's service on every system. On an NC 700 that
   service leads to a channel that ignores requests (bosectl, line 57), which is why every other model uses the standard one.
-- The changes of sidetone and voice prompts on the QC Ultra Earbuds rest on BudsLink and the vendor's layout. Their owner's
-  report does not name them. On two other models a voice prompt change is applied and never answered; if these earbuds do
-  the same, it ends as not confirmed.
 - The multipoint byte. The vendor's app sends a bare `00` or `01`, and a 4066, 4075, 4082 and QC45 accept that. On one QC
   Ultra Earbuds (2nd Gen) it did nothing, and the write had to keep bits 1 and 2 (`06`, `07`; depau/bosectl-android,
   `docs/PROTOCOL.md` section 4). Neither form is shown on the first generation, so both generations are only read.

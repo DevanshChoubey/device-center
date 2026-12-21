@@ -5,15 +5,16 @@
 
 use dc_api::bose::{
     AnrMode, AudioMode, BoseEqPreset, BoseFeature, BoseReadings, BoseSetting, BoseSupport, Cnc,
-    EqBand, Language, Sidetone, SpatialMode, VoicePrompts, bose_auto_power_off_minutes,
-    bose_eq_preset_gains, bose_eq_read_at, bose_highest_noise_cancelling_level, bose_languages,
-    bose_offered_modes, bose_reports_in_ear, bose_support,
+    EqBand, Language, NOT_CONFIRMED, Sidetone, SpatialMode, VoicePrompts,
+    bose_auto_power_off_minutes, bose_eq_preset_gains, bose_eq_read_at,
+    bose_highest_noise_cancelling_level, bose_languages, bose_offered_modes, bose_reports_in_ear,
+    bose_support,
 };
 use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
 use dc_core::{DeviceClass, Part, ReadError, Reading, WriteState};
 
 use crate::view::device::NO_SETTINGS_YET;
-use crate::view::kit::{Field, Kit, Page, Range, on_off, signed, unrecognised};
+use crate::view::kit::{Field, Kit, Page, Range, Row, on_off, sentence, signed, unrecognised};
 use crate::view::time::{Now, day_time};
 use crate::writes::Writes;
 
@@ -24,6 +25,11 @@ const EQ_PRESETS: [(&str, BoseEqPreset); 5] = [
     ("Treble boost", BoseEqPreset::TrebleBoost),
     ("Treble reducer", BoseEqPreset::TrebleReducer),
 ];
+
+/// The page's footnote where most settings are only shown for lack of proof, in place of the reason
+/// on every row.
+const ONLY_SHOWN: &str = "Device Center only shows the settings without a control on this model. \
+    Change them in the Bose app.";
 
 /// The bands' titles, in the device's order.
 const BANDS: [&str; 3] = ["Bass", "Mid", "Treble"];
@@ -37,8 +43,15 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     let mut k = Kit::new(s, writes, now);
     let supports = BoseFeature::ALL.map(|f| bose_support(s, f));
+    let mostly_not_confirmed = mostly_not_confirmed(s);
     if !supports.contains(&BoseSupport::Changeable) {
-        k.values_only(format!("{NO_SETTINGS_YET}."));
+        k.values_only(if mostly_not_confirmed {
+            ONLY_SHOWN.to_owned()
+        } else {
+            format!("{NO_SETTINGS_YET}.")
+        });
+    } else if mostly_not_confirmed {
+        k.footnote(ONLY_SHOWN);
     }
     if supports.iter().all(|f| *f == BoseSupport::Absent) {
         k.group("Readings");
@@ -58,7 +71,47 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     wearing(&mut k, s, r);
     prompts(&mut k, s, r);
     device(&mut k, s, r);
-    Some(k.finish())
+    let mut page = k.finish();
+    say_once(&mut page);
+    Some(page)
+}
+
+/// Whether [`NOT_CONFIRMED`] is why most settings of the model are only shown.
+fn mostly_not_confirmed(s: &DeviceSnapshot) -> bool {
+    let level = bose_support(s, BoseFeature::NoiseCancelling);
+    let (not_confirmed, other): (Vec<_>, Vec<_>) = BoseFeature::ALL
+        .into_iter()
+        // The switch has a row only over a level that can be changed.
+        .filter(|f| *f != BoseFeature::NoiseCancellingSwitch || level == BoseSupport::Changeable)
+        .map(|f| bose_support(s, f))
+        .filter(|support| *support != BoseSupport::Absent)
+        .partition(|support| *support == BoseSupport::ReadOnly(NOT_CONFIRMED));
+    not_confirmed.len() > other.len()
+}
+
+/// Takes the reason off the rows where the footnote has it. Old values and a lost link have a
+/// footnote of their own: the rows keep the reason then.
+fn say_once(page: &mut Page) {
+    let Page::Groups {
+        groups,
+        footnote: Some(note),
+    } = page
+    else {
+        return;
+    };
+    if !note.ends_with(ONLY_SHOWN) {
+        return;
+    }
+    let reason = sentence(NOT_CONFIRMED);
+    for row in groups.iter_mut().flat_map(|g| &mut g.rows) {
+        if let Row::Value(value) = row
+            && let Some(rest) = value.sub.as_deref().and_then(|s| s.strip_prefix(&reason))
+        {
+            // What is left is when an old value is from.
+            let rest = rest.trim();
+            value.sub = (!rest.is_empty()).then(|| rest.to_owned());
+        }
+    }
 }
 
 /// What the page calls the device.
@@ -80,14 +133,6 @@ fn never(s: &DeviceSnapshot, feature: BoseFeature) -> Option<String> {
         BoseSupport::ReadOnly(reason) => Some(sentence(reason)),
         BoseSupport::Absent | BoseSupport::Changeable => None,
     }
-}
-
-/// dc-api's reasons are clauses: "the mode sets …" becomes "The mode sets ….".
-fn sentence(reason: &str) -> String {
-    let mut letters = reason.chars();
-    letters.next().map_or_else(String::new, |first| {
-        format!("{}{}.", first.to_uppercase(), letters.as_str())
-    })
 }
 
 fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {

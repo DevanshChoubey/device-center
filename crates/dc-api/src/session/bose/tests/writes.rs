@@ -223,24 +223,24 @@ async fn eq_unchanged_sends_a_get() {
 // last confirmed one.
 #[tokio::test(start_paused = true)]
 async fn error_reply_is_not_confirmed() {
-    let text = with(QCUE, "1000 out 01 0b 02 02 01 01\n1020 in 01 0b 04 01 05\n");
+    let text = with(QCUE, "1000 out 01 1b 02 01 01\n1020 in 01 1b 04 01 05\n");
     let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
-    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    let rx = h.set(bose(BoseSetting::AutoAnswer(true))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::NotConfirmed));
     let s = h.state.borrow().clone();
     let b = s.bose.unwrap();
     assert_eq!(
-        b.sidetone,
+        b.auto_answer,
         Reading::Value {
             value: WriteState::NotConfirmed {
-                requested: Sidetone::High,
-                last_confirmed: Sidetone::Low
+                requested: true,
+                last_confirmed: false
             },
-            freshness: snapshot_at(230)
+            freshness: snapshot_at(251)
         }
     );
-    assert_eq!(*b.sidetone.value().unwrap().shown(), Sidetone::Low);
+    assert_eq!(b.auto_answer.value().map(WriteState::shown), Some(&false));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
@@ -302,14 +302,15 @@ async fn silence_is_not_confirmed_after_5s() {
 }
 
 // derived-upstream: setVoicePrompts (`01 03`, payload [enabled << 5 | language, announce]) and
-// _parseVoicePrompts, c7d169b. Language and announcement come from the Snapshot (plan call 8).
+// _parseVoicePrompts, c7d169b; the two-byte form was captured on these headphones (bose-rfcomm
+// `PROTOCOL.md`, "`01 03`"). Language and announcement come from the Snapshot (plan call 8).
 #[tokio::test(start_paused = true)]
 async fn voice_prompts_write_keeps_given_parts() {
     let text = with(
-        QCUE,
-        "1000 out 01 03 02 02 01 00\n1020 in 01 03 03 07 01 00 00 00 03 01 00\n",
+        ULTRA_HEADPHONES,
+        "1000 out 01 03 02 02 01 00\n1020 in 01 03 03 07 01 00 00 00 7f 01 00\n",
     );
-    let (h, _) = qcue_init(&text).await;
+    let h = start(&text, BoseModelId::QcUltraHeadphones, None).await;
     h.at(1000).await;
     let rx = h
         .set(bose(BoseSetting::VoicePrompts {
@@ -326,7 +327,7 @@ async fn voice_prompts_write_keeps_given_parts() {
             VoicePrompts {
                 enabled: false,
                 language: Language::EnglishUs,
-                supported: 3,
+                supported: 0x7f,
                 battery_announce: Some(false)
             },
             snapshot_at(1020)
@@ -407,26 +408,23 @@ async fn refusals_send_nothing() {
         outcome(rx).await,
         Err(ApiError::InvalidValue { what: "audio mode" })
     );
-    // observed: no source shows a multipoint change these earbuds accept (docs/bose-id-audit.md)
-    let rx = h.set(bose(BoseSetting::Multipoint(false))).await;
-    assert!(matches!(
-        outcome(rx).await,
-        Err(ApiError::NotSupported { .. })
-    ));
-    // a language the device does not list (mask 0x3: UK and US English)
-    let rx = h
-        .set(bose(BoseSetting::VoicePrompts {
-            enabled: None,
-            language: Some(Language::French),
+    // derived-doc: docs/bose-id-audit.md, "Off": no source shows a pair of these earbuds accepting
+    // one of these changes
+    for setting in [
+        BoseSetting::Multipoint(false),
+        BoseSetting::Sidetone(Sidetone::High),
+        BoseSetting::VoicePrompts {
+            enabled: Some(false),
+            language: None,
             battery_announce: None,
-        }))
-        .await;
-    assert_eq!(
-        outcome(rx).await,
-        Err(ApiError::InvalidValue {
-            what: "voice prompt language"
-        })
-    );
+        },
+    ] {
+        let rx = h.set(bose(setting)).await;
+        assert!(matches!(
+            outcome(rx).await,
+            Err(ApiError::NotSupported { .. })
+        ));
+    }
     // a stale reading and a part not given
     let mut stale: BoseReadings = s.bose.clone().unwrap();
     stale.make_stale(ms(900), true);
@@ -438,7 +436,7 @@ async fn refusals_send_nothing() {
                 battery_announce: None
             },
             &stale,
-            crate::session::bose::tests::model(BoseModelId::QcUltraEarbuds),
+            crate::session::bose::tests::model(BoseModelId::QcUltraHeadphones),
         ),
         Err(ApiError::StateUnknown {
             feature: "voice prompts"
@@ -459,6 +457,28 @@ async fn refusals_send_nothing() {
         Err(ApiError::FeatureNotOnModel {
             feature: "Sony headphone settings",
             model: NAME
+        })
+    );
+    h.at(5_000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// ours (plan call 8): a language the device does not list (the fixture's mask 0x3: UK and US
+// English) is refused before any byte is sent.
+#[tokio::test(start_paused = true)]
+async fn a_language_the_device_does_not_list_is_refused() {
+    let (h, _) = qc35_init(QC35II).await;
+    let rx = h
+        .set(bose(BoseSetting::VoicePrompts {
+            enabled: None,
+            language: Some(Language::French),
+            battery_announce: None,
+        }))
+        .await;
+    assert_eq!(
+        outcome(rx).await,
+        Err(ApiError::InvalidValue {
+            what: "voice prompt language"
         })
     );
     h.at(5_000).await;
@@ -500,11 +520,11 @@ async fn a_write_queued_behind_a_refresh_is_not_refused() {
         })
         .collect::<Vec<String>>()
         .concat();
-    let text = format!("{QCUE}{extra}2000 out 01 0b 02 02 01 01\n2020 in 01 0b 03 02 01 01\n");
+    let text = format!("{QCUE}{extra}2000 out 01 1b 02 01 01\n2020 in 01 1b 03 01 01\n");
     let (h, _) = qcue_init(&text).await;
     h.at(1000).await;
     h.refresh().await;
-    let rx = h.set(bose(BoseSetting::Sidetone(Sidetone::High))).await;
+    let rx = h.set(bose(BoseSetting::AutoAnswer(true))).await;
     assert_eq!(outcome(rx).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

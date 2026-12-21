@@ -909,6 +909,13 @@ reliably report when this one is out."; and dc-api's reasons, said once per read
 the names of this model's modes." (modes offered as "Mode 0", "Mode 1") and, under Sound on a model that does not report an
 equalizer changed elsewhere, "Equalizer read at {time}. A change made in another app shows here only after the next read."
 
+Plain words (2026-12-21, asked for by the coordinator): a setting that is only shown says "Not confirmed on this model yet, so Device
+Center only shows it." Where most rows have that reason, the footnote says it once, "Device Center only shows the settings without a
+control on this model. Change them in the Bose app.", and the rows are bare values (scene `bose-reads`). Values from earlier and a lost
+link keep their own footnote, and the rows then keep the reason. Voice prompts that the headphones never confirm say "The
+headphones do not confirm a change to this setting, so Device Center only shows it." (no scene). Sidetone and voice prompts are
+values on the QuietComfort Ultra Earbuds (scene `bose`), so `bose-unrec` is now drawn on the QuietComfort Ultra Headphones.
+
 ## Sennheiser settings (2026-12-21, gap G137)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/sennheiser.js`, scenes `senn`…`senn-model-off`,

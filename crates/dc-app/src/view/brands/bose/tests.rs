@@ -16,6 +16,12 @@ use crate::view::kit::{Choice, Group, Row, Slider, Switch, Value};
 
 const NAME: &str = "Harbour Buds";
 
+/// The mock's `SHOWN` and `ONLY` lines.
+const NOT_CONFIRMED_IN_MOCK: &str =
+    "Not confirmed on this model yet, so Device Center only shows it.";
+const ONLY_SHOWN_IN_MOCK: &str = "Device Center only shows the settings without a control on this \
+    model. Change them in the Bose app.";
+
 fn reading<T>(value: T) -> Reading<T> {
     Reading::Value {
         value,
@@ -406,19 +412,15 @@ fn a_model_with_nothing_to_change_shows_what_it_reports() {
     for name in ["Mode", "EQ preset", "Sidetone", "Voice prompts"] {
         let row = value(&buds, name);
         assert!(row.value.is_some(), "{name}");
-        assert!(
-            row.sub
-                .is_some_and(|s| s.starts_with("This app only shows this setting")),
-            "{name}"
-        );
+        assert_eq!(row.sub, None, "{name}: the footnote says why");
     }
+    assert_eq!(groups(&buds).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
     assert_eq!(
         value(&buds, "Noise cancelling level").sub.as_deref(),
         Some("The mode sets the noise cancelling level on this model."),
         "no mode can be chosen here"
     );
     let sentence = "Settings for this model aren't supported yet; what it reports is shown.";
-    assert_eq!(groups(&buds).1.as_deref(), Some(sentence));
     buds.model = Some("QuietComfort Headphones (2nd Gen)");
     buds.class = Some(DeviceClass::Headphones);
     buds.bose = Some(nothing());
@@ -590,12 +592,12 @@ fn the_2020_earbuds_take_a_level_and_show_the_switch() {
     });
     assert!(slider(&s, "Noise cancelling level").enabled);
     let row = value(&s, "Noise cancelling");
-    assert_eq!(row.value.as_deref(), Some("On"));
-    assert!(row.sub.is_some());
+    assert_eq!((row.value.as_deref(), row.sub), (Some("On"), None));
     let bass = value(&s, "Bass");
+    assert_eq!((bass.value.as_deref(), bass.sub), (Some("0"), None));
     assert_eq!(
-        (bass.value.as_deref(), bass.sub),
-        (Some("0"), None),
+        groups(&s).1.as_deref(),
+        Some(ONLY_SHOWN_IN_MOCK),
         "said once"
     );
     let mode = choice(&s, "Mode");
@@ -784,10 +786,10 @@ fn an_equalizer_of_another_size_has_no_control() {
 }
 
 // provenance: derived-upstream: boseBudsConfig.js VoicePrompt :103-127 (bits 0 to 6 of the list),
-// c7d169b; scene `bose`.
+// c7d169b; scene `bose-ultra-headphones`.
 #[test]
 fn voice_prompts_offer_the_languages_the_device_lists() {
-    let languages = choice(&ultra(), "Prompt language");
+    let languages = choice(&ultra_headphones(), "Prompt language");
     let labels: Vec<_> = languages.options.iter().map(|o| o.label.as_str()).collect();
     assert_eq!(
         labels,
@@ -811,7 +813,7 @@ fn voice_prompts_offer_the_languages_the_device_lists() {
         }))
     );
     assert_eq!(
-        switch(&ultra(), "Announce battery level").write(),
+        switch(&ultra_headphones(), "Announce battery level").write(),
         Some(Setting::Bose(BoseSetting::VoicePrompts {
             enabled: None,
             language: None,
@@ -827,11 +829,7 @@ fn voice_prompts_offer_the_languages_the_device_lists() {
 fn multipoint_says_what_turning_it_off_does() {
     let shown = value(&ultra(), "Connect to two devices");
     assert_eq!(shown.value.as_deref(), Some("On"));
-    assert!(
-        shown
-            .sub
-            .is_some_and(|s| s.starts_with("This app only shows this setting"))
-    );
+    assert_eq!(shown.sub.as_deref(), Some(NOT_CONFIRMED_IN_MOCK));
     let two = switch(&ultra_headphones(), "Connect to two devices");
     assert_eq!(
         two.sub.as_deref(),
@@ -857,12 +855,63 @@ fn multipoint_says_what_turning_it_off_does() {
 // provenance: derived-doc: scene `bose-unrec`; rule A3 (an unknown code is named, never mapped).
 #[test]
 fn an_unknown_code_selects_nothing() {
-    let s = with(|r| r.sidetone = live(Sidetone::Unknown(5)));
+    let mut s = ultra_headphones();
+    s.bose.as_mut().unwrap().sidetone = live(Sidetone::Unknown(5));
     let c = choice(&s, "Sidetone");
     assert_eq!(on(&c), [""; 0]);
     assert_eq!(
         c.notes,
         ["Sidetone: unrecognised value (0x05). No option is selected."]
+    );
+}
+
+// provenance: derived-doc: scene `bose`; docs/bose-id-audit.md "Off": no source shows a pair of the
+// Ultra Earbuds accepting a change of their sidetone or voice prompts. Both are still shown, with the
+// reason once per reading.
+#[test]
+fn the_ultra_earbuds_only_show_sidetone_and_voice_prompts() {
+    let s = ultra();
+    for (name, shown, sub) in [
+        ("Sidetone", "Medium", Some(NOT_CONFIRMED_IN_MOCK)),
+        ("Voice prompts", "On", Some(NOT_CONFIRMED_IN_MOCK)),
+        ("Prompt language", "English (US)", None),
+        ("Announce battery level", "Off", None),
+    ] {
+        let row = value(&s, name);
+        assert_eq!(
+            (row.value.as_deref(), row.sub.as_deref()),
+            (Some(shown), sub),
+            "{name}"
+        );
+    }
+}
+
+// provenance: derived-doc: scene `bose-reads`; docs/bose-id-audit.md "Off". Where most settings are
+// not confirmed the footnote says it once, also on a model that can change one; a lost link has a
+// footnote of its own, and the rows keep the reason.
+#[test]
+fn the_reason_most_rows_share_is_said_once() {
+    let mut s = ultra_headphones();
+    s.model = Some("QuietComfort Ultra Earbuds (2nd Gen)");
+    s.class = Some(DeviceClass::Earbuds);
+    assert!(choice(&s, "Mode").enabled);
+    assert_eq!(groups(&s).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
+    let sidetone = value(&s, "Sidetone");
+    assert_eq!(
+        (sidetone.value.as_deref(), sidetone.sub),
+        (Some("Medium"), None)
+    );
+    assert!(
+        value(&s, "Noise cancelling level").sub.is_some(),
+        "a reason of its own stays"
+    );
+
+    let gone = lost(s);
+    assert_ne!(groups(&gone).1.as_deref(), Some(ONLY_SHOWN_IN_MOCK));
+    assert!(
+        value(&gone, "Sidetone")
+            .sub
+            .is_some_and(|sub| sub.starts_with(NOT_CONFIRMED_IN_MOCK))
     );
 }
 

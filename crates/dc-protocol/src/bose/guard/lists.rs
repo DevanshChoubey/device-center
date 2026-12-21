@@ -237,13 +237,13 @@ pub static NEVER_SENT: &[NeverSentRange] = &[
     ),
 ];
 
-/// Why a setting is shown and not changed when no capture and no two sources show the change on that
-/// model.
-const NOT_SHOWN: &str = "this app only shows this setting on this model: no reliable source shows the model accepting a change";
+/// Why a setting is shown and not changed on a model: two independent sources, one of them a real
+/// device's, do not show it accepting the change.
+pub const NOT_CONFIRMED: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why the voice prompts are not changed on models that apply the change without answering it.
 const NOT_ANSWERED: &str =
-    "this app only shows this setting on this model: the headphones do not confirm a change to it";
+    "the headphones do not confirm a change to this setting, so Device Center only shows it";
 
 /// Why an earbud's in-ear state is not read.
 const IN_EAR_UNKNOWN: &str =
@@ -306,7 +306,7 @@ pub static OFF: &[Off] = &[
         others: "The vendor's app sends 0 or 1. An owner of the second generation reports that this does \
                  nothing and that the byte must keep its bits 1 and 2 (depau/bosectl-android). No \
                  source shows either form accepted on the first generation.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x010A,
@@ -318,7 +318,7 @@ pub static OFF: &[Off] = &[
         read_only: true,
         others: "Read on real devices (bosectl). One project changed it on a QC45 (xinutec/volume); \
                  nothing shows it on the other two.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x0107,
@@ -333,7 +333,7 @@ pub static OFF: &[Off] = &[
         others: "Read on real devices (bose-rfcomm, bosectl). On the QC45 one bosectl report says a \
                  change works and a later one was refused with error 6; on the others no source changed \
                  it.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x010B,
@@ -344,28 +344,36 @@ pub static OFF: &[Off] = &[
         ],
         read_only: true,
         others: "Read on real devices (bose-rfcomm, bosectl). No source changed it on these models.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
+    },
+    Off {
+        function: 0x010B,
+        models: &[BoseModelId::QcUltraEarbuds],
+        read_only: true,
+        others: "BudsLink and the vendor's app agree on the bytes. No source shows a pair accepting them: \
+                 an owner's report names other settings only (BudsLink issue 36).",
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x0118,
         models: &[BoseModelId::QcEarbudsIi, BoseModelId::QcUltraEarbuds2],
         read_only: true,
         others: "As sidetone.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x011B,
         models: &[BoseModelId::QcEarbudsIi, BoseModelId::QcUltraEarbuds2],
         read_only: true,
         others: "As sidetone.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x011D,
         models: &[BoseModelId::QcEarbudsIi],
         read_only: true,
         others: "Read by bose-rfcomm. No source changed it on this model.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x0103,
@@ -386,7 +394,14 @@ pub static OFF: &[Off] = &[
         ],
         read_only: true,
         others: "Read on real devices (bose-rfcomm, bosectl). No source changed it on these models.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
+    },
+    Off {
+        function: 0x0103,
+        models: &[BoseModelId::QcUltraEarbuds],
+        read_only: true,
+        others: "As sidetone on this model. A QC45 and a 4075 apply such a change without answering it.",
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x0103,
@@ -403,21 +418,21 @@ pub static OFF: &[Off] = &[
         read_only: true,
         others: "bosectl read b4 (180 minutes) on the 4024, and a capture reads 3c on the 4075. No source \
                  changed it on these models.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x050F,
         models: &[BoseModelId::QcUltraHeadphones],
         read_only: true,
         others: "bose-rfcomm read 0, 1 and 2 as the mode changed. No source wrote it on this model.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x1F03,
         models: &[BoseModelId::QcEarbudsIi],
         read_only: true,
         others: "bose-rfcomm read it. No source switched the mode on this model.",
-        reason: NOT_SHOWN,
+        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x0205,
@@ -476,9 +491,6 @@ pub static OFF: &[Off] = &[
 /// Models whose noise cancelling (`0x0105`) is switched on and off. Switching on takes the same
 /// request twice, seen only on a Noise Cancelling Headphones 700 (bosectl `NOTES.md`, 67386bf).
 pub static CNC_SWITCHED: &[BoseModelId] = &[BoseModelId::Nc700];
-
-/// Why noise cancelling is not switched on or off on the other models that take a level.
-pub(super) const CNC_SWITCH_REASON: &str = "this app does not switch noise cancelling on or off on this model: no reliable source shows how it is done";
 
 /// Models that are recognised and sent nothing at all, reads included.
 pub static NOT_READ: &[NotRead] = &[NotRead {

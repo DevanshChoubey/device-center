@@ -38,6 +38,8 @@ mod writes;
 pub(super) const QCUE: &str =
     include_str!("../../../../tests/fixtures/qc_ultra_earbuds_init_derived.txt");
 pub(super) const QC35II: &str = include_str!("../../../../tests/fixtures/qc35_ii_init_derived.txt");
+pub(super) const ULTRA_HEADPHONES: &str =
+    include_str!("../../../../tests/fixtures/qc_ultra_headphones_init_derived.txt");
 pub(super) const QCH2: &str =
     include_str!("../../../../tests/fixtures/qc_headphones_2_init_derived.txt");
 

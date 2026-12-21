@@ -25,6 +25,10 @@ pub mod bose {
         AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
         Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains, bose_highest_mode,
     };
+    /// Why a setting is only shown on a model: no real device was shown taking the change there. The
+    /// reason of [`BoseSupport::ReadOnly`] for it, so a page where most settings have it can say it
+    /// once.
+    pub use dc_protocol::bose::guard::NOT_CONFIRMED;
 }
 
 pub mod cambridge;

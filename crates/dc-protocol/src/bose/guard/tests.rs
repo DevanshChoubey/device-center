@@ -228,16 +228,7 @@ fn each_model_accepts_exactly_the_listed_changes() {
         let want: &[&str] = match m.id {
             M::Qc35 => &["voice", "auto off", "anr"],
             M::Qc35Ii => &["sidetone", "voice", "auto off", "anr"],
-            M::QcUltraEarbuds => &[
-                "eq",
-                "mode",
-                "spatial",
-                "sidetone",
-                "answer",
-                "pause",
-                "transparency",
-                "voice",
-            ],
+            M::QcUltraEarbuds => &["eq", "mode", "spatial", "answer", "pause", "transparency"],
             M::QcUltraHeadphones => &[
                 "eq",
                 "mode",

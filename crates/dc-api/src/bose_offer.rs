@@ -314,7 +314,7 @@ mod tests {
 
     // provenance: derived-upstream: deviceConfigs/QC35.js, QC35SE.js and QCUltraEarbuds.js (the keys
     // not commented out), BudsLink c7d169b; less the QC35 family's multipoint and the Ultra Earbuds'
-    // noise cancelling level and multipoint, which docs/bose-id-audit.md ("Off") turns off. The
+    // noise cancelling level, multipoint, sidetone and voice prompts, which docs/bose-id-audit.md ("Off") turns off. The
     // other models are derived-doc: the same file, "Models" (what was changed, and by whom), less
     // "Off"; its sources are bose-rfcomm bb97860, bosectl 67386bf, libreqc df25b2d, xinutec/volume
     // db0bd5a and mzbali/quietcontrol cc9abc7, read 2026-12-21.
@@ -335,11 +335,9 @@ mod tests {
                 F::AudioMode,
                 F::Eq,
                 F::Spatial,
-                F::Sidetone,
                 F::AutoAnswer,
                 F::AutoPause,
                 F::AutoTransparency,
-                F::VoicePrompts,
             ]
         );
         assert_eq!(
