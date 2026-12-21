@@ -303,6 +303,23 @@ fn the_adaptive_type_shows_values_and_why_they_cannot_change() {
     );
 }
 
+// provenance: derived-upstream, mos9527 docs/device-support/WF-C700N.md, 6d6296a (firmware 2.0.5
+// confirms noise-control changes it does not make; 2.0.7 fixes it).
+#[test]
+fn a_firmware_that_does_not_change_the_mode_shows_it_and_says_which_one_does() {
+    let mut s = device("WF-C700N", DeviceClass::Earbuds);
+    s.listening_modes = &[];
+    s.firmware = Reading::Value {
+        value: "2.0.5".to_owned(),
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    };
+    let group = groups(&s).remove(0);
+    let (value, sub) = plain(&group.rows, "Listening mode");
+    assert_eq!(value.as_deref(), Some("Ambient Sound"));
+    let why = sub.expect("the reason");
+    assert!(why.contains("2.0.5") && why.contains("2.0.7"), "{why}");
+}
+
 // Scene sonyv2: the five presets of the approved page, the bands with their frequencies, and
 // Clear Bass, which is the first of the six gains on the wire (sonySocketV2.js _parseEqualizer).
 #[test]

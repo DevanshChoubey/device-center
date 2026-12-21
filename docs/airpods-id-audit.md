@@ -150,6 +150,10 @@ On the second group of five, BudsLink offers off only while a listening mode set
 (`enableTurnOffListeningMode`, `airpodsDevice.js:147-148`). That setting is not reported, so this app cannot know,
 and never sends off to them. Adaptive is read on every model with noise control and never set.
 
+The front ends are told that a model has Adaptive (`AirpodsModel::has_adaptive`) only where BudsLink (`adaptiveSupported`, a7fce99)
+and CAPod (`hasAdaptiveAnc`) both say so: AirPods 4th Gen with ANC and the group of five. CAPod gives it to the AirPods Max 2 and
+BudsLink does not, so nothing is said there until the headphones report the mode.
+
 **Noise control that is not read.** CAPod lists noise control on the Studio Buds, Solo Pro, Studio 3 and Beats 360.
 BudsLink gives them none (it does not know Beats 360) and MagicPodsCore does not name them, and no capture shows one
 reporting a mode. The reading says so instead of "has no noise control". A recording of one of them reporting `09 0D`
