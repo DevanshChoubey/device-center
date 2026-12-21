@@ -522,13 +522,16 @@ async fn a_touch_write_the_device_did_not_make_is_not_confirmed() {
     // The reading is the device's own reply, not the value asked for.
     assert_eq!(
         h.state.borrow().touch_functions,
-        value(
-            touch(
-                TouchFunction::NoiseControlQuickAccess,
-                TouchFunction::Playback
-            ),
-            1030
-        )
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: touch(TouchFunction::Nothing, TouchFunction::Playback),
+                last_confirmed: touch(
+                    TouchFunction::NoiseControlQuickAccess,
+                    TouchFunction::Playback
+                ),
+            },
+            freshness: snapshot_at(1030),
+        }
     );
     quiet_after(&h, 30_000).await;
 }

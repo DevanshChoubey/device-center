@@ -199,7 +199,16 @@ async fn v2_dsee_not_confirmed_when_reply_differs() {
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     // our deviation (rule A5): the reading shows what the device reported (on, read at 1030),
     // never the request
-    assert_eq!(h.state.borrow().dsee, value(true, 1030));
+    assert_eq!(
+        h.state.borrow().dsee,
+        Reading::Value {
+            value: WriteState::NotConfirmed {
+                requested: false,
+                last_confirmed: true,
+            },
+            freshness: snapshot_at(1030),
+        }
+    );
     // nothing is re-sent: one SET and one GET only
     settled(&h).await;
 }
@@ -229,14 +238,27 @@ async fn v2_eq_preset_not_confirmed_when_reply_differs() {
     assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::NotConfirmed));
     // our rule A5: the reading shows what the device reported (Bright, read at 1030), never the
     // request
+    let equalizer = h.state.borrow().equalizer.clone();
+    let Reading::Value {
+        value:
+            WriteState::NotConfirmed {
+                requested,
+                last_confirmed,
+            },
+        freshness,
+    } = equalizer
+    else {
+        panic!("not a not-confirmed write: {equalizer:?}");
+    };
+    assert_eq!(requested.preset, EqPreset::Vocal);
     assert_eq!(
-        h.state.borrow().equalizer,
-        value(
+        (last_confirmed, freshness),
+        (
             Equalizer {
                 preset: EqPreset::Bright,
                 bands: [0, 2, 3, 0, -1, 1],
             },
-            1030
+            snapshot_at(1030)
         )
     );
     // nothing is re-sent: one SET and one GET only

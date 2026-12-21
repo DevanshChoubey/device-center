@@ -542,16 +542,10 @@ impl Session {
                 Target::Listening(requested) => {
                     confirmed_value(&snapshot.listening) == Some(&requested)
                 }
-                Target::EqPreset(preset) => {
-                    confirmed_value(&snapshot.equalizer).map(|e| e.preset) == Some(preset)
-                }
-                Target::EqBands(requested) => {
-                    // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
-                    confirmed_value(&snapshot.equalizer).is_some_and(|e| {
-                        e.bands == requested.bands
-                            && (e.preset == requested.preset
-                                || matches!(self.protocol, Protocol::V1))
-                    })
+                target @ (Target::EqPreset(_) | Target::EqBands(_)) => {
+                    let v1 = matches!(self.protocol, Protocol::V1);
+                    confirmed_value(&snapshot.equalizer)
+                        .is_some_and(|e| equalizer_met(target, v1, e))
                 }
                 Target::SpeakToChat(on) => confirmed_value(&snapshot.speak_to_chat) == Some(&on),
                 Target::SpeakToChatConfig(config) => {
@@ -594,6 +588,26 @@ impl Session {
         };
         debug!(?outcome, "write finished");
         let _ = write.reply.send(Ok(outcome));
+    }
+}
+
+/// Whether the equalizer the device reported is what `target` asked for.
+pub(super) fn equalizer_met(target: Target, v1: bool, reported: &Equalizer) -> bool {
+    match target {
+        Target::EqPreset(preset) => reported.preset == preset,
+        // On v1 the SET named no preset (`prepare_eq_bands`), so only the bands decide.
+        Target::EqBands(requested) => {
+            reported.bands == requested.bands && (v1 || reported.preset == requested.preset)
+        }
+        Target::Listening(_)
+        | Target::SpeakToChat(_)
+        | Target::SpeakToChatConfig(_)
+        | Target::Dsee(_)
+        | Target::PauseWhenTakenOff(_)
+        | Target::AutoPowerOff(_)
+        | Target::VoiceNotifications(_)
+        | Target::TouchFunctions(_)
+        | Target::NcCycle(_) => false,
     }
 }
 
