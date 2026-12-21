@@ -1,12 +1,10 @@
-//! A Soundcore device (a Liberty 4 NC) through the app's pages. dc-api reads, writes and confirms
-//! its settings and the `dcx` CLI shows the confirmation, but the approved mock has no Soundcore
-//! screens, so the app draws what the session read and no control (mock first, screen later).
-//! Every page says to use the `dcx` CLI.
+//! A Soundcore device (a Liberty 4 NC) through the app's pages. Its settings are on its device page
+//! (G131, `view::brands::soundcore`, whose unit tests have the rows of each model): a control says
+//! what the session read, and what it changes is confirmed by the device first.
 //!
 //! The session is `fixtures/soundcore_liberty_4_nc_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/liberty_4_nc_init_derived.txt` (derived-upstream,
-//! soundcoreSocket.js, c7d169b; its values are synthetic, not observed). The notice is the Galaxy
-//! Buds Pro's sentence; the battery values are the ones the dc-api session tests read from the
+//! soundcoreSocket.js, c7d169b; its values are synthetic, not observed). The battery values are the ones the dc-api session tests read from the
 //! same state (left 80%, right 60% and charging, case 100%); every other expectation is the rule,
 //! not output of the app.
 
@@ -16,18 +14,8 @@ use dc_api::testing::ReplayOptions;
 use dc_app::route::SubPage;
 use rig::{Rig, Screen, ThemeMode};
 
-/// What a Soundcore page says in place of the settings.
+/// What the page said before it had the settings (G101).
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
-
-/// Every control and group a Sony v1 device page draws.
-const SETTINGS_UI: [&str; 6] = [
-    "Listening mode",
-    "Focus on voice",
-    "Controls & Gestures",
-    "DSEE",
-    "Speak-to-Chat",
-    "More",
-];
 
 fn liberty() -> Rig {
     let mut rig = Rig::new(
@@ -39,30 +27,33 @@ fn liberty() -> Rig {
     rig
 }
 
-// our rule A1 and the mock-first rule: the mock has no Soundcore screens, so no control is drawn,
-// and the page says where the settings are instead of an empty group.
+// design/mock/brands/soundcore.js, scene `soundcore`: the settings are on the device page, which no
+// longer sends its reader to `dcx`; the pages of other brands' settings lead back to it. The values are
+// those of the fixture as the dc-api session tests read them.
 #[test]
-fn soundcore_page_says_not_in_app_yet() {
+fn soundcore_page_has_the_settings() {
     let mut rig = liberty();
+    rig.resize(1240.0, 3600.0, 1.0);
     rig.show(Screen::Device);
     assert!(rig.has("Pocket Earbuds"), "the device is listed");
-    assert_eq!(rig.count(NOTICE), 1, "the notice, once");
-    for text in SETTINGS_UI {
-        assert!(!rig.has(text), "{text} is on the page");
-    }
-    assert!(rig.drawn_switches().is_empty(), "no switch");
-    assert_eq!(rig.sliders().len(), 0, "no slider");
-    for page in [
-        SubPage::Sound,
-        SubPage::Controls,
-        SubPage::Battery,
-        SubPage::About,
+    assert!(!rig.has(NOTICE), "the settings are here");
+    for text in [
+        "Noise cancelling type",
+        "Soundcore Signature",
+        "Single press, left",
+        "Noise control cycle",
+        "Touch tone",
+        "Auto power off",
+        "Dual connection",
     ] {
+        assert!(rig.has(text), "{text} is not on the page");
+    }
+    assert!(!rig.drawn_switches().is_empty(), "the on/off settings");
+    for page in [SubPage::Sound, SubPage::Controls, SubPage::Battery] {
         let mut rig = liberty();
         rig.show(Screen::Sub(page));
-        assert!(rig.has(NOTICE), "{page:?}");
-        assert!(rig.drawn_switches().is_empty(), "{page:?}");
-        assert_eq!(rig.sliders().len(), 0, "{page:?}");
+        assert!(!rig.has(NOTICE), "{page:?}");
+        assert!(rig.has("Noise cancelling type"), "{page:?}");
     }
 }
 

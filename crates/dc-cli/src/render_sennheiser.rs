@@ -34,7 +34,9 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
         ("Adaptive".to_owned(), setting(&h.adaptive)),
         (
             "Anti-wind".to_owned(),
-            reading(&h.anti_wind, |v| anti_wind(*v).to_owned()),
+            reading(&h.anti_wind, |w| {
+                write_state(w, |v| anti_wind(*v).to_owned())
+            }),
         ),
         (
             "Transparency level".to_owned(),
@@ -49,7 +51,7 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
         ),
         (
             "Equalizer".to_owned(),
-            reading(&h.equalizer, |w| write_state(w, gains)),
+            reading(&h.equalizer, |w| write_state(w, |v| gains(*v))),
         ),
         (
             "Paired devices".to_owned(),
@@ -92,7 +94,7 @@ fn power_off(v: PowerOff) -> String {
 }
 
 /// The gains in decibels, lowest band first.
-fn gains(v: &Gains) -> String {
+fn gains(v: Gains) -> String {
     let bands = v.map(|g| {
         let sign = match g {
             ..0 => "-",
@@ -105,7 +107,7 @@ fn gains(v: &Gains) -> String {
     format!("{} dB", bands.join(", "))
 }
 
-fn paired(hosts: &Vec<SennheiserHost>) -> String {
+fn paired(hosts: &[SennheiserHost]) -> String {
     if hosts.is_empty() {
         return "None".to_owned();
     }
@@ -137,11 +139,9 @@ pub(crate) fn confirmed_value(
             crate::confirmed(&h.noise_cancelling, |v| switch(*v))
         }
         SennheiserSetting::Adaptive(_) => crate::confirmed(&h.adaptive, |v| switch(*v)),
-        SennheiserSetting::AntiWind(_) => match &h.anti_wind {
-            Reading::Value { value, freshness } => Ok((anti_wind(*value).to_owned(), *freshness)),
-            Reading::Unsupported { reason } => Err(reason.clone()),
-            Reading::Error(e) => Err(e.to_string()),
-        },
+        SennheiserSetting::AntiWind(_) => {
+            crate::confirmed(&h.anti_wind, |v| anti_wind(*v).to_owned())
+        }
         SennheiserSetting::Switch(s, _) => crate::confirmed(h.switch(s), |v| switch(*v)),
         SennheiserSetting::TransparencyLevel(_) => {
             crate::confirmed(&h.transparency_level, |v| level(*v))
@@ -149,7 +149,7 @@ pub(crate) fn confirmed_value(
         SennheiserSetting::AutoPowerOff(_) => {
             crate::confirmed(&h.auto_power_off, |v| power_off(*v))
         }
-        SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, gains),
+        SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(*v)),
     }
 }
 

@@ -236,6 +236,36 @@ fn low_latency_is_taken_only_where_both_sources_have_it() {
     );
 }
 
+// The three answers the app tells apart for Adaptive. Taken: two sources each (send_gate.rs; the
+// Buds3 Pro's are in docs/galaxy-id-audit.md). Refused though a source lists it: `NotSupportedYet`, not
+// "not on this model" (`Disputes::adaptive_mode`). No source lists it for the others.
+#[test]
+fn adaptive_is_taken_not_checked_or_not_on_the_model() {
+    let ask = |name| {
+        galaxy_can_set(
+            &snapshot_of(Some(name)),
+            &GalaxySetting::NoiseControl(NoiseControl::Adaptive),
+        )
+    };
+    for model in ["Galaxy Buds3 Pro", "Galaxy Buds4", "Galaxy Buds4 Pro"] {
+        assert_eq!(ask(model), Ok(()), "{model}");
+    }
+    for model in ["Galaxy Buds3", "Galaxy Buds3 FE"] {
+        assert_eq!(
+            ask(model),
+            Err(GalaxyRefusal::NotSupportedYet { model }),
+            "{model}"
+        );
+    }
+    for model in ["Galaxy Buds", "Galaxy Buds Pro", "Galaxy Buds2 Pro"] {
+        assert!(
+            matches!(ask(model), Err(GalaxyRefusal::NotOnModel { .. })),
+            "{model}: {:?}",
+            ask(model)
+        );
+    }
+}
+
 #[test]
 fn touch_options_follow_the_model_table() {
     // GalaxyBuds.js touchOptions: no noiseControl option on the original Buds; the Buds Pro

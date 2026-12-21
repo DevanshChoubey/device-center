@@ -51,16 +51,52 @@ async fn the_reports_are_asked_for_only_once_the_handshake_is_answered() {
     e.check();
 }
 
+// The 3 s before asking anyway and the 5 s for a reply are ours; the packets are those above.
 #[tokio::test(start_paused = true)]
-async fn an_unanswered_handshake_is_no_reply_and_a_late_answer_still_counts() {
+async fn a_device_that_never_answers_the_handshake_is_asked_once_and_read() {
+    // Nothing goes out before 3 s.
+    let e = connect("AirPods Pro 3rd Gen", &[(0, HANDSHAKE)]).await;
+    sleep(Duration::from_millis(2600)).await;
+    e.check();
+
+    let lines = [(0, HANDSHAKE), (3000, NOTIFY), (3150, WORN), (3150, NC)];
+    let e = connect("AirPods Pro 3rd Gen", &lines).await;
+    sleep(Duration::from_millis(3000)).await;
+    assert_eq!(e.levels()[0], (Part::Left, Some(78), Some(false)));
+    assert_eq!(
+        e.noise(),
+        Some(WriteState::Confirmed(NoiseMode::NoiseCancelling))
+    );
+    // It is not asked again, and what it reported stays.
+    sleep(Duration::from_secs(30)).await;
+    assert_eq!(e.levels()[0], (Part::Left, Some(78), Some(false)));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_after_4_s_is_followed_by_a_second_request() {
     let lines = [
         (0, HANDSHAKE),
-        (8000, ACK_PRO3),
-        (8000, NOTIFY),
-        (8150, WORN),
+        (3000, NOTIFY),
+        (4000, ACK_PRO3),
+        (4000, NOTIFY),
+        (4150, WORN),
     ];
     let e = connect("AirPods Pro 3rd Gen", &lines).await;
-    sleep(Duration::from_millis(5000)).await;
+    sleep(Duration::from_millis(3900)).await;
+    assert_eq!(e.levels()[0], (Part::Left, Some(78), Some(false)));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_that_stays_silent_is_no_reply_after_8_s() {
+    let e = connect("AirPods Pro 3rd Gen", &[(0, HANDSHAKE), (3000, NOTIFY)]).await;
+    sleep(Duration::from_millis(7600)).await;
+    assert_eq!(
+        e.readings().noise_control,
+        Reading::Error(ReadError::NotReadYet)
+    );
+    sleep(Duration::from_millis(200)).await;
     for part in &e.state.borrow().battery {
         assert_eq!(part.reading, Reading::Error(ReadError::NoReply));
     }
@@ -68,8 +104,8 @@ async fn an_unanswered_handshake_is_no_reply_and_a_late_answer_still_counts() {
         e.readings().noise_control,
         Reading::Error(ReadError::NoReply)
     );
-    sleep(Duration::from_millis(3000)).await;
-    assert_eq!(e.levels()[0], (Part::Left, Some(78), Some(false)));
+    // Asked once, never again.
+    sleep(Duration::from_secs(30)).await;
     e.check();
 }
 

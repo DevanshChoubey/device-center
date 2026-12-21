@@ -93,6 +93,10 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `volume_eq` | On or off |
 | `equalizer`, `last_saved_equalizer` | `tenths_of_db` (five) |
 | `equalizer_preset` | `default`, `bass-boost`, `bass-reducer`, `balanced`, `vocal-boost`, `clarity`, `last-saved`, `custom` |
+| `hold_modes` | `off`, `transparency`, `noise_cancelling`, `adaptive`, each on or off: what press and hold cycles through. Added 2026-12-21 |
+| `hold_actions` | `left` and `right`: `noise-control`, `voice-assistant`. Added 2026-12-21 |
+| `stereo_balance` | -100 (only the left bud) to 100 (only the right one). Added 2026-12-21 |
+| `in_ear_detection`, `touch_controls`, `multipoint`, `mono`, `volume_notifications`, `conversation_detection`, `case_alerts`, `case_return_sound`, `head_gestures` | On or off. Added 2026-12-21. These, `hold_actions` and `stereo_balance` are `unsupported` when the app cannot tell which Pixel Buds model it is |
 
 ### OnePlus and Realme
 
@@ -128,7 +132,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | --- | --- |
 | `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (Momentum True Wireless 4 and Accentum Wireless only, left out on the others) |
 | `noise_cancelling`, `adaptive` | On or off. Where there is a `noise_mode`, noise cancelling can be on while only transparency is heard |
-| `anti_wind` | `off`, `max`, `auto`. A change waiting to be confirmed is not shown |
+| `anti_wind` | `off`, `max`, `auto` |
 | `transparency`, `pause_in_transparency` | On or off |
 | `transparency_level` | 0 to 100 |
 | `on_head_detection`, `smart_pause`, `auto_answer`, `comfort_call`, `bass_boost` | On or off |
@@ -143,6 +147,7 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | --- | --- |
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, `adaptive` (models with noise control only; adaptive is read, never set) |
 | `conversational_awareness` | Always unsupported: the earbuds report it only when they connect, not when it changes |
+| `ear_detection` | Two of `in-ear`, `out-of-ear`, `in-case`, `not-connected`, the most worn first; the earbuds do not say which is the left one (earbuds that report it only; not read until an earbud moves) |
 
 ### Edifier
 

@@ -198,7 +198,11 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
         ],
         // `view::galaxy::sound`.
         Scope::Sub(SubPage::GalaxySound) => {
-            vec![freshness_of(&g.eq), freshness_of(&g.stereo_balance)]
+            vec![
+                freshness_of(&g.eq),
+                freshness_of(&g.stereo_balance),
+                freshness_of(&g.low_latency),
+            ]
         }
         // `view::galaxy::ambient::page`.
         Scope::Sub(SubPage::GalaxyAmbient) => {
@@ -731,7 +735,7 @@ pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
         Brand::Sony => "Sony",
         Brand::Samsung => "Samsung",
-        // A factual compatibility label (rule F5); the mock has no Pixel copy (docs/m2-mock-gaps.md).
+        // A factual compatibility label (rule F5; design/mock/brands/pixel.js, G134).
         Brand::Google => "Google",
         Brand::OnePlus => "OnePlus",
         Brand::Realme => "Realme",
@@ -798,10 +802,10 @@ mod tests {
     };
 
     // our rule A1 and plan call 9: a Fast Pair device has no brand and the fixed model label; its
-    // settings are CLI-only, so the page shows the notice and draws no control; the class comes
+    // settings are on its page (`view::brands::fastpair`, G140), so there is no notice; the class comes
     // from the first battery message (earbuds for three parts) and is drawn as the mic until then
     #[test]
-    fn gfps_device_lists_battery_and_cli_notice() {
+    fn gfps_device_has_its_settings_and_no_notice() {
         let mut s = DeviceSnapshot::not_connected(
             DeviceId::from_bytes([7; 16]),
             None,
@@ -810,10 +814,16 @@ mod tests {
         );
         s.settings = dc_api::SettingsSupport::CliOnly;
         s.parts = &[Part::Left, Part::Right, Part::Case];
+        s.gfps = Some(dc_api::GfpsReadings {
+            noise_control: Reading::Error(ReadError::NoReply),
+            noise_modes: Reading::Error(ReadError::NoReply),
+            noise_modes_now: Reading::Error(ReadError::NoReply),
+            model_id: Reading::Error(ReadError::NotReported),
+        });
         assert_eq!(model_label(&s), "Fast Pair device");
         assert_eq!(display_name(&s), "Fast Pair device");
-        assert!(!settings_in_app(&s));
-        assert_eq!(settings_notice(&s), Some(NOT_IN_APP_YET));
+        assert!(settings_in_app(&s));
+        assert_eq!(settings_notice(&s), None);
         assert_eq!(art_for(s.class), Art::Earbuds);
         s.class = None;
         assert_eq!(art_for(s.class), Art::Mic);
@@ -1218,8 +1228,8 @@ mod tests {
     }
 
     // derived-upstream: googleBuds/googleBudsDevice.js:92 (the device is named "Pixel Buds"), c7d169b.
-    // "Google" is the maker's name as a factual compatibility label (rule F5); the mock has no
-    // Pixel copy, so there is no mock line to match (recorded in docs/m2-mock-gaps.md).
+    // "Google" is the maker's name as a factual compatibility label (rule F5), as the mock
+    // has it (design/mock/brands/pixel.js, G134).
     #[test]
     fn brand_label_google() {
         assert_eq!(brand_label(Brand::Google), "Google");

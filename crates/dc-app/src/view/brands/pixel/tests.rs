@@ -1,0 +1,515 @@
+//! The Pixel Buds page by what the buds report. Every expected line is the mock's
+//! (design/mock/brands/pixel.js and `pageKit`, approved 2026-12-21 by the coordinator, under the
+//! owner's delegation), unless a test says otherwise. The values are made up.
+
+use dc_api::pixel::PixelReadings;
+use dc_core::{Brand, Freshness, LinkState, Timestamp};
+
+use super::*;
+use crate::view::fixtures::{at, live_at, now, studio_cans};
+use crate::view::galaxy::WriteLine;
+use crate::view::kit::{Choice, Group, ModeStrip, Row, Skeleton, Slider};
+use crate::view::labels::ModeStatus;
+
+fn live<T>(value: T) -> Reading<T> {
+    Reading::Value {
+        value,
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    }
+}
+
+fn held<T>(value: T) -> Reading<WriteState<T>> {
+    live(WriteState::Confirmed(value))
+}
+
+fn pending<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+    live(WriteState::Pending {
+        requested,
+        last_confirmed,
+        since: Timestamp::from_millis(0),
+    })
+}
+
+fn failed<T>(requested: T, last_confirmed: T) -> Reading<WriteState<T>> {
+    live(WriteState::NotConfirmed {
+        requested,
+        last_confirmed,
+    })
+}
+
+fn bands(gains: [i8; 5]) -> EqBands {
+    EqBands::new(gains).unwrap()
+}
+
+/// Buds of which every reading is `error`.
+fn unread(error: &ReadError) -> PixelReadings {
+    PixelReadings {
+        noise_control: Reading::Error(error.clone()),
+        noise_modes: Reading::Error(error.clone()),
+        volume_eq: Reading::Error(error.clone()),
+        eq: Reading::Error(error.clone()),
+        eq_preset: Reading::Error(error.clone()),
+        last_saved_eq: Reading::Error(error.clone()),
+        hold_modes: Reading::Error(error.clone()),
+        hold_actions: Reading::Error(error.clone()),
+        balance: Reading::Error(error.clone()),
+        in_ear_detection: Reading::Error(error.clone()),
+        touch_controls: Reading::Error(error.clone()),
+        multipoint: Reading::Error(error.clone()),
+        mono: Reading::Error(error.clone()),
+        volume_notifications: Reading::Error(error.clone()),
+        conversation_detection: Reading::Error(error.clone()),
+        case_alerts: Reading::Error(error.clone()),
+        case_return_sound: Reading::Error(error.clone()),
+        head_gestures: Reading::Error(error.clone()),
+    }
+}
+
+/// Buds with every reading the page shows: noise cancelling, Adaptive offered, Bass boost.
+fn readings() -> PixelReadings {
+    PixelReadings {
+        noise_control: held(AncState::Known(NoiseMode::NoiseCancelling)),
+        noise_modes: live(vec![
+            NoiseMode::Off,
+            NoiseMode::Transparency,
+            NoiseMode::NoiseCancelling,
+            NoiseMode::Adaptive,
+        ]),
+        volume_eq: held(true),
+        eq: held(bands([5, 3, 0, 0, 0])),
+        eq_preset: live(PixelEqPreset::BassBoost),
+        last_saved_eq: live(bands([2, 1, 0, 1, 0])),
+        ..unread(&ReadError::NotReadYet)
+    }
+}
+
+fn buds(p: PixelReadings) -> DeviceSnapshot {
+    let mut s = studio_cans(72);
+    s.name = Some("Pocket Buds".to_owned());
+    s.model = Some("Pixel Buds");
+    s.brand = Some(Brand::Google);
+    s.class = Some(dc_core::DeviceClass::Earbuds);
+    s.pixel = Some(p);
+    s
+}
+
+fn groups_with(s: &DeviceSnapshot, writes: &Writes) -> (Vec<Group>, Option<String>) {
+    match page(s, writes, &now()) {
+        Some(Page::Groups { groups, footnote }) => (groups, footnote),
+        other => panic!("not groups: {other:?}"),
+    }
+}
+
+fn rows(p: PixelReadings) -> Vec<Row> {
+    groups_with(&buds(p), &Writes::new())
+        .0
+        .into_iter()
+        .flat_map(|g| g.rows)
+        .collect()
+}
+
+fn strip(rows: &[Row]) -> &ModeStrip {
+    rows.iter()
+        .find_map(|r| match r {
+            Row::ModeStrip(m) => Some(m),
+            Row::Choice(_) | Row::Switch(_) | Row::Slider(_) | Row::Value(_) | Row::Reason(_) => {
+                None
+            }
+        })
+        .expect("the strip")
+}
+
+fn presets(rows: &[Row]) -> &Choice {
+    rows.iter()
+        .find_map(|r| match r {
+            Row::Choice(c) => Some(c),
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        })
+        .expect("the presets")
+}
+
+fn sliders(rows: &[Row]) -> Vec<&Slider> {
+    rows.iter()
+        .filter_map(|r| match r {
+            Row::Slider(s) => Some(s),
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        })
+        .collect()
+}
+
+fn values(rows: &[Row]) -> Vec<(&str, Option<&str>, Option<&str>)> {
+    rows.iter()
+        .filter_map(|r| match r {
+            Row::Value(v) => Some((v.title.as_str(), v.sub.as_deref(), v.value.as_deref())),
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_) => None,
+        })
+        .collect()
+}
+
+fn set(setting: PixelSetting) -> Setting {
+    Setting::Pixel(setting)
+}
+
+#[test]
+fn every_reading_has_its_row() {
+    let (groups, footnote) = groups_with(&buds(readings()), &Writes::new());
+    let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(titles, ["Noise control", "Sound", "Equalizer"]);
+    assert_eq!(
+        footnote.as_deref(),
+        Some("Every setting shows what the earbuds last confirmed.")
+    );
+    assert_eq!(groups[0].note, None);
+
+    let rows = rows(readings());
+    let strip = strip(&rows);
+    let labels: Vec<&str> = strip.block.buttons.iter().map(|b| b.label).collect();
+    assert_eq!(
+        labels,
+        ["Off", "Transparency", "Noise Cancelling", "Adaptive"]
+    );
+    assert_eq!(
+        strip.write(3),
+        Some(set(PixelSetting::NoiseControl(NoiseMode::Adaptive)))
+    );
+    let choice = presets(&rows);
+    let labels: Vec<&str> = choice.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Default",
+            "Bass boost",
+            "Bass reducer",
+            "Balanced",
+            "Vocal boost",
+            "Clarity",
+            "Last saved"
+        ]
+    );
+    assert!(choice.options[1].on);
+    assert_eq!(
+        choice.write(6),
+        Some(set(PixelSetting::EqPreset(PixelEqPreset::LastSaved)))
+    );
+    let curve: Vec<(&str, &str)> = sliders(&rows)
+        .iter()
+        .map(|s| (s.title.as_str(), s.words.as_str()))
+        .collect();
+    assert_eq!(
+        curve,
+        [
+            ("Low bass", "+5 dB"),
+            ("Bass", "+3 dB"),
+            ("Mid", "0 dB"),
+            ("Treble", "0 dB"),
+            ("Upper treble", "0 dB")
+        ]
+    );
+    assert_eq!(
+        values(&rows),
+        [("Last saved equalizer", None, Some("+2 +1 0 +1 0 dB"))]
+    );
+}
+
+// our rule: Adaptive only where dc-api would send it, with its own reason where it would not
+#[test]
+fn adaptive_is_offered_only_where_the_buds_have_shown_it() {
+    let three = vec![
+        NoiseMode::Off,
+        NoiseMode::Transparency,
+        NoiseMode::NoiseCancelling,
+    ];
+    for (modes, note) in [
+        (
+            live(three),
+            "These buds have not shown Adaptive, neither as their mode nor in their press-and-hold modes.",
+        ),
+        (
+            Reading::Error(ReadError::NoReply),
+            "Adaptive is offered once the buds report their noise control modes.",
+        ),
+    ] {
+        let mut p = readings();
+        p.noise_modes = modes;
+        let (groups, _) = groups_with(&buds(p.clone()), &Writes::new());
+        assert_eq!(groups[0].note.as_deref(), Some(note));
+        assert_eq!(strip(&rows(p)).block.buttons.len(), 3);
+    }
+}
+
+// observed (docs/pixel-id-audit.md): state 0 while nobody wears the buds
+#[test]
+fn a_state_that_is_no_mode_selects_none() {
+    for (state, line) in [
+        (
+            AncState::Unavailable,
+            "Noise control: not available right now. No option is selected.",
+        ),
+        (
+            AncState::Unknown(7),
+            "Noise control: unrecognised value (0x07). No option is selected.",
+        ),
+    ] {
+        let mut p = readings();
+        p.noise_control = held(state);
+        let rows = rows(p);
+        let strip = strip(&rows);
+        assert!(strip.block.buttons.iter().all(|b| !b.on));
+        assert_eq!(strip.block.status, ModeStatus::Note(line.to_owned()));
+    }
+}
+
+// rule A5: a refusal is an answer, so the page does not say the buds left the change unanswered.
+// The reason is dc-api's (session/pixel/write.rs `refusal`).
+#[test]
+fn a_refused_change_says_the_reason_of_the_buds() {
+    const WHY: &str = "noise control is not available right now; the buds may have to be worn";
+    let mut p = readings();
+    p.noise_control = failed(
+        AncState::Known(NoiseMode::Transparency),
+        AncState::Unavailable,
+    );
+    let s = buds(p);
+    let mut writes = Writes::new();
+    writes.refuse(
+        s.id,
+        Setting::Pixel(PixelSetting::NoiseControl(NoiseMode::Transparency)),
+        ApiError::Refused { reason: WHY },
+    );
+    let (groups, _) = groups_with(&s, &writes);
+    assert_eq!(
+        strip(&groups[0].rows).block.status,
+        ModeStatus::Refused(WHY.to_owned())
+    );
+    // without the refusal it was left unanswered
+    let (groups, _) = groups_with(&s, &Writes::new());
+    assert!(matches!(
+        strip(&groups[0].rows).block.status,
+        ModeStatus::Line { failed: true, .. }
+    ));
+}
+
+#[test]
+fn a_preset_write_speaks_on_the_preset_row_only() {
+    let clarity = bands([-2, 0, 2, 3, 5]);
+    let mut p = readings();
+    p.eq = pending(clarity, bands([5, 3, 0, 0, 0]));
+    let waiting = rows(p.clone());
+    let choice = presets(&waiting);
+    assert!(choice.options[5].pending);
+    assert_eq!(
+        choice.line,
+        WriteLine::Waiting("Waiting for Pocket Buds to confirm\u{2026}".to_owned())
+    );
+    for band in sliders(&waiting) {
+        assert_eq!(band.line, WriteLine::None, "{}", band.title);
+        assert!(!band.enabled, "one write at a time");
+    }
+    assert!(!strip(&waiting).block.buttons[0].enabled);
+
+    p.eq = failed(clarity, bands([5, 3, 0, 0, 0]));
+    let rows = rows(p);
+    let choice = presets(&rows);
+    assert_eq!(
+        choice.line,
+        WriteLine::NotConfirmed {
+            text: "Pocket Buds did not confirm the change. Still Bass boost.".to_owned()
+        }
+    );
+    assert_eq!(
+        choice.retry,
+        Some(set(PixelSetting::EqPreset(PixelEqPreset::Clarity)))
+    );
+    assert!(sliders(&rows).iter().all(|b| b.line == WriteLine::None));
+}
+
+#[test]
+fn a_band_write_speaks_on_its_own_row_only() {
+    let want = bands([5, 3, 0, 2, 0]);
+    let mut p = readings();
+    p.eq = pending(want, bands([5, 3, 0, 0, 0]));
+    let waiting = rows(p.clone());
+    assert_eq!(presets(&waiting).line, WriteLine::None);
+    let lines: Vec<&WriteLine> = sliders(&waiting).iter().map(|b| &b.line).collect();
+    assert_eq!(
+        *lines[3],
+        WriteLine::Waiting("Waiting for Pocket Buds to confirm +2 dB\u{2026}".to_owned())
+    );
+    assert_eq!(lines.iter().filter(|l| ***l == WriteLine::None).count(), 4);
+
+    p.eq = failed(want, bands([5, 3, 0, 0, 0]));
+    let rows = rows(p);
+    assert_eq!(presets(&rows).line, WriteLine::None);
+    assert_eq!(
+        sliders(&rows)[3].retry,
+        Some(set(PixelSetting::EqBands(want)))
+    );
+}
+
+// observed: Pixel Buds Pro 2, release_5.203: the phone set 0.1, 0.0, 0.3, 0.2, 0.2 dB (dc-protocol,
+// pixel/captures/pro2_android.txt)
+#[test]
+fn tenths_are_shown_and_only_the_moved_band_changes() {
+    let phone = EqBands::from_bits([0.1_f32, 0.0, 0.3, 0.2, 0.2].map(f32::to_bits)).unwrap();
+    let mut p = readings();
+    p.eq = held(phone);
+    let rows = rows(p);
+    let choice = presets(&rows);
+    assert!(choice.options.iter().all(|o| !o.on));
+    assert_eq!(choice.notes, ["EQ preset: Custom. No option is selected."]);
+    let sliders = sliders(&rows);
+    assert_eq!(sliders[2].words, "+0.3 dB");
+    // the slider's second stop is -5 dB
+    let Some(Setting::Pixel(PixelSetting::EqBands(moved))) = sliders[2].write(1) else {
+        panic!("no write");
+    };
+    assert_eq!(moved.tenths(), [1, 0, -50, 2, 2]);
+    assert_eq!(moved.bits()[0], phone.bits()[0]);
+}
+
+// Last saved bands that are a preset's have that preset's chip; bands never reported have none.
+#[test]
+fn last_saved_has_a_chip_only_when_it_is_its_own_curve() {
+    let mut p = readings();
+    p.last_saved_eq = live(bands([-1, 0, 4, 2, 0]));
+    let same = rows(p.clone());
+    assert_eq!(presets(&same).options.len(), 6);
+    assert_eq!(values(&same)[0].2, Some("Vocal boost (-1 0 +4 +2 0 dB)"));
+    p.last_saved_eq = Reading::Error(ReadError::NoReply);
+    p.eq = held(bands([1, 0, 0, 0, 0]));
+    let unread = rows(p);
+    assert_eq!(presets(&unread).options.len(), 6);
+    assert_eq!(
+        presets(&unread).notes,
+        ["EQ preset: custom or last saved bands. No option is selected."]
+    );
+}
+
+// dc-api's words for a refused read (session/pixel/values.rs `refused`), as a sentence
+#[test]
+fn buds_that_report_less_say_so_once_per_reading() {
+    fn no<T>(what: &str) -> Reading<T> {
+        Reading::Unsupported {
+            reason: format!("the buds do not report {what} (status 5)"),
+        }
+    }
+    let mut p = readings();
+    p.noise_control = no("noise control");
+    p.eq = no("equalizer");
+    p.last_saved_eq = no("last saved equalizer");
+    let rows = rows(p);
+    assert_eq!(
+        values(&rows),
+        [
+            (
+                "Noise control",
+                Some("The buds do not report noise control (status 5)."),
+                None
+            ),
+            (
+                "Equalizer",
+                Some("The buds do not report equalizer (status 5)."),
+                None
+            ),
+            (
+                "Last saved equalizer",
+                Some("The buds do not report last saved equalizer (status 5)."),
+                None
+            ),
+        ]
+    );
+    assert!(rows.iter().any(|r| matches!(r, Row::Switch(_))));
+    assert_eq!(sliders(&rows), [] as [&Slider; 0]);
+}
+
+// dc-api's raw number of a reply that did not decode is its length, never a mode
+#[test]
+fn an_unreadable_reply_is_not_shown_as_a_code() {
+    let mut p = readings();
+    p.noise_control = Reading::Error(ReadError::InvalidValue {
+        what: "noise control",
+        raw: 28,
+    });
+    assert_eq!(
+        values(&rows(p))[0],
+        (
+            "Noise control",
+            Some("Pocket Buds sent a value Device Center could not read."),
+            None
+        )
+    );
+}
+
+#[test]
+fn reading_no_answer_and_an_old_link() {
+    let mut s = buds(unread(&ReadError::NotReadYet));
+    s.link = LinkState::Connected {
+        since: at("2026-11-25T14:32:00Z"),
+    };
+    let Some(Page::Loading { groups, .. }) = page(&s, &Writes::new(), &now()) else {
+        panic!("not loading");
+    };
+    assert_eq!(groups[2].1.len(), 7, "the preset, five bands, last saved");
+    assert_eq!(groups[0].1, [Skeleton::Strip(3)]);
+
+    let (groups, _) = groups_with(&buds(unread(&ReadError::NoReply)), &Writes::new());
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        values(&groups[0].rows),
+        [
+            "Noise control",
+            "Volume EQ",
+            "Equalizer",
+            "Last saved equalizer"
+        ]
+        .map(|title| (title, Some("Pocket Buds did not answer."), None))
+    );
+
+    // rule A2: values of a lost link stay, dated and off
+    let mut s = buds(readings());
+    s.link = LinkState::Lost {
+        at: at("2026-11-25T14:29:00Z"),
+    };
+    let since = at("2026-11-25T14:29:00Z");
+    let p = s.pixel.as_mut().unwrap();
+    for freshness in [
+        reading_freshness(&mut p.noise_control),
+        reading_freshness(&mut p.volume_eq),
+        reading_freshness(&mut p.eq),
+        reading_freshness(&mut p.last_saved_eq),
+    ] {
+        *freshness = Freshness::Stale { since };
+    }
+    let (groups, footnote) = groups_with(&s, &Writes::new());
+    assert_eq!(
+        footnote.as_deref(),
+        Some("Values from 14:29. Changes are off while not connected.")
+    );
+    let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
+    assert!(!presets(&rows).enabled);
+    assert!(sliders(&rows).iter().all(|b| !b.enabled));
+}
+
+fn reading_freshness<T>(reading: &mut Reading<T>) -> &mut Freshness {
+    match reading {
+        Reading::Value { freshness, .. } => freshness,
+        Reading::Unsupported { .. } | Reading::Error(_) => panic!("a value"),
+    }
+}
+
+#[test]
+fn another_brand_has_no_pixel_page() {
+    assert_eq!(page(&studio_cans(72), &Writes::new(), &now()), None);
+}

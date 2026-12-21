@@ -1331,7 +1331,7 @@ fn mask_times(text: &str) -> String {
 //   ... sensitivity High    line 55, payload fb 05 00 01 00 02: _parseSpeakToChatConfig
 //                           payload[3]=01 (Speak2ChatSensitivity.HIGH)
 //   ... duration Long       same frame: payload[5]=02 (Speak2ChatTimeout.LONG)
-//   DSEE Off                line 39, payload e7 01 00 00: _parseAudioUpsampling payload[3]=00
+//   DSEE Off                line 39, payload e7 02 00 00: _parseAudioUpsampling payload[3]=00
 //   Pause when taken off On line 43, payload f7 03 00 01: _parsePauseWhenTakenOff payload[3]=01
 //   Auto power off          line 47, payload f7 04 01 10 00: _parseAutomaticPowerOff
 //                           state=payload[3]=0x10 (AutoPowerOffState.ENABLE), time=payload[4]=0;
@@ -2282,6 +2282,9 @@ fn redmi_status_and_a_preset_read_back() {
     assert!(text.contains("Firmware"), "{text}");
     assert!(!text.contains("Listening mode"), "{text}");
 
+    // `dcx` sends the change before the fixture's battery report at 300 ms, so these replays leave the report
+    // and our answer to it out.
+    let (before_report, _) = SIX_PLAY.split_once("300 in ").expect("the report");
     let set = ["set", "Redmi Buds 6 Play", "xiaomi", "eq", "bass"];
     let change = "301 out fe dc ba c4 f2 00 05 04 03 00 07 05 ef\n\
                   310 in fe dc ba 04 f2 00 02 00 04 ef\n\
@@ -2295,7 +2298,7 @@ fn redmi_status_and_a_preset_read_back() {
         // The acknowledgement alone: the earbuds acknowledge what they ignore too.
         ("", 3, "Not confirmed: still on Standard"),
     ] {
-        let fixture = env.fixture("set.txt", &format!("{SIX_PLAY}{change}{reply}"));
+        let fixture = env.fixture("set.txt", &format!("{before_report}{change}{reply}"));
         let mut args = vec!["--replay", path(&fixture)];
         args.extend(set);
         let out = env.run(&args);
@@ -2363,7 +2366,16 @@ const AIRPODS_PRO_2: &str =
 #[test]
 fn airpods_pro_2_status_and_noise_control_report() {
     let env = Env::new();
-    let fixture = env.fixture("pro2.txt", AIRPODS_PRO_2);
+    // provenance: observed (upstream capture), one earbud out of the case on an AirPods Pro 2 USB-C,
+    // CAPod AirPodsPro2UsbcAapSessionTest.kt:216 at 1c2bb94.
+    // First of the reports: `status` does not wait for it.
+    let battery = "260 in 04 00 04 00 04 00";
+    let with_ear = AIRPODS_PRO_2.replacen(
+        battery,
+        &format!("260 in 04 00 04 00 06 00 01 02\n{battery}"),
+        1,
+    );
+    let fixture = env.fixture("pro2.txt", &with_ear);
     let out = env.run(&["--replay", path(&fixture), "status", "AirPods Pro"]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
@@ -2377,6 +2389,7 @@ fn airpods_pro_2_status_and_noise_control_report() {
             "Conversational awareness",
             "—  the earbuds report it only when they connect, not when it changes",
         ),
+        ("Ear detection", "One out of the ear, one in the case"),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");

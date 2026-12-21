@@ -11,10 +11,15 @@
 mod address;
 pub mod airpods;
 pub mod alerts;
+mod bose_offer;
 mod bose_snapshot;
 
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {
+    pub use crate::bose_offer::{
+        BoseFeature, BoseSupport, bose_auto_power_off_minutes, bose_languages, bose_named_modes,
+        bose_support,
+    };
     pub use crate::bose_snapshot::{
         AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
         Sidetone, SpatialMode, VoicePrompts, bose_change_off, bose_eq_preset_gains,
@@ -57,6 +62,7 @@ mod events;
 pub mod frames;
 mod galaxy_gate;
 mod galaxy_snapshot;
+mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
 mod hosts;
@@ -115,6 +121,7 @@ pub use galaxy_gate::{
     GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
     galaxy_reports_charging,
 };
+pub use gfps_gate::gfps_can_set;
 pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;
 pub use manager::{

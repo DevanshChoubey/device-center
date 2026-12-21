@@ -302,10 +302,11 @@ impl Request {
             Self::Subscribe(Reports::NoiseControl) => encode(command, &[0x0D]),
             Self::Subscribe(Reports::Transparency) => encode(command, &[0x0C]),
             Self::Subscribe(Reports::Equalizer) => encode(command, &[0x08]),
-            Self::SetNoiseCancelling(on) => encode(command, &[u8::from(on)]),
             Self::SetAdaptive(on) => encode(command, &[ADAPTIVE, u8::from(on)]),
             Self::SetAntiWind(wind) => encode(command, &[ANTI_WIND, wind.raw()]),
-            Self::SetSwitch(_, on) => encode(command, &[u8::from(on)]),
+            Self::SetNoiseCancelling(on) | Self::SetSwitch(_, on) => {
+                encode(command, &[u8::from(on)])
+            }
             Self::SetDial(_, level) => encode(command, &[level]),
             Self::SetPowerOff(after) => {
                 let [high, low] = after.seconds();
@@ -445,9 +446,10 @@ pub fn decode(frame: &Frame) -> Message {
         (Origin::Answer, 0x0601, [0, high, low]) => {
             Message::PowerOff(power_off(u16::from_be_bytes([*high, *low])))
         }
-        (Origin::Answer, 0x1003, _) => Message::Equalizer(origin, gains(payload)),
         // The report has a number of its own, `1082`.
-        (Origin::Report, 0x1002, _) => Message::Equalizer(origin, gains(payload)),
+        (Origin::Answer, 0x1003, _) | (Origin::Report, 0x1002, _) => {
+            Message::Equalizer(origin, gains(payload))
+        }
         (Origin::Answer, 0x1400, [high, low]) => {
             Message::PairedCount(u16::from_be_bytes([*high, *low]))
         }

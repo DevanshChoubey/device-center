@@ -77,9 +77,10 @@ pub enum SettingsSupport {
     /// The settings can be read and written (Sony protocol v1), or the device has none to draw
     /// (a model that is not recognised).
     Full,
-    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, but that
-    /// the app has no screens for yet (every Galaxy Buds model, and Sony protocol v2: the approved
-    /// mock has no v2 screens or mode list). A front end draws the readings and no control.
+    /// A model with a session whose settings the `dcx` CLI reads, writes and confirms, and that the
+    /// app's generic (Sony protocol v1) pages must not draw. Some of them have pages of their own in
+    /// the app: every Galaxy Buds model, some OPPO-family models, and the touch controls of Sony
+    /// protocol v2. For the rest a front end draws the readings and no control.
     CliOnly,
     /// A model whose session reads its battery and firmware and has no setting to change yet, in the
     /// app or the CLI (four of the Bose models, a Fast Pair device that has not reported noise
@@ -284,6 +285,7 @@ impl DeviceSnapshot {
         if let Some(g) = self.gfps.as_mut() {
             stale_write(&mut g.noise_control, since, end_writes);
             stale(&mut g.noise_modes, since);
+            stale(&mut g.noise_modes_now, since);
             stale(&mut g.model_id, since);
         }
         if let Some(o) = self.oppo.as_mut() {
@@ -851,6 +853,7 @@ mod tests {
             value: vec![crate::AncState::Off],
             freshness: live,
         };
+        g.noise_modes_now = g.noise_modes.clone();
         g.model_id = Reading::Value {
             value: 7,
             freshness: live,
@@ -861,6 +864,9 @@ mod tests {
         let stale = Freshness::Stale { since: t(9) };
         assert!(matches!(g.noise_control, Reading::Value { freshness, .. } if freshness == stale));
         assert!(matches!(g.noise_modes, Reading::Value { freshness, .. } if freshness == stale));
+        assert!(
+            matches!(g.noise_modes_now, Reading::Value { freshness, .. } if freshness == stale)
+        );
         assert!(matches!(g.model_id, Reading::Value { freshness, .. } if freshness == stale));
     }
 

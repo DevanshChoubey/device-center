@@ -25,7 +25,7 @@ pub(super) const WF_UNLISTED: &str = "# provenance: derived-upstream\n\
 60 out 3e 01 01 00 00 00 00 02 3c\n\
 60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
 70 in 3e 01 00 00 00 00 00 01 3c\n\
-80 in 3e 0e 01 00 00 00 05 07 00 01 30 00 4c 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
 80 out 3e 01 00 00 00 00 00 01 3c\n\
 80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
 90 in 3e 01 01 00 00 00 00 02 3c\n\
