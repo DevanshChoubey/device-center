@@ -70,6 +70,10 @@ fn titles(groups: &[Group]) -> Vec<(&str, Vec<&str>)> {
         .collect()
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with what a control writes, which is an `Option`"
+)]
 fn set(setting: JblSetting) -> Option<Setting> {
     Some(Setting::Jbl(setting))
 }

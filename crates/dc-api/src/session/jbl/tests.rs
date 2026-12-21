@@ -38,6 +38,8 @@ const NO_NOISE: &str = "in aa ee 02 91 01";
 
 const SET_AMBIENT: Setting = Setting::Jbl(JblSetting::NoiseControl(NoiseMode::AmbientAware));
 
+/// A part, and its level and charging.
+type PartLevel = (Part, Result<(u8, Option<bool>), ReadError>);
 type Outcome = Result<WriteOutcome, ApiError>;
 const CONFIRMED: Outcome = Ok(WriteOutcome::Confirmed);
 const NOT_CONFIRMED: Outcome = Ok(WriteOutcome::NotConfirmed);
@@ -139,7 +141,7 @@ impl Device {
         self.jbl().noise_control.value().cloned()
     }
 
-    fn batteries(&self) -> Vec<(Part, Result<(u8, Option<bool>), ReadError>)> {
+    fn batteries(&self) -> Vec<PartLevel> {
         self.state
             .borrow()
             .battery

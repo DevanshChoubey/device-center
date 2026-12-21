@@ -389,6 +389,11 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     if let Some(jbl) = &s.jbl {
         return crate::render_jbl::lines(jbl);
     }
+    sony_lines(s)
+}
+
+/// The settings of a Sony device, after its noise control and equalizer.
+fn sony_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
     let setting = |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     lines.push(("Speak-to-chat".to_owned(), setting(&s.speak_to_chat)));

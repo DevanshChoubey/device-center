@@ -440,7 +440,7 @@ impl Session {
             }
             Message::Spatial(v) => self.report(Request::Spatial, v.map(JblSetting::SpatialSound)),
             Message::LowVolumeEq(v) => {
-                self.report(Request::LowVolumeEq, v.map(JblSetting::LowVolumeEqualizer))
+                self.report(Request::LowVolumeEq, v.map(JblSetting::LowVolumeEqualizer));
             }
             Message::Refused(command) => self.refused(command),
             // `00`, the command acknowledged, a status whose values are not known.
@@ -557,10 +557,12 @@ impl Session {
         let waiting = write.is_some() && !confirmed;
         let freshness = self.now_read();
         self.readings(|j| {
-            for_setting!(j, value, |r, v| if waiting {
-                keep_pending(r, v, freshness);
-            } else {
-                observe(r, v, freshness);
+            for_setting!(j, value, |r, v| {
+                if waiting {
+                    keep_pending(r, v, freshness);
+                } else {
+                    observe(r, v, freshness);
+                }
             });
         });
         if confirmed {

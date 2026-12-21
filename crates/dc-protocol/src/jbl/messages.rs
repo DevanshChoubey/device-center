@@ -305,7 +305,7 @@ pub fn decode(frame: &Frame) -> Message {
         (BATTERY, _) => Message::Battery(batteries(p)),
         (NOISE, [0x12, pairs @ ..]) => Message::NoiseMode(noise_mode(pairs)),
         (NOISE, [0x22, pairs @ ..]) => {
-            anc_level(pairs).map_or(Message::Other(NOISE), |level| Message::AncLevel(level))
+            anc_level(pairs).map_or(Message::Other(NOISE), Message::AncLevel)
         }
         (EQUALIZER, [0x04, category, ..]) if OWN_CURVES.contains(category) => {
             Message::Other(EQUALIZER)
@@ -389,7 +389,7 @@ fn noise_mode(pairs: &[u8]) -> Result<NoiseMode, Unreadable> {
 
 /// The level (`04`) among the advanced noise cancelling pairs, if it is there.
 fn anc_level(pairs: &[u8]) -> Option<Result<u8, Unreadable>> {
-    pairs.chunks_exact(2).find_map(|pair| match pair {
+    pairs.as_chunks::<2>().0.iter().find_map(|pair| match pair {
         [0x04, level] if ANC_LEVELS.contains(level) => Some(Ok(*level)),
         [0x04, level] => Some(Err(Unreadable::byte("noise cancelling level", *level))),
         _ => None,

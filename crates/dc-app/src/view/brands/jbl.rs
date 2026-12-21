@@ -172,8 +172,7 @@ fn sentence(reason: &str) -> String {
     let mut chars = named.chars();
     let mut text: String = chars
         .next()
-        .map(|first| first.to_uppercase().collect())
-        .unwrap_or_default();
+        .map_or_else(String::new, |first| first.to_uppercase().collect());
     text.push_str(chars.as_str());
     if !text.ends_with('.') {
         text.push('.');

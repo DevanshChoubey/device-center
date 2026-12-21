@@ -27,6 +27,10 @@ pub const PEER_NAME_SUFFIX: &str = "-LE";
 
 /// A JBL model.
 #[derive(Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a capability table: one independent flag per setting (rule A10)"
+)]
 pub struct JblModel {
     /// The Bluetooth name, which is also the name shown.
     pub name: &'static str,

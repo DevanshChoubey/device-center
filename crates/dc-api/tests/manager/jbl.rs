@@ -4,6 +4,13 @@
 //! derived-doc: the frames are those of `fixtures/jbl_live_770nc_init_derived.txt` and
 //! the `fixtures/gfps_*_init_derived.txt`, whose headers name their sources.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "integration-test helpers outside #[test] functions"
+)]
+
 use std::sync::{Arc, Mutex};
 
 use dc_api::jbl::{Equalizer, JblSetting, NoiseMode, settable_modes};
