@@ -2430,7 +2430,8 @@ fn an_untried_iqoo_model_is_named_and_not_read() {
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(
-        galaxy_line(&text, "Settings").contains("no public project has tried this model"),
+        galaxy_line(&text, "Settings")
+            .contains("not confirmed on this model yet, so Device Center reads nothing from it"),
         "{text}"
     );
 }

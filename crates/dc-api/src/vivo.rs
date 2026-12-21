@@ -122,9 +122,9 @@ pub const fn transparency_refused(mode: NoiseMode) -> Option<&'static str> {
 const EARBUDS: [Part; 3] = [Part::Left, Part::Right, Part::Case];
 const HEADBAND: [Part; 1] = [Part::Single];
 
-/// Why a feature of a tried model is not read.
-const NOT_TRIED: &str =
-    "no public project has tried this on this model, so device-center does not read it";
+/// Why a feature of a tried model is not read: no public project has tried it on this model
+/// (`docs/vivo-id-audit.md`).
+const NOT_TRIED: &str = "not confirmed on this model yet, so Device Center does not show it";
 
 /// The model the snapshot names, if it names one of the table.
 #[must_use]
@@ -138,9 +138,8 @@ pub fn model_of(s: &DeviceSnapshot) -> Option<&'static VivoModel> {
 pub(crate) fn nothing_sent(model: Option<&VivoModel>) -> &'static str {
     match model.map(|m| m.tested) {
         None => "device-center does not know this vivo or iQOO model, so it sends nothing to it",
-        Some(None) => {
-            "no public project has tried this model on real earbuds, so device-center sends nothing to it"
-        }
+        // No public project has tried the model on real earbuds.
+        Some(None) => "not confirmed on this model yet, so Device Center reads nothing from it",
         Some(Some(_)) => {
             "the system does not list the control service of these earbuds, so device-center cannot \
              talk to them"
