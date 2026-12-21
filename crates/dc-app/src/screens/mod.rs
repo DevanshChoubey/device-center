@@ -52,8 +52,8 @@
 //! # Dialogs
 //!
 //! A sensitive action (rule A4) is confirmed in a dialog the shell owns (`AppCore` keeps which one
-//! is open). A screen only returns [`Intent::OpenForget`]; the dialog's own screen
-//! ([`confirm::show`]) draws it over everything and returns [`Intent::ConfirmDialog`] or
+//! is open). A screen only returns [`Intent::OpenForget`] or [`Intent::OpenFind`]; the dialog's own
+//! screen ([`confirm::show`]) draws it over everything and returns [`Intent::ConfirmDialog`] or
 //! [`Intent::CancelDialog`]. The confirmation token is made when the dialog opens, from the
 //! device's snapshot at that moment, and a dialog whose device is gone or no longer backs the
 //! action is closed with nothing sent. The page shows a forget as pending from
@@ -117,8 +117,14 @@ pub enum Intent {
     /// opens it only if the device's snapshot backs a forget, and makes the
     /// [`Confirmation`](dc_api::Confirmation) then, from the snapshot it shows.
     OpenForget(DeviceId),
-    /// Confirm the open dialog: the shell calls `forget` once, with the confirmation made when
-    /// the dialog opened.
+    /// Open the find my earbuds dialog for a device (the "Find My Buds…" row, G129), under the same
+    /// rules as [`Intent::OpenForget`].
+    OpenFind(DeviceId),
+    /// Stop the sound of find my earbuds. Nothing is asked first, and it never waits behind a
+    /// change of a setting.
+    StopFind(DeviceId),
+    /// Confirm the open dialog: the shell calls `forget` or `find_earbuds` once, with the
+    /// confirmation made when the dialog opened.
     ConfirmDialog,
     /// Cancel the open dialog: nothing is sent.
     CancelDialog,
@@ -218,6 +224,7 @@ pub(crate) fn action_intent(id: DeviceId, action: crate::view::headphones::Banne
         BannerAction::Connect | BannerAction::TryConnect => Intent::Connect(id),
         BannerAction::TryDisconnect => Intent::Disconnect(id),
         BannerAction::OpenBluetoothSettings => Intent::OpenBluetoothSettings,
+        BannerAction::StopSound => Intent::StopFind(id),
     }
 }
 

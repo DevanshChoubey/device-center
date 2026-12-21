@@ -51,6 +51,10 @@ mod label {
     pub const LOCK: &str = "Lock the touchpad";
     /// The forget row.
     pub const FORGET: &str = "Forget This Device\u{2026}";
+    /// The find my earbuds row (mock `gxFindRow`, G129), its dialog's button and its Stop.
+    pub const FIND: &str = "Find My Buds\u{2026}";
+    pub const PLAY: &str = "Play Sound";
+    pub const STOP: &str = "Stop the sound on Galaxy Buds Pro";
 }
 
 /// The ids that cannot be built from a replay yet, as (page, variant): `unread` is a device that
@@ -97,6 +101,13 @@ const IDS: [(&str, &[&str]); 7] = [
             "forget",
             "idle",
             "first-read",
+            "find",
+            "find-confirm",
+            "find-sent",
+            "find-stopping",
+            "find-unconfirmed",
+            "find-put-in",
+            "find-lost",
         ],
     ),
     (
@@ -340,6 +351,59 @@ fn confirmed_mode(plan: &mut Plan, variant: &str) {
     ];
 }
 
+/// The `find…` variants of the device page (G129): the row, the dialog, and what follows a start.
+fn find_plan(plan: &mut Plan, variant: &str) -> Option<()> {
+    let (fixture, steps): (_, &[Step]) = match variant {
+        "find" => ("galaxy_mock_find_derived.txt", &[]),
+        "find-confirm" => ("galaxy_mock_find_derived.txt", &[Step::Click(label::FIND)]),
+        "find-sent" | "find-lost" => (
+            "galaxy_mock_find_derived.txt",
+            &[
+                Step::Click(label::FIND),
+                Step::Click(label::PLAY),
+                Step::At("14:28:02"),
+            ],
+        ),
+        "find-stopping" | "find-unconfirmed" => (
+            "galaxy_mock_find_silent_derived.txt",
+            &[
+                Step::Click(label::FIND),
+                Step::Click(label::PLAY),
+                Step::At("14:28:02"),
+                Step::Click(label::STOP),
+                Step::At("14:28:03"),
+            ],
+        ),
+        // The left earbud goes in at 14:28:03, under the open dialog.
+        "find-put-in" => (
+            "galaxy_mock_find_put_in_derived.txt",
+            &[
+                Step::Click(label::FIND),
+                Step::At("14:28:04"),
+                Step::Click(label::PLAY),
+                Step::At("14:28:05"),
+            ],
+        ),
+        _ => return None,
+    };
+    plan.fixture = fixture;
+    plan.steps = vec![
+        Step::At("14:28:01"),
+        Step::Show(Screen::Device),
+        Step::Scroll(500.0),
+    ];
+    plan.steps.extend_from_slice(steps);
+    if variant == "find-unconfirmed" {
+        plan.steps.push(Step::At("14:28:10"));
+    }
+    if variant == "find-lost" {
+        plan.opts.disconnect_at_ms = Some(DROP_MS);
+        plan.opts.gone_at_ms = Some(DROP_MS);
+        plan.steps.push(Step::At(NOW));
+    }
+    Some(())
+}
+
 /// The plan of a Galaxy state id, or `None` when the id is not a Galaxy one.
 pub fn plan_of(id: &str) -> Option<Plan> {
     let mut parts = id.split('.');
@@ -379,6 +443,10 @@ pub fn plan_of(id: &str) -> Option<Plan> {
         plan.steps.extend(write.click.map(Step::Click));
         plan.steps.push(Step::At(last));
         return Some(finish(plan, screen, variant));
+    }
+    if page == "device" && variant.starts_with("find") {
+        find_plan(&mut plan, variant)?;
+        return Some(plan);
     }
     match variant {
         "failed" => failed_home(&mut plan)?,

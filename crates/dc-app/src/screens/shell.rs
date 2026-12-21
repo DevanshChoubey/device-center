@@ -127,8 +127,18 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::OpenFind(id)) => {
+            core.open_find(id);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::StopFind(id)) => {
+            core.stop_find(id);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::ConfirmDialog) => {
-            core.confirm_forget();
+            core.confirm_dialog();
             ui.ctx().request_repaint();
             None
         }

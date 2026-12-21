@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use dc_api::oppo::FindAction;
 use dc_api::{
-    ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FORGET_EFFECT, Setting,
-    Silence, Ticket,
+    ApiError, Confirmation, DeviceEvent, DeviceManager, DeviceSnapshot, FIND_EFFECT, FORGET_EFFECT,
+    Setting, Silence, Ticket,
 };
 use dc_core::{Clock, DeviceId, LinkState, Timestamp};
 use jiff::tz::TimeZone;
@@ -17,6 +18,7 @@ use crate::bluetooth_settings::{Detection, Handoff};
 use crate::boot::{Boot, KeptLast};
 use crate::desktop::DesktopHub;
 use crate::desktop::menu::{self, Click, Facts};
+use crate::finds::Finds;
 use crate::forgets::Forgets;
 use crate::link_requests::{LinkRequest, LinkRequests};
 use crate::prefs::{Appearance, Prefs, Settings};
@@ -105,6 +107,8 @@ pub struct AppCore {
     pub add: AddFlow,
     /// The writes in flight and the last refused request of each device.
     pub(crate) writes: Writes,
+    /// Find my earbuds: the starts and stops in flight, and the last that was not sent.
+    pub(crate) finds: Finds,
     /// The forgets in flight and the last one each device refused.
     forgets: Forgets,
     /// The connects and disconnects asked for here, and how the last of each device ended.
@@ -112,6 +116,9 @@ pub struct AppCore {
     /// The Forget dialog that is open: the device it is for, and the confirmation made when it
     /// was opened (used up by Confirm, dropped by Cancel).
     forget_dialog: Option<(DeviceId, Confirmation)>,
+    /// The find my earbuds dialog that is open, as [`AppCore::forget_dialog`]. At most one of the
+    /// two is open.
+    find_dialog: Option<(DeviceId, Confirmation)>,
     /// The link each device had at the last refresh: the time it connected, or `None` while it
     /// is not connected. A change is a new link, and ends the refusals of the old one.
     links: BTreeMap<DeviceId, Option<Timestamp>>,
@@ -170,9 +177,11 @@ impl AppCore {
             route: Route::Home,
             add: AddFlow::default(),
             writes: Writes::new(),
+            finds: Finds::default(),
             forgets: Forgets::new(),
             link_requests: LinkRequests::new(),
             forget_dialog: None,
+            find_dialog: None,
             links: BTreeMap::new(),
             real_links: BTreeMap::new(),
             scroll_reset: false,
@@ -304,6 +313,7 @@ impl AppCore {
         // An answered ticket is a change to draw: a refusal, or the end of a pending write.
         let writes = self.writes.poll();
         changed |= !writes.is_empty();
+        changed |= self.finds.poll();
         changed |= !self.forgets.poll().is_empty();
         let links = self.link_requests.poll();
         changed |= !links.is_empty();
@@ -808,7 +818,7 @@ impl AppCore {
     /// the device's current snapshot, and kept with the dialog; the dialog names the device and
     /// model from that snapshot only. Returns whether the dialog opened.
     pub(crate) fn open_forget(&mut self, id: DeviceId) -> bool {
-        if self.forget_dialog.is_some() || self.manager.is_none() || self.forgets.pending(id) {
+        if self.dialog_open() || self.manager.is_none() || self.forgets.pending(id) {
             return false;
         }
         let Some(device) = self.devices.iter().find(|d| d.id == id) else {
@@ -829,12 +839,91 @@ impl AppCore {
     /// Closes the dialog and sends nothing.
     pub(crate) fn cancel_dialog(&mut self) {
         self.forget_dialog = None;
+        self.find_dialog = None;
     }
 
-    /// Closes the Forget dialog if the device it is for has left the list. Nothing is sent.
+    fn dialog_open(&self) -> bool {
+        self.forget_dialog.is_some() || self.find_dialog.is_some()
+    }
+
+    /// Confirms the dialog that is open. Returns whether something was sent.
+    pub(crate) fn confirm_dialog(&mut self) -> bool {
+        if self.find_dialog.is_some() {
+            self.confirm_find()
+        } else {
+            self.confirm_forget()
+        }
+    }
+
+    /// The "Find My Buds…" row of a Galaxy device.
+    pub fn find_row(&self, device: &DeviceSnapshot) -> Option<crate::view::galaxy::find::FindRow> {
+        let (at, tz) = self.now();
+        crate::view::galaxy::find::find_row(
+            device,
+            &self.finds.of(device.id),
+            self.writes.pending(device.id),
+            &crate::view::time::Now { at, tz },
+        )
+    }
+
+    /// Opens the find my earbuds dialog, only while the device's row offers it. As for a forget the
+    /// confirmation (rule A4) is made here, from the device's current snapshot. Returns whether it
+    /// opened.
+    pub(crate) fn open_find(&mut self, id: DeviceId) -> bool {
+        if self.dialog_open() || self.manager.is_none() {
+            return false;
+        }
+        let Some(device) = self.devices.iter().find(|d| d.id == id) else {
+            return false;
+        };
+        let offered = self
+            .find_row(device)
+            .is_some_and(|row| row.control == crate::view::galaxy::find::FindControl::Open);
+        if !offered {
+            return false;
+        }
+        self.find_dialog = Some((id, Confirmation::shown(device, FIND_EFFECT)));
+        true
+    }
+
+    /// The device the open find my earbuds dialog is for, as [`AppCore::forget_dialog`] says it.
+    pub fn find_dialog(&self) -> Option<&DeviceSnapshot> {
+        let (id, _) = self.find_dialog.as_ref()?;
+        self.devices.iter().find(|d| d.id == *id)
+    }
+
+    /// Sends exactly one start with the confirmation of the open dialog, and closes it. The session
+    /// checks again that no earbud is worn: one may have gone in since the dialog opened.
+    fn confirm_find(&mut self) -> bool {
+        self.close_unbacked_dialog();
+        let Some((id, confirmation)) = self.find_dialog.take() else {
+            return false;
+        };
+        let Some(manager) = &self.manager else {
+            self.finds
+                .refuse(id, FindAction::Start, ApiError::NotConnected);
+            return false;
+        };
+        self.finds.start(manager, id, confirmation)
+    }
+
+    /// Stops the sound of find my earbuds (a Stop button). Returns whether it was sent.
+    pub(crate) fn stop_find(&mut self, id: DeviceId) -> bool {
+        let Some(manager) = &self.manager else {
+            self.finds
+                .refuse(id, FindAction::Stop, ApiError::NotConnected);
+            return false;
+        };
+        self.finds.stop(manager, id)
+    }
+
+    /// Closes the open dialog if the device it is for has left the list. Nothing is sent.
     pub(crate) fn close_unbacked_dialog(&mut self) {
         if self.forget_dialog.is_some() && self.forget_dialog().is_none() {
             self.forget_dialog = None;
+        }
+        if self.find_dialog.is_some() && self.find_dialog().is_none() {
+            self.find_dialog = None;
         }
     }
 
@@ -1043,6 +1132,7 @@ impl AppCore {
             if self.links.insert(device.id, link) != Some(link) {
                 self.link_requests.link_changed(device.id, link.is_some());
                 self.writes.forget_refusal(device.id);
+                self.finds.forget_refusal(device.id);
                 self.forgets.forget_refusal(device.id);
                 // BlueZ drops the link before it removes the device, so a drop is no reason
                 // to offer Forget again; a new connected link is.

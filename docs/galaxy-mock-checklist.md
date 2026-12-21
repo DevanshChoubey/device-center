@@ -15,6 +15,12 @@ Removed 2026-12-01 (galaxy-rf-hotfix): `galaxy-sound.<theme>.eq-pending` and `.e
 changes are turned off (the id BudsLink uses for them is Samsung's RF test command), so an equalizer
 write can no longer wait or fail; the presets are read-only with the reason under them.
 
+Added 2026-12-21 (gap G129, approved 2026-12-21 by the coordinator, under the owner's delegation): the
+`galaxy-device.<theme>.find*` rows. The other scenes of `galaxy-find*` have no replay id: `-wait` and `-stop-unsent`
+last until the session answers, `-failed`, `-back`, `-away`, `-unknown`, `-worn`, `-model` and `-nc` are checked on
+the view (`tests/galaxy_find.rs`). The new row is also on every `galaxy-device.*` state below, above Disconnect; the
+default state has both earbuds worn, so it says "Both earbuds are in your ears. Take them out first."
+
 Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `NOTES.md`) now draws the Galaxy Sound presets read-only with the reason line under them, by the controller's ruling, so the `galaxy-sound.*` rows below match the mock again.
 
 | id | mock anchor | panel settings | result |
@@ -48,6 +54,13 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.dark.forget` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.forget.dark.png` | Forget This Device… dialog open | ✅ match |
 | `galaxy-device.dark.idle` | mock :962-987, :997-1003, :1040-1067 | defaults; m-write: Confirms; wait for any pending write to finish (nothing in flight) | ✅ match |
 | `galaxy-device.dark.first-read` | mock :962-987, :997-1003, :1040-1067 | none: ruling 15 (first read in flight) | ✅ match |
+| `galaxy-device.dark.find` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find` | row, both earbuds out | built; not compared yet (no snapshot made) |
+| `galaxy-device.dark.find-confirm` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-confirm` | click Find My Buds… | built; not compared yet (no snapshot made) |
+| `galaxy-device.dark.find-sent` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-ringing` | confirm: the sound was sent | built; not compared yet (no snapshot made) |
+| `galaxy-device.dark.find-stopping` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-stop-wait` | click Stop; the earbuds have not answered | built; not compared yet (no snapshot made) |
+| `galaxy-device.dark.find-unconfirmed` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-stop-failed` | as above, after the wait | built; not compared yet (no snapshot made) |
+| `galaxy-device.dark.find-put-in` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-refused` | an earbud goes in while the dialog is open, then Play Sound | built; not compared yet (no snapshot made) |
+| `galaxy-device.dark.find-lost` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-lost` | the link drops after the start | built; not compared yet (no snapshot made) |
 | `galaxy-device.light` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.light.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ match |
 | `galaxy-device.light.snapshot` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.snapshot.light.png` | m-glink: Snapshot (polled) | ✅ with gap G80 (part 2b: after #61 the capsule reads "Connected · last read 1 min ago" with a grey dot, as the mock; the age is the fixture's 1 min against the mock's 2 min; sidebar lists one device, G80) |
 | `galaxy-device.light.stale` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.stale.light.png` | m-glink: Stale (link dropped) | ✅ with gap G6, G37 |
@@ -77,6 +90,13 @@ Deviation (rule F7), resolved 2026-12-01: the mock (`design/mock/index.html`, `N
 | `galaxy-device.light.forget` | mock :962-987, :997-1003, :1040-1067; review `design/mock/review/galaxy.forget.light.png` | Forget This Device… dialog open | ✅ match |
 | `galaxy-device.light.idle` | mock :962-987, :997-1003, :1040-1067 | defaults; m-write: Confirms; wait for any pending write to finish (nothing in flight) | ✅ match |
 | `galaxy-device.light.first-read` | mock :962-987, :997-1003, :1040-1067 | none: ruling 15 (first read in flight) | ✅ match |
+| `galaxy-device.light.find` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find` | row, both earbuds out | built; not compared yet (no snapshot made) |
+| `galaxy-device.light.find-confirm` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-confirm` | click Find My Buds… | built; not compared yet (no snapshot made) |
+| `galaxy-device.light.find-sent` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-ringing` | confirm: the sound was sent | built; not compared yet (no snapshot made) |
+| `galaxy-device.light.find-stopping` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-stop-wait` | click Stop; the earbuds have not answered | built; not compared yet (no snapshot made) |
+| `galaxy-device.light.find-unconfirmed` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-stop-failed` | as above, after the wait | built; not compared yet (no snapshot made) |
+| `galaxy-device.light.find-put-in` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-refused` | an earbud goes in while the dialog is open, then Play Sound | built; not compared yet (no snapshot made) |
+| `galaxy-device.light.find-lost` | mock `gxFindRow`, `gxBanner`, `gxFindDialog` (G129); scene `galaxy-find-lost` | the link drops after the start | built; not compared yet (no snapshot made) |
 | `galaxy-home.dark` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy.dark.png` | defaults (Live, All read, Galaxy Buds Pro) | ✅ with gap G80 |
 | `galaxy-home.dark.busy` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-busy.dark.png` | m-glink: Control channel in use | ✅ with gap G80 (part 2b: the Needs attention row now draws the red warning triangle, as mock :990; row text, card, sidebar and badge match) |
 | `galaxy-home.dark.stale` | mock :600, :656, :662-663, :840, :846, :980-983, :988-996; review `design/mock/review/home.galaxy-stale.dark.png` | m-glink: Stale (link dropped) | ✅ with gap G80 |

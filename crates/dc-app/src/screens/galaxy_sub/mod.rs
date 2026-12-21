@@ -11,6 +11,7 @@ use crate::paint::svg::Svgs;
 use crate::route::SubPage;
 use crate::theme::tokens::Palette;
 use crate::view::device::{LinkView, Scope, fresh_line, link_view_for, model_label};
+use crate::view::galaxy::find::find_banner;
 use crate::view::galaxy::page::gs_banner;
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
 use crate::view::headphones::{hero_tone, link_banner};
@@ -46,9 +47,11 @@ pub fn show(
     // (mock :1076), so no page can forget either.
     let (at, tz) = core.now();
     let now = Now { at, tz };
+    let stop = find_banner_of(ui, core, device, svgs, pal);
     let open = status(device)
         .and_then(|st| gs_banner(device, st, &now, core.link_request(device.id)))
         .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal));
+    let open = stop.or(open);
     bluetooth_error(ui, core, svgs, pal);
     if gs_about(ui, device, false, svgs, pal) {
         return open;
@@ -70,6 +73,19 @@ pub fn show(
         SubPage::Sound | SubPage::Controls | SubPage::Battery | SubPage::SonyTouch => None,
     };
     open.or(intent)
+}
+
+/// The banner of find my earbuds (mock `gxBanner`, G129), first on every page of the device, so Stop
+/// is always there while the earbuds may ring.
+pub(crate) fn find_banner_of(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    find_banner(device, &core.finds.of(device.id))
+        .and_then(|n| note_banner(ui, core, device.id, &n, svgs, pal))
 }
 
 /// The tone of a Galaxy sub page: the device's, grey while it is not live (mock :911, `--tone`

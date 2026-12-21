@@ -323,7 +323,9 @@ galaxy_states_build_before_ui! {
 fn the_parts_build_every_galaxy_state_once() {
     let mut built: Vec<String> = PARTS.iter().flat_map(|p| part_ids(*p)).collect();
     let mut all = Rig::all_galaxy_state_ids();
-    assert_eq!(built.len(), 144);
+    // 144, and 7 `find` states in 2 themes (G129, approved 2026-12-21 by the coordinator, under the
+    // owner's delegation).
+    assert_eq!(built.len(), 158);
     built.sort();
     all.sort();
     assert_eq!(built, all);
@@ -393,7 +395,7 @@ fn every_other_galaxy_state_is_not_on_the_pending_list() {
         .into_iter()
         .filter(|id| !pending.contains(id))
         .count();
-    assert_eq!(others, 144 - 4);
+    assert_eq!(others, 158 - 4);
 }
 
 #[test]
