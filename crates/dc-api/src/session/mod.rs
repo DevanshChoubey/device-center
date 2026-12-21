@@ -20,6 +20,7 @@ pub(crate) mod edifier;
 pub(crate) mod galaxy;
 pub(crate) mod gfps;
 pub(crate) mod huawei;
+pub(crate) mod jabra;
 pub(crate) mod jbl;
 pub(crate) mod nothing;
 pub(crate) mod oppo;

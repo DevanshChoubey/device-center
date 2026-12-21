@@ -88,7 +88,7 @@ const HOLD_CYCLES: &str = "this hold cycles noise control; changing which modes 
 /// Why voice assistant is never written: the sources disagree on its byte (`03` in the capture and
 /// the maker's table, `04` in BudsLink), and a disputed byte is never written.
 const VOICE_ASSISTANT_DISPUTED: &str =
-    "the sources disagree on which value sets the voice assistant, so this app only reads it";
+    "not confirmed on this model yet, so Device Center does not set it";
 /// Why a gesture is not changed while the gesture table has not been read on this link: the write
 /// takes its buttons from it.
 const NO_TABLE: &str = "gestures";
@@ -677,6 +677,7 @@ impl Session {
             | Setting::Vivo(_)
             | Setting::Jbl(_)
             | Setting::Huawei(_)
+            | Setting::Jabra(_)
             | Setting::Gfps(_) => Err(ApiError::FeatureNotOnModel {
                 feature: FEATURE_OTHER,
                 model,

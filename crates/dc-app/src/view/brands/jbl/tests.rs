@@ -210,7 +210,7 @@ fn a_model_that_is_only_read_has_no_control() {
     assert_eq!(v.value.as_deref(), Some("TalkThru"));
     assert_eq!(
         note,
-        "Not confirmed on this model yet, so Device Center only shows it."
+        "Device Center only shows the settings of this model. Change them in the JBL Headphones app."
     );
 }
 

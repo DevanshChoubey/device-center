@@ -164,6 +164,13 @@ impl Target {
                 | Brand::Huawei
                 | Brand::Honor
                 | Brand::Jbl => ArtKind::Earbuds,
+                // The hint's model says its shape (Elite 45h, 85h and the Evolve headbands).
+                Brand::Jabra => match dc_api::jabra::model_by_name(h.model).map(|m| m.body) {
+                    Some(dc_api::jabra::Body::Headband) => ArtKind::Headphones,
+                    Some(dc_api::jabra::Body::Earbuds | dc_api::jabra::Body::Neckband) | None => {
+                        ArtKind::Earbuds
+                    }
+                },
                 // Sony's in-ear models are the WF series, the rest are headbands.
                 Brand::Sony if h.model.starts_with("WF") => ArtKind::Earbuds,
                 Brand::Sony => ArtKind::Headphones,
@@ -198,7 +205,8 @@ impl Target {
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor
-                | Brand::Jbl => ToneKind::Neutral,
+                | Brand::Jbl
+                | Brand::Jabra => ToneKind::Neutral,
             },
             None => ToneKind::Neutral,
         }

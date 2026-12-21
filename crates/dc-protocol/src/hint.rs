@@ -10,10 +10,11 @@
 use crate::galaxy::buds_on;
 use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
 use crate::huawei::models::{self as huawei, HuaweiModel};
+use crate::jabra::{self, models::JabraModel};
 use crate::model::{Family, ModelEntry};
 use crate::nothing::models::{NothingModel, hint_by_name};
 use crate::sony::models::SONY_MODELS;
-use crate::vivo::models::{VivoModel, model_by_name};
+use crate::vivo::{self, models::VivoModel};
 
 /// The model a name points at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub enum NameMatch {
     Vivo(&'static VivoModel),
     /// A Huawei or Honor model, by its exact name.
     Huawei(&'static HuaweiModel),
+    /// A Jabra model, by its whole name.
+    Jabra(&'static JabraModel),
 }
 
 /// Sony models that upstream advertises on the protocol v2 UUID (the "advertises v2 upstream" mark
@@ -66,8 +69,8 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 
 /// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
 /// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order,
-/// then the Nothing and CMF table, then the vivo and iQOO table, then the Huawei
-/// and Honor one.
+/// then the Nothing and CMF table, then the vivo and iQOO table, then the Huawei and Honor one, then
+/// the Jabra one.
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
     if buds_on::is_name(name) {
@@ -88,8 +91,9 @@ pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
         .find(|m| m.name_rule.matches(name))
         .map(NameMatch::Sony)
         .or_else(|| hint_by_name(name).map(NameMatch::Nothing))
-        .or_else(|| model_by_name(name).map(NameMatch::Vivo))
+        .or_else(|| vivo::models::model_by_name(name).map(NameMatch::Vivo))
         .or_else(|| huawei::model_by_name(name).map(NameMatch::Huawei))
+        .or_else(|| jabra::models::model_by_name(name).map(NameMatch::Jabra))
 }
 
 #[cfg(test)]
@@ -105,7 +109,8 @@ mod tests {
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
                 | NameMatch::Vivo(_)
-                | NameMatch::Huawei(_),
+                | NameMatch::Huawei(_)
+                | NameMatch::Jabra(_),
             )
             | None => None,
         }
@@ -195,7 +200,8 @@ mod tests {
                 | NameMatch::GalaxyBudsOn
                 | NameMatch::Sony(_)
                 | NameMatch::Vivo(_)
-                | NameMatch::Huawei(_),
+                | NameMatch::Huawei(_)
+                | NameMatch::Jabra(_),
             )
             | None => None,
         };
@@ -204,6 +210,31 @@ mod tests {
         assert_eq!(name("Nothing Buds Pro"), Some("Buds Pro"));
         assert_eq!(name("Pixel Buds Pro"), None);
         assert_eq!(name("Studio Cans"), None);
+    }
+
+    // provenance: derived-doc, PairFree `docs/jabra/MODELS.md` L11-L61 (0ebba78). Only the whole
+    // name hints: "Elite 8 Active Gen 2" is another device than "Elite 8 Active".
+    #[test]
+    fn whole_jabra_names_hint_jabra() {
+        let name = |n: &str| match likely_model_by_name(n) {
+            Some(NameMatch::Jabra(m)) => Some(m.name),
+            Some(
+                NameMatch::Galaxy(_)
+                | NameMatch::GalaxyBudsOn
+                | NameMatch::Sony(_)
+                | NameMatch::Nothing(_)
+                | NameMatch::Vivo(_)
+                | NameMatch::Huawei(_),
+            )
+            | None => None,
+        };
+        assert_eq!(name("Jabra Elite 10"), Some("Jabra Elite 10"));
+        assert_eq!(
+            name("Jabra Elite 8 Active Gen 2"),
+            Some("Jabra Elite 8 Active Gen 2")
+        );
+        assert_eq!(name("Jabra Elite 10 of Alice"), None);
+        assert_eq!(name("Elite 10"), None);
     }
 
     #[test]
@@ -225,7 +256,8 @@ mod tests {
                 | NameMatch::GalaxyBudsOn
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
-                | NameMatch::Vivo(_),
+                | NameMatch::Vivo(_)
+                | NameMatch::Jabra(_),
             )
             | None => None,
         };

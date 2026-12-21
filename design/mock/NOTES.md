@@ -537,7 +537,7 @@ G123/G124 lines; values from an earlier link reuse G40 (h)'s banner.
   the Nord Buds 4 report noise control in the expected width; this is what a value outside the table shows.
 - `oppo-eq-unknown`: "The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OnePlus app). No option
   is selected." (`OppoEqPreset::Unknown`.)
-- Read-only rows: "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus
+- Read-only rows: "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus
   app." and "Read only: changing it can disconnect your other device. Change it in the OnePlus app."
 
 **Built (2026-12-16).** `view::oppo` and `screens::oppo`, matching the page point to point, with one difference: in
@@ -560,8 +560,7 @@ Drawn and built together in one pull request; the new rows and copy below were a
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
   is read only on every model; "{brand}" is OnePlus or Realme.
 - **Buds Wireless 3:** this app only reads them (`guard/lists.rs`), so their page has each value as a row and no control, and
-  the footnote "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change
-  them in the Realme app."
+  the footnote "Device Center only shows the settings of this model. Change them in the Realme app."
 
 States (`#scene=`): `oppo-buds4`, `oppo-buds4-adaptive-wait`, `oppo-buds4-adaptive`, `oppo-buds4-bass-wait`, `oppo-buds4-nodyn`,
 `oppo-air7`, `oppo-w3`; the other states are the Nord Buds 4's.
@@ -612,10 +611,10 @@ page with the additions. Which model has what, and what may be changed, is `dc-a
 
 | Where | Copy |
 | --- | --- |
-| Hearing profile | "Uses the hearing record saved on the earbuds"; "Read only: no owner has confirmed that changing it works on this model. Change it in the {brand} app." |
-| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
+| Hearing profile | "Uses the hearing record saved on the earbuds"; "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app." |
+| Custom EQ | "Custom presets"; "In use"; "Not in use"; "The earbuds keep none."; "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {brand} app." |
 | Connected devices | "This computer"; "The earbuds list no device."; "The list comes from the earbuds. Device Center only reads it. Change it in the {brand} app." |
-| Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only reads the gestures of the {model}: no owner has confirmed that changing them works. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
+| Touch Controls | "Single tap", "Double tap", "Triple tap", "Touch and hold"; "Device Center cannot set {action} on these earbuds. After a change, set it again in the {brand} app."; "Device Center only shows the gestures of this model. Change them in the {brand} app."; "Read only: Device Center does not change this gesture on these earbuds. Change it in the {brand} app." |
 | Find My Buds… | "Device Center cannot tell whether they are in your ears."; "{name} accepted the sound at 14:32. Press Stop when you have found them."; "No sound was played: {reason}." |
 
 **Built (2026-12-21).** `view::oppo::{extras, touch, find}`, `screens::oppo::{extras, touch, find}` and `finds`.
@@ -999,10 +998,12 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
 - **New copy:** the gesture rows "Left single tap", "Left double tap", "Left triple tap", "Left touch and hold" and the same for the
   right (they name the earbud because the one-group page and the chips' spoken names have no group title); the actions "Play or
   pause", "Previous track", "Next track", "Volume up", "Volume down", "Nothing"; the presets "Standard", "Treble", "Voice", "Boost
-  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Device Center
-  does not change this setting on this model: two independent sources do not agree on how." and "Device Center only reads the settings
-  of this model: two independent sources do not show how to change any of them. Change them in the Xiaomi Earbuds app."
-- Where every gesture is only shown and other settings change, the reason is under each earbud's card, not on every row.
+  volume", "Custom"; "Low latency" with the approved line "Less audio delay, for games"; and dc-api's two reasons: "Not confirmed on
+  this model yet, so Device Center only shows it." and "Device Center only shows the settings of this model. Change them in the Xiaomi
+  Earbuds app."
+- Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
+  without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
+  says that, and the reason is under each earbud's card.
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
 
 ## Why a connected device cannot be read (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation)
@@ -1033,10 +1034,11 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
 - **Only read** (TUNE BUDS): the mode as a value and the reason as the footnote.
 - **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
 - **No control link and no Fast Pair:** one row with the reason.
+- Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
 New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
 "Music", "Movie", "Game", "Low-volume equalizer" with "Changes the sound at low volume", "JBL controls", and dc-api's reasons as sentences: "Switching
-noise control off is not confirmed on this model yet.", "Not confirmed on this model yet, so Device Center only shows it.", "No JBL control link was found; close
+noise control off is not confirmed on this model yet.", "Device Center only shows the settings of this model. Change them in the JBL Headphones app.", "No JBL control link was found; close
 the JBL app on your phone, then reconnect the device to try again.", "The JBL control link could not be opened; reconnect the device to try
 again.", "The JBL control link that was found does not report this device's address.", "The device reports a JBL product number Device Center does not
 know.", "The JBL control link did not say which device it belongs to."
@@ -1057,3 +1059,9 @@ detection, read only). The names of modes, levels and presets are Huawei's own.
 Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line
 tool for now, once it is confirmed as that model. Untested on hardware." and "Its settings are in the dcx command-line tool for now." Every brand has its
 page now, so both are gone and the mock's own lines for a model with controls stand for every model that can be changed.
+
+## Jabra (approved 2026-12-21 by the coordinator, under the owner's delegation, G146)
+
+`brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
+level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
+`review/`.

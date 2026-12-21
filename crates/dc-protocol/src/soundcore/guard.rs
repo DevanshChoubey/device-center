@@ -244,23 +244,24 @@ pub fn check(id: u16) -> Result<(), Refusal> {
     }
 }
 
-/// Why a command a model is not listed for is not sent to it.
-const NOT_FOR_MODEL: &str =
-    "this app has no command for this setting of this model that two independent sources confirm";
+/// Why a command a model is not listed for is not sent to it: no two independent sources confirm it.
+const NOT_FOR_MODEL: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why a model that takes the noise control mode takes nothing else. Some of the rest has two sources too (the Life Q30's equalizer), so
 /// no source is named.
 const MODE_ONLY: &str =
     "the noise control mode is the only setting of this model that this app changes yet";
 
-/// The same for the host list, which is read and not set.
-const HOSTS_NOT_FOR_MODEL: &str = "this app has no request for the paired devices of this model that two independent sources confirm";
+/// The same for the host list request, without which the list is not read.
+const HOSTS_NOT_FOR_MODEL: &str =
+    "not confirmed on this model yet, so Device Center does not show it";
 /// The host list request (`0b 01`).
 const GET_HOSTS: u16 = 0x0B01;
 
-/// Why a model with no entry in [`MODEL_SENDS`] is sent nothing.
-const NOT_RECORDED: &str = "no published recording shows how this model answers, so this app sends \
-                            it nothing and reads nothing from it";
+/// Why a model with no entry in [`MODEL_SENDS`] is sent nothing: no published recording shows how it
+/// answers.
+const NOT_RECORDED: &str =
+    "not confirmed on this model yet, so Device Center reads nothing from it";
 
 fn sends(model: &SoundcoreModel) -> Option<Sends> {
     MODEL_SENDS
@@ -327,7 +328,7 @@ pub fn read_only(model: &SoundcoreModel) -> Option<&'static str> {
     };
     (!writes).then_some(
         // Not every one of these models lacks a second source for every command (docs/soundcore-id-audit.md), so no source is named.
-        "this app only shows this model: it cannot change its settings yet",
+        "Device Center only shows the settings of this model",
     )
 }
 
@@ -365,13 +366,12 @@ pub fn flag_off(flag: Flag) -> Option<&'static str> {
 /// The command that sets the sound modes block.
 const SET_SOUND_MODES: u16 = 0x0681;
 
-/// Why a part of noise control is shown and not changed.
-const ONE_SOURCE: &str = "only one source shows how to change this part of noise control on this model, so \
-                          this app only shows it";
+/// Why a part of noise control is shown and not changed: only one source shows how to change it on the
+/// model.
+const ONE_SOURCE: &str = "not confirmed on this model yet, so Device Center only shows it";
 
 /// Why noise control is not changed while the device reports a value the sources do not have.
-const NOT_CARRIED: &str = "this device reports a noise control value that the sources of this app do not have, so this app does not change \
-                           its noise control";
+const NOT_CARRIED: &str = "this device reports a noise control value that Device Center does not know, so it does not change its noise control";
 
 /// Why the block that `model` reported is not sent back, if it is not ([`ModeFields::carried`]).
 #[must_use]

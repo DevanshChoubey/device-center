@@ -201,6 +201,7 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
         dc_core::Brand::Jbl => "JBL",
         dc_core::Brand::Huawei => "Huawei",
         dc_core::Brand::Honor => "Honor",
+        dc_core::Brand::Jabra => "Jabra",
     }
 }
 

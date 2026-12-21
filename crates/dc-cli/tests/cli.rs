@@ -1848,7 +1848,10 @@ fn dc_set_oppo_eq_custom_is_refused_and_sends_nothing() {
     ]);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("only reads them"), "{text}");
+    assert!(
+        text.contains("not confirmed on this model yet, so Device Center only shows it"),
+        "{text}"
+    );
     assert!(!text.contains("Confirmed"), "{text}");
     // A gain outside the range the earbuds reported is named as such.
     let out = env.run(&[
@@ -2114,7 +2117,10 @@ fn dc_set_oppo_gesture_refuses_voice_assistant_as_disputed() {
     let out = env.run(&args);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("sources disagree"), "{text}");
+    assert!(
+        text.contains("not confirmed on this model yet, so Device Center does not set it"),
+        "{text}"
+    );
     assert!(!text.contains("Confirmed"), "{text}");
 }
 
@@ -2440,7 +2446,8 @@ fn an_untried_iqoo_model_is_named_and_not_read() {
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
     assert!(
-        galaxy_line(&text, "Settings").contains("no public project has tried this model"),
+        galaxy_line(&text, "Settings")
+            .contains("not confirmed on this model yet, so Device Center reads nothing from it"),
         "{text}"
     );
 }
@@ -2569,8 +2576,7 @@ fn set_nothing_not_confirmed_names_the_value_it_is_still_on() {
 fn a_turned_off_nothing_feature_says_why() {
     let env = Env::new();
     let fixture = env.fixture("ear.txt", NOTHING_INIT);
-    let why = "personalised noise cancelling is turned off for this model until it is checked on a \
-               real device";
+    let why = "not confirmed on this model yet, so Device Center does not show it";
     let out = env.run(&["--replay", path(&fixture), "status", "Pocket Buds"]);
     let text = stdout(&out);
     let line = status_line(&text, "Personalised ANC");
@@ -2766,7 +2772,7 @@ fn the_disputed_soundcore_preset_is_refused_with_its_reason() {
     assert_ne!(out.status.code(), Some(0));
     let text = stderr(&out);
     assert!(
-        text.contains("sources disagree on this preset's curve"),
+        text.contains("not confirmed on this model yet, so Device Center does not set it"),
         "{text}"
     );
 }
@@ -3332,4 +3338,57 @@ fn freebuds_status_and_a_change_confirmed_by_reading_it_back() {
         assert_eq!(out.status.code(), Some(code), "{text}");
         assert!(text.contains(says), "{text}");
     }
+}
+
+const ELITE_8_ACTIVE: &str =
+    include_str!("../../dc-api/tests/fixtures/elite_8_active_init_derived.txt");
+
+// derived-doc: the values and frames are those of the Elite 8 Active fixture and of
+// Kindleshard/unofficial-jabra-elite-8-active `jabra-protocol-notes.md` L113 and L132 (cb19218):
+// the change to off, its acknowledgement, and the mode read back.
+#[test]
+fn jabra_status_and_noise_control() {
+    let env = Env::new();
+    let fixture = env.fixture("elite8.txt", ELITE_8_ACTIVE);
+    let name = "Jabra Elite 8 Active";
+    let out = env.run(&["--replay", path(&fixture), "status", name]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, left", "80%  read "),
+        ("Battery, right", "85%  read "),
+        ("Battery, case", "90%  read "),
+        ("Firmware", "4.6.0  read "),
+        ("Noise control", "Noise cancelling  read "),
+        ("HearThrough level", "3 of 4  read "),
+        ("Equalizer", "Bass boost  read "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    assert!(!text.contains("Listening mode"), "{text}");
+
+    let change = "301 out 04 09 09 88 13 be 01 01\n310 in 09 04 09 ca ff 04 09 09 88 13\n\
+                  310 out 04 09 0a 47 13 be 01\n320 in 09 04 0a c7 13 be 01\n";
+    let fixture = env.fixture("set.txt", &format!("{ELITE_8_ACTIVE}{change}"));
+    let set = ["set", name, "jabra", "noise-control", "off"];
+    let mut args = vec!["--replay", path(&fixture)];
+    args.extend(set);
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), stderr(&out));
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("Confirmed"), "{text}");
+
+    // Not one of the five levels: refused before anything is sent.
+    let fixture = env.fixture("level.txt", ELITE_8_ACTIVE);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "set",
+        name,
+        "jabra",
+        "hear-through-level",
+        "5",
+    ]);
+    assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
 }

@@ -20,7 +20,8 @@
 //! - A change is sent once, after the device reported the setting on this link. A report of the
 //!   value asked for confirms it. When the device acknowledges the change, reports another value,
 //!   or says nothing for 1.5 s, the setting is asked for once more. Without a matching report
-//!   within 5 s the change is not confirmed. An acknowledgement confirms nothing (rule H5).
+//!   within 5 s, or when the device refuses it, the change is not confirmed, and the last value reported
+//!   is the one the device still has. An acknowledgement confirms nothing (rule H5).
 //! - There is no silence check (rule H6).
 
 use std::collections::VecDeque;
@@ -44,7 +45,7 @@ mod values;
 
 use self::values::{
     command_of, error_of, feature, invalid, keep_pending, level, no_value, not_on_model,
-    not_read_yet, own, raw_level, read_request, set_request, settle, start, unanswered,
+    not_read_yet, own, raw_level, read_request, set_request, start, unanswered,
 };
 use super::SessionCommand;
 use super::reading::{first_read_over, observe, time_out, update};
@@ -119,8 +120,6 @@ struct Write {
     sent: Option<Instant>,
     /// When the setting is asked for again; `None` once it was.
     read_back: Option<Instant>,
-    /// The device reported another value since the change was sent.
-    reported: bool,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -490,7 +489,7 @@ impl Session {
                 && command == command_of(self.model, set_request(w.setting))
         }) && let Some(write) = self.write.take()
         {
-            self.readings(|j| for_setting!(j, write.setting, |r, _v| settle(r)));
+            self.readings(|j| for_setting!(j, write.setting, |r, _v| update(r, time_out)));
             let _ = write.reply.send(Err(CHANGE_REFUSED));
         }
     }
@@ -547,15 +546,13 @@ impl Session {
         let confirmed = write
             .as_ref()
             .is_some_and(|w| w.sent.is_some() && w.setting == value);
-        // A report before the change went out is only the value the device has now.
+        // Another value after the change went out: ask once more, now.
         if let Some(write) = write.as_mut()
             && write.sent.is_some()
+            && write.read_back.is_some()
             && !confirmed
         {
-            write.reported = true;
-            if write.read_back.is_some() {
-                write.read_back = Some(Instant::now());
-            }
+            write.read_back = Some(Instant::now());
         }
         let waiting = write.is_some() && !confirmed;
         let freshness = self.now_read();
@@ -609,7 +606,6 @@ impl Session {
                     setting,
                     sent: None,
                     read_back: None,
-                    reported: false,
                     reply,
                 });
             }
@@ -651,14 +647,9 @@ impl Session {
         let Some(write) = &self.write else {
             return;
         };
-        let (setting, reported) = (write.setting, write.reported);
+        let setting = write.setting;
         self.readings(|j| {
-            for_setting!(j, setting, |r, _v| if reported {
-                // The device reported that it has another value.
-                settle(r);
-            } else {
-                update(r, time_out);
-            });
+            for_setting!(j, setting, |r, _v| update(r, time_out));
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }

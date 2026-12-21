@@ -93,7 +93,8 @@ pub(super) fn own(setting: Setting, model: &'static JblModel) -> Result<JblSetti
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
-        | Setting::Huawei(_) => "settings of another brand",
+        | Setting::Huawei(_)
+        | Setting::Jabra(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel {
         feature,
@@ -143,13 +144,6 @@ pub(super) fn keep_pending<T>(reading: &mut Reading<WriteState<T>>, reported: T,
     {
         *last_confirmed = reported;
         *freshness = now;
-    }
-}
-
-/// The write is over and the device has the value it last reported.
-pub(super) fn settle<T: Clone>(reading: &mut Reading<WriteState<T>>) {
-    if let Reading::Value { value, .. } = reading {
-        *value = WriteState::Confirmed(value.shown().clone());
     }
 }
 

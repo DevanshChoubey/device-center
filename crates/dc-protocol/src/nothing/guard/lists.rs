@@ -323,48 +323,56 @@ pub const NEVER_SENT: &[NeverSentRange] = &[
     },
 ];
 
-const NOISE_OFF: &str = "noise control is turned off for this model until it is checked on a real \
-    device: the sources we have disagree on its commands";
-const PERSONAL_OFF: &str = "personalised noise cancelling is turned off for this model until it is \
-    checked on a real device: the sources we have disagree on whether it has it";
-const EQ_OFF: &str = "the equalizer is turned off for this model until it is checked on a real \
-    device: we have no second source for its command";
-const BASS_OFF: &str = "enhanced bass is turned off for this model until it is checked on a real \
-    device: the sources we have do not agree on its levels";
-const BASS_READ_ONLY: &str = "enhanced bass can only be read on this model until it is checked on a \
-    real device: the sources we have disagree on its levels";
-const IN_EAR_OFF: &str = "in-ear detection is turned off for this model until it is checked on a \
-    real device: the sources we have disagree on whether it has it";
-const SPATIAL_OFF: &str = "spatial audio is turned off for this model until it is checked on a real \
-    device: the sources we have do not agree on its command";
+/// Why a feature is neither read nor changed on a model; the technical reason is over each use.
+const NOT_SHOWN: &str = "not confirmed on this model yet, so Device Center does not show it";
+/// Why a feature is read and not changed on a model.
+const ONLY_SHOWN: &str = "not confirmed on this model yet, so Device Center only shows it";
+/// Why one choice is not offered on a model.
+const NOT_SET: &str = "not confirmed on this model yet, so Device Center does not set it";
+
+// The sources disagree on its commands.
+const NOISE_OFF: &str = NOT_SHOWN;
+// The sources disagree on whether the model has it.
+const PERSONAL_OFF: &str = NOT_SHOWN;
+// No second source has its command.
+const EQ_OFF: &str = NOT_SHOWN;
+// The sources do not agree on its levels.
+const BASS_OFF: &str = NOT_SHOWN;
+// The sources disagree on its levels.
+const BASS_READ_ONLY: &str = ONLY_SHOWN;
+// The sources disagree on whether the model has it.
+const IN_EAR_OFF: &str = NOT_SHOWN;
+// The sources do not agree on its command.
+const SPATIAL_OFF: &str = NOT_SHOWN;
 const MULTIPOINT_OFF: &str = "multipoint is turned off for this model until it is checked on a real \
     device: changing it may restart the device";
-const DIRAC_OFF: &str = "the Dirac preset is turned off for this model until it is checked on a real \
-    device: the sources we have disagree on its number";
+// The sources disagree on the preset's number.
+const DIRAC_OFF: &str = NOT_SET;
 
-const PRESET_OFF: &str = "this preset is turned off for this model until it is checked on a real \
-    device: the sources we have disagree on its number";
-const EQ_READ_ONLY: &str = "the equalizer can only be read on this model until it is checked on a \
-    real device: the sources we have disagree on its command";
-const LATENCY_READ_ONLY: &str = "low latency mode can only be read on this model until it is \
-    checked on a real device: the sources we have disagree on its command";
+// The sources disagree on the preset's number.
+const PRESET_OFF: &str = NOT_SET;
+// The sources disagree on its command.
+const EQ_READ_ONLY: &str = ONLY_SHOWN;
+// The sources disagree on its command.
+const LATENCY_READ_ONLY: &str = ONLY_SHOWN;
 
-const CUSTOM_EQ_READ_ONLY: &str = "the custom equalizer curve can only be read on this model until \
-    it is checked on a real device: the sources we have disagree on its frequencies";
-const GESTURES_READ_ONLY: &str = "gestures can only be read on this model until changing them is \
-    checked on a real device";
+// The sources disagree on its frequencies.
+const CUSTOM_EQ_READ_ONLY: &str = ONLY_SHOWN;
+// Changing them was not checked on a real device.
+const GESTURES_READ_ONLY: &str = ONLY_SHOWN;
 
-const CUSTOM_EQ_UNCHECKED: &str = "the custom equalizer curve is not supported on this model yet: we \
-    have not checked it there";
-const GESTURES_UNCHECKED: &str = "gestures are not supported on this model yet: we have not checked \
-    them there";
-const PAIRED_UNCHECKED: &str = "the list of paired devices is not supported on this model yet: we have \
-    not checked it there";
-/// Why nothing but the battery and the firmware is read on [`EXTRA_MODELS`].
+// Not checked on the model.
+const CUSTOM_EQ_UNCHECKED: &str = NOT_SHOWN;
+// Not checked on the model.
+const GESTURES_UNCHECKED: &str = NOT_SHOWN;
+// Not checked on the model.
+const PAIRED_UNCHECKED: &str = NOT_SHOWN;
+/// Why nothing but the battery and the firmware is read on [`EXTRA_MODELS`]: no checked source has its
+/// commands.
 ///
 /// [`EXTRA_MODELS`]: crate::nothing::models::EXTRA_MODELS
-pub(super) const NEW_MODEL: &str = "the settings of this model are not supported yet: we have no \
-    checked source for its commands";
+pub(super) const NEW_MODEL: &str =
+    "the settings of this model are not confirmed yet, so Device Center does not show them";
 /// Why a value the model was never seen to take is refused.
 pub(super) const VALUE_OFF: &str = "this value is not one that was checked on this model";
 

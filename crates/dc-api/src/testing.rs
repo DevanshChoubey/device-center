@@ -25,7 +25,8 @@
 //!   that name (unless `name` gives another) and no service; its link is a GATT one as well.
 //!   A Huawei or Honor model name such as `HUAWEI FreeBuds 5` presents
 //!   the device with the SPP UUID alone; the `name` must be that name too, since it decides the
-//!   model. Without `model` it advertises no Sony UUID and is listed as not
+//!   model. A Jabra model name such as `Jabra Elite 8 Active` presents the device the same way.
+//!   Without `model` it advertises no Sony UUID and is listed as not
 //!   recognised.
 //! - `protocol` (optional): `v2` advertises the Sony protocol v2 UUID instead of the v1 one;
 //!   `gfps` advertises the Google Fast Pair message stream UUID and no model (a `model` header
@@ -438,6 +439,8 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(|| vivo_uuids(model))
         .or_else(|| JBL_MODELS.iter().any(|m| m.name == model).then(Vec::new))
         .or_else(|| model_by_huawei_name(model).map(|_| vec![SPP_UUID]))
+        // The name decides for a Jabra device: a fixture's `name` header has to be the model's.
+        .or_else(|| crate::jabra::model_by_name(model).map(|_| vec![SPP_UUID]))
         .or_else(|| edifier_uuids(model))
 }
 

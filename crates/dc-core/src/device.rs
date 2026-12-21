@@ -68,6 +68,8 @@ pub enum Brand {
     Huawei,
     /// Honor.
     Honor,
+    /// Jabra.
+    Jabra,
 }
 
 /// A stable 16-byte device identifier.

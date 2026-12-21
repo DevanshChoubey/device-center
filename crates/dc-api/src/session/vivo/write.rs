@@ -429,6 +429,7 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         | Setting::Huawei(_)
         | Setting::Edifier(_)
         | Setting::Jbl(_)
+        | Setting::Jabra(_)
         | Setting::Pixel(_)
         | Setting::Nothing(_)
         | Setting::Soundcore(_)

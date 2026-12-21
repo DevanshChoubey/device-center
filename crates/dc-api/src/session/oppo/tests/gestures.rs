@@ -357,7 +357,7 @@ async fn voice_assistant_is_refused_as_disputed() {
     );
     let (outcome, _) = write(&air7_bit3(), va).await;
     assert!(
-        matches!(outcome, Err(ApiError::NotSupported { reason }) if reason.contains("sources disagree")),
+        matches!(outcome, Err(ApiError::NotSupported { reason }) if reason.contains("not confirmed on this model yet, so Device Center does not set it")),
         "{outcome:?}"
     );
 }

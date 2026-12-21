@@ -206,7 +206,7 @@ impl GestureAction {
             // one source only, so it is shown and not set
             GestureAction::GamingMode if has_gaming_mode => {
                 Err(MessageError::Refused(Refusal::Disabled {
-                    reason: "only one source shows how to set gaming mode as a touch control, so this app does not set it",
+                    reason: "not confirmed on this model yet, so Device Center does not set it",
                 }))
             }
             GestureAction::GamingMode => Err(MessageError::NotOnModel {

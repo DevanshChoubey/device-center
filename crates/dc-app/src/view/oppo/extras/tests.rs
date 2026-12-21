@@ -106,7 +106,7 @@ fn the_groups_show_what_the_earbuds_report() {
     assert_eq!(
         custom.note.as_deref(),
         Some(
-            "Read only: no owner has confirmed that changing a custom preset works. The numbers are the earbuds' own steps, not decibels. Change them in the OnePlus app."
+            "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the OnePlus app."
         )
     );
     let devices = group(&all, DEVICES_GROUP);
@@ -166,7 +166,7 @@ fn a_model_not_named_only_shows_the_hearing_profile() {
     assert_eq!(
         line.as_deref(),
         Some(
-            "Read only: no owner has confirmed that changing it works on this model. Change it in the OnePlus app."
+            "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app."
         )
     );
 }

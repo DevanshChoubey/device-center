@@ -373,7 +373,13 @@ async fn another_mode_reported_is_shown_and_the_change_is_not_confirmed() {
     ])
     .await;
     assert_eq!(d.set(SET_AMBIENT).await, NOT_CONFIRMED);
-    assert_eq!(d.noise(), Some(WriteState::Confirmed(NoiseMode::TalkThru)));
+    assert_eq!(
+        d.noise(),
+        Some(WriteState::NotConfirmed {
+            requested: NoiseMode::AmbientAware,
+            last_confirmed: NoiseMode::TalkThru,
+        })
+    );
     d.check();
 }
 
@@ -384,7 +390,10 @@ async fn a_refused_change_says_so_and_keeps_the_value() {
     assert_eq!(d.set(SET_AMBIENT).await, Err(CHANGE_REFUSED));
     assert_eq!(
         d.noise(),
-        Some(WriteState::Confirmed(NoiseMode::NoiseCancelling))
+        Some(WriteState::NotConfirmed {
+            requested: NoiseMode::AmbientAware,
+            last_confirmed: NoiseMode::NoiseCancelling,
+        })
     );
     sleep(Duration::from_secs(10)).await;
     d.check();

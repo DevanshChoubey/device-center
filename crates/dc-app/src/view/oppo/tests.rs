@@ -25,14 +25,15 @@ const AUTO: NoiseMode = NoiseMode::NoiseCancelling {
 const LOW: NoiseMode = NoiseMode::NoiseCancelling {
     level: Some(AncLevel::Low),
 };
-const DYNAMIC_BASS_LINE: &str = "Read only on this model: only the maker's data lists it, and nothing shows it working. Change it in the OnePlus app.";
+const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
 const DUAL_LINE: &str =
     "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
 const REALME_DUAL_LINE: &str =
     "Read only: changing it can disconnect your other device. Change it in the Realme app.";
 const HIRES_LINE: &str = "Read only: changing it drops the connection or is refused by the earbuds. Change it in the OnePlus app.";
 const BASS_NOTE: &str = "Turn on Dynamic bass to change the level.";
-const W3_NOTE: &str = "Device Center only reads the settings of the Buds Wireless 3: nothing shows how they confirm a change. Change them in the Realme app.";
+const W3_NOTE: &str =
+    "Device Center only shows the settings of this model. Change them in the Realme app.";
 
 pub(super) fn live<T>(value: T) -> Reading<WriteState<T>> {
     Reading::Value {

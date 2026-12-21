@@ -17,6 +17,7 @@ use crate::view::labels::ModeStatus;
 const NAME: &str = "Pocket Buds";
 const EAR: u16 = 0xB171;
 const EAR_2: u16 = 0xB155;
+const EAR_OPEN: u16 = 0xB174;
 const HEADPHONE_1: u16 = 0xB170;
 const BUDS_PRO_2: u16 = 0xB172;
 const BUDS_2A: u16 = 0xB185;
@@ -252,9 +253,7 @@ fn the_nothing_ear_has_its_settings() {
     assert_eq!(personal.value, None);
     assert_eq!(
         personal.sub.as_deref(),
-        Some(
-            "Personalised noise cancelling is turned off for this model until it is checked on a real device: the sources we have disagree on whether it has it."
-        )
+        Some("Not confirmed on this model yet, so Device Center does not show it.")
     );
     // The model has none, and what is not supported on it yet has no row either.
     for title in ["Spatial audio", "Custom EQ", "Gestures", "Paired devices"] {
@@ -439,9 +438,7 @@ fn what_is_turned_off_or_only_read_says_why() {
     assert_eq!(bass.value.as_deref(), Some("On"));
     assert_eq!(
         bass.sub.as_deref(),
-        Some(
-            "Enhanced bass can only be read on this model until it is checked on a real device: the sources we have disagree on its levels."
-        )
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
     let level = value(&s, "Bass level").unwrap();
     assert_eq!(level.value, None);
@@ -451,17 +448,13 @@ fn what_is_turned_off_or_only_read_says_why() {
     assert_eq!(noise.value, None);
     assert_eq!(
         noise.sub.as_deref(),
-        Some(
-            "Noise control is turned off for this model until it is checked on a real device: the sources we have disagree on its commands."
-        )
+        Some("Not confirmed on this model yet, so Device Center does not show it.")
     );
     let latency = value(&s, "Low latency").unwrap();
     assert_eq!(latency.value.as_deref(), Some("Off"));
     assert_eq!(
         latency.sub.as_deref(),
-        Some(
-            "Low latency mode can only be read on this model until it is checked on a real device: the sources we have disagree on its command."
-        )
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
 }
 
@@ -522,7 +515,7 @@ fn the_curve_is_a_slider_per_band_or_a_value() {
     assert!(
         row.sub
             .unwrap()
-            .starts_with("The custom equalizer curve can only be read")
+            .starts_with("Not confirmed on this model yet, so Device Center only shows it")
     );
 }
 
@@ -597,9 +590,7 @@ fn gestures_are_chosen_or_shown() {
         .and_then(|g| g.note);
     assert_eq!(
         note.as_deref(),
-        Some(
-            "Gestures can only be read on this model until changing them is checked on a real device."
-        )
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
 }
 
@@ -618,6 +609,24 @@ fn paired_devices_are_listed_with_what_is_known() {
     );
 }
 
+// Scene `nothing-open`: nothing is changed, so the footnote says why once.
+#[test]
+fn a_model_that_is_only_read_says_so_once() {
+    let s = device(EAR_OPEN);
+    let (groups, footnote) = groups(&s);
+    assert_eq!(
+        footnote.as_deref(),
+        Some(
+            "Device Center only shows the settings of this model. Change them in the Nothing X app."
+        )
+    );
+    let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert!(matches!(&row, Row::Value(v) if v.sub.is_none()), "{row:?}");
+    }
+}
+
 // Scene `nothing-clip`: a model that is only recognised.
 #[test]
 fn a_model_with_no_checked_command_says_so() {
@@ -626,7 +635,7 @@ fn a_model_with_no_checked_command_says_so() {
     assert_eq!(
         footnote.as_deref(),
         Some(
-            "The settings of this model are not supported yet: we have no checked source for its commands."
+            "The settings of this model are not confirmed yet, so Device Center does not show them."
         )
     );
 }
@@ -651,7 +660,8 @@ fn every_model_follows_dc_api() {
             let can = refused.is_none() && !unsupported(reading);
             assert_eq!(switch(&s, title).is_some(), can, "{id:04X} {title}");
             let why = value(&s, title).and_then(|v| v.sub);
-            assert_eq!(why, refused.map(sentence), "{id:04X} {title}");
+            let said = refused.filter(|_| id != EAR_OPEN).map(sentence);
+            assert_eq!(why, said, "{id:04X} {title}");
         }
         assert_eq!(
             choice(&s, EQ).is_some(),

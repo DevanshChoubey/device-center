@@ -12,6 +12,7 @@ use dc_protocol::galaxy::buds_on;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
 use dc_protocol::huawei::models::HuaweiModel;
+use dc_protocol::jabra::models::JabraModel;
 use dc_protocol::jbl::models::{JblModel, match_jbl};
 use dc_protocol::model::{
     DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_UUID, Uuid128, match_device,
@@ -33,10 +34,11 @@ use crate::bose_offer::has_settings;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::{MODEL, cambridge_unreadable, other_unsupported};
 use crate::edifier::{edifier_model_unreadable, edifier_unreadable};
-use crate::frames::{bose_of, cambridge_of, galaxy_of, huawei_of, maybe_soundcore_of};
+use crate::frames::{bose_of, cambridge_of, galaxy_of, huawei_of, jabra_of, maybe_soundcore_of};
 use crate::galaxy_snapshot::galaxy_unreadable;
 use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::huawei::huawei_unreadable;
+use crate::jabra::jabra_unreadable;
 use crate::jbl::jbl_unreadable;
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
@@ -135,6 +137,9 @@ pub(crate) enum Kind {
     /// A Huawei or Honor model, recognised by its whole name and the serial port service, and only
     /// when no other family claims the device. A session runs unless the model is known by name only.
     Huawei(&'static HuaweiModel),
+    /// A Jabra device, recognised by its whole Bluetooth name. A session runs only for a model
+    /// whose answers are known.
+    Jabra(&'static JabraModel),
 }
 
 impl Kind {
@@ -210,6 +215,11 @@ impl Kind {
             Some(VivoMatch::NeedsName) => return Self::NeedsModalias,
             Some(VivoMatch::NothingSent(_)) | None => {}
         }
+        // A Jabra model with a session: its name and the serial port. It wins over Fast Pair,
+        // which has less to say; the models known by name only do not.
+        if let Some(model) = jabra_of(device) {
+            return Self::Jabra(model);
+        }
         match match_device(&facts) {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
@@ -267,6 +277,7 @@ impl Kind {
             Self::VivoListed(_) => "vivo, by name only",
             Self::Jbl { .. } => "jbl",
             Self::Huawei(_) => "huawei",
+            Self::Jabra(_) => "jabra",
         }
     }
 
@@ -298,6 +309,7 @@ impl Kind {
             Self::Vivo(model, _) => Some(model.name),
             Self::VivoListed(model) => model.map(|m| m.name),
             Self::Huawei(model) => Some(model.name),
+            Self::Jabra(model) => Some(model.name),
         }
     }
 
@@ -314,6 +326,7 @@ impl Kind {
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Huawei(model) if model.nothing_sent().is_some() => return None,
             Self::Bose(model) if bose_nothing_sent(model).is_some() => return None,
+            Self::Jabra(model) if crate::jabra::nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -338,6 +351,7 @@ impl Kind {
                 fast_pair,
             },
             Self::Huawei(model) => SessionKind::Huawei { model },
+            Self::Jabra(model) => SessionKind::Jabra { model },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
@@ -369,10 +383,14 @@ impl Kind {
             None => match match_vivo(&facts) {
                 Some(VivoMatch::NothingSent(model)) => Self::VivoListed(model),
                 Some(VivoMatch::Model(..) | VivoMatch::NeedsName) => Self::NotRecognised,
-                // By name alone, so last: a Melomania with Fast Pair keeps its Fast Pair readings.
+                // By name alone, so last: a Melomania or a Jabra model that is only known by name
+                // keeps the Fast Pair readings it may have.
                 None => {
                     if let Some(model) = other_melomania(facts.name) {
                         return Self::CambridgeOther(model);
+                    }
+                    if let Some(model) = facts.name.and_then(crate::jabra::model_by_name) {
+                        return Self::Jabra(model);
                     }
                     maybe_soundcore_of(device).map_or(Self::NotRecognised, Self::MaybeSoundcore)
                 }
@@ -421,6 +439,7 @@ impl Kind {
             }
             Self::Jbl { model, .. } => jbl_unreadable(s, model, &ReadError::NotConnected),
             Self::Huawei(model) => huawei_unreadable(s, model, &ReadError::NotConnected),
+            Self::Jabra(model) => jabra_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -499,6 +518,7 @@ impl Kind {
             }
             Self::Jbl { model, .. } => jbl_listed(id, name, model),
             Self::Huawei(model) => huawei_listed(id, name, model, link),
+            Self::Jabra(model) => jabra_listed(id, name, model, link),
             Self::Galaxy(model, _) => galaxy_listed(id, name, model),
             // The brand, model and parts; the supervisor takes the link from here once the device
             // is connected. The CLI and the app read and write it (G134).
@@ -599,6 +619,23 @@ fn bose_listed(
     } else {
         SettingsSupport::ReadingsOnly
     };
+    s
+}
+
+/// The snapshot of a Jabra device when it is first listed.
+fn jabra_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static JabraModel,
+    link: LinkState,
+) -> DeviceSnapshot {
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model.name), None);
+    s.brand = Some(Brand::Jabra);
+    jabra_unreadable(&mut s, model, &ReadError::NotConnected);
+    if crate::jabra::nothing_sent(model).is_some() {
+        // Without a session nothing else follows the link.
+        s.link = link;
+    }
     s
 }
 

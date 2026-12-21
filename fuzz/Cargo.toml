@@ -112,6 +112,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "jabra_stream"
+path = "fuzz_targets/jabra_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "vivo_frame"
 path = "fuzz_targets/vivo_frame.rs"
 test = false

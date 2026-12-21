@@ -38,8 +38,8 @@ pub const SPEAKERS: [Speaker; 3] = [
     realme(0xC7_0A75, "Pocket Speaker", "Realme Pocket Speaker"),
 ];
 
-/// Why nothing of a speaker is read or changed.
-pub const SPEAKER_NOT_SUPPORTED: &str = "this speaker is recognised, but not supported yet: no source shows what its battery reports, so this app does not ask";
+/// Why nothing of a speaker is read or changed: no source shows what its battery reports.
+pub const SPEAKER_NOT_SUPPORTED: &str = "this speaker is recognised, but its battery is not confirmed yet, so Device Center does not show it";
 
 /// The speaker with this product id.
 #[must_use]

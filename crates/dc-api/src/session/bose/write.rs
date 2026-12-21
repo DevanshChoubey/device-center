@@ -167,7 +167,8 @@ impl Session {
             | Setting::Edifier(_)
             | Setting::Vivo(_)
             | Setting::Huawei(_)
-            | Setting::Jbl(_) => {
+            | Setting::Jbl(_)
+            | Setting::Jabra(_) => {
                 let _ = reply.send(Err(self.not_on_model(FEATURE_OTHER)));
                 return;
             }

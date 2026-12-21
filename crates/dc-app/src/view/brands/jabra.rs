@@ -1,0 +1,153 @@
+//! The settings of Jabra devices on their device page (design/mock/brands/jabra.js, approved
+//! 2026-12-21 by the coordinator, under the owner's delegation; gap G146).
+//!
+//! What a model reports is what its readings are (`Unsupported`: no row), and what it takes is
+//! `dc_api::jabra::change_refused`; no model is named here.
+
+use dc_api::jabra::{
+    EqPreset, Equalizer, HearThroughLevel, JabraFeature, JabraModel, JabraReadings, JabraSetting,
+    NoiseMode, change_refused, model_of, nothing_sent,
+};
+use dc_api::{DeviceSnapshot, Setting};
+
+use crate::view::kit::{Face, Field, Kit, Page, Range, SETTINGS_GROUP, Segment, has};
+use crate::view::time::Now;
+use crate::writes::Writes;
+
+/// Under the presets: the equalizer's own switch has no reading.
+pub const EQ_NOTE: &str = "The earbuds do not say whether their equalizer is on.";
+/// The footnote of a model that is only read.
+pub const READ_ONLY_NOTE: &str =
+    "Device Center only reads this model. Change these in the Jabra Sound+ app.";
+/// The footnote of a model known by name only.
+pub const NAME_ONLY_NOTE: &str = "Change its settings in the Jabra Sound+ app.";
+/// The footnote of a device that is not the model its name says.
+pub const OTHER_PRODUCT_NOTE: &str =
+    "Nothing is read or changed on a model Device Center does not know.";
+
+/// Every noise mode, in the strip's order.
+const MODES: [Segment<NoiseMode>; 3] = [
+    Segment::new(Face::Off, "Off", NoiseMode::Off),
+    Segment::new(Face::Transparency, "HearThrough", NoiseMode::HearThrough),
+    Segment::new(Face::NoiseCancelling, "Noise Cancelling", NoiseMode::Anc),
+];
+
+/// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
+pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
+    let r = s.jabra.as_ref()?;
+    let k = Kit::new(s, writes, now);
+    Some(match model_of(s) {
+        None => other_product(k, r),
+        Some(model) if nothing_sent(model).is_some() => name_only(k, model),
+        Some(model) => settings(k, model, r),
+    })
+}
+
+/// The device answered another product id than its name's: every reading has that reason, said
+/// once.
+fn other_product(mut k: Kit<'_>, r: &JabraReadings) -> Page {
+    k.group(SETTINGS_GROUP);
+    k.value("Model", &r.noise_mode, |m| mode(*m).to_owned());
+    k.values_only(OTHER_PRODUCT_NOTE);
+    k.finish()
+}
+
+fn name_only(mut k: Kit<'_>, model: &JabraModel) -> Page {
+    k.group(SETTINGS_GROUP);
+    k.reason(format!(
+        "Device Center knows the {} by name only, so it sends it nothing and shows neither its \
+         battery nor its settings.",
+        model.name
+    ));
+    k.values_only(NAME_ONLY_NOTE);
+    k.finish()
+}
+
+fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
+    let changes = |feature| change_refused(model, feature).is_none();
+    k.group("Noise control");
+    if changes(JabraFeature::NoiseMode) {
+        k.modes(
+            "Noise control",
+            &r.noise_mode,
+            &MODES,
+            |m| mode(*m).to_owned(),
+            |m| Setting::Jabra(JabraSetting::NoiseMode(m)),
+        );
+    } else {
+        k.value("Noise control", &r.noise_mode, |m| mode(*m).to_owned());
+    }
+    if has(&r.hear_through_level) {
+        k.slider(
+            "HearThrough level",
+            Field::from(&r.hear_through_level).map(|l| i32::from(l.get())),
+            Range::new(0, i32::from(HearThroughLevel::MAX)),
+            |v| format!("{v} of {}", HearThroughLevel::MAX),
+            |v| Setting::Jabra(JabraSetting::HearThroughLevel(level(v))),
+        )
+        .sub("How much outside sound HearThrough lets in")
+        .read_only(change_refused(model, JabraFeature::HearThroughLevel));
+    }
+
+    k.group("Sound");
+    if changes(JabraFeature::Equalizer) {
+        k.choice(
+            "EQ preset",
+            &r.equalizer,
+            &EqPreset::ALL.map(|p| (preset(p), Equalizer::Preset(p))),
+            curve,
+            |c| {
+                Setting::Jabra(JabraSetting::Equalizer(match c {
+                    Equalizer::Preset(p) => p,
+                    // Never an option of the row above.
+                    Equalizer::Custom(_) => EqPreset::Neutral,
+                }))
+            },
+        )
+        .sub("Choosing one also turns the equalizer on");
+    } else {
+        k.value("EQ preset", &r.equalizer, curve);
+    }
+    k.group_note(EQ_NOTE);
+    if !changes(JabraFeature::NoiseMode) {
+        k.values_only(READ_ONLY_NOTE);
+    }
+    k.finish()
+}
+
+/// The level of a slider step; the slider has no other.
+fn level(step: i32) -> HearThroughLevel {
+    let step = u8::try_from(step.clamp(0, i32::from(HearThroughLevel::MAX))).unwrap_or(0);
+    HearThroughLevel::new(step).unwrap_or(HearThroughLevel::LEAST)
+}
+
+const fn mode(m: NoiseMode) -> &'static str {
+    match m {
+        NoiseMode::Off => "Off",
+        NoiseMode::HearThrough => "HearThrough",
+        NoiseMode::Anc => "Noise Cancelling",
+    }
+}
+
+const fn preset(p: EqPreset) -> &'static str {
+    match p {
+        EqPreset::Neutral => "Neutral",
+        EqPreset::BassBoost => "Bass boost",
+        EqPreset::Smooth => "Smooth",
+        EqPreset::Speech => "Speech",
+        EqPreset::TrebleBoost => "Treble boost",
+        EqPreset::Energize => "Energize",
+    }
+}
+
+fn curve(c: &Equalizer) -> String {
+    match c {
+        Equalizer::Preset(p) => preset(*p),
+        // Made in the maker's app: no preset has these gains.
+        Equalizer::Custom(_) => "custom curve",
+    }
+    .to_owned()
+}
+
+#[cfg(test)]
+mod tests;
