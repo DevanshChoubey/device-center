@@ -997,6 +997,7 @@ fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
         TransportError::Timeout | TransportError::Os(_) => Some(NOT_OPENED),
         TransportError::PermissionDenied
         | TransportError::ProfileBusy
+        | TransportError::HeldBySystem
         | TransportError::NotConnected
         | TransportError::NotPaired
         | TransportError::AdapterMissing

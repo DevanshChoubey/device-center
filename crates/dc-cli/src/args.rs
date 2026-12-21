@@ -806,6 +806,18 @@ mod tests {
         change.setting()
     }
 
+    // A preset with no agreed name is chosen by its number, as `dcx status` shows it.
+    #[test]
+    fn an_oppo_preset_is_a_name_or_a_number() {
+        let preset = |word| oppo_change(&["dc", "set", "x", "oppo", "eq-preset", word]);
+        let chosen = |p| Ok(Setting::Oppo(OppoSetting::EqPreset(p)));
+        assert_eq!(preset("4"), chosen(OppoEqPreset::Unknown(4)));
+        assert_eq!(preset("clear-bass"), chosen(OppoEqPreset::ClearBass));
+        for word in ["256", "-1", "loud", ""] {
+            assert!(preset(word).is_err(), "{word}");
+        }
+    }
+
     #[test]
     fn parses_oppo_hearing_profile_and_custom_curve() {
         use dc_api::oppo::{CustomCurve, Feature};
