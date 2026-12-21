@@ -199,6 +199,10 @@ impl ConversationTimeout {
 }
 
 /// The modes one earbud's touch-and-hold cycles through.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one independent bit per mode, as on the wire"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CycleSet {
     /// Off is in the cycle.

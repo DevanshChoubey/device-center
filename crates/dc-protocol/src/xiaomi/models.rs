@@ -266,7 +266,7 @@ const CAPS_6_PLAY: Caps = Caps {
     },
     ..reads(false, SIX_PLAY_PRESETS, true)
 };
-/// Taps only: what the Redmi Buds 8 Lite and the OpenWear Pro may be told.
+/// Taps only: what the Redmi Buds 8 Lite and the `OpenWear` Pro may be told.
 const TAPS_ONLY: Changes = Changes {
     gestures: SlotActions {
         single: TAPS,
