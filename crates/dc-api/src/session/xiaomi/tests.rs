@@ -24,6 +24,8 @@ use crate::session::COMMAND_CAPACITY;
 use crate::xiaomi::{EqPreset, FAMILY_LABEL, GestureAction, NoiseControl, Side, XiaomiSetting};
 use crate::{Setting, WriteOutcome};
 
+mod repeats;
+
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
 /// The challenge of the capture.
@@ -448,8 +450,9 @@ async fn what_is_not_sent() {
 
 #[tokio::test(start_paused = true)]
 async fn nothing_is_changed_before_the_model_is_known() {
-    // The handshake only: the earbuds never send their target info.
-    let lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    // The handshake only: the earbuds never send their target info, however often they are asked.
+    let mut lines: Lines = HANDSHAKE.iter().map(|l| (0, *l)).collect();
+    lines.extend(repeats::ALL);
     let e = connect(&lines).await;
     let unknown = ApiError::StateUnknown {
         feature: "model of the earbuds",

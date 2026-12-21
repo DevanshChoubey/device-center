@@ -200,8 +200,9 @@ pub static XIAOMI_MODELS: [XiaomiModel; 32] = [
         &[0x50AD, 0x50B4, 0x50AB, 0x50AC],
     ),
     plain("Xiaomi Buds 6", &[0x2717], &[0x50EA]),
-    plain("Xiaomi OpenWear", &[0x2717], &[0x50B8, 0x50D7]),
-    plain("Xiaomi OpenWear Pro", &[0x2717], &[0x507F, 0x5080]),
+    plain("Xiaomi OpenWear", &[0x2717], &[0x50B8]),
+    // 0x50D7 is the Pro's, says the owner of one (BudsLink pull request 186, `583a2a9`).
+    plain("Xiaomi OpenWear Pro", &[0x2717], &[0x507F, 0x5080, 0x50D7]),
 ];
 
 /// The first model in list order whose vendor and product id lists both hold the pair
@@ -249,6 +250,15 @@ mod tests {
         );
         assert_eq!(model_for(0x5A4D, 0x509B), None);
         assert_eq!(model_for(0x2717, 0x0001), None);
+    }
+
+    // provenance: derived-upstream, BudsLink 583a2a9 (pull request 186): the owner of an OpenWear
+    // Stereo Pro reports 0x50D7 and moved it there; read 2026-12-21
+    #[test]
+    fn the_open_wear_pro_an_owner_named() {
+        let name = |pid| model_for(0x2717, pid).map(|m| m.name);
+        assert_eq!(name(0x50D7), Some("Xiaomi OpenWear Pro"));
+        assert_eq!(name(0x50B8), Some("Xiaomi OpenWear"));
     }
 
     // derived-doc: thetriu/OpenXia README.md:76 and docs/auth-validation-results.md:388 (vid 0x2717,

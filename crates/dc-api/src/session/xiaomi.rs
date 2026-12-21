@@ -13,7 +13,8 @@
 //!   us and give their verdict, which are answered whenever they come. A wrong answer ends the
 //!   reading: nothing else is sent on that link.
 //! - **Target info** after their verdict (or 5 s after ours, if they send none): the model, the
-//!   firmware and the batteries. The earbuds also report their batteries on their own.
+//!   firmware and the batteries. The earbuds also report their batteries on their own. Real
+//!   earbuds often leave the first request unanswered, so it is repeated within the same wait.
 //! - **Settings** the model has are read in one request after the model is known, and on refresh.
 //! - There is no silence check (rule H6): nothing shows that idle earbuds of every model answer.
 //! - Nothing is sent in reply to the earbuds' reports: neither second source does, and the link
@@ -21,6 +22,7 @@
 
 use std::convert::Infallible;
 use std::future::pending;
+use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, PartReading, ReadError, Reading};
 use dc_protocol::xiaomi::auth::challenge_response;
@@ -50,6 +52,12 @@ use crate::xiaomi::{
     XiaomiReadings, batteries, fill_sony_fields, parts, settings_support, xiaomi_unreadable,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
+
+/// How long a target info request may go unanswered before it is repeated. BudsLink (`bd00fd4`)
+/// repeats after 300 ms, and its users' logs show the answer 45 to 85 ms after the repeat.
+const INFO_AGAIN: Duration = Duration::from_millis(500);
+/// How often the target info is asked for in one wait: once and four repeats, as BudsLink does.
+const INFO_TRIES: usize = 5;
 
 /// Drives one pair of earbuds over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped). `challenge` is fixed only in replays; otherwise a
@@ -114,6 +122,27 @@ struct Asked<T> {
     due: Instant,
 }
 
+/// The target info request in flight and its repeats.
+#[derive(Debug, Clone)]
+struct InfoAsked {
+    /// The number of each try: an answer to any of them is the answer.
+    seqs: Vec<u8>,
+    /// When to repeat it, while tries are left.
+    again: Instant,
+    /// When the wait ends, counted from the first try.
+    due: Instant,
+}
+
+impl InfoAsked {
+    fn next(&self) -> Instant {
+        if self.seqs.len() < INFO_TRIES {
+            self.again.min(self.due)
+        } else {
+            self.due
+        }
+    }
+}
+
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
@@ -128,7 +157,7 @@ struct Session {
     /// When the wait of the current handshake step ends.
     phase_due: Option<Instant>,
     /// The target info request in flight.
-    info: Option<Asked<()>>,
+    info: Option<InfoAsked>,
     /// The settings read in flight.
     read: Option<Asked<Vec<Config>>>,
     /// The model this link's earbuds named; `None` until they did, or when it is in no table.
@@ -161,7 +190,7 @@ impl Session {
         loop {
             let due = [
                 self.phase_due,
-                self.info.as_ref().map(|a| a.due),
+                self.info.as_ref().map(InfoAsked::next),
                 self.read.as_ref().map(|a| a.due),
                 self.write.as_ref().map(Write::next),
             ];
@@ -243,9 +272,30 @@ impl Session {
 
     async fn ask_info(&mut self) -> Result<(), Stop> {
         let seq = self.send(Request::TargetInfo).await?;
-        self.info = Instant::now()
-            .checked_add(REPLY_WAIT)
-            .map(|due| Asked { seq, what: (), due });
+        let now = Instant::now();
+        self.info = now.checked_add(REPLY_WAIT).map(|due| InfoAsked {
+            seqs: vec![seq],
+            again: now.checked_add(INFO_AGAIN).unwrap_or(due),
+            due,
+        });
+        Ok(())
+    }
+
+    /// Repeats the target info request when its last try went unanswered.
+    async fn repeat_info(&mut self, now: Instant) -> Result<(), Stop> {
+        if !self
+            .info
+            .as_ref()
+            .is_some_and(|a| a.next() <= now && now < a.due)
+        {
+            return Ok(());
+        }
+        debug!("target info asked for again");
+        let seq = self.send(Request::TargetInfo).await?;
+        if let Some(asked) = self.info.as_mut() {
+            asked.seqs.push(seq);
+            asked.again = now.checked_add(INFO_AGAIN).unwrap_or(asked.due);
+        }
         Ok(())
     }
 
@@ -285,6 +335,7 @@ impl Session {
         if self.phase_due.is_some_and(|due| due <= now) {
             self.handshake_timer().await?;
         }
+        self.repeat_info(now).await?;
         if self.info.as_ref().is_some_and(|a| a.due <= now) {
             self.info = None;
             debug!("no target info");
@@ -355,7 +406,7 @@ impl Session {
             }
             Message::Verdict { seq, result } => self.their_verdict(seq, result).await?,
             Message::TargetInfo { seq, status, info } => {
-                if self.info.as_ref().is_some_and(|a| a.seq == seq) {
+                if self.info.as_ref().is_some_and(|a| a.seqs.contains(&seq)) {
                     self.info = None;
                     self.target_info(status, &info);
                     self.ask_settings().await?;
