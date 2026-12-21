@@ -1,0 +1,631 @@
+// The command numbers and layouts are facts from Limplom/jblcli `src/jblcli/drivers/hp_bes.py`
+// (0376a54, Unlicense) and mauricioprado00/jbl-ctl `jbl.py` (0927c9f, MIT), both on a Live 770NC,
+// duskyme/jbl-tune-flex-ctrl (b8bb0ed, facts only) and edsuuu/OpenHeadphones
+// `src/protocol/jbl.rs` (dfb48e8, MIT), both on a Tune Flex 2, AhmadRun/jbl-control
+// `bin/jbl/protocol.py` (a276b85, MIT) on a Wave Buds 2, and Omega-Destroyer/PairFree
+// `docs/jbl/PROTOCOL.md` (0ebba78, GPL-3.0-or-later); read 2026-12-20, see
+// `docs/jbl-id-audit.md`. The code is ours.
+
+//! What the JBL frames this app reads mean, and the requests it can make.
+
+use super::frame::Frame;
+
+/// The device acknowledges a command: `00`, the command, a status.
+pub const ACK: u8 = 0x00;
+/// Ask for the device information.
+pub const INFO_REQUEST: u8 = 0x11;
+/// The device information; also sent when notifications are switched on.
+pub const INFO: u8 = 0x12;
+/// The batteries.
+pub const BATTERY: u8 = 0x25;
+/// Noise control and the noise cancelling level.
+pub const NOISE: u8 = 0x91;
+/// Spatial sound.
+pub const SPATIAL: u8 = 0x9D;
+/// The low-volume equalizer.
+pub const LOW_VOLUME_EQ: u8 = 0x9E;
+/// The equalizer.
+pub const EQUALIZER: u8 = 0xA2;
+/// The device refuses a command: `EE`, the command, a code.
+pub const REFUSED: u8 = 0xEE;
+
+/// The noise cancelling levels a model with [`super::models::JblModel::anc_level`] has.
+pub const ANC_LEVELS: std::ops::RangeInclusive<u8> = 1..=7;
+
+/// A noise control mode, by the maker's names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum NoiseMode {
+    /// Noise cancelling (`01`).
+    NoiseCancelling,
+    /// Ambient Aware (`02`): surrounding sound is let in.
+    AmbientAware,
+    /// `TalkThru` (`03`): voices are let in and the music is lowered.
+    TalkThru,
+    /// None of them.
+    Off,
+}
+
+/// The equalizer curve in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Equalizer {
+    /// No curve.
+    Off,
+    /// Jazz (`01`).
+    Jazz,
+    /// Vocal (`02`).
+    Vocal,
+    /// Bass (`03`).
+    Bass,
+    /// Club (`06`).
+    Club,
+    /// Studio (`07`).
+    Studio,
+    /// Extreme bass (`09`).
+    ExtremeBass,
+    /// A curve that is none of the presets. It is only reported.
+    Custom,
+}
+
+/// An equalizer preset: its category and its ten gains in dB.
+type Preset = (Equalizer, u8, [f32; 10]);
+
+/// The presets, as the maker's app wrote them to a Live 770NC (jblcli
+/// `tests/fixtures/live770nc_capture.json` `eq_set`).
+static PRESETS: [Preset; 6] = [
+    (
+        Equalizer::Studio,
+        7,
+        [-2.0, -1.0, -1.0, -0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ),
+    (
+        Equalizer::Bass,
+        3,
+        [4.0, 4.0, 3.0, 2.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ),
+    (
+        Equalizer::Club,
+        6,
+        [2.0, 1.5, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 2.0],
+    ),
+    (
+        Equalizer::ExtremeBass,
+        9,
+        [4.0, 4.5, 4.5, 3.5, -1.0, 0.0, 0.0, 2.0, 2.0, 0.0],
+    ),
+    (
+        Equalizer::Vocal,
+        2,
+        [-1.5, -3.0, -3.0, 1.0, 3.5, 3.5, 3.0, 1.5, 0.0, -1.5],
+    ),
+    (
+        Equalizer::Jazz,
+        1,
+        [4.0, 3.0, 1.0, 2.5, -1.5, -1.5, 0.0, 1.0, 3.0, 4.0],
+    ),
+];
+
+/// The centre frequency of each band, in Hz.
+const FREQUENCIES: [f32; 10] = [
+    32.0, 64.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
+];
+
+/// The curves the device keeps for itself (its factory tuning and a hearing profile). They are not
+/// the curve the user chose.
+const OWN_CURVES: [u8; 2] = [201, 202];
+
+/// What spatial sound is set to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum SpatialSound {
+    /// Off.
+    Off,
+    /// On, for music (`01`).
+    Music,
+    /// On, for films (`02`).
+    Movie,
+    /// On, for games (`03`).
+    Game,
+}
+
+/// Something to ask of the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// Ask for the device information.
+    Info,
+    /// Ask for the batteries.
+    Battery,
+    /// Ask for the noise control mode.
+    NoiseMode,
+    /// Ask for the noise cancelling level.
+    AncLevel,
+    /// Ask for the equalizer curve in use.
+    Equalizer,
+    /// Ask for spatial sound.
+    Spatial,
+    /// Ask for the low-volume equalizer.
+    LowVolumeEq,
+    /// Change the noise control mode.
+    SetNoiseMode(NoiseMode),
+    /// Change the noise cancelling level.
+    SetAncLevel(u8),
+    /// Choose an equalizer preset.
+    SetEqualizer(Equalizer),
+    /// Change spatial sound.
+    SetSpatial(SpatialSound),
+    /// Turn the low-volume equalizer on or off.
+    SetLowVolumeEq(bool),
+}
+
+/// The bands of a curve, as they follow the header in an equalizer frame.
+fn bands(gains: &[f32; 10]) -> Vec<u8> {
+    let mut out = vec![10];
+    for (gain, frequency) in gains.iter().zip(FREQUENCIES) {
+        // a peaking band, its gain, its frequency, its width (10)
+        out.push(1);
+        out.extend(gain.to_le_bytes());
+        out.extend(frequency.to_le_bytes());
+        out.push(10);
+    }
+    out
+}
+
+/// The payload that selects `preset`; `None` for [`Equalizer::Off`] and [`Equalizer::Custom`],
+/// which are not sent.
+pub(super) fn preset_payload(preset: Equalizer) -> Option<Vec<u8>> {
+    let (_, category, gains) = PRESETS.iter().find(|p| p.0 == preset)?;
+    let mut out = vec![0x03, *category];
+    // calibration 0, 48 kHz, no gain left and right
+    out.extend([0, 0, 0, 0, 0x30, 0, 0, 0, 0, 0, 0, 0, 0]);
+    out.extend(bands(gains));
+    Some(out)
+}
+
+/// A battery level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// Percent, 1 to 100.
+    Percent(u8),
+    /// The device has no level for this part now (`7F` or `FF`, or 0: a part that is off).
+    NotReported,
+    /// No level.
+    Invalid(u8),
+}
+
+/// One part's battery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unit {
+    /// Its level.
+    pub level: Level,
+    /// Whether it charges, if the device says so.
+    pub charging: Option<bool>,
+}
+
+impl Unit {
+    fn new(level: u8, charging: u8) -> Self {
+        Self {
+            level: match level {
+                1..=100 => Level::Percent(level),
+                0 | 0x7F | 0xFF => Level::NotReported,
+                _ => Level::Invalid(level),
+            },
+            charging: match charging {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// The batteries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Batteries {
+    /// The left earbud; headphones report their one battery on both sides.
+    pub left: Unit,
+    /// The right earbud.
+    pub right: Unit,
+    /// The case.
+    pub case: Unit,
+}
+
+/// The device information this app reads. The name in it is not kept.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Info {
+    /// The product id.
+    pub product_id: u16,
+    /// The device's own address, in the order it is written.
+    pub address: [u8; 6],
+    /// The firmware version, `a.b.c`.
+    pub firmware: [u8; 3],
+}
+
+/// The address is left out (rule D7).
+impl std::fmt::Debug for Info {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Info")
+            .field("product_id", &self.product_id)
+            .field("firmware", &self.firmware)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A value this app cannot read: what it is called, and the raw byte or length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unreadable {
+    /// What was wrong, for messages.
+    pub what: &'static str,
+    /// The byte or the length.
+    pub raw: u32,
+}
+
+impl Unreadable {
+    fn length(what: &'static str, payload: &[u8]) -> Self {
+        Self {
+            what,
+            raw: u32::try_from(payload.len()).unwrap_or(u32::MAX),
+        }
+    }
+
+    fn byte(what: &'static str, raw: u8) -> Self {
+        Self {
+            what,
+            raw: u32::from(raw),
+        }
+    }
+}
+
+/// What a frame says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    /// The device information.
+    Info(Result<Info, Unreadable>),
+    /// The batteries.
+    Battery(Result<Batteries, Unreadable>),
+    /// The noise control mode.
+    NoiseMode(Result<NoiseMode, Unreadable>),
+    /// The noise cancelling level.
+    AncLevel(Result<u8, Unreadable>),
+    /// The equalizer curve in use.
+    Equalizer(Result<Equalizer, Unreadable>),
+    /// Spatial sound.
+    Spatial(Result<SpatialSound, Unreadable>),
+    /// The low-volume equalizer.
+    LowVolumeEq(Result<bool, Unreadable>),
+    /// The device refuses this command.
+    Refused(u8),
+    /// Anything else, by its command byte.
+    Other(u8),
+}
+
+/// What `frame` says.
+#[must_use]
+pub fn decode(frame: &Frame) -> Message {
+    let p = frame.payload.as_slice();
+    match (frame.command, p) {
+        (INFO, _) => Message::Info(info(p)),
+        (BATTERY, _) => Message::Battery(batteries(p)),
+        (NOISE, [0x12, pairs @ ..]) => Message::NoiseMode(noise_mode(pairs)),
+        (NOISE, [0x22, pairs @ ..]) => {
+            anc_level(pairs).map_or(Message::Other(NOISE), Message::AncLevel)
+        }
+        (EQUALIZER, [0x04, category, ..]) if OWN_CURVES.contains(category) => {
+            Message::Other(EQUALIZER)
+        }
+        (EQUALIZER, [0x04, rest @ ..]) => Message::Equalizer(equalizer(rest)),
+        (SPATIAL, [0x02, rest @ ..]) => Message::Spatial(spatial(rest)),
+        (LOW_VOLUME_EQ, [0x02, rest @ ..]) => Message::LowVolumeEq(match rest {
+            [0, ..] => Ok(false),
+            [1, ..] => Ok(true),
+            [other, ..] => Err(Unreadable::byte("low-volume equalizer", *other)),
+            [] => Err(Unreadable::length("low-volume equalizer length", p)),
+        }),
+        (REFUSED, [command, ..]) => Message::Refused(*command),
+        (command, _) => Message::Other(command),
+    }
+}
+
+/// Name (16 bytes), product id (2, low byte first), colour, battery, address (6, last byte first),
+/// firmware (3).
+fn info(p: &[u8]) -> Result<Info, Unreadable> {
+    let read = || {
+        let (_, rest) = p.split_at_checked(16)?;
+        let [
+            id_low,
+            id_high,
+            _,
+            _,
+            a5,
+            a4,
+            a3,
+            a2,
+            a1,
+            a0,
+            f0,
+            f1,
+            f2,
+            ..,
+        ] = rest
+        else {
+            return None;
+        };
+        Some(Info {
+            product_id: u16::from_le_bytes([*id_low, *id_high]),
+            address: [*a0, *a1, *a2, *a3, *a4, *a5],
+            firmware: [*f0, *f1, *f2],
+        })
+    };
+    read().ok_or(Unreadable::length("device information length", p))
+}
+
+/// `01`, left and right charging, left and right level, case charging, case level; then values
+/// this app does not read.
+fn batteries(p: &[u8]) -> Result<Batteries, Unreadable> {
+    match p {
+        [0x01, left_on, right_on, left, right, case_on, case, ..] => Ok(Batteries {
+            left: Unit::new(*left, *left_on),
+            right: Unit::new(*right, *right_on),
+            case: Unit::new(*case, *case_on),
+        }),
+        [0x01, ..] | [] => Err(Unreadable::length("battery answer length", p)),
+        [other, ..] => Err(Unreadable::byte("battery answer", *other)),
+    }
+}
+
+/// Pairs of a mode and whether it is on. Exactly the three modes, at most one of them on.
+fn noise_mode(pairs: &[u8]) -> Result<NoiseMode, Unreadable> {
+    let [1, cancelling, 2, ambient, 3, talk] = pairs else {
+        return Err(Unreadable::length("noise control length", pairs));
+    };
+    match (cancelling, ambient, talk) {
+        (1, 0, 0) => Ok(NoiseMode::NoiseCancelling),
+        (0, 1, 0) => Ok(NoiseMode::AmbientAware),
+        (0, 0, 1) => Ok(NoiseMode::TalkThru),
+        (0, 0, 0) => Ok(NoiseMode::Off),
+        _ => Err(Unreadable {
+            what: "noise control modes",
+            raw: u32::from_be_bytes([0, *cancelling, *ambient, *talk]),
+        }),
+    }
+}
+
+/// The level (`04`) among the advanced noise cancelling pairs, if it is there.
+fn anc_level(pairs: &[u8]) -> Option<Result<u8, Unreadable>> {
+    pairs.as_chunks::<2>().0.iter().find_map(|pair| match pair {
+        [0x04, level] if ANC_LEVELS.contains(level) => Some(Ok(*level)),
+        [0x04, level] => Some(Err(Unreadable::byte("noise cancelling level", *level))),
+        _ => None,
+    })
+}
+
+/// Category, calibration (4), sample rate, left and right gain (8), then the bands.
+fn equalizer(p: &[u8]) -> Result<Equalizer, Unreadable> {
+    let short = || Unreadable::length("equalizer answer length", p);
+    let (head, curve) = p.split_at_checked(14).ok_or_else(short)?;
+    let category = *head.first().ok_or_else(short)?;
+    // The device leaves old bytes after a curve that is off.
+    if category == 0 {
+        return Ok(Equalizer::Off);
+    }
+    let count = usize::from(*curve.first().ok_or_else(short)?);
+    let len = count.saturating_mul(10).saturating_add(1);
+    let curve = curve.get(..len).ok_or_else(short)?;
+    Ok(PRESETS
+        .iter()
+        .find(|(_, theirs, gains)| *theirs == category && bands(gains) == curve)
+        .map_or(Equalizer::Custom, |p| p.0))
+}
+
+/// Whether it is on, and its kind.
+fn spatial(p: &[u8]) -> Result<SpatialSound, Unreadable> {
+    match p {
+        [0, _, ..] => Ok(SpatialSound::Off),
+        [1, 1, ..] => Ok(SpatialSound::Music),
+        [1, 2, ..] => Ok(SpatialSound::Movie),
+        [1, 3, ..] => Ok(SpatialSound::Game),
+        [1, kind, ..] => Err(Unreadable::byte("spatial sound kind", *kind)),
+        [on, _, ..] => Err(Unreadable::byte("spatial sound", *on)),
+        [_] | [] => Err(Unreadable::length("spatial sound length", p)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::frame::frames;
+    use super::super::frame::tests::hex;
+    use super::*;
+
+    fn read(s: &str) -> Message {
+        let mut all = frames(&hex(s));
+        assert_eq!(all.len(), 1, "{s}");
+        decode(&all.remove(0))
+    }
+
+    fn unit(level: u8, charging: Option<bool>) -> Unit {
+        Unit {
+            level: Level::Percent(level),
+            charging,
+        }
+    }
+
+    // provenance: observed. Live 770NC, 2026-12-14, Android HCI capture: jblcli (0376a54)
+    // tests/fixtures/live770nc_capture.json (address already zeroed there). Tune Flex 2,
+    // 2026-11: OpenHeadphones (dfb48e8) src/protocol/jbl.rs:388, address replaced here.
+    #[test]
+    fn device_information() {
+        assert_eq!(
+            read(
+                "aa12254a424c204c697665203737304e432d00ce2000ff000000000000040900ffff080000000101"
+            ),
+            Message::Info(Ok(Info {
+                product_id: 0x20CE,
+                address: [0; 6],
+                firmware: [4, 9, 0],
+            }))
+        );
+        let flex = "aa 12 1d 4a 42 4c 20 54 75 6e 65 20 46 6c 65 78 20 32 00 0e 21 00 64 \
+                    01 00 00 00 00 02 03 05 00";
+        assert_eq!(
+            read(flex),
+            Message::Info(Ok(Info {
+                product_id: 0x210E,
+                address: [2, 0, 0, 0, 0, 1],
+                firmware: [3, 5, 0],
+            }))
+        );
+        assert!(matches!(read("aa 12 02 4a 42"), Message::Info(Err(_))));
+    }
+
+    // provenance: observed. Live 770NC (jblcli, as above); Tune Flex 2 (OpenHeadphones :385);
+    // JBL TUNE BUDS, a user's report (PairFree 0ebba78 data/jbl/reports/20B9_6.1.0.txt)
+    #[test]
+    fn batteries_of_headphones_and_earbuds() {
+        let Message::Battery(Ok(b)) = read("aa250d0100005a5a0000000000000000") else {
+            panic!("no battery");
+        };
+        assert_eq!(
+            (b.left, b.right),
+            (unit(90, Some(false)), unit(90, Some(false)))
+        );
+        assert_eq!(b.case.level, Level::NotReported);
+
+        let Message::Battery(Ok(b)) = read("aa 25 0d 01 00 00 64 64 00 28 f8 10 64 00 28 00")
+        else {
+            panic!("no battery");
+        };
+        assert_eq!(b.left, unit(100, Some(false)));
+        assert_eq!(b.case, unit(40, Some(false)));
+
+        let Message::Battery(Ok(b)) = read("aa 25 0d 01 ff 00 ff 50 00 46 ff ff 27 10 86 01")
+        else {
+            panic!("no battery");
+        };
+        assert_eq!(
+            b.left,
+            Unit {
+                level: Level::NotReported,
+                charging: None
+            }
+        );
+        assert_eq!(b.right, unit(80, Some(false)));
+        assert_eq!(b.case, unit(70, Some(false)));
+    }
+
+    // Unknown is never 0 % or a guess. provenance: derived-doc, duskyme (b8bb0ed)
+    // tests/JblTuneFlexCtrl.Tests/ProtocolTests.cs:144 (`7F` for an earbud in the case)
+    #[test]
+    fn a_level_that_is_none_is_not_reported() {
+        assert_eq!(Unit::new(0x7F, 0).level, Level::NotReported);
+        assert_eq!(Unit::new(0, 0).level, Level::NotReported);
+        assert_eq!(Unit::new(101, 0).level, Level::Invalid(101));
+        assert!(matches!(read("aa 25 02 01 00"), Message::Battery(Err(_))));
+        assert!(matches!(
+            read("aa 25 07 02 00 00 64 64 00 64"),
+            Message::Battery(Err(_))
+        ));
+    }
+
+    // provenance: observed (Wave Buds 2, AhmadRun/jbl-control a276b85
+    // tests/fixtures/wave-buds-2.txt:9; JBL TUNE BUDS report as above) and derived-doc, duskyme
+    // ProtocolTests.cs `Noise_notification`
+    #[test]
+    fn noise_control_modes() {
+        for (bytes, mode) in [
+            ("aa 91 07 12 01 01 02 00 03 00", NoiseMode::NoiseCancelling),
+            ("aa 91 07 12 01 00 02 01 03 00", NoiseMode::AmbientAware),
+            ("aa 91 07 12 01 00 02 00 03 01", NoiseMode::TalkThru),
+            ("aa 91 07 12 01 00 02 00 03 00", NoiseMode::Off),
+        ] {
+            assert_eq!(read(bytes), Message::NoiseMode(Ok(mode)));
+        }
+        for bytes in [
+            "aa 91 07 12 01 01 02 01 03 00",
+            "aa 91 07 12 01 02 02 00 03 00",
+            "aa 91 03 12 01 01",
+        ] {
+            assert!(matches!(read(bytes), Message::NoiseMode(Err(_))), "{bytes}");
+        }
+    }
+
+    // provenance: observed (Tune Flex 2, OpenHeadphones src/protocol/jbl.rs:383)
+    #[test]
+    fn noise_cancelling_level() {
+        assert_eq!(
+            read("aa 91 09 22 01 01 04 06 05 01 a1 06"),
+            Message::AncLevel(Ok(6))
+        );
+        assert!(matches!(
+            read("aa 91 03 22 04 08"),
+            Message::AncLevel(Err(_))
+        ));
+        assert_eq!(read("aa 91 03 22 01 01"), Message::Other(NOISE));
+    }
+
+    // provenance: observed (Live 770NC, jblcli live770nc_capture.json `eq_ret`; Tune Flex 2 off,
+    // OpenHeadphones :398; factory curve, OpenHeadphones :403)
+    #[test]
+    fn equalizer_curves() {
+        let club = "aaa274000406000000003000000000000000000a0100000040000000420a010000c03f000080420a010000803f0000fa420a010000000000007a430a01000000000000fa430a010000000000007a440a01000000000000fa440a010000803f00007a450a010000803f0000fa450a010000004000007a460a";
+        assert_eq!(read(club), Message::Equalizer(Ok(Equalizer::Club)));
+        // the same category with another gain is not the preset
+        let changed = club.replacen("0100000040", "0100008040", 1);
+        assert_eq!(read(&changed), Message::Equalizer(Ok(Equalizer::Custom)));
+
+        let mut off = hex("aa a2 74 00 04 00 00000000 00 00000000 00000000 00 61 72 61 6d");
+        off.resize(120, 0);
+        assert_eq!(
+            decode(&frames(&off)[0]),
+            Message::Equalizer(Ok(Equalizer::Off))
+        );
+        let mut factory = hex("aa a2 74 00 04 ca 00000000 00 0000a0c0 0000a0c0 0a");
+        factory.resize(120, 0);
+        assert_eq!(decode(&frames(&factory)[0]), Message::Other(EQUALIZER));
+        assert!(matches!(
+            read("aa a2 03 00 04 03 00"),
+            Message::Equalizer(Err(_))
+        ));
+    }
+
+    // provenance: observed (Live 770NC, jblcli `spatial_ret`) and derived-doc, jblcli
+    // src/jblcli/drivers/hp_bes.py `parse_spatial`, `parse_lowvol_eq`
+    #[test]
+    fn spatial_sound_and_low_volume_equalizer() {
+        assert_eq!(
+            read("aa9d03020101"),
+            Message::Spatial(Ok(SpatialSound::Music))
+        );
+        assert_eq!(
+            read("aa 9d 03 02 00 03"),
+            Message::Spatial(Ok(SpatialSound::Off))
+        );
+        assert!(matches!(
+            read("aa 9d 03 02 01 04"),
+            Message::Spatial(Err(_))
+        ));
+        assert_eq!(read("aa 9e 02 02 01"), Message::LowVolumeEq(Ok(true)));
+        assert!(matches!(
+            read("aa 9e 02 02 02"),
+            Message::LowVolumeEq(Err(_))
+        ));
+    }
+
+    #[test]
+    fn a_refusal_names_its_command_and_requests_are_no_answer() {
+        assert_eq!(read("aa ee 02 91 01"), Message::Refused(NOISE));
+        assert_eq!(read("aa 91 01 11"), Message::Other(NOISE));
+        assert_eq!(read("aa a2 02 01 ff"), Message::Other(EQUALIZER));
+        assert_eq!(read("aa 00 02 15 00"), Message::Other(ACK));
+    }
+
+    // rule D7
+    #[test]
+    fn debug_text_holds_no_address() {
+        let text = format!(
+            "{:?}",
+            Info {
+                product_id: 0x20CE,
+                address: [0xAB; 6],
+                firmware: [1, 2, 3],
+            }
+        );
+        assert!(!text.contains("171") && !text.contains("address"), "{text}");
+    }
+}

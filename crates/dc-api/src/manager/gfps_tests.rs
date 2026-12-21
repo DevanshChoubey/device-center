@@ -107,6 +107,21 @@ fn sony_uuid_without_table_entry_falls_back() {
     assert_eq!(Kind::of(&d), Kind::Gfps(GFPS_UUID));
 }
 
+// derived-doc: GalaxyBudsClient GalaxyBudsRFCommProtocol.md:302-306, 9896f5e (the id 0x016B). The kind
+// holds the service and nothing of the model, so a Galaxy Buds On gets what any unknown device gets.
+#[test]
+fn a_buds_on_with_fast_pair_is_any_unknown_fast_pair_device() {
+    let id = Uuid128::parse("d908aab5-7a90-4cbe-8641-86a553db016b").unwrap();
+    let buds_on = device(
+        vec![GALAXY_MEP_UUID, SPP_UUID, id, GFPS_UUID],
+        Some("Galaxy Buds On"),
+        None,
+    );
+    let unknown = device(vec![GFPS_UUID], Some("Pocket Buds"), None);
+    assert_eq!(Kind::of(&buds_on), Kind::of(&unknown));
+    assert_eq!(Kind::of(&buds_on), Kind::Gfps(GFPS_UUID));
+}
+
 // derived-upstream: gfpsDevice.js:17-19 (the Maestro UUID is skipped), c7d169b
 #[test]
 fn maestro_uuid_is_not_fast_pair() {

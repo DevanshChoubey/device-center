@@ -8,6 +8,7 @@ use crate::args_cambridge::CambridgeChange;
 use crate::args_edifier::EdifierChange;
 use crate::args_galaxy::GalaxyChange;
 use crate::args_gfps::GfpsChange;
+use crate::args_jbl::JblChange;
 use crate::args_nothing::NothingChange;
 use crate::args_pixel::PixelChange;
 use crate::args_sennheiser::SennheiserChange;
@@ -310,6 +311,13 @@ pub(crate) enum Change {
         /// The setting to change.
         #[command(subcommand)]
         change: VivoChange,
+    },
+    /// Settings of JBL headphones and earbuds.
+    #[command(about = "Settings of JBL headphones and earbuds (noise control, equalizer and more)")]
+    Jbl {
+        /// The setting to change.
+        #[command(subcommand)]
+        change: JblChange,
     },
 }
 
@@ -788,6 +796,18 @@ mod tests {
             return Err(format!("{cli:?}"));
         };
         change.setting()
+    }
+
+    // A preset with no agreed name is chosen by its number, as `dcx status` shows it.
+    #[test]
+    fn an_oppo_preset_is_a_name_or_a_number() {
+        let preset = |word| oppo_change(&["dc", "set", "x", "oppo", "eq-preset", word]);
+        let chosen = |p| Ok(Setting::Oppo(OppoSetting::EqPreset(p)));
+        assert_eq!(preset("4"), chosen(OppoEqPreset::Unknown(4)));
+        assert_eq!(preset("clear-bass"), chosen(OppoEqPreset::ClearBass));
+        for word in ["256", "-1", "loud", ""] {
+            assert!(preset(word).is_err(), "{word}");
+        }
     }
 
     #[test]

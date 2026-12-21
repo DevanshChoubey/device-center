@@ -7,9 +7,11 @@
 //! as drawn"), and the rows drawn for the other models at the owner's request on 2026-12-16 (an
 //! Adaptive segment, noise cancelling without levels, the Realme presets, the bass level, game
 //! mode, wind noise reduction, vocal enhancement, auto answer, high-res audio, and a page of
-//! values only for a model this app only reads). The page is drawn only for a model each of
-//! whose settings has a row ([`has_page`]): every model of the table today. A model added later
-//! without its rows keeps the notice that its settings are in `dcx`.
+//! values only for a model this app only reads). Every model of the table has the page
+//! ([`has_page`]). The rows the other confirmed models add (a preset known only by its number, a
+//! setting shown with the reason it is only read, a page without noise control or an equalizer) are
+//! the mock's `oppo-nord3pro` to `oppo-battery`, approved 2026-12-21 by the coordinator, under the
+//! owner's delegation. What a model has, what is changed and why not come from dc-api.
 //!
 //! The settings that page left out are beside it, in files of their own (gap G142): [`extras`]
 //! (the hearing profile, the custom equalizer list and the devices of dual connection), [`touch`]
@@ -52,12 +54,23 @@ pub const BASS_RANGE: (i8, i8) = (-5, 5);
 /// The line under the bass level while dynamic bass is not confirmed on: dc-api refuses a level
 /// then (`BASS_NEEDS_DYNAMIC`).
 pub const BASS_NEEDS_DYNAMIC: &str = "Turn on Dynamic bass to change the level.";
+/// The line under the level row while the earbuds report noise cancelling and not its level
+/// (`oppo-nord3pro-level`): no chip is on.
+pub const LEVEL_NOT_SAID: &str = "The earbuds have not said which level is on, so none is marked.";
+/// The labels of the presets no source names, by id. An id past the end has no chip; the ids this
+/// app sends end at 5 (dc-api's guard).
+const PRESET_NUMBERS: [&str; 6] = [
+    "Preset 0", "Preset 1", "Preset 2", "Preset 3", "Preset 4", "Preset 5",
+];
 /// The footnote of a page whose values are current.
 pub const CONFIRMED_NOTE: &str = "Every setting shows what the earbuds last confirmed.";
 /// The footnote while the values are from an earlier link (`oppo-earlier`).
 pub const EARLIER_NOTE: &str = "Changes are off until the earbuds send current values.";
 /// The footnote while the first read is in flight (`oppo-reading`).
 pub const READING_NOTE: &str = "Changes are off until the earbuds answer.";
+/// The footnote of a model with no setting this app reads or changes (`oppo-battery`).
+pub const BATTERY_ONLY_NOTE: &str =
+    "Device Center reads only the battery and the firmware version of these earbuds.";
 /// The width of a switch row's value skeleton (`skValueRow(.., 40)`).
 pub const SWITCH_SKELETON: f32 = 40.0;
 /// The width of the EQ preset row's value skeleton (`skValueRow("EQ preset", 120)`).
@@ -234,42 +247,63 @@ fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
     }
 }
 
-/// Whether the page has a row for every setting of `model`, worded as the mock words it.
-fn page_covers(model: &OppoModel, brand: &str) -> bool {
-    let modes_drawn = !model.noise.is_empty()
-        && model
-            .noise
-            .iter()
-            .all(|n| noise_label(n.mode).is_some() && FAMILIES.contains(&family(n.mode)));
-    let presets_drawn = !model.eq_presets.is_empty()
-        && model.eq_presets.iter().all(|(p, _)| eq_label(*p).is_some());
-    // A model this app only reads has its values drawn, with one note for all of them.
-    let reads_only = dc_api::oppo::reads_only(model);
-    let switches_drawn = model.features.iter().all(|f| {
-        SWITCHES.iter().any(|(s, ..)| s == f)
-            && (reads_only
-                || dc_api::oppo::changes_switch(model, *f)
-                || read_only_line(*f, brand).is_some())
-    });
-    modes_drawn && presets_drawn && switches_drawn
+/// A preset's chip label: its name, or its number where the model lists it without one
+/// (`oppo-nord3pro`).
+fn preset_label(preset: OppoEqPreset) -> Option<&'static str> {
+    match preset {
+        OppoEqPreset::Unknown(id) => PRESET_NUMBERS.get(usize::from(id)).copied(),
+        OppoEqPreset::Balanced
+        | OppoEqPreset::Vocal
+        | OppoEqPreset::Bass
+        | OppoEqPreset::DeepBass
+        | OppoEqPreset::ClearBass => eq_label(preset),
+    }
+}
+
+/// The line of a setting this app only reads, where the mock has no words of its own for it: dc-api's
+/// reason, and where to change it.
+fn refused_line(model: &OppoModel, setting: OppoSetting, brand: &str) -> String {
+    let reason = dc_api::oppo::change_refusal(model, setting).unwrap_or("this app only reads it");
+    let mut letters = reason.chars();
+    let first = letters.next().map(|c| c.to_ascii_uppercase());
+    format!(
+        "{}{}. You can change it in the {brand} app.",
+        first.map(String::from).unwrap_or_default(),
+        letters.as_str()
+    )
+}
+
+/// The EQ preset of `model` this app only reads, if it reads one and changes none.
+fn read_only_preset(model: &OppoModel) -> Option<OppoSetting> {
+    let first = OppoSetting::EqPreset(model.eq_presets.first()?.0);
+    let changed = model
+        .eq_presets
+        .iter()
+        .any(|(p, _)| dc_api::oppo::changes(model, OppoSetting::EqPreset(*p)));
+    (!changed).then_some(first)
+}
+
+/// The noise mode of `model` this app only reads, if it reads one and changes none.
+fn read_only_noise(model: &OppoModel) -> Option<OppoSetting> {
+    let first = OppoSetting::NoiseControl(model.noise.first()?.mode);
+    let changed = model
+        .noise
+        .iter()
+        .any(|n| dc_api::oppo::changes(model, OppoSetting::NoiseControl(n.mode)));
+    (!changed).then_some(first)
 }
 
 /// The model of a device whose page has the OPPO settings, with its brand's name. `None` for
-/// every other device. A model no owner has confirmed always has its page: its values, as far as
-/// its row says, and the footnote (G125).
+/// every other device, and before the earbuds said which model they are.
 fn drawn_model(s: &DeviceSnapshot) -> Option<(&'static OppoModel, &'static str)> {
     let model = dc_api::oppo::model(s)?;
-    is_drawn(model).then(|| (model, brand_label(model.brand)))
-}
-
-fn is_drawn(model: &OppoModel) -> bool {
-    model.is_unconfirmed() || page_covers(model, brand_label(model.brand))
+    Some((model, brand_label(model.brand)))
 }
 
 /// Whether the model with this brand and name has its settings on its page, for a device that has no
 /// snapshot yet. A name two models share is neither.
 pub fn draws(brand: Brand, name: &str) -> bool {
-    dc_api::oppo::model_by_label(brand, name).is_some_and(is_drawn)
+    dc_api::oppo::model_by_label(brand, name).is_some()
 }
 
 /// Whether the device's page draws the OPPO settings in place of the notice that they are in
@@ -309,7 +343,8 @@ pub struct Skeleton {
 /// The page with values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Groups {
-    /// "Noise control"; `None` on a model no owner has confirmed whose noise control is not read.
+    /// "Noise control"; `None` on a model without it, and on one no owner has confirmed whose noise
+    /// control is not read.
     pub noise: Option<Noise>,
     /// "Sound": the EQ preset and its switches.
     pub sound: Vec<Control>,
@@ -328,6 +363,13 @@ pub enum Noise {
     Dash(String),
     /// The row with the value the earbuds reported, on a model this app only reads.
     Value(String),
+    /// The row with the value the earbuds reported, where only noise control is not changed.
+    ReadOnly {
+        /// The mode.
+        value: String,
+        /// Why it is read only.
+        line: String,
+    },
 }
 
 /// The strip.
@@ -362,6 +404,8 @@ pub struct Levels {
     pub chips: Vec<Chip<AncLevel>>,
     /// Whether a click is accepted.
     pub enabled: bool,
+    /// Why no chip is on: the earbuds reported noise cancelling without its level.
+    pub note: Option<&'static str>,
 }
 
 impl Levels {
@@ -519,7 +563,8 @@ fn stale<T>(r: &Reading<T>) -> bool {
 /// The readings the page draws, as (in flight, no value, stale) facts.
 struct Drawn<'a> {
     model: &'static OppoModel,
-    /// Noise control; `None` on a model no owner has confirmed that does not read it.
+    /// Noise control; `None` on a model without it, and on one no owner has confirmed that does not
+    /// read it.
     noise: Option<&'a Reading<WriteState<NoiseMode>>>,
     /// The EQ preset, likewise.
     eq: Option<&'a Reading<WriteState<OppoEqPreset>>>,
@@ -537,8 +582,10 @@ impl<'a> Drawn<'a> {
         let unconfirmed = model.is_unconfirmed();
         Self {
             model,
-            noise: unconfirmed::kept(unconfirmed, &readings.noise_control),
-            eq: unconfirmed::kept(unconfirmed, &readings.eq_preset),
+            noise: unconfirmed::kept(unconfirmed, &readings.noise_control)
+                .filter(|_| !model.noise.is_empty()),
+            eq: unconfirmed::kept(unconfirmed, &readings.eq_preset)
+                .filter(|_| !model.eq_presets.is_empty() || model.eq_not_ported()),
             bass: model
                 .bass_level
                 .then(|| unconfirmed::kept(unconfirmed, &readings.bass_level))
@@ -619,6 +666,18 @@ fn no_value_line<T>(s: &DeviceSnapshot, r: &Reading<T>) -> String {
     }
 }
 
+/// [`no_value_line`] of the EQ preset: an equalizer whose presets dc-api does not know is not read,
+/// which is no failure of the earbuds (`oppo-air5pro`).
+fn no_preset_line<T>(s: &DeviceSnapshot, model: &OppoModel, r: &Reading<T>) -> String {
+    if model.eq_not_ported() && link_is_connected(s) {
+        return format!(
+            "Device Center does not know this model's presets yet, so it does not read them. You can change them in the {} app.",
+            brand_label(model.brand)
+        );
+    }
+    no_value_line(s, r)
+}
+
 /// The manager's refusal of the last write, if it was one `is_this` names.
 fn refusal<'a>(
     s: &DeviceSnapshot,
@@ -683,9 +742,14 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
     if drawn.any(|r| r.in_flight(s, now)) {
         return Some(OppoPage::Reading(skeleton(&drawn)));
     }
+    // A mode the strip cannot name, and a preset shown by its number, are reports: not "nothing".
     let unrecognised = drawn
         .noise
-        .is_some_and(|r| matches!(r, Reading::Error(ReadError::InvalidValue { .. })));
+        .is_some_and(|r| matches!(r, Reading::Error(ReadError::InvalidValue { .. })))
+        || drawn.eq.is_some_and(|r| {
+            matches!(r, Reading::Error(ReadError::InvalidValue { .. }))
+                && read_only_preset(model).is_some()
+        });
     // A model no owner has confirmed has its footnote even when nothing was read (G125).
     let nothing_read = !model.is_unconfirmed() && drawn.all(|r| !r.has_value()) && !unrecognised;
     if !link_is_connected(s) || nothing_read {
@@ -697,7 +761,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
         let note = unconfirmed::note(model, brand);
         return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));
     }
-    if dc_api::oppo::reads_only(model) {
+    if dc_api::oppo::changes_nothing(model) {
         let note = if stale {
             EARLIER_NOTE.to_owned()
         } else {
@@ -741,7 +805,7 @@ fn lines(s: &DeviceSnapshot, drawn: &Drawn<'_>) -> OppoPage {
         rows.push((NOISE_GROUP, no_value_line(s, noise)));
     }
     if let Some(eq) = drawn.eq {
-        rows.push((EQ_ROW, no_value_line(s, eq)));
+        rows.push((EQ_ROW, no_preset_line(s, drawn.model, eq)));
     }
     if let Some(bass) = drawn.bass {
         rows.push((BASS_ROW, no_value_line(s, bass)));
@@ -754,7 +818,11 @@ fn lines(s: &DeviceSnapshot, drawn: &Drawn<'_>) -> OppoPage {
             rows.push((title, no_value_line(s, *r)));
         }
     }
-    let note = (!link_is_connected(s)).then_some(OFF_NOTE);
+    let note = if dc_api::oppo::has_settings(drawn.model) || drawn.model.is_unconfirmed() {
+        (!link_is_connected(s)).then_some(OFF_NOTE)
+    } else {
+        Some(BATTERY_ONLY_NOTE)
+    };
     OppoPage::Lines { rows, note }
 }
 
@@ -937,6 +1005,12 @@ fn noise_group(ctx: &Ctx<'_>, r: &Reading<WriteState<NoiseMode>>) -> Noise {
             return Noise::Dash(no_value_line(s, r));
         }
     };
+    if let (Some(value), Some(setting)) = (state, read_only_noise(ctx.model)) {
+        return Noise::ReadOnly {
+            value: noise_words(*value.shown()).to_owned(),
+            line: refused_line(ctx.model, setting, ctx.brand),
+        };
+    }
     let enabled = ctx.free && can_write(s, r);
     let shown = state.map(|v| *v.shown());
     let asked = state.and_then(|v| match v {
@@ -1066,7 +1140,13 @@ fn levels(
             | NoiseMode::Adaptive => None,
         })
         .collect();
-    Levels { chips, enabled }
+    let note =
+        (shown == Some(NoiseMode::NoiseCancelling { level: None })).then_some(LEVEL_NOT_SAID);
+    Levels {
+        chips,
+        enabled,
+        note,
+    }
 }
 
 /// The line of a preset the model does not list (`oppo-eq-unknown`).
@@ -1076,11 +1156,11 @@ fn unknown_preset_line(id: u8, brand: &str) -> String {
     )
 }
 
-/// "Still on Balanced" words of a preset; a preset the model does not list by its id.
+/// "Still on Balanced" words of a preset; a preset without a name by its number.
 fn preset_words(p: OppoEqPreset) -> String {
     match (eq_label(p), p) {
         (Some(label), _) => label.to_owned(),
-        (None, OppoEqPreset::Unknown(id)) => format!("preset {id}"),
+        (None, OppoEqPreset::Unknown(id)) => format!("Preset {id}"),
         (
             None,
             OppoEqPreset::Balanced
@@ -1094,10 +1174,25 @@ fn preset_words(p: OppoEqPreset) -> String {
 
 fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
     let (s, name, brand) = (ctx.s, &ctx.name, ctx.brand);
+    if let Some(setting) = read_only_preset(ctx.model) {
+        let value = match r {
+            Reading::Value { value, .. } => Some(preset_words(*value.shown())),
+            // A number the model's list does not have is still what the earbuds reported.
+            Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(format!("Preset {raw}")),
+            Reading::Unsupported { .. } | Reading::Error(_) => None,
+        };
+        if let Some(value) = value {
+            return Control::ReadOnly {
+                title: EQ_ROW,
+                line: Some(refused_line(ctx.model, setting, brand)),
+                value,
+            };
+        }
+    }
     let Reading::Value { value, .. } = r else {
         return Control::Dash {
             title: EQ_ROW,
-            line: no_value_line(s, r),
+            line: no_preset_line(s, ctx.model, r),
         };
     };
     let enabled = ctx.free && can_write(s, r);
@@ -1113,15 +1208,19 @@ fn eq_control(ctx: &Ctx<'_>, r: &Reading<WriteState<OppoEqPreset>>) -> Control {
         .filter_map(|(p, _)| {
             Some(Chip {
                 value: *p,
-                label: eq_label(*p)?,
+                label: preset_label(*p)?,
                 on: *p == shown,
                 pending: asked == Some(*p) && *p != shown,
             })
         })
         .collect();
     let unknown = match shown {
-        OppoEqPreset::Unknown(id) => Some(unknown_preset_line(id, brand)),
-        OppoEqPreset::Balanced
+        // One the model lists has its chip, by its number.
+        OppoEqPreset::Unknown(id) if ctx.model.preset_id(shown).is_none() => {
+            Some(unknown_preset_line(id, brand))
+        }
+        OppoEqPreset::Unknown(_)
+        | OppoEqPreset::Balanced
         | OppoEqPreset::DeepBass
         | OppoEqPreset::Vocal
         | OppoEqPreset::ClearBass
@@ -1176,17 +1275,13 @@ fn switch_control(
     };
     let on = *value.shown();
     if !dc_api::oppo::changes_switch(ctx.model, feature) {
-        return match read_only_line(feature, ctx.brand) {
-            Some(line) => Control::ReadOnly {
-                title,
-                line: Some(line),
-                value: on_off_title(on).to_owned(),
-            },
-            // `page_covers` draws no model with a read-only switch the mock does not word.
-            None => Control::Dash {
-                title,
-                line: no_value_line(s, r),
-            },
+        let line = read_only_line(feature, ctx.brand).unwrap_or_else(|| {
+            refused_line(ctx.model, OppoSetting::Switch(feature, true), ctx.brand)
+        });
+        return Control::ReadOnly {
+            title,
+            line: Some(line),
+            value: on_off_title(on).to_owned(),
         };
     }
     let enabled = ctx.free && can_write(s, r);

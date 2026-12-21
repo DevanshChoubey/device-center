@@ -158,8 +158,10 @@ impl Transport for RecordedTransport {
         Box::pin(async move {
             // Every kind replays the same fixture: one recorded chunk is one read (a packet, or a
             // GATT notification).
-            let (LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } | LinkProfile::Gatt { .. }) =
-                profile;
+            let (LinkProfile::Rfcomm { .. }
+            | LinkProfile::L2cap { .. }
+            | LinkProfile::Gatt { .. }
+            | LinkProfile::GattNamed { .. }) = profile;
             if self.busy {
                 return Err(TransportError::ProfileBusy);
             }

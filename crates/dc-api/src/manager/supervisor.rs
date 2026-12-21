@@ -47,6 +47,9 @@ use dc_protocol::edifier::models::{
     MANUFACTURER as EDIFIER_MANUFACTURER, NOTIFY as EDIFIER_NOTIFY, WRITE as EDIFIER_WRITE,
 };
 use dc_protocol::galaxy::models::GalaxyModel;
+use dc_protocol::jbl::models::{
+    JblModel, NOTIFY as JBL_NOTIFY, PEER_NAME_SUFFIX, WRITE as JBL_WRITE,
+};
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
@@ -71,6 +74,9 @@ use crate::cambridge::cambridge_unreadable;
 use crate::edifier::{edifier_unreadable, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
+use crate::jbl::{
+    NO_LINK, NOT_OPENED, jbl_unreadable, jbl_unsupported, link_tried_again, read_over_fast_pair,
+};
 use crate::nothing::nothing_unreadable;
 use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
@@ -82,6 +88,7 @@ use crate::session::cambridge::run_cambridge;
 use crate::session::edifier::run_edifier;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
+use crate::session::jbl::run_jbl;
 use crate::session::nothing::run_nothing;
 use crate::session::oppo::run_oppo;
 use crate::session::pixel::run_pixel;
@@ -184,6 +191,16 @@ pub(crate) enum SessionKind {
         /// What it was seen to do.
         tested: Tested,
     },
+    /// A JBL model, reached over GATT on its second, LE address. When that link is not there, or
+    /// is not shown to be this device's, the supervisor goes on as [`Self::Gfps`].
+    Jbl {
+        /// The model's table entry.
+        model: &'static JblModel,
+        /// The paired device's address, which the device must report on the link.
+        address: [u8; 6],
+        /// The Fast Pair RFCOMM service, if the device lists it.
+        fast_pair: Option<Uuid128>,
+    },
 }
 
 /// Why an Edifier device shows nothing while its control channel cannot be found.
@@ -216,6 +233,12 @@ impl SessionKind {
                 manufacturer: EDIFIER_MANUFACTURER,
                 notify: EDIFIER_NOTIFY,
                 write: EDIFIER_WRITE,
+                discover: true,
+            },
+            Self::Jbl { .. } => LinkProfile::GattNamed {
+                suffix: PEER_NAME_SUFFIX,
+                notify: JBL_NOTIFY,
+                write: JBL_WRITE,
                 discover: true,
             },
             Self::Pixel { .. } => LinkProfile::Rfcomm {
@@ -265,6 +288,9 @@ impl SessionKind {
             Self::Vivo { model, tested } => {
                 run_vivo(link, model, *tested, clock, state, commands).await
             }
+            Self::Jbl { model, address, .. } => {
+                run_jbl(link, model, *address, clock, state, commands).await
+            }
         }
     }
 
@@ -289,7 +315,8 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Edifier
-            | Self::Vivo { .. } => {
+            | Self::Vivo { .. }
+            | Self::Jbl { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &text);
             }
@@ -316,7 +343,8 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Edifier
-            | Self::Vivo { .. } => {
+            | Self::Vivo { .. }
+            | Self::Jbl { .. } => {
                 self.unreadable(s, &ReadError::NotConnected);
                 errors_to_refusal(s, &format!("{reason} {EVENTS_CLOSED_HINT}"));
             }
@@ -348,6 +376,7 @@ impl SessionKind {
             Self::Airpods { model } => airpods_unreadable(s, model, error),
             Self::Edifier => edifier_unreadable(s, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
+            Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
         }
     }
 
@@ -364,6 +393,10 @@ impl SessionKind {
             Self::Edifier => edifier_unsupported(s, NO_EDIFIER_CHANNEL),
             Self::MaybeSoundcore { .. } => {
                 *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
+            }
+            Self::Jbl { model, .. } => {
+                let why = s.jbl.as_mut().and_then(|j| j.link_refused.take());
+                jbl_unsupported(s, model, why.as_deref().unwrap_or(NO_LINK));
             }
             Self::SonyV1 { .. }
             | Self::SonyV2 { .. }
@@ -454,6 +487,9 @@ pub(super) async fn run(
         last_seen: target.last_seen,
         target,
     };
+    if let SessionKind::Jbl { model, .. } = supervisor.target.kind {
+        supervisor.state.send_modify(|s| link_tried_again(s, model));
+    }
     async move {
         let exit = supervisor.serve().await;
         supervisor.finish(exit);
@@ -545,7 +581,9 @@ impl Supervisor {
         }
         self.may_open().await?;
         let mut profile = self.target.kind.profile();
-        if let LinkProfile::Gatt { discover, .. } = &mut profile {
+        if let LinkProfile::Gatt { discover, .. } | LinkProfile::GattNamed { discover, .. } =
+            &mut profile
+        {
             *discover = !self.discovered;
             self.discovered = true;
         }
@@ -566,8 +604,39 @@ impl Supervisor {
         }
         match opened {
             Ok(link) => self.opened(link).await,
+            Err(error) if self.jbl_goes_on_over_fast_pair(jbl_not_opened(&error)) => Ok(()),
             Err(error) => self.open_failed(error).await,
         }
+    }
+
+    /// A JBL control link that is not used, for `reason`: when the device lists Fast Pair, the
+    /// supervisor reads it over that until it disconnects, and this is `true`. `None` and every
+    /// other device: `false`, and nothing changes.
+    fn jbl_goes_on_over_fast_pair(&mut self, reason: Option<&str>) -> bool {
+        let (
+            Some(reason),
+            SessionKind::Jbl {
+                fast_pair: Some(profile),
+                ..
+            },
+        ) = (reason, self.target.kind)
+        else {
+            return false;
+        };
+        info!(reason, "JBL control link not used; going on over Fast Pair");
+        self.target.kind = SessionKind::Gfps { profile };
+        self.attempt = 0;
+        self.busy_since = None;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connecting;
+            read_over_fast_pair(s, reason);
+        });
+        true
+    }
+
+    /// Why the JBL link that just ended is not used, if its session found that.
+    fn jbl_refused(&self) -> Option<String> {
+        self.state.borrow().jbl.as_ref()?.link_refused.clone()
     }
 
     /// The control channel opened: run the session, then handle the drop.
@@ -582,6 +651,15 @@ impl Supervisor {
         }
         if end.initialised && self.short.starts_over(opened.elapsed()) {
             self.attempt = 0;
+        } else if matches!(self.target.kind, SessionKind::Jbl { .. }) {
+            let reason = self.jbl_refused();
+            if self.jbl_goes_on_over_fast_pair(reason.as_deref()) {
+                return Ok(());
+            }
+            // Whose link it is does not change by opening it again; a drop may have been chance.
+            if reason.is_some_and(|r| r != NOT_OPENED) {
+                return self.no_channel().await;
+            }
         }
         self.lost().await
     }
@@ -705,7 +783,7 @@ impl Supervisor {
     /// [`Self::no_channel`]); on another link it is a failed attempt.
     async fn not_found(&mut self) -> Result<(), Exit> {
         match self.target.kind.profile() {
-            LinkProfile::Gatt { .. } => self.no_channel().await,
+            LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => self.no_channel().await,
             LinkProfile::Rfcomm { .. } | LinkProfile::L2cap { .. } => {
                 debug!("open found no such channel; retrying on the backoff");
                 self.keep_trying().await
@@ -902,6 +980,27 @@ fn refused_open(error: &TransportError) -> Result<(), Exit> {
             Err(Exit::Refused(refusal))
         }
         None => Ok(()),
+    }
+}
+
+/// Why a JBL control link that could not be opened is not used, when Fast Pair can take its place:
+/// the system cannot open such a link, none was found, or this one failed. The other errors say
+/// nothing about the control link: Fast Pair would meet them as well.
+fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
+    match error {
+        TransportError::Unsupported { reason } => Some(reason),
+        TransportError::ServiceNotFound => Some(NO_LINK),
+        TransportError::Timeout | TransportError::ConnectionRefused | TransportError::Os(_) => {
+            Some(NOT_OPENED)
+        }
+        TransportError::PermissionDenied
+        | TransportError::ProfileBusy
+        | TransportError::HeldBySystem
+        | TransportError::NotConnected
+        | TransportError::NotPaired
+        | TransportError::AdapterMissing
+        | TransportError::AdapterOff
+        | TransportError::NotOnThisPlatform => None,
     }
 }
 
