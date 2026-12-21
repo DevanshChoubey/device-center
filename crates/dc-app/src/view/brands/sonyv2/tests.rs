@@ -665,3 +665,72 @@ fn a_lost_link_offers_no_change() {
     assert_eq!(choice(&rows, "Preset").write(0), None);
     assert_eq!(slider(&rows, "Ambient level").write(0), None);
 }
+
+/// The inputs of the mock's Loft Cans: a WH-1000XM4C, which is only read.
+fn xm4c() -> DeviceSnapshot {
+    let mut s = xm6();
+    s.model = Some("WH-1000XM4C");
+    s.settings = SettingsSupport::ReadingsOnly;
+    s.listening_modes = &[];
+    s
+}
+
+// Scene sonyv2-readonly (approved 2026-12-21 by the coordinator, under the owner's delegation).
+// Which groups there are is the model table's (duckysilicon/BudsLink 61fb995).
+#[test]
+fn a_model_that_is_only_read_shows_values_and_one_footnote() {
+    let s = xm4c();
+    assert!(has_page(&s));
+    let Some(Page::Groups { groups, footnote }) = page(&s, &Writes::new(), &now()) else {
+        panic!("the device has a page");
+    };
+    assert_eq!(
+        footnote.as_deref(),
+        Some(
+            "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app."
+        )
+    );
+    let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
+    let shown: Vec<_> = rows
+        .iter()
+        .map(|r| match r {
+            Row::Value(v) => (v.title.as_str(), v.value.as_deref(), v.sub.as_deref()),
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Reason(_) => panic!("a control: {r:?}"),
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Listening mode", Some("Ambient Sound"), None),
+            ("Ambient level", Some("12"), None),
+            ("Focus on voice", Some("On"), None),
+            ("Preset", Some("Custom"), None),
+            ("Bands", Some("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1"), None),
+            ("DSEE", Some("On"), None),
+            ("Pause when you take them off", Some("On"), None),
+            ("Auto power off", Some("When taken off"), None),
+            (
+                "Voice notifications",
+                None,
+                Some("Turned off for the test.")
+            ),
+        ]
+    );
+}
+
+// Scene sonyv2-readonly-buds: the LinkBuds Clip has no noise control (observed, the model table).
+#[test]
+fn the_linkbuds_clip_shows_its_equalizer_and_dsee() {
+    let mut s = xm4c();
+    s.model = Some("LinkBuds Clip");
+    s.class = Some(DeviceClass::Earbuds);
+    assert!(has_page(&s));
+    assert_eq!(
+        titles(&s),
+        ["Equalizer", "Enhancements", "Voice notifications"]
+    );
+}

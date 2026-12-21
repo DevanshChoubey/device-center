@@ -28,6 +28,11 @@
     { type: "value", key: "eq", title: "Preset", value: "Custom", sub: PRESET_WHY },
     ...(why ? [{ type: "value", key: "bands", title: "Bands", value: TEN.map(b => signed(b[2])).join(", "), sub: why }]
       : TEN.map(([key, title, value]) => ({ type: "slider", key, title, value, min: -6, max: 6, words: signed })))] });
+  /* A model that is only read: the footnote says why once, so no row does. */
+  const ONLY_READ = "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app.";
+  const tenValues = () => ({ title: "Equalizer", rows: unread() ? [{ type: "value", key: "eq", title: "Equalizer", value: "Custom" }] : [
+    { type: "value", key: "eq", title: "Preset", value: "Custom" }, { type: "value", key: "bands", title: "Bands", value: TEN.map(b => signed(b[2])).join(", ") }] });
+  const wornValue = { title: "Battery", rows: [{ type: "value", key: "power", title: "Auto power off", value: "When taken off" }] };
   const dsee = { title: "Enhancements", rows: [{ type: "switch", key: "dsee", title: "DSEE", sub: "Upscales compressed music", value: "on" }] };
   /* One message holds the sensitivity and the duration, so an unknown one of the two keeps the other as it is. */
   const both = (a, b) => `Device Center sets both in one change, so ${a} cannot change until ${b} has a value Device Center knows.`;
@@ -60,7 +65,11 @@
       { id: "svw", name: "Rail Buds", model: "Sony WF-1000XM4", brand: "Sony", cls: "earbuds", tone: "#4fb0e8", parts: buds, about: { firmware: "2.0.1" },
         page: (d, f) => ({ groups: [listening(f, ["nc", "wind", "ambient", "off"], "nc"), equalizer(), dsee, wearing(PE), worn(OE)] }) },
       { id: "svc", name: "Bus Buds", model: "Sony WF-C700N", brand: "Sony", cls: "earbuds", tone: "#93a0b8", parts: buds, about: { firmware: "1.0.8" },
-        page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "nc"), equalizer(), dsee, timer] }) }],
+        page: (d, f) => ({ groups: [listening(f, ["nc", "ambient", "off"], "nc"), equalizer(), dsee, timer] }) },
+      { id: "sv4", name: "Loft Cans", model: "Sony WH-1000XM4C", brand: "Sony", cls: "headphones", tone: "#7fa3a0", parts: over(64), about: { firmware: "1.2.3" },
+        page: (d, f) => ({ readOnly: ONLY_READ, groups: [listening(f, ["nc", "ambient", "off"], "ambient"), tenValues(), dsee, wearing(PH), wornValue, voice] }) },
+      { id: "svl", name: "Clip Buds", model: "Sony LinkBuds Clip", brand: "Sony", cls: "earbuds", tone: "#c98fb0", parts: buds, about: { firmware: "2.0.3" },
+        page: () => ({ readOnly: ONLY_READ, groups: [tenValues(), dsee, voice] }) }],
     scenes: {
       "sonyv2": ["Headphones, all read", { dev: "sv5" }],
       "sonyv2-mode-wait": ["Mode waiting", { dev: "sv5", f: { mode: "ambient>nc" } }],
@@ -82,6 +91,9 @@
       "sonyv2-xm6-band-failed": ["One of ten bands not confirmed", { dev: "sv6", f: { t6: "-1!6" } }],
       "sonyv2-xm6-noanswer": ["Ten bands: no answer", { dev: "sv6", f: { "kit.state": "noanswer" } }],
       "sonyv2-xm6-buds": ["Ten bands and adaptive ambient: read only", { dev: "svb" }],
+      "sonyv2-readonly": ["Only read: values and one footnote", { dev: "sv4" }],
+      "sonyv2-readonly-noanswer": ["Only read: no answer", { dev: "sv4", f: { "kit.state": "noanswer" } }],
+      "sonyv2-readonly-buds": ["Only read, earbuds", { dev: "svl" }],
       "sonyv2-buds": ["Earbuds, with wind noise reduction", { dev: "svw" }],
       "sonyv2-timer": ["Auto power off by a timer", { dev: "svc" }],
       "sonyv2-timer-failed": ["Timer not confirmed", { dev: "svc", f: { power: "30 minutes!1 hour" } }]

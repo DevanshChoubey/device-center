@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generates the Sony WH-1000XM6 and WF-1000XM6 fixtures (sony_v2_*xm6*_derived.txt) in this directory.
+"""Generates the Sony WH-1000XM6, WF-1000XM6 and WH-1000XM4C fixtures (sony_v2_*xm6*_derived.txt,
+sony_v2_xm4c_init_derived.txt) in this directory.
 
 Run from anywhere:
     python3 crates/dc-app/tests/fixtures/gen_sony_xm6.py            # rewrite the fixtures
@@ -18,6 +19,9 @@ c089ec8fa7766f6f0b5f0931c96be37a60739fcd, read 2026-12-21, reported from a WH-10
     58 04 A0 0A band*10                    the write
     66 19 / 67 19 01 on mode voice level auto sensitivity
     68 19 01 on mode voice level auto sensitivity      the last two as last reported
+For the WH-1000XM4C, noise control type 16 (duckysilicon/BudsLink 61fb995 sonySocketV2.js, and mos9527
+ProtocolV2T1.hpp L5725-5744, 6d6296a; T1 function 0x6A):
+    66 16 / 67 16 01 on mode nc voice level
 For the WF-1000XM6 the same layouts are upstream's only (docs/sony-id-audit.md).
 
 The values are the approved mock's (design/mock/brands/sonyv2.js, Desk Cans and Coast Buds). They
@@ -91,6 +95,25 @@ def earbuds():
     ] + ls[at + 3:]
 
 
+def read_only():
+    """The WH-1000XM4C has no speak-to-chat (the model table), so the exchanges of f6 0c and fa 0c go
+    and the paired hosts are asked in place of the first."""
+    ls = source('xm5_init_derived.txt', {
+        b'\x07\x00': [0x07, 0x00, 3, 0x28, 0, 0x57, 0, 0x6A, 0],
+        b'\x56\x00': [0x56, 0x04],
+        b'\x57\x00': bands(0x57, GAINS),
+        b'\x66\x17': [0x66, 0x16],
+        b'\x67\x17': [0x67, 0x16, 1, 1, 1, 2, 1, 12],
+    })
+    at = next(i for i, l in enumerate(ls) if l['payload'] == b'\xf6\x0c')
+    hosts = next(l for l in ls if l['payload'] == b'\x36\x02')
+    reply = next(l for l in ls if l['payload'][:2] == b'\x37\x02')
+    power = [l for l in ls[at:] if l['t'] == 220]
+    assert [(l['dir'], l['ack']) for l in power] == [('in', False), ('out', True)]
+    return ls[:at] + [dict(hosts, t=210)] + power + [
+        line(230, 'in'), dict(reply, t=240), line(240, 'out')]
+
+
 def write(set_payload, get_payload, reply, t=1000):
     """A write at t (1000 is 14:28:01), the device's ack, our read-back GET and its reply."""
     return [line(t, 'out', set_payload), line(t + 10, 'in'), line(t + 10, 'out', get_payload),
@@ -128,6 +151,10 @@ FIXTURES = {
         headphones() + write(bands(0x58, UP), [0x56, 0x04], bands(0x57, UP))),
     'sony_v2_wf_xm6_init_derived.txt': (
         'WF-1000XM6', 'Coast Buds', 'wf_xm5_init_derived.txt', 'T1 list 29 22 57 6D; ' + INIT, earbuds()),
+    'sony_v2_xm4c_init_derived.txt': (
+        'WH-1000XM4C', 'WH-1000XM4C', 'xm5_init_derived.txt',
+        'T1 list 28 57 6A; Custom, bands 4 3 1 0 0 -1 0 2 3 1; Ambient, voice on, level 12, nc byte 02; '
+        'upscaling on, pause on, auto power off when taken off', read_only()),
 }
 
 

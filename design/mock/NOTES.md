@@ -771,6 +771,12 @@ Scenes `sonyv2-xm6`…`sonyv2-xm6-buds`; they replace `sonyv2-adaptive`, which h
 - WF-1000XM6: the listening mode, the level and the voice are values, the reason once on the mode. The ten gains are one value,
   "Bands", with the reason.
 
+**WH-1000XM4C and LinkBuds Clip** (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation).
+Scenes `sonyv2-readonly`, `sonyv2-readonly-noanswer`, `sonyv2-readonly-buds`. These models are only read, so every row is a value and
+one footnote says why: "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app." (the app is
+"Sony | Sound Connect" in its stores since October 2024, Headphones Connect before). They had the notice that the settings of the model
+are not supported yet, and no values. The LinkBuds Clip has no Touch Controls row: that page is drawn for models that take a change.
+
 **Also new.** Connected devices on earbuds: "The list comes from the earbuds. …" (the approved note names the headphones).
 
 **Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),

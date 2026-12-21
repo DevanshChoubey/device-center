@@ -1,7 +1,7 @@
 //! A Sony protocol v2 device (a WH-1000XM5) through the app's pages: its settings on the device
 //! page (G141, `view::brands::sonyv2`; design/mock/brands/sonyv2.js), with Touch Controls (G124),
 //! Connection and About under More. Touch Controls itself is `tests/sony_touch.rs`. The WH-1000XM6
-//! and WF-1000XM6 sessions are written by `fixtures/gen_sony_xm6.py`; their values are the mock's.
+//! and WF-1000XM6 sessions, and that of the WH-1000XM4C, are written by `fixtures/gen_sony_xm6.py`; their values are the mock's.
 //!
 //! The session is `fixtures/sony_v2_xm5_init_derived.txt`, a copy of
 //! `crates/dc-api/tests/fixtures/xm5_init_derived.txt` (derived-upstream, sonySocketV2.js,
@@ -197,6 +197,23 @@ fn the_xm6_earbuds_show_values_and_why() {
     assert_eq!(rig.subs_of("Bands"), [bands.to_owned()]);
 }
 
+const XM4C: &str = "sony_v2_xm4c_init_derived.txt";
+
+// Scene `sonyv2-readonly`: a model that is only read has its values, no control and no notice.
+#[test]
+fn a_model_that_is_only_read_shows_its_values() {
+    let rig = xm6_page(XM4C, ThemeMode::Dark);
+    assert!(!rig.has(dc_app::view::device::NO_SETTINGS_YET), "no notice");
+    assert!(rig.has("Ambient Sound"));
+    assert!(rig.has("+4, +3, +1, 0, 0, -1, 0, +2, +3, +1"));
+    assert!(rig.has(
+        "Device Center only shows the settings of this model. Change them in the Sony Sound Connect app."
+    ));
+    assert_eq!(rig.sliders().len(), 0);
+    assert!(rig.drawn_switches().is_empty(), "no switch");
+    assert!(!rig.has("Noise Cancelling"), "no strip");
+}
+
 #[cfg(feature = "snapshots")]
 mod snapshots {
     use super::*;
@@ -227,5 +244,10 @@ mod snapshots {
     #[test]
     fn sonyv2_xm6_buds() {
         pair("sonyv2_xm6_buds", WF_XM6, |_| {});
+    }
+
+    #[test]
+    fn sonyv2_readonly() {
+        pair("sonyv2_readonly", XM4C, |_| {});
     }
 }
