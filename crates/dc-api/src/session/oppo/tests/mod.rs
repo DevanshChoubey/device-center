@@ -9,6 +9,7 @@
 //! is a mismatch and closes the link.
 
 use std::fmt::Write as _;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -505,12 +506,13 @@ pub(super) async fn start(text: &str, disconnect_ms: Option<u64>) -> Harness {
 }
 
 /// A later link of the same device: the session starts on the snapshot an earlier link left.
-pub(super) async fn start_after(
+/// Boxed: a snapshot is large, and the future holds one.
+pub(super) fn start_after(
     earlier: DeviceSnapshot,
     text: &str,
     disconnect_ms: Option<u64>,
-) -> Harness {
-    start_from(text, disconnect_ms, Some(earlier)).await
+) -> Pin<Box<dyn Future<Output = Harness> + '_>> {
+    Box::pin(start_from(text, disconnect_ms, Some(earlier)))
 }
 
 async fn start_from(

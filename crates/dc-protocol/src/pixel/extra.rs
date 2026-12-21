@@ -70,7 +70,8 @@ impl PixelSwitch {
         }
     }
 
-    pub(super) fn from_wire(self, value: u64) -> Result<bool, MessageError> {
+    /// Whether the switch is on by its wire value.
+    pub(super) fn read_wire(self, value: u64) -> Result<bool, MessageError> {
         if value == u64::from(self.wire(false)) {
             Ok(false)
         } else if value == u64::from(self.wire(true)) {
@@ -181,7 +182,7 @@ pub(super) fn hold_is_sendable(bytes: &[u8]) -> bool {
         return false;
     };
     let numbers: Vec<u32> = sides.iter().map(|side| side.number).collect();
-    matches!(numbers.as_slice(), [1] | [2] | [1, 2])
+    matches!(numbers.as_slice(), [1 | 2] | [1, 2])
         && sides.iter().all(|side| {
             let WireValue::Bytes(slot) = side.value else {
                 return false;
@@ -207,7 +208,7 @@ pub(super) fn balance_from_wire(value: u64) -> Result<i8, MessageError> {
         return Err(wrong);
     }
     let size = i8::try_from(value.div_ceil(2)).map_err(|_| wrong)?;
-    Ok(if value % 2 == 0 {
+    Ok(if value.is_multiple_of(2) {
         size.saturating_neg()
     } else {
         size

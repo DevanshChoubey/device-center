@@ -40,9 +40,9 @@ const EAR_NOT_YET: &str = "The earbuds report this when one is put in or taken o
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let (model, r) = (model_of(s)?, s.airpods.as_ref()?);
-    let modes = mode_choices(model);
+    let choices = mode_choices(model);
     let mut k = Kit::new(s, writes, now);
-    if modes.is_empty() {
+    if choices.is_empty() {
         k.values_only(if model.ear_detection {
             VALUES_ONLY
         } else {
@@ -56,7 +56,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         }
     } else {
         k.group(NOISE);
-        let segments: Vec<_> = modes
+        let segments: Vec<_> = choices
             .iter()
             .filter(|c| c.refused.is_none())
             .map(|c| segment(c.mode))
@@ -73,7 +73,11 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
             r.noise_control,
             Reading::Value { .. } | Reading::Error(ReadError::InvalidValue { .. })
         );
-        for refused in modes.iter().filter_map(|c| c.refused).filter(|_| answered) {
+        for refused in choices
+            .iter()
+            .filter_map(|c| c.refused)
+            .filter(|_| answered)
+        {
             k.reason(match refused {
                 ModeRefusal::OffNeedsListeningMode => NO_OFF,
                 ModeRefusal::AdaptiveNotSent => NO_ADAPTIVE,

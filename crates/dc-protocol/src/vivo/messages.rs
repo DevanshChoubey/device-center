@@ -246,8 +246,7 @@ impl Request {
             | Self::Wear => Vec::new(),
             Self::Noise => model
                 .tested
-                .map(|t| t.generation.noise_question().to_vec())
-                .unwrap_or_default(),
+                .map_or_else(Vec::new, |t| t.generation.noise_question().to_vec()),
             Self::SetNoise(mode, levels) => {
                 let mut payload = vec![mode.byte()];
                 match (

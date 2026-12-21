@@ -85,6 +85,10 @@ impl Generation {
 }
 
 /// What was seen working on a real device of a model.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag per setting seen working; this is a capability table"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tested {
     /// The protocol generation.
