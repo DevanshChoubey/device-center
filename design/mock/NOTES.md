@@ -607,18 +607,21 @@ set to Adaptive elsewhere: the reading is shown, no segment is selected).
 **2. Low latency (G128).** A switch in a new "Games" group on the Sound page, after Balance.
 Scenes: `galaxy-latency`, `-wait`, `-on`, `-failed`, `-stale`, `-noanswer`. A model without it has no group.
 
-**3. Find my earbuds (G129).** The approved "Find My Buds…" row and dialog of Commute Buds, on the Galaxy page above Disconnect.
+**3. Find my earbuds (G129; approved 2026-12-21 by the coordinator, under the owner's delegation, with the start's wording changed;
+built).** No source shows Galaxy earbuds answering a start, so a start that was sent is a plain information banner that asks the
+user to listen, never "accepted" and never a warning. The only failed start is one that could not be sent. The approved "Find My Buds…" row and dialog of Commute Buds, on the Galaxy page above Disconnect.
 The dialog's "Stops" fact becomes "Effect" (rule A4). Refused before the dialog while an earbud is worn or that is not reported,
 and again after it if one was put in meanwhile. While it may ring, a banner with Stop is on every page of the device, and the
 row has Stop too. Nothing is sent twice by itself.
-Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-failed`, `-failed`, `-worn`, `-refused`,
-`-unknown`, `-lost`, `-nc`.
+Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-failed`, `-stop-unsent`, `-failed`,
+`-worn`, `-refused`, `-unknown`, `-away` (an earbud is not connected), `-lost`, `-back` (connected again after a loss), `-model` (a
+model Device Center does not ring: the row says why), `-nc`.
 
 **4. Equalizer presets enabled (G130).** The six presets as a working strip with the listening mode's status lines, for a model
 where writes are allowed. Scenes: `galaxy-eq`, `-wait`, `-failed`, `-stale` (Buds2 Pro), and `galaxy-eq-readonly`, the approved
 read-only state, unchanged, to compare.
 
-**New copy in this proposal (nothing here is approved).** Lines not listed reuse approved wording.
+**New copy in this proposal (only the "Find" lines are approved, with G129).** Lines not listed reuse approved wording.
 
 | Where | Copy |
 | --- | --- |
@@ -627,19 +630,22 @@ read-only state, unchanged, to compare.
 | Low latency | Group "Games"; row "Low latency", "Less audio delay, for games"; footnote "Samsung makes this for its own phones and tablets. On this computer the delay may stay the same." |
 | Low latency, change | "Waiting for {name} to confirm low latency…"; "{name} did not confirm low latency. Still off." |
 | Find, dialog | "The buds will play a loud sound until you stop it. **Take them out of your ears first.**"; fact "Effect": "Loud sound until you press Stop" |
-| Find, starting and ringing | "Starting…"; "**The earbuds should be ringing.** {name} accepted the sound at {time}. Press Stop when you have found them."; row "Sound started at {time}"; button "Stop"; sidebar "Find sound started" |
+| Find, starting and sent | "Starting…"; "**The earbuds should be ringing.** {name} does not confirm this, so listen for them. Press Stop when you have found them."; row "Sound sent at {time}"; button "Stop"; sidebar "Find sound sent" |
 | Find, stopping | "**Stopping the sound…** Waiting for {name} to confirm."; row "Stopping…"; sidebar "Stopping the sound" |
 | Find, stop not confirmed | "**{name} did not confirm the stop.** They may still be ringing. Keep them out of your ears."; row "They may still be ringing"; sidebar "May still be ringing" |
-| Find, start not confirmed | "**{name} did not confirm the sound.** They may or may not be ringing. Keep them out of your ears. Device Center does not send it again by itself."; row "They may or may not be ringing"; sidebar "May be ringing" |
+| Find, start not sent | "**The sound could not be sent.** Device Center could not reach {name}. It does not try again by itself." |
+| Find, stop not sent | "**The stop could not be sent.** They may still be ringing. Keep them out of your ears." |
 | Find, worn | "The right earbud is in your ear. Take both earbuds out first."; "The left earbud is in your ear. Take both earbuds out first."; "Both earbuds are in your ears. Take them out first." |
 | Find, refused after the dialog | "No sound was played. An earbud was put in your ear before it started." |
 | Find, wear not known | "The earbuds have not said whether they are worn, so no sound can be played."; wear value "Not reported yet" |
-| Find, lost while ringing | "**The earbuds may still be ringing.** The connection was lost while the sound was playing. Device Center can stop it once they connect again." |
+| Find, an earbud not connected | "The left earbud is not connected, so it is not known whether it is worn. No sound can be played."; "The right earbud is …"; "The earbuds are not connected, so it is not known whether they are worn. No sound can be played." |
+| Find, model not rung | The reason `dc-api` gives (`galaxy_can_set_feature`), as on the other Galaxy rows |
+| Find, link gone after a start | "**The earbuds may still be ringing.** The connection ended before {name} said the sound had stopped. Device Center can stop it once they connect again."; connected again: "**The earbuds may still be ringing.** The connection ended after the sound was sent, and is back. Keep them out of your ears and press Stop." |
 | Equalizer | "{preset} · confirmed by the device"; "Waiting for {name} to confirm {preset}…"; "{name} did not confirm {preset}. Still on {preset}."; "Preset from 14:29 · controls are off while disconnected" (also "… controls come back when it reconnects", "… controls are off while it is not responding") |
 
 **Left open for the owner.**
 - "Low latency", or "Game mode" as the approved OnePlus page says? And is the footnote wanted: upstream says the setting works with
   Samsung devices only; nobody has checked it on a computer.
 - Find while one earbud is in the case, or both: allowed as drawn; not checked what the earbuds do.
-- "Disconnect" stays available while the sound plays, though Stop cannot be sent afterwards.
+- "Disconnect" stays available while the sound plays: Device Center sends the stop first, then disconnects.
 - Adaptive in the touch and hold noise control cycle, and in the tray's quick buttons, is not decided here.
