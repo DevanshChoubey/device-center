@@ -53,6 +53,14 @@ the wanted value in the read-back confirms it. Both were seen on real buds:
 A report of a change never ends a write. A refusal ends it with its reason. `session/pixel/tests/confirm.rs` covers buds
 that only acknowledge, that repeat old messages, that answer late and that send updates nobody asked for.
 
+## Seen elsewhere, not done
+
+- **Asking for the software info.** The app waits for buds to name their channel. qzed/pbpctrl `05a9f59` (2026-12-21,
+  tried on a Pixel Buds Pro 2) asks with `GetSoftwareInfo` when they stay quiet. The app would then say "the device did
+  not reply". No capture shows quiet buds answering that request, so it is not sent.
+- **Case battery state 3.** qzed/pbpctrl `ebc8275` reads it from Google's app as wireless charging. No capture shows it,
+  so the app gives the level and says that charging is unknown.
+
 ## Silence check
 
 After 60 s without a message the app sends `SubscribeRuntimeInfo` once more, and shows the buds as not responding if

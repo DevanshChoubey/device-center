@@ -253,8 +253,12 @@ fn a_momentum_4_has_every_setting() {
     for r in g.iter().take(3).flat_map(|g| &g.rows) {
         assert!(usable(r), "{}", title(r));
     }
+}
 
-    let rows: Vec<Row> = g.into_iter().flat_map(|g| g.rows).collect();
+// `senn`: what each kind of row sends.
+#[test]
+fn a_momentum_4_sends_what_was_clicked() {
+    let rows = rows(&momentum_4(all()));
     assert_eq!(
         switch_row(&rows, "Noise cancelling").write(),
         Some(set(SennheiserSetting::NoiseCancelling(false)))

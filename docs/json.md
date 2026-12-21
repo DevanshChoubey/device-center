@@ -159,6 +159,9 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `equalizer` | `balanced`, `voice`, `more-treble`, `more-bass`, `custom`, `advanced`, `dirac`, `pop`, `rock`, `electronic`, `enhance-vocals`, `classical` |
 | `enhanced_bass` | `enabled`, `level` |
 | `personalised_noise_cancelling`, `low_latency`, `in_ear_detection`, `spatial_audio`, `multipoint` | On or off |
+| `custom_equalizer` | `bass`, `mid`, `treble`, each -6 to 6 dB. Left out on models where it is not supported yet |
+| `gestures` | List of `control` (`left`, `right`, `case-dial`, `case-dial-in-call`, `wheel`, `button`), `press` (`single`, `double`, `triple`, `hold`, `double-hold`, `rotate`) and `action` (as `dcx set … nothing gesture` spells it, or `news`, `channel-hop`, `essential-space`, or `{"unknown": n}`). Left out on models where it is not supported yet |
+| `paired_devices` | `devices`, a list of `name`, `this_computer`, `connected` (`null` when the headset does not say); `more`, whether it has others. Left out on models where it is not supported yet |
 
 ### Soundcore
 

@@ -923,3 +923,43 @@ async fn a_snapshot_and_its_settings_survive_json() {
     }
     e.check();
 }
+
+// Rule A5: a change of anti-wind waits in the reading, and one that is never answered is shown as
+// not confirmed, with the last value. derived-doc: docs/sennheiser-id-audit.md, "What confirms a
+// write"; the first modes answer has auto (skurtz97/momentum-anc docs/protocol.md L76 at cc9d4a1).
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_anti_wind_change_is_not_confirmed() {
+    let mut lines = m4_start();
+    lines.push((100, "out ff 03 00 02 04 95 1a 00 01 01"));
+    let e = connect(&lines).await;
+    let set = Setting::Sennheiser(SennheiserSetting::AntiWind(AntiWind::Max));
+    assert_eq!(e.set(set).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        e.readings().anti_wind.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: AntiWind::Max,
+            last_confirmed: AntiWind::Auto,
+        })
+    );
+    e.check();
+}
+
+// derived-doc: docs/sennheiser-id-audit.md, "Models": what a front end only shows is what the
+// session refuses.
+#[test]
+fn a_setting_is_only_shown_where_the_session_refuses_it() {
+    use crate::sennheiser::{SENNHEISER_MODELS, Switch, has_settings, refused};
+    let model = |id: &str| SENNHEISER_MODELS.iter().find(|m| m.id == id).unwrap();
+    let pause = SennheiserSetting::Switch(Switch::SmartPause, true);
+    assert_eq!(refused(model("M4AEBT"), pause), None);
+    assert!(refused(model("MTW4"), pause).is_some());
+    let auto = SennheiserSetting::AntiWind(AntiWind::Auto);
+    assert_eq!(refused(model("M4AEBT"), auto), None);
+    assert!(refused(model("M5AEBT"), auto).is_some());
+    let without: Vec<&str> = SENNHEISER_MODELS
+        .iter()
+        .filter(|m| !has_settings(m))
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(without, ["ATW1", "MTW3", "MSPORT1"]);
+}

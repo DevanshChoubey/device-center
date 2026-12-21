@@ -655,3 +655,19 @@ Galaxy pages (the OnePlus page drops them for "Not connected"). Copy put togethe
 are off while not connected.", "Values from 14:29. Changes are off until the earbuds send current values.", "Mode from 14:29" (a
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
+
+## Sennheiser settings (2026-12-21, gap G137)
+
+Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `brands/sennheiser.js`, scenes `senn`…`senn-model-off`,
+drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, "Models". Review pictures: `review/senn*.png`.
+
+| Where | Copy that is new |
+| :--- | :--- |
+| Noise control | "Noise mode" (Noise cancelling, Transparency, Off; only where the two are separate switches); "Not heard: Transparency is on"; "Turn off Transparency to change this"; "Outside sound comes through"; "Outside sound comes through. While on, it wins over noise cancelling"; "0% is full noise cancelling, 100% is full transparency"; "Turn off Adaptive noise cancelling to change this"; "Playback pauses while transparency is on"; "Anti-wind" (Off, Max, Auto) |
+| Sound | "Bass boost"; "Equalizer band 1 (lowest)" to "Equalizer band 5 (highest)" (no source names their frequencies in dc-api); "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer." |
+| Controls | "Without it, smart pause, auto answer and auto power off may stop working"; "Playback pauses when you take the headphones off"; "Calls are answered when you put the headphones on"; "Some outside sound comes through during calls"; "Turns off after this long without use" (Never, 15 minutes, 30 minutes, 1 hour) |
+| A setting that is only read | "Not confirmed on this model yet, so Device Center only shows it" |
+| A model without settings | "Settings are not confirmed on the {model} yet, so Device Center only shows its battery."; "Change them in the Sennheiser app." |
+| Model not read yet | the row "Model"; "The settings depend on the model, which the device names after it connects."; "Nothing is read or changed on a model Device Center does not know." |
+
+The list of phones and computers uses the words of the approved Connection page. No control for "sound mode": dc-api does not read it.

@@ -142,6 +142,10 @@ fn noise_control(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReading
         "Pause in transparency",
         "Playback pauses while transparency is on",
     );
+    anti_wind(k, model, h);
+}
+
+fn anti_wind(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     if has(&h.anti_wind) {
         let options: Vec<(&str, AntiWind)> = [AntiWind::Off, AntiWind::Max, AntiWind::Auto]
             .into_iter()
@@ -175,11 +179,8 @@ fn level(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
             Setting::Sennheiser(SennheiserSetting::TransparencyLevel(level))
         },
     );
-    match model.body {
-        Body::Headband => {
-            row.sub("0% is full noise cancelling, 100% is full transparency");
-        }
-        Body::Earbuds => {}
+    if model.body == Body::Headband {
+        row.sub("0% is full noise cancelling, 100% is full transparency");
     }
     row.locked(transparency_level_ignored(h).then_some(LEVEL_LOCK))
         .read_only(refused(model, SennheiserSetting::TransparencyLevel(0)));
@@ -219,7 +220,7 @@ fn sound(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
             &title,
             Field::from(&h.equalizer).map(gain),
             range,
-            decibels,
+            |v| decibels(*v),
             to,
         )
         .read_only(refused(
@@ -358,7 +359,7 @@ const fn power_off(after: PowerOff) -> &'static str {
 }
 
 /// A gain in tenths of a decibel: "+2.0 dB", "0.0 dB", "-0.5 dB".
-fn decibels(tenths: &i32) -> String {
+fn decibels(tenths: i32) -> String {
     let sign = match tenths {
         ..0 => "-",
         0 => "",

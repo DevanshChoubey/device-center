@@ -205,6 +205,9 @@ fn nothing_readings(r: &mut NothingReadings, reason: &str) {
         in_ear_detection,
         spatial_audio,
         multipoint,
+        custom_eq,
+        gestures,
+        paired_devices,
         choices: _,
         turned_off: _,
         read_only: _,
@@ -218,6 +221,9 @@ fn nothing_readings(r: &mut NothingReadings, reason: &str) {
     one(in_ear_detection, reason);
     one(spatial_audio, reason);
     one(multipoint, reason);
+    one(custom_eq, reason);
+    one(gestures, reason);
+    one(paired_devices, reason);
 }
 
 fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {

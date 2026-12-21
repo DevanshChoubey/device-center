@@ -56,8 +56,8 @@ mod write;
 
 use self::answer::Unanswered;
 use self::values::{
-    apply_anc, apply_anc_keep_pending, no_reply, not_read_yet, not_reported_push_only,
-    push_only_not_read_yet, readings_of,
+    apply_anc, apply_anc_keep_pending, no_level_at_all, no_reply, not_read_yet,
+    not_reported_push_only, push_only_not_read_yet, readings_of,
 };
 use self::write::{HeldWrite, PendingWrite, Seen};
 use super::SessionCommand;
@@ -439,6 +439,10 @@ impl Session {
             // A Redmi Buds 5 sends one byte that is no level, and it is not headphones.
             None if matches!(battery, Battery::Single(Level::Invalid { .. })) => {
                 debug!("a single battery that is no level; the parts are not known yet");
+            }
+            // JLab JBuds Lux ANC headphones sent three zeros when full.
+            None if no_level_at_all(&levels) => {
+                debug!("three batteries at zero are no levels; the parts are not known yet");
             }
             None => {
                 self.parts = Some(parts);

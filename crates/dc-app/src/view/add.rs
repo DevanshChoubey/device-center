@@ -1346,6 +1346,26 @@ mod tests {
         }
     }
 
+    // derived-doc: docs/sennheiser-id-audit.md, "Models": the Momentum Sport has a left and a right
+    // earbud and a case, and its name does not say so.
+    #[test]
+    fn sennheiser_art_follows_the_model_table() {
+        for (model, art) in [
+            ("Momentum Sport", ArtKind::Earbuds),
+            ("Momentum True Wireless 4", ArtKind::Earbuds),
+            ("Momentum 4 Wireless", ArtKind::Headphones),
+            ("HDB 630", ArtKind::Headphones),
+        ] {
+            let mut t = nothing_target(model);
+            t.hint = Some(Hint {
+                model,
+                brand: Brand::Sennheiser,
+                support: Support::CliOnly,
+            });
+            assert_eq!(t.art(), art, "{model}");
+        }
+    }
+
     // derived-doc: docs/superpowers/plans/2026-11-30-brand-nothing.md Task 1 (the over-ear models
     // say "Headphone" in their upstream names; the mock has no Nothing art or tone), 2026-11-30.
     #[test]
