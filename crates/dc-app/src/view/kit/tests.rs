@@ -636,6 +636,38 @@ fn a_refusal_is_said_on_the_row_it_was_for() {
     assert!(!strip(&rows).block.status_is_error());
 }
 
+// The newest event wins: a refusal is dropped when the next change is asked for, so one that is
+// there came after the change that failed.
+#[test]
+fn a_refusal_is_said_in_every_state_of_its_row() {
+    let s = studio_cans(72);
+    let mut writes = Writes::new();
+    writes.refuse(s.id, set_bass(3), ApiError::NotConnected);
+    let refused =
+        WriteLine::Refused("The device is not connected; connect it and try again.".to_owned());
+    for state in [
+        WriteState::NotConfirmed {
+            requested: 4,
+            last_confirmed: 2,
+        },
+        WriteState::Pending {
+            requested: 4,
+            last_confirmed: 2,
+            since: at("2026-11-25T14:32:00Z"),
+        },
+    ] {
+        let mut r = acme();
+        r.bass = Reading::Value {
+            value: state,
+            freshness: live_at("2026-11-25T14:32:00Z"),
+        };
+        let told = all_rows(page_with(&s, &r, &writes));
+        assert_eq!(slider(&told).line, refused);
+        let untold = all_rows(page_with(&s, &r, &Writes::new()));
+        assert_ne!(slider(&untold).line, refused);
+    }
+}
+
 #[test]
 fn a_gate_shows_the_value_and_the_reason() {
     let (s, r, writes, now) = (studio_cans(72), acme(), Writes::new(), now());
