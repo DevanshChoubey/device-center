@@ -968,21 +968,13 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Bose(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Bose,
-            support: if has_settings(model) {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
+            support: support_of(has_settings(model)),
         }),
         // As for Bose: a model with no setting to show pairs as a plain audio device.
         Kind::Airpods(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Apple,
-            support: if model.noise_control.is_some() {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
+            support: support_of(model.noise_control.is_some()),
         }),
         // The model is not known (the classic device lists Edifier's serial service only), so the
         // flow names the brand, as for a Nothing device whose name points at no model.
@@ -995,11 +987,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Jbl { model, .. } => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Jbl,
-            support: if model.has_settings() {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
+            support: support_of(model.has_settings()),
         }),
         Kind::Galaxy(model, _) => Some(Recognition::Model {
             name: model.name,
@@ -1030,6 +1018,15 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             brand: Brand::Nothing,
             support: Support::CliOnly,
         }),
+    }
+}
+
+/// What the flow promises of a model of which something, or nothing, can be changed.
+fn support_of(has_settings: bool) -> Support {
+    if has_settings {
+        Support::CliOnly
+    } else {
+        Support::NotPorted
     }
 }
 

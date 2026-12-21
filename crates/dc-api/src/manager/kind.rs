@@ -194,12 +194,6 @@ impl Kind {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
             MatchResult::NotSupported if is_sennheiser(&device.uuids) => Self::Sennheiser,
-            // A name is the weakest evidence, so it comes after every service.
-            MatchResult::NotSupported if let Some(model) = match_jbl(&facts) => Self::Jbl {
-                model,
-                address: device.addr.0,
-                fast_pair: match_gfps(&facts),
-            },
             MatchResult::NotSupported => Self::not_recognised_or_gfps(device),
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
@@ -310,7 +304,8 @@ impl Kind {
         })
     }
 
-    /// The last fallback: a device no brand module claims is Fast Pair if it advertises the
+    /// The last fallbacks. A JBL model of our table is recognised by its name alone, the weakest
+    /// evidence, so only here. Any other device no brand module claims is Fast Pair if it advertises the
     /// message stream (and not the Pixel Buds Maestro UUID), else not recognised. A brand
     /// module always wins over Fast Pair, so this is asked only after every brand said no.
     fn not_recognised_or_gfps(device: &PairedDevice) -> Self {
@@ -319,7 +314,15 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
-        match match_gfps(&facts) {
+        let fast_pair = match_gfps(&facts);
+        if let Some(model) = match_jbl(&facts) {
+            return Self::Jbl {
+                model,
+                address: device.addr.0,
+                fast_pair,
+            };
+        }
+        match fast_pair {
             Some(service) => Self::Gfps(service),
             None => match match_vivo(&facts) {
                 Some(VivoMatch::NothingSent(model)) => Self::VivoListed(model),

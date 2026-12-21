@@ -485,24 +485,7 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     {
         lines.push((part(*p).to_owned(), reading(r, |b| battery(*b))));
     }
-    // A Galaxy, Nothing, Soundcore, Bose, Fast Pair, Pixel, OPPO-family, Cambridge, Xiaomi,
-    // Sennheiser or AirPods device has none of the Sony noise control and equalizer lines: its own come with
-    // `settings_lines`.
-    if s.galaxy.is_none()
-        && s.nothing.is_none()
-        && s.soundcore.is_none()
-        && s.bose.is_none()
-        && s.gfps.is_none()
-        && s.pixel.is_none()
-        && s.oppo.is_none()
-        && s.cambridge.is_none()
-        && s.xiaomi.is_none()
-        && s.sennheiser.is_none()
-        && s.airpods.is_none()
-        && s.edifier.is_none()
-        && s.vivo.is_none()
-        && s.jbl.is_none()
-    {
+    if sony_only(s) {
         let nc =
             |show: fn(&NcAsmSetting) -> String| reading(&s.listening, |w| write_state(w, show));
         lines.push(("Listening mode".to_owned(), nc(|v| mode(v.mode).to_owned())));
@@ -525,6 +508,25 @@ pub(crate) fn status_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     ));
     lines.extend(settings_lines(s));
     lines
+}
+
+/// Whether the device has the Sony noise control and equalizer lines: every other family has lines
+/// of its own, which come with `settings_lines`.
+fn sony_only(s: &DeviceSnapshot) -> bool {
+    s.galaxy.is_none()
+        && s.nothing.is_none()
+        && s.soundcore.is_none()
+        && s.bose.is_none()
+        && s.gfps.is_none()
+        && s.pixel.is_none()
+        && s.oppo.is_none()
+        && s.cambridge.is_none()
+        && s.xiaomi.is_none()
+        && s.sennheiser.is_none()
+        && s.airpods.is_none()
+        && s.edifier.is_none()
+        && s.vivo.is_none()
+        && s.jbl.is_none()
 }
 
 /// `  Label                      text`
