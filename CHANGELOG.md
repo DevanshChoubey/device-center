@@ -3,6 +3,69 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+Nothing in this section was checked on a real device.
+
+### Added
+
+- Galaxy Buds, in `dcx` only (the app has no page for these yet):
+  - Adaptive noise control on the Buds4 and Buds4 Pro (`dcx set <device> noise-control adaptive`), and
+    adaptive among the modes touch and hold goes through (`noise-cycle`) on the same two. The Buds3 Pro
+    now shows its modes and takes no change.
+  - The equalizer preset on the Buds2, Buds2 Pro, Buds3 Pro, Buds4 and Buds4 Pro (`eq-preset`). It stays
+    turned off on the other eight models, the Buds Pro among them. The app's Sound page still only
+    shows the preset, and now says that `dcx` changes it on these five.
+  - Low latency (Samsung's Gaming mode): shown on every model but the original Buds, and changed on the
+    Buds+, Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro and Buds3 FE (`low-latency`). How much delay it
+    removes is not known.
+  - Find my earbuds on the Buds, Buds Live, Buds Pro, Buds2 and Buds2 Pro (`find start`). `dcx` asks
+    first, refuses while an earbud is in an ear or when that is not known, stays open, and stops the
+    beeping on Enter or Ctrl-C. The other eight models refuse the start and say why.
+- Soundcore, in `dcx` only:
+  - Space A40: the equalizer (every preset but Rock, and custom bands). It is refused on earbuds with a
+    HearID hearing test, and with one earbud alone.
+  - P30i / R50i NC: gaming mode on firmware 01.60 or newer, the low battery prompt on firmware 01.65
+    only, and auto power off can be turned off.
+  - Liberty 4 and Life Q30 / Q30: the noise control mode. They were display only before.
+  - Life Tune: `dcx status` shows what it reports. Nothing of it can be changed.
+- Xiaomi and Redmi, in `dcx` only: seven more models take changes, so eight do. Noise control on the
+  Redmi Buds 3 Pro, 5 Pro, 6 Lite, 6 Pro and 8 Pro; the equalizer preset on the 5 Pro, 6 Lite, 6 Pro
+  and 8 Pro; tap gestures on the 5 Pro, 6 Pro, 8 Pro, 8 Lite and the Xiaomi OpenWear Pro. The Redmi
+  Buds 6 Play takes what it took. 24 models show some settings; the other models show battery and firmware.
+- Six more Xiaomi and Redmi models are named: Redmi Buds 8S, Xiaomi Air 5, Xiaomi Clip, Redmi Clip Neo,
+  Redmi Headphones Neo and Xiaomi Bone Conduction Headphones 2. The two headphones show their firmware
+  and no battery, because no source shows what their battery reports.
+- The realme Cobble, Brick and Pocket speakers are recognised by name. Nothing else of them is supported:
+  no battery is shown and nothing is changed.
+
+### Changed
+
+- Galaxy Buds4: double tap for volume is no longer changed. The sources no longer agree that these
+  earbuds have it, so the change is refused and nothing is sent.
+- OPPO, OnePlus and Realme: the bass level is changed only on earbuds that report the range -5 to 5,
+  which is what every change carries. With another range it is shown and not changed.
+- Flatpak: the tray icon, low battery alerts and pausing media players are now allowed by the sandbox.
+  Settings says that opening at login is not available there; 0.1.17 showed it as on, although the
+  desktop never read the entry. AirPods and Beats do not work in the Flatpak: their link needs the
+  network permission, which this app does not ask for.
+
+### Fixed
+
+- Xiaomi and Redmi: real earbuds often leave the first question for their model unanswered, so the model,
+  firmware and settings said "no reply" until a refresh. The question is now repeated, up to five
+  times within 5 s.
+- Xiaomi OpenWear and OpenWear Pro had each other's names, and one edition of the Xiaomi Buds 3 was
+  called Redmi Buds 3.
+- Edifier: the search for the earbuds' second address could take an old address that is no longer in
+  range and spend the whole connection attempt on it. It now waits for one that is in range.
+- Fast Pair headphones that report three batteries at 0% (JLab JBuds Lux ANC) were shown as earbuds with
+  three empty batteries. That report is no longer taken as a level.
+- `dcx` printed names and versions that a device sent as they came, so control characters in them could
+  change the terminal. They are now replaced.
+- The AUR and RPM packages lost the licence files on systems that install no documentation. They are now
+  installed as licences.
+
 ## 0.1.17
 
 ### Added
