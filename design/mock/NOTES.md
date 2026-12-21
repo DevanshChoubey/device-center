@@ -656,6 +656,17 @@ are off while not connected.", "Values from 14:29. Changes are off until the ear
 strip whose link is up) and "Value from 14:29" (one old row among current ones, in the app only). On headphones the footnotes say
 "the headphones".
 
+**Strips and reasons (2026-12-21).** Items 1 and 2: approved 2026-12-21 by the coordinator, under the owner's delegation of mock
+approval. Item 3: done as the coordinator asked on the same day.
+1. The segment that is on is drawn at full strength while the strip can be used, on the kit's pages and on the OnePlus, OPPO and Realme
+   page (it was at 45%, as if unavailable). It has no hover and no pointer, and a click on it sends nothing. The whole strip is still
+   dimmed while it is locked, not connected, or a change waits. The Sony WH-1000XM4 and Galaxy strips already drew it so; the
+   pointer over the segment that is on is gone there too.
+2. A segment may have a short label, drawn from four segments on ("Wind", "Ambient"), as on the WH-1000XM4 strip. The full name stays
+   in the tooltip, the accessible name and the status line. Used by Sony (protocol v2).
+3. The kit shows a reason as a sentence: first letter upper-case, unless the first word is a name with its own spelling (dcx, aptX), and a
+   full stop. dc-api says "not supported yet" where it said "not ported yet"; what the model itself lacks keeps its own words.
+
 ## Sony (protocol v2) settings (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation; gap G141)
 
 `brands/sonyv2.js`, scenes `sonyv2`…`sonyv2-timer-failed`: the WH-1000XM5, WF-1000XM4 and the other protocol v2 models, on one kit

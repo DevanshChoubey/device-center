@@ -35,7 +35,7 @@ pub(crate) const LIMITED_TOUCH: &str = v2::LIMITED_TOUCH;
 /// whenever the model has the speak-to-chat configuration (:1448).
 pub(crate) const NO_NC_CYCLE: &str = v2::NO_NC_CYCLE;
 /// Our deviation: upstream reads the ten-band equalizer (:1414-1415); it is not ported.
-pub(super) const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
+pub(super) const TEN_BANDS: &str = "the ten-band equalizer is not supported yet";
 
 fn unsupported_because<T>(reason: &str) -> Reading<T> {
     Reading::Unsupported {

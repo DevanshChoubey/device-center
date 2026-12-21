@@ -237,9 +237,9 @@ hand (`guard::write_off`) says that `dcx` changes game mode and 3D audio once th
   line names it (PN-OPPO-128), but its row has no switch `11`. The app's page keeps its read-only line: only `dcx`
   changes it.
 - **Left as before.** Rows whose owner line does not name the switch or says it fails (table above). The rows with
-  game sound or the byte-3 push keep game mode "not ported yet" (`oppo/models/not_ported.rs`).
+  game sound or the byte-3 push keep game mode "not supported yet" (`oppo/models/not_ported.rs`).
 - **Bass level.** No confirmed owner line names the bass level, BassWave or bass boost, so no row's bass level is
-  changed; it stays "not ported yet" where the entry lists it. The command and its payload have their sources (section
+  changed; it stays "not supported yet" where the entry lists it. The command and its payload have their sources (section
   "Extra sources").
 
 ## Silence check
@@ -482,7 +482,7 @@ PN-OPPO-10, PN-OPPO-75, PN-OPPO-86, PN-OPPO-127, whose "feature switches" are re
 - **Named but not read.** The realme Buds Air 7, T200, T500 Pro and Buds Wireless 3 owner lines name a hearing
   profile (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148), but their entries do not ask `0B`, so nothing says how
   their earbuds report it. For the T500 Pro the private notes go further: realme's app lists no hearing profile for
-  it, and its earbuds do not answer the hearing test's tones (PN-OPPO-372). This app has no other way to read it, so these rows read "not ported yet", neither
+  it, and its earbuds do not answer the hearing test's tones (PN-OPPO-372). This app has no other way to read it, so these rows read "not supported yet", neither
   a value nor "not on" (`oppo/models/not_ported.rs`). BudsLink's Buds Wireless 3 row `200005` has no `0B` and no
   owner line of its own, so it reads "not on".
 - **What confirms a change.** Its own read after the write showing the asked value, as for every switch (section "What
@@ -753,7 +753,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
   Vocals (mode 32, id 1); their equalizer is read only, so a change cannot leave the earbuds on a preset the app
   cannot select back. The Air3 Pro, Air5, Air5 Pro, Free3, X4 and X map none: their rows list no preset, so the
   equalizer is not read. It is never shown as not on the model, since each has one: it reads as not supported, "this
-  model's equalizer presets are not ported yet", and `dcx set` refuses a preset with the same words. Presets of ours
+  model's equalizer presets are not supported yet", and `dcx set` refuses a preset with the same words. Presets of ours
   for the other names are a later task.
 - **Game mode `06`** is in the rows without game sound, read only on all of them (PN-OPPO-18); left out of the Air5,
   Air5 Pro, Buds3 Pro and X4 (game sound). It is also left out of the Enco Buds: on that product id the game-mode push
@@ -821,7 +821,7 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
   PN-OPPO-103) and the owner line names 3D audio.
 - **Wear detection.** The T200's and the Buds Wireless 3's lines name it, but their entries have no `04`.
 - **Wind noise reduction on the Buds Wireless 3 `050812`** is left out: below firmware `1.1.0.100` the earbuds
-  answer `1A=0` for any id (PN-OPPO-149), and the app does not gate a switch on the firmware. It reads "not ported
+  answer `1A=0` for any id (PN-OPPO-149), and the app does not gate a switch on the firmware. It reads "not supported
   yet": the entry lists it.
 - **Batteries:** left, right and case on 18: no entry has `oneButton` (PN-OPPO-100). The Buds Wireless 3 `050812`,
   a neckband, takes its parts from the reply (below).
@@ -909,7 +909,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   Wireless Z2, Enco Quiet, M32, W11, W31 Lite, O-Free, DIZO Wireless, GoPods, GoPods D, realme Buds Air, Air 2, Air 2
   Neo, Air 3, Air Neo, Q2, Q2s, Buds Wireless 2, 2S, 2 Neo, Pro) and seven whose data maps to nothing of ours
   (`OnePlus` Buds, Buds Z, Enco Free, W31, Air, Air Lite, M31).
-- **Not ported yet.** A setting the entry lists and the row leaves out on purpose reads "not ported yet" (in the
+- **Not ported yet.** A setting the entry lists and the row leaves out on purpose reads "not supported yet" (in the
   readings and in `dcx`), never "not on" the model: the entry lists it (`OppoModel::switch_not_ported`,
   `bass_level_not_ported`): game mode `06` with game sound or the byte-3 push (Buds 3V, Buds Ace 3, Flow Buds, Enco
   X3, Air4i, R4, Air5s, Air5s（星光版）, Air Lite, R, Air2), high-res `18` with `hiRes` (Enco X2), auto answer with
@@ -917,7 +917,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   T500 Pro; write-only, PN-OPPO-145) and the bass level with `bassEngine` (Buds Pro 2（轻享版）, Buds Ace 2, Buds Ace
   3, Flow Buds, Enco M33, X3i, Air5s, Air5s（星光版）, Buds Wireless 3 Neo, N1 Pro; PN-OPPO-244). A setting the entry
   does not list keeps "not on"; a row with no data keeps "no data for this model yet" for the rest (the Enco Air
-  Lite's game mode reads "not ported yet"). The table test derives both lists from the typed entries.
+  Lite's game mode reads "not supported yet"). The table test derives both lists from the typed entries.
 - **Not ported yet, confirmed rows** (`oppo/models/not_ported.rs`, the same rule): game mode `06` with game sound
   (`OnePlus` Buds 3, Buds Pro 3, Nord Buds 4 Pro, Nord Buds 4, Buds Pro 4; OPPO Enco Buds3 Pro, Air5 Pro, Air5, X4) or
   the byte-3 push (Enco Buds); auto answer with `autoAnswer` (realme Buds Air 5 Pro, Air 5, Air6 Pro, Air6, T500 Pro,
@@ -1014,7 +1014,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
 - **Adaptive.** The Enco Free4, X3s and Free4（丹拿版） list Adaptive (mode 10) at slot 11 with no report children,
   so it is read as its own bit (`00 08`, PN-OPPO-97, PN-OPPO-13), as on the Buds 4. Where Adaptive has children
   (Buds Pro 4, Enco X4) it stays out.
-- **Not ported.** Nine rows list presets none of which is ours; their equalizer reads "not ported yet".
+- **Not ported.** Nine rows list presets none of which is ours; their equalizer reads "not supported yet".
   **Enco Clip:** Bass at 3 from the firmware list with no `minFirmware` (PN-OPPO-152).
 
 ### realme
@@ -1150,7 +1150,7 @@ Read 2026-12-18 from the private clone's newer tag (PN-OPPO-425 to PN-OPPO-430).
   on a link whose bitmap lists bit 3; its table (`1:516 2:612 3:8705 4:536 12`, PN-OPPO-276) was already read. Low
   latency: **left out**. The only source for the push layout of this product id says the state is in byte 3
   (PN-OPPO-102, the newer tag keeps it); the push decoder reads byte 1, and a push would show a wrong value, with no
-  second source to decode it by. The row keeps reading "not ported yet"; `gameConfirm` `read` (PN-OPPO-64) would
+  second source to decode it by. The row keeps reading "not supported yet"; `gameConfirm` `read` (PN-OPPO-64) would
   confirm a write by reading it back, which does not help while the push is shown. Find my earbuds: **left out** (not
   supported on this model by this app); `FIND_WRITES` is unchanged.
 - **Enco Air5 `06D810`, noise control.** The owner tested firmware `116.116.101` (PN-OPPO-426): SET and the `0x0204 03

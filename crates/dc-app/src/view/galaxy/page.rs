@@ -385,6 +385,7 @@ fn mode_block(
         .map(|&(mode, listening)| ModeButton {
             mode: listening,
             label: mode_label(listening),
+            short: None,
             face: Face::Mode,
             on: shown == Some(listening),
             pending: requested == Some(mode) && shown != Some(listening),

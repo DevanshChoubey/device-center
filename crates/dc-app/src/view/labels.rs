@@ -139,8 +139,9 @@ impl AmbientPending {
 pub enum Face {
     /// As its listening mode: the mode's icon, and the strip's shorter label where it has one.
     Mode,
-    /// With the mode's icon and the label as given, never shortened (an OPPO-family strip, whose
-    /// "Transparency" is not Sony's "Ambient Sound").
+    /// With the mode's icon and the label as given, shortened only to its own
+    /// [`ModeButton::short`] (an OPPO-family strip, whose "Transparency" is not Sony's "Ambient
+    /// Sound").
     Kept,
     /// The Adaptive icon and the label as given: an OPPO-family Adaptive mode, which is none of
     /// the listening modes; `mode` only names the segment for the click.
@@ -154,13 +155,17 @@ pub struct ModeButton {
     pub mode: ListeningMode,
     /// Its label.
     pub label: &'static str,
+    /// The label drawn from four segments on, where [`Self::label`] is too long for one. The
+    /// tooltip, the accessible name and the status line keep the full name.
+    pub short: Option<&'static str>,
     /// How it is drawn.
     pub face: Face,
     /// The device confirmed this mode.
     pub on: bool,
     /// A change to this mode is waiting for the device.
     pub pending: bool,
-    /// Whether it can be clicked.
+    /// Whether the strip can be used: not while it is locked, not connected, or a write waits. The
+    /// segment that is on is drawn at full strength then, though a click on it sends nothing.
     pub enabled: bool,
 }
 
@@ -322,6 +327,7 @@ fn build(
         .map(|&mode| ModeButton {
             mode,
             label: mode_label(mode),
+            short: None,
             face: Face::Mode,
             on: shown.mode == mode,
             pending: requested.is_some_and(|r| r.mode == mode && r.mode != shown.mode),

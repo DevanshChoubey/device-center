@@ -52,6 +52,8 @@
 //!   time: `view::brands::has_page` asks it with an empty [`Writes`] and any [`Now`].
 //! - `words` name a value inside a sentence and as a read-only value. For a code this app does not
 //!   know they are [`unrecognised`]`(code)`; no option is selected then.
+//! - A label too long for a strip of four or five: [`Segment::short`].
+//! - A reason (from dc-api, or yours) may be a fragment: the kit shows it as a [`sentence`].
 //! - One reading behind several rows (a mode and its level, equalizer bands): [`Field::map`].
 //! - A model with nothing to change: [`Kit::values_only`] with the honest reason.
 
@@ -172,6 +174,8 @@ pub struct Segment<T> {
     pub face: Face,
     /// Its label.
     pub label: &'static str,
+    /// The label drawn from four segments on, if `label` is too long for one.
+    pub short: Option<&'static str>,
     /// The value it stands for and sets.
     pub value: T,
 }
@@ -179,8 +183,46 @@ pub struct Segment<T> {
 impl<T> Segment<T> {
     /// A segment.
     pub const fn new(face: Face, label: &'static str, value: T) -> Self {
-        Self { face, label, value }
+        Self {
+            face,
+            label,
+            short: None,
+            value,
+        }
     }
+
+    /// The same segment with a shorter label for a strip of four or more. The tooltip, the
+    /// accessible name and the status line keep the full name.
+    #[must_use]
+    pub const fn short(mut self, short: &'static str) -> Self {
+        self.short = Some(short);
+        self
+    }
+}
+
+/// Names that keep their lower-case first letter and have no capital to show it.
+const LOWER_CASE_NAMES: [&str; 2] = ["dcx", "device-center"];
+
+/// `reason` as a sentence: the first letter upper-case, unless the first word is a name with its
+/// own spelling ("dcx", "aptX"), and a full stop. dc-api's reasons are fragments, as `dcx` prints
+/// them after a dash.
+pub fn sentence(reason: &str) -> String {
+    let reason = reason.trim();
+    let first = reason.split_whitespace().next().unwrap_or_default();
+    let own_spelling = LOWER_CASE_NAMES.contains(&first)
+        || first
+            .chars()
+            .skip(1)
+            .any(|c| c.is_uppercase() || c.is_ascii_digit());
+    let mut letters = reason.chars();
+    let mut text: String = match letters.next() {
+        Some(letter) if !own_spelling => letter.to_uppercase().chain(letters).collect(),
+        Some(_) | None => reason.to_owned(),
+    };
+    if !text.is_empty() && !text.ends_with(['.', '!', '?', '\u{2026}']) {
+        text.push('.');
+    }
+    text
 }
 
 /// A slider's lowest and highest value and its step.

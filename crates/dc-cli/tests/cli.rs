@@ -1285,7 +1285,7 @@ fn a_live_status_shows_its_batteries_and_what_it_lacks() {
     for label in ["Noise control cycle", "Sidetone"] {
         assert_eq!(galaxy_line(&text, label), lacks, "{label}");
     }
-    assert!(!text.contains("not ported yet"), "{text}");
+    assert!(!text.contains("not supported yet"), "{text}");
 }
 
 /// `text` with every `HH:MM:SS` replaced by `hh:mm:ss` (the times are the wall clock of the run).
@@ -1527,7 +1527,7 @@ fn status_on_a_v2_replay() {
             "{label}: {line}"
         );
     }
-    assert!(!text.contains("not ported"), "{text}");
+    assert!(!text.contains("not supported yet"), "{text}");
 }
 
 #[test]
@@ -1824,7 +1824,7 @@ fn dc_status_shows_the_custom_equalizer_list() {
         "{text}"
     );
     assert!(
-        line("Hearing profile").contains("—  not ported yet"),
+        line("Hearing profile").contains("—  not supported yet"),
         "{text}"
     );
 }
@@ -1884,7 +1884,7 @@ fn dc_set_oppo_hearing_profile_is_refused_where_the_model_lacks_it() {
     ]);
     let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(1), "{text}");
-    assert!(text.contains("not ported yet"), "{text}");
+    assert!(text.contains("not supported yet"), "{text}");
     assert!(!text.contains("Confirmed"), "{text}");
 }
 

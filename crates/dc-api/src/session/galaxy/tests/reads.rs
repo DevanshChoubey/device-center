@@ -822,7 +822,7 @@ async fn an_advanced_touch_lock_is_never_read_from_the_status() {
     assert_eq!(
         g.touch_lock,
         Reading::Unsupported {
-            reason: "the advanced touch lock on Galaxy Buds Pro is not ported yet".to_owned()
+            reason: "the advanced touch lock on Galaxy Buds Pro is not supported yet".to_owned()
         }
     );
     assert_eq!(g.eq, confirmed(GalaxyEq::Dynamic, snapshot_at(40)));

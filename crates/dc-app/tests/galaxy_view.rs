@@ -548,8 +548,8 @@ fn cells_name_their_reason() {
 #[test]
 fn an_unsupported_reason_is_shown_verbatim_never_as_not_on_this_model() {
     for reason in [
-        "the advanced touch lock on Galaxy Buds Pro is not ported yet",
-        "this model's status layout is not ported yet",
+        "the advanced touch lock on Galaxy Buds Pro is not supported yet",
+        "this model's status layout is not supported yet",
     ] {
         let r: Reading<WriteState<u8>> = Reading::Unsupported {
             reason: reason.to_owned(),

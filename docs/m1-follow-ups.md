@@ -174,7 +174,7 @@ models stay Untested.
   Buds2, Buds2 Pro, Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro. Their rows in `docs/devices.md`
   say "detection only" until then.
 - Advanced touch controls on the pinch models (Buds3 Pro, Buds4, Buds4 Pro): the touch lock of
-  every model with `advanced_touch_lock` reads and writes as "not ported".
+  every model with `advanced_touch_lock` reads and writes as "not supported yet".
 - The noise cycle on models with `noiseTouchAndHoldNewVersion` (FE, Buds3 Pro, Buds3 FE, Buds4
   Pro) is refused as not ported; see the FE row in `docs/upstream-sync.md` for the read and write
   encodings that disagree.

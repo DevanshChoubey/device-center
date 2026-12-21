@@ -31,7 +31,7 @@ const WF_INIT: &str = include_str!("../../../../tests/fixtures/wf_xm5_init_deriv
 const NOTHING_LISTED: &str = "the device reported no supported functions";
 const NO_BATTERY_FUNCTION: &str = "the device lists no battery function for this part";
 const NO_NC_FUNCTION: &str = "the device lists no noise-control function";
-const TEN_BANDS: &str = "the ten-band equalizer is not ported yet";
+const TEN_BANDS: &str = "the ten-band equalizer is not supported yet";
 
 /// The last line of `xm5_init_derived.txt`'s host reply: `37 02 00 00`, device seq 0.
 const XM5_HOSTS_NONE: &str = "280 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n";
