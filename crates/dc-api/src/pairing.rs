@@ -27,6 +27,7 @@ use crate::confirm::{PAIR_EFFECT, PairConfirmation};
 use crate::manager::{Kind, Shared, cancelled, error_kind};
 use crate::scan::{Support, Target, galaxy_support, sony_support};
 use crate::{ApiError, DeviceSnapshot};
+use dc_protocol::galaxy::buds_on;
 use dc_protocol::model::Family;
 use dc_protocol::soundcore::guard::read_only;
 
@@ -916,6 +917,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::SonyV1 { .. }
         | Kind::SonyV2 { .. }
         | Kind::Galaxy(..)
+        | Kind::GalaxyBudsOn
         | Kind::Pixel(_)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
@@ -980,6 +982,12 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             name: model.name,
             brand: Brand::Samsung,
             support: galaxy_support(),
+        }),
+        // No session: it pairs as a plain audio device.
+        Kind::GalaxyBudsOn => Some(Recognition::Model {
+            name: buds_on::NAME,
+            brand: Brand::Samsung,
+            support: Support::NotPorted,
         }),
         Kind::Cambridge => Some(Recognition::Model {
             name: crate::cambridge::MODEL,

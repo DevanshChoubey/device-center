@@ -6,6 +6,7 @@ use dc_protocol::airpods::models::{AirpodsMatch, AirpodsModel, match_airpods};
 use dc_protocol::bose::models::{BoseMatch, BoseModel};
 use dc_protocol::cambridge::models::CambridgeMatch;
 use dc_protocol::edifier::models::is_edifier;
+use dc_protocol::galaxy::buds_on;
 use dc_protocol::galaxy::models::{GalaxyMatch, GalaxyModel};
 use dc_protocol::gfps::recognise::match_gfps;
 use dc_protocol::model::{
@@ -61,6 +62,8 @@ pub(crate) enum Kind {
     /// A Galaxy Buds model, recognised by UUID and name (never by modalias). A session runs only
     /// for a layout that is ported.
     Galaxy(&'static GalaxyModel, Uuid128),
+    /// The Galaxy Buds On: named and sent nothing, as no status layout of it is proven.
+    GalaxyBudsOn,
     /// A Pixel Buds device, recognised by the Maestro service UUID alone.
     Pixel(&'static PixelModel),
     /// A Nothing or CMF device, recognised by its vendor UUID (never by name; the name only gives
@@ -200,6 +203,7 @@ impl Kind {
             Self::SonyV2 { .. } => "sony v2",
             Self::SonyV1 { .. } => "matched",
             Self::Galaxy(..) => "galaxy",
+            Self::GalaxyBudsOn => "galaxy buds on",
             Self::Pixel(_) => "pixel",
             Self::Nothing { .. } => "nothing",
             Self::Soundcore(..) => "soundcore",
@@ -228,6 +232,7 @@ impl Kind {
             | Self::Edifier => None,
             Self::SonyV2 { model, .. } | Self::SonyV1 { model, .. } => Some(model.name),
             Self::Galaxy(model, _) => Some(model.name),
+            Self::GalaxyBudsOn => Some(buds_on::NAME),
             Self::Pixel(model) => Some(model.name),
             Self::Nothing { by_name, .. } => by_name.map(|m| m.name),
             Self::Soundcore(model, _) => Some(model.name),
@@ -238,10 +243,13 @@ impl Kind {
     }
 
     /// The session a supervisor runs for a device of this kind, or `None` when no session can
-    /// run (not recognised, not identified yet, or a Soundcore model that is sent nothing).
+    /// run (not recognised, not identified yet, or a model that is sent nothing).
     pub(super) fn session(self) -> Option<SessionKind> {
         Some(match self {
-            Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => return None,
+            Self::NotRecognised
+            | Self::NotIdentifiedYet
+            | Self::NeedsModalias
+            | Self::GalaxyBudsOn => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
@@ -271,6 +279,7 @@ impl Kind {
         };
         match match_gfps(&facts) {
             Some(service) => Self::Gfps(service),
+            None if buds_on::is_buds_on(&facts) => Self::GalaxyBudsOn,
             None => Self::NotRecognised,
         }
     }
@@ -279,7 +288,10 @@ impl Kind {
     /// except what the model lacks or cannot be recognised for (those say why, as at listing).
     pub(super) fn unreadable(self, s: &mut DeviceSnapshot) {
         match self {
-            Self::NotRecognised | Self::NotIdentifiedYet | Self::NeedsModalias => {}
+            Self::NotRecognised
+            | Self::NotIdentifiedYet
+            | Self::NeedsModalias
+            | Self::GalaxyBudsOn => {}
             Self::SonyV1 { model, .. } | Self::SonyV2 { model, .. } => {
                 crate::session::sony_v1::unreadable(s, model, &ReadError::NotConnected);
             }
@@ -314,6 +326,7 @@ impl Kind {
         match self {
             Self::NotIdentifiedYet => not_identified_snapshot(id, name, link),
             Self::NotRecognised | Self::NeedsModalias => not_recognised_snapshot(id, name, link),
+            Self::GalaxyBudsOn => buds_on_listed(id, name, link),
             // The supervisor takes the link from here once the device is connected.
             Self::SonyV1 { model, .. } => {
                 let mut s =
@@ -496,6 +509,37 @@ fn soundcore_listed(
         SettingsSupport::CliOnly
     };
     s
+}
+
+/// Why nothing of a Galaxy Buds On is read or changed.
+pub(super) const BUDS_ON_UNPROVEN: &str =
+    "the Galaxy Buds On is recognised, but how it reports its state is not confirmed yet";
+
+/// The snapshot of a Galaxy Buds On: its name and link, and a reason in place of every reading.
+fn buds_on_listed(id: DeviceId, name: Option<String>, link: LinkState) -> DeviceSnapshot {
+    fn why<T>() -> Reading<T> {
+        Reading::Unsupported {
+            reason: BUDS_ON_UNPROVEN.to_owned(),
+        }
+    }
+    DeviceSnapshot {
+        brand: Some(Brand::Samsung),
+        link,
+        listening: why(),
+        equalizer: why(),
+        firmware: why(),
+        speak_to_chat: why(),
+        speak_to_chat_config: why(),
+        dsee: why(),
+        pause_when_taken_off: why(),
+        auto_power_off: why(),
+        voice_notifications: why(),
+        paired_hosts: why(),
+        touch_functions: why(),
+        nc_cycle: why(),
+        settings: SettingsSupport::NotSupported,
+        ..DeviceSnapshot::not_connected(id, name, Some(buds_on::NAME), Some(DeviceClass::Earbuds))
+    }
 }
 
 /// The snapshot of a device no brand module and no Fast Pair service claims: only its link.
