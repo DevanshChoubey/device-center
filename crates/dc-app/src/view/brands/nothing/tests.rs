@@ -469,7 +469,7 @@ fn the_buds_2a_has_three_modes_and_no_level() {
     assert_eq!(choice(&s, "Noise cancelling level"), None);
     assert_eq!(
         m.write(0),
-        nothing(NothingSetting::NoiseControl(NothingNoise::Off))
+        Some(nothing(NothingSetting::NoiseControl(NothingNoise::Off)))
     );
 }
 

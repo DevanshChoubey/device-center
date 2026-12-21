@@ -26,8 +26,10 @@ pub(crate) enum OppoChange {
     },
     /// Select an equaliser preset.
     EqPreset {
-        /// The preset.
-        preset: PresetArg,
+        /// The preset: balanced, deep-bass, vocal, clear-bass or bass; or, for a preset that has no
+        /// agreed name, its number, as `dcx status` shows it.
+        #[arg(value_parser = preset_arg)]
+        preset: OppoEqPreset,
     },
     /// Bass level, -5 to 5 (needs dynamic bass on).
     BassLevel {
@@ -129,7 +131,7 @@ impl OppoChange {
         };
         Ok(match self {
             Self::NoiseControl { mode } => Setting::Oppo(OppoSetting::NoiseControl(mode.mode())),
-            Self::EqPreset { preset } => Setting::Oppo(OppoSetting::EqPreset(preset.preset())),
+            Self::EqPreset { preset } => Setting::Oppo(OppoSetting::EqPreset(*preset)),
             Self::BassLevel { level } => Setting::Oppo(OppoSetting::BassLevel(*level)),
             Self::InEarDetection { state } => switch(Feature::InEarDetection, *state),
             Self::GameMode { state } => switch(Feature::GameMode, *state),
@@ -262,6 +264,17 @@ impl PresetArg {
             Self::Bass => OppoEqPreset::Bass,
         }
     }
+}
+
+/// An equaliser preset by its name, or by its number where it has no agreed name. Whether the
+/// model has that number, and whether it may be sent, is checked by the device API.
+fn preset_arg(word: &str) -> Result<OppoEqPreset, String> {
+    if let Ok(named) = PresetArg::from_str(word, false) {
+        return Ok(named.preset());
+    }
+    word.parse().map(OppoEqPreset::Unknown).map_err(|_| {
+        "expected balanced, deep-bass, vocal, clear-bass, bass or a preset number".to_owned()
+    })
 }
 
 /// A bud on the command line.

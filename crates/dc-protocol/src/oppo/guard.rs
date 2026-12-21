@@ -576,6 +576,15 @@ fn by_link(model: &OppoModel, request: &Request) -> Option<&'static ByLink> {
         .find(|row| row.feature == *feature && row.models.contains(&model.product_id))
 }
 
+/// Why nothing of `model` is changed at all ([`Target::Every`]); `None` for a model whose settings
+/// each have their own answer ([`write_off`]).
+#[must_use]
+pub fn every_change_off(model: &OppoModel) -> Option<&'static str> {
+    OFF.iter()
+        .find(|o| o.what == Target::Every && o.models.contains(&model.product_id))
+        .map(|o| o.reason)
+}
+
 /// [`write_off`] over the rows `offs`.
 fn off_in(offs: &[Off], model: &OppoModel, request: &Request) -> Option<&'static str> {
     let target = match request {
