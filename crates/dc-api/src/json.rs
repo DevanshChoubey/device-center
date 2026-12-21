@@ -329,6 +329,16 @@ values! {
     AmbientCustom: |v| json!({
         "enabled": v.enabled, "left": v.left, "right": v.right, "tone": v.tone,
     });
+    crate::pixel::GestureLoop: |v| json!({
+        "off": v.off, "transparency": v.aware, "noise_cancelling": v.active,
+        "adaptive": v.adaptive,
+    });
+    crate::pixel::HoldActions: |v| json!({ "left": v.left.json(), "right": v.right.json() });
+    crate::pixel::HoldAction: |v| match v {
+        crate::pixel::HoldAction::NoiseControl => json!("noise-control"),
+        crate::pixel::HoldAction::VoiceAssistant => json!("voice-assistant"),
+        crate::pixel::HoldAction::Unknown(raw) => json!({ "unknown": raw }),
+    };
     crate::pixel::AncState: |v| match v {
         crate::pixel::AncState::Known(mode) => mode.json(),
         crate::pixel::AncState::Unavailable => json!("unavailable"),
@@ -573,6 +583,18 @@ fn pixel(r: &mut Readings, p: &PixelReadings) {
     r.setting("equalizer", &p.eq);
     r.value("equalizer_preset", &p.eq_preset);
     r.value("last_saved_equalizer", &p.last_saved_eq);
+    r.setting("hold_modes", &p.hold_modes);
+    r.setting("hold_actions", &p.hold_actions);
+    r.setting("stereo_balance", &p.balance);
+    r.setting("in_ear_detection", &p.in_ear_detection);
+    r.setting("touch_controls", &p.touch_controls);
+    r.setting("multipoint", &p.multipoint);
+    r.setting("mono", &p.mono);
+    r.setting("volume_notifications", &p.volume_notifications);
+    r.setting("conversation_detection", &p.conversation_detection);
+    r.setting("case_alerts", &p.case_alerts);
+    r.setting("case_return_sound", &p.case_return_sound);
+    r.setting("head_gestures", &p.head_gestures);
 }
 
 fn oppo(r: &mut Readings, o: &OppoReadings) {

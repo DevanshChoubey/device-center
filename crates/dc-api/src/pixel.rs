@@ -2,5 +2,6 @@
 //! types they hold. Shared types (snapshot, `Setting`, readings) stay at the crate root.
 
 pub use crate::pixel_snapshot::{
-    AncState, EqBands, NoiseMode, PixelEqPreset, PixelReadings, PixelSetting,
+    AncState, EqBands, GestureLoop, HoldAction, HoldActions, NoiseMode, PixelEqPreset,
+    PixelReadings, PixelSetting, PixelSide, PixelSwitch,
 };

@@ -234,5 +234,5 @@ also list speakers: they are left out, as no source gives their battery parts.
 </details>
 
 Sony models are in [devices.md](devices.md). Google Fast Pair and Pixel Buds have no
-`deviceConfigs/` folder upstream, so there is no model list for them. Pixel Buds are one generic
-entry until captures show per-model differences.
+`deviceConfigs/` folder upstream, so there is no model list for them. The Pixel Buds Pro, Pro 2
+and 2a are told apart by product id (`docs/pixel-id-audit.md`); any other one is a generic entry.

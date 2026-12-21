@@ -93,6 +93,10 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `volume_eq` | On or off |
 | `equalizer`, `last_saved_equalizer` | `tenths_of_db` (five) |
 | `equalizer_preset` | `default`, `bass-boost`, `bass-reducer`, `balanced`, `vocal-boost`, `clarity`, `last-saved`, `custom` |
+| `hold_modes` | `off`, `transparency`, `noise_cancelling`, `adaptive`, each on or off: what press and hold cycles through. Added 2026-12-21 |
+| `hold_actions` | `left` and `right`: `noise-control`, `voice-assistant`. Added 2026-12-21 |
+| `stereo_balance` | -100 (only the left bud) to 100 (only the right one). Added 2026-12-21 |
+| `in_ear_detection`, `touch_controls`, `multipoint`, `mono`, `volume_notifications`, `conversation_detection`, `case_alerts`, `case_return_sound`, `head_gestures` | On or off. Added 2026-12-21. These, `hold_actions` and `stereo_balance` are `unsupported` when the app cannot tell which Pixel Buds model it is |
 
 ### OnePlus and Realme
 

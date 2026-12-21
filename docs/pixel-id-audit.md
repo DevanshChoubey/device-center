@@ -4,12 +4,12 @@ Every message the Pixel Buds port sends, checked against a second source: the me
 Written 2026-12-05. The lists are in `crates/dc-protocol/src/pixel/guard/lists.rs` (`METHODS`, `SETTINGS`,
 `NEVER_SENT`); that file is the authority and `pixel/guard/tests.rs` checks it.
 
-**Result.** Four methods are called. Five settings are read and three of them written, all with a second source. No
-setting is switched off. Seven methods are never called, and anything else is refused. The owner has tested none of this.
+**Result.** Four methods are called. On every Pixel Buds with the Maestro service five settings are read and three of
+them written. On a Pixel Buds Pro, Pro 2 or 2a eleven more are read, and which ones are written depends on the model (see
+"Settings beyond BudsLink", added 2026-12-21). All have a second source. Seven methods are never called, and anything
+else is refused. The owner has tested none of this.
 
-**What was seen on real buds.** All captures are from a Pixel Buds Pro 2 and a Pixel Buds Pro. The app has one entry,
-"Pixel Buds", for every device with the Maestro service. The A-Series has no such service
-([pbpctrl issue 6](https://github.com/qzed/pbpctrl/issues/6)), so it is not matched.
+**What was seen on real buds.** All captures are from a Pixel Buds Pro 2 and a Pixel Buds Pro.
 
 ## Sources
 
@@ -25,18 +25,78 @@ read on 2026-12-05. Only names, numbers and single captured frames were taken, n
 The frames are in `crates/dc-protocol/src/pixel/captures/`, without identifiers. `pixel/captures.rs` rebuilds the
 requests the buds answered and reads the answers.
 
+Added 2026-12-21, read that day. Again only names, numbers and single frames were taken, no code.
+
+| Source | Commit | Licence | Independent? |
+| :--- | :--- | :--- | :--- |
+| tedsluis/opencontrolpixelbudspro2, the same project | `29ca74d` | AGPL-3.0 | Yes, as above |
+| qzed/pbpctrl, `maestro_pw.proto` and `libmaestro/src/service/settings.rs` | `4a59c34` | Apache-2.0 or MIT | Yes for these settings, which BudsLink does not have. It is for the Pixel Buds Pro. tedsluis compares its own captures and reading of Google's app with it |
+| Allobrogis/kbuds, `proto/maestro_pw/settings.proto`, `kbuds-protocol/src/settings.rs` and `models.rs` | `cc4c762` | GPL-3.0-or-later | It says its messages come from its own study of Google's app, uses its own names and does not mention pbpctrl. Tried on a Pixel Buds Pro with firmware 575 |
+| steam3d/MagicPodsCore, `src/sdk/pbp/enums/PixelBudsModelIds.h` | `31714b4` | GPL-3.0 | Used for the product ids only. Its message part comes from pbpctrl |
+
+## Models
+
+A device is a Pixel Buds when it has the Maestro service. The product id in its modalias (vendor `00E0`) names the model.
+
+| Model | Product id | Source of the id | What the app does |
+| :--- | :--- | :--- | :--- |
+| Pixel Buds Pro (2022) | `3004` | MagicPodsCore, and an owner's report ([pbpctrl issue 24](https://github.com/qzed/pbpctrl/issues/24)) | Reads all 16 settings, writes the ones in the table below |
+| Pixel Buds Pro 2 (2024) | `3005` | MagicPodsCore only | The same |
+| Pixel Buds 2a (2025) | `3006` | MagicPodsCore only | Reads all 16 settings. Writes only the three every Pixel Buds has: no public source shows a write to one |
+| Any other with the service, or no modalias | | | "Pixel Buds": five settings read, three written |
+| Pixel Buds A-Series (2021) | `3003` | MagicPodsCore only | Has no Maestro service ([pbpctrl issue 6](https://github.com/qzed/pbpctrl/issues/6)). It is a "Fast Pair device" with its battery. The id is not used |
+| Pixel Buds (2020), Pixel Buds (2017) | none found | no public source | Nothing |
+
+An id with one source only picks the name and which settings are offered. A setting is still written only after the buds
+themselves reported it on the same link.
+
 ## Sent
 
 | Message | Second source in `PROTOCOL.md` | Values |
 | :--- | :--- | :--- |
 | `SubscribeRuntimeInfo` | L1548 | none |
 | `SubscribeToSettingsChanges` | L2982 | none |
-| `ReadSetting` | L1043 | 12, 13, 15, 16 or 18 |
+| `ReadSetting` | L1043 | 12, 13, 15, 16 or 18, and the settings of the next section |
 | `WriteSetting` 13, noise control | L910 | 1 off, 2 noise cancelling, 3 transparency, 4 adaptive |
 | `WriteSetting` 15, Volume EQ | L2044 | 0 or 1 |
 | `WriteSetting` 16, equalizer | L986 | five gains, -6 to 6 dB |
 
-Setting 12 (the press-and-hold modes) and 18 (the last saved equalizer) are read only.
+Setting 18 (the last saved equalizer) is read only.
+
+## Settings beyond BudsLink
+
+The first source of each id and value is pbpctrl, the second is tedsluis. "Captured" means a write of it to a real
+Pixel Buds Pro 2 was answered with status OK there, and a report or a later read gave the new value. The frames are in
+`crates/dc-protocol/src/pixel/captures/pro2_settings.txt`, and `pixel/captures.rs` checks that ours have the same payload.
+
+| Setting | Values | Second source | Written on a Pro 2 | Written on a Pro |
+| :--- | :--- | :--- | :--- | :--- |
+| 2, in-ear detection | 0 or 1 | [L1977](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L1977) | Captured | pbpctrl, kbuds (tried on a Pro) |
+| 4, touch controls | 0 or 1 | [L1886](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L1886) | Captured | pbpctrl, kbuds (from the app) |
+| 7, press and hold | per bud 5 noise control, 6 voice assistant | [CAP-021](https://github.com/tedsluis/opencontrolpixelbudspro2/tree/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/captures) | Captured, one bud in each write | pbpctrl, kbuds (tried on a Pro), both buds in each write |
+| 11, multipoint | 0 or 1 | [L1813](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L1813) | Captured | pbpctrl, kbuds (tried on a Pro) |
+| 12, press-and-hold modes | four flags: noise cancelling, off, transparency, adaptive; at least two on | [L1899](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L1899) | Captured | No, see below |
+| 17, balance | 0 to 200; even is left, odd is right | [L2095](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L2095) | Captured | pbpctrl, kbuds (from the app) |
+| 19, mono | 0 or 1 | [CAP-022](https://github.com/tedsluis/opencontrolpixelbudspro2/tree/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/captures) | Captured | pbpctrl, kbuds (from the app) |
+| 21, volume notifications | 0 or 1 | [L2145](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L2145) | Never | Never |
+| 22, conversation detection | 0 or 1 | [L1772](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L1772) | Captured | pbpctrl, kbuds (tried on a Pro) |
+| 27, case alerts | 0 or 1 | [L2134](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L2134) | Captured | No, see below |
+| 28, case return sound | 0 or 1 | [L2131](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L2131) | Captured | No, see below |
+| 29, head gestures | 1 off, 2 on | [L1943](https://github.com/tedsluis/opencontrolpixelbudspro2/blob/29ca74da0b8bd4767b5b19b76ddfa3c952c74487/PROTOCOL.md#L1943) | Captured | No, see below |
+
+What is not written, and what is missing:
+
+- **21, volume notifications.** Turning it off silences a notice that protects the wearer's hearing. It is shown only.
+- **12 on a Pro.** Its firmware 575 reports three flags and not the one for adaptive (kbuds). Nothing shows it taking four.
+- **27, 28 and 29 on a Pro.** Firmware 575 answers a read of them with status 2, unknown (kbuds).
+- **Everything in this table on a 2a.** kbuds lists the features, but nobody has published a write or a capture.
+- **36, 37 and 38** (bedtime mode, live translation, tap to mute). Only pbpctrl has them, and tedsluis' Pro 2 answers
+  "unknown". They are not asked for.
+- **Ringing the buds, the ear tip test, the sound exposure history.** Not looked into further; see "Never called".
+
+A press-and-hold action the app does not know is shown as such. It is never written back, so on a Pro, where a write
+names both buds, a change is refused while the other bud has one. After one of these reads gets no reply, the rest are
+not asked.
 
 ## What confirms a write
 
@@ -60,7 +120,7 @@ nothing comes within 5 s (rule H6). The buds answer that request at any time on 
 once after 93 s of silence with both buds in the case, and 4 of 4 times in CAP-079. That is from the notes on those
 captures. The one answer committed here is from a connect (CAP-062).
 
-This was seen only on a Pixel Buds Pro 2 with `release_5.203`, and the app cannot tell the models apart. So buds are
+This was seen only on a Pixel Buds Pro 2 with `release_5.203`, and other models may differ. So buds are
 shown as not responding only if they answered an earlier such request since they connected. Until then a quiet device
 stays connected.
 
