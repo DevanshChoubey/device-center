@@ -118,9 +118,11 @@ pub(crate) fn rfcomm_service(profile: LinkProfile) -> Result<Uuid128, TransportE
         LinkProfile::L2cap { .. } => Err(TransportError::Unsupported {
             reason: "L2CAP devices are not supported on macOS yet",
         }),
-        LinkProfile::Gatt { .. } => Err(TransportError::Unsupported {
-            reason: "Bluetooth LE (GATT) devices are not supported on macOS yet",
-        }),
+        LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => {
+            Err(TransportError::Unsupported {
+                reason: "Bluetooth LE (GATT) devices are not supported on macOS yet",
+            })
+        }
     }
 }
 
@@ -238,6 +240,17 @@ mod tests {
         assert_eq!(
             rfcomm_service(LinkProfile::Gatt {
                 manufacturer: 1,
+                notify: Uuid128([1; 16]),
+                write: Uuid128([2; 16]),
+                discover: true,
+            }),
+            Err(TransportError::Unsupported {
+                reason: "Bluetooth LE (GATT) devices are not supported on macOS yet"
+            })
+        );
+        assert_eq!(
+            rfcomm_service(LinkProfile::GattNamed {
+                suffix: "-LE",
                 notify: Uuid128([1; 16]),
                 write: Uuid128([2; 16]),
                 discover: true,
