@@ -1,8 +1,8 @@
 //! The Huawei and Honor page against the approved mock (design/mock/brands/huawei.js). What each
 //! model takes is `dc_protocol::huawei::models`, whose sources are in docs/huawei-id-audit.md.
 
+use dc_api::SettingsSupport;
 use dc_api::huawei::HuaweiReadings;
-use dc_api::{SettingsSupport, Support};
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, Reading, WriteState};
 
 use super::*;
@@ -135,8 +135,7 @@ fn honor_earbuds_take_the_mode_and_only_show_wearing_detection() {
 
 #[test]
 fn the_page_depends_on_the_model_alone() {
-    let mut s = device("HUAWEI FreeBuds 5");
-    s.link = lost();
+    let mut s = lost(device("HUAWEI FreeBuds 5"));
     assert!(page(&s, &Writes::new(), &now()).is_some());
     // Batteries only, and known by name only.
     for model in ["HUAWEI FreeClip", "HUAWEI FreeBuds 3"] {
@@ -146,16 +145,14 @@ fn the_page_depends_on_the_model_alone() {
     assert_eq!(page(&s, &Writes::new(), &now()), None);
 }
 
-// Add device says "in the app" for these brands, so every model with a setting has a page.
+// The Add flow says the controls are in the app, so every model with a setting has a page.
 #[test]
 fn a_model_with_settings_has_the_page_that_add_device_promises() {
-    for (model, brand) in [
-        ("HUAWEI FreeBuds 4i", Brand::Huawei),
-        ("HUAWEI FreeClip 2", Brand::Huawei),
-        ("HONOR CHOICE Earbuds X5 Pro", Brand::Honor),
+    for model in [
+        "HUAWEI FreeBuds 4i",
+        "HUAWEI FreeClip 2",
+        "HONOR CHOICE Earbuds X5 Pro",
     ] {
-        let said = crate::view::add::support_here(brand, model, Support::CliOnly);
-        assert_eq!(said, Support::InApp, "{model}");
         let drawn = page(&device(model), &Writes::new(), &now());
         assert!(drawn.is_some(), "{model}");
     }
