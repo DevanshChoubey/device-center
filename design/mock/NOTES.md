@@ -1235,3 +1235,11 @@ plays to those headphones from an imported ParametricEQ.txt file. The page alway
 done by the computer and is not a setting of the headphones; the device confirms nothing here, so
 "on" is shown only once PipeWire shows the filter linked into the headphones. One pair at a time.
 The level note gives the preamp the computer really uses, which can be lower than the file's.
+
+## Back to Home on a device page (2026-12-22, gap G154)
+
+The owner missed a back button on a device's main page and asked for one ("Add the Home button", 2026-12-22). `devBar`: the bar of
+every device page, a headset's on a dongle too, has the `.back` capsule "Home", at the place and in the style it has on a sub
+page. Scrolled past 150 px, the device's name stands beside it as before. The page starts at 64 px, as a sub page does, and no
+longer moves when the name appears. Home, Batteries, Settings and Add a device have no back capsule. The device-page pictures
+in `review/` and the mock side of `design/compare/` are older than this and do not show it.

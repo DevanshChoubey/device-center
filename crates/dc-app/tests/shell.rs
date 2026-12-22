@@ -96,9 +96,29 @@ fn back_capsule_returns_to_device() {
     assert_eq!(title.left(), back.right() + 10.0);
     rig.click(&format!("Back to {}", name(&rig)));
     assert_eq!(rig.route(), Route::Device(rig.device().id));
-    // The device page has no back capsule and no title until it is scrolled.
+    // The device page has no title until it is scrolled; its back capsule goes Home.
     assert_eq!(rig.count("Page title: Sound"), 0);
-    assert!(!rig.has("Back to"));
+    assert_eq!(rig.count(&format!("Back to {}", name(&rig))), 0);
+    assert_eq!(rig.count("Back to Home"), 1);
+}
+
+#[test]
+fn a_device_page_has_a_back_capsule_to_home() {
+    // derived-doc: design/mock/index.html `devBar` (`.back` with "Home" on every device page, asked
+    // for by the owner 2026-12-22, gap G154); `.main-bar` places it as on a sub page, and
+    // `.main-bar:not(:empty) + .content` starts the page at 64 px, scrolled or not.
+    let mut rig = Rig::state("headphones.dark.ambient");
+    let back = rig.rect_of("Back to Home");
+    assert_eq!(back.left(), 272.0 + 20.0);
+    assert_eq!(back.top(), 14.0);
+    assert_eq!(back.height(), 36.0);
+    let (start, _) = rig.screen_probe().expect("the page was drawn");
+    assert_eq!(start.top(), 64.0);
+    rig.scroll(151.0);
+    assert_eq!(rig.rect_of("Back to Home"), back, "it stays when scrolled");
+    rig.click("Back to Home");
+    assert_eq!(rig.route(), Route::Home);
+    assert!(!rig.has("Back to"), "Home has no back capsule");
 }
 
 #[test]
@@ -115,9 +135,9 @@ fn title_capsule_after_150px() {
     rig.scroll(51.0);
     assert_eq!(rig.count(&title), 1, "151 px is past 150");
     let capsule = rig.rect_of(&title);
-    // derived-doc: design/mock/index.html:142, commit 2428585, :147 (12 px from the top of `.main`, 20 px from
-    // its left; the lone capsule is 36 px high in the 40 px bar).
-    assert_eq!(capsule.left(), 272.0 + 20.0);
+    // derived-doc: design/mock/index.html:142, commit 2428585, :147 (12 px from the top of `.main`; the
+    // capsule is 36 px high in the 40 px bar) and `devBar` (after the back capsule, `gap: 10px`).
+    assert_eq!(capsule.left(), rig.rect_of("Back to Home").right() + 10.0);
     assert_eq!(capsule.top(), 14.0);
     assert_eq!(capsule.height(), 36.0);
     rig.scroll(-100.0);

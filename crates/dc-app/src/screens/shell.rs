@@ -248,8 +248,8 @@ struct Frame {
     rail: bool,
 }
 
-/// Where Back leads: a sub page to its device, anything else Home (the mock's `.back` is only on
-/// sub pages, design/mock/index.html:881; the rule keeps every route answerable).
+/// Where Back leads: a sub page to its device, anything else Home (the mock's `.back` is on device
+/// pages and sub pages; the rule keeps every route answerable).
 fn back_of(route: Route) -> Route {
     match route {
         Route::Sub(id, _) => Route::Device(id),

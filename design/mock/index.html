@@ -1217,6 +1217,10 @@ function render() {
   renderInner();
   if (key) { const el = document.querySelector(`[data-${key[0]}="${CSS.escape(key[1])}"]`); if (el) el.focus(); }
 }
+// A device page: "‹ Home" (every device page, asked for by the owner 2026-12-22, gap G154), and the device's name once scrolled.
+function devBar(d) {
+  return `<button class="back" data-go="home">${I.back}Home</button>` + (S.scrolled ? `<span class="main-title">${d.name}</span>` : "");
+}
 function renderInner() {
   document.body.dataset.theme = S.appearance === "system" ? S.mock.theme : S.appearance;
   document.body.dataset.blur = S.mock.blur; document.body.dataset.motion = S.mock.motion;
@@ -1240,7 +1244,7 @@ function renderInner() {
       bar.innerHTML = `<button class="back" data-go="dev:${d.id}">${I.back}${d.name}</button><span class="main-title">${SUB_TITLE[S.sub]}</span>`;
       page.innerHTML = d.fam === "galaxy" ? gBanner(d) + (fSub(d) || pageGSub(d)) : linkBanner(d) + pageSub(d);
     } else {
-      bar.innerHTML = S.scrolled ? `<span class="main-title">${d.name}</span>` : "";
+      bar.innerHTML = devBar(d);
       page.innerHTML = KIT.pages[d.id] ? pageKit(d) : d.id === "walk" ? pageWalk(d) : d.id === "oppo" ? pageOppo(d) : d.id === "desk" || d.id === "trip" ? pageDesk(d) : d.fam === "galaxy" ? pageGalaxy(d) : d.cls === "headphones" ? pageHeadphones(d) : d.cls === "earbuds" ? pageEarbuds(d) : d.cls === "watch" ? pageWatch(d) : pageMic(d);
     }
   }
@@ -2658,7 +2662,7 @@ document.addEventListener("change", e => {
 });
 document.getElementById("content").addEventListener("scroll", e => {
   const s = e.target.scrollTop > 150;
-  if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = s ? `<span class="main-title">${d.name}</span>` : ""; bar.classList.toggle("scrolled", s); }
+  if (s !== S.scrolled && S.view === "device" && !S.sub) { S.scrolled = s; const d = view(S.dev); const bar = document.getElementById("mainbar"); bar.innerHTML = devBar(d); bar.classList.toggle("scrolled", s); }
 });
 document.getElementById("m-add").innerHTML = ADD_STATES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
 for (const k of ["feat", "theme", "blur", "win", "chrome", "devices", "link", "batt", "write", "watch", "tray", "glink", "gwear", "gread", "gmodel", "gpaired", "add", "motion"]) {

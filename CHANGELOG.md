@@ -30,6 +30,7 @@ Nothing in this section was checked on a real device by us.
 ### Changed
 
 - The Flatpak may talk to UPower on the system bus, to read these batteries.
+- A device's main page has a back button to Home at its top left.
 
 ### Fixed
 
