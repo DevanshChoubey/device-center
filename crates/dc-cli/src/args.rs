@@ -17,6 +17,7 @@ use crate::args_sennheiser::SennheiserChange;
 use crate::args_soundcore::SoundcoreChange;
 use crate::args_vivo::VivoChange;
 use crate::args_xiaomi::XiaomiChange;
+use crate::headset::HeadsetCommand;
 use crate::oppo::OppoChange;
 use clap::{Parser, Subcommand, ValueEnum};
 use dc_api::{
@@ -115,6 +116,11 @@ pub(crate) enum Command {
     Shortcut {
         /// Which shortcut.
         action: ShortcutArg,
+    },
+    /// Gaming headsets with a USB dongle (`SteelSeries`, Logitech, Corsair, `HyperX`), on Linux.
+    Headset {
+        #[command(subcommand)]
+        command: HeadsetCommand,
     },
     /// Like watch, and write every frame in both directions to a fixture file.
     Record {

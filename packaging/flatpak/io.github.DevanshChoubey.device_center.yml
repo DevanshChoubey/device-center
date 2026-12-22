@@ -26,6 +26,8 @@ finish-args:
   # Not covered (docs/m2-mock-gaps.md, G112 (d)): open at login, which 0.1.17 wrongly shows as on
   # once turned on; one running copy at a time, and dcx reaching the app; the headset microphone,
   # codec and default output, which need pw-dump and wpctl in the runtime and the host's PipeWire.
+  # Nor the headsets with a USB dongle: they need the host's /dev/hidraw* (--device=all, which is every
+  # device) and a udev rule on the host, which a Flatpak cannot install.
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc

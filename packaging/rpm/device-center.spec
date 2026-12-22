@@ -70,6 +70,8 @@ mv LICENSE LICENSING.md NOTICE THIRD-PARTY-LICENSES.md licenses %{buildroot}%{_d
 %{_bindir}/device-center
 %{_bindir}/dcx
 %{_datadir}/applications/device-center.desktop
+# The headset dongles' udev rules are not in 0.1.17. Add this line when this moves to a version with them:
+#   /usr/lib/udev/rules.d/60-device-center-headsets.rules
 %{_datadir}/icons/hicolor/*/apps/device-center.*
 %license %{_defaultlicensedir}/device-center/
 %{_docdir}/device-center/

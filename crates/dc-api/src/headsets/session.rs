@@ -1,0 +1,548 @@
+//! Reading and changing one headset over its dongle.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::headsets::guard::{
+    FEATURE_ADC, FEATURE_SIDETONE, Feature, Refusal, Request, encode,
+};
+use dc_protocol::headsets::hidpp::{self, Reply};
+use dc_protocol::headsets::hyperx::{cloud_three, cloud_two};
+use dc_protocol::headsets::models::{Family, Model, Offer};
+use dc_protocol::headsets::{Balance, BatteryReport, Invalid, corsair, nova};
+use dc_transport::hid::{Dongle, HidBus, HidError, HidLink};
+
+use super::{
+    HeadsetSetting, HeadsetSnapshot, HeadsetState, NO_ACCESS, NO_TIMER, battery_reading, invalid,
+    unsupported,
+};
+use crate::session::reading::{fail, observe, update};
+use crate::{ApiError, WriteOutcome};
+
+/// The longest single wait, so that stopping is prompt (rule D4).
+const SLICE: Duration = Duration::from_millis(100);
+/// How many slices without a report before a question counts as not answered (2 s).
+const REPLY_SLICES: u32 = 20;
+/// `SteelSeries`: the firmware ignores every command for 1.5 s after a save
+/// (Arctis-Sound-Manager 4da851b, `nova_7_perc_battery.yaml`, `device_init`).
+const SAVE_SLICES: u32 = 16;
+/// Reports that are no answer, before we stop listening for one.
+const OTHER_REPORTS: u32 = 64;
+
+/// The headset answered a change with an error.
+const DECLINED: &str = "the headset refused the change; it may be switched off";
+/// Why a setting is missing on a headset although its model has it.
+const NOT_THERE: &str = "this headset's firmware does not have it";
+
+/// The features of HID++ headsets, once found; they do not change while the dongle is plugged in.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Features {
+    adc: Option<Feature>,
+    sidetone: Option<Feature>,
+}
+
+/// What a session works with.
+pub(super) struct Session<'a> {
+    pub(super) bus: &'a dyn HidBus,
+    pub(super) dongle: &'a Dongle,
+    pub(super) clock: &'a Clock,
+    pub(super) stop: &'a AtomicBool,
+}
+
+/// Why a question has no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Fault {
+    /// The dongle says that the headset is off.
+    Off,
+    /// The headset refused the question or the change.
+    Declined,
+    /// Nothing answered.
+    NoReply,
+    /// The answer has a value outside its range.
+    Invalid(Invalid),
+    /// The headset does not have it.
+    Missing,
+    /// The dongle could not be used.
+    Hid(HidError),
+    /// The guard refused the question, or the service is stopping.
+    Refused,
+}
+
+impl From<HidError> for Fault {
+    fn from(e: HidError) -> Self {
+        Self::Hid(e)
+    }
+}
+
+impl From<Refusal> for Fault {
+    fn from(refusal: Refusal) -> Self {
+        // Only what the model's row offers is asked, so this is a fault of ours, never of the user.
+        tracing::warn!(%refusal, "the headset guard refused a request");
+        Self::Refused
+    }
+}
+
+/// An open dongle.
+struct Talk<'a> {
+    link: Box<dyn HidLink>,
+    model: &'static Model,
+    stop: &'a AtomicBool,
+}
+
+impl Talk<'_> {
+    /// Writes `request` and returns the first report `answer` takes.
+    fn ask<T>(
+        &mut self,
+        request: Request,
+        feature: Option<Feature>,
+        answer: impl Fn(&[u8]) -> Option<Result<T, Fault>>,
+    ) -> Result<T, Fault> {
+        self.link.write(&encode(self.model, request, feature)?)?;
+        self.hear(REPLY_SLICES, answer)
+    }
+
+    /// Waits for a report `answer` takes.
+    fn hear<T>(
+        &mut self,
+        slices: u32,
+        answer: impl Fn(&[u8]) -> Option<Result<T, Fault>>,
+    ) -> Result<T, Fault> {
+        let (mut quiet, mut others) = (0u32, 0u32);
+        while quiet < slices && others < OTHER_REPORTS {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err(Fault::Refused);
+            }
+            match self.link.read(SLICE)? {
+                Some(report) => match answer(&report) {
+                    Some(result) => return result,
+                    None => others = others.saturating_add(1),
+                },
+                None => quiet = quiet.saturating_add(1),
+            }
+        }
+        Err(Fault::NoReply)
+    }
+
+    /// Lets time pass; reports that come meanwhile are dropped.
+    fn pause(&mut self, slices: u32) -> Result<(), Fault> {
+        match self.hear::<()>(slices, |_| None) {
+            Ok(()) | Err(Fault::NoReply) => Ok(()),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    /// A HID++ question about a feature: its parameters. The dongle of a headset that is off refuses
+    /// the questions for a feature and for the battery, which every such headset answers when it is on.
+    fn call<T>(
+        &mut self,
+        request: Request,
+        feature: Option<Feature>,
+        function: u8,
+        read: impl Fn(&[u8]) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        let index = feature.map_or(0, |f| f.index);
+        let refused = match request {
+            Request::FindFeature(_) | Request::Status => Fault::Off,
+            Request::Charging
+            | Request::Connection
+            | Request::Sidetone
+            | Request::SetSidetone(_)
+            | Request::PowerOff
+            | Request::SetPowerOff(_)
+            | Request::Save => Fault::Declined,
+        };
+        self.ask(request, feature, |report| {
+            match hidpp::reply(index, function, report) {
+                Reply::Answer(parameters) => Some(read(parameters)),
+                Reply::Error(_) => Some(Err(refused.clone())),
+                Reply::Other => None,
+            }
+        })
+    }
+
+    fn find(&mut self, id: u16) -> Result<Feature, Fault> {
+        self.call(Request::FindFeature(id), None, 0, |p| {
+            hidpp::feature(id, p).ok_or(Fault::Missing)
+        })
+    }
+
+    fn features(&mut self, known: &mut Features) -> Result<(), Fault> {
+        if known.adc.is_none() {
+            known.adc = Some(self.find(FEATURE_ADC)?);
+        }
+        if known.sidetone.is_none() {
+            known.sidetone = match self.find(FEATURE_SIDETONE) {
+                Ok(found) => Some(found),
+                Err(Fault::Missing) => None,
+                Err(fault) => return Err(fault),
+            };
+        }
+        Ok(())
+    }
+
+    /// The current sidetone level, on a model where it can be asked for.
+    fn sidetone(&mut self, features: &Features) -> Result<u8, Fault> {
+        if self.model.family == Family::HidPp {
+            let feature = features.sidetone.ok_or(Fault::Missing)?;
+            let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
+            if level > self.model.sidetone_max {
+                return Err(Fault::Invalid(Invalid {
+                    what: "sidetone level",
+                    raw: u16::from(level),
+                }));
+            }
+            return Ok(level);
+        }
+        self.ask(Request::Sidetone, None, |r| {
+            nova::sidetone(r).map(|v| v.map_err(Fault::Invalid))
+        })
+    }
+
+    /// The current power-off timer, in minutes.
+    fn power_off(&mut self, features: &Features) -> Result<u8, Fault> {
+        match self.model.family {
+            Family::HidPp => {
+                let feature = features
+                    .adc
+                    .filter(|f| f.version >= hidpp::POWER_OFF_VERSION)
+                    .ok_or(Fault::Missing)?;
+                self.call(Request::PowerOff, Some(feature), 1, first)
+            }
+            Family::CloudTwo => {
+                self.ask(Request::PowerOff, None, |r| cloud_two::power_off(r).map(Ok))
+            }
+            Family::NovaPercent | Family::NovaSteps | Family::CorsairVoid | Family::CloudThreeS => {
+                self.ask(Request::PowerOff, None, |r| nova::power_off(r).map(Ok))
+            }
+        }
+    }
+
+    /// The battery (`None` when `known`, what the system already has, is used), and the balance.
+    fn status(
+        &mut self,
+        features: &mut Features,
+        known: bool,
+    ) -> Result<(Option<Battery>, Option<Balance>), Fault> {
+        match self.model.family {
+            family @ (Family::NovaPercent | Family::NovaSteps) => self
+                .ask(Request::Status, None, |r| nova::status(family, r).map(Ok))
+                .map(|s| (Some(s.battery), s.balance)),
+            Family::HidPp => {
+                self.features(features)?;
+                let curves = self.model.curves.filter(|_| !known);
+                let Some(curves) = curves else {
+                    return Ok((None, None));
+                };
+                self.call(Request::Status, features.adc, 0, |p| {
+                    Ok((Some(hidpp::battery(p, &curves)), None))
+                })
+            }
+            _ if known => Ok((None, None)),
+            Family::CorsairVoid => self
+                .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
+                .map(|b| (Some(b), None)),
+            Family::CloudTwo => {
+                let level = self.ask(Request::Status, None, |r| cloud_two::battery(r).map(Ok))?;
+                let charging =
+                    self.ask(Request::Charging, None, |r| cloud_two::charging(r).map(Ok));
+                Ok((Some(with_charging(level, charging)?), None))
+            }
+            Family::CloudThreeS => {
+                let on = self.ask(Request::Connection, None, |r| {
+                    cloud_three::connected(r).map(Ok)
+                })?;
+                if on == Some(false) {
+                    return Err(Fault::Off);
+                }
+                let level = self.ask(Request::Status, None, |r| {
+                    cloud_three::battery(r).map(|b| b.ok_or(Fault::Off))
+                })?;
+                let charging = self.ask(Request::Charging, None, |r| {
+                    cloud_three::charging(r).map(Ok)
+                });
+                Ok((Some(with_charging(level, charging)?), None))
+            }
+        }
+    }
+}
+
+type Battery = Result<BatteryReport, Invalid>;
+
+/// The first parameter of a HID++ answer.
+fn first(parameters: &[u8]) -> Result<u8, Fault> {
+    parameters.first().copied().ok_or(Fault::NoReply)
+}
+
+/// A level with the answer to the question whether it is charging. Without that answer the level still
+/// stands; charging is then not known.
+fn with_charging(
+    level: Result<dc_protocol::headsets::Charge, Invalid>,
+    charging: Result<Option<bool>, Fault>,
+) -> Result<Battery, Fault> {
+    let charging = match charging {
+        Ok(state) => state,
+        Err(Fault::NoReply) => None,
+        Err(fault) => return Err(fault),
+    };
+    Ok(level.map(|charge| BatteryReport::Level { charge, charging }))
+}
+
+impl Session<'_> {
+    fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    fn open(&self) -> Result<Talk<'_>, Fault> {
+        Ok(Talk {
+            link: self.bus.open(self.dongle)?,
+            model: self.dongle.model,
+            stop: self.stop,
+        })
+    }
+
+    /// Reads everything the headset has.
+    pub(super) fn read(&self, s: &mut HeadsetSnapshot, features: &mut Features) {
+        let system = self.bus.system_battery(self.dongle);
+        let link = s.peripheral.link;
+        let read = self
+            .open()
+            .and_then(|mut talk| self.read_open(&mut talk, s, features, system));
+        if let Err(fault) = read {
+            self.give_up(s, &fault);
+            // The system's level needs no access of ours.
+            if let (Some(report), HeadsetState::NoAccess) = (system, &s.state) {
+                let now = self.now();
+                s.peripheral.link = match link {
+                    LinkState::Connected { .. } => link,
+                    LinkState::Connecting
+                    | LinkState::Reconnecting { .. }
+                    | LinkState::Lost { .. }
+                    | LinkState::NotConnected { .. } => LinkState::Connected { since: now },
+                };
+                s.set_battery(battery_reading(Ok(report), now));
+            }
+        }
+    }
+
+    fn read_open(
+        &self,
+        talk: &mut Talk<'_>,
+        s: &mut HeadsetSnapshot,
+        features: &mut Features,
+        system: Option<BatteryReport>,
+    ) -> Result<(), Fault> {
+        let (battery, balance) = talk.status(features, system.is_some())?;
+        // The dongle's word that the headset is off wins over a level the system still has.
+        if battery == Some(Ok(BatteryReport::HeadsetOff)) {
+            return Err(Fault::Off);
+        }
+        let now = self.now();
+        s.is_on(now);
+        if let Some(report) = system.map(Ok).or(battery) {
+            s.set_battery(battery_reading(report, now));
+        }
+        if self.dongle.model.balance {
+            s.balance = balance.map_or(Reading::Error(ReadError::NotReported), |value| {
+                Reading::Value {
+                    value,
+                    freshness: Freshness::Snapshot { read_at: now },
+                }
+            });
+        }
+        if self.dongle.model.sidetone == Offer::Change {
+            if self.dongle.model.family == Family::CloudThreeS {
+                // It says so only when it changes.
+                if let Reading::Error(_) = s.sidetone {
+                    s.sidetone = Reading::Error(ReadError::NotReported);
+                }
+            } else {
+                let answer = talk.sidetone(features);
+                self.settle(&mut s.sidetone, answer, NOT_THERE)?;
+            }
+        }
+        if self.dongle.model.power_off == Offer::Change {
+            let answer = talk.power_off(features);
+            self.settle(&mut s.power_off, answer, NO_TIMER)?;
+        }
+        Ok(())
+    }
+
+    /// Puts the answer about one setting in its reading. An answer that concerns the whole headset is
+    /// passed on.
+    fn settle(
+        &self,
+        reading: &mut Reading<WriteState<u8>>,
+        answer: Result<u8, Fault>,
+        missing: &str,
+    ) -> Result<(), Fault> {
+        match answer {
+            Ok(value) => observe(
+                reading,
+                value,
+                Freshness::Snapshot {
+                    read_at: self.now(),
+                },
+            ),
+            Err(Fault::NoReply) => *reading = Reading::Error(ReadError::NoReply),
+            Err(Fault::Declined) => *reading = Reading::Error(ReadError::NotReported),
+            Err(Fault::Invalid(Invalid { what, raw })) => *reading = invalid(what, raw),
+            Err(Fault::Missing) => *reading = unsupported(missing),
+            Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
+        }
+        Ok(())
+    }
+
+    /// The headset could not be read.
+    fn give_up(&self, s: &mut HeadsetSnapshot, fault: &Fault) {
+        let state = match fault {
+            Fault::Off => HeadsetState::Off,
+            Fault::NoReply | Fault::Declined | Fault::Invalid(_) | Fault::Missing => {
+                HeadsetState::NoAnswer
+            }
+            Fault::Hid(HidError::PermissionDenied) => HeadsetState::NoAccess,
+            Fault::Hid(HidError::Unplugged) => HeadsetState::Unplugged,
+            Fault::Hid(
+                e @ (HidError::NotTheListedInterface
+                | HidError::Os(_)
+                | HidError::NotOnThisPlatform),
+            ) => HeadsetState::Failed(e.to_string()),
+            // The service is stopping: what is known stays as it is.
+            Fault::Refused => return,
+        };
+        let quiet = state == HeadsetState::NoAnswer;
+        s.is_gone(state, self.now());
+        if quiet {
+            for battery in &mut s.peripheral.batteries {
+                update(&mut battery.reading, |old| match old {
+                    Reading::Error(_) => Reading::Error(ReadError::NoReply),
+                    Reading::Value { .. } | Reading::Unsupported { .. } => old,
+                });
+            }
+        }
+    }
+
+    /// Whether `setting` can be asked for on this model.
+    pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
+        let (offer, valid, what) = match setting {
+            HeadsetSetting::Sidetone(level) => (
+                model.sidetone,
+                level <= model.sidetone_max,
+                "sidetone level",
+            ),
+            HeadsetSetting::PowerOff(minutes) => (
+                model.power_off,
+                model.power_off_choices.contains(&minutes),
+                "power-off time",
+            ),
+        };
+        match offer {
+            Offer::No(reason) => Err(ApiError::Refused { reason }),
+            Offer::Change if !valid => Err(ApiError::InvalidValue { what }),
+            Offer::Change => Ok(()),
+        }
+    }
+
+    /// Makes a change and waits until the headset has said what it is set to now.
+    pub(super) fn change(
+        &self,
+        s: &mut HeadsetSnapshot,
+        features: &mut Features,
+        setting: HeadsetSetting,
+    ) -> Result<WriteOutcome, ApiError> {
+        let answer = self
+            .open()
+            .and_then(|mut talk| talk.change(features, setting));
+        let (HeadsetSetting::Sidetone(requested) | HeadsetSetting::PowerOff(requested)) = setting;
+        let reading = match setting {
+            HeadsetSetting::Sidetone(_) => &mut s.sidetone,
+            HeadsetSetting::PowerOff(_) => &mut s.power_off,
+        };
+        match answer {
+            Ok(value) => {
+                let read_at = self.now();
+                observe(reading, value, Freshness::Snapshot { read_at });
+                Ok(if value == requested {
+                    WriteOutcome::Confirmed
+                } else {
+                    WriteOutcome::NotConfirmed
+                })
+            }
+            Err(fault) => {
+                fail(reading, requested);
+                match fault {
+                    // It may or may not have taken the change.
+                    Fault::NoReply | Fault::Invalid(_) => Ok(WriteOutcome::NotConfirmed),
+                    Fault::Declined => Err(ApiError::Refused { reason: DECLINED }),
+                    Fault::Missing => Err(ApiError::Refused { reason: NOT_THERE }),
+                    Fault::Refused => Err(ApiError::Shutdown),
+                    Fault::Off | Fault::Hid(_) => {
+                        self.give_up(s, &fault);
+                        Err(if s.state == HeadsetState::NoAccess {
+                            ApiError::Refused { reason: NO_ACCESS }
+                        } else {
+                            ApiError::NotConnected
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Talk<'_> {
+    /// [`Fault::Off`] unless the dongle says that the headset is on.
+    fn is_on(&mut self, features: &mut Features) -> Result<(), Fault> {
+        match self.status(features, false)? {
+            (Some(Ok(BatteryReport::Level { .. })), _) => Ok(()),
+            _ => Err(Fault::Off),
+        }
+    }
+
+    /// Sends a change and returns the value the headset then says it has.
+    fn change(&mut self, features: &mut Features, setting: HeadsetSetting) -> Result<u8, Fault> {
+        let request = match setting {
+            HeadsetSetting::Sidetone(level) => Request::SetSidetone(level),
+            HeadsetSetting::PowerOff(minutes) => Request::SetPowerOff(minutes),
+        };
+        match self.model.family {
+            Family::HidPp => {
+                self.features(features)?;
+                let (feature, function) = match setting {
+                    HeadsetSetting::Sidetone(_) => (features.sidetone, 1),
+                    HeadsetSetting::PowerOff(_) => (
+                        features
+                            .adc
+                            .filter(|f| f.version >= hidpp::POWER_OFF_VERSION),
+                        2,
+                    ),
+                };
+                let feature = feature.ok_or(Fault::Missing)?;
+                self.call(request, Some(feature), function, first)?;
+            }
+            Family::CloudThreeS => {
+                self.is_on(features)?;
+                // The only word on it is the report the headset sends when the setting changes.
+                return self.ask(request, None, |r| cloud_three::sidetone_changed(r).map(Ok));
+            }
+            Family::NovaPercent | Family::NovaSteps => {
+                // The dongle takes and repeats a setting for a headset that is off, which confirms
+                // nothing.
+                self.is_on(features)?;
+                self.link.write(&encode(self.model, request, None)?)?;
+                self.pause(1)?;
+                self.link.write(&encode(self.model, Request::Save, None)?)?;
+                self.pause(SAVE_SLICES)?;
+                self.is_on(features)?;
+            }
+            Family::CloudTwo | Family::CorsairVoid => {
+                self.link.write(&encode(self.model, request, None)?)?;
+                self.pause(1)?;
+            }
+        }
+        match setting {
+            HeadsetSetting::Sidetone(_) => self.sidetone(features),
+            HeadsetSetting::PowerOff(_) => self.power_off(features),
+        }
+    }
+}

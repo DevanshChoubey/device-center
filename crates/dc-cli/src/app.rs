@@ -252,7 +252,11 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Disconnect { .. }
         | Command::Watch { .. }
         | Command::Shortcut { .. } => true,
-        Command::Scan { .. } | Command::Pair { .. } | Command::Record { .. } => false,
+        // The app does not run the headsets with a dongle.
+        Command::Scan { .. }
+        | Command::Pair { .. }
+        | Command::Headset { .. }
+        | Command::Record { .. } => false,
     };
     answers && !cli.trace_frames
 }

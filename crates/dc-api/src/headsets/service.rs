@@ -1,0 +1,362 @@
+//! The background thread that finds, reads and changes the headsets.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use dc_core::{Clock, DeviceId, WriteState};
+use dc_transport::hid::{Dongle, HidBus, system_hid};
+
+use super::session::{Features, Session};
+use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading};
+use crate::peripherals::{Peripheral, Source, peripheral_id};
+use crate::session::reading::update;
+use crate::ticket::Completer;
+use crate::{ApiError, Repaint, Ticket, WriteOutcome};
+
+/// How often the list of dongles is read. That asks no device anything (rule D9).
+const RESCAN: Duration = Duration::from_secs(5);
+/// How often a headset that is on is asked.
+const POLL: Duration = Duration::from_secs(60);
+/// How often the dongle of a headset that is off is asked whether it is back.
+const POLL_OFF: Duration = Duration::from_secs(15);
+/// Requests that may wait.
+const REQUESTS: usize = 16;
+
+enum Order {
+    /// Everything ordered before this is done.
+    Listed(Completer<()>),
+    Refresh,
+    Set {
+        id: DeviceId,
+        setting: HeadsetSetting,
+        done: Completer<WriteOutcome>,
+    },
+}
+
+/// The headsets with a USB dongle on this computer. Dropping it stops the thread and closes every
+/// dongle.
+pub struct Headsets {
+    shared: Arc<Shared>,
+    orders: Option<SyncSender<Order>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for Headsets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Headsets").finish_non_exhaustive()
+    }
+}
+
+struct Shared {
+    snapshots: Mutex<BTreeMap<DeviceId, HeadsetSnapshot>>,
+    stop: AtomicBool,
+    repaint: Repaint,
+}
+
+impl Shared {
+    /// Publishes what is known about a headset, and wakes the front end if that is news.
+    fn publish(&self, snapshot: &HeadsetSnapshot) {
+        let mut all = self
+            .snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let old = all.insert(snapshot.peripheral.id, snapshot.clone());
+        drop(all);
+        if old.as_ref() != Some(snapshot) {
+            (self.repaint)();
+        }
+    }
+}
+
+impl Headsets {
+    /// Starts reading the headsets of this computer. `key` is the one of
+    /// [`crate::load_or_create_id_key`]; `repaint` is called on every change.
+    ///
+    /// # Errors
+    /// [`ApiError::NotSupported`] on Windows and macOS, [`ApiError::Startup`] when the thread cannot
+    /// start.
+    pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
+        let bus = system_hid().map_err(|_| ApiError::NotSupported {
+            reason: "headsets with a USB dongle are only supported on Linux for now",
+        })?;
+        Self::on(bus, key, clock, repaint)
+    }
+
+    /// As [`Self::start`], on a recording of `dc_transport::hid::RecordedHid` (tests and
+    /// `dcx headset --replay`).
+    ///
+    /// # Errors
+    /// [`ApiError::InvalidValue`] when it is not a recording, and as [`Self::start`].
+    #[cfg(any(test, feature = "testing"))]
+    pub fn replay(
+        recording: &str,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        let bus = dc_transport::hid::RecordedHid::parse(recording).map_err(|e| {
+            tracing::warn!(error = %e, "not a headset recording");
+            ApiError::InvalidValue {
+                what: "headset recording",
+            }
+        })?;
+        Self::on(Box::new(bus), key, clock, repaint)
+    }
+
+    pub(super) fn on(
+        bus: Box<dyn HidBus>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+    ) -> Result<Self, ApiError> {
+        let shared = Arc::new(Shared {
+            snapshots: Mutex::default(),
+            stop: AtomicBool::new(false),
+            repaint,
+        });
+        let (orders, inbox) = sync_channel(REQUESTS);
+        let worker = Worker {
+            bus,
+            key,
+            clock,
+            shared: Arc::clone(&shared),
+            known: BTreeMap::new(),
+        };
+        let thread = std::thread::Builder::new()
+            .name("headsets".to_owned())
+            .spawn(move || worker.run(&inbox))
+            .map_err(|e| ApiError::Startup(e.to_string()))?;
+        Ok(Self {
+            shared,
+            orders: Some(orders),
+            thread: Some(thread),
+        })
+    }
+
+    /// What is known about every headset, in a stable order. Never waits for a device.
+    #[must_use]
+    pub fn snapshots(&self) -> Vec<HeadsetSnapshot> {
+        let all = self
+            .shared
+            .snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut list: Vec<HeadsetSnapshot> = all.values().cloned().collect();
+        drop(all);
+        list.sort_by(|a, b| {
+            (&a.peripheral.name, a.peripheral.id).cmp(&(&b.peripheral.name, b.peripheral.id))
+        });
+        list
+    }
+
+    /// The headsets as entries of the list of all batteries.
+    #[must_use]
+    pub fn peripherals(&self) -> Vec<Peripheral> {
+        self.snapshots().into_iter().map(|s| s.peripheral).collect()
+    }
+
+    /// Answered once every dongle that was plugged in at the start has been read.
+    #[must_use]
+    pub fn listed(&self) -> Ticket<()> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::Listed(done));
+        ticket
+    }
+
+    /// Reads every headset again now.
+    pub fn refresh(&self) {
+        self.order(Order::Refresh);
+    }
+
+    /// Changes a setting. The ticket is answered once the headset has confirmed it or has not.
+    #[must_use]
+    pub fn set(&self, id: &DeviceId, setting: HeadsetSetting) -> Ticket<WriteOutcome> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::Set {
+            id: *id,
+            setting,
+            done,
+        });
+        ticket
+    }
+
+    /// Queues an order. One that does not fit any more is answered at once.
+    fn order(&self, order: Order) {
+        let Some(orders) = &self.orders else { return };
+        if let Err(TrySendError::Full(Order::Set { done, .. })) = orders.try_send(order) {
+            done.complete(Err(ApiError::TooManyRequests));
+        }
+    }
+}
+
+impl Drop for Headsets {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        self.orders = None;
+        if let Some(thread) = self.thread.take() {
+            // A tenth of a second at most: the longest single wait of a session.
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A dongle and what the worker keeps about it.
+struct Known {
+    dongle: Dongle,
+    snapshot: HeadsetSnapshot,
+    features: Features,
+    plugged: bool,
+    next: Option<Instant>,
+}
+
+struct Worker {
+    bus: Box<dyn HidBus>,
+    key: [u8; 32],
+    clock: Clock,
+    shared: Arc<Shared>,
+    known: BTreeMap<DeviceId, Known>,
+}
+
+impl Worker {
+    fn run(mut self, inbox: &Receiver<Order>) {
+        loop {
+            self.rescan();
+            self.read_due(false);
+            let until = Instant::now().checked_add(RESCAN);
+            loop {
+                if self.shared.stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                let left = until.map_or(RESCAN, |u| u.saturating_duration_since(Instant::now()));
+                match inbox.recv_timeout(left) {
+                    Ok(Order::Listed(done)) => done.complete(Ok(())),
+                    Ok(Order::Refresh) => {
+                        self.rescan();
+                        self.read_due(true);
+                    }
+                    Ok(Order::Set { id, setting, done }) => {
+                        done.complete(self.set(id, setting));
+                    }
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        }
+    }
+
+    /// Reads which dongles are plugged in.
+    fn rescan(&mut self) {
+        let dongles = match self.bus.dongles() {
+            Ok(dongles) => dongles,
+            Err(error) => {
+                tracing::warn!(%error, "the dongles could not be listed");
+                return;
+            }
+        };
+        let now = self.clock.now();
+        let mut here = Vec::new();
+        for dongle in dongles {
+            let id = peripheral_id(&self.key, Source::HeadsetDongle, &dongle.identity);
+            here.push(id);
+            let known = self.known.entry(id).or_insert_with(|| Known {
+                snapshot: HeadsetSnapshot::new(id, dongle.model),
+                dongle: dongle.clone(),
+                features: Features::default(),
+                plugged: false,
+                next: None,
+            });
+            if !known.plugged || known.dongle != dongle {
+                known.dongle = dongle;
+                known.features = Features::default();
+                known.plugged = true;
+                known.next = None;
+            }
+        }
+        for (id, known) in &mut self.known {
+            if known.plugged && !here.contains(id) {
+                known.plugged = false;
+                known.snapshot.is_gone(HeadsetState::Unplugged, now);
+                self.shared.publish(&known.snapshot);
+            }
+        }
+    }
+
+    /// Reads the headsets whose time has come, or every one.
+    fn read_due(&mut self, all: bool) {
+        for known in self.known.values_mut().filter(|k| k.plugged) {
+            if self.shared.stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let now = Instant::now();
+            if all || known.next.is_none_or(|next| next <= now) {
+                Session {
+                    bus: &*self.bus,
+                    dongle: &known.dongle,
+                    clock: &self.clock,
+                    stop: &self.shared.stop,
+                }
+                .read(&mut known.snapshot, &mut known.features);
+                known.next = now.checked_add(match known.snapshot.state {
+                    HeadsetState::Off | HeadsetState::Unplugged => POLL_OFF,
+                    // Opening it again asks no device anything.
+                    HeadsetState::NoAccess => RESCAN,
+                    HeadsetState::NotReadYet
+                    | HeadsetState::On
+                    | HeadsetState::NoAnswer
+                    | HeadsetState::Failed(_) => POLL,
+                });
+            } else if known.snapshot.state == HeadsetState::On
+                && let Some(battery) = self.bus.system_battery(&known.dongle)
+            {
+                // Between two questions the system's own level costs nothing.
+                known
+                    .snapshot
+                    .set_battery(battery_reading(Ok(battery), self.clock.now()));
+            }
+            self.shared.publish(&known.snapshot);
+        }
+    }
+
+    fn set(&mut self, id: DeviceId, setting: HeadsetSetting) -> Result<WriteOutcome, ApiError> {
+        let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
+        Session::allowed(known.dongle.model, setting)?;
+        if !known.plugged {
+            return Err(ApiError::NotConnected);
+        }
+        let (HeadsetSetting::Sidetone(value) | HeadsetSetting::PowerOff(value)) = setting;
+        let reading = match setting {
+            HeadsetSetting::Sidetone(_) => &mut known.snapshot.sidetone,
+            HeadsetSetting::PowerOff(_) => &mut known.snapshot.power_off,
+        };
+        let since = self.clock.now();
+        // One change at a time reaches here, so a pending one cannot be waiting.
+        update(reading, |old| match old {
+            dc_core::Reading::Value {
+                value: state,
+                freshness,
+            } => dc_core::Reading::Value {
+                value: WriteState::Pending {
+                    last_confirmed: *state.shown(),
+                    requested: value,
+                    since,
+                },
+                freshness,
+            },
+            dc_core::Reading::Unsupported { .. } | dc_core::Reading::Error(_) => old,
+        });
+        self.shared.publish(&known.snapshot);
+        let outcome = Session {
+            bus: &*self.bus,
+            dongle: &known.dongle,
+            clock: &self.clock,
+            stop: &self.shared.stop,
+        }
+        .change(&mut known.snapshot, &mut known.features, setting);
+        self.shared.publish(&known.snapshot);
+        outcome
+    }
+}

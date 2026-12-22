@@ -30,6 +30,7 @@ mod args_xiaomi;
 mod connect;
 mod find;
 mod follow;
+mod headset;
 mod oppo;
 mod pair;
 mod render;
@@ -171,6 +172,9 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
             "Only `dcx list`, `dcx status` and `dcx watch` can print JSON.",
         ));
     }
+    if let Command::Headset { command } = &cli.command {
+        return headset::run(cli, command);
+    }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
         Command::List => list(&app, cli.json),
@@ -184,6 +188,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         Command::Shortcut { action } => shortcut(&app, cli, action.action()),
+        // Done above, before Bluetooth was started.
+        Command::Headset { .. } => Ok(0),
         // Stops the manager itself, to take the frames flushed as the links close.
         Command::Record { device, out } => return follow::record(app, device, out),
     };
@@ -200,6 +206,7 @@ fn has_json(command: &Command) -> bool {
         | Command::Scan { .. }
         | Command::Pair { .. }
         | Command::Shortcut { .. }
+        | Command::Headset { .. }
         | Command::Record { .. } => false,
     }
 }

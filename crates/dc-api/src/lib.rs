@@ -70,6 +70,7 @@ mod galaxy_snapshot;
 mod gfps_gate;
 mod gfps_snapshot;
 mod headphones;
+pub mod headsets;
 mod hosts;
 pub mod huawei;
 pub mod jabra;
