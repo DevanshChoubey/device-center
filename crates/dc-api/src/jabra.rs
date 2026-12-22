@@ -108,7 +108,9 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
         Access::None(NameOnly::NoFrames) => Some(NO_FRAMES),
         Access::None(NameOnly::OtherProtocol) => Some(OTHER_PROTOCOL),
         Access::Reads => Some(CHANGE_NOT_SEEN),
-        Access::Settings { hear_through_level } => match feature {
+        Access::Settings {
+            hear_through_level, ..
+        } => match feature {
             JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
             JabraFeature::NoiseMode | JabraFeature::HearThroughLevel | JabraFeature::Equalizer => {
                 None

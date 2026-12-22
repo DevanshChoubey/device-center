@@ -70,7 +70,7 @@ def source(name, swaps):
 
 def headphones():
     return source('xm5_init_derived.txt', {
-        b'\x07\x00': [0x07, 0x00, 3, 0x28, 0, 0x57, 0, 0x6D, 0],
+        b'\x07\x00': [0x07, 0x00, 4, 0x28, 0, 0x57, 0, 0x6D, 0, 0x25, 0],
         b'\x56\x00': [0x56, 0x04],
         b'\x57\x00': bands(0x57, GAINS),
         b'\x66\x17': [0x66, 0x19],
@@ -82,7 +82,7 @@ def earbuds():
     """The source has no equalizer exchange (its type is turned off), so one goes between the case
     battery and the noise control: each GET follows the ack of the one before."""
     ls = source('wf_xm5_init_derived.txt', {
-        b'\x07\x00': [0x07, 0x00, 4, 0x29, 0, 0x22, 0, 0x57, 0, 0x6D, 0],
+        b'\x07\x00': [0x07, 0x00, 5, 0x29, 0, 0x22, 0, 0x57, 0, 0x6D, 0, 0x25, 0],
         b'\x66\x15': [0x66, 0x19],
         b'\x67\x15': [0x67, 0x19, 1, 1, 1, 1, 12, 0, 0],
     })
@@ -99,7 +99,7 @@ def read_only():
     """The WH-1000XM4C has no speak-to-chat (the model table), so the exchanges of f6 0c and fa 0c go
     and the paired hosts are asked in place of the first."""
     ls = source('xm5_init_derived.txt', {
-        b'\x07\x00': [0x07, 0x00, 3, 0x28, 0, 0x57, 0, 0x6A, 0],
+        b'\x07\x00': [0x07, 0x00, 4, 0x28, 0, 0x57, 0, 0x6A, 0, 0x25, 0],
         b'\x56\x00': [0x56, 0x04],
         b'\x57\x00': bands(0x57, GAINS),
         b'\x66\x17': [0x66, 0x16],
@@ -140,20 +140,20 @@ INIT = 'Custom, bands 4 3 1 0 0 -1 0 2 3 1; Ambient, voice on, level 12, auto 00
 UP = [4, 3, 1, 0, 0, 6, 0, 2, 3, 1]
 FIXTURES = {
     'sony_v2_xm6_init_derived.txt': (
-        'WH-1000XM6', 'Desk Cans', 'xm5_init_derived.txt', 'T1 list 28 57 6D; ' + INIT, headphones()),
+        'WH-1000XM6', 'Desk Cans', 'xm5_init_derived.txt', 'T1 list 28 57 6D 25; ' + INIT, headphones()),
     'sony_v2_xm6_nc_write_derived.txt': (
         'WH-1000XM6', 'Desk Cans', 'xm5_init_derived.txt',
-        'T1 list 28 57 6D; ' + INIT + '; at 1000 a write of noise cancelling, confirmed by the read-back',
+        'T1 list 28 57 6D 25; ' + INIT + '; at 1000 a write of noise cancelling, confirmed by the read-back',
         headphones() + write([0x68, 0x19, 1, 1, 0, 1, 12, 0, 0], [0x66, 0x19], [0x67, 0x19, 1, 1, 0, 1, 12, 0, 0])),
     'sony_v2_xm6_band_write_derived.txt': (
         'WH-1000XM6', 'Desk Cans', 'xm5_init_derived.txt',
-        'T1 list 28 57 6D; ' + INIT + '; at 1000 a write of 1 kHz +6, confirmed by the read-back',
+        'T1 list 28 57 6D 25; ' + INIT + '; at 1000 a write of 1 kHz +6, confirmed by the read-back',
         headphones() + write(bands(0x58, UP), [0x56, 0x04], bands(0x57, UP))),
     'sony_v2_wf_xm6_init_derived.txt': (
-        'WF-1000XM6', 'WF-1000XM6', 'wf_xm5_init_derived.txt', 'T1 list 29 22 57 6D; ' + INIT, earbuds()),
+        'WF-1000XM6', 'WF-1000XM6', 'wf_xm5_init_derived.txt', 'T1 list 29 22 57 6D 25; ' + INIT, earbuds()),
     'sony_v2_xm4c_init_derived.txt': (
         'WH-1000XM4C', 'WH-1000XM4C', 'xm5_init_derived.txt',
-        'T1 list 28 57 6A; Custom, bands 4 3 1 0 0 -1 0 2 3 1; Ambient, voice on, level 12, nc byte 02; '
+        'T1 list 28 57 6A 25; Custom, bands 4 3 1 0 0 -1 0 2 3 1; Ambient, voice on, level 12, nc byte 02; '
         'upscaling on, pause on, auto power off when taken off', read_only()),
 }
 

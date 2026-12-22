@@ -112,6 +112,15 @@ impl SennheiserModel {
             && self.reads(Feature::Switch(Switch::Transparency))
     }
 
+    /// Whether a source names the middle of its noise level "neutral", neither noise cancelling nor
+    /// transparency: the Momentum 5 (Asfax03L/momentum-5-control docs/COMPATIBILITE.en.md L32 at
+    /// ec29ea8) and the Accentum Plus (Mefgner README.md L205). No source does for the Momentum 4 or
+    /// the HDB 630 (docs/sennheiser-id-audit.md).
+    #[must_use]
+    pub fn neutral_middle(&self) -> bool {
+        ["Momentum 5 Wireless", "Accentum Plus Wireless"].contains(&self.name)
+    }
+
     /// The dial of its transparency level, if this app reads one.
     #[must_use]
     pub fn dial(&self) -> Option<Dial> {
@@ -399,6 +408,18 @@ mod tests {
         );
         assert!(is_sennheiser(&[SENNHEISER_UUID]));
         assert!(!is_sennheiser(&[crate::model::SPP_UUID]));
+    }
+
+    // provenance: derived-doc, the sources in docs/sennheiser-id-audit.md, `1B03`: two owners' projects name the
+    // middle of the dial, for these two models only.
+    #[test]
+    fn the_middle_is_named_only_where_a_source_names_it() {
+        let named: Vec<_> = SENNHEISER_MODELS
+            .iter()
+            .filter(|m| m.neutral_middle())
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(named, ["Accentum Plus Wireless", "Momentum 5 Wireless"]);
     }
 
     // derived-doc: skurtz97/momentum-anc docs/protocol.md L80, the bytes a real Momentum 4 sent

@@ -629,7 +629,7 @@ impl Session {
                 });
             }
             Err(Refusal::NotOnModel | Refusal::NotListed | Refusal::TooLong) => {
-                return Err(not_on_model(setting, self.model));
+                return Err(not_on_model(setting));
             }
         }
         if self.write.is_some() {

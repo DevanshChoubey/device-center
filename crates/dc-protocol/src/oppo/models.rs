@@ -206,6 +206,34 @@ const PARTS_FROM_REPLY: [u32; 13] = [
     0x05_0412, 0xC1_E2B1, 0xC7_0A6D, 0xE3_009F, 0xC7_0A6E,
 ];
 
+/// The rows the maker's catalog lists on the chip's RFCOMM service
+/// ([`crate::model::OPPO_SHARED_UUID`]) and not on the family's own. Its 20 entries are 18 rows, two
+/// of them with a second id.
+///
+/// derived-upstream: the catalog as Sony-Sound-Studio c089ec8 `src-tauri/src/oneplus_models.json`
+/// and chiragverma11/melodyctl 9d15fc5 `whitelist.json` copy it (`uuid`). Seen on real earbuds: Enco
+/// Buds2 Pro (Omega-Destroyer/PairFree 0ebba78,
+/// `data/oneplus/reports/OPPOEncoBuds2Pro_068010_0.18.1.txt`), Nord Buds 2
+/// (ashishsubedi/nord-buds-2-mac-battery c840c71, README), Nord Buds 2r
+/// (kmvishn/nord-buds-companion d37930f, `linux/README.md`) and Buds Pro
+/// (GazzasaurusRex/oneplus-buds-omarchy b85229d, `docs/protocols/OPOv1.md` L7).
+const SHARED_SERVICE: [u32; 18] = [
+    // OnePlus: Buds, Buds Z, Buds Pro, Buds Z2, Nord Buds, Buds N, Nord Buds 2, Buds Ace, Nord Buds
+    // 2r, Buds V, BulletsWireless Z2 ANC, Bullets Wireless Z3.
+    0x06_0414, 0x06_0814, 0x06_0C14, 0x06_1014, 0x06_1414, 0x06_1814, 0x06_2414, 0x06_2814,
+    0x06_2C14, 0x06_4814, 0x05_0C14, 0x05_1014,
+    // OPPO: Enco Free, Enco W31, Enco W51, Enco Buds2 Pro, Enco M31, Enco M33.
+    0x06_0410, 0x06_0810, 0x06_0C10, 0x06_8010, 0x05_0410, 0x05_0C10,
+];
+
+/// The model a device on the chip's shared service is taken for: its Bluetooth name has to be,
+/// letter for letter, one of a listed model ([`SHARED_SERVICE`]). Many makers' devices have that service, so
+/// a renamed device is not taken for one, and the product id reply still decides the model.
+#[must_use]
+pub fn on_shared_service(name: &str) -> Option<&'static OppoModel> {
+    all_models().find(|m| SHARED_SERVICE.contains(&m.product_id) && m.label() == name)
+}
+
 /// One OPPO-family model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OppoModel {
@@ -714,6 +742,57 @@ mod tests {
 
     fn model(id: u32) -> &'static OppoModel {
         model_by_product_id(id).unwrap()
+    }
+
+    // provenance: derived-upstream: the entries with `uuid` 00001107 of the maker's catalog as
+    // chiragverma11/melodyctl 9d15fc5 whitelist.json copies it: ids and names, written out here from
+    // that file.
+    #[test]
+    fn the_shared_service_is_taken_only_for_the_names_the_catalog_lists_on_it() {
+        let listed = [
+            (0x06_0414, "OnePlus Buds"),
+            (0x06_0814, "OnePlus Buds Z"),
+            (0x06_0C14, "OnePlus Buds Pro"),
+            (0x06_1014, "OnePlus Buds Z2"),
+            (0x06_1414, "OnePlus Nord Buds"),
+            (0x06_1814, "OnePlus Buds N"),
+            (0x06_2414, "OnePlus Nord Buds 2"),
+            (0x06_2814, "OnePlus Buds Ace"),
+            (0x06_2C14, "OnePlus Nord Buds 2r"),
+            (0x06_4814, "OnePlus Buds V"),
+            (0x05_0C14, "OnePlus BulletsWireless Z2 ANC"),
+            (0x05_1014, "OnePlus Bullets Wireless Z3"),
+            (0x06_0410, "OPPO Enco Free"),
+            (0x06_0810, "OPPO Enco W31"),
+            (0x06_0C10, "OPPO Enco W51"),
+            (0x06_8010, "OPPO Enco Buds2 Pro"),
+            (0x05_0410, "OPPO Enco M31"),
+            (0x05_0C10, "OPPO Enco M33"),
+        ];
+        for (id, name) in listed {
+            assert_eq!(
+                on_shared_service(name).map(|m| m.product_id),
+                Some(id),
+                "{name}"
+            );
+        }
+        for m in all_models() {
+            let label = m.label();
+            let on_it = listed.iter().any(|(_, name)| *name == label);
+            assert_eq!(on_shared_service(&label).is_some(), on_it, "{label}");
+        }
+        // Another case, a space, a part of the name or a name of the owner's own is not the model.
+        for name in [
+            "",
+            "oneplus buds z2",
+            "OnePlus Buds Z2 ",
+            "Buds Z2",
+            "OnePlus Buds 4",
+            "Jabra Elite 85t",
+            "Studio Buds",
+        ] {
+            assert_eq!(on_shared_service(name), None, "{name}");
+        }
     }
 
     fn ids(m: &OppoModel) -> Vec<u8> {

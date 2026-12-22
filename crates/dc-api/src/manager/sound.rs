@@ -40,13 +40,13 @@ pub(super) async fn stop(shared: &Shared, id: &DeviceId) {
         let Some(entry) = entry else { return };
         (sender.clone(), entry.state.subscribe())
     };
-    let (sound, stop) = {
+    let (sound, hidden, stop) = {
         let s = state.borrow();
-        (s.find_sound(), stop_of(&s))
+        (s.find_sound(), s.find_answers.hidden(), stop_of(&s))
     };
     let answered = async {
         match sound {
-            FindSound::Quiet => {}
+            FindSound::Quiet if hidden.is_none() => {}
             FindSound::Stopping { .. } => {
                 let _ = state
                     .wait_for(|s| !matches!(s.find_sound(), FindSound::Stopping { .. }))
@@ -55,7 +55,9 @@ pub(super) async fn stop(shared: &Shared, id: &DeviceId) {
             FindSound::Starting { .. }
             | FindSound::Accepted { .. }
             | FindSound::Sent { .. }
-            // Given up, and this is the last chance: one more.
+            // Given up, and this is the last chance: one more. `Quiet` here is a sound that is only
+            // hidden, because both went back in the case.
+            | FindSound::Quiet
             | FindSound::StopNotConfirmed { .. }
             | FindSound::LinkEnded { .. } => {
                 let Some(stop) = stop else { return };

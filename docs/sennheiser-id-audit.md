@@ -120,7 +120,8 @@ Qualcomm's vendor (`001D`), which has the serial number and firmware update, can
 | `0702`, `0682` | Earbuds: left, right; `01` charging | sandrolucy L125, L201 |
 | `1B05`, `1A85` | `00` off, `01` on | skurtz L74; sandrolucy L144-L145 |
 | `1B01`, `1A81` | `(mode, state)` pairs: mode `01` anti-wind (`00` off, `01` max, `02` auto), mode `03` adaptive | skurtz L76, L96-L112 |
-| `1B03`, `1A83`, `1903`, `1883` | One percent | Ariazonaa `th-tw-level.json`; gabors0 L60 |
+| `1B03`, `1A83` | One percent: 0 full noise cancelling, 50 neutral, 100 full transparency | Ariazonaa `th-tw-level.json`. The ends: DanSmith888 `PROTOCOL.md` L125 (Momentum 4). With the middle: Asfax03L `docs/COMPATIBILITE.en.md` L32, L37 (Momentum 5); Mefgner `README.md` L205 (Accentum Plus: transparency starts at `32`). No source names the middle on a Momentum 4 or HDB 630, which have the same dial |
+| `1903`, `1883` | One percent, of transparency alone | gabors0 L60 |
 | `1905`, `1901`, `0501`, `090D`, `090B`, `0915`, `1109`, and the reports `1885`, `1089` | `00` off, `01` on | The captures under "Sent"; `stage5-notifications.json` |
 | `0701` | Timer `00`, then seconds (big-endian) | Ariazonaa `auto-power-off.json` |
 | `1103`, `1082` | One signed gain per band, in tenths of a decibel | Ariazonaa `eq-band-bass-boost.json` |

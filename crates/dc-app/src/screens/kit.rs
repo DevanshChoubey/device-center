@@ -58,12 +58,24 @@ pub fn show(
 ) -> Option<Intent> {
     let (at, tz) = core.now();
     let page = crate::view::brands::page(device, &core.writes, &Now { at, tz })?;
+    draw(ui, core, device, &page, svgs, pal)
+}
+
+/// Draws one page of the kit into the page's column. Returns the write a click asks for.
+pub(super) fn draw(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    page: &Page,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
     let draw = Draw {
         name: display_name(device),
         tone: hero_tone(core.devices(), device),
         pal,
     };
-    ui.push_id(("kit", device.id), |ui| draw.page(ui, &page, svgs))
+    ui.push_id(("kit", device.id), |ui| draw.page(ui, page, svgs))
         .inner
         .map(|setting| Intent::Write(device.id, setting))
 }

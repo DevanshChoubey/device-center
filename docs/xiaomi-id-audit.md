@@ -55,6 +55,17 @@ firmware 2.0.2.2 (issue 46, three connections), 6 Pro on 1.3.9.9 (pull request 1
 read 2026-12-21. We ask up to five times, 500 ms apart, within the same 5 s, and take an answer to any of them. The
 request is the same read each time.
 
+**An unanswered challenge.** When nothing answers our challenge within 5 s, we ask for the target info anyway and read the
+earbuds without a handshake. A wrong answer still ends the reading, also when it comes late, and without the target
+info every reading says "no reply". Real earbuds answered with no handshake on the link: a Redmi Buds 5, its target info and
+noise control (cornerstone-phones `PROTOCOL.md` L1056-L1140, `f6fb8e5`), and two Redmi Buds 8 Pro (redmi-buds-bar `PROTOCOL.md`,
+xiaomi-buds-watch-control `README.md` L45). No source shows earbuds that leave a challenge unanswered, so this is a precaution.
+Read 2026-12-22.
+
+**An unanswered settings read.** The settings are asked for together. When that has no answer in 5 s, each is asked for alone,
+once, for 2 s. On a real Redmi Buds 8 Pro one config it does not know (`0008`, which we never ask) left a combined read
+unanswered (redmi-buds-bar `PROTOCOL.md` L196, `eb4a233`).
+
 ## Answering the earbuds' reports
 
 `0E` (status) and `F4` (a changed setting) come from the earbuds on their own, with bit 6 of the first byte set, which
@@ -150,8 +161,8 @@ sources swap the first and the last.
 | `F2` | `0037` | Equalizer curve | The sources disagree on what config `0x37` is |
 | `F3` | `0027` | Serial number | The serial number is never read |
 
-Anything else is refused because it is not on the list. Nothing is sent in reply to the earbuds' battery reports
-(`C7 0E`) or setting reports (`C7 F4`): neither second source does, and the link stays up without it.
+Anything else is refused because it is not on the list. The earbuds' battery reports (`C7 0E`) and setting reports
+(`C7 F4`) are answered when they ask for it ("Answering the earbuds' reports" above).
 
 ## Read
 

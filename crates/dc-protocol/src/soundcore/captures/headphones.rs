@@ -7,6 +7,7 @@ use super::states::{model_of, state, state_frame};
 const A3004: &str = include_str!("a3004_05.08.txt");
 const A3028: &str = include_str!("a3028_04.33.txt");
 const A3028_LONGER: &str = include_str!("a3028_05.19.txt");
+const A3028_NEWER: &str = include_str!("a3028_05.24.txt");
 const A3028_SHORTER: &str = include_str!("a3028_03.50.txt");
 const A3029: &str = include_str!("a3029_03.50.txt");
 const A3062: &str = include_str!("a3062_03.37.txt");
@@ -97,6 +98,24 @@ fn the_life_q30_states() {
         assert_exact_length(model, capture);
     }
     assert_eq!(model.unported, []);
+}
+
+// observed, second hand: captures/a3028_05.24.txt: a level of 1 while BlueZ showed 20 %, so 5 steps; bytes 63 and 64 are those of firmware 05.19.
+// The write there changes the mode alone: the answer to `06 01` after it has the three bytes next to it as they were.
+#[test]
+fn a_life_q30_with_firmware_05_24() {
+    let model = headphones(0xb_302a);
+    assert_eq!(model.name, "Life Q30 / Q30");
+    assert_eq!(state_frame(A3028_NEWER).body.len(), 70);
+    let s = state(model, A3028_NEWER);
+    assert_one_part(&s);
+    assert_eq!(
+        (s.left, s.left_charging, model.battery_max),
+        (1, Some(0), 5)
+    );
+    assert_eq!(s.firmware_left.as_deref(), Ok("05.24"));
+    assert_eq!(s.auto_power_off, Some(SoundcoreAutoPowerOff::Minutes(30)));
+    assert_exact_length(model, A3028_NEWER);
 }
 
 // provenance: not observed: captures/a3028_03.50.txt, rebuilt from a summary of a user's log: 4 of 5, not charging, and no automatic power off, as the

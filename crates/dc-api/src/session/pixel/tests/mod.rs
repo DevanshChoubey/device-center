@@ -135,12 +135,18 @@ pub(super) const RB_ANC2: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 5
 pub(super) const RB_ANC4: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 04 22 02 68 04 30 00 38 66 0a 36 f5 96 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in settings push, ANC state 1 (call id 4).
 pub(super) const STREAM_ANC1: &str = "7e 00 2b 03 08 07 10 12 1d ea 71 de 7d 5e 25 f5 ad 21 28 2a 04 22 02 68 01 30 00 38 04 3c e2 6e ba 7e";
-// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write EQ [-3,1,1,-1,3] (call id 101).
-pub(super) const W_EQ_BAL: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 1e 22 1c 82 01 19 0d 00 00 40 c0 15 00 00 80 3f 1d 00 00 80 3f 25 00 00 80 bf 2d 00 00 40 40 30 00 38 65 94 6f 64 e2 7e";
+// provenance: derived-doc: the gains are Google's own Balanced, seen on real buds: tedsluis/opencontrolpixelbudspro2
+// 29ca74d PROTOCOL.md:980 (Pro 2) and nikhil-prabhu/BarBuds dd376d8 fixtures.rs:99 (Pro). The packet around them is
+// derived-upstream: googleBudsProtocol.js, c7d169b. Computed by an independent script (Python's zlib.crc32 and struct);
+// out write EQ [-3.5,0.5,1,-1,2.5] (call id 101).
+pub(super) const W_EQ_BAL: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 1e 22 1c 82 01 19 0d 00 00 60 c0 15 00 00 00 3f 1d 00 00 80 3f 25 00 00 80 bf 2d 00 00 20 40 30 00 38 65 dc 4d f6 57 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out ReadSetting 16 (read-back, call id 102).
 pub(super) const RB_16: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 02 20 10 30 00 38 66 b5 20 b5 8c 7e";
-// derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, EQ [-3,1,1,-1,3] (call id 102).
-pub(super) const RB_EQ_BAL: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 1e 22 1c 82 01 19 0d 00 00 40 c0 15 00 00 80 3f 1d 00 00 80 3f 25 00 00 80 bf 2d 00 00 40 40 30 00 38 66 b8 df 48 ca 7e";
+// provenance: derived-doc: the gains are Google's own Balanced, seen on real buds: tedsluis/opencontrolpixelbudspro2
+// 29ca74d PROTOCOL.md:980 (Pro 2) and nikhil-prabhu/BarBuds dd376d8 fixtures.rs:99 (Pro). The packet around them is
+// derived-upstream: googleBudsProtocol.js, c7d169b. Computed by an independent script (Python's zlib.crc32 and struct);
+// in read-back, EQ [-3.5,0.5,1,-1,2.5] (call id 102).
+pub(super) const RB_EQ_BAL: &str = "7e 00 2b 03 08 01 10 12 1d ea 71 de 7d 5e 25 51 ae d0 ae 2a 1e 22 1c 82 01 19 0d 00 00 60 c0 15 00 00 00 3f 1d 00 00 80 3f 25 00 00 80 bf 2d 00 00 20 40 30 00 38 66 f0 fd da 7f 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; out write EQ [-1,0,4,2,0] (call id 101).
 pub(super) const W_EQ_LAST: &str = "7e 00 2b 03 08 00 10 12 1d ea 71 de 7d 5e 25 1d 9a 8c 9e 2a 1e 22 1c 82 01 19 0d 00 00 80 bf 15 00 00 00 00 1d 00 00 80 40 25 00 00 00 40 2d 00 00 00 00 30 00 38 65 d7 e2 fb e2 7e";
 // derived-upstream: googleBudsProtocol.js and googleBudsConfig.js, c7d169b, computed by an independent script; in read-back, EQ [-1,0,4,2,0] (call id 102).

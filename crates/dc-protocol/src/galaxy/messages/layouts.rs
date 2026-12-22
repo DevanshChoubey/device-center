@@ -193,8 +193,23 @@ fn legacy_wear(b: u8) -> Option<Wear> {
     Some(Wear { left, right })
 }
 
-fn legacy_wear_field(b: u8) -> Field<Wear> {
-    legacy_wear(b).map_or(Field::OutOfRange { raw: b }, Field::Present)
+/// The wear of the first Buds, with the two battery levels of the same message: an earbud at 0 is not
+/// connected (BudsLink `_processBattery` :251-262, c7d169b), which the wear byte has no code for: its
+/// bit is 0 as for one that is out of the ear. One that says it is worn stays worn.
+fn legacy_wear_field(b: u8, left: Field<u8>, right: Field<u8>) -> Field<Wear> {
+    let place = |level, wear| {
+        if matches!(level, Field::Present(0)) && wear == NOT_WORN {
+            WearState::Disconnected
+        } else {
+            wear
+        }
+    };
+    legacy_wear(b).map_or(Field::OutOfRange { raw: b }, |wear| {
+        Field::Present(Wear {
+            left: place(left, wear.left),
+            right: place(right, wear.right),
+        })
+    })
 }
 
 /// The legacy equalizer type byte. 0 to 4 are the presets (`EqPresets`, `:149-156`, which count
@@ -226,7 +241,7 @@ fn legacy_touch(p: &[u8]) -> (Field<bool>, Field<TouchAndHold>) {
 fn legacy(p: &[u8], caps: &GalaxyCaps, base: ExtendedStatus) -> ExtendedStatus {
     let (touch_lock, touch) = legacy_touch(p);
     ExtendedStatus {
-        wear: byte(p, 6).and_then(legacy_wear_field),
+        wear: byte(p, 6).and_then(|b| legacy_wear_field(b, base.left, base.right)),
         noise_control: noise_control(p, caps, 7),
         ambient_level: ambient_level(p, caps, 9),
         eq: byte(p, 10).and_then(on_off).and_then(|enabled| {
@@ -544,8 +559,8 @@ fn modern(
 /// has one) and charging (7, where the model has `charging_state`).
 ///
 /// # Errors
-/// [`MessageError::TooShort`] when a byte the model has is missing;
-/// [`MessageError::OutOfRange`] for a legacy wear byte other than 0, 1, 16 or 17.
+/// [`MessageError::TooShort`] when a byte the model has is missing. A legacy wear byte other than 0,
+/// 1, 16 or 17 is no error: the wear is [`Field::OutOfRange`], so no older one stays in its place.
 // derived-upstream: galaxyBudsSocket.js _parseStatusUpdate :492-510; PairFree `basicStatus`
 // (SamsungSession.kt), 46e760b. PairFree does not read the legacy wear byte there; BudsLink does,
 // with the same meaning as in 0x61.
@@ -558,17 +573,14 @@ pub(super) fn status_update(
     let right = require(frame, 2)?;
     let wear_byte = require(frame, 5)?;
     let wear = match model.layout {
-        Layout::Legacy => legacy_wear(wear_byte).ok_or(MessageError::OutOfRange {
-            what: "wear state",
-            raw: wear_byte,
-        })?,
+        Layout::Legacy => legacy_wear_field(wear_byte, Field::Present(left), Field::Present(right)),
         Layout::Plus
         | Layout::Live
         | Layout::Pro
         | Layout::Buds2
         | Layout::Buds2Pro
         | Layout::Fe
-        | Layout::Later => wear_pair(wear_byte),
+        | Layout::Later => Field::Present(wear_pair(wear_byte)),
     };
     let case = if caps.case_battery {
         Some(require(frame, 6)?)

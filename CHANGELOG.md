@@ -14,7 +14,8 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   They were in `dcx` only.
 - New brands, in the app and `dcx`:
   - JBL Live 770NC, Tune Flex 2 and Wave Buds 2: noise control, and equalizer presets on the first two; the TUNE BUDS are
-    shown only. Linux only; elsewhere they are read over Fast Pair.
+    shown only. Linux only; elsewhere they are read over Fast Pair. The settings of the Wave Buds 2 may not appear on
+    Linux either, because the earbuds may refuse the system's connection.
   - Huawei and Honor: settings of 16 models, battery and firmware of 8 more; 21 are named only.
   - Jabra Elite 8 Active and Elite 10: noise control and equalizer presets; the Elite Active 75t and Elite 7 Active are
     shown only, and 29 models are named only.
@@ -71,10 +72,16 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 
 ### Fixed
 
+- Pixel Buds: the equalizer presets Bass Reducer and Balanced now have the same curve as in Google's app.
+- Beats Studio Buds, Solo Pro, Studio 3 and Beats 360: the reason why noise control is not shown is now correct.
 - A change that the device answers with the old value now says it was not confirmed. It used to jump back without a word.
 - A device page no longer says "did not answer" while the app still waits for the first answer.
 - A connected device that never answers says so, and one that refuses the connection says that (Linux and Windows).
   Device Center keeps trying.
+- A connected device whose control channel cannot be opened says so. It used to say "Connecting" for good.
+- JBL and Edifier models with a Bluetooth LE control link: a dropped link is opened again without reconnecting the device (Linux).
+- Linux: a stuck Bluetooth connection can no longer block the app when its link ends, and a cancelled connection no longer
+  makes the device say "another app is using" it until the app is restarted.
 - One unreadable device no longer hides the others (Linux and Windows).
 - Linux: when the computer's own Bluetooth service holds the Fast Pair channel, it is named instead of "another app".
 - A stuck Bluetooth connection can no longer freeze the app while closing (Windows).
@@ -83,19 +90,41 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   voice notification switch.
 - Sony protocol v1 (such as the WH-1000XM4): changing the Speak-to-Chat sensitivity or timeout also turned its voice
   focus off. It now keeps what the headphones reported, and is refused when they have not reported it.
-- Sony WF-C700N: a power-off timer was sent as "when taken off", and a timer the earbuds reported was an error.
+- Sony WH-1000XM4 and other protocol v1 models: Speak-to-Chat could show off right after a change, because another
+  message was read as its on or off state.
+- Sony: switching from noise cancelling back to Ambient Sound keeps the ambient level instead of setting it to 1.
+- Sony WH-1000XM3 and WH-XB900N: Auto power off can go from off to a timer and back. "When taken off" is no longer
+  offered, because these headphones cannot tell.
+- Sony WF-C700N and WH-CH720N: the power-off timer is read and only shown. It was asked for in a way these models do
+  not list, and no second source confirms how to change it.
 - Sony WF-C700N and WH-CH720N: their paired devices are listed.
 - AirPods and Beats: connecting failed or left them without sound, and some models never sent their first readings.
+- Galaxy Buds Pro: a touch and hold noise cycle whose bytes the sources write in two orders is refused. It could have
+  set other modes than the ones chosen.
+- Galaxy find my earbuds: putting both earbuds back in the case sends a stop, and one put in an ear after that is still
+  stopped. An earbud whose wear cannot be read sends one too.
+- Galaxy Buds (2019): find my earbuds no longer starts when an earbud is not connected or its wear cannot be read.
 - Galaxy Buds4 Pro: the case battery no longer disappears seconds after it was read, and charging is shown.
+- 18 older OnePlus and OPPO models, such as the OnePlus Buds Z2 and Nord Buds 2 and the OPPO Enco Buds2 Pro, were not
+  recognised. They are now, as long as their Bluetooth name was not changed.
+- OnePlus Nord Buds 3 Pro and realme Buds Air 5: game mode could never be changed.
+- realme Buds T200: find my earbuds is no longer offered, because these earbuds make no sound.
 - OnePlus and OPPO: the firmware read "1"; Off and Transparency of the Nord Buds 3 Pro and Buds Pro were not read; the
   Buds Pro's list of features was dropped; the realme Buds T01 no longer show disputed preset names.
 - OnePlus, OPPO, realme and DIZO: the About page shows the model and firmware, not a note to use `dcx`.
 - Nothing ear (1): nothing could be read. Headphone (a): a mode changed on the headset was missed.
 - Soundcore: the Space A40 on firmware 04.19 showed a tenth of its case battery; the Life Q30 on 03.50 showed nothing.
+- Soundcore Life Q30 / Q30: some were not recognised, because they list another service than expected. They are now.
+- JBL: headphones and earbuds that add "-LE" to their own name are recognised.
+- Jabra Elite 10: an equalizer preset is still sent when the earbuds refuse the request to turn the equalizer on.
+- Sennheiser: the noise slider of the Momentum 5 and the Accentum Plus says that 50% is neutral, and `dcx` explains the scale
+  on the headphones.
 - Bose: "mode 255" is now "no saved mode active".
 - Xiaomi and Redmi: the first question is repeated when the earbuds do not answer it, and their own reports are
   acknowledged, so an old value cannot come back. OpenWear and OpenWear Pro had each other's names, one Xiaomi Buds
   3 was named wrongly, and one Redmi Buds 4 was not recognised.
+- Xiaomi and Redmi: earbuds that leave the opening handshake unanswered are asked for their battery and settings anyway.
+- Xiaomi and Redmi: one setting the earbuds do not answer no longer hides all the others.
 - Edifier: connecting no longer waits for an old address that is out of range.
 - Fast Pair headphones that report three empty batteries (JLab JBuds Lux ANC) are not shown as empty.
 - Linux: devices on a second Bluetooth adapter are found, two devices with the same service work at once, and "another

@@ -223,16 +223,16 @@ list is in `crates/dc-protocol/src/galaxy/messages/send_gate.rs`, one comment pe
   volume: Buds FE, Buds4 (since 2026-12-21, see below), Buds4 Pro; custom ambient sound: Buds3, Buds3 FE, Buds4, Buds4 Pro;
 - touch and hold options: Buds3, Buds3 FE, Buds4, Buds4 Pro (four bytes or other codes); the
   option codes themselves are checked on every model (0 to 6 on the Buds, 1 to 6 elsewhere);
-- noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds2, Buds2 Pro and Buds Core accept only
-  a cycle whose off and noise-cancelling bits agree on each side, because BudsLink writes
+- noise cycle (0x79): Buds3 (newer layout; the Buds4 family since 2026-12-21, see below); Buds Pro (since
+  2026-12-22), Buds2, Buds2 Pro and Buds Core accept only a cycle whose off and noise-cancelling bits agree on each side, because BudsLink writes
   `[off, ambient, anc]` and PairFree `[anc, ambient, off]`;
 - mode byte (0x78): ambient on the Buds3 (an owner reports that Samsung's app offers only Off and
   Noise Cancelling there, and that BudsLink's Transparency "does nothing": BudsLink issue 15,
   2026-03-20), adaptive on the Buds3 and Buds3 FE;
 - low latency (0x85): Buds Pro, Buds FE, Buds Core, Buds4, Buds4 Pro (added 2026-12-21, see "0x85").
 
-The Buds Pro is unchanged except for the option-code check and low latency. It has the same noise cycle byte
-order doubt; that is not changed here.
+The Buds Pro was unchanged then except for the option-code check and low latency. Its noise cycle, which has the
+same byte order doubt, is refused like the others' since 2026-12-22.
 
 ## Batteries, checked against recordings (added 2026-12-21)
 
@@ -330,19 +330,48 @@ GalaxyBudsClient dropped it: "R540XXU0AZK2 [...] has no SET_SIDE_DOUBLE_TAP hand
 Buds4 must show 0x95 sent, byte 32 of the next 0x61 state following it, and the volume changing on a
 double tap: an acknowledgement alone proves nothing, as this firmware acknowledges 0x82 and ignores it.
 
-### Buds Pro byte order of 0x79: still contested
+### Byte order of 0x79 on the Buds Pro, Buds2, Buds2 Pro and Buds Core: open (rewritten 2026-12-22)
 
-BudsLink still writes each side `[off, ambient, anc]` (`galaxyBudsSocket.js:794-813`), GalaxyBudsClient
-still `[anc, ambient, off]` (`TouchAndHoldNoiseControlsEncoder.cs:47-53`, read back the same way in
-`TouchAndHoldNoiseControlsAckParameter.cs:25-34`); PairFree's is GalaxyBudsClient's
-(`SamsungSession.kt:551`), so it is one source against one. The reading of byte 21 is not in doubt:
-both read bit 0 as off and bit 2 as noise cancelling. What the Buds Pro is sent is unchanged. The same
-holds for the Buds2, Buds2 Pro and Buds Core, where cycles the two orders write differently are refused.
+Each side is three bytes, left first. The sources disagree on the first and the last:
 
-One capture settles it: the cycle set to ambient and off on both sides, which is `01 01 00 01 01 00`
-if off comes first and `00 01 01 00 01 01` if noise cancelling does. Either the 0x79 Samsung's app
-sends for it, or our own write followed by the 0x61 state: byte 21 is 0x33 if the order we sent was
-right and 0x66 (ambient and noise cancelling) if it was reversed.
+| Source | Order | What it is worth |
+| :--- | :--- | :--- |
+| BudsLink a7fce99, `galaxyBudsSocket.js:794-813` | `[off, ambient, anc]` | code; no recording |
+| GalaxyBudsClient 9896f5e, `TouchAndHoldNoiseControlsEncoder.cs:47-53`, `TouchAndHoldNoiseControlsAckParameter.cs:25-34` | `[anc, ambient, off]` | code; no recording |
+| Gadgetbridge a0948ee, `GalaxyBudsProtocol.java:526-535`, labels in `arrays.xml:3320-3330` | `[anc, ambient, off]` | code; offered for the Buds Pro, Buds2 and Buds2 Pro. Its comments credit notes in its issue 2642, which could not be read here |
+| PairFree 0ebba78, `SamsungSession.kt` | `[anc, ambient, off]` | GalaxyBudsClient's, not counted |
+| MacBuds f0df28a (`memoliertorerr/MacBuds`), `docs/PROTOCOL.md:402-408` | `[anc, ambient, off]` | GalaxyBudsClient's order, tried on a real Buds2: "`42 79` + the six flags", "changed". It gives neither the bytes written nor byte 21 after them, so it does not show which order the earbuds read |
+
+So two sources stand against one, nothing recorded settles it, and noise cancelling first is only the likelier
+order. The acknowledgement cannot tell: it repeats the bytes it was sent. The reading of byte 21 is not in
+doubt (bit 0 off, bit 2 noise cancelling, all sources).
+
+Until 2026-12-22 the Buds Pro was sent every cycle in BudsLink's order, so with the other order "ambient and off"
+would have become "ambient and noise cancelling" and been called confirmed. Now it takes what the other three
+take: a cycle whose off and noise cancelling are both in or both out on each side, where the orders give the same
+bytes. Any other is refused before a byte is sent, and the cycle the earbuds report is still shown. The byte
+order itself is unchanged. The app changes one earbud at a time, so from the usual "ambient and noise
+cancelling" on both sides it can make no change that is taken; `dcx`, which sets both at once, can.
+
+**The check that settles it** (the owner's Buds Pro, with device-center 0.1.17, which still sends it): set
+ambient and off on both earbuds, disconnect, connect again and read the cycle, which is byte 21 of the new
+0x61 (`01 01 00 01 01 00` is sent).
+
+- Byte 21 is **0x33** (ambient and off): off comes first, our order is right.
+- Byte 21 is **0x66** (ambient and noise cancelling): noise cancelling comes first, our order is reversed.
+
+The value shown before the new connection proves nothing: it is the acknowledgement's.
+
+### Found in the audit of 2026-12-22 and left open
+
+- **Sidetone (0x8B) and custom ambient sound (0x82), Buds2**: MacBuds f0df28a (`docs/PROTOCOL.md`, section 4.0) saw no
+  answer to either on a real one, and both had changed on the next connection. If ours behaves so, a change that
+  worked is called "not confirmed".
+- **Ambient level with "extra loud"**: GalaxyBudsClient 9896f5e (`GetEffectiveAmbientSoundVolumeMax`) allows one more
+  step on the Buds+ (from revision 9), Buds2 Pro (from 13) and Buds3 Pro. A Buds+ that reports 3 reads as an error
+  here and its level cannot be changed.
+- **0x79 below revision 8 on the Buds Pro**: GalaxyBudsClient sends three bytes, one set for both earbuds
+  (`NoiseControlModeDualSide`). We always send six.
 
 ## 0x86 `EQUALIZER` (added 2026-12-21)
 
@@ -460,7 +489,9 @@ A stop (0xA1) is sent to every model: all sources agree on it and it can only ma
   refuses before the device manager starts. A stop asks nothing.
 - A start is refused while an earbud is worn, and also when that is not known: no status on this link,
   a stale value, an unknown wear code, or an earbud that is not connected (so one lost earbud with the
-  other switched off cannot be rung). GalaxyBudsClient only warns (`FindMyBudsPageViewModel.cs:79-91`).
+  other switched off cannot be rung). The first Buds have no wear code for "not connected": there a battery of 0
+  says it, and a wear byte no source lists makes the wear unknown (both since 2026-12-22; before, the first
+  read as "not worn" and the second left the older reading in place). GalaxyBudsClient only warns (`FindMyBudsPageViewModel.cs:79-91`).
 - Nothing is known to confirm a start: GalaxyBudsClient's acknowledgement decoder has no layout for it.
   It always answers "not confirmed" and `dcx` says it cannot show whether they beep.
 - The earbuds send 0xA1 themselves when they stop (`SppMessageReceiver.cs:79-80`). That confirms a stop;
@@ -470,6 +501,13 @@ A stop (0xA1) is sent to every model: all sources agree on it and it can only ma
   second for the answer. `dcx` therefore stays open after a start and stops them on Enter, the end of
   input or Ctrl-C. If the link drops or the process is killed nothing can send the stop; `dcx set <device>
   find stop` does it on the next link.
+- Since 2026-12-22 (the coordinator, for hearing safety) an unknown wear code while they may beep sends one stop too, as
+  the earbud may be in an ear. "Not connected" does not: a lost earbud may only be out of range.
+- **Both earbuds back in the case.** By the coordinator's ruling of 2026-12-21 that ended the beeping, with nothing
+  sent. No source shows that they fall silent in the case, and after it an earbud put in was not protected. **Changed
+  by the coordinator on 2026-12-22 for hearing safety:** one stop is sent, and an earbud that goes in is still
+  answered with a stop until the earbuds' own 0xA1, on the next link too. If that stop is never answered the app
+  no longer shows the sound, so the next start is not held up.
 
 **Muting one earbud** (0xA2 `MUTE_EARBUD`, two bytes, left and right, 1 muted; reply 0xA3 with the same
 bytes: GalaxyBudsClient `FmgMuteEarbudEncoder.cs:14`, `MuteUpdateDecoder.cs`; Gadgetbridge

@@ -1,5 +1,5 @@
 //! Writes to the models whose commands a recording of the vendor's app has (`guard::MODEL_SENDS`): sent once, confirmed by
-//! the state, and refused where two sources do not agree. The Liberty 4 and the Life Q30 have two sources and no recording.
+//! the state, and refused where two sources do not agree. The Liberty 4 and the Life Q30 have two sources and no recording of the vendor's app.
 
 use dc_protocol::soundcore::eq::{EqPreset, EqState};
 use dc_protocol::soundcore::messages::{
@@ -435,7 +435,7 @@ async fn a_liberty_4_and_a_life_q30_take_the_noise_control_mode() {
     }
 }
 
-// our rule A2: these two have no recording of an answer, so a state that does not show the new mode is no confirmation, and nothing is sent again.
+// our rule A2: a Liberty 4 has no recording of an answer, so a state that does not show the new mode is no confirmation, and nothing is sent again.
 #[tokio::test(start_paused = true)]
 async fn a_mode_the_state_does_not_show_is_not_confirmed() {
     let state = frame_hex(0x0101, body_of(LIBERTY_4));

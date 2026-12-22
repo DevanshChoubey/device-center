@@ -297,7 +297,13 @@ fn paced(buds: Buds, name: &str, earlier: Option<DeviceSnapshot>) -> Paced {
     });
     let (state_tx, state) = watch::channel(seed);
     let (commands, commands_rx) = mpsc::channel(COMMAND_CAPACITY);
-    let task = tokio::spawn(run_oppo(Link { rx, tx }, clock, state_tx, commands_rx));
+    let task = tokio::spawn(run_oppo(
+        Link { rx, tx },
+        OPPO_UUID,
+        clock,
+        state_tx,
+        commands_rx,
+    ));
     Paced {
         writes,
         wire,

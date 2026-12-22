@@ -225,6 +225,7 @@ pub(crate) fn auto_power_off(a: AutoPowerOff) -> String {
             PowerOffTime::Min30 => "After 30 minutes".to_owned(),
             PowerOffTime::Hour1 => "After 1 hour".to_owned(),
             PowerOffTime::Hour3 => "After 3 hours".to_owned(),
+            PowerOffTime::Min15 => "After 15 minutes".to_owned(),
             PowerOffTime::Unknown(raw) => unrecognised(raw),
         },
     }

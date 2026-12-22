@@ -243,8 +243,11 @@ async fn stream_push_while_pending_does_not_confirm() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-upstream: googleBudsConfig.js:65-70, c7d169b: Balanced is [-3,1,1,-1,3]; a preset is a
-// write of its bands to CURRENT_USER_EQ, confirmed by reading the EQ back.
+// derived-upstream: googleBudsConfig.js, c7d169b: a preset is a write of its bands to
+// CURRENT_USER_EQ, confirmed by reading the EQ back.
+// provenance: derived-doc: Balanced is [-3.5,0.5,1,-1,2.5] on real buds (tedsluis/
+// opencontrolpixelbudspro2 29ca74d PROTOCOL.md:980, nikhil-prabhu/BarBuds dd376d8 fixtures.rs:99).
+// This test had [-3,1,1,-1,3], which BudsLink rounded (googleBudsConfig.js:68).
 #[tokio::test(start_paused = true)]
 async fn eq_preset_writes_its_bands() {
     let text = init(
@@ -264,7 +267,8 @@ async fn eq_preset_writes_its_bands() {
     assert_eq!(reply.await.unwrap(), Ok(WriteOutcome::Confirmed));
     let s = h.state.borrow().clone();
     let p = pixel(&s);
-    assert_eq!(p.eq, confirmed(bands([-3, 1, 1, -1, 3]), snapshot_at(600)));
+    let balanced = EqBands::from_bits([-3.5_f32, 0.5, 1.0, -1.0, 2.5].map(f32::to_bits)).unwrap();
+    assert_eq!(p.eq, confirmed(balanced, snapshot_at(600)));
     // the preset follows the bands that are now confirmed
     assert_eq!(
         p.eq_preset,

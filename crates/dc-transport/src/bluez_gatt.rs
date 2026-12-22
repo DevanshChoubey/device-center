@@ -9,7 +9,9 @@
 //! 1. The classic device must be paired and connected.
 //! 2. An LE device BlueZ already knows (and still hears, or is connected to) that claims the
 //!    address is used. Otherwise, when the caller allows it, an LE scan runs until one shows up,
-//!    at most [`SCAN_LIMIT`]; without one the answer is `ServiceNotFound`.
+//!    at most [`SCAN_LIMIT`]. When it does not allow a scan, the LE address the last open used is
+//!    connected once without being heard ([`LastPeers`]). Without either the answer is
+//!    `ServiceNotFound`.
 //! 3. The LE address is connected and its services resolved ([`CONNECT_LIMIT`]).
 //! 4. Notifications start on the notify characteristic; every chunk to send is written to the
 //!    write characteristic without response.
@@ -25,12 +27,14 @@
 //! `command`), commit c7d169b7d2a2e5b570cb2ae7fd01c72b4b26d7d5. Its fallback (a shared address
 //! tail, a name prefix) is not taken. The code is ours.
 
+use std::collections::BTreeMap;
 use std::pin::Pin;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bluer::gatt::WriteOp;
 use bluer::gatt::remote::{Characteristic, CharacteristicWriteRequest};
-use bluer::{Adapter, AdapterEvent, Device, DiscoveryFilter, DiscoveryTransport, Uuid};
+use bluer::{Adapter, AdapterEvent, Address, Device, DiscoveryFilter, DiscoveryTransport, Uuid};
 use dc_protocol::model::Uuid128;
 use futures_util::stream::StreamExt;
 use tokio::sync::mpsc;
@@ -81,6 +85,35 @@ pub(crate) struct GattTarget {
     pub(crate) discover: bool,
 }
 
+/// The LE address each classic device was last connected on, for one direct connect to it.
+///
+/// `BlueZ` forgets the signal strength of every address it found when discovery stops, and sets it
+/// for none while no discovery runs (derived-doc: bluez `fc302ab` src/adapter.c
+/// `discovery_cleanup`, `btd_adapter_device_found`). So after a link dropped, or a first connect
+/// failed, its address is not [`in_reach`] although the device is there. An open that may discover
+/// forgets the address: it starts a new search.
+#[derive(Default)]
+pub(crate) struct LastPeers(Mutex<BTreeMap<[u8; 6], Address>>);
+
+impl LastPeers {
+    fn map(&self) -> MutexGuard<'_, BTreeMap<[u8; 6], Address>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn used(&self, classic: BtAddr, peer: Address) {
+        self.map().insert(classic.0, peer);
+    }
+
+    /// The address, which is not given out again until it is [`Self::used`] again.
+    fn take(&self, classic: BtAddr) -> Option<Address> {
+        self.map().remove(&classic.0)
+    }
+
+    fn forget(&self, classic: BtAddr) {
+        self.map().remove(&classic.0);
+    }
+}
+
 fn os(e: &bluer::Error) -> TransportError {
     TransportError::Os(sanitize(&e.to_string()))
 }
@@ -89,12 +122,21 @@ fn os(e: &bluer::Error) -> TransportError {
 pub(crate) async fn open(
     adapter: Adapter,
     target: GattTarget,
+    last: &LastPeers,
     runtime: &tokio::runtime::Handle,
 ) -> Result<Link, TransportError> {
-    let peer = match known_peer(&adapter, &target).await? {
-        Some(peer) => peer,
-        None if target.discover => scan_for_peer(&adapter, &target).await?,
-        None => return Err(TransportError::ServiceNotFound),
+    if target.discover {
+        last.forget(target.classic);
+    }
+    let found = match known_peer(&adapter, &target).await? {
+        None if target.discover => Some(scan_for_peer(&adapter, &target).await?),
+        found => found,
+    };
+    let peer = if let Some(peer) = found {
+        last.used(target.classic, peer.address());
+        peer
+    } else {
+        last_peer(&adapter, target.classic, last).await?
     };
     let deadline = Instant::now()
         .checked_add(CONNECT_LIMIT)
@@ -129,6 +171,7 @@ pub(crate) async fn open(
         Peer::Claims(_) => WriteOp::Command,
         Peer::Named { .. } => WriteOp::Request,
     };
+    last.used(target.classic, peer.address());
     let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
     let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
     runtime.spawn(supervise(
@@ -196,6 +239,26 @@ async fn usable(device: &Device, target: &GattTarget) -> bool {
             is_named_peer(seen, named, target.classic)
         }
     }
+}
+
+/// The device the last open used, once, if BlueZ still has it: it removes an unpaired one some time
+/// after its link ended.
+async fn last_peer(
+    adapter: &Adapter,
+    classic: BtAddr,
+    last: &LastPeers,
+) -> Result<Device, TransportError> {
+    let address = last.take(classic).ok_or(TransportError::ServiceNotFound)?;
+    let known = adapter
+        .device_addresses()
+        .await
+        .map_err(|e| map_bluer_error(&e, Stage::Adapter))?;
+    if !known.contains(&address) {
+        return Err(TransportError::ServiceNotFound);
+    }
+    adapter
+        .device(address)
+        .map_err(|e| map_bluer_error(&e, Stage::Adapter))
 }
 
 /// A device BlueZ already knows that claims the address and is reachable.
@@ -371,6 +434,25 @@ mod tests {
             ..heard
         };
         assert!(!is_peer(itself, CLASSIC));
+    }
+
+    // Owner ruling on #156 (one discovery per connection) and the coordinator's decision of
+    // 2026-12-22 (one direct connect to the address last used). `BlueZ` forgets the signal
+    // strength of every address when discovery stops (bluez `fc302ab` src/adapter.c
+    // `discovery_cleanup`), so without this a second open never finds its peer.
+    #[test]
+    fn the_address_last_used_is_given_out_once_until_a_link_uses_it_again() {
+        let last = LastPeers::default();
+        let le = Address(LE.0);
+        assert_eq!(last.take(CLASSIC), None);
+        last.used(CLASSIC, le);
+        assert_eq!(last.take(LE), None, "another device's");
+        assert_eq!(last.take(CLASSIC), Some(le));
+        assert_eq!(last.take(CLASSIC), None);
+        // An open that may discover starts a new search: nothing from before it counts.
+        last.used(CLASSIC, le);
+        last.forget(CLASSIC);
+        assert_eq!(last.take(CLASSIC), None);
     }
 
     // The rules above hold for an address known by its name too: another address, and one BlueZ

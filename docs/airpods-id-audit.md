@@ -155,9 +155,18 @@ and CAPod (`hasAdaptiveAnc`) both say so: AirPods 4th Gen with ANC and the group
 BudsLink does not, so nothing is said there until the headphones report the mode.
 
 **Noise control that is not read.** CAPod lists noise control on the Studio Buds, Solo Pro, Studio 3 and Beats 360.
-BudsLink gives them none (it does not know Beats 360) and MagicPodsCore does not name them, and no capture shows one
-reporting a mode. The reading says so instead of "has no noise control". A recording of one of them reporting `09 0D`
-would settle it.
+BudsLink gives them none (it does not know Beats 360) and MagicPodsCore does not name them. One pair of Studio Buds was
+seen reporting modes `02` and `03`, but its owner says that Transparency turns noise cancelling off and that Adaptive
+does not work ([librepods #376](https://github.com/librepods-org/librepods/issues/376)). No capture shows one of the
+others reporting a mode. The reading says that this is not confirmed instead of "has no noise control". A recording of
+one of them that takes a change and reports it (`09 0D`) would settle it.
+
+**Noise control that no owner has reported trying.** It is offered from feature lists, and only after the device has
+reported a mode itself: AirPods 5th Gen (`2036`; the one with the Wireless Charging Case was seen), AirPods Max 2, Beats
+Fit Pro, Studio Buds Plus, Studio Pro, Powerbeats Fit and Powerbeats Pro 2. The sources disagree on the Powerbeats Pro 2
+(BudsLink gives it none), and only MagicPodsCore, which BudsLink credits, gives the id of the Powerbeats Fit. An AirPods Max 2 did
+report mode `02`, and setting `34` with the value `01`
+([PairFree #81](https://github.com/Omega-Destroyer/PairFree/issues/81)), so it may refuse off while that setting does not allow it.
 
 **Ear detection** is read on every AirPods earbud model, Beats Fit Pro, Powerbeats Pro and Powerbeats Pro 2. No
 source gives it to the Powerbeats Fit, Studio Buds, Studio Buds Plus or Solo Buds.
@@ -188,6 +197,7 @@ Read on 2026-12-21. Everything here was recorded by other people; this app itsel
 | Just after connecting, the handshake was answered after 1.0 to 1.2 s; requests sent 500 ms after it were never answered on that link | Pro 3 | LinuxPods `docs/protocol/aap/session.md`; the same in mhijazi1/librepods `ec93471`, `linux-rust/src/bluetooth/aacp.rs:26` (1 to 2 s, model not named) |
 | The request for reports ending `FF FF FE FF` brought no battery in 70 s, `FF FF FF FF` brought it in under 1 s | Pro 2 (A2698) | [librepods #770](https://github.com/librepods-org/librepods/issues/770) |
 | Three battery cells in each report. A part away has status `04` with level `00` or `FF`. The part in a closed case, and the case, are away too | Pro, Pro 2 USB-C, Pro 3 | d4rken-org/capod `1c2bb94` (`AirPods*AapSessionTest.kt`); LinuxPods `docs/protocol/aap/battery.md` |
+| Status `04` with a real level: an owner says that `04` with 87 means "in the case, 87%" ([librepods #422](https://github.com/librepods-org/librepods/issues/422)), without the bytes. LinuxPods calls the level under `04` a placeholder and every capture has `00` or `FF`, so no level is shown under `04`. Captured bytes would settle it | Pro 2 (A2698) | the same |
 | Battery status `05` for an earbud in the case. capod (`AapPodState.kt:113-117`) and librepods (`Packets.kt:45`) read it as optimized charging; LinuxPods (`docs/protocol/aap/battery.md`) saw the level fall from 99% to 96% under it. The sources disagree, so the level is shown and charging is unknown | Pro 3, Pro 2 USB-C | the same |
 | A mode change is echoed about 1 s later, once after a report of the old mode | Pro 3 | LinuxPods `docs/protocol/aap/noise-control.md` |
 | A mode change is heard but often not echoed, and can be followed by a report of the old mode. This app then says "not confirmed" | 4 with ANC | the same; zeffd/airpods `02845aa`, `README.md` |

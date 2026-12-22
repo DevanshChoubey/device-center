@@ -145,8 +145,19 @@ pub fn refuses_ten_bands(model: &str) -> Option<&'static str> {
     }
 }
 
-/// The automatic power off settings protocol v2 accepts on `model`, off first: "when taken off",
-/// or the four times on a model with a timer. Empty for a model without the setting.
+/// Why the automatic power off of a protocol v2 device is read and cannot be changed: it is a
+/// timer, and one project alone has the command that sets it. `None` when it can be set.
+#[must_use]
+pub fn refuses_auto_power_off(s: &DeviceSnapshot) -> Option<&'static str> {
+    let timed = SONY_MODELS
+        .iter()
+        .any(|m| Some(m.name) == s.model && m.caps.auto_power_off_by_time);
+    (is_v2(s) && timed).then_some(v2::POWER_OFF_TIMER_READ_ONLY)
+}
+
+/// The automatic power off settings of `model`, off first: "when taken off", or the four times on
+/// a model with a timer. Empty for a model without the setting. On protocol v2 a timer is only
+/// read ([`refuses_auto_power_off`]).
 #[must_use]
 pub fn auto_power_off_choices(model: &str) -> Vec<AutoPowerOff> {
     let Some(entry) = SONY_MODELS.iter().find(|m| m.name == model) else {
@@ -155,6 +166,11 @@ pub fn auto_power_off_choices(model: &str) -> Vec<AutoPowerOff> {
     if !settings_of(model).is_some_and(|s| s.auto_power_off) {
         return Vec::new();
     }
+    // The type the choices are for; both dialects take the same ones.
+    let context = v2::Context {
+        power_off: v2::PowerOffListing::Wearing,
+        ..v2::Context::default()
+    };
     [
         AutoPowerOff::Off,
         AutoPowerOff::WhenTakenOff,
@@ -166,7 +182,7 @@ pub fn auto_power_off_choices(model: &str) -> Vec<AutoPowerOff> {
     .into_iter()
     .filter(|choice| {
         let request = Request::SetAutoPowerOff(*choice);
-        v2::payload(&request, &entry.caps, &v2::Context::default()).is_ok()
+        v2::payload(&request, &entry.caps, &context).is_ok()
     })
     .collect()
 }
@@ -266,5 +282,29 @@ mod tests {
             ]
         );
         assert_eq!(auto_power_off_choices("WF-C510"), []);
+        // No wear sensor, so never "when taken off" (docs/sony-id-audit.md, "Automatic power off").
+        for model in ["WH-1000XM3", "WH-XB900N", "WH-CH720N"] {
+            let choices = auto_power_off_choices(model);
+            assert_eq!(choices.len(), 5, "{model}");
+            assert!(!choices.contains(&WhenTakenOff), "{model}");
+        }
+    }
+
+    // provenance: ours (rule H2), docs/sony-id-audit.md "Automatic power off": the command that
+    // sets the v2 timer has one source.
+    #[test]
+    fn the_v2_timer_is_only_read() {
+        let device = |model, settings| {
+            let id = dc_core::DeviceId::from_bytes([1; 16]);
+            let mut s = DeviceSnapshot::not_connected(id, None, Some(model), None);
+            s.brand = Some(Brand::Sony);
+            s.settings = settings;
+            refuses_auto_power_off(&s)
+        };
+        let why = Some(v2::POWER_OFF_TIMER_READ_ONLY);
+        assert_eq!(device("WF-C700N", SettingsSupport::CliOnly), why);
+        assert_eq!(device("WH-CH720N", SettingsSupport::CliOnly), why);
+        assert_eq!(device("WH-1000XM5", SettingsSupport::CliOnly), None);
+        assert_eq!(device("WH-1000XM3", SettingsSupport::Full), None);
     }
 }

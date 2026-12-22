@@ -9,6 +9,9 @@
 //! reports 0.1, 0.0, 0.3, 0.2, 0.2 dB, `captures/pro2_official_app.txt`), so a rounded value would
 //! show a curve the buds do not have. No float type is used: the gain is shown through integer
 //! arithmetic on the bits, and bands are compared and written back bit for bit.
+//!
+//! Upstream's preset table is rounded too. Two of Google's presets have half decibels, so their
+//! gains here are not upstream's ([`EqPreset::bands`]).
 
 use super::messages::MessageError;
 
@@ -103,17 +106,30 @@ impl EqPreset {
         Self::Clarity,
     ];
 
-    /// The preset's bands.
+    /// The preset's bands, as Google's app writes them.
+    ///
+    /// Provenance: derived-doc, read from a real Pixel Buds Pro 2 (tedsluis/opencontrolpixelbudspro2
+    /// 29ca74d, `PROTOCOL.md:977-988`) and a real Pixel Buds Pro (nikhil-prabhu/BarBuds dd376d8,
+    /// `drivers/pixel_buds_pro/mod.rs:69-81`). Upstream has -1 for -1.5, and -3, 1 and 3 for -3.5,
+    /// 0.5 and 2.5.
     #[must_use]
     pub fn bands(self) -> EqBands {
-        EqBands::whole(match self {
-            Self::Default => [0, 0, 0, 0, 0],
-            Self::BassBoost => [5, 3, 0, 0, 0],
-            Self::BassReducer => [-5, -1, 0, 0, 0],
-            Self::Balanced => [-3, 1, 1, -1, 3],
-            Self::VocalBoost => [-1, 0, 4, 2, 0],
-            Self::Clarity => [-2, 0, 2, 3, 5],
-        })
+        match self {
+            Self::Default => EqBands::whole([0, 0, 0, 0, 0]),
+            Self::BassBoost => EqBands::whole([5, 3, 0, 0, 0]),
+            // -5, -1.5, 0, 0, 0
+            Self::BassReducer => EqBands([0xc0a0_0000, 0xbfc0_0000, 0, 0, 0]),
+            // -3.5, 0.5, 1, -1, 2.5
+            Self::Balanced => EqBands([
+                0xc060_0000,
+                0x3f00_0000,
+                0x3f80_0000,
+                0xbf80_0000,
+                0x4020_0000,
+            ]),
+            Self::VocalBoost => EqBands::whole([-1, 0, 4, 2, 0]),
+            Self::Clarity => EqBands::whole([-2, 0, 2, 3, 5]),
+        }
     }
 
     /// The preset whose bands equal these, if any.

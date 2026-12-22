@@ -18,7 +18,7 @@ use dc_core::Brand;
 use dc_protocol::oppo::bitmap::Capabilities;
 use dc_protocol::oppo::guard::{GESTURE_WRITES, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{Feature, OPPO_MODELS, OppoModel, all_models};
+use dc_protocol::oppo::models::{Feature, OPPO_MODELS, OppoModel, all_models, on_shared_service};
 
 const BRANDS: &str = include_str!("../../../docs/brands.md");
 const DEVICES: &str = include_str!("../../../docs/devices.md");
@@ -159,7 +159,23 @@ fn each_devices_md_row_says_what_the_table_says() {
                 "settings in `dcx`, not in the app",
             ]
         };
-        let said = note.trim_start_matches("not tested on hardware; ");
+        let mut said = note.trim_start_matches("not tested on hardware; ");
+        // What the row adds, exactly where the table has it: the models on the chip's shared service,
+        // and the one whose real earbuds make no sound (docs/oppo-id-audit.md, "Find my earbuds").
+        for (applies, words) in [
+            (
+                on_shared_service(&m.label()).is_some(),
+                "; recognised only under its own Bluetooth name",
+            ),
+            (
+                m.product_id == 0x06_5452,
+                "; no find my earbuds: they make no sound",
+            ),
+        ] {
+            let without = said.strip_suffix(words);
+            assert_eq!(without.is_some(), applies, "{}: {said}", c[2]);
+            said = without.unwrap_or(said);
+        }
         assert!(expected.contains(&said), "{}: {said}", c[2]);
     }
 }
