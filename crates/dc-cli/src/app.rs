@@ -130,7 +130,7 @@ impl App {
                 std::io::stderr().lock(),
                 "Frame tracing is on: every raw frame to and from a device is printed to stderr, \
                  tagged with the device's short id. Frames can contain personal data; check them \
-                 before sharing."
+                 before sharing. Microphone sound from AirPods is never printed."
             );
         }
         #[cfg(feature = "replay")]
@@ -305,7 +305,7 @@ fn frame_sink(
         return None;
     }
     // A recording gets masked frames (and so does tracing during a recording); tracing alone
-    // shows them as they are.
+    // shows them as they are, but never the microphone's sound.
     let make = if record.is_some() {
         FrameSink::masked
     } else {

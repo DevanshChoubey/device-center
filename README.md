@@ -190,7 +190,8 @@ long, off) or both; a part not given is kept from the value the device reported 
 refused if there is none. `auto-power-off on` means "when taken off" (the XM4); the times work only
 on models with timed power off. `--replay
 <fixture>` runs any command on a recorded fixture instead of Bluetooth, and `--trace-frames`
-prints every raw frame to stderr, tagged with the device's short id. `record` replaces the address
+prints every raw frame to stderr, tagged with the device's short id (an AirPods packet that may hold
+microphone sound shows only its type, subtype and length). `record` replaces the address
 and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and masks Bluetooth
 addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
