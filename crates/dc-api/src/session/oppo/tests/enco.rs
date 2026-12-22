@@ -125,6 +125,8 @@ async fn free2_in_ear_detection_off_is_confirmed_by_the_read_back() {
 
 #[tokio::test(start_paused = true)]
 async fn free2_equalizer_and_game_mode_are_not_written() {
+    // The Enco Free2's owner line does not name low latency (derived-private: PN-OPPO-91), so its game mode is
+    // not left to the link.
     // provenance: derived-doc: design/mock/NOTES.md, "every other confirmed model" (the approved texts).
     for (setting, why) in [
         (
@@ -133,7 +135,7 @@ async fn free2_equalizer_and_game_mode_are_not_written() {
         ),
         (
             OppoSetting::Switch(Feature::GameMode, false),
-            "the earbuds have not said yet how they switch it, so Device Center only shows it",
+            "not confirmed on this model yet, so Device Center only shows it",
         ),
     ] {
         let (h, outcome, _) = write(&Script::free2(), setting).await;
