@@ -17,7 +17,10 @@ case "$signing" in
 esac
 here=$(dirname "$0")
 
-"$here/changelog-section.sh" "$version"
+# A link to a file of the repository is relative in the changelog, and would lead nowhere on the
+# release's page.
+"$here/changelog-section.sh" "$version" \
+  | sed "s#](docs/#](https://github.com/$repo/blob/$tag/docs/#g"
 cat <<NOTES
 
 ### Install
