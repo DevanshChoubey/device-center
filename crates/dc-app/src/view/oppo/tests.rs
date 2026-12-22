@@ -26,10 +26,8 @@ const LOW: NoiseMode = NoiseMode::NoiseCancelling {
     level: Some(AncLevel::Low),
 };
 const DYNAMIC_BASS_LINE: &str = "Not confirmed on this model yet, so Device Center only shows it. Change it in the OnePlus app.";
-const DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the OnePlus app.";
-const REALME_DUAL_LINE: &str =
-    "Read only: changing it can disconnect your other device. Change it in the Realme app.";
+const DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the OnePlus app.";
+const REALME_DUAL_LINE: &str = "The earbuds have not said yet how they switch it, so Device Center only shows it. You can change it in the Realme app.";
 const HIRES_LINE: &str = "Read only: changing it drops the connection or is refused by the earbuds. Change it in the OnePlus app.";
 const BASS_NOTE: &str = "Turn on Dynamic bass to change the level.";
 const W3_NOTE: &str =
@@ -1238,8 +1236,6 @@ fn game_mode_and_3d_audio_are_switches_once_the_link_accepts_them() {
         switch_row(groups(&p), "Spatial audio").write(),
         oppo(OppoSetting::Switch(Feature::SpatialAudio, true))
     );
-    // dual connection keeps its approved line
-    assert_eq!(read_only(groups(&p), "Dual connection").1, DUAL_LINE);
     readings(&mut s).game_mode = pending(true, false);
     let p = page_of(&s);
     let game = switch_row(groups(&p), "Game mode");
@@ -1261,6 +1257,80 @@ fn game_mode_and_3d_audio_are_switches_once_the_link_accepts_them() {
         )
     );
     assert!(switch_row(groups(&p), "Game mode").enabled);
+}
+
+fn dual_on_link(refused: Option<&str>) -> Vec<LinkSwitch> {
+    vec![LinkSwitch {
+        feature: Feature::DualConnection,
+        refused: refused.map(str::to_owned),
+    }]
+}
+
+// `oppo`, `oppo-dual-wait`: dual connection is a switch once the link's capabilities accept the change,
+// with the approved line of the other brands' multipoint rows; the reason elsewhere.
+#[test]
+fn dual_connection_is_a_switch_once_the_link_accepts_it() {
+    let mut s = trail();
+    assert_eq!(
+        read_only(groups(&page_of(&s)), "Dual connection"),
+        ("On", DUAL_LINE)
+    );
+    readings(&mut s).link_switches = dual_on_link(None);
+    let p = page_of(&s);
+    let dual = switch_row(groups(&p), "Dual connection");
+    assert!(dual.on && dual.enabled);
+    assert_eq!(
+        dual.sub,
+        Some("Turning it off disconnects the other device.")
+    );
+    let off = OppoSetting::Switch(Feature::DualConnection, false);
+    assert_eq!(dual.write(), oppo(off));
+
+    readings(&mut s).dual_connection = pending(false, true);
+    let p = page_of(&s);
+    let dual = switch_row(groups(&p), "Dual connection");
+    assert!(
+        dual.pending && dual.on,
+        "on until the earbuds report it off"
+    );
+    nothing_can_change(groups(&p));
+
+    readings(&mut s).dual_connection = live(false);
+    let p = page_of(&s);
+    assert_eq!(
+        switch_row(groups(&p), "Dual connection").sub,
+        Some("The earbuds keep one connection at a time.")
+    );
+
+    let not_listed = "these earbuds do not list switch changes, so Device Center only shows it";
+    readings(&mut s).link_switches = dual_on_link(Some(not_listed));
+    assert_eq!(
+        read_only(groups(&page_of(&s)), "Dual connection"),
+        (
+            "Off",
+            "These earbuds do not list switch changes, so Device Center only shows it. You can change it in the OnePlus app."
+        )
+    );
+    // The Buds 4's owner line does not name it (derived-private: PN-OPPO-257).
+    let buds4 = of(Brand::OnePlus, "Buds 4");
+    assert_eq!(
+        read_only(groups(&page_of(&buds4)), "Dual connection").1,
+        "Not confirmed on this model yet, so Device Center only shows it. You can change it in the OnePlus app."
+    );
+}
+
+// Turning it off can end this computer's own link: the change is then not confirmed, and no value is
+// shown on the page (rules A1, A5).
+#[test]
+fn a_link_lost_by_dual_connection_leaves_no_value() {
+    let mut s = trail();
+    let lost = at("2026-11-25T14:32:00Z");
+    s.link = LinkState::Lost { at: lost };
+    readings(&mut s).dual_connection = not_confirmed(false, true).make_stale(lost);
+    let (titles, texts, note) = lines(&page_of(&s));
+    let dual = titles.iter().position(|t| *t == "Dual connection").unwrap();
+    assert_eq!(texts[dual], "Not connected");
+    assert_eq!(note, Some("Changes are off while not connected."));
 }
 
 // `oppo-air5pro`: the presets are not known, so nothing was read, and the row does not blame the

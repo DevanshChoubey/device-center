@@ -308,7 +308,7 @@ pub const NOT_CONFIRMED: &str =
     "not confirmed on this model yet, so Device Center only shows its settings";
 
 /// Why a switch that needs the link's command bitmap is not changed where the bitmap was not read,
-/// or has no byte for the bit; also the `reason` of the [`BY_LINK`] game mode and 3D audio rows, where
+/// or has no byte for the bit; also the `reason` of the [`BY_LINK`] rows, where
 /// no link is at hand.
 pub const CAPS_NOT_READ: &str =
     "the earbuds have not said yet how they switch it, so Device Center only shows it";

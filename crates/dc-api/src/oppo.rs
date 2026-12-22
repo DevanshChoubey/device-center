@@ -86,8 +86,8 @@ pub struct OppoReadings {
     /// snapshot saved before the id was kept.
     #[serde(default)]
     pub product_id: Option<u32>,
-    /// What the capabilities read on this link say about the switches that wait for them (game mode
-    /// and 3D audio, where the model's row leaves it to the link). Empty until they are read, and
+    /// What the capabilities read on this link say about the switches that wait for them (game mode,
+    /// 3D audio and dual connection, where the model's row leaves it to the link). Empty until they are read, and
     /// again once the link ends: another link's say nothing. Read it with [`switch_refusal`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_switches: Vec<LinkSwitch>,
@@ -526,10 +526,10 @@ pub fn changes_switch(model: &OppoModel, feature: Feature) -> bool {
 }
 
 /// Why `feature` cannot be changed on `model` now, as a sentence without its capital and full stop,
-/// or `None` where a change is accepted. Game mode and 3D audio of the models whose row leaves them to
-/// the link follow the capabilities read on it ([`OppoReadings::link_switches`]), by the check the
-/// session makes again before it sends; every other switch is as [`changes_switch`] says. Dual
-/// connection and the hearing profile keep the answer they have with no link.
+/// or `None` where a change is accepted. Game mode, 3D audio and dual connection of the models whose row leaves
+/// them to the link follow the capabilities read on it ([`OppoReadings::link_switches`]), by the check the
+/// session makes again before it sends; every other switch is as [`changes_switch`] says: the
+/// hearing profile keeps the answer it has with no link.
 #[must_use]
 pub fn switch_refusal(s: &DeviceSnapshot, model: &OppoModel, feature: Feature) -> Option<String> {
     if changes_switch(model, feature) {
@@ -561,14 +561,18 @@ pub(crate) fn link_switches(model: &OppoModel, caps: Option<&Capabilities>) -> V
             .into_iter()
             .find_map(|on| write_off_on_link(model, &Request::SetFeatureSwitch(feature, on), caps))
     };
-    [Feature::GameMode, Feature::SpatialAudio]
-        .into_iter()
-        .filter(|f| model.has(*f) && off(*f, None) == Some(CAPS_NOT_READ))
-        .map(|feature| LinkSwitch {
-            feature,
-            refused: off(feature, Some(caps)).map(str::to_owned),
-        })
-        .collect()
+    [
+        Feature::GameMode,
+        Feature::SpatialAudio,
+        Feature::DualConnection,
+    ]
+    .into_iter()
+    .filter(|f| model.has(*f) && off(*f, None) == Some(CAPS_NOT_READ))
+    .map(|feature| LinkSwitch {
+        feature,
+        refused: off(feature, Some(caps)).map(str::to_owned),
+    })
+    .collect()
 }
 
 /// Whether this app changes `side`'s `gesture` on `model` to any action. `false` where it only reads

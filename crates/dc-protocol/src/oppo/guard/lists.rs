@@ -774,13 +774,12 @@ pub static BY_LINK: &[ByLink] = &[
         feature: Feature::GameMode,
         reason: super::CAPS_NOT_READ,
     },
-    // Dual connection `11` on the rows of `DUAL_WRITES`: changed by `dcx` on a link whose
-    // bitmap lists switch changes (bit 7), the early branch of `write_off_on_link`. With no link at
-    // hand (the app's page) it stays read only, with the reason the app shows.
+    // Dual connection `11` on the rows of `DUAL_WRITES`: changed on a link whose bitmap lists switch
+    // changes (bit 7), the early branch of `write_off_on_link`.
     ByLink {
         models: DUAL_WRITES,
         feature: Feature::DualConnection,
-        reason: "changing dual connection can disconnect your other device; use the maker's app",
+        reason: super::CAPS_NOT_READ,
     },
     // 3D audio `1B` on the confirmed rows whose owner line names it (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9,
     // PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86): on a OnePlus or OPPO model the

@@ -24,6 +24,7 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   where it has them. Custom presets and connected devices are shown. Presets without a name are chosen by number.
 - OnePlus, OPPO and realme: game mode and 3D audio can be changed in the app, on some models only once the earbuds have
   said how they switch them.
+- OnePlus, OPPO and realme: dual connection can be changed in the app too, on the models where `dcx` changes it.
 - Bose: settings on the QuietComfort Ultra Headphones (both generations), QuietComfort Ultra Earbuds (2nd Gen), Noise
   Cancelling Headphones 700, QuietComfort 45, QuietComfort Headphones, QuietComfort Earbuds (2020) and Ultra Open
   Earbuds. `docs/devices.md` says which on each. Nine more models are recognised.

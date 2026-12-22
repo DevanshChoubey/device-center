@@ -205,15 +205,18 @@ Since 2026-12-17, three switches of some confirmed rows are changed only on a li
 whose command bitmap was read (section "Command bitmap") and settles which way the earbuds take them
 (`BY_LINK` in `oppo/guard/lists.rs`, `guard::write_off_on_link`). The session keeps that link's bitmap and checks it
 before any byte; `dcx set` gets the reason. The snapshot carries the same answer
-for game mode and 3D audio (`OppoReadings::link_switches`, emptied when the link ends), so since 2026-12-21 the app's page
+(`OppoReadings::link_switches`, emptied when the link ends), so since 2026-12-21 the app's page
 has the usual switch where the session accepts the change, and the guard's reason elsewhere
 (`dc_api::oppo::switch_refusal`). Before the bitmap is read, and where no link is at hand (`guard::write_off`), the reason is
-that the earbuds have not said yet how they switch it. Dual connection stays read only in the app, with its approved line.
+that the earbuds have not said yet how they switch it. The app has offered dual connection the same way
+since 2026-12-22, with no prompt (owner ruling 3 of 2026-11-30, `docs/superpowers/plans/2026-11-30-brand-oppo.md`). Turning it off
+can end this computer's own link: the change is then not confirmed, the old value is kept as stale, nothing is sent again,
+and the next link's switch read says what holds.
 
 | Switch | Rows | Changed when the link's bitmap has | Refused, before any byte, with |
 | :--- | :--- | :--- | :--- |
 | Game mode `06` | `OnePlus` Nord Buds 3 Pro, Nord Buds 3, Buds Ace, Buds Clip, Nord Buds 2, Nord Buds 2r, Nord Buds 3r; OPPO Enco Air3i, Air3 Pro, Buds2, Free3; realme Buds Air 5, Air6, Air6 Pro, Air8 Pro, T01, T100, T110, T200, T200x, T300, T310, T500, T500 Pro, Wireless 3 `050812`. Each owner line names low latency (PN-OPPO-8, PN-OPPO-9, PN-OPPO-72, PN-OPPO-73, PN-OPPO-79 to PN-OPPO-81, PN-OPPO-83, PN-OPPO-84, PN-OPPO-88, PN-OPPO-92, PN-OPPO-126, PN-OPPO-128 to PN-OPPO-136, PN-OPPO-138 to PN-OPPO-141, PN-OPPO-148; the T01's works on Windows, not on Android) | bit 7 (`0403`), and neither bit 49 nor bit 41, both read | "the earbuds have not said yet how they switch it" (no bitmap, or one too short to hold bit 7, 41 or 49); "these earbuds do not list switch changes" (bit 7 clear); "not confirmed on this model yet" (bit 41 or 49 set) |
-| Dual connection `11` | `OnePlus` Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Buds Pro 4, Nord Buds 3r, Nord Buds 4, Nord Buds 4 Pro; OPPO Enco Air3 Pro, Air5, Air5 Pro, Buds3 Pro, Free2, X4; realme Buds Air6 Pro, Air8 Pro, T200, T200x, T310, T500 Pro, Wireless 3 `050812`, Air 7, Air 7 Pro, Air 8 (`DUAL_WRITES`). Each owner line names dual connection (PN-OPPO-6 to PN-OPPO-9, PN-OPPO-73, PN-OPPO-74, PN-OPPO-81, PN-OPPO-255, PN-OPPO-256, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-90, PN-OPPO-91, PN-OPPO-93, PN-OPPO-129, PN-OPPO-130, PN-OPPO-135, PN-OPPO-136, PN-OPPO-139, PN-OPPO-141, PN-OPPO-148, PN-OPPO-252 to PN-OPPO-254) | bit 7 | as above for no bitmap and bit 7; "no owner confirmation names dual connection" on every other confirmed row with the switch |
+| Dual connection `11` | `OnePlus` Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Buds Pro 4, Nord Buds 3r, Nord Buds 4, Nord Buds 4 Pro; OPPO Enco Air3 Pro, Air5, Air5 Pro, Buds3 Pro, Free2, X4; realme Buds Air6 Pro, Air8 Pro, T200, T200x, T310, T500 Pro, Wireless 3 `050812`, Air 7, Air 7 Pro, Air 8 (`DUAL_WRITES`). Each owner line names dual connection (PN-OPPO-6 to PN-OPPO-9, PN-OPPO-73, PN-OPPO-74, PN-OPPO-81, PN-OPPO-255, PN-OPPO-256, PN-OPPO-84 to PN-OPPO-86, PN-OPPO-90, PN-OPPO-91, PN-OPPO-93, PN-OPPO-129, PN-OPPO-130, PN-OPPO-135, PN-OPPO-136, PN-OPPO-139, PN-OPPO-141, PN-OPPO-148, PN-OPPO-252 to PN-OPPO-254) | bit 7 | as above for no bitmap and bit 7; "not confirmed on this model yet" on every other confirmed row with the switch |
 | 3D audio `1B` | Buds 3, Nord Buds 3 Pro, Nord Buds 3, Buds Clip, Bullets Wireless Z3, Nord Buds 3r, Enco Air3i, Air3 Pro, Air5, Air5 Pro. Each owner line names 3D audio (PN-OPPO-6, PN-OPPO-8, PN-OPPO-9, PN-OPPO-73, PN-OPPO-78, PN-OPPO-81, PN-OPPO-83 to PN-OPPO-86) | bit 7 and bit 43 (`EF03`), not bit 47 (`0422`/`012A`) | as above for no bitmap and bit 7; "switch 3D audio another way" (bit 47); "leave 3D audio to the phone" (bit 43 clear) |
 
 - **Game mode.** The private notes' source writes `06` unless the bitmap has `0x0423`, then the main switch `28`
@@ -237,8 +240,8 @@ that the earbuds have not said yet how they switch it. Dual connection stays rea
   is never sent, and BudsLink switches without it. Not named, so read only: Buds 4 (PN-OPPO-257), Buds Pro 2, Buds
   Pro 2R, Enco Free3, realme Buds Air 5 Pro, Clip, T200 Lite ("every feature except find my earbuds" names none by
   name), T500 (PN-OPPO-10, PN-OPPO-75, PN-OPPO-92, PN-OPPO-127, PN-OPPO-131, PN-OPPO-137, PN-OPPO-140). The Air6's
-  line names it (PN-OPPO-128), but its row has no switch `11`. The app's page keeps its read-only line: only `dcx`
-  changes it.
+  line names it (PN-OPPO-128), but its row has no switch `11`. The app's page
+  has the switch on the named rows since 2026-12-22.
 - **Left as before.** Rows whose owner line does not name the switch or says it fails (table above). The rows with
   game sound or the byte-3 push keep game mode "not supported yet" (`oppo/models/not_ported.rs`).
 - **Bass level.** No confirmed owner line names the bass level, BassWave or bass boost, so no row's bass level is
@@ -258,7 +261,7 @@ answered an earlier such request since they connected. Until then quiet earbuds 
 | :--- | :--- |
 | Every setting of the Buds Wireless 3 | Nothing shows how they confirm a change, and they report switches they do not have |
 | High-res audio `18`, every model | Changing it drops the connection of the Buds Air 7, and the Buds 4 refuse it from a computer |
-| Dual connection `11`, every model, on the app's page; in `dcx`, every model not in section "Changed only where the link's bitmap settles it" | It can disconnect the other device. Since 2026-12-17 `dcx` changes it on the rows whose owner line names it, where the link's bitmap lists switch changes; the switch read confirms it |
+| Dual connection `11`, every model not in section "Changed only where the link's bitmap settles it" | No owner line names it. On the rows whose owner line does, `dcx` (since 2026-12-17) and the app (since 2026-12-22) change it where the link's bitmap lists switch changes; the switch read confirms it |
 | Dynamic bass `1D`, Nord Buds 4 | Only HeyMelody's data lists it (`bassEngine`, PN-OPPO-27); the owner's test does not name it and no firmware note covers it |
 | Dynamic bass `1D`, Buds Pro 2, Buds 3, Buds Pro 3, Nord Buds 3, Nord Buds 3 Pro | No owner confirmation names bass boost (PN-OPPO-6 to PN-OPPO-10) |
 | Equalizer, Nord Buds 3 | Its preset ids are 3 to 5 (PN-OPPO-4); the guard sends `0406` ids 0 to 3, and no owner has shown 4 and 5 working on it. The Nord Buds 3 Pro has its own id list (section "Owners' recordings") |

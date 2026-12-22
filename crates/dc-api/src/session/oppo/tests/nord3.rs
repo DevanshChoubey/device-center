@@ -235,10 +235,11 @@ async fn nord3_spatial_audio_follows_the_bitmap() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-/// Why game mode and 3D audio are not changed on a link; `None` where they are.
-type LinkAnswers = [Option<&'static str>; 2];
+/// Why game mode, 3D audio and dual connection are not changed on a link; `None` where they are.
+type LinkAnswers = [Option<&'static str>; 3];
 
-/// What the snapshot says a link's capabilities allow: game mode, then 3D audio.
+/// What the snapshot says a link's capabilities allow: game mode, 3D audio, then dual
+/// connection.
 fn link_answers(s: &DeviceSnapshot) -> Vec<(Feature, Option<&str>)> {
     oppo(s)
         .link_switches
@@ -249,7 +250,7 @@ fn link_answers(s: &DeviceSnapshot) -> Vec<(Feature, Option<&str>)> {
 
 // A front end gets the answer a write gets on this link: the bitmaps and their outcomes are those of
 // the tests above (the Air7 Pro's capture: game mode yes, 3D audio by type; the Buds 4's: the disputed
-// bit 41, 3D audio yes). With no bitmap nothing is said, and the reason is that the earbuds have not
+// bit 41, 3D audio yes); bit 7 is in both, so dual connection yes. With no bitmap nothing is said, and the reason is that the earbuds have not
 // said it.
 #[tokio::test(start_paused = true)]
 async fn the_snapshot_says_what_the_links_capabilities_allow() {
@@ -259,22 +260,22 @@ async fn the_snapshot_says_what_the_links_capabilities_allow() {
     let cases: [(Script, Option<LinkAnswers>, LinkAnswers); 4] = [
         (
             nord3_with(&AIR7_PRO_BITMAP),
-            Some([None, Some(SPATIAL_BY_TYPE)]),
-            [None, Some(SPATIAL_BY_TYPE)],
+            Some([None, Some(SPATIAL_BY_TYPE), None]),
+            [None, Some(SPATIAL_BY_TYPE), None],
         ),
         (
             nord3_with(&BUDS4_BITMAP),
-            Some([Some(CAPS_DISPUTED), None]),
-            [Some(CAPS_DISPUTED), None],
+            Some([Some(CAPS_DISPUTED), None, None]),
+            [Some(CAPS_DISPUTED), None, None],
         ),
         // a status alone
         (
             Script::nord3(),
-            Some([Some(CAPS_NOT_READ); 2]),
-            [Some(CAPS_NOT_READ); 2],
+            Some([Some(CAPS_NOT_READ); 3]),
+            [Some(CAPS_NOT_READ); 3],
         ),
         // another status: no answer at all
-        (nord3_with(&[0x01]), None, [Some(CAPS_NOT_READ); 2]),
+        (nord3_with(&[0x01]), None, [Some(CAPS_NOT_READ); 3]),
     ];
     for (script, on_link, shown) in cases {
         let mut h = start(&script.text(), None).await;
@@ -284,6 +285,7 @@ async fn the_snapshot_says_what_the_links_capabilities_allow() {
         let refusal = |s: &DeviceSnapshot, f| switch_refusal(s, model, f);
         assert_eq!(refusal(&s, Feature::GameMode).as_deref(), shown[0]);
         assert_eq!(refusal(&s, Feature::SpatialAudio).as_deref(), shown[1]);
+        assert_eq!(refusal(&s, Feature::DualConnection).as_deref(), shown[2]);
         // the link's answer ends with the link (rules A1, A2)
         let mut lost = s.clone();
         super::super::values::stale(&mut lost, ms(9_000));
@@ -299,7 +301,7 @@ async fn the_snapshot_says_what_the_links_capabilities_allow() {
 }
 
 // The link opens nothing the guard's lists close: an unconfirmed model, the Buds Pro 2's game mode
-// (PN-OPPO-10), and dual connection, which the page keeps read only.
+// (PN-OPPO-10), and dual connection of the Buds 4, whose owner line does not name it (PN-OPPO-257).
 #[test]
 fn the_link_answers_only_for_the_switches_left_to_it() {
     let caps = dc_protocol::oppo::bitmap::Capabilities::from_reply(&AIR7_PRO_BITMAP).unwrap();
@@ -315,5 +317,15 @@ fn the_link_answers_only_for_the_switches_left_to_it() {
         .iter()
         .map(|l| l.feature)
         .collect();
-    assert_eq!(named, [Feature::GameMode, Feature::SpatialAudio]);
+    assert_eq!(
+        named,
+        [
+            Feature::GameMode,
+            Feature::SpatialAudio,
+            Feature::DualConnection
+        ]
+    );
+    let buds4 = crate::oppo::model_by_product_id(0x06_5414).unwrap();
+    assert!(buds4.has(Feature::DualConnection));
+    assert_eq!(crate::oppo::link_switches(buds4, Some(&caps)), []);
 }
