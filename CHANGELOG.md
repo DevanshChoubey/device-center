@@ -96,6 +96,8 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - Xiaomi and Redmi: the first question is repeated when the earbuds do not answer it, and their own reports are
   acknowledged, so an old value cannot come back. OpenWear and OpenWear Pro had each other's names, one Xiaomi Buds
   3 was named wrongly, and one Redmi Buds 4 was not recognised.
+- Xiaomi and Redmi: earbuds that leave the opening handshake unanswered are asked for their battery and settings anyway.
+- Xiaomi and Redmi: one setting the earbuds do not answer no longer hides all the others.
 - Edifier: connecting no longer waits for an old address that is out of range.
 - Fast Pair headphones that report three empty batteries (JLab JBuds Lux ANC) are not shown as empty.
 - Linux: devices on a second Bluetooth adapter are found, two devices with the same service work at once, and "another
