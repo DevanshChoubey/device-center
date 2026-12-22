@@ -82,7 +82,8 @@ fn device(v: &Value) -> Device {
     }
 }
 
-/// One part, or `None` for a part the device does not have.
+/// One part, or `None` for one there is nothing to say about: the device does not have it, or
+/// only the app could read it and the app is not running (no fault).
 fn part(v: &Value, connected: bool) -> Option<(&'static str, PartState)> {
     let label = match text(v, "part") {
         Some("left") => "left",
@@ -92,6 +93,9 @@ fn part(v: &Value, connected: bool) -> Option<(&'static str, PartState)> {
     };
     let reading = v.get("reading")?;
     let charge = reading.get("value").and_then(charge);
+    if text(reading, "error") == Some("app-not-running") {
+        return None;
+    }
     let state = match (text(reading, "state"), charge) {
         (Some("unsupported"), _) => return None,
         (Some("live" | "read"), Some(c)) if connected => PartState::Current(c),
@@ -264,8 +268,7 @@ impl Bar {
     fn unavailable() -> Self {
         Self {
             text: "batteries —".to_owned(),
-            tooltip: "No battery readings. Is Device Center running? `dcx batteries` shows why."
-                .to_owned(),
+            tooltip: "No battery readings. `dcx batteries` shows why.".to_owned(),
             class: vec!["unavailable"],
             percentage: None,
         }

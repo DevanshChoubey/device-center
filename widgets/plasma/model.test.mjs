@@ -80,17 +80,32 @@ test("restarts slow down when dcx fails or cannot settle", () => {
 });
 
 test("the producer's sample is read", () => {
-    const v = view("producer");
+    const v = plain(model.view(JSON.parse(readFileSync(
+        new URL("../../crates/dc-api/tests/fixtures/batteries_sample.json", here), "utf8"))));
     assert.equal(v.summary, "low");
     assert.equal(v.devices.length, 7);
+    assert.equal(v.devices[0].noise, "Noise cancelling");
     assert.equal(v.devices[5].line, "48% (last known)");
+});
+
+test("without the app the system's figure is shown, and nothing is a fault", () => {
+    const v = view("passive");
+    assert.deepEqual([v.state, v.summary, v.severity, v.message], ["ok", "60%", "", ""]);
+    assert.deepEqual(v.devices.map((d) => [d.line, d.noise]), [["60%", ""], ["—", ""]]);
+});
+
+test("a lost device is never current, and an unknown noise word is left out", () => {
+    assert.deepEqual([view("lost").summary, view("lost").devices[0].line], ["—", "10% (last known)"]);
+    assert.equal(view("odd-noise").devices[0].noise, "");
+    assert.equal(view("odd-noise").summary, "55% ⚡");
 });
 
 test("the panel icon is headphones only when headphones or earbuds are shown", () => {
     // The lowest of "mixed" is a mouse; the others name their one device.
     assert.equal(view("mixed").icon, "battery");
     assert.equal(view("stale").icon, "audio-headphones");
-    assert.equal(view("charging").icon, "battery");
+    assert.equal(view("charging").icon, "audio-headphones");
+    assert.equal(view("critical").icon, "battery"); // a headset on a dongle
     assert.equal(view("none").icon, "battery");
     const buds = sample("mixed");
     buds.devices.splice(1);

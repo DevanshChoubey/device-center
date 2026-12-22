@@ -55,7 +55,8 @@ function charge(value) {
 
 function part(raw, connected) {
     var reading = raw.reading || {};
-    if (reading.state === "unsupported")
+    // Only the app could read it and it is not running: nothing to say, and no fault.
+    if (reading.state === "unsupported" || reading.error === "app-not-running")
         return null;
     var label = ["left", "right", "case"].indexOf(raw.part) < 0 ? "" : raw.part;
     var c = charge(reading.value);

@@ -191,11 +191,16 @@ fn an_unchanged_view_is_printed_once() {
 // The producer's own sample: the keyboard says only "low", the travel mouse is gone.
 #[test]
 fn the_producers_sample_is_read() {
-    let v = waybar("producer");
+    let path = format!(
+        "{}/../dc-api/tests/fixtures/batteries_sample.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let sample: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let v: Value = serde_json::from_str(&run(&["waybar"], &format!("{sample}\n"))[0]).unwrap();
     assert_eq!(v["text"], "Desk Keyboard low +6");
     assert_eq!(
         v["tooltip"],
-        "Studio Buds: left 80%, right 75%, case —\n\
+        "Studio Buds: left 80%, right 75%, case — · Noise cancelling\n\
          Desk Mouse: 62%\n\
          Desk Keyboard: low\n\
          Sofa Controller: 35% charging\n\
@@ -203,6 +208,32 @@ fn the_producers_sample_is_read() {
          Travel Mouse: 48% (last known)\n\
          Game Headset: 90%"
     );
+}
+
+// docs/json.md, "--passive": without the app, what only it can read is `app-not-running`, which is
+// no fault, and the system's own figure is the part `single`.
+#[test]
+fn without_the_app_the_systems_figure_is_shown_and_nothing_else() {
+    let v = waybar("passive");
+    assert_eq!(v["text"], "Studio Buds 60% +1");
+    assert_eq!(v["percentage"], 60);
+    assert_eq!(classes(&v), Vec::<&str>::new());
+    assert_eq!(v["tooltip"], "Studio Buds: 60%\nStudio Cans: —");
+}
+
+// docs/json.md: `lost` means it is not known whether the device is there.
+#[test]
+fn a_lost_device_is_never_current() {
+    let v = waybar("lost");
+    assert_eq!(v["text"], "Desk Mouse —");
+    assert_eq!(classes(&v), ["stale"]);
+    assert!(v.get("percentage").is_none(), "{v}");
+    assert_eq!(v["tooltip"], "Desk Mouse: 10% (last known)");
+}
+
+#[test]
+fn an_unknown_noise_word_is_left_out() {
+    assert_eq!(waybar("odd-noise")["text"], "Studio Cans 55% ⚡");
 }
 
 // The command line a bar starts, in the shipped Waybar config and in the documented lines.
@@ -239,7 +270,14 @@ fn a_source_ends_when_its_input_closes() {
         env!("CARGO_MANIFEST_DIR")
     );
     let mut child = Command::new(env!("CARGO_BIN_EXE_dcx"))
-        .args(["--replay", &fixture, "watch", "Studio Cans", "--json"])
+        .args([
+            "--replay",
+            &fixture,
+            "batteries",
+            "--watch",
+            "--passive",
+            "--json",
+        ])
         .env("DCX_END_WITH_INPUT", "1")
         .env("XDG_DATA_HOME", dir.path())
         .env("HOME", dir.path())

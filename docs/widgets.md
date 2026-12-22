@@ -5,9 +5,13 @@ a KDE Plasma 6 widget, a Waybar module, and one plain line for Polybar and other
 
 They read `dcx batteries --watch --passive --json` ([format](json.md#batteries)) and nothing else (`--passive`: a
 widget never opens a Bluetooth link, so it cannot take your headphones from the app), so `dcx` has to
-be on your `PATH` (the `.deb` installs it in `/usr/bin`). With the app running, `dcx` asks the app.
+be on your `PATH` (the `.deb` installs it in `/usr/bin`).
 
-**Not tried in Plasma, Waybar or Polybar yet**, and not with real devices: tested on recorded samples.
+With the app not running, your headphones show only what the system itself reports (often one figure for the
+whole device, sometimes nothing) and no noise mode; the rest is read by the app alone. That is not a fault, and
+the widgets go over by themselves when the app starts or closes.
+
+**Not tried in Plasma, Waybar or Polybar yet**, and not with real devices: tested on made-up samples.
 
 ## What they show
 
@@ -16,10 +20,11 @@ be on your `PATH` (the `.deb` installs it in `/usr/bin`). With the app running, 
 | `72%` | The lowest current level: of the earbuds or the device, of the case only when there is nothing else |
 | `low`, `full` and so on | The device says only a word. No percentage is made up from it |
 | `—` | Not known, or only old values. Never 0% |
+| `· Noise cancelling` | The noise mode of your headphones, while the app runs |
 | `(last known)` | The value from before the device went away |
 | `⚡` | Charging |
 | orange, red | 30% or less, 15% or less |
-| `batteries —` | `dcx` is not there, or stopped. Nothing old stays on screen |
+| `batteries —` | `dcx` is not there, or stopped. Nothing old stays on screen (in Plasma the panel shows `—`) |
 
 ## KDE Plasma 6
 
