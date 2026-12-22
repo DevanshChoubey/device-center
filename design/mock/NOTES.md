@@ -799,6 +799,9 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
+The reason for noise control that is not read was corrected 2026-12-22 and approved that day by the coordinator, under the owner's
+delegation.
+
 **Strips and reasons (2026-12-21).** Items 1 and 2: approved 2026-12-21 by the coordinator, under the owner's delegation of mock
 approval. Items 3 to 6: done as the coordinator asked on the same day.
 1. The segment that is on is drawn at full strength while the strip can be used, on the kit's pages and on the OnePlus, OPPO and Realme
@@ -922,6 +925,8 @@ may accept it only from its own buttons or a phone") are the ones `dcx` prints.
 
 Data: `brands/pixel.js`; app: `view::brands::pixel`. What a page has follows what the buds report; what can be changed follows
 `dc_api::pixel::refusal`, which knows the models (`docs/pixel-id-audit.md`).
+The bands of the presets Bass Reducer and Balanced were corrected to Google's own 2026-12-22, approved that day by the coordinator,
+under the owner's delegation.
 - **Noise control:** Off, Transparency, Noise Cancelling, and Adaptive only where the buds have shown it. Otherwise the reason is
   under the card.
 - **Sound:** Volume EQ. **Equalizer:** seven preset chips, one slider per band (-6 to +6 dB, whole decibels; tenths set on a phone

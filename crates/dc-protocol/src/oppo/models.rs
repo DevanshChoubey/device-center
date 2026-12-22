@@ -227,7 +227,7 @@ const SHARED_SERVICE: [u32; 18] = [
 ];
 
 /// The model a device on the chip's shared service is taken for: its Bluetooth name has to be,
-/// letter for letter, one of a listed model ([`SHARED_SERVICE`]). Many makers' devices have that service, so
+/// letter for letter, one of a listed model (`SHARED_SERVICE`). Many makers' devices have that service, so
 /// a renamed device is not taken for one, and the product id reply still decides the model.
 #[must_use]
 pub fn on_shared_service(name: &str) -> Option<&'static OppoModel> {
