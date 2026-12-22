@@ -8,6 +8,9 @@ go to stderr, and the exit codes are the same as without it.
 - `watch` prints the same object as `status` on one line, now and after every change. When the device is no
   longer paired it prints `{"format": 1, "removed": "<id>"}` and ends.
 
+`dcx batteries` prints the batteries of every wireless device ([below](#batteries)); with `--watch --json`, the
+same object on one line, now and after every change.
+
 `format` changes when something that exists is renamed, removed or changes meaning. New readings, words and
 fields can appear without it, so ignore what you do not know.
 
@@ -46,6 +49,92 @@ A code this version does not know is `{"unknown": <code>}`.
 {
   "battery_left": { "state": "live", "at_ms": 1796432513492, "value": { "percent": 87, "charging": false } },
   "battery_case": { "state": "error", "error": "not-reported", "message": "the device did not report this part" }
+}
+```
+
+## Batteries
+
+`dcx batteries --json` prints `{"format": 1, "devices": [...]}`: the devices this app runs over Bluetooth, then
+the other wireless devices (mouse, keyboard, headset, game controller) that the system or a headset's own
+dongle reports. A device this app runs is not listed a second time.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | An opaque id for this computer. It holds no serial number and no address. `dcx` accepts it as `<device>` only when `source` is `bluetooth` |
+| `name` | Text, left out when not known |
+| `kind` | `mouse`, `keyboard`, `headset`, `game-controller`, `tablet`, `stylus`, `speaker`, `phone` or `other`. With `source` `bluetooth`, the kinds of [a device](#a-device), left out when not known |
+| `source` | `bluetooth` (this app's own connection), `system` (the operating system) or `headset-dongle` |
+| `link` | As in [a device](#a-device). `not-connected`: the device is gone and its values are `stale` |
+| `parts` | One entry per battery: `part` (`single`, `left`, `right` or `case`) and `reading`, [a reading](#a-reading) |
+
+The `value` of a battery has **either** `percent` (0 to 100) **or** `level`, and `charging` where the device says.
+`level` is `critical`, `low`, `normal`, `high` or `full`: such a device says only that word, so there is no
+percentage, and none should be made up from it. A battery whose level is not known is an `error`
+(`not-reported`), never 0.
+
+An empty list with no message on stderr means there is no such device. When the other devices cannot be read
+(no system service, or a system this is not available on yet), stderr says so and only this app's own devices
+are listed.
+
+One device of each state (`crates/dc-api/tests/fixtures/batteries_sample.json`; made up, printed here on many
+lines):
+
+```json
+{
+  "format": 1,
+  "devices": [
+    {
+      "id": "11111111111111111111111111111111", "name": "Studio Buds", "kind": "earbuds", "source": "bluetooth",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "left", "reading": { "state": "live", "at_ms": 1797900060000, "value": { "percent": 80, "charging": false } } },
+        { "part": "right", "reading": { "state": "live", "at_ms": 1797900060000, "value": { "percent": 75, "charging": false } } },
+        { "part": "case", "reading": { "state": "error", "error": "not-reported", "message": "the device did not report this part" } }
+      ]
+    },
+    {
+      "id": "21212121212121212121212121212121", "name": "Desk Mouse", "kind": "mouse", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "percent": 62, "charging": false } } }
+      ]
+    },
+    {
+      "id": "22222222222222222222222222222222", "name": "Desk Keyboard", "kind": "keyboard", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "level": "low" } } }
+      ]
+    },
+    {
+      "id": "23232323232323232323232323232323", "name": "Sofa Controller", "kind": "game-controller", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "percent": 35, "charging": true } } }
+      ]
+    },
+    {
+      "id": "24242424242424242424242424242424", "name": "Drawing Pen", "kind": "stylus", "source": "system",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "error", "error": "not-reported", "message": "the device did not report this part" } }
+      ]
+    },
+    {
+      "id": "25252525252525252525252525252525", "name": "Travel Mouse", "kind": "mouse", "source": "system",
+      "link": { "state": "not-connected", "at_ms": 1797900045000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "stale", "at_ms": 1797900045000, "value": { "percent": 48, "charging": false } } }
+      ]
+    },
+    {
+      "id": "26262626262626262626262626262626", "name": "Game Headset", "kind": "headset", "source": "headset-dongle",
+      "link": { "state": "connected", "at_ms": 1797900000000 },
+      "parts": [
+        { "part": "single", "reading": { "state": "read", "at_ms": 1797900030000, "value": { "percent": 90, "charging": false } } }
+      ]
+    }
+  ]
 }
 ```
 
