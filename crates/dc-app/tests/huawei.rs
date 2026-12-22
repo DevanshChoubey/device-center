@@ -70,6 +70,10 @@ fn wear_not_confirmed(rig: &mut Rig) {
     rig.advance_ms(6000);
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "test support: a page without the switch must stop the test"
+)]
 fn wear(rig: &Rig) -> (bool, bool, bool) {
     rig.drawn_switches()
         .iter()
@@ -184,7 +188,7 @@ fn honor_earbuds_change_the_mode_and_only_show_wearing_detection() {
     for text in [LEVEL, "Equalizer", "Low latency"] {
         assert!(!rig.has(text), "{text}");
     }
-    assert!(rig.drawn_switches().is_empty());
+    assert_eq!(rig.drawn_switches(), []);
     assert_eq!(
         rig.sub_of(WEAR).as_deref(),
         Some("The earbuds answer this change and do not make it.")
@@ -198,12 +202,16 @@ fn honor_earbuds_change_the_mode_and_only_show_wearing_detection() {
     );
 }
 
+/// A picture's name, recording, options, and what is done on the page first.
+#[cfg(feature = "snapshots")]
+type State = (&'static str, &'static str, ReplayOptions, fn(&mut Rig));
+
 /// The device page against `tests/snapshots/huawei_<state>_<theme>.png`.
 #[cfg(feature = "snapshots")]
 #[test]
 fn device_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
-    let states: [(&str, &str, ReplayOptions, fn(&mut Rig)); 6] = [
+    let states: [State; 6] = [
         ("live", FREEBUDS_5, ReplayOptions::default(), |_| {}),
         ("off", FREEBUDS_5, ReplayOptions::default(), turn_off),
         ("wait", FREEBUDS_5, ReplayOptions::default(), |rig| {
