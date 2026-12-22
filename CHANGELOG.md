@@ -35,6 +35,8 @@ Nothing in this section was checked on a real device by us.
 
 - Home, with more than one device: every card's small battery has its own name for screen readers.
 - Linux: the tray menu left out the underscores of a device's name.
+- `dcx --trace-frames` and `dcx record` never print an AirPods packet that may hold microphone sound, only its type and
+  length. Device Center never asks AirPods for that sound.
 
 ## 0.1.18
 
