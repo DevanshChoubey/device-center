@@ -35,6 +35,10 @@ dc-desktop = { path = "../dc-desktop", optional = true }
 tokio = { workspace = true, features = ["io-util", "net"] }
 rustix = { version = "1", features = ["process"] }
 
+# `passive`: waits for the app's socket (inotify) without a timer.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process", "fs", "event"] }
+
 [target.'cfg(windows)'.dependencies]
 tokio = { workspace = true, features = ["io-util", "net"] }
 # The pipe's access list and the user at the other end (`unsafe`, so in the platform crate).

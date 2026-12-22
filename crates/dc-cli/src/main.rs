@@ -176,8 +176,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if let Command::Headset { command } = &cli.command {
         return headset::run(cli, command);
     }
-    if let Command::Batteries { watch } = &cli.command {
-        return batteries(cli, *watch);
+    if let Command::Batteries { watch, passive } = &cli.command {
+        return batteries(cli, *watch, *passive);
     }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
@@ -219,7 +219,7 @@ fn has_json(command: &Command) -> bool {
 }
 
 /// `dcx batteries`: our devices and this system's, never this system's beside replayed ones.
-fn batteries(cli: &Cli, watch: bool) -> Result<u8, Failure> {
+fn batteries(cli: &Cli, watch: bool, passive: bool) -> Result<u8, Failure> {
     let wake = std::sync::Arc::new(app::Wake::default());
     let replayed = replayed(cli);
     let system = if replayed {
@@ -235,13 +235,17 @@ fn batteries(cli: &Cli, watch: bool) -> Result<u8, Failure> {
         )
     };
     let sources = batteries::Sources {
-        own: App::start_with(cli, false, std::sync::Arc::clone(&wake)),
+        own: if passive {
+            batteries::Own::Passive(app::passive(cli, &wake)?)
+        } else {
+            batteries::Own::App(App::start_with(cli, false, std::sync::Arc::clone(&wake)))
+        },
         system,
         replayed,
         wake,
     };
     let result = batteries::run(&sources, watch, cli.json);
-    if let Ok(app) = sources.own {
+    if let batteries::Own::App(Ok(app)) = sources.own {
         app.stop();
     }
     result

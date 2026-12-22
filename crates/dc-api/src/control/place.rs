@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use super::server::Serving;
 use super::{Claim, ControlError};
 
-const DIR: &str = "device-center";
-const SOCKET: &str = "control.sock";
+pub(crate) const DIR: &str = "device-center";
+pub(crate) const SOCKET: &str = "control.sock";
 const LOCK: &str = "control.lock";
 
 /// The one running app's socket. Closing or dropping it removes the socket, then releases the
@@ -81,7 +81,7 @@ pub(super) fn our_uid() -> u32 {
 }
 
 /// The user's own directory for sockets.
-pub(super) fn base() -> Option<PathBuf> {
+pub(crate) fn base() -> Option<PathBuf> {
     let base = if cfg!(target_os = "macos") {
         // Per user on macOS.
         Some(std::env::temp_dir())

@@ -11,6 +11,9 @@ finish-args:
   # Not tried with a device or a real BlueZ. Read from crates/dc-transport and bluer 0.17.4:
   # RFCOMM (BlueZ hands over each connection), GATT, pairing and scanning go over D-Bus.
   - --system-talk-name=org.bluez
+  # The batteries of mice, keyboards and other wireless devices (allowed by the owner, 2026-12-22).
+  # For the version after 0.1.18; not tried in a sandbox.
+  - --system-talk-name=org.freedesktop.UPower
   # AirPods do not work in the Flatpak: their L2CAP channel (open_l2cap in
   # crates/dc-transport/src/bluez.rs) is a raw AF_BLUETOOTH socket, which the kernel refuses
   # outside the host's network namespace. It would take --allow=bluetooth and --share=network;

@@ -1,7 +1,8 @@
 //! The wireless devices the system lists, kept up to date on a thread of their own.
 //!
 //! A device that leaves the list stays here, not connected and with its last values stale, until
-//! the app closes (rule A2). A device the app runs itself over Bluetooth is told by its id, which
+//! the app closes (rule A2). While the list cannot be read, whether a device is there is not known:
+//! its link is lost. A device the app runs itself over Bluetooth is told by its id, which
 //! both sides make from its address with the same key: no address leaves this file (rule D7).
 
 use std::collections::BTreeMap;
@@ -11,62 +12,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use dc_core::peripheral::Charge;
 use dc_core::{
-    Clock, DeviceId, Freshness, LinkState, Part, PartReading, ReadError, Reading, Timestamp,
+    Battery, Clock, DeviceId, Freshness, LinkState, Part, PartReading, Reading, Timestamp,
 };
 use dc_desktop::DesktopError;
 use dc_desktop::power::{self, Changed, Listed, Supplies, Via, changes};
 use dc_transport::BtAddr;
 
-use super::{Peripheral, Source, peripheral_id};
+use super::{Peripheral, Source, SystemStatus, peripheral_id};
 use crate::{DeviceSnapshot, Repaint};
 
 /// Changes come in bursts (one signal per property and battery): the list is read once after one.
 const SETTLE: Duration = Duration::from_millis(200);
-
-/// Whether the system's list can be read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum SystemStatus {
-    /// The first read has not answered yet.
-    NotReadYet,
-    /// The system's battery service lists the devices.
-    Listed,
-    /// The battery service (`UPower`) is missing. The kernel's own list is used: Bluetooth devices
-    /// that only the service knows are not in it.
-    WithoutService,
-    /// The battery service is missing and there is no other list.
-    ServiceMissing,
-    /// The service is there and did not answer. The devices shown are the last ones, stale.
-    NotAnswering,
-    /// Not available on this system yet (Windows and macOS).
-    NotOnThisSystem,
-}
-
-impl SystemStatus {
-    /// What to tell the user, or `None` when the list is complete or on its way.
-    #[must_use]
-    pub fn message(self) -> Option<&'static str> {
-        match self {
-            Self::NotReadYet | Self::Listed => None,
-            Self::WithoutService => Some(
-                "The system's battery service (UPower) is not running, so some Bluetooth devices \
-                 may be missing here.",
-            ),
-            Self::ServiceMissing => Some(
-                "The batteries of other wireless devices cannot be read: the system's battery \
-                 service (UPower) is not installed or not running.",
-            ),
-            Self::NotAnswering => Some(
-                "The system's battery service (UPower) did not answer, so the batteries of other \
-                 wireless devices are not current.",
-            ),
-            Self::NotOnThisSystem => Some(
-                "The batteries of other wireless devices are not available on this system yet, \
-                 only on Linux.",
-            ),
-        }
-    }
-}
 
 /// A device the system lists, and the id a Bluetooth session of ours would have for it.
 #[derive(Clone, PartialEq, Eq)]
@@ -130,6 +88,37 @@ impl SystemView {
         (own, others)
     }
 
+    /// [`SystemView::beside`] while the app does not run and nothing reads our devices
+    /// ([`crate::passive`]): a level the system itself reports of one of them now is its battery, as
+    /// [`Part::Single`], since the system does not say which part it is of.
+    #[must_use]
+    pub fn beside_unread(&self, own: &[DeviceSnapshot]) -> (Vec<DeviceSnapshot>, Vec<Peripheral>) {
+        let (mut own, others) = self.beside(own);
+        for device in own.iter_mut().filter(|d| d.model.is_some()) {
+            device.battery.clear();
+            let system = self
+                .entries
+                .values()
+                .find(|e| e.bluetooth == Some(device.id) && e.peripheral.has_current_value());
+            let read = system.and_then(|e| e.peripheral.batteries.first());
+            if let Some(Reading::Value { value, freshness }) = read.map(|b| &b.reading)
+                && let Charge::Percent(percent) = value.charge
+            {
+                device.battery.push(PartReading {
+                    part: Part::Single,
+                    reading: Reading::Value {
+                        value: Battery {
+                            percent,
+                            charging: value.charging,
+                        },
+                        freshness: *freshness,
+                    },
+                });
+            }
+        }
+        (own, others)
+    }
+
     /// Whether two views show the same, but for when a value that did not change was read.
     #[must_use]
     pub fn shows_the_same(&self, other: &Self) -> bool {
@@ -160,7 +149,7 @@ impl SystemView {
             Ok(listed) => self.after_list(listed, key, now),
             Err(error) => Self {
                 status: status_of(&error),
-                entries: self.all_gone(now),
+                entries: self.all_out_of_reach(now),
             },
         }
     }
@@ -207,27 +196,31 @@ impl SystemView {
         }
     }
 
-    /// Every device as gone since `now`, or since it already was.
+    /// Every device as no longer listed: not connected since `now`, or since it already was.
     fn all_gone(&self, now: Timestamp) -> BTreeMap<DeviceId, Entry> {
+        self.each(|p| match p.link {
+            LinkState::NotConnected { .. } => p,
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. }
+            | LinkState::Lost { .. } => p.gone(now),
+        })
+    }
+
+    /// Every device as the list can no longer be read: one that was there may still be.
+    fn all_out_of_reach(&self, now: Timestamp) -> BTreeMap<DeviceId, Entry> {
+        self.each(|p| match p.link {
+            LinkState::NotConnected { .. } | LinkState::Lost { .. } => p,
+            LinkState::Connecting
+            | LinkState::Connected { .. }
+            | LinkState::Reconnecting { .. } => p.out_of_reach(now),
+        })
+    }
+
+    fn each(&self, change: impl Fn(Peripheral) -> Peripheral) -> BTreeMap<DeviceId, Entry> {
         let mut entries = self.entries.clone();
         for entry in entries.values_mut() {
-            let already = match entry.peripheral.link {
-                LinkState::NotConnected { .. } => true,
-                LinkState::Connecting
-                | LinkState::Connected { .. }
-                | LinkState::Reconnecting { .. }
-                | LinkState::Lost { .. } => false,
-            };
-            if already {
-                continue;
-            }
-            entry.peripheral = entry.peripheral.clone().gone(now);
-            // Nothing was ever read from it, and now it cannot be.
-            for battery in &mut entry.peripheral.batteries {
-                if let Reading::Error(error) = &mut battery.reading {
-                    *error = ReadError::NotConnected;
-                }
-            }
+            entry.peripheral = change(entry.peripheral.clone());
         }
         entries
     }

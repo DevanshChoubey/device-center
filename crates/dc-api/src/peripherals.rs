@@ -8,14 +8,58 @@
 //! The id is made with [`peripheral_id`]: it says nothing about the serial number or address it was
 //! made from (rule D7).
 
-use dc_core::{DeviceId, Freshness, LinkState, PartReading, Reading};
+use dc_core::{DeviceId, Freshness, LinkState, PartReading, ReadError, Reading, Timestamp};
 
 pub use dc_core::peripheral::{Charge, Kind, Level, PeripheralBattery};
 
 #[cfg(feature = "desktop")]
 mod system;
 #[cfg(feature = "desktop")]
-pub use system::{SystemBatteries, SystemStatus, SystemView};
+pub use system::{SystemBatteries, SystemView};
+
+/// Whether the system's list can be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SystemStatus {
+    /// The first read has not answered yet.
+    NotReadYet,
+    /// The system's battery service lists the devices.
+    Listed,
+    /// The battery service (`UPower`) is missing. The kernel's own list is used: Bluetooth devices
+    /// that only the service knows are not in it.
+    WithoutService,
+    /// The battery service is missing and there is no other list.
+    ServiceMissing,
+    /// The service is there and did not answer. The devices shown are the last ones, stale.
+    NotAnswering,
+    /// Not available on this system yet (Windows and macOS).
+    NotOnThisSystem,
+}
+
+impl SystemStatus {
+    /// What to tell the user, or `None` when the list is complete or on its way.
+    #[must_use]
+    pub fn message(self) -> Option<&'static str> {
+        match self {
+            Self::NotReadYet | Self::Listed => None,
+            Self::WithoutService => Some(
+                "The system's battery service (UPower) is not running, so some Bluetooth devices \
+                 may be missing here.",
+            ),
+            Self::ServiceMissing => Some(
+                "The batteries of other wireless devices cannot be read: the system's battery \
+                 service (UPower) is not installed or not running.",
+            ),
+            Self::NotAnswering => Some(
+                "The system's battery service (UPower) did not answer, so the batteries of other \
+                 wireless devices are not current.",
+            ),
+            Self::NotOnThisSystem => Some(
+                "The batteries of other wireless devices are not available on this system yet, \
+                 only on Linux.",
+            ),
+        }
+    }
+}
 
 /// Who reported the device.
 #[derive(
@@ -39,8 +83,9 @@ pub struct Peripheral {
     pub kind: Kind,
     /// Who reported it.
     pub source: Source,
-    /// Whether the device is there: [`LinkState::Connected`] or [`LinkState::NotConnected`] for
-    /// most sources, with the time it changed.
+    /// Whether the device is there, with the time it changed: [`LinkState::Connected`],
+    /// [`LinkState::NotConnected`] once it left, or [`LinkState::Lost`] when the source stopped
+    /// answering.
     pub link: LinkState,
     /// One reading per battery. A device with one battery has one, of [`dc_core::Part::Single`]; a
     /// battery that is there and not known is an error reading, not a missing entry.
@@ -50,13 +95,27 @@ pub struct Peripheral {
 impl Peripheral {
     /// The device went away at `at`: its link says so, and every value is stale since then.
     #[must_use]
-    pub fn gone(mut self, at: dc_core::Timestamp) -> Self {
-        self.link = LinkState::NotConnected {
+    pub fn gone(self, at: Timestamp) -> Self {
+        let link = LinkState::NotConnected {
             last_seen: Some(at),
         };
+        self.not_current(link, &ReadError::NotConnected, at)
+    }
+
+    /// The source stopped answering at `at`: whether the device is still there is not known, so its
+    /// link is lost, not "not connected", and every value is stale since then.
+    #[must_use]
+    pub fn out_of_reach(self, at: Timestamp) -> Self {
+        self.not_current(LinkState::Lost { at }, &ReadError::LinkDropped, at)
+    }
+
+    fn not_current(mut self, link: LinkState, error: &ReadError, at: Timestamp) -> Self {
+        self.link = link;
         for battery in &mut self.batteries {
-            if let Reading::Value { freshness, .. } = &mut battery.reading {
-                *freshness = freshness.make_stale(at);
+            match &mut battery.reading {
+                Reading::Value { freshness, .. } => *freshness = freshness.make_stale(at),
+                Reading::Error(e) => *e = error.clone(),
+                Reading::Unsupported { .. } => {}
             }
         }
         self
@@ -98,7 +157,7 @@ pub fn peripheral_id(key: &[u8; 32], source: Source, identity: &[u8]) -> DeviceI
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dc_core::{Part, ReadError, Timestamp};
+    use dc_core::Part;
 
     #[test]
     fn an_id_is_stable_keyed_and_per_source() {
@@ -151,7 +210,7 @@ mod tests {
         );
         assert_eq!(
             gone.batteries[1].reading,
-            Reading::Error(ReadError::NotReported)
+            Reading::Error(ReadError::NotConnected)
         );
     }
 }

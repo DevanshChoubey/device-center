@@ -101,6 +101,10 @@ pub(crate) enum Command {
         /// Print a line on every change until Ctrl-C.
         #[arg(long)]
         watch: bool,
+        /// Never open a device's control channel, for a widget that starts at login. While Device
+        /// Center runs, its readings are shown; while it does not, only what the system knows.
+        #[arg(long)]
+        passive: bool,
     },
     /// List the Bluetooth devices nearby that can be paired, for `--seconds` or until Ctrl-C.
     Scan {

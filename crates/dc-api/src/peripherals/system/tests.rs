@@ -87,6 +87,45 @@ fn a_paired_device_we_do_not_recognise_is_shown_as_the_system_has_it() {
     assert_eq!((ours.len(), others.len()), (1, 0));
 }
 
+// Without the app: the level the system reports, on our device, and no value for the parts.
+#[test]
+fn an_unread_device_of_ours_has_the_level_the_system_reports() {
+    let mut buds = own([2, 0, 0, 0, 0, 1], Some("Galaxy Buds2 Pro"));
+    buds.parts = &[Part::Left, Part::Right];
+    buds.link = LinkState::Connected { since: at(1) };
+    let known = view(vec![supply("Studio Buds", BUDS, 80, 900)]);
+    let (ours, others) = known.beside_unread(std::slice::from_ref(&buds));
+    assert_eq!((ours.len(), others.len()), (1, 0));
+    let parts = crate::json::battery_readings(&ours[0]);
+    let shown: Vec<_> = parts
+        .iter()
+        .map(|(part, r)| {
+            (
+                *part,
+                r.value().map(|b| b.percent.get()),
+                crate::json::needs_app(&buds, r),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (Part::Left, None, true),
+            (Part::Right, None, true),
+            (Part::Single, Some(80), false),
+        ]
+    );
+    let text = crate::json::batteries_without_app(&ours, &others, None);
+    assert_eq!(
+        text.matches(r#""error":"app-not-running""#).count(),
+        2,
+        "{text}"
+    );
+    // Gone from the system's list: its old level is not shown.
+    let gone = known.after(listed(Vec::new()), &KEY, at(5_000));
+    assert_eq!(gone.beside_unread(&[buds]).0[0].battery, []);
+}
+
 // Rule A2.
 #[test]
 fn a_device_that_left_stays_not_connected_with_its_value_stale() {
@@ -121,7 +160,16 @@ fn a_service_that_does_not_answer_leaves_nothing_current_and_is_told_from_a_miss
     let refused = Err(DesktopError::Refused("no answer".to_owned()));
     let after = before.after(refused, &KEY, at(5_000));
     assert_eq!(after.status(), SystemStatus::NotAnswering);
-    assert!(!after.beside(&[]).1[0].has_current_value());
+    let mouse = after.beside(&[]).1.remove(0);
+    assert!(!mouse.has_current_value());
+    // It may still be there, so it is not called "not connected".
+    assert_eq!(mouse.link, LinkState::Lost { at: at(5_000) });
+    // The list is back without it: it left.
+    let back = after.after(listed(Vec::new()), &KEY, at(8_000));
+    let not_connected = LinkState::NotConnected {
+        last_seen: Some(at(8_000)),
+    };
+    assert_eq!(back.beside(&[]).1[0].link, not_connected);
     let missing = before.after(Err(DesktopError::NoService), &KEY, at(5_000));
     assert_eq!(missing.status(), SystemStatus::ServiceMissing);
     assert_ne!(after.status().message(), missing.status().message());

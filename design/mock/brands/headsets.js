@@ -1,4 +1,4 @@
-/* Gaming headsets with a USB dongle: demo devices and scenes of the settings page (gap G150). The format is described over pageKit
+/* Gaming headsets with a USB dongle: demo devices and scenes of the settings page (gap G152). The format is described over pageKit
    in ../index.html; "dongle" there says what is different for a headset that is no Bluetooth device. Values are fictional. What each
    model has is dc-api's (docs/headset-id-audit.md, "Models"). */
 const HEADSET = {
