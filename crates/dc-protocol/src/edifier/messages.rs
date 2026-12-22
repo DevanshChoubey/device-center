@@ -73,7 +73,7 @@ impl Request {
 }
 
 /// A noise control mode. Which ones a model has, and their bytes, is in its
-/// [`Protocol`](super::catalog::Protocol).
+/// [`Protocol`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NoiseMode {
     /// Noise cancelling, on a model with one strength.

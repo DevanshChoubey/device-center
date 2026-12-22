@@ -36,8 +36,7 @@ fn passes(frame: &Frame) -> bool {
         (CONFIG, [CURVE_ON, rest @ ..]) => rest.len() <= 1,
         (CONFIG, [CURVE, rest @ ..]) => rest.len() <= 38,
         // An acknowledgement or refusal: the start of a request, up to its command.
-        (0xFF, head) => frame.kind == Kind::Reply && head.len() <= 5,
-        (0xFE, [_, head @ ..]) => frame.kind == Kind::Reply && head.len() <= 5,
+        (0xFF, head) | (0xFE, [_, head @ ..]) => frame.kind == Kind::Reply && head.len() <= 5,
         _ => false,
     }
 }

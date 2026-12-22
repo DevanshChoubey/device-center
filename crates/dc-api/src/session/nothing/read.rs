@@ -357,6 +357,24 @@ pub(super) fn decoded(
     message::decode(frame)
 }
 
+/// The equalizer preset with this number. A number whose preset is disputed on this model is not named
+/// (rule A: never a guess).
+fn apply_eq(s: &mut DeviceSnapshot, model: &NothingModel, raw: u8, freshness: Freshness) {
+    match model
+        .eq
+        .mode(raw)
+        .filter(|preset| guard::preset_off(model, *preset).is_none())
+    {
+        Some(preset) => on_nothing(s, |n| put(&mut n.eq_preset, preset, freshness)),
+        None => fill_feature(
+            s,
+            Feature::Eq,
+            When::Always,
+            &invalid(Feature::Eq, u32::from(raw)),
+        ),
+    }
+}
+
 /// Applies a decoded message that carries a reading. `freshness` is `Snapshot` for the reply to
 /// our request and `Live` for a push.
 pub(super) fn apply(
@@ -390,20 +408,7 @@ pub(super) fn apply(
                 &invalid(Feature::Noise, u32::from(raw)),
             ),
         },
-        // A number whose preset is disputed on this model is not named (rule A: never a guess).
-        Message::Eq(raw) => match model
-            .eq
-            .mode(raw)
-            .filter(|preset| guard::preset_off(model, *preset).is_none())
-        {
-            Some(preset) => on_nothing(s, |n| put(&mut n.eq_preset, preset, freshness)),
-            None => fill_feature(
-                s,
-                Feature::Eq,
-                When::Always,
-                &invalid(Feature::Eq, u32::from(raw)),
-            ),
-        },
+        Message::Eq(raw) => apply_eq(s, model, raw, freshness),
         Message::Bass { on, level } => match model.caps.enhanced_bass {
             Some(cap) if level <= cap => on_nothing(s, |n| {
                 if !matches!(n.enhanced_bass, Reading::Unsupported { .. }) {
@@ -411,7 +416,9 @@ pub(super) fn apply(
                         enabled: on,
                         level: Some(level),
                     };
-                    observe_as(&mut n.enhanced_bass, value, freshness, bass_met);
+                    observe_as(&mut n.enhanced_bass, value, freshness, |want, got| {
+                        bass_met(*want, *got)
+                    });
                 }
             }),
             // Above the model's highest level, or a model that has no enhanced bass at all.

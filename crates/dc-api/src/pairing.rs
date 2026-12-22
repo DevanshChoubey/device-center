@@ -996,15 +996,11 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         // flow names the brand, as for a Nothing device whose name points at no model.
         Kind::Edifier => Some(known(EDIFIER_DEVICE, Brand::Edifier, Support::CliOnly)),
         // As for Bose: a model with no setting to show pairs as a plain audio device.
-        Kind::EdifierModel(model) => Some(Recognition::Model {
-            name: model.name,
-            brand: Brand::Edifier,
-            support: if model.protocol.has_settings() {
-                Support::CliOnly
-            } else {
-                Support::NotPorted
-            },
-        }),
+        Kind::EdifierModel(model) => Some(known(
+            model.name,
+            Brand::Edifier,
+            support_of(model.protocol.has_settings()),
+        )),
         Kind::CambridgeOther(model) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::CambridgeAudio,

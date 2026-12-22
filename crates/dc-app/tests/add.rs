@@ -579,8 +579,8 @@ fn session_of(brand: Brand) -> Option<&'static str> {
         Brand::Jbl => "jbl_live_770nc_derived.txt",
         Brand::Jabra => "elite_8_active_init_derived.txt",
         Brand::Iqoo => return None,
-        // Not checked yet: their recordings follow.
-        Brand::Huawei | Brand::Honor => return None,
+        Brand::Huawei => "huawei_freebuds_5_derived.txt",
+        Brand::Honor => "honor_x5_pro_derived.txt",
     })
 }
 
@@ -609,6 +609,8 @@ fn every_brand_the_add_flow_promises_controls_for_has_its_page() {
         Brand::Jbl,
         Brand::Jabra,
         Brand::Iqoo,
+        Brand::Huawei,
+        Brand::Honor,
     ] {
         let Some(fixture) = session_of(brand) else {
             continue;

@@ -225,7 +225,8 @@ pub fn eq_label(preset: OppoEqPreset) -> Option<&'static str> {
 /// The line under a read-only switch's title (`opRO`), by switch: only those the mock words.
 fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
     match feature {
-        Feature::DynamicBass => Some(format!(
+        // The hearing profile: mock `oxGroups`, scene `oppo-extra-readonly` (G142).
+        Feature::DynamicBass | Feature::HearingProfile => Some(format!(
             "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app."
         )),
         Feature::DualConnection => Some(format!(
@@ -233,10 +234,6 @@ fn read_only_line(feature: Feature, brand: &str) -> Option<String> {
         )),
         Feature::HighRes => Some(format!(
             "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app."
-        )),
-        // Mock `oxGroups`, scene `oppo-extra-readonly` (G142).
-        Feature::HearingProfile => Some(format!(
-            "Not confirmed on this model yet, so Device Center only shows it. Change it in the {brand} app."
         )),
         Feature::InEarDetection
         | Feature::GameMode
@@ -760,8 +757,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
             EARLIER_NOTE.to_owned()
         } else {
             format!(
-                "Device Center only shows the settings of this model. Change them in the {} app.",
-                brand
+                "Device Center only shows the settings of this model. Change them in the {brand} app."
             )
         };
         return Some(OppoPage::Groups(values_only(&ctx, &drawn, note)));

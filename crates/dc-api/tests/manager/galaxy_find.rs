@@ -95,11 +95,14 @@ fn sound(s: &DeviceSnapshot) -> FindSound {
 async fn ringing(t: &Arc<Scripted>) -> (Harness, DeviceSnapshot) {
     let h = start(t.clone());
     h.at(1000).await;
-    let s = h.devices()[0].clone();
+    let s = h.devices().first().unwrap().clone();
     let confirmed = Confirmation::shown(&s, FIND_EFFECT);
     let sent = answer(&h.manager().find_earbuds(&s.id, confirmed)).await;
     assert_eq!(sent, Ok(WriteOutcome::NotConfirmed));
-    assert!(matches!(sound(&h.devices()[0]), FindSound::Sent { .. }));
+    assert!(matches!(
+        sound(h.devices().first().unwrap()),
+        FindSound::Sent { .. }
+    ));
     // The scripted answer to the stop comes at 2100 ms, inside the second the app waits.
     h.at(2000).await;
     (h, s)

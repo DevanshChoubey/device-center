@@ -702,6 +702,10 @@ impl Rig {
     ///
     /// # Panics
     /// When no button has this name.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a button that is not there must stop the test"
+    )]
     pub fn click_first(&mut self, name: &str) {
         self.harness
             .query_all_by_role_and_label(egui::accesskit::Role::Button, name)

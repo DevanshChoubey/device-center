@@ -33,7 +33,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Sony | WI-C100 | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | WI-SP600N | 🟡 | 🟡 | 🟡 | | | |
 | Headphones/Earbuds | Fast Pair (any maker) | Fast Pair device | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery, firmware and, if the device reports it, noise control, in the app (G140) and `dcx` |
-| Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature in the app on Linux |
+| Earbuds | Samsung | Galaxy Buds Pro | ✅ | 🟡 | 🟡 | not reported (the earbuds do not report it) | owner, 2026-12-07 (0.1.8, Ubuntu 26.04.1, GNOME on Wayland) | every feature the app had then on Linux; find my earbuds (G129) came later and was not tried |
 | Earbuds | OnePlus | Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | OnePlus | Nord Buds 4 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
 | Earbuds | OnePlus | Nord Buds 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G105) and `dcx` |
@@ -203,13 +203,13 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Sennheiser | Accentum Plus Wireless | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, adaptive, transparency level and bass boost in the app (G137) and `dcx` |
 | Earbuds | Sennheiser | Momentum True Wireless 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise cancelling, anti-wind, transparency and its level, bass boost and auto power off in the app (G137) and `dcx`; in-ear detection, smart pause and auto answer shown only |
 | Earbuds | Sennheiser | Accentum True Wireless, Momentum True Wireless 3, Momentum Sport | 🟡 | 🟡 | 🟡 | | | not tested on hardware; batteries and earbud charging only |
-| Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries (earbuds, no case), no charging flag, ambient sound on or off, firmware; changed in `dcx` only: find my earbuds; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries (earbuds, no case), no charging flag, ambient sound on or off, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds+ | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, ambient sound on or off, firmware; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, noise cancelling on or off, stereo balance, firmware; changed in `dcx` only: find my earbuds; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds Live | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, no charging flag, noise cancelling on or off, stereo balance, firmware; find my earbuds (G129) in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds Core | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging, and the settings its status carries; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 10), and the settings its status carries; changed in `dcx` only: find my earbuds; what is refused is in the Samsung notes |
-| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 11), and the settings its status carries; changed in `dcx` only: find my earbuds; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 10), and the settings its status carries; find my earbuds (G129) in both; what is refused is in the Samsung notes |
+| Earbuds | Samsung | Galaxy Buds2 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging (from status revision 11), and the settings its status carries; find my earbuds (G129) in both; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
 | Earbuds | Samsung | Galaxy Buds3 FE | 🟡 | 🟡 | 🟡 | | | not tested on hardware; `dcx` and the app show batteries with the case, charging from the battery message only, and the settings its status carries; what is refused is in the Samsung notes |
@@ -402,12 +402,15 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
 - **Low latency** (Samsung's Gaming mode) is shown in the app (Sound page, G128) and `dcx` on every model but the original Buds, and changed
   on the Buds+, Buds Live, Buds2, Buds2 Pro, Buds3, Buds3 Pro and Buds3 FE (`dcx set <device>
   low-latency`). The others have one source for it. How much delay it removes is not known.
-- **Find my earbuds** (`dcx set <device> find start`) makes both earbuds of a Buds, Buds Live, Buds Pro,
-  Buds2 or Buds2 Pro beep. `dcx` asks first, refuses while an earbud is in an ear or when that is not
-  known, and stays open; Enter or Ctrl-C stops the beeping. The earbuds confirm no start, so none is
-  reported as confirmed. `find stop` is taken on every model. On the other eight the start is refused: the
-  one two sources agree on also rings earbuds that are being worn, and for the Buds+ the sources may
-  come from one another. The app has no button for it. Not tried on any earbuds, the Buds Pro included.
+- **Find my earbuds**, in the app (G129) and `dcx` (`dcx set <device> find start`), makes both earbuds of a Buds,
+  Buds Live, Buds Pro, Buds2 or Buds2 Pro beep. Both ask first. Neither starts it while an earbud is in an ear, not
+  connected, or not known to be out, and an earbud reported in an ear while they beep stops it. The earbuds confirm no
+  start, so none is reported as confirmed. The app has Stop on every page of the device; `dcx` stays open until Enter
+  or Ctrl-C stops the beeping. `find stop` is taken on every model. On the other eight the start is refused: the one two
+  sources agree on also rings earbuds that are being worn, and for the Buds+ the sources may come from one another. Not
+  tried on any earbuds, the Buds Pro included.
+- **A sound that may still play** is stopped before the app or `dcx` disconnects or forgets the device, and when the app
+  quits, on Galaxy and OPPO-family earbuds alike. One request is sent; it cannot reach earbuds that are out of range.
 - The touch lock is not supported on the Buds2, Buds2 Pro, Buds FE, Buds Core, Buds3, Buds3 Pro, Buds3 FE,
   Buds4 and Buds4 Pro, which pack several settings into it.
 - On the original Buds and Buds+ the ambient switch is confirmed by the earbuds' own update or the
@@ -455,9 +458,9 @@ model by model, and why it is changed or only read:
 - **Dual connection.** The app shows it read only. `dcx` switches it where the model's owner names
   it; switching it can disconnect your other device.
 - **Find my earbuds** asks both earbuds to play a tone: the command has no way to ring one. The app and `dcx`
-  name the device, model and effect and asks before it starts; stopping asks nothing. The earbuds
+  name the device, model and effect and ask before it starts; stopping asks nothing. The earbuds
   only acknowledge the start and report no ringing state, so `dcx` says they acknowledged it, not
-  that they ring. Starting it from `dcx` needs its own connection: while Device Center runs, `dcx set …
+  that they ring; it then waits for Enter or Ctrl-C and stops them. Starting it from `dcx` needs its own connection: while Device Center runs, `dcx set …
   oppo find start` says "Close Device Center and try again." and sends nothing. Stopping it is an
   ordinary `dcx set`, which the running app takes like any other change.
 - **High-res audio** is read only on every model: an accepted change restarts the connection, so

@@ -179,11 +179,6 @@ impl Kind {
                 profile: NOTHING_UUID,
             };
         }
-        let facts = DeviceFacts {
-            name: device.name.as_deref(),
-            modalias: device.modalias.as_deref(),
-            uuids: &device.uuids,
-        };
         // Pixel before Sony: the Maestro service is the whole of its match.
         if let Some(model) = match_pixel(&facts) {
             return Self::Pixel(model);
@@ -321,10 +316,10 @@ impl Kind {
             | Self::NotIdentifiedYet
             | Self::NeedsModalias
             | Self::VivoListed(_)
+            | Self::CambridgeOther(_)
             | Self::GalaxyBudsOn => return None,
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Huawei(model) if model.nothing_sent().is_some() => return None,
-            Self::CambridgeOther(_) => return None,
             Self::Bose(model) if bose_nothing_sent(model).is_some() => return None,
             Self::Jabra(model) if crate::jabra::nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },

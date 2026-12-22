@@ -725,14 +725,19 @@ impl Supervisor {
                 self.not_found().await
             }
             TransportError::NotOnThisPlatform | TransportError::Os(_) => {
-                self.answered();
-                debug!(
-                    error = error_kind(&error),
-                    "open failed; retrying on the backoff"
-                );
-                self.keep_trying().await
+                self.failed_attempt(&error).await
             }
         }
+    }
+
+    /// The open failed in the OS: retried on the backoff.
+    async fn failed_attempt(&mut self, error: &TransportError) -> Result<(), Exit> {
+        self.answered();
+        debug!(
+            error = error_kind(error),
+            "open failed; retrying on the backoff"
+        );
+        self.keep_trying().await
     }
 
     /// Runs the session until the link drops (`Ok`) or the manager shuts down (`Err`).

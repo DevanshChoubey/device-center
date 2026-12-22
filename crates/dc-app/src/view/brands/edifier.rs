@@ -356,7 +356,11 @@ mod tests {
             .into_iter()
             .map(|r| match r {
                 Row::Value(v) => (v.title, v.value),
-                other => panic!("not a value: {other:?}"),
+                other @ (Row::ModeStrip(_)
+                | Row::Choice(_)
+                | Row::Switch(_)
+                | Row::Slider(_)
+                | Row::Reason(_)) => panic!("not a value: {other:?}"),
             })
             .collect();
         assert_eq!(

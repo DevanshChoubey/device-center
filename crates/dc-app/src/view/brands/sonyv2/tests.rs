@@ -450,7 +450,11 @@ fn a_band_of_ten_sends_all_ten_gains() {
         .iter()
         .filter_map(|r| match r {
             Row::Slider(s) => Some((s.title.as_str(), s.value, s.range.min, s.range.max)),
-            _ => None,
+            Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Switch(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .collect();
     assert_eq!(
