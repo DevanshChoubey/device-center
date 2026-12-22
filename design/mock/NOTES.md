@@ -1174,7 +1174,7 @@ changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md
 
 - **Where:** "Batteries" in the sidebar under Home, with a badge that counts the low ones. In the rail (under 900 wide) it is the icon.
 - **Page:** "Headphones and earbuds" (the app's own devices; a click opens the device's page), "Other devices" (mouse, keyboard, game
-  controller, headset on a dongle, pen; no page, so no chevron) and "Not connected". A device the app runs itself is in the first group
+  controller, headset on a dongle, pen; no page, so no chevron, but for the headset, below) and "Not connected". A device the app runs itself is in the first group
   only. The line under each name says the kind, then "live", "read 1 min ago" or why there is no value.
 - **A percentage** has a bar and a number; red at 15% and under, orange at 30% and under, as on Home. **A word** ("Critical", "Low",
   "Normal", "High", "Full") is for a device that gives no percentage: no bar and no number; "Low" and "Critical" are red. The tooltip and
@@ -1205,10 +1205,14 @@ service (UPower) is not installed or not running."; "The batteries of other wire
 not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
 the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".
 
+**A headset on a dongle has a page (approved 2026-12-22 by the coordinator, under the owner's delegation, G152).** Its row on the Batteries page has
+the chevron of the app's own devices and opens that page, and so do its line in the text menu and its line in the popover, where no line has a chevron.
+The system's other devices stay without a link.
+
 **Text menu (approved 2026-12-22 by the coordinator, under the owner's delegation).** What Linux trays show: scenes `menu-bat`, `menu-bat-low`,
 `menu-bat-many`, `menu-bat-unknown`, `menu-bat-silent`, `menu-bat-none`. After the app's own devices: "Other devices" (greyed out), one line each ("Desk Mouse:
 62%", "Desk Keyboard: Low", "Sofa Controller: 35%, charging"), the low ones first, five at most, then "All batteries". A line opens the page, as
-"All batteries" does. A value that is not current or not known is "—", as in the lines of the app's own devices. With no device to list there is
+"All batteries" does; a headset's opens the headset's own page. A value that is not current or not known is "—", as in the lines of the app's own devices. With no device to list there is
 no section. Pictures: `review/batteries-menu*.png`.
 
 Built 2026-12-22 (`view/batteries.rs`, `screens/batteries.rs`, `widgets/charge.rs`, the tray's section in `screens/tray.rs`; snapshots

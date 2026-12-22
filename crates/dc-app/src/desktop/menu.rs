@@ -40,7 +40,7 @@ pub enum TrayAction {
     Mic(DeviceId),
     /// "Other devices", the heading: does nothing.
     OtherDevices,
-    /// Another wireless device's battery: opens the Batteries page.
+    /// Another wireless device's battery: opens its page, or the Batteries page when it has none.
     Battery(DeviceId),
     /// "All batteries": opens the Batteries page.
     Batteries,
@@ -255,6 +255,9 @@ pub enum Click {
     Settings,
     /// Open the window on the Batteries page.
     Batteries,
+    /// Open the window on the page of this other wireless device, or on the Batteries page when it has
+    /// none (only a headset with a USB dongle has one).
+    Battery(DeviceId),
     /// Open the window on the device's page.
     Device(DeviceId),
     /// Quit: close the links, then end.
@@ -283,7 +286,8 @@ pub fn click(event: TrayEvent, actions: &Actions, facts: &Facts<'_>) -> Option<C
         (TrayAction::Settings, None) => Some(Click::Settings),
         (TrayAction::Quit, None) => Some(Click::Quit),
         // The page is there whether or not the device still is.
-        (TrayAction::Batteries | TrayAction::Battery(_), None) => Some(Click::Batteries),
+        (TrayAction::Batteries, None) => Some(Click::Batteries),
+        (TrayAction::Battery(d), None) => Some(Click::Battery(d)),
         (TrayAction::Device(d), None) => device(d).map(|_| Click::Device(d)),
         (TrayAction::Disconnect(d), None) => device(d)
             .filter(|s| is_up(s) && !(facts.link_request)(d).is_some_and(LinkRequest::waiting))

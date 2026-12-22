@@ -461,6 +461,6 @@ fn the_other_devices_come_after_our_own() {
         )
     };
     assert_eq!(asks("All batteries"), Some(Click::Batteries));
-    assert_eq!(asks("Desk Mouse: 9%"), Some(Click::Batteries));
+    assert!(matches!(asks("Desk Mouse: 9%"), Some(Click::Battery(_))));
     assert_eq!(asks("Other devices"), None);
 }

@@ -562,6 +562,11 @@ impl AppCore {
                     self.go(Route::Batteries);
                     self.asks.pending.push(WindowAsk::Open);
                 }
+                Click::Battery(id) => {
+                    let page = self.headsets.get(id).map(|_| Route::Device(id));
+                    self.go(page.unwrap_or(Route::Batteries));
+                    self.asks.pending.push(WindowAsk::Open);
+                }
                 Click::Device(id) => {
                     self.go(Route::Device(id));
                     self.asks.pending.push(WindowAsk::Open);

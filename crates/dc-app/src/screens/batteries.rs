@@ -1,6 +1,6 @@
 //! The Batteries page: every wireless device and its charge (design/mock/batteries.js `page`, gap
 //! G151; approved by the owner 2026-12-22). Every word is `view::batteries`'s. A row of the app's own
-//! device opens its page; the others have none.
+//! device, or of a headset with a USB dongle, opens its page; the others have none.
 
 use egui::{Sense, Ui, vec2};
 
@@ -71,7 +71,7 @@ fn rows(ui: &mut Ui, section: &BatteryGroup, svgs: &mut Svgs, pal: &Palette) -> 
     let mut intent = None;
     for row in &section.rows {
         if device(ui, row, place, svgs, pal) {
-            intent = row.own.map(|id| Intent::Go(Route::Device(id)));
+            intent = row.page.map(|id| Intent::Go(Route::Device(id)));
         }
     }
     if section.looking {
@@ -88,7 +88,7 @@ fn rows(ui: &mut Ui, section: &BatteryGroup, svgs: &mut Svgs, pal: &Palette) -> 
     intent
 }
 
-/// One device; true when it was clicked, which only the app's own can be.
+/// One device; true when it was clicked, which only one with a page can be.
 fn device(
     ui: &mut Ui,
     row: &BatteryRow,
@@ -114,12 +114,12 @@ fn device(
         title: &row.name,
         sub: Some(&row.sub),
         value: None,
-        chevron: row.own.is_some(),
+        chevron: row.page.is_some(),
         danger: false,
     };
     let charges = Charges::new(ui, &row.charges, place, svgs, pal);
     // `.bt-nochev`: the values of a row without a chevron end where the others' do.
-    let spare = if row.own.is_some() {
+    let spare = if row.page.is_some() {
         0.0
     } else {
         ROW_GAP + CHEV_SIZE
@@ -129,5 +129,5 @@ fn device(
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         charges.paint(ui, rect, pal);
     });
-    row.own.is_some() && response.clicked()
+    row.page.is_some() && response.clicked()
 }

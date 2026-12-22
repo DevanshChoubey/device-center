@@ -74,10 +74,13 @@ const BATT = (() => {
     else bits.push(d.fresh === "live" ? "live" : "read 1 min ago", ...(d.parts.some(x => x.charging) ? ["charging"] : []), ...d.parts.filter(x => x.why).map(x => x.part.toLowerCase() + " " + x.why));
     return bits.join(" · ");
   };
-  const rowOf = d => `<div class="row ${d.own ? "link" : ""} ${!isUp(d) ? "bt-gone" : ""}" ${d.own ? 'role="button" tabindex="0"' : ""}>
+  /* The app's own devices and a headset on a dongle have a page, so their rows and lines are links (the headset: approved 2026-12-22 by the
+     coordinator, under the owner's delegation, G152). */
+  const hasPage = d => d.own || d.dongle;
+  const rowOf = d => `<div class="row ${hasPage(d) ? "link" : ""} ${!isUp(d) ? "bt-gone" : ""}" ${hasPage(d) ? 'role="button" tabindex="0"' : ""}>
     <span class="row-icon" style="--c:${!isUp(d) ? "var(--text-2a)" : d.parts.some(isLow) ? "var(--red)" : "var(--accent)"}">${icon(d)}</span>
     <span class="row-main"><span class="row-title">${d.name}</span><span class="row-sub">${sub(d)}</span></span>
-    <span class="bt-vs">${d.parts.map(p => value(p, d.parts.length > 1)).join("")}</span>${d.own ? I.chev : '<span class="bt-nochev"></span>'}</div>`;
+    <span class="bt-vs">${d.parts.map(p => value(p, d.parts.length > 1)).join("")}</span>${hasPage(d) ? I.chev : '<span class="bt-nochev"></span>'}</div>`;
   const group = (title, list, more) => list.length || more ? `<div class="group-title">${title}</div><div class="group">${list.map(rowOf).join("")}${more || ""}</div>` : "";
   const banner = st => { if (!st.service) return ""; const [k, b, t] = SERVICE[st.service]; return `<div class="banner ${k}">${k === "warn" ? I.warn : I.info}<span class="grow"><b>${b}</b> ${t}</span></div>`; };
   const low = st => st.list.filter(d => d.parts.some(isLow)).length;
@@ -95,14 +98,14 @@ const BATT = (() => {
   /* In the tray, between the app's own devices and the foot: the others that are connected, the low ones first, five at most. */
   const tray = () => {
     const st = state(), others = st.list.filter(d => !d.own && isUp(d)).sort((a, b) => b.parts.some(isLow) - a.parts.some(isLow));
-    const line = d => `<div class="bt-line"><span class="bt-ico">${icon(d)}</span><span class="bt-name">${d.name}</span>${d.parts.map(p => value(p)).join("")}</div>`;
+    const line = d => `<div class="bt-line" ${hasPage(d) ? 'role="button" tabindex="0" style="cursor:pointer"' : ""}><span class="bt-ico">${icon(d)}</span><span class="bt-name">${d.name}</span>${d.parts.map(p => value(p)).join("")}</div>`;
     const trouble = { missing: "Other batteries cannot be read", silent: "Other batteries are not current" }[st.service];
     const note = trouble ? `<div class="bt-note">${I.warn}${trouble}</div>` : st.reading ? `<div class="bt-note">Looking for other devices…</div>` : "";
     const shown = others.slice(0, 5), more = others.length - shown.length;
     return !others.length && !note ? "" : `<div class="bt-rule"></div><div class="bt-head">Other devices<button>All batteries</button></div>${shown.map(line).join("")}${more > 0 ? `<button class="bt-more">${more} more</button>` : ""}${note}`;
   };
   /* The text menu, which is what Linux trays show (approved by the coordinator 2026-12-22): a greyed-out heading, one line per
-     device, then "All batteries"; a line opens the page too. The same devices and order as the popover's; a value that is not current is a dash, as in
+     device, then "All batteries"; a line opens the page too, a headset's its own page. The same devices and order as the popover's; a value that is not current is a dash, as in
      the lines of the app's own devices. No section when there is no device to list. */
   const menu = rule => {
     const others = state().list.filter(d => !d.own && d.fresh !== "gone").sort((a, b) => b.parts.some(isLow) - a.parts.some(isLow));

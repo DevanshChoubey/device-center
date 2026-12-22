@@ -489,11 +489,8 @@ mod snapshots {
     }
 }
 
-// The kernel lists a headset's dongle too (G152): the page, the badge, the tray and the alerts have it
-// once, as the headset this app reads. derived-upstream: the frames of docs/headset-id-audit.md: 10 %.
-#[test]
-fn a_headset_dongle_is_there_once() {
-    use dc_api::desktop::tray::TrayItem;
+/// The app at 14:32 with a low headset played from its dongle, which the system lists too, and a mouse.
+fn with_a_headset_the_system_lists_too() -> (Rig, dc_api::desktop::fake::Remote) {
     use dc_api::headsets::Headsets;
     use dc_api::peripherals::{Kind, Source, peripheral_id};
     use dc_app::headsets::HeadsetHub;
@@ -518,7 +515,16 @@ fn a_headset_dongle_is_there_once() {
     rig.use_headsets(HeadsetHub::on(headsets));
     rig.use_batteries(system(SystemStatus::Listed, vec![entry, mouse(pct(62))]));
     rig.advance_ms(100);
+    (rig, remote)
+}
 
+// The kernel lists a headset's dongle too (G152): the page, the badge, the tray and the alerts have it
+// once, as the headset this app reads. derived-upstream: the frames of docs/headset-id-audit.md: 10 %.
+#[test]
+fn a_headset_dongle_is_there_once() {
+    use dc_api::desktop::tray::TrayItem;
+
+    let (mut rig, remote) = with_a_headset_the_system_lists_too();
     let name = "SteelSeries Arctis Nova 7 Gen 2";
     let row = format!("{name} | Headset · USB dongle · read 1 min ago | 10%");
     let shown = lines(&rig.core().batteries_page());
@@ -545,14 +551,14 @@ fn a_headset_dongle_is_there_once() {
         | Command::Shortcuts(_)
         | Command::Output { .. } => None,
     });
-    let menu: Vec<String> = menu
+    let (menu, actions): (Vec<String>, Vec<_>) = menu
         .unwrap()
         .into_iter()
         .filter_map(|i| match i {
-            TrayItem::Action { label, .. } => Some(label),
+            TrayItem::Action { label, action, .. } => Some((label, action)),
             TrayItem::Choice { .. } | TrayItem::Separator => None,
         })
-        .collect();
+        .unzip();
     let headset = format!("{name}: 10%");
     let section = [
         "Other devices",
@@ -576,4 +582,17 @@ fn a_headset_dongle_is_there_once() {
         })
         .collect();
     assert_eq!(low, [format!("{name} battery is low")]);
+
+    // Its row and its line in the menu open its page; the mouse's line opens the Batteries page.
+    let id = rig.core().headsets.list()[0].peripheral.id;
+    let mut open = |line: &str| {
+        let at = menu.iter().position(|l| l == line).unwrap();
+        let event = dc_api::desktop::tray::TrayEvent::Action(actions[at]);
+        rig.desktop_says(&remote, dc_api::desktop::service::Event::TrayEvent(event));
+        rig.route()
+    };
+    assert_eq!(open(&headset), Route::Device(id));
+    assert_eq!(open("Desk Mouse: 62%"), Route::Batteries);
+    rig.click(name);
+    assert_eq!(rig.route(), Route::Device(id));
 }
