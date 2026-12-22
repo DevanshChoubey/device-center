@@ -816,6 +816,7 @@ fn a_single_old_reading_on_a_live_link_is_marked_on_its_galaxy_page() {
             | SubPage::Controls
             | SubPage::Battery
             | SubPage::Microphone
+            | SubPage::SoundCorrection
             | SubPage::Connection
             | SubPage::SonyTouch
             | SubPage::OppoTouch => continue,

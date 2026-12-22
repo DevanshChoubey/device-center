@@ -17,8 +17,11 @@ mod engine;
 mod graph;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod picker;
 mod profile;
 mod response;
+pub mod service;
 mod store;
 
 #[cfg(test)]
@@ -26,10 +29,10 @@ mod tests;
 
 use crate::DesktopError;
 
-pub use engine::{Engine, Headphones, Host, Record, Status, TurnedOn};
+pub use engine::{Engine, Headphones, Host, Look, Record, Status, TurnedOn};
 #[cfg(target_os = "linux")]
 pub use linux::PipeWireHost;
-pub use profile::{Filter, FilterKind, MAX_PROFILE_BYTES, Parsed, Profile, ProfileError, parse};
+pub use profile::{Filter, FilterKind, MAX_PROFILE_BYTES, Profile, ProfileError, parse};
 pub use store::{Store, name_from_file};
 
 /// Why sound correction did not do what was asked. The text never carries an address.
@@ -42,7 +45,10 @@ pub enum SoundFixError {
     #[error(transparent)]
     Profile(#[from] ProfileError),
     /// No session manager that can attach a filter to one output.
-    #[error("needs PipeWire with WirePlumber 0.5 or newer")]
+    #[error(
+        "needs PipeWire with WirePlumber 0.5 or newer, which this computer's sound system does not \
+         show"
+    )]
     NeedsWirePlumber,
     /// `EasyEffects` already filters what this computer plays.
     #[error(

@@ -473,6 +473,9 @@ fn more(
                     (Icon::Microphone, super::headphones::MIC_COLOR)
                 }
                 crate::route::SubPage::Connection => (Icon::Link, pal.accent),
+                crate::route::SubPage::SoundCorrection => {
+                    (Icon::Sound, super::headphones::SOUNDFIX_COLOR)
+                }
                 crate::route::SubPage::About
                 | crate::route::SubPage::Sound
                 | crate::route::SubPage::Controls
@@ -484,6 +487,7 @@ fn more(
             let codec_sub;
             let sub = match r.page {
                 crate::route::SubPage::Microphone => core.mic_row_sub(device),
+                crate::route::SubPage::SoundCorrection => core.soundfix_row_sub(device),
                 crate::route::SubPage::Connection => {
                     codec_sub = core.codec_row_sub(device);
                     &codec_sub

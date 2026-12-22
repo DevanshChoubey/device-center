@@ -19,25 +19,32 @@ use crate::DesktopError;
     reason = "a fake: each switch is one fault"
 )]
 #[derive(Debug, Default)]
-struct World {
+pub(super) struct World {
     smart: bool,
     easy_effects: bool,
     /// (node id, last address byte, name).
-    headphones: Vec<(u64, u8, &'static str)>,
+    pub(super) headphones: Vec<(u64, u8, &'static str)>,
     record: Option<Record>,
-    alive: bool,
+    pub(super) alive: bool,
+    /// The process runs but `PipeWire` lists no filter of it (it restarted underneath).
+    orphaned: bool,
+    /// `pw-dump` cannot be run.
+    pub(super) unreachable: bool,
     /// Whether the session manager links the filter.
-    links: bool,
+    pub(super) links: bool,
     config: Option<String>,
     sent: Vec<String>,
 }
 
 #[derive(Clone)]
-struct Fake(Arc<Mutex<World>>);
+pub(super) struct Fake(pub(super) Arc<Mutex<World>>);
 
 impl Host for Fake {
     fn dump(&mut self) -> Result<String, DesktopError> {
         let world = self.0.lock().unwrap();
+        if world.unreachable {
+            return Err(DesktopError::NoService);
+        }
         let node = |id: u64, props: Value| json!({"id": id, "type": "PipeWire:Interface:Node", "info": {"props": props}});
         let mut objects = Vec::new();
         if world.smart {
@@ -53,7 +60,7 @@ impl Host for Fake {
             objects.push(node(*id, json!({"node.name": format!("bluez_output.{id}"), "media.class": "Audio/Sink",
                 "node.description": name, "api.bluez5.address": format!("02:00:00:00:00:{last:02X}")})));
         }
-        if world.alive {
+        if world.alive && !world.orphaned {
             objects.push(node(
                 90,
                 json!({"node.name": "device-center.soundfix", "media.class": "Audio/Sink"}),
@@ -79,6 +86,7 @@ impl Host for Fake {
         world.config = Some(config.to_owned());
         world.record = Some(record.clone());
         world.alive = true;
+        world.orphaned = false;
         Ok(())
     }
 
@@ -106,7 +114,7 @@ impl Host for Fake {
     fn wait(&mut self, _: Duration) {}
 }
 
-fn world() -> Arc<Mutex<World>> {
+pub(super) fn world() -> Arc<Mutex<World>> {
     Arc::new(Mutex::new(World {
         smart: true,
         links: true,
@@ -271,6 +279,30 @@ fn headphones_that_leave_leave_it_waiting_and_a_dead_process_is_tidied() {
     assert_eq!(e.status(), Ok(Status::Off));
 }
 
+// provenance: observed on Ubuntu 26.10, PipeWire 1.6.8, 2026-12-22 (headless, null sinks): after
+// PipeWire restarts, the `pipewire -c` process stays running with no filter in the new graph.
+#[test]
+fn a_process_whose_filter_is_gone_is_stopped_and_can_be_started_again() {
+    let w = world();
+    let mut e = engine(&w);
+    e.turn_on("Made Up", &profile(), None).unwrap();
+    w.lock().unwrap().orphaned = true;
+    assert_eq!(e.status(), Ok(Status::Stopped));
+    assert!(!w.lock().unwrap().alive);
+    e.turn_on("Made Up", &profile(), None).unwrap();
+    w.lock().unwrap().orphaned = true;
+    e.turn_on("Made Up", &profile(), None).unwrap();
+    assert!(!w.lock().unwrap().orphaned);
+}
+
+#[test]
+fn a_sound_system_that_cannot_be_reached_is_named_as_the_reason() {
+    let w = world();
+    w.lock().unwrap().unreachable = true;
+    let got = engine(&w).turn_on("Made Up", &profile(), None);
+    assert_eq!(got, Err(SoundFixError::NeedsWirePlumber));
+}
+
 #[test]
 fn the_filter_text_holds_the_safe_preamp_and_only_numbers() {
     let text = config(&profile(), [2, 0, 0, 0, 0, 1]);
@@ -316,7 +348,7 @@ fn only_a_safe_rewrite_of_the_file_is_kept() {
     std::fs::write(&file, "GraphicEQ: 20 -1; 30 -1\n").unwrap();
     assert_eq!(
         store.import(&file, "g"),
-        Err(ProfileError::GraphicNotApplied.into())
+        Err(ProfileError::GraphicEq.into())
     );
     assert_eq!(
         store.import(tmp.path(), "d"),

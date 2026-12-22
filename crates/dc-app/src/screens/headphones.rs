@@ -397,6 +397,8 @@ fn write_for(
 
 /// The Microphone row's tile (design/mock/index.html `fRows`, `color: "#d9534f"`).
 pub(crate) const MIC_COLOR: Color32 = Color32::from_rgb(0xd9, 0x53, 0x4f);
+/// The Sound correction row's tile (design/mock/index.html `fRows`, `color: "#e07a2f"`).
+pub(crate) const SOUNDFIX_COLOR: Color32 = Color32::from_rgb(0xe0, 0x7a, 0x2f);
 const MIC_ROW: &str = crate::view::microphone::ROW_TITLE;
 const CONNECTION_ROW: &str = crate::view::connection::ROW_TITLE;
 
@@ -436,6 +438,9 @@ fn more(
                 SubPage::GalaxyEar => (Icon::Ear, GALAXY_AMBIENT_COLOR, "Ear Detection"),
                 SubPage::Microphone => (Icon::Microphone, MIC_COLOR, MIC_ROW),
                 SubPage::Connection => (Icon::Link, pal.accent, CONNECTION_ROW),
+                SubPage::SoundCorrection => {
+                    (Icon::Sound, SOUNDFIX_COLOR, crate::view::soundfix::TITLE)
+                }
                 // design/mock/index.html `pageWalk`: the hand, #8a5cf5.
                 SubPage::SonyTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::sony_touch::TITLE),
                 SubPage::OppoTouch => (Icon::Hand, CONTROLS_COLOR, crate::view::oppo::touch::TITLE),
@@ -445,6 +450,7 @@ fn more(
             let sub = match more_row.page {
                 SubPage::Microphone => Some(core.mic_row_sub(device)),
                 SubPage::Connection => codec_sub.as_deref(),
+                SubPage::SoundCorrection => Some(core.soundfix_row_sub(device)),
                 SubPage::Sound
                 | SubPage::Controls
                 | SubPage::Battery

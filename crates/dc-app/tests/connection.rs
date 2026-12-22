@@ -94,7 +94,8 @@ fn switches(remote: &Remote) -> Vec<(u64, DeviceId, Offer)> {
             | Command::SetLogin(_)
             | Command::Players(_)
             | Command::Shortcuts(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .collect()
 }

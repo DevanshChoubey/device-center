@@ -35,7 +35,7 @@ pub(crate) enum SoundfixCommand {
         #[arg(long)]
         device: Option<String>,
     },
-    /// Stop correcting and remove the filter.
+    /// Stop correcting and remove the filter. The sound gets louder again.
     Off,
     /// Whether it is on, and the imported profiles.
     Show,
@@ -105,7 +105,7 @@ fn on(
         .map_err(|e| failure(&e))?;
     say(&format!(
         "Sound correction is on for {} with \"{name}\". The level is lowered by {} so nothing can \
-         clip. {BY_THE_COMPUTER}",
+         clip; `dcx soundfix off` makes it louder again. {BY_THE_COMPUTER}",
         on.headphones.name,
         lowered(on.preamp)
     ))
@@ -152,6 +152,21 @@ fn show(engine: &mut Engine, store: &Store) -> Result<(), Failure> {
     }
 }
 
+/// Said before turning off, when something plays through the filter: the level comes back up.
+fn louder(status: &Status) -> Option<String> {
+    match status {
+        Status::On { preamp, .. } if *preamp < 0 => Some(format!(
+            "The sound is about to get louder: the level comes back up by {} over about a second.",
+            lowered(*preamp)
+        )),
+        Status::On { .. }
+        | Status::Off
+        | Status::Stopped
+        | Status::Waiting { .. }
+        | Status::NotRunning { .. } => None,
+    }
+}
+
 /// Runs one `dcx soundfix` command. `replayed`: a test run, which never reaches this computer's
 /// sound system.
 pub(crate) fn run(command: &SoundfixCommand, replayed: bool) -> Result<u8, Failure> {
@@ -168,6 +183,10 @@ pub(crate) fn run(command: &SoundfixCommand, replayed: bool) -> Result<u8, Failu
             on(&mut engine, &store, profile.as_deref(), device.as_deref())?;
         }
         SoundfixCommand::Off => {
+            // A status that cannot be read is not a reason to leave the filter running.
+            if let Some(warning) = engine.status().ok().as_ref().and_then(louder) {
+                say(&warning)?;
+            }
             let was_on = engine.turn_off().map_err(|e| failure(&e))?;
             say(if was_on {
                 "Sound correction is off. The level is back to what it was before."
@@ -189,6 +208,29 @@ mod tests {
         assert_eq!(lowered(0), "0.0 dB");
         assert_eq!(lowered(-6100), "6.1 dB");
         assert_eq!(lowered(-8646), "8.7 dB");
+    }
+
+    #[test]
+    fn off_warns_only_when_the_level_will_come_up() {
+        let on = |preamp| Status::On {
+            profile: "p".into(),
+            headphones: dc_api::desktop::soundfix::Headphones { name: "h".into() },
+            preamp,
+            easy_effects: false,
+        };
+        assert!(
+            louder(&on(-6100))
+                .unwrap()
+                .contains("louder: the level comes back up by 6.1 dB")
+        );
+        assert_eq!(louder(&on(0)), None);
+        assert_eq!(louder(&Status::Off), None);
+        assert_eq!(
+            louder(&Status::Waiting {
+                profile: "p".into()
+            }),
+            None
+        );
     }
 
     #[test]

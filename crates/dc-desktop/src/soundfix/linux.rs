@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use super::config::address_text;
 use super::engine::{Host, Record};
-use super::profile::{Parsed, parse};
+use super::profile::parse;
 use crate::DesktopError;
 use crate::mic::parse_address;
 use crate::mic::wireplumber::{TIMEOUT, run};
@@ -42,9 +42,7 @@ fn read_state(text: &str) -> Option<(u32, Record)> {
     let mut lines = text.lines();
     let (pid, address) = lines.next()?.strip_prefix("# ")?.split_once(' ')?;
     let name = lines.next()?.strip_prefix("# ")?.to_owned();
-    let Ok(Parsed::Parametric(applied)) = parse(text.as_bytes()) else {
-        return None;
-    };
+    let applied = parse(text.as_bytes()).ok()?;
     let record = Record {
         name,
         address: parse_address(address)?,

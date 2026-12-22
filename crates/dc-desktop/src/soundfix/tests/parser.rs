@@ -1,4 +1,4 @@
-use super::super::profile::{Filter, FilterKind, Parsed, ProfileError, parse};
+use super::super::profile::{Filter, FilterKind, ProfileError, parse};
 
 fn filter(kind: FilterKind, freq: i64, gain: i64, q: i64) -> Filter {
     Filter {
@@ -10,10 +10,7 @@ fn filter(kind: FilterKind, freq: i64, gain: i64, q: i64) -> Filter {
 }
 
 fn parametric(text: &str) -> super::super::profile::Profile {
-    match parse(text.as_bytes()) {
-        Ok(Parsed::Parametric(p)) => p,
-        other => panic!("{other:?}"),
-    }
+    parse(text.as_bytes()).unwrap()
 }
 
 // provenance: derived-doc, the Equalizer APO configuration reference's filter lines
@@ -41,17 +38,15 @@ fn the_written_form_reads_back_the_same() {
     assert_eq!(parametric(&p.text()), p);
 }
 
+// Cut by the coordinator's decision of 2026-12-22: the graphic form is only recognised.
 #[test]
-fn a_graphic_file_reads_its_points() {
+fn a_graphic_file_is_told_to_choose_the_parametric_one() {
     // provenance: derived-doc, the `GraphicEQ:` line of the same reference.
-    let parsed = parse(b"GraphicEQ: 20 -5.1; 21 -5.1; 19871 -0.0\n");
+    let got = parse(b"# made up\nGraphicEQ: 20 -5.1; 21 -5.1\n").unwrap_err();
+    assert_eq!(got, ProfileError::GraphicEq);
     assert_eq!(
-        parsed,
-        Ok(Parsed::Graphic(vec![
-            (20_000, -5100),
-            (21_000, -5100),
-            (19_871_000, 0)
-        ]))
+        got.to_string(),
+        "this is a GraphicEQ file; choose the ParametricEQ.txt instead"
     );
 }
 
@@ -114,18 +109,6 @@ fn bad_files_are_refused_with_the_line() {
         ),
         (
             "Filter 1: ON PK Fc 100 Hz Gain 1 dB Q 1\n".repeat(33),
-            ProfileError::TooMany,
-        ),
-        ("GraphicEQ: 30 1; 20 1".into(), ProfileError::Range(1)),
-        (
-            "GraphicEQ: 30 1\nGraphicEQ: 40 1".into(),
-            ProfileError::Line(2),
-        ),
-        (
-            format!(
-                "GraphicEQ:{}",
-                (20..2020).fold(String::new(), |all, f| all + &format!(" {f} 1;"))
-            ),
             ProfileError::TooMany,
         ),
         ("x".repeat(70_000), ProfileError::TooLarge),

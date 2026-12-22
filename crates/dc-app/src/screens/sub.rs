@@ -99,6 +99,7 @@ pub fn show(
             | SubPage::GalaxyControls
             | SubPage::GalaxyEar
             | SubPage::Microphone
+            | SubPage::SoundCorrection
             | SubPage::SonyTouch
             | SubPage::Connection => false,
         };
@@ -150,6 +151,7 @@ pub fn show(
             | SubPage::GalaxyEar => None,
             SubPage::Microphone => crate::screens::microphone::show(ui, core, device, svgs, pal),
             SubPage::Connection => crate::screens::connection::show(ui, core, device, svgs, pal),
+            SubPage::SoundCorrection => crate::screens::soundfix::show(ui, core, device, svgs, pal),
             SubPage::SonyTouch => crate::screens::sony_touch::show(ui, core, device, svgs, pal),
             SubPage::OppoTouch => crate::screens::oppo::touch::show(ui, core, device, svgs, pal),
         };

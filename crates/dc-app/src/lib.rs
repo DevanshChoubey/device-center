@@ -486,9 +486,12 @@ fn system_desktop(args: &Args, waker: &Waker) -> (DesktopHub, Option<MainTray>, 
                 let mics = key.and_then(|k| dc_api::desktop::mic::for_this_system(ids(k)));
                 let codecs = key.and_then(|k| dc_api::desktop::codec::for_this_system(ids(k)));
                 let outputs = key.and_then(|k| dc_api::desktop::output::for_this_system(ids(k)));
+                let soundfix =
+                    key.and_then(|k| dc_api::desktop::soundfix::service::for_this_system(ids(k)));
                 Backends::system(login, tray, mics, codecs)
                     .with_shortcuts(dc_api::desktop::shortcuts::for_this_system(proxy))
                     .with_outputs(outputs)
+                    .with_soundfix(soundfix)
             },
             wake,
         ),

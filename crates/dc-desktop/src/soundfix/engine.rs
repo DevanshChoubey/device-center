@@ -102,6 +102,29 @@ pub enum Status {
     },
 }
 
+/// Which connected headphones a turn-on is for.
+enum Want<'a> {
+    /// The one whose name contains this (any, when `None`).
+    Named(Option<&'a str>),
+    /// The one with this address.
+    At([u8; 6]),
+}
+
+/// Everything the app's page is drawn from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    /// The session manager can attach a filter to one output.
+    pub smart_filters: bool,
+    /// `EasyEffects` runs.
+    pub easy_effects: bool,
+    /// The connected Bluetooth outputs: address and name.
+    pub sinks: Vec<([u8; 6], String)>,
+    /// The headphones the filter is for, when one was started.
+    pub on_address: Option<[u8; 6]>,
+    /// Where it stands.
+    pub status: Status,
+}
+
 /// Sound correction over one [`Host`].
 pub struct Engine {
     host: Box<dyn Host>,
@@ -143,7 +166,16 @@ impl Engine {
     }
 
     fn graph(&mut self) -> Result<Graph, SoundFixError> {
-        Ok(super::graph::parse(&self.host.dump()?)?)
+        // No PipeWire to ask: the same answer as a sound system that cannot do it.
+        let dump = self.host.dump().map_err(|e| match e {
+            DesktopError::NoService => SoundFixError::NeedsWirePlumber,
+            other @ (DesktopError::NotOnThisSystem
+            | DesktopError::NoBus(_)
+            | DesktopError::Refused(_)
+            | DesktopError::Blocked
+            | DesktopError::Io(_)) => SoundFixError::Sound(other),
+        })?;
+        Ok(super::graph::parse(&dump)?)
     }
 
     /// Reads the graph until `done` says so.
@@ -169,6 +201,28 @@ impl Engine {
         profile: &Profile,
         wanted: Option<&str>,
     ) -> Result<TurnedOn, SoundFixError> {
+        self.start_on(name, profile, &Want::Named(wanted))
+    }
+
+    /// [`Engine::turn_on`] for the headphones at `address`.
+    ///
+    /// # Errors
+    /// [`SoundFixError`]. Nothing is left running after an error.
+    pub fn turn_on_at(
+        &mut self,
+        name: &str,
+        profile: &Profile,
+        address: [u8; 6],
+    ) -> Result<TurnedOn, SoundFixError> {
+        self.start_on(name, profile, &Want::At(address))
+    }
+
+    fn start_on(
+        &mut self,
+        name: &str,
+        profile: &Profile,
+        want: &Want<'_>,
+    ) -> Result<TurnedOn, SoundFixError> {
         let graph = self.graph()?;
         if !graph.smart_filters {
             return Err(SoundFixError::NeedsWirePlumber);
@@ -177,7 +231,8 @@ impl Engine {
             return Err(SoundFixError::EasyEffects);
         }
         if self.host.record().is_some() {
-            if self.host.alive() {
+            // A process without its filter (PipeWire restarted under it) corrects nothing.
+            if self.host.alive() && graph.filter.is_some() {
                 return Err(SoundFixError::AlreadyOn);
             }
             self.host.stop()?;
@@ -185,7 +240,15 @@ impl Engine {
         if graph.filter.is_some() {
             return Err(SoundFixError::AlreadyOn);
         }
-        let sink = matching(&graph, wanted)?.clone();
+        let sink = match want {
+            Want::Named(wanted) => matching(&graph, *wanted)?,
+            Want::At(address) => graph
+                .sinks
+                .iter()
+                .find(|s| s.address == *address)
+                .ok_or(SoundFixError::NotConnected)?,
+        }
+        .clone();
         if profile.filters.is_empty() {
             return Err(ProfileError::Empty.into());
         }
@@ -249,6 +312,27 @@ impl Engine {
         Ok(was_running)
     }
 
+    /// The sound system and where correction stands, in one reading.
+    ///
+    /// # Errors
+    /// [`SoundFixError`] when the sound system cannot be read.
+    pub fn look(&mut self) -> Result<Look, SoundFixError> {
+        let on_address = self.host.record().map(|r| r.address);
+        let status = self.status()?;
+        let graph = self.graph()?;
+        Ok(Look {
+            smart_filters: graph.smart_filters,
+            easy_effects: graph.easy_effects,
+            sinks: graph
+                .sinks
+                .iter()
+                .map(|s| (s.address, s.name.clone()))
+                .collect(),
+            on_address,
+            status,
+        })
+    }
+
     /// Where correction stands now.
     ///
     /// # Errors
@@ -262,6 +346,10 @@ impl Engine {
             return Ok(Status::Stopped);
         }
         let graph = self.graph()?;
+        if graph.filter.is_none() {
+            self.host.stop()?;
+            return Ok(Status::Stopped);
+        }
         let profile = record.name;
         let Some(sink) = graph.sinks.iter().find(|s| s.address == record.address) else {
             return Ok(Status::Waiting { profile });

@@ -5,8 +5,10 @@ use std::fs;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 
+use dc_core::DeviceId;
+
 use super::SoundFixError;
-use super::profile::{MAX_PROFILE_BYTES, Parsed, Profile, ProfileError, parse};
+use super::profile::{MAX_PROFILE_BYTES, Profile, ProfileError, parse};
 use super::response::safe_preamp;
 use crate::DesktopError;
 
@@ -98,10 +100,7 @@ impl Store {
     /// [`SoundFixError`]; nothing is kept then.
     pub fn import(&self, file: &Path, name: &str) -> Result<Profile, SoundFixError> {
         let target = self.path(name)?;
-        let profile = match parse(&read_bounded(file)?)? {
-            Parsed::Parametric(profile) => profile,
-            Parsed::Graphic(_) => return Err(ProfileError::GraphicNotApplied.into()),
-        };
+        let profile = parse(&read_bounded(file)?)?;
         safe_preamp(&profile)?;
         let io = |e: std::io::Error| SoundFixError::Sound(DesktopError::from(e));
         fs::create_dir_all(&self.dir).map_err(io)?;
@@ -118,10 +117,30 @@ impl Store {
         if !path.is_file() {
             return Err(SoundFixError::NoProfile);
         }
-        match parse(&read_bounded(&path)?)? {
-            Parsed::Parametric(profile) => Ok(profile),
-            Parsed::Graphic(_) => Err(ProfileError::GraphicNotApplied.into()),
+        Ok(parse(&read_bounded(&path)?)?)
+    }
+
+    fn choice(&self, device: DeviceId) -> PathBuf {
+        self.dir.join(format!("chosen-{device}"))
+    }
+
+    /// The profile last chosen for `device`, if it is still kept.
+    #[must_use]
+    pub fn chosen(&self, device: DeviceId) -> Option<String> {
+        let name = fs::read_to_string(self.choice(device)).ok()?;
+        self.path(&name).ok()?.is_file().then_some(name)
+    }
+
+    /// Remembers `name` as the profile of `device`.
+    ///
+    /// # Errors
+    /// [`SoundFixError::NoProfile`] when no such profile is kept.
+    pub fn choose(&self, device: DeviceId, name: &str) -> Result<(), SoundFixError> {
+        if !self.path(name)?.is_file() {
+            return Err(SoundFixError::NoProfile);
         }
+        fs::write(self.choice(device), name)
+            .map_err(|e| SoundFixError::Sound(DesktopError::from(e)))
     }
 
     /// The names of the kept profiles, sorted.

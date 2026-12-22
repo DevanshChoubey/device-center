@@ -1111,10 +1111,16 @@ page now, so both are gone and the mock's own lines for a model with controls st
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
 
-## Sound correction (proposed 2026-12-22, not approved)
+## Sound correction (approved 2026-12-22)
+
+Approved 2026-12-22 by the coordinator, under the owner's delegation, minus the GraphicEQ scene
+(`sound-graphic`, removed: a GraphicEQ file is refused with the "File refused" banner). The level
+line warns that turning it off makes the sound louder. The app also offers, not drawn in the mock:
+"Choose…"/"Change…" lists the other imported profiles under the row; a desktop without a file
+chooser says to use `dcx soundfix import`.
 
 One row on a headphone's page, "Sound correction", and its page (mock: on Studio Cans; scenes
-"Sound correction (proposed)", `#scene=sound-on` and the others). This computer filters what it
+"Sound correction", `#scene=sound-on` and the others). This computer filters what it
 plays to those headphones from an imported ParametricEQ.txt file. The page always says that it is
 done by the computer and is not a setting of the headphones; the device confirms nothing here, so
 "on" is shown only once PipeWire shows the filter linked into the headphones. One pair at a time.

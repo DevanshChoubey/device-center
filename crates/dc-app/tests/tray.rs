@@ -44,7 +44,8 @@ fn last_menu(commands: &[Command]) -> Option<Vec<TrayItem>> {
         | Command::Mic(_)
         | Command::Codec(_)
         | Command::Shortcuts(_)
-        | Command::Output { .. } => None,
+        | Command::Output { .. }
+        | Command::SoundFix(_) => None,
     })
 }
 
@@ -357,7 +358,8 @@ fn the_tray_mutes_the_microphone_once_the_sound_system_confirms() {
             | Command::SetLogin(_)
             | Command::Players(_)
             | Command::Shortcuts(_)
-            | Command::Output { .. } => None,
+            | Command::Output { .. }
+            | Command::SoundFix(_) => None,
         })
         .unwrap();
     let menu = last_menu(&commands).unwrap();

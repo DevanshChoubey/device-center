@@ -177,6 +177,21 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetSoundFix(device, on)) => {
+            core.set_soundfix(device, on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::ImportProfile(device)) => {
+            core.import_profile(device);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::UseProfile(device, name)) => {
+            core.use_profile(device, name);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SwitchCodec(device, to)) => {
             core.switch_codec(device, to);
             ui.ctx().request_repaint();
@@ -270,7 +285,9 @@ fn redirect_a_mismatched_route(core: &mut AppCore) {
         SubPage::OppoTouch => !crate::view::oppo::touch::has_page(device),
         // Shared: the screen is chosen by family when it is drawn; the microphone is this
         // computer's, the same for every family, and so is the codec.
-        SubPage::About | SubPage::Microphone | SubPage::Connection => false,
+        SubPage::About | SubPage::Microphone | SubPage::Connection | SubPage::SoundCorrection => {
+            false
+        }
     };
     if mismatched {
         core.go(Route::Device(id));
@@ -523,7 +540,9 @@ fn sub_screen(
         | SubPage::GalaxyAmbient
         | SubPage::GalaxyControls
         | SubPage::GalaxyEar => galaxy_sub::show(ui, core, device, page, svgs, pal),
-        SubPage::About | SubPage::Microphone | SubPage::Connection if is_galaxy(device) => {
+        SubPage::About | SubPage::Microphone | SubPage::Connection | SubPage::SoundCorrection
+            if is_galaxy(device) =>
+        {
             galaxy_sub::show(ui, core, device, page, svgs, pal)
         }
         SubPage::Sound
@@ -532,6 +551,7 @@ fn sub_screen(
         | SubPage::About
         | SubPage::Microphone
         | SubPage::Connection
+        | SubPage::SoundCorrection
         | SubPage::SonyTouch
         | SubPage::OppoTouch => sub::show(ui, core, device, page, svgs, pal),
     }

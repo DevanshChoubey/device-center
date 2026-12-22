@@ -161,6 +161,7 @@ fn it_reports_the_service_and_login_at_start_and_notifies_on_request() {
         shortcuts: None,
         outputs: None,
         codecs: None,
+        soundfix: None,
     };
     let (wake, woken) = wake_counter();
     let desktop = Desktop::start(move || backends, wake);

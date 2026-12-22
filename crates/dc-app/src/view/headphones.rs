@@ -486,6 +486,12 @@ pub fn more_rows(snapshot: &DeviceSnapshot) -> Vec<MoreRow> {
         page: SubPage::Connection,
         sub: None,
     });
+    // design/mock/index.html `fRows` (Sound correction, approved 2026-12-22): its line is filled
+    // in by the screen (`AppCore::soundfix_row_sub`).
+    rows.push(MoreRow {
+        page: SubPage::SoundCorrection,
+        sub: None,
+    });
     // design/mock/index.html `fRows` (New features 2): its line is the sound system's, filled in
     // by the screen (`AppCore::mic_row_sub`).
     rows.push(MoreRow {
@@ -885,7 +891,8 @@ mod tests {
 
     // derived-doc: design/mock/index.html:640-644, commit 2428585; Connection after Battery (the
     // XM4 page's row, New features 6, approved 2026-12-05) and Microphone before About from
-    // `fRows` (New features 2, approved 2026-12-05).
+    // `fRows` (New features 2, approved 2026-12-05); Sound correction before Microphone from
+    // `fRows` (approved 2026-12-22).
     #[test]
     fn more_lists_the_mocks_rows_from_the_snapshot() {
         let rows = more_rows(&studio_cans(72));
@@ -897,6 +904,7 @@ mod tests {
                 SubPage::Controls,
                 SubPage::Battery,
                 SubPage::Connection,
+                SubPage::SoundCorrection,
                 SubPage::Microphone,
                 SubPage::About
             ]
@@ -919,7 +927,12 @@ mod tests {
         // stay.
         assert_eq!(
             pages,
-            [SubPage::Connection, SubPage::Microphone, SubPage::About]
+            [
+                SubPage::Connection,
+                SubPage::SoundCorrection,
+                SubPage::Microphone,
+                SubPage::About
+            ]
         );
     }
 

@@ -1,5 +1,5 @@
-//! The two files AutoEq-style tools write: `ParametricEQ.txt` (Equalizer APO filter lines) and
-//! `GraphicEQ.txt` (Equalizer APO's `GraphicEQ:` line). The file is untrusted: its size, line
+//! The `ParametricEQ.txt` file AutoEq-style tools write (Equalizer APO filter lines). Their
+//! `GraphicEQ.txt` is recognised only to say so. The file is untrusted: its size, line
 //! count and every number are bounded, and errors name a line number, never its text.
 //!
 //! All numbers are integers in thousandths (rule A8).
@@ -11,8 +11,6 @@ use std::ops::RangeInclusive;
 pub const MAX_PROFILE_BYTES: usize = 64 * 1024;
 /// The most filters a profile may hold.
 pub(super) const MAX_FILTERS: usize = 32;
-/// The most points a graphic profile may hold.
-pub(super) const MAX_POINTS: usize = 1024;
 
 /// Thousandths: 10 to 24000 Hz.
 const FREQ: RangeInclusive<i64> = 10_000..=24_000_000;
@@ -68,15 +66,6 @@ pub struct Profile {
     pub filters: Vec<Filter>,
 }
 
-/// What a file holds.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Parsed {
-    /// Filters this computer can run.
-    Parametric(Profile),
-    /// A graphic curve, `(millihertz, thousandths of a dB)`. Read, but it cannot be applied.
-    Graphic(Vec<(i64, i64)>),
-}
-
 /// Why a file was refused. Line numbers start at 1; the file's text is never repeated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ProfileError {
@@ -98,15 +87,12 @@ pub enum ProfileError {
     /// A shelf with a Q this computer's filter cannot make.
     #[error("line {0}: only shelf filters with Q 0.70 can be applied on this computer")]
     ShelfQ(usize),
-    /// Too many filters or points.
+    /// Too many filters.
     #[error("the file holds too many filters")]
     TooMany,
-    /// A `GraphicEQ.txt` file where filters are needed.
-    #[error(
-        "this is a GraphicEQ file, which cannot be applied on this computer yet; use the \
-         ParametricEQ.txt file from the same place"
-    )]
-    GraphicNotApplied,
+    /// A `GraphicEQ.txt` file.
+    #[error("this is a GraphicEQ file; choose the ParametricEQ.txt instead")]
+    GraphicEq,
     /// Loud enough that no safe preamp exists.
     #[error("the filters boost more than 40 dB together, so they cannot be applied safely")]
     TooLoud,
@@ -179,31 +165,11 @@ fn filter(words: &[&str], line: usize) -> Result<Option<Filter>, ProfileError> {
     }
 }
 
-/// The text after `GraphicEQ:`, `f g; f g; …`.
-fn graphic(text: &str, line: usize) -> Result<Vec<(i64, i64)>, ProfileError> {
-    let mut points: Vec<(i64, i64)> = Vec::new();
-    for pair in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
-        if points.len() >= MAX_POINTS {
-            return Err(ProfileError::TooMany);
-        }
-        let mut words = pair.split_whitespace();
-        let (Some(freq), Some(gain), None) = (words.next(), words.next(), words.next()) else {
-            return Err(ProfileError::Line(line));
-        };
-        let freq = ranged(freq, 1000..=48_000_000, line)?;
-        if points.last().is_some_and(|(last, _)| *last >= freq) {
-            return Err(ProfileError::Range(line));
-        }
-        points.push((freq, ranged(gain, -40_000..=40_000, line)?));
-    }
-    Ok(points)
-}
-
-/// Reads either file form.
+/// Reads a `ParametricEQ.txt` file.
 ///
 /// # Errors
 /// [`ProfileError`].
-pub fn parse(bytes: &[u8]) -> Result<Parsed, ProfileError> {
+pub fn parse(bytes: &[u8]) -> Result<Profile, ProfileError> {
     if bytes.len() > MAX_PROFILE_BYTES {
         return Err(ProfileError::TooLarge);
     }
@@ -212,21 +178,15 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, ProfileError> {
     let mut preamp = None;
     let mut filters = Vec::new();
     let mut lines = 0usize;
-    let mut points: Option<Vec<(i64, i64)>> = None;
     for (line, content) in (1usize..).zip(text.lines()) {
         let content = content.trim();
         if content.is_empty() || content.starts_with('#') {
             continue;
         }
-        if points.is_some() {
-            return Err(ProfileError::Line(line));
+        if content.starts_with("GraphicEQ:") {
+            return Err(ProfileError::GraphicEq);
         }
-        if let Some(rest) = content.strip_prefix("GraphicEQ:") {
-            if preamp.is_some() || lines > 0 {
-                return Err(ProfileError::Line(line));
-            }
-            points = Some(graphic(rest, line)?);
-        } else if let Some(rest) = content.strip_prefix("Preamp:") {
+        if let Some(rest) = content.strip_prefix("Preamp:") {
             let words: Vec<&str> = rest.split_whitespace().collect();
             let ([value, "dB"], None) = (words.as_slice(), preamp) else {
                 return Err(ProfileError::Line(line));
@@ -249,14 +209,13 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, ProfileError> {
             return Err(ProfileError::Line(line));
         }
     }
-    match points {
-        Some(points) if !points.is_empty() => Ok(Parsed::Graphic(points)),
-        None if !filters.is_empty() => Ok(Parsed::Parametric(Profile {
-            preamp: preamp.unwrap_or(0),
-            filters,
-        })),
-        _ => Err(ProfileError::Empty),
+    if filters.is_empty() {
+        return Err(ProfileError::Empty);
     }
+    Ok(Profile {
+        preamp: preamp.unwrap_or(0),
+        filters,
+    })
 }
 
 impl Profile {

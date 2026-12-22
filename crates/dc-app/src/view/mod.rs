@@ -19,6 +19,7 @@ pub mod nav;
 pub mod oppo;
 pub mod skeleton;
 pub mod sony_touch;
+pub mod soundfix;
 pub mod sub;
 pub mod time;
 pub mod tray;

@@ -2282,7 +2282,7 @@ function fSub(d) {
 }
 Object.assign(SUB_TITLE, { "f-sound": "Sound correction", "f-mic": "Microphone", "f-conn": "Connection", "f-taps": "Touch Controls", "s-touch": "Touch Controls", "o-touch": "Touch Controls", "f-ear": "Ear Detection" });
 
-/* ---------- Sound correction (proposed 2026-12-22, not approved): this computer filters the sound; PipeWire confirms ---------- */
+/* ---------- Sound correction (approved 2026-12-22): this computer filters the sound; PipeWire confirms ---------- */
 const SC_NOTE = d => `This computer changes what it plays to ${d.name}. It is not a setting of the headphones, so a phone or another computer does not get it. It stays on when you close Device Center, until you turn it off or log out.`;
 const SC_BLOCKED = { os: "Not available on this system yet.", wireplumber: "Needs PipeWire with WirePlumber 0.5 or newer.", reading: "Reading the sound system…", noanswer: "The sound system did not answer.", nc: "Not connected", easyeffects: "EasyEffects is running and already changes what you hear. Close it, or import the profile into EasyEffects instead." };
 function scSub(d, live) {
@@ -2296,7 +2296,6 @@ function pageSound(d) {
   const head = fgrp("Sound correction", [fr("Correct the sound", SC_BLOCKED[m] || (!live ? "Not connected" : m === "none" ? "Import a profile first." : m === "elsewhere" ? "On for Commute Buds. Turn it off there first." : `An equalizer made for your headphone model, run by this computer.`), fdash)]);
   const importRow = fr("Import profile…", "A ParametricEQ.txt file you downloaded, for example from AutoEq. Device Center includes no profiles and downloads nothing.", btn("Choose file…", "Choose a profile file"));
   const imported = m === "badfile" ? `<div class="banner warn">${I.warn}<span class="grow"><b>Not imported.</b> Line 4: a number is out of range (gain ±20 dB, 10 to 24000 Hz, Q 0.1 to 10).</span></div>`
-    : m === "graphic" ? `<div class="banner warn">${I.warn}<span class="grow"><b>Not imported.</b> This is a GraphicEQ file, which cannot be applied on this computer yet. Use the ParametricEQ.txt file from the same place.</span></div>`
     : m === "imported" ? `<div class="banner info">${I.info}<span class="grow"><b>Imported “Studio Cans”.</b> 10 filters.</span></div>` : "";
   const profiles = fgrp("Profile", [m === "none" ? fr("No profile yet", "", fdash) : fr("Studio Cans", "10 filters", btn("Change…", "Choose another profile")), importRow], SC_NOTE(d));
   if (m === "waiting" || (on && !live)) return fgrp("Sound correction", [fr("Waiting for the headphones", `${d.name} is not connected to this computer's sound. Nothing is changed now. It applies again when they return.`, `<button class="btn small">Turn off</button>`)]) + profiles;
@@ -2307,7 +2306,7 @@ function pageSound(d) {
   return imported + banner + fgrp("Sound correction", [
       fr("Correct the sound", on ? "Running in this computer's sound system." : "Turning it on makes the sound quieter, so the correction can never clip.", ftog("sc.on", "off", "Correct the sound")),
       fmsg("sc.on", "off", v.wait === "on" ? "Waiting for PipeWire to show it running…" : "Bringing the level back up…", n => n === "on" ? "PipeWire did not show it removed. It may still be on." : "PipeWire did not show it running, so it was removed. Nothing changed."),
-      on && fr("Level", "Lowered so nothing can clip. Turning it off brings the level back up over about a second.", '<span class="row-value">6.5 dB quieter</span>')]) + profiles;
+      on && fr("Level", "Lowered so nothing can clip. Turning it off makes the sound louder, back up over about a second.", '<span class="row-value">6.5 dB quieter</span>')]) + profiles;
 }
 
 /* ---------- Settings: tray, login, alerts, shortcuts, command line ---------- */
@@ -2410,7 +2409,7 @@ const SCENES = {
     "tray-os": ["No tray on this system yet", { ...SET, f: { tray: "os" } }], "login-os": ["No open at login on this system yet", { ...SET, f: { "login.os": "os" } }], "alerts-os": ["No notifications on this system yet", { ...SET, f: { alerts: "os" } }] },
   "Microphone": Object.fromEntries([["mic", "Not in use", {}], ["mic-call", "In use, call quality", { mic: "call" }], ["mic-muted", "Muted", { mic: "call", "mic.mute": "on" }], ["mic-wait", "Muting", { mic: "call", "mic.mute": "off>on" }], ["mic-failed", "Mute not confirmed", { mic: "call", "mic.mute": "off!on" }], ["mic-unmute-wait", "Unmuting", { mic: "call", "mic.mute": "on>off" }], ["mic-unmute-failed", "Unmute not confirmed", { mic: "call", "mic.mute": "on!off" }], ["mic-keep", "Music quality kept", { "mic.keep": "on" }], ["mic-keep-nomic", "Kept, no other microphone", { mic: "nomic", "mic.keep": "on" }], ["mic-keep-wait", "Keep music quality, waiting", { "mic.keep": "off>on" }], ["mic-keep-failed", "Keep music quality, refused", { "mic.keep": "off!on" }], ["mic-os", "Not possible on this computer", { mic: "nosystem" }], ["mic-keep-os", "Windows: mute only", { mic: "nokeep" }], ["mic-reading", "Reading the sound system", { mic: "reading" }], ["mic-noanswer", "Sound system did not answer", { mic: "noanswer" }], ["mic-notlisted", "Headset not listed", { mic: "notlisted" }], ["mic-nobackend", "No sound system backend", { mic: "nobackend" }]]
     .map(([id, l, f]) => [id, [l, { ...X, sub: "f-mic", f }]]).concat([["mic-off", ["Not connected", { ...FE, sub: "f-mic" }]]])),
-  "Sound correction (proposed)": Object.fromEntries([["sound", "Off, a profile imported", {}], ["sound-none", "No profile yet", { sc: "none" }], ["sound-imported", "Just imported", { sc: "imported" }], ["sound-badfile", "File refused", { sc: "badfile" }], ["sound-graphic", "GraphicEQ file refused", { sc: "graphic" }],
+  "Sound correction": Object.fromEntries([["sound", "Off, a profile imported", {}], ["sound-none", "No profile yet", { sc: "none" }], ["sound-imported", "Just imported", { sc: "imported" }], ["sound-badfile", "File refused", { sc: "badfile" }],
     ["sound-starting", "Turning on", { "sc.on": "off>on" }], ["sound-on", "On", { "sc.on": "on" }], ["sound-failed", "Not confirmed: removed", { "sc.on": "off!on" }], ["sound-stopping", "Turning off", { "sc.on": "on>off" }], ["sound-offfailed", "Off not confirmed", { "sc.on": "on!off" }],
     ["sound-waiting", "Headphones left", { sc: "waiting", "sc.on": "on" }], ["sound-notrunning", "Not running", { sc: "notrunning" }], ["sound-stopped", "Stopped on its own", { sc: "stopped" }], ["sound-elsewhere", "On for other headphones", { sc: "elsewhere" }],
     ["sound-easyeffects", "EasyEffects running", { sc: "easyeffects" }], ["sound-twice", "EasyEffects started afterwards", { sc: "twice", "sc.on": "on" }], ["sound-wireplumber", "No WirePlumber 0.5", { sc: "wireplumber" }], ["sound-os", "Windows and macOS", { sc: "os" }], ["sound-reading", "Reading the sound system", { sc: "reading" }], ["sound-noanswer", "Sound system did not answer", { sc: "noanswer" }]]

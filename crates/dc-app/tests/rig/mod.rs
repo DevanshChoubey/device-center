@@ -1600,6 +1600,10 @@ impl Rig {
         if core.codec_write_pending() {
             return true;
         }
+        // The Sound correction page's "Waiting for PipeWire…" turns while a change waits.
+        if core.soundfix_write_pending() {
+            return true;
+        }
         // Settings' "Waiting for the system to confirm…" turns while open at login waits.
         if matches!(
             core.desktop_rows().1,
