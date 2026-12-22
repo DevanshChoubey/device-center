@@ -553,8 +553,8 @@ pub struct BatteryView {
     pub charging: bool,
     /// The bar colour.
     pub level: Level,
-    /// What follows the label: "charging", "not reported", "not read yet", or the reason there
-    /// is no value.
+    /// What follows the label: "charging", "not reported", "not read yet", or the error that
+    /// left no value.
     pub note: Option<String>,
 }
 
@@ -606,7 +606,8 @@ fn battery_view(
                 note: charging.then(|| "charging".to_owned()),
             }
         }
-        Some(Reading::Unsupported { reason }) => unknown(reason.clone()),
+        // The reason is dc-api's and too long for the note; the page has it where there is room.
+        Some(Reading::Unsupported { .. }) => unknown(NOT_REPORTED.to_owned()),
         Some(Reading::Error(e)) => unknown(read_error_note(e)),
     }
 }
@@ -624,13 +625,17 @@ fn level(percent: u8, old: bool) -> Level {
     }
 }
 
+/// A part whose level the device does not say, or this app cannot (design/mock/index.html,
+/// `.batt-label`).
+const NOT_REPORTED: &str = "not reported";
+
 /// Why a battery has no value, in the words after the label. "Not reported" is the device not
 /// saying (the mock's copy); "not read yet" is this app not having an answer yet; both are
 /// different from 0%. Everything else is G8: the error's own message.
 fn read_error_note(error: &ReadError) -> String {
     match error {
         // design/mock/index.html:558
-        ReadError::NotReported => "not reported".to_owned(),
+        ReadError::NotReported => NOT_REPORTED.to_owned(),
         // The mock has no copy for these: the error's own message.
         ReadError::NotReadYet
         | ReadError::NotConnected
@@ -1473,13 +1478,22 @@ mod tests {
         let b = only(&s);
         assert_eq!(b.percent, None);
         assert_eq!(b.note.as_deref(), Some("the device did not reply"));
+    }
+
+    // The mock's word for every part without a level (`jabra-read`, `jabra-name`): the note is one line
+    // beside the part's name, and dc-api's reason ran out of the card.
+    #[test]
+    fn a_battery_this_app_cannot_say_is_not_reported() {
+        let mut s = studio_cans(72);
         s.battery = vec![PartReading {
             part: Part::Single,
             reading: Reading::Unsupported {
-                reason: "no battery on this model".to_owned(),
+                reason: "this model reports the level of the earbud that holds the link".to_owned(),
             },
         }];
-        assert_eq!(only(&s).note.as_deref(), Some("no battery on this model"));
+        let b = only(&s);
+        assert_eq!(b.percent, None);
+        assert_eq!(b.note.as_deref(), Some("not reported"));
     }
 
     // derived-doc: design/mock/index.html:554 (<= 15 low, <= 30 mid), commit 2428585.
