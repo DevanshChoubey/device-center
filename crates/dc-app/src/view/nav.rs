@@ -8,7 +8,7 @@ use crate::paint::svg::Art;
 
 use super::device::LinkView;
 use super::device::{
-    BatteryView, Level, Scope, art_for, batteries, display_name, fresh_line, link_view_for,
+    BatteryView, Level, Scope, art_of, batteries, display_name, fresh_line, link_view_for,
 };
 use super::galaxy::home as galaxy_home;
 use super::galaxy::{GalaxyStatus, status, tone_family};
@@ -259,7 +259,7 @@ fn item(snapshot: &DeviceSnapshot, position: usize, now: &Now) -> NavItem {
         id: snapshot.id,
         name: display_name(snapshot),
         sub: sub(snapshot, &link, &parts, now),
-        art: art_for(snapshot.class),
+        art: art_of(snapshot),
         ring: ring(&parts, live),
         charging: live && parts.iter().any(|p| p.charging),
         dim: !live,

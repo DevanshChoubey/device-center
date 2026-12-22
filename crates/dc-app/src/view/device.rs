@@ -760,6 +760,18 @@ pub fn art_for(class: Option<DeviceClass>) -> Art {
     }
 }
 
+/// The drawing of a device: its class's, and earbuds for one of no known class that has a left and a
+/// right part, as an Edifier device whose model is not known (design/mock/brands/edifier.js).
+pub fn art_of(s: &DeviceSnapshot) -> Art {
+    let pair = [Part::Left, Part::Right];
+    let earbuds = s.class.is_none() && pair.iter().all(|part| s.parts.contains(part));
+    art_for(if earbuds {
+        Some(DeviceClass::Earbuds)
+    } else {
+        s.class
+    })
+}
+
 /// The brand's name as the mock writes it (`brand: "Sony"`, design/mock/index.html:500; Samsung, :516, commit ad7aa27).
 pub fn brand_label(brand: Brand) -> &'static str {
     match brand {
@@ -888,6 +900,18 @@ mod tests {
         for (class, art) in cases {
             assert_eq!(art_for(class), art, "{class:?}");
         }
+    }
+
+    // Scene `edifier` (design/mock/brands/edifier.js): the model is not known, the earbuds are.
+    #[test]
+    fn a_left_and_a_right_part_are_earbuds_whatever_the_model() {
+        let mut s = studio_cans(72);
+        s.class = None;
+        assert_eq!(art_of(&s), Art::Mic, "one battery says nothing");
+        s.parts = &[Part::Left, Part::Right, Part::Case];
+        assert_eq!(art_of(&s), Art::Earbuds);
+        s.class = Some(DeviceClass::Headphones);
+        assert_eq!(art_of(&s), Art::Headphones, "a known class decides");
     }
 
     /// `ReadError::NotReadYet`'s message (dc-core reading.rs).

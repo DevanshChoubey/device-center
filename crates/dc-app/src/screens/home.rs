@@ -23,7 +23,7 @@ use crate::theme::color::{Mix, mix};
 use crate::theme::size::{CARD_ART_SIZE, CARD_BORDER_RADIUS, GROUP_BORDER_WIDTH};
 use crate::theme::text::{BTN, CARD_MODE, CARD_NAME, HOME_SUB, HOME_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
-use crate::view::device::art_for;
+use crate::view::device::{art_for, art_of};
 use crate::view::home::{Alert, AlertKind, Card, CardAction, Group, HomeView, home};
 use crate::view::skeleton::MODE_NOT_READ_YET;
 use crate::view::time::Now;
@@ -368,7 +368,7 @@ fn cards(
             let art = devices
                 .iter()
                 .find(|d| d.id == card.id)
-                .map_or_else(|| art_for(None), |d| art_for(d.class));
+                .map_or_else(|| art_for(None), art_of);
             let (response, wanted, open) =
                 draw_card(ui, rect, card, art, (main, settings), svgs, pal);
             if (wanted - main).abs() > 0.5 {
