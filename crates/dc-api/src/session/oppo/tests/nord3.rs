@@ -235,6 +235,9 @@ async fn nord3_spatial_audio_follows_the_bitmap() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+/// Why game mode and 3D audio are not changed on a link; `None` where they are.
+type LinkAnswers = [Option<&'static str>; 2];
+
 /// What the snapshot says a link's capabilities allow: game mode, then 3D audio.
 fn link_answers(s: &DeviceSnapshot) -> Vec<(Feature, Option<&str>)> {
     oppo(s)
@@ -253,31 +256,31 @@ async fn the_snapshot_says_what_the_links_capabilities_allow() {
     use crate::oppo::switch_refusal;
     use dc_protocol::oppo::guard::{CAPS_DISPUTED, CAPS_NOT_READ, SPATIAL_BY_TYPE};
     let model = crate::oppo::model_by_product_id(0x06_5014).unwrap();
-    let cases: [(Script, Vec<Option<&str>>, [Option<&str>; 2]); 4] = [
+    let cases: [(Script, Option<LinkAnswers>, LinkAnswers); 4] = [
         (
             nord3_with(&AIR7_PRO_BITMAP),
-            vec![None, Some(SPATIAL_BY_TYPE)],
+            Some([None, Some(SPATIAL_BY_TYPE)]),
             [None, Some(SPATIAL_BY_TYPE)],
         ),
         (
             nord3_with(&BUDS4_BITMAP),
-            vec![Some(CAPS_DISPUTED), None],
+            Some([Some(CAPS_DISPUTED), None]),
             [Some(CAPS_DISPUTED), None],
         ),
         // a status alone
         (
             Script::nord3(),
-            vec![Some(CAPS_NOT_READ); 2],
+            Some([Some(CAPS_NOT_READ); 2]),
             [Some(CAPS_NOT_READ); 2],
         ),
         // another status: no answer at all
-        (nord3_with(&[0x01]), vec![], [Some(CAPS_NOT_READ); 2]),
+        (nord3_with(&[0x01]), None, [Some(CAPS_NOT_READ); 2]),
     ];
     for (script, on_link, shown) in cases {
         let mut h = start(&script.text(), None).await;
         let s = h.init_done().await;
         let answers: Vec<Option<&str>> = link_answers(&s).into_iter().map(|(_, r)| r).collect();
-        assert_eq!(answers, on_link);
+        assert_eq!(answers, on_link.map_or_else(Vec::new, Vec::from));
         let refusal = |s: &DeviceSnapshot, f| switch_refusal(s, model, f);
         assert_eq!(refusal(&s, Feature::GameMode).as_deref(), shown[0]);
         assert_eq!(refusal(&s, Feature::SpatialAudio).as_deref(), shown[1]);
