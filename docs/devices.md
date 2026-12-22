@@ -392,7 +392,7 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
 - **Adaptive noise control** is set on the Buds3 Pro, Buds4 and Buds4 Pro, in the app (G127) and `dcx`
   (`dcx set <device> noise-control adaptive`).
 - **The modes touch and hold goes through (noise cycle)** are changed on the Buds Pro, Buds2, Buds2
-  Pro, Buds Core, Buds4 and Buds4 Pro. On the Buds2, Buds2 Pro and Buds Core each earbud's set must have
+  Pro, Buds Core, Buds4 and Buds4 Pro. On the Buds Pro, Buds2, Buds2 Pro and Buds Core each earbud's set must have
   both off and noise cancelling, or neither: the sources give the bytes of any other set in another
   order. The Buds4 and Buds4 Pro can have adaptive in the set, and keep at least two modes for each earbud. The
   Buds3 Pro shows its set and takes no change; the Buds FE, Buds3 and Buds3 FE show none.
@@ -404,8 +404,9 @@ hardware, on Linux; the "What was checked" column says "not tested on hardware" 
   low-latency`). The others have one source for it. How much delay it removes is not known.
 - **Find my earbuds**, in the app (G129) and `dcx` (`dcx set <device> find start`), makes both earbuds of a Buds,
   Buds Live, Buds Pro, Buds2 or Buds2 Pro beep. Both ask first. Neither starts it while an earbud is in an ear, not
-  connected, or not known to be out. Each time an earbud goes into an ear while they may beep, a stop is sent, also
-  after a stop that was not confirmed. The earbuds confirm no
+  connected, or not known to be out. Each time an earbud goes into an ear while they may beep, or reports a
+  wear code we do not know, a stop is sent, also after a stop that was not confirmed. One is sent when both go back in the
+  case too, and an earbud put in later is still stopped until the earbuds have confirmed one. The earbuds confirm no
   start, so none is reported as confirmed. The app has Stop on every page of the device; `dcx` stays open until Enter
   or Ctrl-C stops the beeping. `find stop` is taken on every model. On the other eight the start is refused: the one two
   sources agree on also rings earbuds that are being worn, and for the Buds+ the sources may come from one another. Not
