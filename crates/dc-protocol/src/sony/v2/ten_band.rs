@@ -23,9 +23,11 @@ const TYPE_PRESET: u8 = 0x00;
 pub(super) const TYPE_ERRORCODE: u8 = 0x04;
 
 /// The error for a ten-band write on a model for which only one source has it.
-pub const TEN_BANDS_READ_ONLY: &str = "Changing the ten-band equalizer is not supported yet on this model, because no second source confirms the command there.";
+pub const TEN_BANDS_READ_ONLY: &str =
+    "Not confirmed on this model yet, so Device Center only shows it.";
 /// The error for a six-band request on the inquiry type only ten-band models are known to use.
-pub(super) const SIX_BANDS_ON_ERRORCODE: &str = "this kind of equalizer is turned off until it is verified on hardware: no second source confirms its command";
+pub(super) const SIX_BANDS_ON_ERRORCODE: &str =
+    "not confirmed on this model yet, so Device Center does not show it";
 
 /// The preset of a ten-band equalizer. Open set: an unknown code is kept.
 // derived-doc: mos9527 `EqPresetId` (ProtocolV2T1.hpp, 6d6296ad) and the vendor app's names as
@@ -150,7 +152,7 @@ pub(super) fn set_bands(
     let kind = context.eq_inquiry;
     if !matches!(kind, TYPE_PRESET | TYPE_ERRORCODE) {
         return Err(MessageError::NotPorted {
-            what: "a ten-band equalizer of this type is turned off until it is verified on hardware",
+            what: "not confirmed on this model yet, so Device Center does not set it",
         });
     }
     check_bands(bands)?;

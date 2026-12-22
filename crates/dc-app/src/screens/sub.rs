@@ -523,6 +523,7 @@ fn pause_line(ui: &mut Ui, line: &WriteLine, free: bool, pal: &Palette) -> bool 
             (text, true, false, if free { Retry::On } else { Retry::Off })
         }
         WriteLine::Refused(text) => (text, true, false, Retry::None),
+        WriteLine::NotOffered(text) => (text, false, false, Retry::None),
     };
     let line = StatusLine {
         text,

@@ -9,7 +9,7 @@
 use dc_api::DeviceSnapshot;
 use dc_core::{DeviceClass, DeviceId};
 
-use super::device::art_for;
+use super::device::art_of;
 use super::home::{Card, Standing, home};
 use super::labels::{ModeBlock, ModeView, mode_block};
 use super::time::Now;
@@ -71,7 +71,7 @@ pub fn popover(
         let Some(device) = snapshot(card.id) else {
             continue;
         };
-        let art = art_for(device.class);
+        let art = art_of(device);
         match card.standing {
             Standing::NotConnected | Standing::Connecting => {
                 let state = if card.request == Some(LinkRequest::ConnectFailed) {

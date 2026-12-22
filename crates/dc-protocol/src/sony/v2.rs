@@ -355,7 +355,8 @@ pub const NO_NC_CYCLE: &str = "the device lists no noise control cycle";
 
 /// The error for a noise-control write on the adaptive-ambient type, on a model for which no
 /// second, independent source confirms the command. Its state is read.
-pub const ADAPTIVE_AMBIENT: &str = "Changing noise control is not supported yet on this model, because no second source confirms the command for its adaptive ambient sound.";
+pub const ADAPTIVE_AMBIENT: &str =
+    "Not confirmed on this model yet, so Device Center only shows it.";
 
 /// The error for a noise-control request on a device that listed no ambient-sound type.
 const NO_NC: MessageError = MessageError::NotListed {

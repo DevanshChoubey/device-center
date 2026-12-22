@@ -127,6 +127,8 @@ pub enum TouchBody {
         /// :1075).
         note: Option<String>,
     },
+    /// The model takes none of the options: the confirmed action, as a value.
+    Shown(String),
     /// The earbuds sent nothing for it: "— · why" at the right, and no segment (mock :1075).
     Missing(String),
 }
@@ -158,6 +160,15 @@ pub struct TouchGroup {
 }
 
 impl TouchGroup {
+    /// What "Other" is, where the group says "Other".
+    pub fn note(&self) -> Option<&'static str> {
+        let says_other = |side: &TouchSide| match &side.body {
+            TouchBody::Options { .. } | TouchBody::Missing(_) => true,
+            TouchBody::Shown(value) => value.starts_with("Other"),
+        };
+        self.sides.iter().any(says_other).then_some(TOUCH_NOTE)
+    }
+
     /// The write a click on option `index` of `side` makes: that earbud only, the other left
     /// `None` (the session keeps what that one last reported). `None` for a control that cannot
     /// be used and for the option that is already on.
@@ -446,6 +457,23 @@ fn touch_side(
     .into_iter()
     .filter(|option| offered(option.action))
     .collect();
+    if options.is_empty() {
+        let value = match shown {
+            TouchAction::VoiceAssistant => "Assistant".to_owned(),
+            TouchAction::NoiseControl => "Noise control".to_owned(),
+            TouchAction::Volume => "Volume".to_owned(),
+            TouchAction::SpotifySpotOn => "Spotify".to_owned(),
+            TouchAction::OtherLeft => "Other (left action)".to_owned(),
+            TouchAction::OtherRight => "Other (right action)".to_owned(),
+            TouchAction::Unknown(n) => unrecognised(n),
+        };
+        return TouchSide {
+            side,
+            title: side_title(side),
+            body: TouchBody::Shown(value),
+            stale,
+        };
+    }
     // The earbud reports the other earbud's "Other" (spec section 4.1): drawn with that label
     // as its value line, and none of its own options is on.
     let value_line = (shown == other).then(|| other_label.to_owned());

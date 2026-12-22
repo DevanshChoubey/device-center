@@ -255,6 +255,7 @@ impl<'a> Kit<'a> {
                 },
                 WriteLine::NotConfirmed { text } => ModeStatus::Line { text, failed: true },
                 WriteLine::Refused(text) => ModeStatus::Refused(text),
+                WriteLine::NotOffered(text) => ModeStatus::Note(text),
                 WriteLine::None => self.mode_status(title, &field, known, &words),
             };
             Row::ModeStrip(ModeStrip {
@@ -728,7 +729,10 @@ fn slider_words(line: WriteLine, name: &str, still: &str) -> WriteLine {
         WriteLine::NotConfirmed { .. } => WriteLine::NotConfirmed {
             text: format!("{name} did not confirm the change. Still {still}."),
         },
-        WriteLine::None | WriteLine::Waiting(_) | WriteLine::Refused(_) => line,
+        WriteLine::None
+        | WriteLine::Waiting(_)
+        | WriteLine::Refused(_)
+        | WriteLine::NotOffered(_) => line,
     }
 }
 

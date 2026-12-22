@@ -28,7 +28,7 @@ use crate::theme::size::{
 };
 use crate::theme::text::{HERO_MODEL, HERO_NAME, ROW_VALUE, SLIDER_LABEL};
 use crate::theme::tokens::{GALAXY_TONE, Palette};
-use crate::view::device::{art_for, display_name, model_label, stop_sound_name};
+use crate::view::device::{art_of, display_name, model_label, stop_sound_name};
 use crate::view::galaxy::find::{FIND_TITLE, FindControl};
 use crate::view::galaxy::page::{AmbView, AncView, GalaxyPage, HeroView, ModeGroup, page};
 use crate::view::galaxy::{GalaxyStatus, WriteLine};
@@ -597,14 +597,7 @@ fn hero(
     let style = ArtStyle::Stage {
         drop_shadow: HERO_ART_SHADOW,
     };
-    let texture = svgs.art(
-        ui.ctx(),
-        art_for(device.class),
-        style,
-        ink,
-        card,
-        HERO_ART_SIZE,
-    );
+    let texture = svgs.art(ui.ctx(), art_of(device), style, ink, card, HERO_ART_SIZE);
     let tint = if off {
         faded(Color32::WHITE, HERO_ART_OFF_OPACITY)
     } else {

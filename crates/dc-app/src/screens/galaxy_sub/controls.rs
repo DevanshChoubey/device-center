@@ -19,7 +19,7 @@ use crate::theme::text::ROW_TITLE;
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::controls::{
     CYCLE_ROW, Chip, ControlsPage, CycleBody, DASH, NOISE_CYCLE, SwitchRow, TOUCH_AND_HOLD,
-    TOUCH_NOTE, TOUCH_PANEL, TouchBody, TouchSide, page, why,
+    TOUCH_PANEL, TouchBody, TouchSide, page, why,
 };
 use crate::view::galaxy::{Cell, Side};
 use crate::view::time::{Now, clock_time};
@@ -144,7 +144,7 @@ fn touch_group(
             }
         },
         (&model.touch.line, model.touch.retry.is_some()),
-        Some(TOUCH_NOTE),
+        model.touch.note(),
     );
     if retry && let Some(write) = model.touch.retry {
         click = Some(Click::Write(write));
@@ -246,6 +246,19 @@ fn touch_row(
     pal: &Palette,
 ) -> Option<usize> {
     match &side.body {
+        TouchBody::Shown(value) => {
+            let sub = as_of(side.stale, now);
+            let spec = RowSpec {
+                icon: None,
+                title: side.title,
+                sub: sub.as_deref(),
+                value: Some(value),
+                chevron: false,
+                danger: false,
+            };
+            row_with(ui, svgs, &spec, pal, |_| {});
+            None
+        }
         TouchBody::Missing(reason) => {
             let value = format!("{DASH} \u{b7} {reason}");
             let spec = RowSpec {

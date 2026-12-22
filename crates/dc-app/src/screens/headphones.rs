@@ -26,7 +26,7 @@ use crate::theme::size::{
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME, STATUS_LINE};
 use crate::theme::tokens::Palette;
 use crate::view::device::{
-    Scope, art_for, batteries as battery_views, can_write, display_name, fresh_line, link_view,
+    Scope, art_of, batteries as battery_views, can_write, display_name, fresh_line, link_view,
     model_label, settings_notice,
 };
 use crate::view::headphones::{
@@ -211,14 +211,7 @@ fn hero(
     let style = ArtStyle::Stage {
         drop_shadow: HERO_ART_SHADOW,
     };
-    let texture = svgs.art(
-        ui.ctx(),
-        art_for(device.class),
-        style,
-        ink,
-        card,
-        HERO_ART_SIZE,
-    );
+    let texture = svgs.art(ui.ctx(), art_of(device), style, ink, card, HERO_ART_SIZE);
     let tint = if off {
         faded(Color32::WHITE, HERO_ART_OFF_OPACITY)
     } else {

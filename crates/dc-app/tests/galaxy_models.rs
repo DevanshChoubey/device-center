@@ -117,7 +117,7 @@ fn a_refused_setting_keeps_its_value_and_has_no_control() {
     );
     assert!(!on_buds3.sidetone.enabled);
     assert!(
-        matches!(on_buds3.sidetone_line.line, WriteLine::Refused(_)),
+        matches!(on_buds3.sidetone_line.line, WriteLine::NotOffered(_)),
         "{:?}",
         on_buds3.sidetone_line.line
     );
@@ -131,7 +131,10 @@ fn a_refused_setting_keeps_its_value_and_has_no_control() {
     let on_buds3 = noise::page(&buds3, &writes).expect("a Galaxy device");
     assert_eq!(on_buds3.one_earbud.state, on_pro.one_earbud.state);
     assert!(!on_buds3.one_earbud.enabled);
-    assert!(matches!(on_buds3.earbuds_line.line, WriteLine::Refused(_)));
+    assert!(matches!(
+        on_buds3.earbuds_line.line,
+        WriteLine::NotOffered(_)
+    ));
     // Voice detection is not disputed on the Buds3 Pro, which has it (the Buds3 has no such
     // feature in the capability table): still offered there.
     let on_buds3_pro =
@@ -165,7 +168,7 @@ fn touch_options_are_the_ones_the_model_lists() {
         let page = controls::page(device, &Writes::new());
         match &page.touch.sides[0].body {
             TouchBody::Options { options, .. } => options.iter().map(|o| o.label).collect(),
-            TouchBody::Missing(why) => panic!("no touch options: {why}"),
+            TouchBody::Missing(why) | TouchBody::Shown(why) => panic!("no touch options: {why}"),
         }
     };
     assert_eq!(
@@ -182,6 +185,28 @@ fn touch_options_are_the_ones_the_model_lists() {
         labels(&of_model(&rig, "Galaxy Buds")),
         ["Assistant", "Volume", "Spotify", "Other (left action)"]
     );
+}
+
+// A control with no option in it was drawn as an empty sliver.
+#[test]
+fn touch_and_hold_with_no_option_the_model_takes_is_its_value() {
+    let mut rig = Rig::new(
+        "galaxy_mock_buds4pro_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:02");
+    let g = rig.device().galaxy.as_ref().expect("galaxy readings");
+    assert_eq!(
+        g.touch_and_hold.value().map(|t| t.shown().left),
+        Some(dc_api::TouchAction::NoiseControl)
+    );
+    let p = controls::page(rig.device(), &Writes::new());
+    for side in &p.touch.sides {
+        assert_eq!(side.body, TouchBody::Shown("Noise control".to_owned()));
+    }
+    assert_eq!(p.touch.note(), None, "nothing on the page says Other");
+    assert!(matches!(p.touch.line, WriteLine::NotOffered(_)));
 }
 
 #[test]
@@ -405,6 +430,20 @@ fn the_buds4_cycle_is_changed_with_adaptive_and_keeps_two_modes() {
 // The page as drawn. The status is a real Buds4 Pro's (gen_galaxy.py `RECORDED`): its byte 21 is
 // 0x9a, so the left earbud has ambient and noise cancelling, the right one noise cancelling and
 // Adaptive (layouts.rs `new_cycle_order_settled`, derived-upstream).
+#[test]
+fn a_note_beside_short_chips_stays_on_one_line() {
+    let mut rig = Rig::new(
+        "galaxy_mock_buds4pro_derived.txt",
+        ReplayOptions::default(),
+        ThemeMode::Dark,
+    );
+    rig.at("14:28:02");
+    rig.show(Screen::Sub(SubPage::GalaxyControls));
+    let rows = rig.top_of("Right earbud: Off") - rig.top_of("Left earbud: Off");
+    // `.row { min-height: 54px }`, which a title with one line under it fits (scene `galaxy-cycle-two`).
+    assert!((rows - 54.0).abs() < 3.0, "{rows}");
+}
+
 #[test]
 fn the_buds4_pro_page_has_the_adaptive_chip_and_says_why_two_stay_on() {
     let mut rig = Rig::new(
