@@ -23,10 +23,16 @@ bluer = { version = "0.17", features = ["bluetoothd", "l2cap", "rfcomm"] }
 # (NOTICE, LICENSING.md). cargo-deny cannot see it: libdbus-sys declares MIT/Apache-2.0.
 dbus = { version = "0.9", features = ["vendored"] }
 futures-util = "0.3"
+# Waiting for a report of a headset dongle (`poll`), without `unsafe` here. Already in the tree.
+rustix = { version = "1", features = ["event", "fs"] }
 tokio = { workspace = true, features = ["io-util", "rt"] }
 
 [dev-dependencies]
+tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1", features = ["net"] }
 
 # `FakeRadio`, a scripted scanner and pairer for tests. Never default; only dc-api's `fake-radio`
 # feature enables it, and that is enabled only from dev-dependencies.

@@ -49,8 +49,8 @@ fn accepted(m: &Model) -> Vec<Vec<u8>> {
 }
 
 /// `head` followed by each of `values`.
-fn each(head: &[u8], values: std::ops::RangeInclusive<u8>) -> Vec<Vec<u8>> {
-    values.map(|v| [head, &[v]].concat()).collect()
+fn each(head: &[u8], values: impl IntoIterator<Item = u8>) -> Vec<Vec<u8>> {
+    values.into_iter().map(|v| [head, &[v]].concat()).collect()
 }
 
 fn sorted(mut v: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
@@ -66,7 +66,7 @@ fn each_model_takes_exactly_these_frames() {
     let nova_settings = [
         vec![vec![0, 0xB0], vec![0, 0x20], vec![0, 0xA0], vec![0, 0x09]],
         each(&[0, 0x39], 0..=3),
-        each(&[0, 0xA3], 0..=90),
+        each(&[0, 0xA3], [0, 1, 5, 10, 15, 30, 45, 60, 75, 90]),
     ]
     .concat();
     let logitech = [
@@ -82,7 +82,7 @@ fn each_model_takes_exactly_these_frames() {
     let logitech_timer = [
         logitech.clone(),
         vec![vec![0x11, 0xFF, 8, 0x1D]],
-        each(&[0x11, 0xFF, 8, 0x2D], 0..=90),
+        each(&[0x11, 0xFF, 8, 0x2D], [0, 1, 2, 5, 10, 15, 30]),
     ]
     .concat();
     let cloud_two = [
@@ -91,7 +91,7 @@ fn each_model_takes_exactly_these_frames() {
             vec![6, 0xFF, 0xBB, 3],
             vec![6, 0xFF, 0xBB, 7],
         ],
-        each(&[6, 0xFF, 0xBB, 0x22], 0..=90),
+        each(&[6, 0xFF, 0xBB, 0x22], [0, 5, 10, 15, 20, 30]),
     ]
     .concat();
     let cloud_three = [

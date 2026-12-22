@@ -10,6 +10,7 @@ pub mod descriptor;
 pub mod guard;
 pub mod hidpp;
 pub mod hyperx;
+pub mod kernel;
 pub mod models;
 pub mod nova;
 

@@ -69,6 +69,12 @@ impl Frame {
         Some(out)
     }
 
+    /// The report id and the bytes, without padding.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// The report id.
     #[must_use]
     pub fn report(&self) -> u8 {
@@ -229,7 +235,7 @@ const fn change(
     }
 }
 
-/// The longest power-off timer we set, in minutes: the longest every source for it allows.
+/// The longest power-off timer we set, in minutes: the longest choice of any model.
 pub const POWER_OFF_MAX: u8 = 90;
 
 /// Every command we send.
@@ -592,6 +598,11 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
     }
     if let Request::SetSidetone(level) = request
         && level > model.sidetone_max
+    {
+        return Err(Refusal::Value(0));
+    }
+    if let Request::SetPowerOff(minutes) = request
+        && !model.power_off_choices.contains(&minutes)
     {
         return Err(Refusal::Value(0));
     }

@@ -70,6 +70,8 @@ pub struct Model {
     pub sidetone_max: u8,
     /// Switching off by itself after some minutes.
     pub power_off: Offer,
+    /// The timers that may be set, in minutes; 0 is never. Empty when it cannot be changed.
+    pub power_off_choices: &'static [u8],
     /// Whether it reports the position of its game and chat dial.
     pub balance: bool,
     /// For a headset that reports its battery as a voltage.
@@ -110,6 +112,23 @@ const PRO_X_CURVES: Curves = Curves {
     b: [3671, 3734, 3859],
 };
 
+/// The choices of the maker's own app (Linux-Arctis-Manager ce07325,
+/// `src/linux_arctis_manager/devices/nova_7_wireless_perc_battery.yaml`, `pm_shutdown`).
+const NOVA_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 45, 60, 75, 90];
+/// The values a Logitech headset was seen to accept (`HeadsetControl` daba7f2, `logitech_g535.hpp`,
+/// `validateInactiveTime`; `g933-utils` cb79d38, `notes/notes.txt`).
+const LOGITECH_MINUTES: &[u8] = &[0, 1, 2, 5, 10, 15, 30];
+/// `HyperHeadset` 4575766, `old_cloud_2_doc/Headset_protocol.md`, "Set Auto Power Off".
+const HYPERX_MINUTES: &[u8] = &[0, 5, 10, 15, 20, 30];
+
+/// The choices, unless the timer cannot be changed.
+const fn minutes(offer: Offer, choices: &'static [u8]) -> &'static [u8] {
+    match offer {
+        Offer::Change => choices,
+        Offer::No(_) => &[],
+    }
+}
+
 const fn logitech(
     products: &'static [u16],
     name: &'static str,
@@ -129,6 +148,7 @@ const fn logitech(
         sidetone: Offer::Change,
         sidetone_max: 100,
         power_off,
+        power_off_choices: minutes(power_off, LOGITECH_MINUTES),
         balance: false,
         curves: Some(curves),
     }
@@ -152,6 +172,7 @@ const fn steelseries(
         sidetone: settings,
         sidetone_max: 3,
         power_off: settings,
+        power_off_choices: minutes(settings, NOVA_MINUTES),
         balance: true,
         curves: None,
     }
@@ -227,6 +248,7 @@ pub static MODELS: &[Model] = &[
         sidetone: Offer::No(DISAGREE),
         sidetone_max: 0,
         power_off: Offer::No("this headset has no such setting"),
+        power_off_choices: &[],
         balance: false,
         curves: None,
     },
@@ -242,6 +264,7 @@ pub static MODELS: &[Model] = &[
         sidetone: Offer::No(ONE_SOURCE),
         sidetone_max: 0,
         power_off: Offer::Change,
+        power_off_choices: HYPERX_MINUTES,
         balance: false,
         curves: None,
     },
@@ -257,6 +280,7 @@ pub static MODELS: &[Model] = &[
         sidetone: Offer::Change,
         sidetone_max: 1,
         power_off: Offer::No(ONE_SOURCE),
+        power_off_choices: &[],
         balance: false,
         curves: None,
     },
