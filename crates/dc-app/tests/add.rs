@@ -558,10 +558,6 @@ fn success_xm5_has_controls() {
 
 /// A session of a model of `brand` that dc-api changes; `None` while it changes none (no iQOO model
 /// was tried). Without a wildcard, so a new brand is added here and its page is looked at below.
-#[expect(
-    clippy::match_same_arms,
-    reason = "iQOO has no model to change"
-)]
 fn session_of(brand: Brand) -> Option<&'static str> {
     Some(match brand {
         Brand::Sony => "sony_v2_xm5_init_derived.txt",
