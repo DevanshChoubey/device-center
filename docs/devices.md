@@ -275,7 +275,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | vivo | TWS 4, TWS 5 Hi-Fi | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control with its level and kind of transparency, equalizer preset, game mode and in-ear detection in the app (G145) and `dcx` |
 | Earbuds | vivo | TWS 3e | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, equalizer preset and in-ear detection in the app (G145) and `dcx` |
 | Earbuds | vivo | TWS Air3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G145) and `dcx` |
-| Earbuds | vivo | TWS 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G145) and `dcx` |
+| Earbuds | vivo | TWS 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G145) and `dcx`, which a public project saw working only over the other kind of link (Bluetooth LE, GATT), not over the RFCOMM link we use |
 | Headphones/Earbuds | vivo and iQOO | the other 38 models ([vivo-id-audit.md](vivo-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them, no public project tried one |
 | Earbuds | Huawei | FreeBuds 5, 6 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control (no awareness mode) and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeBuds 6i, 7, 7i, Pro 2, Pro 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset, wearing detection and low latency in the app (G144) and `dcx` |
