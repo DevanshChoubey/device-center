@@ -831,6 +831,52 @@ async fn an_airpods_link_uses_its_own_scrubber() {
     assert_eq!(seen.iter().map(|r| r.masked).sum::<u32>(), 1);
 }
 
+// rule D7: a microphone packet (type `58`) is never printed whole, neither by `dcx --trace-frames` (the plain
+// sink) nor in a recording, while the session still gets it as it came. Synthetic, `A5` stands for sound;
+// the header is derived-doc: librepods-org/librepods pull request 655, commit
+// 99b0e580a93f2a26647f89816895ca1e5f70a3ec, `linux-rust/src/bluetooth/aacp_audio.rs:4-20`, read 2026-12-22.
+#[tokio::test(start_paused = true)]
+async fn no_sink_ever_sees_microphone_sound() {
+    use dc_protocol::airpods::models::{AAP_PSM, AIRPODS_UUID};
+    use dc_transport::{BtAddr, LinkProfile, PairedDevice};
+    type Make = fn(Box<dyn Fn(&FrameRecord) + Send + Sync>) -> FrameSink;
+
+    let addr = BtAddr([0x02, 0, 0, 0, 0, 0x0f]);
+    let header = [0x04, 0, 0x04, 0, 0x58, 0, 0x01, 0];
+    let packet = [&header[..], &[0xa5; 90]].concat();
+    for make in [(|f| FrameSink::new(f)) as Make, |f| FrameSink::masked(f)] {
+        let inner: ReplayTransport = Arc::new(OneChunk {
+            device: PairedDevice {
+                addr,
+                name: Some("AirPods Pro".to_owned()),
+                modalias: Some("bluetooth:v004Cp2014d0000".to_owned()),
+                uuids: vec![AIRPODS_UUID],
+                connected: true,
+                identity_known: true,
+            },
+            incoming: packet.clone(),
+        });
+        let records = Arc::new(Mutex::new(Vec::new()));
+        let sink_records = Arc::clone(&records);
+        let sink = make(Box::new(move |r| {
+            sink_records.lock().unwrap().push(r.clone());
+        }));
+        let tapped = testing::tapped(inner, sink, [7; 32]);
+        let mut link = tapped
+            .open(addr, LinkProfile::L2cap { psm: AAP_PSM })
+            .await
+            .unwrap();
+        assert_eq!(link.rx.recv().await, Some(packet.clone()));
+        while link.rx.recv().await.is_some() {}
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let seen = records.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].bytes, [&header[..], &[0; 90]].concat());
+        assert_eq!(seen[0].masked, 1);
+        assert!(!recording_line(&seen[0]).contains("a5"));
+    }
+}
+
 /// A transport whose paired list can change between listings; its link delivers `incoming`.
 struct Relisted {
     device: Mutex<dc_transport::PairedDevice>,

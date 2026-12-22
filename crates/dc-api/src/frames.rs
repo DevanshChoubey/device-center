@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use dc_core::DeviceId;
 use dc_protocol::airpods::models::AIRPODS_UUID;
-use dc_protocol::airpods::scrub::AirpodsScrubber;
+use dc_protocol::airpods::scrub::{AirpodsScrubber, mask_sound};
 use dc_protocol::bose::models::{BoseMatch, match_bose};
 use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
@@ -107,7 +107,8 @@ pub struct FrameRecord {
     pub direction: FrameDirection,
     /// The bytes, as sent or received (masked, for a [`FrameSink::masked`] sink).
     pub bytes: Vec<u8>,
-    /// Addresses and names masked in these bytes (always 0 for an unmasked sink).
+    /// Addresses and names masked in these bytes (for an unmasked sink, only a packet with the
+    /// microphone's sound counts).
     pub masked: u32,
     /// Items in these bytes the scrubber could not confirm it masked fully: an address or name
     /// outside a decodable frame, or a paired-host list it could not walk to its end (always 0
@@ -124,7 +125,8 @@ pub struct FrameSink {
 }
 
 impl FrameSink {
-    /// A sink that calls `f` with every chunk as it is (for tracing).
+    /// A sink that calls `f` with every chunk as it is (for tracing), except that an AirPods packet
+    /// that holds or may hold the microphone's sound keeps only its type, subtype and length.
     pub fn new(f: impl Fn(&FrameRecord) + Send + Sync + 'static) -> Self {
         Self {
             f: Arc::new(f),
@@ -587,7 +589,17 @@ impl Transport for Tap {
             let inner = self.inner.open(addr, profile).await?;
             let device = device_id(&self.id_key, addr);
             let link = self.next_link(device);
-            let scrub = self.sink.masked.then(|| self.scrubber(addr, profile));
+            let scrub = if self.sink.masked {
+                Some(self.scrubber(addr, profile))
+            } else {
+                match profile {
+                    // Only AirPods and Beats are reached over L2CAP.
+                    LinkProfile::L2cap { .. } => Some(TapScrubber::AirpodsSound),
+                    LinkProfile::Rfcomm { .. }
+                    | LinkProfile::Gatt { .. }
+                    | LinkProfile::GattNamed { .. } => None,
+                }
+            };
             let tap = LinkTap {
                 sink: self.sink.clone(),
                 device,
@@ -656,6 +668,8 @@ enum TapScrubber {
     Sennheiser(SennheiserScrubber),
     /// AirPods packets, one per chunk.
     Airpods(AirpodsScrubber),
+    /// AirPods packets for tracing: only the microphone's sound is masked.
+    AirpodsSound,
     /// Edifier, over GATT or serial.
     Edifier(EdifierScrubber),
     /// vivo and iQOO frames.
@@ -683,6 +697,7 @@ impl TapScrubber {
             TapScrubber::Xiaomi(s) => s.push(bytes),
             TapScrubber::Sennheiser(s) => s.push(bytes),
             TapScrubber::Airpods(s) => s.push(bytes),
+            TapScrubber::AirpodsSound => mask_sound(bytes),
             TapScrubber::Edifier(s) => s.push(bytes),
             TapScrubber::Vivo(s) => s.push(bytes),
             TapScrubber::Jbl(s) => s.push(bytes),
@@ -705,6 +720,7 @@ impl TapScrubber {
             TapScrubber::Xiaomi(s) => s.finish(),
             TapScrubber::Sennheiser(s) => s.finish(),
             TapScrubber::Airpods(s) => s.finish(),
+            TapScrubber::AirpodsSound => Scrubbed::default(),
             TapScrubber::Edifier(s) => s.finish(),
             TapScrubber::Vivo(s) => s.finish(),
             TapScrubber::Jbl(s) => s.finish(),
@@ -720,7 +736,7 @@ struct LinkTap {
     device: DeviceId,
     link: u32,
     opened: Instant,
-    /// One per direction (each forwarding task owns its clone), for a masked sink.
+    /// One per direction (each forwarding task owns its clone), for a masked sink and for AirPods.
     scrub: Option<TapScrubber>,
 }
 

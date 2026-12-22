@@ -1,6 +1,7 @@
 # AirPods microphone while music stays in stereo (Linux): feasibility
 
-Written 2026-12-22. A study only: no code, no wire id and no dependency was added. **Not tested on hardware.** This is
+Written 2026-12-22. A study: no wire id and no dependency was added, and nothing here is sent. The one code change masks
+microphone sound in `dcx --trace-frames` and `dcx record`. **Not tested on hardware.** This is
 not legal advice; the patent part states facts and leaves the question open.
 
 ## Recommendation
@@ -161,10 +162,11 @@ This is a microphone. These rules come before any convenience.
 5. **Confirmation.** On means audio packets arrive. Off means none arrived for a time that hardware must tell us (first guess 1 s). An audio packet
    while the state is off is an incident: drop it undecoded, show it, and offer stop.
 6. **Nothing is kept.** Sound is never written to disk, never logged, and lives only in bounded queues that drop the oldest frame.
-   - `--trace-frames` prints packets whole today (`dc-api/src/frames.rs`), so it would print speech. Type `0x58` audio must be reduced to its
-     length **before** any start message exists in the app.
-   - `dcx record` already keeps only the first 6 bytes of such a packet (`dc-protocol/src/airpods/scrub.rs`), but its
-     lengths would still show when someone speaks. Audio packets should be left out of a recording.
+   - **Done (2026-12-22):** `dcx --trace-frames` and `dcx record` keep only the type, subtype and length of a type `0x58`
+     packet (`dc-protocol/src/airpods/scrub.rs`). Only the two control forms above pass whole; anything that may be sound is masked. The
+     session logs a packet's type number only, and the app writes no crash report. A core dump made by the
+     operating system holds the app's memory, which this cannot mask.
+   - Packet lengths and times remain, and can show when someone speaks. Leave these packets out of a recording once the microphone exists.
    - Sound goes through private pipes or PipeWire, never through a named FIFO or a TCP port. LibrePods uses a named FIFO,
      and its author notes that other programs of the user can read it [s].
 7. **Any app of the user can record from the virtual microphone while it is on.** PipeWire offers it like every microphone. The page
@@ -228,18 +230,36 @@ never-sent list), so the page would tell the user.
 
 ## Smallest safe experiment
 
-**Stage 1, passive: nothing is sent by us and no decoder is needed.** It answers the first blocker. It needs a person with AirPods Pro 2, Pro 3 or
-Max 2 and an Apple device on which the same stream runs.
+**Stage 1, passive: nothing is sent by us and no decoder is needed.** It answers the first blocker. This is the guide for an owner of
+AirPods Pro 2, Pro 3 or Max 2 and an Apple device on which the same stream runs. Not tried by us.
 
-1. Be alone in a silent room and say nothing during the capture: **the file will contain the microphone's sound.** Play a steady tone if a
-   sound is wanted.
-2. Turn on Apple's Bluetooth logging for the device (its method and availability were not checked for this study). Connect the AirPods and play music.
-3. Start an audio recording that keeps the music in stereo (LibrePods' README says iOS does this over AAP), wait 10 s, stop
-   it, wait 10 s. Do it twice more. Note the times, model, AirPods firmware and OS version.
-4. Keep the capture file private. Share only, from L2CAP PSM `0x1001`: every packet to the AirPods that starts
-   `04 00 04 00 58 00`, whole; and of every packet of that type from them, the time, total length, first 22 bytes, and each frame's
-   timestamp and length. **Never the frame contents.** A masking script must come first, as in `docs/codec-capture.md`; it can be written
-   and tested without hardware.
+1. **Be alone in a silent room and do not speak until step 5 is done.** The capture will hold the microphone's sound. Do not take calls,
+   type passwords or use other Bluetooth devices: a system capture can hold their data too.
+2. Write down the AirPods model number (A followed by four digits) and firmware, the Apple device's model and OS version, and the date.
+3. Turn on Apple's Bluetooth logging for the device, following Apple's own instructions (we did not check its method or availability).
+   Connect the AirPods, put both in the ears, and play music.
+4. Start an audio recording that keeps the music in stereo (LibrePods' README says iOS does this over AAP). Write down the time. Wait 10 s,
+   stop it, write down the time, wait 10 s. Do this three times. Note if music plays in both earbuds after each stop.
+5. Turn the logging off, delete the audio recordings, and save the capture file on your own computer only.
+6. Open it in Wireshark (its display filter is `btl2cap`) and find the L2CAP channel with PSM `0x1001`. Look for the packets whose data starts `04 00 04 00 58 00`.
+7. Type what you share by hand into a new text file, from the list below. Then follow the last step of the list.
+
+**Never share the capture file itself**, whole, trimmed or zipped, nor a screenshot of a packet's bytes.
+
+| Share | Mask or leave out |
+| :--- | :--- |
+| Packets **to** the AirPods of type `58 00`, all bytes, if 32 bytes or shorter | Longer ones: only the first 8 bytes and the length |
+| Packets **from** the AirPods of type `58 00` with subtype `01 00` (sound): time since the first packet, total length, first 8 bytes | **Every byte after the eighth.** This is your voice and your room |
+| Packets from the AirPods of type `58 00` with any other subtype: the same three things | Every byte after the eighth, because we do not know what they hold |
+| Model, firmware, OS version, the times of start and stop, and whether both earbuds played | Bluetooth addresses, device names, serial numbers, Apple account, phone numbers |
+| | Every other packet. Type `1D 00` holds the name and serial numbers |
+| | Pairing data and link keys anywhere in the capture |
+
+Last: search the text file for your name, the AirPods' name, their serial number and both Bluetooth addresses, forwards and with the
+bytes reversed. Send it only if none is there. When it has been accepted, delete the capture.
+
+The other header bytes and the frame lengths are worth having too, but only through a masking script that is written and tested first, not by
+hand.
 
 Pass: the captured start and stop equal the two messages above. Then they have a second, independent source. Fail or different: we send
 nothing, and record what differs. If the Apple device uses another way (HFP, or another message), the stage says nothing against PR 655,
@@ -270,7 +290,7 @@ without decoding or storing them, stop, count for 10 s more, exit. Run it with m
 ## Decisions for the owner
 
 1. Patents: is using the system's FFmpeg for AAC-ELD acceptable, for the packages and for the Flatpak? Is a lawyer's view wanted first?
-2. May we ask an AirPods owner for the passive capture (stage 1), and write the masking script for it?
+2. May we ask an AirPods owner for the passive capture (stage 1)? A masking script would allow more to be shared.
 3. Is a start by click only right, although other apps then find the microphone only after the user turned it on?
 4. If stop leaves music in one earbud, is a feature with "Restart sound" acceptable, or is that a no?
 5. Are child processes (`ffmpeg`, `pw-cat`) acceptable as optional programs?
