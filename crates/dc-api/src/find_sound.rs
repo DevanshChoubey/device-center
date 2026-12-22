@@ -15,7 +15,9 @@ pub(crate) const STOPPED_BEFORE_SENT: &str = "it was stopped before it was sent"
 /// What is known of the find-my-earbuds sound this app started on this device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FindSound {
-    /// Nothing this app started goes on: none was sent, or the earbuds said they stopped.
+    /// Nothing this app started goes on: none was sent, the earbuds said they stopped, or both went
+    /// back in the case and a stop was sent (Galaxy earbuds; the session still stops them when one is
+    /// worn before they answered).
     #[default]
     Quiet,
     /// A start was sent and its answer is awaited (OPPO-family earbuds, which answer one).
@@ -119,12 +121,32 @@ pub struct FindAnswers {
     open: u8,
     /// How many of them were sent before the last start.
     old: u8,
+    /// When the sound was started that is shown as over only because both earbuds went back in the case:
+    /// a stop was sent for it and never answered, so it may go on once they are out again.
+    #[serde(default)]
+    put_away: Option<Timestamp>,
 }
 
 impl FindAnswers {
     /// A start was sent: every answer still open is an old one.
     pub(crate) fn started(&mut self) {
         self.old = self.open;
+        self.put_away = None;
+    }
+
+    /// Both earbuds are in the case and did not answer the stop of the sound started at `sent_at`.
+    pub(crate) fn put_away(&mut self, sent_at: Option<Timestamp>) {
+        self.put_away = sent_at.or(self.put_away);
+    }
+
+    /// Whether a sound that is no longer shown may go on, and when it was started.
+    pub(crate) fn hidden(self) -> Option<Timestamp> {
+        self.put_away
+    }
+
+    /// The sound is shown again.
+    pub(crate) fn shown_again(&mut self) -> Option<Timestamp> {
+        self.put_away.take()
     }
 
     /// A stop was sent. The count ends at 255 and never holds up a start.
@@ -138,6 +160,7 @@ impl FindAnswers {
     pub(crate) fn stopped(&mut self) -> bool {
         self.open = self.open.saturating_sub(1);
         if self.old == 0 {
+            self.put_away = None;
             return true;
         }
         self.old = self.old.saturating_sub(1);

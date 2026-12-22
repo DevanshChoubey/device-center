@@ -693,7 +693,9 @@ and again after it if one was put in meanwhile. While it may ring, a banner with
 row has Stop too. Nothing is sent twice by itself.
 Changed 2026-12-21 at the coordinator's request, here and on the OPPO-family page: the banner keeps its Stop while an earlier stop
 waits (it can be pressed again at any time), and the sound counts as over when the earbuds say they stopped or, on Galaxy, when
-both go back in the case.
+both go back in the case. Changed 2026-12-22 by the coordinator, for hearing safety: the case now sends a stop, so `-stop-wait` shows
+until they answer or it is given up, and an earbud put in after that brings `-stop-wait` and `-stop-failed` back. No drawing or
+copy is new.
 Scenes: `galaxy-find`, `-confirm`, `-wait`, `-ringing`, `-stop-wait`, `-stop-failed`, `-stop-unsent`, `-failed`,
 `-worn`, `-refused`, `-unknown`, `-away` (an earbud is not connected), `-lost`, `-back` (connected again after a loss), `-model` (a
 model Device Center does not ring: the row says why), `-nc`.

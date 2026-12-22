@@ -327,7 +327,8 @@ fn legacy_wear_is_one_whole_byte() {
     let m = model(GalaxyModelId::Buds);
     let wear = |b| {
         let mut p = zeros(3, 15);
-        p[6] = b;
+        // Both connected: a battery of 0 is an earbud that is not (its own test, below).
+        (p[2], p[3], p[6]) = (70, 95, b);
         extended(m, &p).wear
     };
     let both = Wear {
@@ -586,25 +587,46 @@ fn status_push_of_the_first_buds_has_no_case() {
         Ok(StatusUpdate {
             left: 70,
             right: 95,
-            wear: Wear {
+            wear: Present(Wear {
                 left: WearState::Wearing,
                 right: NOT_WORN
-            },
+            }),
             case: None,
             charging: None,
         })
     );
-    assert_eq!(
-        status(m, &[0, 70, 95, 1, 0, 2]),
-        Err(MessageError::OutOfRange {
-            what: "wear state",
-            raw: 2
-        })
-    );
+    // A wear byte no source lists (2) says nothing of the wear, and the batteries beside it are read.
+    // The whole push was dropped until 2026-12-22, which left the wear of an older message in place as
+    // if it were current (rule A1).
+    let odd = status(m, &[0, 70, 95, 1, 0, 2]).unwrap();
+    assert_eq!((odd.left, odd.right), (70, 95));
+    assert_eq!(odd.wear, OutOfRange { raw: 2 });
     assert_eq!(
         status(m, &[0, 70, 95, 1, 0]),
         Err(MessageError::TooShort { id: 0x60, len: 5 })
     );
+}
+
+// provenance: derived-upstream: a battery of 0 is an earbud that is not connected (BudsLink
+// galaxyBudsSocket.js `_processBattery` :251-262, c7d169b, `disconnected`). The 2019 wear byte has no
+// code for that: its bit is 0 as for an earbud that is out of the ear, so 0 must not read as that.
+#[test]
+fn a_first_buds_earbud_with_no_battery_is_not_connected() {
+    let m = model(GalaxyModelId::Buds);
+    let wear = |left, right, b| {
+        let push = status(m, &[0, left, right, 1, 0, b]).unwrap().wear;
+        let mut p = zeros(3, 15);
+        (p[2], p[3], p[6]) = (left, right, b);
+        assert_eq!(extended(m, &p).wear, push, "{left} {right} {b}");
+        push
+    };
+    let away = WearState::Disconnected;
+    let is = |left, right| Present(Wear { left, right });
+    assert_eq!(wear(0, 95, 0), is(away, NOT_WORN));
+    assert_eq!(wear(70, 0, 16), is(WearState::Wearing, away));
+    assert_eq!(wear(0, 0, 0), is(away, away));
+    // One that says it is worn stays worn: the safe side.
+    assert_eq!(wear(0, 95, 16), is(WearState::Wearing, NOT_WORN));
 }
 
 #[test]
@@ -620,10 +642,10 @@ fn status_push_carries_the_case_and_charging_the_model_has() {
         }
         assert_eq!(
             s.wear,
-            Wear {
+            Present(Wear {
                 left: WearState::Wearing,
                 right: WearState::Wearing
-            },
+            }),
             "{}",
             m.name
         );

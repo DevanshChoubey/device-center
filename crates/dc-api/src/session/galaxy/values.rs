@@ -498,18 +498,12 @@ pub(super) fn apply_status_update(
         set_wear(
             g,
             Part::Left,
-            Reading::Value {
-                value: wear.left,
-                freshness,
-            },
+            plain(wear, "wear state", freshness, |w: Wear| w.left),
         );
         set_wear(
             g,
             Part::Right,
-            Reading::Value {
-                value: wear.right,
-                freshness,
-            },
+            plain(wear, "wear state", freshness, |w: Wear| w.right),
         );
     }
 }

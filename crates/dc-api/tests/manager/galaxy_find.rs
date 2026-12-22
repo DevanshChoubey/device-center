@@ -203,3 +203,24 @@ async fn a_stop_that_was_not_confirmed_is_sent_once_more_before_the_link_goes() 
         assert_eq!(t.inner.mismatches(), Vec::<String>::new(), "{action}");
     }
 }
+
+// provenance: the coordinator's ruling of 2026-12-22: with both back in the case the sound is no longer
+// shown once their stop is given up, but it may go on, so the last chance is still taken. The push is
+// the 0x60 of `session/galaxy/tests/find.rs` with the wear byte 0x33 (BudsLink c7d169b, 3 is the case).
+#[tokio::test(start_paused = true)]
+async fn a_disconnect_stops_a_sound_that_only_the_case_hid() {
+    let t = earbuds_that(&FIND.replace(
+        "2000 out fd 03 00 a1 cb a5 dd\n2100 in",
+        "2000 in fd 0b 00 60 00 47 41 00 00 33 28 00 87 00 dd\n2000 out fd 03 00 a1 cb a5 dd\n\
+         10000 out fd 03 00 a1 cb a5 dd\n10100 in",
+    ));
+    let (h, s) = ringing(&t).await;
+    h.at(10_000).await;
+    assert_eq!(sound(&h.devices()[0]), FindSound::Quiet);
+    let _ticket = h.manager().disconnect(&s.id);
+    h.at(10_050).await;
+    assert_eq!(t.link_calls().len(), 0, "it waits for the answer first");
+    h.at(11_500).await;
+    assert_eq!(t.link_calls().len(), 1);
+    assert_eq!(t.inner.mismatches(), Vec::<String>::new());
+}
