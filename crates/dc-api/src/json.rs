@@ -1159,6 +1159,10 @@ mod tests {
     // derived-doc: docs/json.md ("Batteries"), written by hand from its tables. The devices are
     // made up (rule E8); one per state the format can show.
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one table of made-up devices, one per state of the format"
+    )]
     fn batteries_print_the_recorded_sample() {
         use dc_core::PartReading;
         let at = Timestamp::from_millis;
