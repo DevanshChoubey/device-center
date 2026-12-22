@@ -14,7 +14,8 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
   They were in `dcx` only.
 - New brands, in the app and `dcx`:
   - JBL Live 770NC, Tune Flex 2 and Wave Buds 2: noise control, and equalizer presets on the first two; the TUNE BUDS are
-    shown only. Linux only; elsewhere they are read over Fast Pair.
+    shown only. Linux only; elsewhere they are read over Fast Pair. The settings of the Wave Buds 2 may not appear on
+    Linux either, because the earbuds may refuse the system's connection.
   - Huawei and Honor: settings of 16 models, battery and firmware of 8 more; 21 are named only.
   - Jabra Elite 8 Active and Elite 10: noise control and equalizer presets; the Elite Active 75t and Elite 7 Active are
     shown only, and 29 models are named only.
@@ -92,6 +93,9 @@ Nothing in this section was checked on a real device by us. `docs/devices.md` sa
 - OnePlus, OPPO, realme and DIZO: the About page shows the model and firmware, not a note to use `dcx`.
 - Nothing ear (1): nothing could be read. Headphone (a): a mode changed on the headset was missed.
 - Soundcore: the Space A40 on firmware 04.19 showed a tenth of its case battery; the Life Q30 on 03.50 showed nothing.
+- JBL: headphones and earbuds that add "-LE" to their own name are recognised.
+- Jabra Elite 10: an equalizer preset is still sent when the earbuds refuse the request to turn the equalizer on.
+- Sennheiser headphones: the noise slider says that 50% is neutral, and `dcx` explains the scale.
 - Bose: "mode 255" is now "no saved mode active".
 - Xiaomi and Redmi: the first question is repeated when the earbuds do not answer it, and their own reports are
   acknowledged, so an old value cannot come back. OpenWear and OpenWear Pro had each other's names, one Xiaomi Buds
