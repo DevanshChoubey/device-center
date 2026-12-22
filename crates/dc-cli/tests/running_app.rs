@@ -339,3 +339,42 @@ fn shortcut_connect_against_an_older_app_says_so() {
          quit it and try again. Nothing changed.\n"
     );
 }
+
+// A widget's stream: the app starts and closes while it runs, and the stream goes on. Bluetooth is
+// out of reach here, so without the app there is no device; dc-api's passive tests have one on
+// both sides of the change-over.
+#[test]
+fn passive_batteries_follow_the_app_as_it_starts_and_closes() {
+    let env = Env::new();
+    let mut child = env
+        .dcx(&["batteries", "--watch", "--passive", "--json"])
+        // Keeps this computer's own mouse out of the test.
+        .env("DC_TEST_NO_SYSTEM_SOUND", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut next = |what: &str, done: &dyn Fn(&serde_json::Value) -> bool| {
+        for line in lines.by_ref() {
+            let line: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
+            if done(&line["devices"]) {
+                return;
+            }
+        }
+        panic!("the stream ended before: {what}");
+    };
+    let none = |devices: &serde_json::Value| devices == &serde_json::json!([]);
+    let read = |devices: &serde_json::Value| {
+        devices[0]["parts"][0]["reading"]["value"]["percent"] == 72
+            && devices[0]["noise"]["value"] == "noise-cancelling"
+    };
+    next("no app", &none);
+    for _ in 0..2 {
+        let app = env.start_app(INIT);
+        next("the app's readings", &read);
+        app.shutdown().wait().unwrap();
+        next("the app closed", &none);
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+}

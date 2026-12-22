@@ -8,6 +8,7 @@ mod battery;
 pub mod constants;
 mod device;
 mod link;
+pub mod peripheral;
 mod reading;
 mod risk;
 mod time;

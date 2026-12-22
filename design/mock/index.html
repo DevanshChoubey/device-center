@@ -445,6 +445,28 @@ input[type=range]:disabled { opacity: .4; }
 .code-field { height: 44px; border-radius: 14px; background: var(--fill); border: 1px solid var(--line); margin: 14px 0 6px; display: flex; align-items: center; padding: 0 14px; color: var(--text-2a); text-align: left; }
 .dialog-icon.ok { color: var(--green-text); } .dialog-icon.bt { color: var(--accent); }
 
+/* ---------- Batteries (gap G149, proposed): batteries.js ---------- */
+.bt-vs { display: flex; gap: 16px; align-items: center; flex-shrink: 0; }
+.bt-v { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; }
+.bt-v > b { font-weight: 600; min-width: 34px; text-align: right; }
+.bt-v .mb-bar { flex-shrink: 0; }
+.bt-v.none > b { color: var(--text-3a); }
+.bt-v.low > b { color: var(--red-text); }
+.bt-v.old > b { color: var(--text-2a); font-weight: 500; }
+.bt-part { font-size: 12px; color: var(--text-2a); }
+.bt-bolt { width: 13px; height: 13px; color: var(--green); display: grid; } .bt-bolt svg { width: 13px; height: 13px; }
+.bt-nochev { width: 12px; flex-shrink: 0; }
+.bt-gone .row-title { color: var(--text-2a); }
+.bt-line { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 3px 10px; font-size: 13px; }
+.bt-line .bt-v { font-size: 12px; gap: 5px; } .bt-line .bt-v > b { min-width: 0; }
+.bt-ico { width: 18px; height: 18px; color: var(--text-2a); display: grid; flex-shrink: 0; } .bt-ico svg { width: 18px; height: 18px; }
+.bt-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-rule { border-top: 1px solid var(--sep); margin: 6px 10px; }
+.bt-head { display: flex; justify-content: space-between; padding: 4px 10px 2px; font-size: 12px; font-weight: 600; color: var(--text-2a); } .bt-head button { border: 0; background: none; color: var(--accent); font: inherit; padding: 0; cursor: pointer; }
+.bt-note { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 12px; color: var(--text-2a); } .bt-note svg { width: 14px; height: 14px; color: var(--orange-text); flex-shrink: 0; }
+.bt-more { border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 600; padding: 4px 10px 4px 37px; cursor: pointer; }
+@container grp (max-width: 560px) { .bt-vs .mb-bar { display: none; } .bt-vs { gap: 10px; } }
+
 /* ---------- Window size states (P0-1, proposed): resizable, minimum 720 x 560, default 1140 x 780 ---------- */
 body[data-win="860"] .window { width: 860px; height: 700px; }
 body[data-win="760"] .window { width: 760px; height: 640px; }
@@ -674,6 +696,8 @@ body[data-blur="off"] .f-toast { backdrop-filter: none; -webkit-backdrop-filter:
 <script src="brands/jbl.js"></script>
 <script src="brands/huawei.js"></script>
 <script src="brands/jabra.js"></script>
+<!-- Batteries (gap G149, proposed): the page and tray list of every wireless device. -->
+<script src="batteries.js"></script>
 <script>
 /* =================================================================================
    Fictional data. Readings carry freshness (rule A2); unknown is null, never 0 (A1).
@@ -1118,7 +1142,7 @@ function navHtml() {
   };
   const { up: on, down: off } = groups();
   const attention = homeAlertCount();
-  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home${attention ? ", " + attention + " need attention" : ""}"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>
+  return `<button class="nav-item nav-home ${S.view === "home" ? "active" : ""}" data-go="home" title="Home" aria-label="Home${attention ? ", " + attention + " need attention" : ""}"><span class="nav-chip">${I.home}</span><span class="nav-text"><span class="nav-name">Home</span></span>${attention ? `<span class="nav-badge" title="Needs attention">${attention}</span>` : ""}</button>${BATT.on() ? BATT.nav() : ""}
     ${!on.length && !off.length ? '<p class="nav-empty">No devices yet</p>' : ""}
     ${on.length ? `<div class="nav-label g1">Connected<small>${on.length}</small></div>${on.map(item).join("")}` : ""}
     ${off.length ? `<div class="nav-label">Not connected<small>${off.length}</small></div>${off.map(item).join("")}` : ""}`;
@@ -1139,7 +1163,7 @@ function trayHtml() {
   return (!up.length && !down.length ? `<div class="tray-off"><span class="card-art">${ART.headphones}</span>No devices yet<button class="btn small primary" style="margin-left:auto" data-go="add">Add device</button></div>` : "") +
     up.map(dev).join("") +
     down.filter(d => d.link !== "off").map(dev).join("") +
-    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · ${d.cx === "failed" ? "could not connect" : "not connected"}<span style="margin-left:auto">${cBtn(d)}</span></div>`).join("") +
+    down.filter(d => d.link === "off").map(d => `<div class="tray-off" style="--tone:#7d8293"><span class="card-art">${ART[d.cls]}</span>${d.name} · ${d.cx === "failed" ? "could not connect" : "not connected"}<span style="margin-left:auto">${cBtn(d)}</span></div>`).join("") + (BATT.on() ? BATT.tray() : "") +
     `<div class="tray-foot"><button data-go="home">Open Device Center</button><button data-go="settings">Settings…</button>${FX() ? '<button aria-label="Quit Device Center">Quit</button>' : ""}</div>`;
 }
 function dialogHtml() {
@@ -1181,6 +1205,7 @@ function renderInner() {
   document.getElementById("page").classList.toggle("home", S.view === "home");
   const bar = document.getElementById("mainbar"), page = document.getElementById("page");
   if (S.view === "home") { bar.innerHTML = ""; page.innerHTML = pageHome(); }
+  else if (S.view === "batteries") { bar.innerHTML = ""; page.innerHTML = BATT.page(); }
   else if (S.view === "add") { bar.innerHTML = ""; page.innerHTML = pageAdd(); }
   else if (S.view === "settings") { bar.innerHTML = ""; page.innerHTML = pageSettings(); }
   else {
@@ -1209,7 +1234,7 @@ function renderInner() {
    Buds Pro caps row; see docs/superpowers/specs/2026-11-30-galaxy-gui-and-pairing-design.md.
    ================================================================================= */
 const gbpListed = () => S.mock.gpaired === "yes" || (S.mock.add === "success" && addTargetId() === "gbp");
-const order = () => S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", "walk", "oppo", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed()).concat(FX() && KIT.pages[S.dev] ? [S.dev] : []);
+const order = () => BATT.on() ? BATT.ids() : S.mock.devices === "none" ? [] : (FX() ? [...ORDER.slice(0, 3), "desk", "trip", "walk", "oppo", ...ORDER.slice(3)] : ORDER).filter(id => id !== "gbp" || gbpListed()).concat(FX() && KIT.pages[S.dev] ? [S.dev] : []);
 /* Equalizer changes are off (galaxy-rf-hotfix, owner-approved 2026-12-01): the presets show the reading, read-only, with this reason under them. */
 const EQ_OFF = "Equalizer changes are turned off in this version while a safety fix is checked.";
 const EQL = { off: "Off (flat)", bass: "Bass boost", soft: "Soft", dynamic: "Dynamic", clear: "Clear", treble: "Treble boost" };
@@ -2469,6 +2494,7 @@ for (const b of KIT.brands) {
   const own = (dev, f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [/^(kit|conn)\./.test(k) ? k : `${dev}.${k}`, v]));
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
 }
+SCENES["Batteries (proposed)"] = BATT.scenes;
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);

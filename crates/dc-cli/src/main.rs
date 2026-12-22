@@ -1,5 +1,5 @@
 //! `dcx`, the device-center command-line tool: list paired devices, show a device's state with
-//! the freshness of every value, change a setting and wait for the device to confirm it, watch
+//! the freshness of every value, show the battery of every wireless device, change a setting and wait for the device to confirm it, watch
 //! changes, connect or disconnect a device, record a device's frames as a fixture, scan for nearby devices and pair one (`dcx scan`,
 //! `dcx pair`, which confirms on a terminal and never pairs without one), feed the desktop widgets
 //! (`dcx waybar`, `dcx widget`), and do what the app's
@@ -28,6 +28,7 @@ mod args_sennheiser;
 mod args_soundcore;
 mod args_vivo;
 mod args_xiaomi;
+mod batteries;
 mod connect;
 mod find;
 mod follow;
@@ -178,8 +179,11 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
     if cli.json && !has_json(&cli.command) {
         return Err(Failure::new(
             USAGE,
-            "Only `dcx list`, `dcx status` and `dcx watch` can print JSON.",
+            "Only `dcx list`, `dcx status`, `dcx watch` and `dcx batteries` can print JSON.",
         ));
+    }
+    if let Command::Batteries { watch, passive } = &cli.command {
+        return batteries(cli, *watch, *passive);
     }
     let app = App::start(cli, record)?;
     let result = match &cli.command {
@@ -191,6 +195,8 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
         Command::Watch { device } => follow::watch(&app, device, cli.json),
+        // Started above, since it works without Bluetooth too.
+        Command::Batteries { .. } => Ok(0),
         Command::Scan { seconds, all } => pair::scan(&app, *seconds, *all),
         Command::Pair { device } => pair::pair(&app, device),
         Command::Shortcut { action } => shortcut(&app, cli, action.action()),
@@ -205,7 +211,10 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
 
 fn has_json(command: &Command) -> bool {
     match command {
-        Command::List | Command::Status { .. } | Command::Watch { .. } => true,
+        Command::List
+        | Command::Status { .. }
+        | Command::Watch { .. }
+        | Command::Batteries { .. } => true,
         Command::Set { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
@@ -216,6 +225,39 @@ fn has_json(command: &Command) -> bool {
         | Command::Waybar { .. }
         | Command::Widget { .. } => false,
     }
+}
+
+/// `dcx batteries`: our devices and this system's, never this system's beside replayed ones.
+fn batteries(cli: &Cli, watch: bool, passive: bool) -> Result<u8, Failure> {
+    let wake = std::sync::Arc::new(app::Wake::default());
+    let replayed = replayed(cli);
+    let system = if replayed {
+        dc_api::peripherals::SystemBatteries::none()
+    } else {
+        let key = dc_api::load_or_create_id_key(&app::data_dir()?)
+            .map_err(|e| Failure::new(1, e.to_string()))?;
+        let woken = std::sync::Arc::clone(&wake);
+        dc_api::peripherals::SystemBatteries::start(
+            key,
+            dc_core::Clock::system(),
+            std::sync::Arc::new(move || woken.notify()),
+        )
+    };
+    let sources = batteries::Sources {
+        own: if passive {
+            batteries::Own::Passive(app::passive(cli, &wake)?)
+        } else {
+            batteries::Own::App(App::start_with(cli, false, std::sync::Arc::clone(&wake)))
+        },
+        system,
+        replayed,
+        wake,
+    };
+    let result = batteries::run(&sources, watch, cli.json);
+    if let batteries::Own::App(Ok(app)) = sources.own {
+        app.stop();
+    }
+    result
 }
 
 /// `dcx shortcut`: on this computer's sound system, never on a replay's.

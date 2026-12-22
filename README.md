@@ -179,6 +179,7 @@ cargo run -p dc-cli -- set <id-or-name> pause-when-taken-off off     # or on
 cargo run -p dc-cli -- set <id-or-name> auto-power-off 30m           # off, on, 5m, 30m, 1h, 3h
 cargo run -p dc-cli -- set <id-or-name> voice-notifications on       # or off
 cargo run -p dc-cli -- watch <id-or-name>            # a line per change, until Ctrl-C
+cargo run -p dc-cli -- batteries                     # every wireless device, with --watch too
 cargo run -p dc-cli -- record <id-or-name> --out capture.txt
 ```
 

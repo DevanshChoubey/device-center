@@ -1,0 +1,125 @@
+{
+ "provenance": "observed 2026-12-22: what UPower 1.90.3 (Ubuntu 24.04 package 1.90.3-1) answered to GetAll(org.freedesktop.UPower.Device) for kernel devices simulated with umockdev 0.18.1 and a BlueZ simulated with python-dbusmock. Not a real device. Names, serial numbers and addresses are made up. Only the properties the app reads are kept, and UpdateTime is set to 1797900000 where it was not 0.",
+ "devices": [
+  {
+   "NativePath": "AC",
+   "Model": "",
+   "Serial": "",
+   "Type": 1,
+   "PowerSupply": true,
+   "IsPresent": false,
+   "Percentage": 0.0,
+   "State": 0,
+   "BatteryLevel": 1,
+   "UpdateTime": 1797900000
+  },
+  {
+   "NativePath": "BAT0",
+   "Model": "",
+   "Serial": "",
+   "Type": 2,
+   "PowerSupply": true,
+   "IsPresent": true,
+   "Percentage": 80.0,
+   "State": 2,
+   "BatteryLevel": 1,
+   "UpdateTime": 1797900000
+  },
+  {
+   "NativePath": "hidpp_battery_3",
+   "Model": "Desk Mouse",
+   "Serial": "aa-01",
+   "Type": 5,
+   "PowerSupply": false,
+   "IsPresent": true,
+   "Percentage": 62.0,
+   "State": 2,
+   "BatteryLevel": 1,
+   "UpdateTime": 1797900000
+  },
+  {
+   "NativePath": "hidpp_battery_4",
+   "Model": "Desk Keyboard",
+   "Serial": "aa-02",
+   "Type": 6,
+   "PowerSupply": false,
+   "IsPresent": true,
+   "Percentage": 10.0,
+   "State": 2,
+   "BatteryLevel": 3,
+   "UpdateTime": 1797900000
+  },
+  {
+   "NativePath": "hidpp_battery_5",
+   "Model": "Spare Keyboard",
+   "Serial": "aa-03",
+   "Type": 6,
+   "PowerSupply": false,
+   "IsPresent": true,
+   "Percentage": 50.0,
+   "State": 0,
+   "BatteryLevel": 0,
+   "UpdateTime": 1797900000
+  },
+  {
+   "NativePath": "ps-controller-battery-02:00:00:00:00:31",
+   "Model": "Sofa Controller",
+   "Serial": "02:00:00:00:00:31",
+   "Type": 12,
+   "PowerSupply": false,
+   "IsPresent": true,
+   "Percentage": 35.0,
+   "State": 1,
+   "BatteryLevel": 1,
+   "UpdateTime": 1797900000
+  },
+  {
+   "NativePath": "ps-controller-battery-02:00:00:00:00:32",
+   "Model": "Quiet Controller",
+   "Serial": "02:00:00:00:00:32",
+   "Type": 12,
+   "PowerSupply": false,
+   "IsPresent": true,
+   "Percentage": 0.0,
+   "State": 0,
+   "BatteryLevel": 1,
+   "UpdateTime": 0
+  },
+  {
+   "NativePath": "hid-02:00:00:00:00:33-battery",
+   "Model": "Absent Mouse",
+   "Serial": "02:00:00:00:00:33",
+   "Type": 5,
+   "PowerSupply": false,
+   "IsPresent": false,
+   "Percentage": 0.0,
+   "State": 0,
+   "BatteryLevel": 1,
+   "UpdateTime": 0
+  },
+  {
+   "NativePath": "/org/bluez/hci0/dev_02_00_00_00_00_41",
+   "Model": "Shelf Speaker",
+   "Serial": "02:00:00:00:00:41",
+   "Type": 18,
+   "PowerSupply": false,
+   "IsPresent": true,
+   "Percentage": 55.0,
+   "State": 0,
+   "BatteryLevel": 1,
+   "UpdateTime": 1797900000
+  },
+  {
+   "NativePath": "/org/bluez/hci0/dev_02_00_00_00_00_01",
+   "Model": "Studio Buds",
+   "Serial": "02:00:00:00:00:01",
+   "Type": 19,
+   "PowerSupply": false,
+   "IsPresent": true,
+   "Percentage": 80.0,
+   "State": 0,
+   "BatteryLevel": 1,
+   "UpdateTime": 1797900000
+  }
+ ]
+}
