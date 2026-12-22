@@ -640,23 +640,28 @@ fn the_wearing_lines_name_headphones_or_earbuds() {
     );
 }
 
-// Scene sonyv2-timer (derived-upstream: WF-C700N.js automaticPowerOffByTime; c7d169b).
+// Scene sonyv2-timer. This test asserted that a WF-C700N takes the times. It does not have them by a
+// confirmed command: a real one lists the timer (T1 0x24), asked with type 04 (mos9527
+// docs/device-support/WF-C700N.md, HeadphonesV2.cpp L260-264, 6d6296ad), and no second source has
+// the command that sets it.
 #[test]
-fn a_model_with_a_timer_offers_the_times() {
+fn a_timer_is_shown_with_the_reason_it_cannot_change() {
     let mut s = device("WF-C700N", DeviceClass::Earbuds);
-    s.auto_power_off = live(AutoPowerOff::After(PowerOffTime::Min30));
-    let rows = rows(&s);
-    let power = choice(&rows, "Auto power off");
+    s.auto_power_off = live(AutoPowerOff::After(PowerOffTime::Min15));
+    let power = rows(&s).into_iter().find_map(|r| match r {
+        Row::Value(v) if v.title == "Auto power off" => Some(v),
+        Row::Value(_)
+        | Row::ModeStrip(_)
+        | Row::Choice(_)
+        | Row::Switch(_)
+        | Row::Slider(_)
+        | Row::Reason(_) => None,
+    });
+    let power = power.expect("a value row");
+    assert_eq!(power.value.as_deref(), Some("15 minutes"));
     assert_eq!(
-        labels(power),
-        ["Off", "5 minutes", "30 minutes", "1 hour", "3 hours"]
-    );
-    assert_eq!(on(power), ["30 minutes"]);
-    assert_eq!(
-        power.write(3),
-        Some(Setting::AutoPowerOff(AutoPowerOff::After(
-            PowerOffTime::Hour1
-        )))
+        power.sub.as_deref(),
+        Some("Not confirmed on this model yet, so Device Center only shows it.")
     );
 }
 

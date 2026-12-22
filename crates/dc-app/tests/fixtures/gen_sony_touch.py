@@ -83,7 +83,7 @@ def walk(left, right, cycle):
     """The session sends its next GET once the device acks the one before, so the touch GET goes
     out after the ack of the paired-hosts GET (290) and the cycle GET after the ack of the touch
     GET; the replies follow in order."""
-    ls = insert_after(base([0x29, 0x22, 0x51, 0x68, 0xF3, 0x69]), 290, 'in', True,
+    ls = insert_after(base([0x29, 0x22, 0x51, 0x68, 0xF3, 0x69, 0x25]), 290, 'in', True,
                       [line(290, 'out', [0xF6, 0x03])])
     return ls + [line(310, 'in'), line(310, 'out', [0x66, 0x30]),
                  line(320, 'in', [0xF7, 0x03, 0x02, left, right]), line(320, 'out'),
@@ -103,7 +103,7 @@ def header(model, note):
     ]) + '\n'
 
 
-WALK = 'T1 list 29 22 51 68 F3 69; left 00 (noise control), right 20 (playback), cycle 02 (noise cancelling, ambient sound)'
+WALK = 'T1 list 29 22 51 68 F3 69 25; left 00 (noise control), right 20 (playback), cycle 02 (noise cancelling, ambient sound)'
 FIXTURES = {
     'sony_v2_walk_touch_derived.txt': ('LinkBuds S', WALK, walk(0x00, 0x20, 0x02)),
     'sony_v2_walk_touch_write_derived.txt': (
@@ -115,14 +115,14 @@ FIXTURES = {
         walk(0x00, 0x20, 0x02) + write([0xF8, 0x03, 0x02, 0x10, 0x20], [0xF6, 0x03], None)
         + write([0xF8, 0x03, 0x02, 0x10, 0x20], [0xF6, 0x03], [0xF7, 0x03, 0x02, 0x10, 0x20], t=40000)),
     'sony_v2_walk_touch_unrec_derived.txt': (
-        'LinkBuds S', 'T1 list 29 22 51 68 F3 69; left 00 (noise control), right 47 (not in ButtonModes), cycle 02',
+        'LinkBuds S', 'T1 list 29 22 51 68 F3 69 25; left 00 (noise control), right 47 (not in ButtonModes), cycle 02',
         walk(0x00, 0x47, 0x02)),
     'sony_v2_walk_cycle_write_derived.txt': (
         'LinkBuds S', WALK + '; at 1000 a write of the cycle 03 (noise cancelling, off), confirmed by the read-back',
         walk(0x00, 0x20, 0x02) + write([0x68, 0x30, 0x03], [0x66, 0x30], [0x67, 0x30, 0x03])),
     'sony_v2_wf_limited_derived.txt': (
-        'WF-1000XM5', 'T1 list 29 22 51 68 FE: only ASSIGNABLE_SETTING_WITH_LIMITATION (sonyConfig.js :507), so no touch GET',
-        base([0x29, 0x22, 0x51, 0x68, 0xFE])),
+        'WF-1000XM5', 'T1 list 29 22 51 68 FE 25: only ASSIGNABLE_SETTING_WITH_LIMITATION (sonyConfig.js :507), so no touch GET',
+        base([0x29, 0x22, 0x51, 0x68, 0xFE, 0x25])),
 }
 
 

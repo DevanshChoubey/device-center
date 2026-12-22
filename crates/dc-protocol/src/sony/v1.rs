@@ -328,6 +328,8 @@ pub enum PowerOffTime {
     Hour1,
     /// After 3 hours.
     Hour3,
+    /// After 15 minutes: only read, on protocol v2.
+    Min15,
     /// A code this version does not know.
     Unknown(u8),
 }
@@ -340,6 +342,7 @@ impl PowerOffTime {
             PowerOffTime::Min30 => 0x01,
             PowerOffTime::Hour1 => 0x02,
             PowerOffTime::Hour3 => 0x03,
+            PowerOffTime::Min15 => 0x04,
             PowerOffTime::Unknown(raw) => raw,
         }
     }
@@ -351,6 +354,7 @@ impl PowerOffTime {
             0x01 => PowerOffTime::Min30,
             0x02 => PowerOffTime::Hour1,
             0x03 => PowerOffTime::Hour3,
+            0x04 => PowerOffTime::Min15,
             other => PowerOffTime::Unknown(other),
         }
     }
@@ -569,12 +573,12 @@ impl Request {
                 Ok(())
             }
             Request::SetTenBands(bands) => super::v2::check_ten_bands(bands),
-            Request::SetAutoPowerOff(AutoPowerOff::After(PowerOffTime::Unknown(raw))) => {
-                Err(MessageError::OutOfRange {
-                    what: "power off time",
-                    raw: *raw,
-                })
-            }
+            Request::SetAutoPowerOff(AutoPowerOff::After(
+                time @ (PowerOffTime::Min15 | PowerOffTime::Unknown(_)),
+            )) => Err(MessageError::OutOfRange {
+                what: "power off time",
+                raw: time.code(),
+            }),
             Request::ProtocolInfo
             | Request::Firmware
             | Request::SupportFunctions
