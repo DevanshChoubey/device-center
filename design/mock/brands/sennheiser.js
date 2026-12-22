@@ -4,7 +4,7 @@ const SENN = {
   onOff: (key, title, value, sub, more) => ({ type: "switch", key, title, sub, value, ...more }),
   /* The level is one dial on the headphones; they ignore it while adaptive is on (dc-api `transparency_level_ignored`). */
   level: (f, dial) => ({ type: "slider", key: "level", title: "Transparency level", value: 30, min: 0, max: 100, words: v => `${v}%`,
-    sub: dial ? "0% is full noise cancelling, 100% is full transparency" : "",
+    sub: dial ? "0% is full noise cancelling, 50% is neutral, 100% is full transparency" : "",
     locked: dial && f("adaptive") === "on" ? "Turn off Adaptive noise cancelling to change this" : "" }),
   wind: auto => ({ type: "choice", key: "wind", title: "Anti-wind", value: "max", options: [["off", "Off"], ["max", "Max"], ...(auto ? [["auto", "Auto"]] : [])] }),
   power: () => ({ type: "choice", key: "power", title: "Auto power off", sub: "Turns off after this long without use", value: "15",

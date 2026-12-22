@@ -24,8 +24,8 @@ pub(crate) enum SennheiserChange {
         /// Off, max or auto.
         mode: AntiWindArg,
     },
-    /// How much outside sound comes through. On headphones 0 is full noise cancelling and 100 full
-    /// transparency, and it changes only while adaptive is off.
+    /// How much outside sound comes through. On headphones 0 is full noise cancelling, 50 neutral
+    /// and 100 full transparency, and it changes only while adaptive is off.
     TransparencyLevel {
         /// The level, 0 to 100.
         #[arg(value_parser = clap::value_parser!(u8).range(0..=100))]

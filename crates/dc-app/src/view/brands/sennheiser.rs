@@ -180,7 +180,7 @@ fn level(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
         },
     );
     if model.body == Body::Headband {
-        row.sub("0% is full noise cancelling, 100% is full transparency");
+        row.sub("0% is full noise cancelling, 50% is neutral, 100% is full transparency");
     }
     row.locked(transparency_level_ignored(h).then_some(LEVEL_LOCK))
         .read_only(refused(model, SennheiserSetting::TransparencyLevel(0)));
