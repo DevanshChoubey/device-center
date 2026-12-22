@@ -560,7 +560,7 @@ fn success_xm5_has_controls() {
 /// was tried). Without a wildcard, so a new brand is added here and its page is looked at below.
 #[expect(
     clippy::match_same_arms,
-    reason = "Huawei and Honor get their recordings next; iQOO has no model to change"
+    reason = "iQOO has no model to change"
 )]
 fn session_of(brand: Brand) -> Option<&'static str> {
     Some(match brand {

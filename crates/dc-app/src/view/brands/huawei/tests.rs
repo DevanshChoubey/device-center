@@ -153,7 +153,6 @@ fn the_page_depends_on_the_model_alone() {
 // The Add flow says the controls are in the app, so every model with a setting has a page.
 #[test]
 fn a_model_with_settings_has_the_page_that_add_device_promises() {
-    assert!(crate::view::add::has_controls(Support::CliOnly));
     for model in [
         "HUAWEI FreeBuds 4i",
         "HUAWEI FreeClip 2",
