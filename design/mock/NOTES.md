@@ -1065,11 +1065,11 @@ only shown) and **Mill Buds** (Redmi Buds 5, values only). Which model takes wha
   as the command ends. Scene: Headphones link, "Refused by the device".
   - Counts as a refusal: `ECONNREFUSED` on Linux (BlueZ's "br-connection-refused") and `WSAECONNREFUSED` (0x8007274D) on Windows.
     macOS documents no code for it, so nothing counts there. Everything else keeps its text.
-- **Not opened (proposed 2026-12-22, not approved yet).** After the same five attempts, if the last one failed in the system or the
-  system knows no such channel, the device shows as connected and each row gives the reason "the device's control channel could not
-  be opened", drawn as a system refusal is. It said "Connecting…" for good. No new scene or component. The attempts go on.
   - The hint: Posandu/earbuds-control (`2cf358e`, README, "Connection refused" means another device holds the control connection,
     most often a phone running the maker's app; Soundcore earbuds). It says "may", as other causes exist.
+- **Not opened (approved 2026-12-22 by the coordinator, under the owner's delegation).** After the same five attempts, if the last one failed in the system or the
+  system knows no such channel, the device shows as connected and each row gives the reason "the device's control channel could not
+  be opened", drawn as a system refusal is. It said "Connecting…" for good. No new scene or component. The attempts go on.
 
 ## JBL settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval; gap G143)
 
