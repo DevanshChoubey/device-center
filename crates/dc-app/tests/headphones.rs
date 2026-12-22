@@ -712,6 +712,11 @@ fn the_listening_mode_card_is_as_tall_as_the_mocks() {
 mod ink {
     use super::*;
 
+    /// A device page starts below the bar with "Home" (`.main-bar:not(:empty) + .content`, 64 px;
+    /// `devBar`, gap G154); the mock pictures the rows below were read from are older, with the page at
+    /// `.content`'s own 22 px.
+    const BAR: u32 = 64 - 22;
+
     // derived-doc: design/mock/index.html:221 (`.hero-name`, line-height 1.05), :230 (`.batt-num`,
     // line-height 1), commit 2428585. Observed: the rows of white ink of the title and of the "72"
     // in `design/compare/headphones.dark.mock.png`, Google Chrome 142 (Linux), 2026-11-30:
@@ -721,17 +726,17 @@ mod ink {
     fn hero_title_and_numeral_sit_in_their_line_boxes_as_the_mocks_do() {
         let mut rig = Rig::state("headphones.dark");
         let title = rig
-            .ink_rows(589..900, 35..100, 235)
+            .ink_rows(589..900, 35 + BAR..100 + BAR, 235)
             .expect("the title is drawn");
         let numeral = rig
-            .ink_rows(589..625, 170..225, 200)
+            .ink_rows(589..625, 170 + BAR..225 + BAR, 200)
             .expect("the 72 is drawn");
         assert!(
-            title.0.abs_diff(62) <= 1 && title.1.abs_diff(87) <= 1,
+            title.0.abs_diff(62 + BAR) <= 1 && title.1.abs_diff(87 + BAR) <= 1,
             "{title:?}"
         );
         assert!(
-            numeral.0.abs_diff(181) <= 1 && numeral.1.abs_diff(209) <= 1,
+            numeral.0.abs_diff(181 + BAR) <= 1 && numeral.1.abs_diff(209 + BAR) <= 1,
             "{numeral:?}"
         );
     }
@@ -779,13 +784,13 @@ mod ink {
     fn the_ambient_level_row_is_as_tall_as_its_text() {
         let mut rig = Rig::state("headphones.dark.ambient");
         let label = rig
-            .ink_rows(372..470, 455..500, 150)
+            .ink_rows(372..470, 455 + BAR..500 + BAR, 150)
             .expect("the level label");
         let voice = rig
-            .ink_rows(372..520, 497..545, 150)
+            .ink_rows(372..520, 497 + BAR..545 + BAR, 150)
             .expect("the voice title");
-        assert!(label.0.abs_diff(469) <= 1, "{label:?}");
-        assert!(voice.0.abs_diff(508) <= 1, "{voice:?}");
+        assert!(label.0.abs_diff(469 + BAR) <= 1, "{label:?}");
+        assert!(voice.0.abs_diff(508 + BAR) <= 1, "{voice:?}");
     }
 
     // derived-doc: design/mock/index.html:273-275, commit 2428585 (the label and the value shrink
@@ -796,7 +801,7 @@ mod ink {
     fn the_ambient_slider_track_starts_where_the_mocks_does() {
         let mut rig = Rig::state("headphones.dark.ambient");
         let thumb = rig
-            .first_ink_column(480..1040, 455..500, 235)
+            .first_ink_column(480..1040, 455 + BAR..500 + BAR, 235)
             .expect("the thumb");
         assert!(thumb.abs_diff(763) <= 1, "{thumb}");
     }

@@ -154,12 +154,16 @@ fn title_capsule_after_150px() {
 fn page_column_is_700_wide_centred_and_padded() {
     // derived-doc: design/mock/index.html:155-156, commit 2428585 (`.content` padding 22px
     // 28px 48px; `.content-inner` max-width 700px, margin 0 auto), in the 868 px `.main`
-    // (1140 - the 272 px column): 868 - 56 = 812, so 56 px spare on each side of the column.
+    // (1140 - the 272 px column): 868 - 56 = 812, so 56 px spare on each side of the column. A page
+    // with no bar starts at the 22 px, a device page below its bar at 64 (`devBar`, gap G154).
+    let home = Rig::state("home.dark");
+    let (start, _) = home.screen_probe().expect("the screen was drawn");
+    assert_eq!(start.top(), 22.0);
     let mut rig = Rig::state("headphones.dark");
     let (start, _) = rig.screen_probe().expect("the screen was drawn");
     assert_eq!(start.left(), 272.0 + 28.0 + 56.0);
     assert_eq!(start.width(), 700.0);
-    assert_eq!(start.top(), 22.0);
+    assert_eq!(start.top(), 64.0);
     // Scrolled to the end, 48 px of padding are left under the content.
     rig.scroll(5000.0);
     let (_, end) = rig.screen_probe().expect("the screen was drawn");
