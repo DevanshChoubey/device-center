@@ -489,12 +489,15 @@ fn game_mode_is_changed_where_the_link_lists_it() {
     );
     rig.at("14:28:01");
     rig.show(Screen::Device);
-    to_the_end(&mut rig);
+    // Controls is under the first window height and above the end
+    rig.scroll(400.0);
     let before = rig.written_chunks().len();
     assert!(!rig.switch_on("Game mode"));
     #[cfg(feature = "snapshots")]
     rig.snapshot("oppo_nord3pro_link_dark");
     rig.click("Game mode");
+    rig.advance_ms(5);
+    assert!(rig.has("Waiting for Trail Buds to confirm\u{2026}"));
     assert!(!rig.switch_on("Game mode"), "not before it is confirmed");
     rig.advance_ms(3_000);
     // derived-private: PN-OPPO-18: SET `0403`, switch `06` on.
