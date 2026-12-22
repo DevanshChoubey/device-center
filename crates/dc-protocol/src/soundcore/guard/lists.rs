@@ -228,8 +228,9 @@ pub const MODEL_SENDS: &[ModelSends] = &[
         sends: Sends::EveryListedId,
     },
     // The Space A40, the P30i and the Q20i have recordings of the vendor's app, which change settings. The Liberty 4 and the Life Q30
-    // have the noise control write in two independent sources, and no recording of it with a real device (docs/soundcore-id-audit.md, "Two
-    // models without a recording of the write"). The others are read only: their captures are state replies.
+    // have the noise control write in two independent sources and no recording of that app with a real device (docs/soundcore-id-audit.md, "Two
+    // models without a recording of the vendor's app"). For the Life Q30 captures/a3028_05.24.txt has another project's write, of the mode
+    // alone, which the headphones took. The others are read only: their captures are state replies.
     ModelSends {
         model: SoundcoreModelId::SpaceA40,
         sends: Sends::Only(&[

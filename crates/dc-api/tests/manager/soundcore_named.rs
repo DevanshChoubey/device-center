@@ -14,10 +14,11 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use dc_api::soundcore::{AmbientMode, SoundcoreSetting};
-use dc_api::{ApiError, DeviceSnapshot, Setting, SettingsSupport};
+use dc_api::{ApiError, DeviceSnapshot, Setting, SettingsSupport, WriteOutcome};
 use dc_core::{Brand, LinkState};
 use dc_protocol::model::SPP_UUID;
 use dc_protocol::soundcore::frame::{Direction, Frame, encode};
+use dc_protocol::soundcore::models::vendor_uuid;
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, TransportError, parse};
 
 // observed, second hand: the state of a Life Q30; the file says where it is from.
@@ -142,6 +143,57 @@ async fn a_state_with_the_code_makes_it_the_model() {
     assert_eq!(*mode.shown(), AmbientMode::Transparency);
     h.at(60_000).await;
     assert_eq!(scripted.opens().len(), 1);
+    assert_eq!(recorded.mismatches(), Vec::<String>::new());
+}
+
+// observed, second hand: dc-protocol captures/a3028_05.24.txt: an owner's Q30, its name and services, its state, the write of the mode and the answer.
+// The service it lists ends in 302a and its serial number starts with 3028; the link is opened on the service it lists, and on no other.
+#[tokio::test(start_paused = true)]
+async fn a_real_q30_is_read_and_changed_on_the_service_it_lists() {
+    const REAL: &str = include_str!("../../../dc-protocol/src/soundcore/captures/a3028_05.24.txt");
+    let framed = |command, body| {
+        let frame = Frame { command, body };
+        let bytes = encode(Direction::DeviceToHost, &frame).unwrap();
+        let hex: Vec<_> = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        hex.join(" ")
+    };
+    let line = REAL
+        .lines()
+        .filter_map(|l| l.strip_prefix("< 0101 "))
+        .nth(1);
+    let mut body: Vec<u8> = line
+        .unwrap()
+        .split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect();
+    let before = framed(0x0101, body.clone());
+    body[35..39].copy_from_slice(&[1, 1, 0, 0]);
+    let after = framed(0x0101, body);
+    let ack = framed(0x0681, Vec::new());
+    let text = format!(
+        "# provenance: observed\n100 out {OUT_STATE}\n140 in {before}\n1000 out 08 ee 00 00 00 06 81 0e 00 01 01 00 00 8d\n\
+         1040 in {ack}\n1250 out {OUT_STATE}\n1300 in {after}\n"
+    );
+    let service = vendor_uuid([0x30, 0x2a]);
+    let device = PairedDevice {
+        addr: BtAddr([2, 0, 0, 0, 0, 7]),
+        name: Some("soundcore  Q30".to_owned()),
+        modalias: None,
+        uuids: vec![SPP_UUID, service],
+        connected: true,
+        identity_known: true,
+    };
+    let recorded = RecordedTransport::new(device, parse(&text).unwrap());
+    let scripted = Arc::new(Scripted::new(recorded.clone(), 0));
+    let mut h = start(scripted.clone());
+    let s = h.first("the state", |s| s.firmware.value().is_some()).await;
+    assert_eq!(s.model, Some("Life Q30 / Q30"));
+    assert_eq!(s.firmware.value().map(String::as_str), Some("05.24"));
+    h.at(1_000).await;
+    let setting = Setting::Soundcore(SoundcoreSetting::Ambient(AmbientMode::Transparency));
+    let ticket = h.manager().set(&s.id, setting);
+    assert_eq!(answer(&ticket).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(scripted.profiles(), [LinkProfile::Rfcomm { service }]);
     assert_eq!(recorded.mismatches(), Vec::<String>::new());
 }
 

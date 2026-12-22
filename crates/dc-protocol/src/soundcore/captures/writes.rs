@@ -1,5 +1,6 @@
 //! What the vendor's app sent to three models, and that this app builds the same bytes from what the device
-//! reported before. Two more models have the noise control write in two sources and no recording of it.
+//! reported before. Two more models have the noise control write in two sources and no recording of that app;
+//! one of them has a write by another project's program.
 
 use super::super::eq::{
     Channel, EqBlock, EqChange, EqError, EqFormat, EqPreset, HearingBytes, PRESETS,
@@ -19,6 +20,8 @@ const A3936: &str = include_str!("a3936_06.43.txt");
 const A3936_OLDER: &str = include_str!("a3936_05.33.txt");
 const A3959: &str = include_str!("a3959_01.65.txt");
 const A3004: &str = include_str!("a3004_05.08_app.txt");
+/// A change of the mode by another project's program, on an owner's headphones.
+const A3028: &str = include_str!("a3028_05.24.txt");
 
 fn row(suffix: u128) -> &'static SoundcoreModel {
     model_of(0x0cf1_2d31_fac3_4553_bd80_d683_2e7b_0000 | suffix).expect("recognised")
@@ -54,7 +57,12 @@ fn built(model: &SoundcoreModel, request: &Request) -> (u16, Vec<u8>) {
 // last reported, with the fields that the app changed. The wind noise byte of the Q20i (8d) goes back as 01.
 #[test]
 fn noise_control_writes_are_built_the_same() {
-    for (suffix, capture, count) in [(0x3936, A3936, 7), (0x3959, A3959, 25), (0x3004, A3004, 3)] {
+    for (suffix, capture, count) in [
+        (0x3936, A3936, 7),
+        (0x3959, A3959, 25),
+        (0x3004, A3004, 3),
+        (0x3028, A3028, 1),
+    ] {
         let model = row(suffix);
         let (_, format) = model.layout.sound_modes.unwrap();
         let mut last = state(model, capture).sound_modes.unwrap();

@@ -225,8 +225,16 @@ Headphone Pro reported that the equalizer and bass commands BudsLink lists do no
 BudsLink's table.
 
 Spatial audio stays on for the CMF Buds 2 and 2 Plus, where Gadgetbridge sends the same single byte
-as BudsLink; ear-web sends two there too. chukfinley/nada reports the one-byte form working on a
-B184. A preset that is off is not shown as the current one either: `dcx` gives its number.
+as BudsLink; ear-web sends two there too.
+
+- **B184 (CMF Buds 2 Plus):** both forms work on a real one. One byte: chukfinley/nada (`4e7b1a7`, `docs/PROTOCOL.md` L103-109) measured that a bass
+  write is ignored while spatial audio is on, and takes effect after `F052 [00]`; its app sends one byte for on too, and its README says that it was
+  verified end to end on this model. Two bytes: lucaciuc/NothingX (`95fddec`, `PROTOCOL.md` L92-99), `00 00` and `01 00`. It stays on, with one byte.
+- **B179 (CMF Buds 2): in doubt.** Gadgetbridge and BudsLink have one byte and ear-web two, and no recording of a real one shows either. It stays on
+  because the buds are asked afterwards: if they ignore the byte, the change shows as not confirmed. A recording would settle it.
+- While spatial audio is on, a B184 accepts a bass write and ignores it (nada, above). That shows as not confirmed too.
+
+ A preset that is off is not shown as the current one either: `dcx` gives its number.
 
 ## Never sent
 

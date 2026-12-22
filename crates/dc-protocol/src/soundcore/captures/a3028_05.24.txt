@@ -1,0 +1,19 @@
+# provenance: observed, second hand (an owner's headphones, published in ncr/omarchy-headphones)
+# model: Soundcore Q30 (A3028); its Bluetooth name is "soundcore  Q30", with two spaces
+# firmware: 05.24
+# os: Linux (BlueZ)
+# date: 2026-09-18
+# source: https://github.com/ncr/omarchy-headphones/blob/a342576091b6c62deb84c007ad58bae988bbf7c5/docs/captures/soundcore-life-q30.txt (the first state),
+#   https://github.com/ncr/omarchy-headphones/blob/a342576091b6c62deb84c007ad58bae988bbf7c5/tests/pins/soundcore/life-q30.json (the second state, the first answer to 06 01) and
+#   https://github.com/ncr/omarchy-headphones/blob/a342576091b6c62deb84c007ad58bae988bbf7c5/PROTOCOL.md#L1916-L1990 (the write and what followed), read 2026-12-22
+# What this is: two states and one change of the noise control mode, from more than one connection: direction (> to the headphones, < from them),
+#   command, body. The vendor service of these headphones ends in b302a, not b3028 (docs/captures/soundcore-life-q30-bluetoothctl.txt there),
+#   and BlueZ showed 20 % while the first state has a level of 1.
+# Changed: the serial number (bytes 44 to 59) is fictional but for its first four digits; byte 34, the last one of the time of the hearing
+#   test, is 00 (it was 01). Left out: the requests, and a write of six bytes that put wrong values in bytes 36 and 37.
+< 0101 01 00 fe fe 9d 93 94 9f aa 8d 8f 78 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 00 30 35 2e 32 34 33 30 32 38 46 49 43 54 49 4f 4e 30 30 30 30 31 00 01 01 01 00 00 01 03 04 07
+< 0101 02 00 fe fe 9d 93 94 9f aa 8d 8f 78 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 30 35 2e 32 34 33 30 32 38 46 49 43 54 49 4f 4e 30 30 30 30 31 00 01 01 01 00 00 01 03 04 07
+< 0601 00 01 00 00
+> 0681 01 01 00 00
+< 0681
+< 0601 01 01 00 00

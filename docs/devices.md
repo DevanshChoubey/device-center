@@ -242,7 +242,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Soundcore | Life Dot 2S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published |
 | Earbuds | Soundcore | Life Dot 2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
 | Earbuds | Soundcore | Life A2 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
-| Headphones | Soundcore | Life Q30 / Q30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx`; may never be recognised |
+| Headphones | Soundcore | Life Q30 / Q30 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Headphones | Soundcore | Life Tune | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing; may never be recognised |
 | Headphones | Soundcore | Life Q35 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
 | Headphones | Soundcore | Life Tune Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: no recording of one is published; may never be recognised |
@@ -539,6 +539,15 @@ Notes on the Nothing rows:
 - Gestures: shown on the Ear (2), Headphone (1) and the CMF Buds Pro 2 with id 0xB172, and changed on the last two.
   The custom equalizer curve: shown on the same three, and changed on the Ear (2) and that Buds Pro 2. The paired
   devices, names only: shown on the Headphone (1) and that Buds Pro 2. No other model has these three here yet.
+- **Less certain than the table looks.** Sources agree on the bytes of what is listed, but we found nobody who shows it working on a real one of these models:
+  - Buds Pro (0xB163): noise control and in-ear detection. Neckband Pro (0xB164): noise control and bass.
+  - CMF Buds (0xB168): presets, bass and in-ear detection. Ear (Stick) (0xB157): in-ear detection.
+  - Nothing Ear (3) (0xB173): in-ear detection and multipoint.
+  - Nothing Ear (a) with id 0xB183: noise control, bass, in-ear detection and multipoint.
+  - Nothing Ear (3a) (0xB190): noise control and in-ear detection.
+  - Nothing Headphone (a) with id 0xB198: noise control and multipoint.
+  - CMF Buds Neo, CMF Clip Pro and Headphone (1) Pro: only the vendor's model lists name them.
+- Spatial audio: a real CMF Buds 2 Plus was switched off with the bytes sent here. For the CMF Buds 2 no recording shows it, and one source sends another form.
 - A feature a model lacks reads `Unsupported` and a write is refused before a byte is sent. The
   battery of a Buds layout is left, right and case; a headphone or neckband has one level. A part
   at 0 is "not reported", never 0%.
@@ -626,11 +635,14 @@ published recordings of real devices, one or more for each model that is read):
 
 - A model is detected from the paired device's UUIDs: the serial port UUID and the model's vendor UUID, never the
   name. Soundcore wins over Fast Pair when both match.
-- **Nine models may never be recognised:** Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC,
-  Life A2 NC, Life Q30 / Q30, Life Tune, Life Q35 and Life Tune Pro. No source shows their vendor UUID, and
+- **Eight models may never be recognised:** Liberty 2 Pro, Liberty 2 Pro+, Liberty Air 2 Pro, Life Dot 2 NC,
+  Life A2 NC, Life Tune, Life Q35 and Life Tune Pro. No source shows their vendor UUID, and
   the vendor's app opens the
   standard serial port for them. A device without the vendor UUID is listed as one this app does not know, and
-  nothing is sent to it ([soundcore-id-audit.md](soundcore-id-audit.md)).
+  nothing is sent to it ([soundcore-id-audit.md](soundcore-id-audit.md)). The Life Tune is tried by its name too.
+- **Life Q30 / Q30:** a real one lists a vendor UUID that ends in `302a`, not in its model code, and is recognised by it. One
+  that lists neither is tried by its name.
+- **P25i, R50i, Life Dot 2S and Life A2 NC:** some may list a vendor UUID of a variant, which is not recognised yet, because only one source names it.
 - **Liberty 4 NC:** `dcx status` shows battery left, right and case, firmware, noise control and its levels,
   transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
   auto power off, the volume limit, LDAC, dual connection and the paired devices. `dcx set <device>
@@ -647,8 +659,8 @@ published recordings of real devices, one or more for each model that is read):
     not an hour), the equalizer (every preset but Rock, and custom bands), gaming mode (firmware 01.60 or newer) and
     the low battery prompt (firmware 01.65 only: it is not known which others have it).
   - Q20i: the noise control mode and the equalizer (presets and custom bands).
-- **Liberty 4 and Life Q30 / Q30:** only the noise control mode is changed. No recording shows a real one taking it:
-  the two sources are OpenSCQ30 and what PairFree got from the vendor's own code. The change is refused where the
+- **Liberty 4 and Life Q30 / Q30:** only the noise control mode is changed. The two sources are OpenSCQ30 and what PairFree
+  got from the vendor's own code. A real Q30 took the change from another project's program; no recording shows a real Liberty 4 taking it. The change is refused where the
   earbuds or headphones report, next to the mode, a value the sources do not both send back.
 - **Display only (9):** P40i, Liberty 3 Pro, Liberty 5, Sport X20, AeroClip, Liberty 2 Pro, Life Tune, Space One Pro
   and Space 2. `dcx status` shows what they report, and no setting of theirs can be
@@ -666,6 +678,8 @@ published recordings of real devices, one or more for each model that is read):
 - A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its case
   reports. On the models whose lowest level stands for one step, level 0 is that step. An earbud that the state says is
   not connected shows "not reported" too.
+- Not everything that can be changed was seen changed on a real device in a recording: not the transparency type of the Liberty 4 NC, most equalizer
+  presets of the P30i / R50i NC, nor most touch actions of the Space A40. For these the sources agree on the bytes.
 - On the Liberty 4 NC the Rock equalizer preset and touch lock are shown and not set, because their sources are
   disputed, and the low battery prompt needs firmware 04.81 or newer (or 03.81 to 03.99).
 - On Windows and macOS every model is 🟡: the transports there open the same RFCOMM link, and
@@ -696,7 +710,7 @@ Record each result (model, firmware, OS, BlueZ version, date) in the table above
   Verified on Linux in the table above.
 
 For any other Soundcore model, first run `dcx list`: is it recognised? If not, the list of services that
-`bluetoothctl info` shows settles whether it lists the model's vendor UUID (the nine models above need this first).
+`bluetoothctl info` shows settles whether it lists the model's vendor UUID (the eight models above need this first).
 Then `dcx status`: do the values match the vendor's app? On the Space A40, the P30i / R50i NC, the Q20i, the
 Liberty 4 and the Life Q30 / Q30, do items
 5 to 7 for the settings listed in the notes.
